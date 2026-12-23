@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { GitHubAccount, SignInAttempt } from "@catervas/daemon";
+import { comeBackToApp, inDesktopApp } from "./desktopApp";
 import { store } from "./store";
 import { Button, buttonClass } from "./ui";
 
@@ -75,6 +76,7 @@ export function useGitHubSignIn(onReady: (account: GitHubAccount) => void, start
       const url = result.answer.installUrl;
       if (!url) {
         clear();
+        comeBackToApp();
         ready(signedIn);
         return;
       }
@@ -82,7 +84,9 @@ export function useGitHubSignIn(onReady: (account: GitHubAccount) => void, start
       if (!opened.current) {
         opened.current = true;
         try {
-          if (tab.current && !tab.current.closed) tab.current.location.href = url;
+          // The person is still in the browser, where the second step follows the first by itself.
+          if (inDesktopApp()) window.open(url, "_blank");
+          else if (tab.current && !tab.current.closed) tab.current.location.href = url;
         } catch {
           // GitHub or the browser can isolate the tab. The link below stays available.
         }
@@ -119,6 +123,8 @@ export function useGitHubSignIn(onReady: (account: GitHubAccount) => void, start
           <a href={attempt.verificationUri} target="_blank" rel="noreferrer" className={buttonClass({ variant: "primary" })}
             onClick={event => {
               if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+              // The desktop app hands the link to the browser and keeps no tab. A second try here opened the page twice.
+              if (inDesktopApp()) return;
               // Only retain a tab for the GitHub device page. Other providers keep the isolated link.
               if (attempt.verificationUri !== "https://github.com/login/device") return;
               const child = window.open(attempt.verificationUri, "_blank");
