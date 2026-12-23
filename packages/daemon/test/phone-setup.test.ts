@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fakeAgentPath } from "@catervas/adapters";
 import { ComputerLink, pairWith, type Connect, type PhoneArtifact, type PhoneGroup, type PhoneJob, type PhonePage, type PhonePlan, type PhoneProgram, type PhoneService, type PhoneSheet } from "@catervas/remote";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { GroupView } from "../src/index.js";
 import { FakeAccounts } from "./fake-accounts.js";
 import { FakePhoneRelay } from "./fake-phone-relay.js";
@@ -72,13 +72,13 @@ beforeAll(async () => {
   client = await boot(home, undefined, { accounts: accounts.origin, phoneRelay: relay.origin, phoneTimes: { waits: [50], pingMs: 500 } });
   const { url } = await client.call<{ url: string }>("POST", "/api/account/sign-in");
   await fetch(accounts.confirm(url, "sam@example.com"));
-  await expect.poll(async () => (await client.call<{ online: boolean }>("GET", "/api/phones")).online).toBe(true);
+  await vi.waitFor(async () => expect((await client.call<{ online: boolean }>("GET", "/api/phones")).online).toBe(true), { timeout: 10_000 });
   const { text } = await client.call<{ text: string }>("POST", "/api/phones/pairing");
   await sleep(50);
   let online = false;
   phone = new ComputerLink(await pairWith(text, { name: "Sam's phone", platform: "ios" }, connect), { connect, onState: (state) => (online = state === "online"), onLive: (message) => heard.push(message), waits: [50], pingMs: 500 });
   phone.start();
-  await expect.poll(() => online, { timeout: 10_000 }).toBe(true);
+  await vi.waitFor(() => expect(online).toBe(true), { timeout: 10_000 });
 });
 afterAll(async () => {
   phone?.stop();

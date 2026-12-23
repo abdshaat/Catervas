@@ -37,6 +37,8 @@ const originalPath = process.env.PATH;
 let accounts: FakeAccounts;
 let service: FakeService;
 let bin: string;
+/** The workspace of the bakery. */
+let shop: string;
 let relay: FakePhoneRelay;
 let client: Client;
 let browser: Browser;
@@ -93,6 +95,7 @@ beforeAll(async () => {
   process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
   client = await boot(tempHome(), undefined, { accounts: accounts.origin, phoneRelay: relay.origin, phoneTimes: { waits: [200], pingMs: 5_000 } });
   const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Bakery website" });
+  shop = group.id;
   await client.createAgent({ name: "Bakery-agent", groupId: group.id, settings: { mode: "ask" } });
   await client.createAgent({ name: "Bakery-writer", groupId: group.id });
   // What the workspace made, its schedule, and a connector that waits for its sign-in.
@@ -265,7 +268,7 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await place(/^Schedule$/);
   const job = phone.getByRole("switch", { name: "Weekly flour order is on" });
   await job.click();
-  await expect.poll(async () => (await client.call<{ on: boolean }[]>("GET", "/api/jobs"))[0]?.on).toBe(true);
+  await expect.poll(async () => (await client.call<{ on: boolean }[]>("GET", `/api/groups/${shop}/jobs`))[0]?.on).toBe(true);
   await phone.getByText(/^Next: /).waitFor();
   await shot(phone, "phone-schedule");
 
@@ -337,7 +340,7 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await shot(phone, "phone-wrong-code");
   await phone.getByLabel("The code as text").fill(read!.data);
   await phone.getByRole("button", { name: "Add this computer" }).click();
-  await seen(/^Connected to /).waitFor();
+  await phone.getByText("What should happen on Bakery website today?").waitFor();
   await expect.poll(() => code.count()).toBe(0);
 
   expect(faults).toEqual([]);
