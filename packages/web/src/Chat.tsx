@@ -535,19 +535,24 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
   }
   // A stopped agent needs no Start first: the first message wakes it up (owner, 21 December 2026).
   const asleep = agent.state !== "running";
+  // The box is not there without a model, so a message written before, on the start page for example, looked lost.
+  const waits = needsModel ? readChatDraft(chatDraftKey(agent.id, null)) : null;
   return (
     <div className="fade-in flex flex-col items-center px-4 pt-[12vh] pb-6 text-center">
       <Seal agent={agent} size={64} alive={!asleep} />
       <p className="mt-3 text-[15px] font-medium">Start a conversation with {agent.name}</p>
       <p className="mt-1 max-w-sm text-[13px] text-ink-2">
         {needsModel
-          ? "First connect it to a model below. Then you can write to it."
+          ? waits !== null
+            ? "First connect it to a model below. Your message waits here until then:"
+            : "First connect it to a model below. Then you can write to it."
           : agent.state === "starting"
           ? `${agent.name} is waking up. Type a message below, and it goes as soon as ${agent.name} is ready.`
           : asleep
           ? `${agent.name} is asleep. Type a message below and press Enter: ${agent.name} wakes up and answers it.`
           : "Type a message below. Press Enter to send it, and Shift and Enter for a new line."}
       </p>
+      {waits !== null && <p className="mt-3 line-clamp-3 max-w-md rounded-xl bg-active px-3.5 py-2 text-[14px] text-pretty [overflow-wrap:anywhere]">{waits}</p>}
     </div>
   );
 }

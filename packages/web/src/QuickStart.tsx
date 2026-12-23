@@ -179,7 +179,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
             if (!busy) void begin();
           }}
         >
-          <div className={`home-prompt rounded-2xl border border-line bg-surface px-4 pt-3.5 pb-2.5 shadow-[0_2px_6px_rgb(20_22_26/0.04),0_12px_32px_-16px_rgb(20_22_26/0.18)] transition-colors focus-within:border-line-strong ${busy ? "opacity-70" : ""}`}>
+          <div className={`home-prompt rounded-2xl border border-line bg-surface px-4 pt-3.5 pb-2.5 shadow-[0_2px_6px_rgb(20_22_26/0.04),0_12px_32px_-16px_rgb(20_22_26/0.18)] transition-colors focus-within:border-line-strong ${busy ? "opacity-85" : ""}`}>
             <label htmlFor={boxId} className="sr-only">
               The first message to your agent
             </label>
