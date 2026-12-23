@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { PhoneAgent, PhoneGroup } from "@catervas/remote";
+import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneService } from "@catervas/remote";
 import type { PhoneThread } from "../../src/phone";
-import { LOOSE, agentsIn, byDay, greeting, offeredAgent, recentThreads, shownSpace, spacesOf, waitingBySpace } from "../../src/places";
+import { LOOSE, agentsIn, artifactTree, byDay, greeting, offeredAgent, recentThreads, servicesFor, shownSpace, spacesOf, waitingBySpace } from "../../src/places";
 
 const agent = (id: string, groupId: string | null, more: Partial<PhoneAgent> = {}): PhoneAgent => ({ id, name: id, program: "claude-code", groupId, state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [], ...more });
 const group = (id: string): PhoneGroup => ({ id, name: id, colour: "teal", members: [] });
@@ -60,4 +60,32 @@ describe("the threads of an agent in the sidebar", () => {
 it("greets with the name of the workspace", () => {
   expect(greeting("Catervas")).toBe("What should happen on Catervas today?");
   expect(greeting(null)).toBe("What should happen today?");
+});
+
+describe("the artifacts", () => {
+  const artifact = (id: string, parentId: string | null = null): PhoneArtifact => ({ id, kind: "page", name: `Page ${id}`, emoji: null, parentId, updatedAt: 1 });
+  const rows = (list: PhoneArtifact[], words?: string) => artifactTree(list, words).map(({ artifact: each, depth }) => `${depth}${each.id}`);
+
+  it("stand each under the one it sits inside", () => {
+    expect(rows([artifact("a"), artifact("b"), artifact("a1", "a"), artifact("a2", "a"), artifact("deep", "a1")])).toEqual(["0a", "1a1", "2deep", "1a2", "0b"]);
+  });
+  it("never leave one out, also when its place is gone", () => {
+    expect(rows([artifact("a", "gone")])).toEqual(["0a"]);
+  });
+  it("are found by a part of their name", () => {
+    expect(rows([artifact("a"), artifact("b", "a")], " page B ")).toEqual(["0b"]);
+  });
+});
+
+describe("the connectors", () => {
+  const service = (name: string, state: PhoneService["state"] = "offered", category = "Payments"): PhoneService => ({ name, title: name, category, description: `Works with ${name}`, state });
+  it("begin with what needs the person, then what is connected, then the known ones", () => {
+    const parts = servicesFor([service("zeta"), service("notion"), service("mine", "connected"), service("lost", "sign-in")], "");
+    expect(parts.map((part) => [part.title, part.services.map((each) => each.name)])).toEqual([["Needs a sign-in", ["lost"]], ["Connected", ["mine"]], ["Often used", ["notion"]], ["Payments", ["zeta"]]]);
+  });
+  it("put a service of the name before one that only speaks of it", () => {
+    const about = { ...service("alpha"), description: "Sends to notion" };
+    expect(servicesFor([about, service("notion")], "Notion")).toEqual([{ title: "Found", services: [service("notion"), about] }]);
+    expect(servicesFor([about], "nothing")).toEqual([]);
+  });
 });

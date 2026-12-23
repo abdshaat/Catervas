@@ -24,7 +24,7 @@ export type PairAnswer = z.infer<typeof PairAnswer>;
 export const Hello = z.object({ computer: z.string(), version: z.string() });
 export type Hello = z.infer<typeof Hello>;
 
-export const CallMethod = z.enum(["GET", "POST"]);
+export const CallMethod = z.enum(["GET", "POST", "PUT"]);
 export type CallMethod = z.infer<typeof CallMethod>;
 
 export const PhoneMessage = z.discriminatedUnion("t", [

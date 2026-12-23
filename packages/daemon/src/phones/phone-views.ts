@@ -1,6 +1,9 @@
 import type { StoredEvent } from "@catervas/core";
-import type { PhoneAgent, PhoneGroup } from "@catervas/remote";
-import type { AgentView, GroupView } from "../manager.js";
+import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneJob, PhonePage, PhoneProgram, PhoneSheet } from "@catervas/remote";
+import type { WorkspaceItem, WorkspaceItemSummary } from "../items.js";
+import type { JobDetail, JobSummary } from "../job-book.js";
+import type { AgentView, GroupView, HarnessView } from "../manager.js";
+import type { SheetItem } from "../sheet-store.js";
 
 /**
  * What a phone is shown of an agent, a workspace and an event: the parts its screens use and no more. The dashboard's
@@ -35,6 +38,24 @@ export function phoneAgent(agent: AgentView): PhoneAgent {
 export function phoneGroup(group: GroupView): PhoneGroup {
   return { id: group.id, name: group.name, colour: group.colour, members: group.members };
 }
+
+const phoneProgram = ({ id, name, installed, supported, update }: HarnessView): PhoneProgram => ({ id, name, ready: installed && supported && update === undefined });
+
+const phoneArtifact = ({ id, kind, name, emoji, parentId, updatedAt }: WorkspaceItemSummary): PhoneArtifact => ({ id, kind, name, emoji: emoji ?? null, parentId: parentId ?? null, updatedAt });
+
+const phonePage = ({ id, name, emoji, content, updatedAt }: WorkspaceItem): PhonePage => ({ id, name, emoji: emoji ?? null, content: content.markdown, updatedAt });
+
+/** The most rows of a sheet that a phone is sent. */
+const SHEET_ROWS = 200;
+const phoneSheet = ({ id, name, content }: SheetItem): PhoneSheet => ({
+  id,
+  name,
+  columns: content.columns.map((column) => ({ id: column.id, name: column.name, type: column.type })),
+  rows: content.rows.slice(0, SHEET_ROWS),
+  total: content.rows.length,
+});
+
+const phoneJob = ({ id, name, on, ready, agent, scheduleWords, nextWake, lastRun }: JobSummary): PhoneJob => ({ id, name, on, ready, agentId: agent?.id ?? null, scheduleWords, nextWake, lastRun: { result: lastRun.result, words: lastRun.words, at: lastRun.at } });
 
 /** The longest input or output of a tool that a phone is sent, in letters. */
 export const TOOL_TEXT_LIMIT = 4_000;
@@ -79,6 +100,23 @@ export function phoneAnswer(route: string, body: unknown): unknown {
       const history = body as { events: StoredEvent[]; more: boolean };
       return { events: history.events.map(phoneEvent), more: history.more };
     }
+    case "POST /api/groups":
+      return phoneGroup(body as GroupView);
+    case "GET /api/harnesses":
+      return (body as HarnessView[]).map(phoneProgram);
+    case "GET /api/groups/:id/artifacts":
+      return (body as WorkspaceItemSummary[]).map(phoneArtifact);
+    case "GET /api/items/:id":
+      return phonePage(body as WorkspaceItem);
+    case "GET /api/items/:id/sheet":
+      return phoneSheet(body as SheetItem);
+    case "GET /api/groups/:id/jobs":
+      return (body as JobSummary[]).map(phoneJob);
+    // The whole job, with its steps, stays on the computer. The phone reads the list again.
+    case "PUT /api/jobs/:id/switch":
+      return { id: (body as JobDetail).id };
+    case "POST /api/jobs/:id/run":
+      return { ok: true };
     default:
       return body;
   }
@@ -97,6 +135,14 @@ export function phoneLive(message: Record<string, unknown> & { type?: unknown })
       return { type: "removed", agentId: message.agentId };
     case "threads":
       return { type: "threads", groupId: message.groupId, agentId: message.agentId, sessionId: message.sessionId };
+    // Only that something changed. The screen that shows it asks again.
+    case "modelCenter":
+    case "claudeConnectors":
+      return typeof message.agentId === "string" ? { type: "plan", agentId: message.agentId } : null;
+    case "itemChanged":
+      return { type: "artifacts", groupId: message.groupId };
+    case "jobs":
+      return { type: "jobs" };
     case "subscribed":
       return { type: "subscribed", agentId: message.agentId, from: message.from };
     default:

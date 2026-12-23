@@ -5,6 +5,7 @@ import { AgentCato } from "../../src/AgentCato";
 import { phone } from "../../src/app";
 import { Icon } from "../../src/drawings";
 import { useMenu } from "../../src/Menu";
+import { useNav } from "../../src/nav";
 import { usePart } from "../../src/phone";
 import { byDay, threadsOfAgent } from "../../src/places";
 import { Away, Bar, Connection, MessageBox, NeedsComputer, Problem, useAway, WithBox } from "../../src/screen";
@@ -22,6 +23,7 @@ export default function Agent() {
   const loaded = usePart(phone, (state) => state.loaded);
   const away = useAway();
   const { button, openMenu } = useMenu();
+  const { apart } = useNav();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   // A thread that was made for words that then could not be sent. The next try uses it, so that none stays empty.
@@ -72,7 +74,7 @@ export default function Agent() {
               ref={button}
               icon="dots"
               label={`More for ${agent.name}`}
-              onPress={() => openMenu(agent.name, [{ key: "run", title: runs ? "Stop this agent" : "Start this agent", onPress: () => void phone.run(agent.id, runs ? "stop" : "start") }], { width: 240, end: true })}
+              onPress={() => openMenu(agent.name, [{ key: "sign-in", title: "Sign in to its model", onPress: () => apart({ pathname: "/sign-in/[agent]", params: { agent: agent.id } }) }, { key: "run", title: runs ? "Stop this agent" : "Start this agent", onPress: () => void phone.run(agent.id, runs ? "stop" : "start") }], { width: 240, end: true })}
             />
           )}
         </Bar>

@@ -1,4 +1,4 @@
-import type { PhoneAgent, PhoneGroup } from "@catervas/remote";
+import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneService } from "@catervas/remote";
 import type { PhoneThread } from "./phone";
 import { needsYou, waitingOf } from "./words";
 
@@ -82,3 +82,52 @@ export function settledAt(thread: PhoneThread): number {
 
 /** The first screen's question (owner, 22 December 2026). */
 export const greeting = (space: string | null): string => (space ? `What should happen on ${space} today?` : "What should happen today?");
+
+/** Services that many workspaces use, shown first. */
+const KNOWN = ["notion", "linear", "github", "gitlab", "cloudflare", "vercel", "supabase", "sentry", "stripe", "atlassian", "asana", "clickup", "airtable", "canva"];
+
+/** The services in the parts of their page: what is connected, what lost its sign-in, the known ones, then by kind. */
+export function servicesFor(services: readonly PhoneService[], words: string): { title: string; services: PhoneService[] }[] {
+  const wanted = words.trim().toLowerCase();
+  if (wanted !== "") {
+    const found = services.filter((each) => `${each.title} ${each.name} ${each.description}`.toLowerCase().includes(wanted));
+    // A service of that name comes before one that only speaks of it.
+    found.sort((a, b) => Number(b.title.toLowerCase().includes(wanted)) - Number(a.title.toLowerCase().includes(wanted)));
+    return found.length > 0 ? [{ title: "Found", services: found }] : [];
+  }
+  const offered = services.filter((each) => each.state === "offered");
+  const known = KNOWN.flatMap((name) => offered.filter((each) => each.name === name));
+  const kinds = new Map<string, PhoneService[]>();
+  for (const each of offered) if (!known.includes(each)) kinds.set(each.category, [...(kinds.get(each.category) ?? []), each]);
+  return [
+    { title: "Needs a sign-in", services: services.filter((each) => each.state === "sign-in") },
+    { title: "Connected", services: services.filter((each) => each.state === "connected") },
+    { title: "Often used", services: known },
+    ...[...kinds].map(([title, list]) => ({ title, services: list })),
+  ].filter((part) => part.services.length > 0);
+}
+
+/** The artifacts as one list, each under the one it sits inside, with how deep it sits. */
+export function artifactTree(artifacts: readonly PhoneArtifact[], words = ""): { artifact: PhoneArtifact; depth: number }[] {
+  const wanted = words.trim().toLowerCase();
+  if (wanted !== "") return artifacts.filter((each) => each.name.toLowerCase().includes(wanted)).map((artifact) => ({ artifact, depth: 0 }));
+  const known = new Set(artifacts.map((each) => each.id));
+  const under = new Map<string | null, PhoneArtifact[]>();
+  for (const each of artifacts) {
+    // One whose place is gone stands at the top, so that nothing is ever left out.
+    const place = each.parentId !== null && known.has(each.parentId) ? each.parentId : null;
+    under.set(place, [...(under.get(place) ?? []), each]);
+  }
+  const rows: { artifact: PhoneArtifact; depth: number }[] = [];
+  const seen = new Set<string>();
+  const add = (place: string | null, depth: number) => {
+    for (const artifact of under.get(place) ?? []) {
+      if (seen.has(artifact.id)) continue;
+      seen.add(artifact.id);
+      rows.push({ artifact, depth });
+      add(artifact.id, depth + 1);
+    }
+  };
+  add(null, 0);
+  return rows;
+}

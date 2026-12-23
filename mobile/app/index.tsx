@@ -1,19 +1,20 @@
 import { useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Keyboard, Platform, Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeIn, FadeInDown, FadeOut } from "react-native-reanimated";
 import { AgentCato } from "../src/AgentCato";
 import { phone } from "../src/app";
-import { Icon, Logo } from "../src/drawings";
+import { Icon, Logo, PlanMark } from "../src/drawings";
 import { useMenu } from "../src/Menu";
 import { useNav } from "../src/nav";
+import { useOlder } from "../src/Older";
 import { usePart } from "../src/phone";
 import { greeting } from "../src/places";
 import { Away, Bar, Connection, MessageBox, Problem, useAway, WithBox } from "../src/screen";
 import { useAgentsOf, useSpaces } from "../src/space";
 import { useColours } from "../src/theme";
-import { Dot, Title, Words } from "../src/ui";
-import { agentState } from "../src/words";
+import { Button, Dot, Title, Words } from "../src/ui";
+import { agentState, planWords } from "../src/words";
 import { Welcome } from "../src/Welcome";
 
 export default function Home() {
@@ -33,6 +34,12 @@ function NewThread() {
   const loaded = usePart(phone, (state) => state.loaded);
   const { space, waiting } = useSpaces();
   const { chosen } = useAgentsOf(space);
+  const older = useOlder();
+  const plan = usePart(phone, (state) => (chosen ? state.plans[chosen.id] : undefined));
+  const needsPlan = plan?.needed === true && plan.kind !== null;
+  useEffect(() => {
+    if (chosen && online && loaded && !older) void phone.readPlan(chosen.id);
+  }, [chosen?.id, online, loaded, older]);
   const [text, setText] = useState("");
   // The words on their way. They stand on the page as they will stand in the thread, so that the thread opens unseen.
   const [sent, setSent] = useState<string | null>(null);
@@ -66,12 +73,32 @@ function NewThread() {
     <WithBox
       box={
         chosen ? (
-          <MessageBox tall label="Message for a new thread" placeholder={`Ask ${chosen.name}…`} text={text} onText={setText} onSend={send} sending={sent !== null} disabled={!online} below={<AgentChoice />} />
+          <>
+          {needsPlan && plan.kind && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginHorizontal: 12, marginBottom: 6, paddingLeft: 12, paddingRight: 6, paddingVertical: 6, borderRadius: 18, borderCurve: "continuous", backgroundColor: colours.panel }}>
+              <PlanMark kind={plan.kind} size={30} />
+              <Words size={14} tone="ink2" style={{ flex: 1 }}>
+                {`${chosen.name} needs a sign-in to ${planWords(plan.kind).name} before its first message.`}
+              </Words>
+              <Button onPress={() => router.push({ pathname: "/sign-in/[agent]", params: { agent: chosen.id } })} style={{ minHeight: 42, paddingVertical: 8, backgroundColor: colours.raised }}>
+                Sign in
+              </Button>
+            </View>
+          )}
+          <MessageBox tall label="Message for a new thread" placeholder={`Ask ${chosen.name}…`} text={text} onText={setText} onSend={send} sending={sent !== null} disabled={!online || needsPlan} below={<AgentChoice />} />
+          </>
         ) : (
           loaded && (
-            <Words tone="ink3" style={{ padding: 24, paddingBottom: 48, textAlign: "center" }}>
-              {space ? `${space.name} has no agent yet. Make one in Catervas on the computer.` : "Make a workspace in Catervas on the computer. It then shows here."}
+            <View style={{ padding: 24, paddingBottom: 40, gap: 16, alignItems: "center" }}>
+            <Words tone="ink3" style={{ textAlign: "center" }}>
+              {space ? `${space.name} has no agent yet. Make one in Catervas on the computer.` : "This computer has no workspace yet."}
             </Words>
+            {!space && !older && (
+              <Button kind="primary" icon="plus" onPress={() => router.push("/new-workspace")}>
+                New workspace
+              </Button>
+            )}
+            </View>
           )
         )
       }

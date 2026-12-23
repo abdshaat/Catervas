@@ -43,6 +43,7 @@ import { RouteTable, answerError, type RouteReply, type RouteRequest } from "./r
 import { accessOf } from "./access.js";
 import { fileSafe } from "./workspace-export.js";
 import { Presence } from "./presence.js";
+import { registerPhoneSetup } from "./phones/phone-setup.js";
 import { serveOnFastify } from "./routes-fastify.js";
 import { DEFAULT_BODY_LIMIT, answerFetch } from "./routes-fetch.js";
 import { OwnerToken, StandInPeople, sameToken, sessionValueFor, type Call, type Identity, type Person } from "./sockets.js";
@@ -1696,6 +1697,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.threads,
   );
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
+  registerPhoneSetup(routes, manager, library);
   // Who changed a connection is kept, once the change has been made. The connector is named in the path, or
   // for a new one by its id on the shelf in the body.
   const CONNECTION_CHANGES: Record<string, ConnectionChangeKind> = {
@@ -1704,6 +1706,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     "PUT /api/groups/:id/connectors/:name/keys": "keys",
     "POST /api/groups/:id/connectors/:name/sign-in": "signed-in",
     "DELETE /api/groups/:id/connectors/:name/sign-in": "signed-out",
+    "POST /api/groups/:id/services/:name/sign-in": "signed-in",
     "POST /api/agents/:id/connectors": "added",
     "DELETE /api/agents/:id/connectors/:name": "removed",
     "PUT /api/agents/:id/connectors/:name/keys": "keys",

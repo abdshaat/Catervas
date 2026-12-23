@@ -15,7 +15,10 @@ One app for iPhone and Android, made with Expo. It controls the agents of a Cate
 | `src/Menu.tsx` | the menu that opens from a button, such as the workspaces and the agents |
 | `src/places.ts`, `src/space.ts` | which workspace, which agent and which threads show |
 | `src/ui.tsx`, `src/screen.tsx`, `src/drawings.tsx`, `src/theme.ts` | the parts of every screen, as the design system "Catervas dashboard" draws them |
-| `src/words.ts`, `src/markdown.ts`, `src/computers.ts` | the pure parts, with tests in `test/unit` |
+| `src/words.ts`, `src/signBack.ts`, `src/computers.ts` | the pure parts, with tests in `test/unit` |
+| `src/PlanSignIn.tsx`, `src/Services.tsx`, `src/ServicePage.tsx` | the sign-in to Claude or ChatGPT, and to the services of a workspace |
+| `../packages/daemon/src/phones/phone-setup.ts` | what the computer does for those sign-ins |
+| `../packages/web/src/markdownLogic.ts` | the reader of Markdown, shared with the dashboard |
 | `src/keychain.ts` | the computers and keys of this phone, in the phone's keychain |
 | `../packages/remote` | the encrypted channel, shared with the computer |
 | `../packages/web/src/chatLogic.ts` | how events become a thread, shared with the dashboard |
@@ -36,10 +39,12 @@ The repository keeps no PNG, so the app has no icon file here yet. The icon for 
 
 Inside Expo Go the sign-in to an account is not offered, because the browser cannot come back to the app there. A code from the computer works. In a browser, `?code-only=1` shows the same.
 
+The sign-in to a service ends at an address of the computer (`/api/oauth/callback`), which a phone cannot open. The page opens inside the app, which stops there, reads what the service sent and gives it to the computer. The phone never sees a sign-in's keys.
+
 ## Rules
 
 - A conversation is never written to the phone's disk. Of what the person chose, only ids are.
 - The libraries for touch and movement have the versions that Expo Go holds (`npx expo install --check`). Another version stops the app there.
 - A swipe from left to right belongs to the sidebar on every screen, so no screen has another use for it.
-- The app asks only for what `packages/daemon/src/phones/phone-routes.ts` allows. A new screen that needs more starts there.
+- The app asks only for what `packages/daemon/src/phones/phone-routes.ts` allows. A new screen that needs more starts there. An older computer refuses it, so the screen says that Catervas needs an update (`src/Older.tsx`).
 - The code that pairs a phone is read by the camera inside the app only, never from a link.

@@ -1,7 +1,8 @@
 /**
  * What a paired phone may ask of this computer. Everything that is not named here is refused, so a new route of
- * Catervas is closed to phones until somebody adds it on purpose. Nothing here reaches a key, a connector, a setting,
- * an export, a deletion or a command line. phone-routes.test.ts pins the list.
+ * Catervas is closed to phones until somebody adds it on purpose. A phone makes a workspace, signs an agent in to its
+ * plan and signs a workspace in to a service (owner, 22 December 2026). Nothing here gives out or takes a key, removes a
+ * connector, or reaches a setting, an export, a deletion or a command line. phone-routes.test.ts pins the list.
  */
 export const PHONE_ROUTES: readonly string[] = [
   "GET /api/groups",
@@ -19,6 +20,24 @@ export const PHONE_ROUTES: readonly string[] = [
   "POST /api/agents/:id/permissions/:permission",
   "POST /api/agents/:id/start",
   "POST /api/agents/:id/stop",
+  // A new workspace with its agent, and the programs that an agent can run on.
+  "GET /api/harnesses",
+  "POST /api/groups",
+  // Sign-ins, in the few steps of phone-setup.ts.
+  "GET /api/agents/:id/plan",
+  "POST /api/agents/:id/plan/sign-in",
+  "POST /api/agents/:id/plan/code",
+  "POST /api/agents/:id/plan/stop",
+  "GET /api/groups/:id/services",
+  "POST /api/groups/:id/services/:name/sign-in",
+  "POST /api/services/signed-in",
+  // What the workspace made, to read, and its schedule.
+  "GET /api/groups/:id/artifacts",
+  "GET /api/items/:id",
+  "GET /api/items/:id/sheet",
+  "GET /api/groups/:id/jobs",
+  "PUT /api/jobs/:id/switch",
+  "POST /api/jobs/:id/run",
 ];
 
 /** An id as Catervas writes them. It starts with a letter or a digit, so that no part of a path can be "..". */
