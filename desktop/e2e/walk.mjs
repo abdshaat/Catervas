@@ -168,6 +168,8 @@ try {
   mark("the person can write");
   await sleep(700);
   await shoot(page, "03-start-page");
+  // The title bar is not a part of the dashboard's page, so on a Mac the whole screen is taken too.
+  if (process.platform === "darwin") spawnSync("screencapture", ["-x", path.join(shots, "03-screen.png")], { timeout: 20_000 });
   check("the dashboard has no way to the app or to Node.js", await page.evaluate(() => typeof window.catervas === "undefined" && typeof require === "undefined"));
   check("the address holds no secret", !page.url().includes("token"));
   check("the window cannot reach the internet", await page.evaluate(() => fetch("https://example.com/", { mode: "no-cors" }).then(() => false, () => true)));
