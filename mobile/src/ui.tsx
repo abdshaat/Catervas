@@ -158,7 +158,7 @@ export function Pill({ children }: { children: string }) {
 
 export function Tile({ name, colour, size = 22 }: { name: string; colour: string | undefined; size?: number }) {
   return (
-    <View style={{ width: size, height: size, borderRadius: size * 0.27, borderCurve: "continuous", alignItems: "center", justifyContent: "center", backgroundColor: useWorkspaceColour(colour) }}>
+    <View aria-hidden style={{ width: size, height: size, borderRadius: size * 0.27, borderCurve: "continuous", alignItems: "center", justifyContent: "center", backgroundColor: useWorkspaceColour(colour) }}>
       <Text allowFontScaling={false} style={{ color: "#FFFFFF", fontFamily: FONT.bold, fontSize: size * 0.55, lineHeight: size * 0.73 }}>
         {name.trim().charAt(0).toUpperCase()}
       </Text>

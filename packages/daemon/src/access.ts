@@ -215,6 +215,18 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PUT /api/agents/:id/model-center/order": at("agent", "manage-agents"),
   "PUT /api/agents/:id/model-center/continue-after-limit": at("agent", "manage-agents"),
   "PUT /api/agents/:id/model-center/at-limit": at("agent", "manage-agents"),
+  // The same sign-ins and the workspace's connectors in the few steps that a phone may take (phones/phone-setup.ts).
+  "GET /api/agents/:id/plan": at("agent", "manage-agents"),
+  "POST /api/agents/:id/plan/sign-in": at("agent", "manage-agents"),
+  "POST /api/agents/:id/plan/code": at("agent", "manage-agents"),
+  "POST /api/agents/:id/plan/stop": at("agent", "manage-agents"),
+  "GET /api/groups/:id/services": at("group", "manage-connections"),
+  "POST /api/groups/:id/services/:name/sign-in": at("group", "manage-connections"),
+  "POST /api/services/signed-in": signedIn,
+  "GET /api/groups/:id/artifacts": at("group", "write"),
+  "GET /api/groups/:id/artifacts/:artifact": at("group", "write"),
+  // As POST /api/groups: a new workspace makes its maker its first Owner.
+  "POST /api/new-workspace": signedIn,
   // The person's own Claude account behind an agent on Claude Code, and which of its connectors the agent may use.
   "GET /api/agents/:id/claude-connectors": at("agent", "manage-agents"),
   "POST /api/agents/:id/claude-connectors/sign-in": at("agent", "manage-agents"),

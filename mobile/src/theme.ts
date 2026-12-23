@@ -19,6 +19,8 @@ const light = {
   ink3: "#61656D",
   primary: "#14161A",
   primaryInk: "#FFFFFF",
+  /** On a workspace's own colour. */
+  onColour: "#FFFFFF",
   link: "#2450C8",
   ready: "#169B66",
   working: "#1A86CF",
@@ -50,6 +52,7 @@ const dark: Colours = {
   ink3: "#9A9EA6",
   primary: "#F2F0EB",
   primaryInk: "#14161A",
+  onColour: "#FFFFFF",
   link: "#7FA6FF",
   ready: "#2ECF9A",
   working: "#3FB6FF",

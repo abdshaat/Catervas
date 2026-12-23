@@ -148,6 +148,53 @@ describe("the threads of the app", () => {
     expect(words(own.id)).toContain("right away");
   });
 
+  it("shows a message one time when its answer was lost and the person sends it again", async () => {
+    const own = await client.newSession(agentId);
+    await phone.openChat(agentId, own.id);
+    const link = (phone as unknown as { link: { call: (...args: unknown[]) => Promise<unknown> } }).link;
+    const call = link.call.bind(link);
+    // The computer takes the words, and the phone does not hear it.
+    link.call = async (...args) => {
+      link.call = call;
+      await call(...args);
+      throw new Error("The connection ended.");
+    };
+    expect(await phone.send(agentId, own.id, "echo with a lost answer")).toBe(false);
+    await expect.poll(() => words(own.id)).toContain("with a lost answer");
+    expect(await phone.send(agentId, own.id, "echo with a lost answer")).toBe(true);
+    await expect.poll(() => phone.get().sending).toBeNull();
+    phone.closeProblem();
+  });
+
+  it("reads a thread again when the person left it and came back before the first answer", async () => {
+    const own = await client.newSession(agentId);
+    await client.ask(agentId, own.id, "echo before");
+    const link = (phone as unknown as { link: { call: (...args: unknown[]) => Promise<unknown> } }).link;
+    const call = link.call.bind(link);
+    let go = () => {};
+    const held = new Promise<void>((resolve) => (go = resolve));
+    let asked = 0;
+    link.call = async (...args) => {
+      const answer = await call(...args);
+      if (String(args[1]).endsWith("/history") && ++asked === 1) await held;
+      return answer;
+    };
+    try {
+      const first = phone.openChat(agentId, own.id);
+      await expect.poll(() => asked).toBe(1);
+      phone.closeChat(agentId, own.id);
+      await client.ask(agentId, own.id, "echo in between");
+      const second = phone.openChat(agentId, own.id);
+      await expect.poll(() => asked).toBe(2);
+      go();
+      await Promise.all([first, second]);
+    } finally {
+      link.call = call;
+    }
+    const known = (await client.events(agentId)).filter((each) => each.sessionId === own.id).map((each) => each.seq);
+    expect(phone.get().chats[`${agentId}/${own.id}`]!.events.map((each) => each.seq)).toEqual(known);
+  });
+
   it("takes the words back when the computer did not take them", async () => {
     expect(await phone.send(agentId, "ses_gone", "echo nobody hears this")).toBe(false);
     expect(phone.get().sending).toBeNull();

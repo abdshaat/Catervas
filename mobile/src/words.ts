@@ -140,6 +140,11 @@ export function stepsWords(tools: readonly ToolItem[]): string {
 }
 export { stepWords };
 
+/** The two plans as people know them, and who makes them. */
+export function planWords(kind: "claude" | "chatgpt"): { name: string; plan: string; maker: string } {
+  return kind === "claude" ? { name: "Claude", plan: "Claude plan", maker: "Anthropic" } : { name: "ChatGPT", plan: "ChatGPT plan", maker: "OpenAI" };
+}
+
 /** Whether each question on a card has an answer, so that it can be sent. */
 export function answered(questions: readonly PhoneQuestion[], answers: readonly ChatAnswer[]): boolean {
   return questions.every((_, index) => (answers[index]?.picked.length ?? 0) > 0 || (answers[index]?.own ?? "").trim() !== "");
@@ -167,4 +172,30 @@ export function ago(at: number, now: number): string {
   if (minutes < 60) return `${minutes} min`;
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
   return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+/** How the last run of a job ended, or null when it never ran. */
+export function jobRunState(result: string): { words: string; tone: Tone } | null {
+  switch (result) {
+    case "done":
+      return { words: "Done", tone: "ready" };
+    case "failed":
+      return { words: "Failed", tone: "problem" };
+    case "waiting-for-you":
+      return { words: "Waiting for you", tone: "waiting" };
+    case "running":
+      return { words: "Running", tone: "working" };
+    default:
+      return null;
+  }
+}
+
+/** A moment to come, in the phone's own time, such as "today, 23:00". */
+export function whenWords(at: number, now: number): string {
+  const day = (moment: number) => new Date(moment).setHours(0, 0, 0, 0);
+  const time = new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const days = Math.round((day(at) - day(now)) / 86_400_000);
+  if (days <= 0) return `today, ${time}`;
+  if (days === 1) return `tomorrow, ${time}`;
+  return `${new Date(at).toLocaleDateString("en-GB", days < 7 ? { weekday: "long" } : { day: "numeric", month: "short" })}, ${time}`;
 }

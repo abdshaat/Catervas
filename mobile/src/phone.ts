@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 import type { ChatAnswer, StoredEvent, ThreadRequest, ThreadState } from "@catervas/core";
-import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, readPairing, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneGroup } from "@catervas/remote";
+import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, readPairing, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneArtifact, type PhoneGroup, type PhoneJob, type PhonePlan, type PhoneProgram, type PhoneReading, type PhoneService } from "@catervas/remote";
 import { underAnotherKey, withAccountComputers, withComputer, type Held, type Keychain } from "./computers";
+import type { SignBack } from "./signBack";
 import { mergeEvents } from "./words";
 
 /** A thread as the computer lists it (`WorkspaceThread` of the daemon). */
@@ -53,6 +54,16 @@ export interface State {
   agents: PhoneAgent[];
   threads: Record<string, PhoneThread[]>;
   chats: Record<string, Chat>;
+  /** The agent programs of the computer. Null until they came. */
+  programs: PhoneProgram[] | null;
+  /** The Catervas on the computer is from before phones could do more than talk to agents. */
+  older: boolean;
+  /** By agent. */
+  plans: Record<string, PhonePlan>;
+  /** By workspace. */
+  services: Record<string, PhoneService[]>;
+  artifacts: Record<string, PhoneArtifact[]>;
+  jobs: Record<string, PhoneJob[]>;
   /** The person's words on their way to a thread, shown there at once. */
   sending: { key: string; text: string; after: number } | null;
   choices: Choices;
@@ -60,7 +71,7 @@ export interface State {
   problem: string | null;
 }
 
-const EMPTY = { link: "connecting" as LinkState, loaded: false, groups: [], agents: [], threads: {}, chats: {}, sending: null, choices: NO_CHOICES };
+const EMPTY = { link: "connecting" as LinkState, loaded: false, groups: [], agents: [], threads: {}, chats: {}, sending: null, choices: NO_CHOICES, programs: null, older: false, plans: {}, services: {}, artifacts: {}, jobs: {} };
 const NEW_CHAT: Chat = { events: [], more: false, loading: true, read: false };
 /** How many threads stay ready in memory, so that going back to one shows it at once. */
 const KEPT_CHATS = 8;
@@ -318,6 +329,7 @@ export class Phone {
       const [groups, agents] = await Promise.all([link.call<PhoneGroup[]>("GET", "/api/groups"), link.call<PhoneAgent[]>("GET", "/api/agents")]);
       if (this.link !== link) return;
       this.set({ groups, agents, loaded: true });
+      void this.readSetup(link);
       await Promise.all(groups.map((group) => this.readThreads(group.id)));
       // A thread that was opened while the computer was away.
       await this.readOpen();
@@ -325,6 +337,34 @@ export class Phone {
       // The connection ended meanwhile. The next one reads everything again.
     }
   }
+
+  /** What the screens beside the threads showed before is read again, because it changed unheard while the phone was away. */
+  private async readSetup(link: ComputerLink): Promise<void> {
+    try {
+      const programs = await link.call<PhoneProgram[]>("GET", "/api/harnesses");
+      if (this.link === link) this.set({ programs, older: false });
+    } catch (error) {
+      // A computer that does not know the question answers as it does to every call that a phone may not make.
+      if (this.link === link && error instanceof RemoteError && error.status === 403) this.set({ older: true });
+      return;
+    }
+    const { plans, services, artifacts, jobs } = this.state;
+    for (const agent of Object.keys(plans)) void this.readPlan(agent);
+    for (const group of Object.keys(services)) void this.readServices(group);
+    for (const group of Object.keys(artifacts)) void this.readArtifacts(group);
+    for (const group of Object.keys(jobs)) void this.readJobs(group);
+  }
+
+  /** Read one list or state for a screen. Without an answer, what is there stays: the next connection reads it again. */
+  private async read<K extends "plans" | "services" | "artifacts" | "jobs">(what: K, id: string, path: string): Promise<void> {
+    const { link } = this;
+    const answer = await link?.call<State[K][string]>("GET", path).catch(() => null);
+    if (answer && this.link === link) this.set({ [what]: { ...this.state[what], [id]: answer } } as Partial<State>);
+  }
+  readonly readPlan = (agent: string): Promise<void> => this.read("plans", agent, `/api/agents/${agent}/plan`);
+  readonly readServices = (group: string): Promise<void> => this.read("services", group, `/api/groups/${group}/services`);
+  readonly readArtifacts = (group: string): Promise<void> => this.read("artifacts", group, `/api/groups/${group}/artifacts`);
+  readonly readJobs = (group: string): Promise<void> => this.read("jobs", group, `/api/groups/${group}/jobs`);
 
   private async readThreads(groupId: string): Promise<void> {
     const read = await this.link?.call<{ threads: PhoneThread[] }>("GET", `/api/groups/${groupId}/threads`).catch(() => null);
@@ -367,24 +407,43 @@ export class Phone {
       case "groups":
         this.set({ groups: message.groups as PhoneGroup[] });
         return;
+      case "plan": {
+        const agent = message.agentId as string;
+        if (this.state.plans[agent]) this.soon(`plan ${agent}`, () => this.readPlan(agent));
+        return;
+      }
+      case "artifacts": {
+        const group = message.groupId as string;
+        if (this.state.artifacts[group]) this.soon(`artifacts ${group}`, () => this.readArtifacts(group));
+        return;
+      }
+      case "jobs":
+        for (const group of Object.keys(this.state.jobs)) this.soon(`jobs ${group}`, () => this.readJobs(group));
+        return;
       case "threads": {
         // A working agent changes its thread many times a second. The list is read at most once a second.
         const groupId = message.groupId as string;
-        if (this.stale.has(groupId)) return;
-        this.stale.set(
-          groupId,
-          setTimeout(() => {
-            this.stale.delete(groupId);
-            void this.readThreads(groupId);
-          }, 1_000),
-        );
+        this.soon(groupId, () => this.readThreads(groupId), 1_000);
       }
     }
+  }
+
+  /** Read something again after a change, one time for all changes that come close together. */
+  private soon(what: string, read: () => Promise<void>, wait = 300): void {
+    if (this.stale.has(what)) return;
+    this.stale.set(
+      what,
+      setTimeout(() => {
+        this.stale.delete(what);
+        void read();
+      }, wait),
+    );
   }
 
   /** Show a thread: hear its agent first, then read its latest turns, so that nothing falls between the two. */
   async openChat(agentId: string, sessionId: string): Promise<void> {
     this.open = { agentId, sessionId };
+    this.opening += 1;
     const key = chatKey(agentId, sessionId);
     // A thread that was open before shows at once as it was, and its latest turns are read all the same.
     this.set({ chats: { [key]: { ...NEW_CHAT, events: this.kept.get(key) ?? [] } } });
@@ -425,6 +484,8 @@ export class Phone {
     for (const oldest of [...this.kept.keys()].slice(0, Math.max(0, this.kept.size - KEPT_CHATS))) this.kept.delete(oldest);
     this.set({ chats: {} });
   }
+  /** Counts the openings of a thread. An answer to a question from an earlier one would leave a hole. */
+  private opening = 0;
   /** The events of the threads that were open last, the newest last. In memory only, as everything here. */
   private readonly kept = new Map<string, StoredEvent[]>();
 
@@ -442,15 +503,18 @@ export class Phone {
 
   private async readHistory(agentId: string, sessionId: string, before: number | null): Promise<void> {
     const key = chatKey(agentId, sessionId);
-    if (this.reading.has(key)) return;
-    this.reading.add(key);
+    const { opening } = this;
+    const mark = `${opening} ${key}`;
+    if (this.reading.has(mark)) return;
+    this.reading.add(mark);
     const update = (change: Partial<Chat>) => {
       const chat = this.state.chats[key];
       if (chat) this.set({ chats: { ...this.state.chats, [key]: { ...chat, ...change } } });
     };
     update({ loading: true });
     const read = await this.attempt((link) => link.call<{ events: StoredEvent[]; more: boolean }>("GET", `/api/agents/${agentId}/sessions/${sessionId}/history${before === null ? "" : `?before=${before}`}`));
-    this.reading.delete(key);
+    this.reading.delete(mark);
+    if (opening !== this.opening) return;
     if (read) {
       const have = this.state.chats[key]?.events ?? [];
       // The latest turns take the place of what was kept from before: events between the two would be missing unseen.
@@ -464,16 +528,19 @@ export class Phone {
   /** Send a message. True when the computer took it, so that the words stay in the box otherwise. */
   async send(agentId: string, sessionId: string, text: string): Promise<boolean> {
     // The same words sent again after a lost answer are the same message, which the computer takes once.
-    const same = this.unsent?.sessionId === sessionId && this.unsent.text === text ? this.unsent : { sessionId, text, once: toBase64url(makeSecret()) };
+    const same = this.unsent?.sessionId === sessionId && this.unsent.text === text ? this.unsent : { sessionId, text, once: toBase64url(makeSecret()), after: this.state.chats[chatKey(agentId, sessionId)]?.events.at(-1)?.seq ?? 0 };
     this.unsent = same;
     const key = chatKey(agentId, sessionId);
-    this.set({ sending: { key, text, after: this.state.chats[key]?.events.at(-1)?.seq ?? 0 } });
+    // `after` is from the first try, because the computer possibly took the words then.
+    this.set({ sending: { key, text, after: same.after } });
     const sent = (await this.attempt((link) => link.call("POST", `/api/agents/${agentId}/sessions/${sessionId}/prompt`, { text }, same.once))) !== null;
-    if (sent) this.unsent = null;
-    else if (this.state.sending?.key === key) this.set({ sending: null });
+    if (sent) {
+      this.unsent = null;
+      this.arrived(key);
+    } else if (this.state.sending?.key === key) this.set({ sending: null });
     return sent;
   }
-  private unsent: { sessionId: string; text: string; once: string } | null = null;
+  private unsent: { sessionId: string; text: string; once: string; after: number } | null = null;
 
   stopReply(agentId: string, sessionId: string): Promise<unknown> {
     return this.attempt((link) => link.call("POST", `/api/agents/${agentId}/sessions/${sessionId}/cancel`));
@@ -510,6 +577,71 @@ export class Phone {
 
   settle(agentId: string, sessionId: string): Promise<boolean> {
     return this.did(`/api/agents/${agentId}/sessions/${sessionId}/settle`);
+  }
+
+  /** Make a workspace with its agent, and show it. The agent starts once it is signed in. */
+  async newWorkspace(name: string, colour: string, program: string): Promise<PhoneGroup | null> {
+    // Pressed again after a lost answer, it is the same workspace.
+    const body = { name, colour, program };
+    const key = JSON.stringify(body);
+    const once = this.making?.key === key ? this.making.once : toBase64url(makeSecret());
+    this.making = { key, once };
+    const group = await this.attempt((link) => link.call<PhoneGroup>("POST", "/api/new-workspace", body, once));
+    if (!group) return null;
+    this.making = null;
+    if (!this.state.groups.some((each) => each.id === group.id)) this.set({ groups: [...this.state.groups, group] });
+    this.chooseSpace(group.id);
+    return group;
+  }
+  private making: { key: string; once: string } | null = null;
+
+  /** One step of an agent's sign-in to its plan. The answer says how the sign-in stands. */
+  private async plan(agent: string, step: "sign-in" | "code" | "stop", body?: unknown): Promise<boolean> {
+    const plan = await this.attempt((link) => link.call<PhonePlan>("POST", `/api/agents/${agent}/plan/${step}`, body));
+    if (plan) this.set({ plans: { ...this.state.plans, [agent]: plan } });
+    return plan !== null;
+  }
+  signInPlan = (agent: string): Promise<boolean> => this.plan(agent, "sign-in");
+  sendPlanCode = (agent: string, code: string): Promise<boolean> => this.plan(agent, "code", { code });
+  stopPlan = (agent: string): Promise<boolean> => this.plan(agent, "stop");
+
+  /** Begin the sign-in to a service of the workspace. Gives the page to open. */
+  async signInService(group: string, name: string): Promise<string | null> {
+    const page = await this.attempt((link) => link.call<{ url: string }>("POST", `/api/groups/${group}/services/${name}/sign-in`));
+    void this.readServices(group);
+    return page?.url ?? null;
+  }
+
+  /**
+   * Give the computer what the service sent back. "again" when the computer was not reached: what the service sent is
+   * still good then. The state names the call, so that a second try after a lost answer gets the first answer.
+   */
+  async signedInService(group: string, back: SignBack): Promise<"done" | "again" | { problem: string }> {
+    const { link } = this;
+    try {
+      if (!link) return "again";
+      await link.call("POST", "/api/services/signed-in", back, back.state.slice(0, 64));
+      await this.readServices(group);
+      return "done";
+    } catch (error) {
+      return error instanceof RemoteError && error.status >= 400 && error.status < 500 ? { problem: error.message } : "again";
+    }
+  }
+
+  /** Read one artifact. Null when it is gone, or too large for a phone. */
+  async artifact(group: string, id: string): Promise<PhoneReading | null> {
+    return (await this.link?.call<PhoneReading>("GET", `/api/groups/${group}/artifacts/${id}`).catch(() => null)) ?? null;
+  }
+
+  async switchJob(group: string, id: string, on: boolean): Promise<void> {
+    await this.attempt((link) => link.call("PUT", `/api/jobs/${id}/switch`, { on }));
+    await this.readJobs(group);
+  }
+
+  async runJob(group: string, id: string): Promise<boolean> {
+    const runs = await this.did(`/api/jobs/${id}/run`);
+    await this.readJobs(group);
+    return runs;
   }
 
   run(agentId: string, what: "start" | "stop"): Promise<unknown> {
