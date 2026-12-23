@@ -111,18 +111,17 @@ This stops every agent and Catervas itself, then removes the Docker containers a
 
 Catervas tells you when a new release is available. You do not need to type a Git command to install it.
 
-Once a day, Catervas asks GitHub for the newest release. When a newer one exists, the dashboard shows a line at the top: "Catervas 0.1.3 is available". **What is new** opens the release note and the command that installs the release. `scripts/start.sh` prints the same command. Catervas never installs a release by itself.
+Once a day, Catervas asks GitHub for the newest release. When a newer one exists, the dashboard shows a line at the top: "Catervas 0.1.3 is available". **What is new** opens the release note. Catervas never installs a release by itself.
 
-To install the release:
+To install the release, press **Update**. Catervas stops for a short time, installs the release and starts again. Then the page loads the new version. Agents that run at that time continue to run.
 
-1. Copy the command from the dashboard.
-2. Paste it in a terminal and press Enter.
+If the new version cannot be built or does not start on your computer, Catervas goes back to the version that you had, with your data as it was. The dashboard then says why. What the update printed is in the file `logs/update.log` in the folder `.catervas` of your home folder.
 
-The command is `scripts/update.sh` in the `Catervas` folder.
+You can also update in a terminal. Run `scripts/update.sh` in the `Catervas` folder, then reload the dashboard. It does the same as the button.
 
-The command shows what is new, then stops Catervas, installs the release and starts Catervas again. Agents that run at that time continue to run. When it finishes, reload the dashboard in your browser.
+Catervas does not update a copy of the repository that you changed yourself, or that follows a branch other than `main`. In that case it says so and changes nothing. Update such a copy with Git, as before.
 
-The command does not change a copy of the repository that you changed yourself, or that follows a branch other than `main`. In that case it says so and changes nothing. Update such a copy with Git, as before.
+If your version has no **Update** button yet, use `scripts/update.sh` one time. The button is there after that.
 
 The daily question to GitHub carries nothing about you or your work. To stop it, set the environment variable `CATERVAS_UPDATE_CHECK=off` and restart Catervas.
 

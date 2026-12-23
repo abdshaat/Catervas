@@ -1,27 +1,93 @@
-import { CircleArrowUp } from "lucide-react";
+import { CircleArrowUp, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CopyButton } from "./CopyButton";
 import { inStoreApp } from "./desktopApp";
+import { ownCommandFrom } from "./globalSettingsLogic";
 import { Markdown } from "./Markdown";
-import { useCatervas } from "./store";
+import { store, useCatervas } from "./store";
 import { Button, buttonClass } from "./ui";
-import { laterVersion, releaseToShow, sayLater } from "./updateNoticeLogic";
+import { laterVersion, lineToShow, putAway, putRunAway, sayLater } from "./updateNoticeLogic";
+
+const LINE = "mx-4 mt-4 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-raised py-1 pr-1 pl-3 text-[13px] md:mx-6";
 
 /**
  * A line across the top of the page when a newer release of Catervas exists, on a person's own computer. It
- * names the release, opens its release note, and shows the command that installs it. Catervas never installs a
- * release by itself, so the line only tells. "Not now" puts it away until the next release.
+ * names the release, opens its release note, and installs it with one press. Where Catervas cannot install it itself,
+ * the note shows the command or the download. Catervas never installs a release by itself. "Not now" puts the line away
+ * until the next release. While an update runs, and when it ended, the same line says so.
  */
 export function UpdateNotice() {
-  const { update } = useCatervas();
+  const { update, updateFirst, updatePressedAt } = useCatervas();
   const [later, setLater] = useState(laterVersion);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const release = releaseToShow(update, later, inStoreApp());
+  const [put, setPut] = useState(putAway);
+  const line = lineToShow(update, { first: updateFirst, pressedAt: updatePressedAt, now: Date.now(), later, put, store: inStoreApp() });
+  const release = line?.kind === "ready" ? line.release : null;
   useEffect(() => {
     if (open && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [open]);
-  if (!release || !update) return null;
+  if (!line || !update) return null;
+  if (line.kind === "running") {
+    return (
+      <div role="status" className={LINE}>
+        <LoaderCircle size={15} aria-hidden className="shrink-0 animate-spin text-ink-3 motion-reduce:animate-none" />
+        <span className="min-w-0 flex-1 py-1">
+          <strong className="font-semibold">Catervas updates to {line.version}.</strong>{" "}
+          {line.late ? (
+            <>
+              This takes longer than usual. If Catervas does not come back, run this command in a terminal: <code className="font-mono text-[12px]">{ownCommandFrom(update.command, "start")}</code>
+            </>
+          ) : (
+            "This page comes back by itself. Agents that work continue."
+          )}
+        </span>
+      </div>
+    );
+  }
+  if (line.kind === "reload") {
+    return (
+      <div role="status" className={LINE}>
+        <CircleArrowUp size={15} aria-hidden className="shrink-0 text-ink-3" />
+        <span className="min-w-0 flex-1 py-1">
+          <strong className="font-semibold">Catervas {line.version}</strong> is installed. Reload the page to see it.
+        </span>
+        <Button variant="primary" dense onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      </div>
+    );
+  }
+  if (line.kind === "failed") {
+    return (
+      <div role="status" className={LINE}>
+        <CircleArrowUp size={15} aria-hidden className="shrink-0 text-ink-3" />
+        <span className="min-w-0 flex-1 py-1">
+          <strong className="font-semibold">The update to {line.version} did not work.</strong> {line.words}
+        </span>
+        {update.button && (
+          <Button dense onClick={() => void store.installUpdate()}>
+            Try again
+          </Button>
+        )}
+        <Button
+          variant="quiet"
+          dense
+          onClick={() => {
+            putRunAway(line.startedAt);
+            setPut(line.startedAt);
+          }}
+        >
+          Dismiss
+        </Button>
+      </div>
+    );
+  }
+  if (!release) return null;
+  const install = () => {
+    setOpen(false);
+    void store.installUpdate();
+  };
   const notNow = () => {
     sayLater(release.version);
     setLater(release.version);
@@ -29,7 +95,7 @@ export function UpdateNotice() {
   };
   return (
     <>
-      <div role="status" className="mx-4 mt-4 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-raised py-1 pr-1 pl-3 text-[13px] md:mx-6">
+      <div role="status" className={LINE}>
         <CircleArrowUp size={15} aria-hidden className="shrink-0 text-ink-3" />
         <span className="min-w-0 flex-1 py-1">
           <strong className="font-semibold">Catervas {release.version}</strong> is available.
@@ -37,6 +103,11 @@ export function UpdateNotice() {
         <Button dense onClick={() => setOpen(true)}>
           What is new
         </Button>
+        {line.button && (
+          <Button variant="primary" dense onClick={install}>
+            Update
+          </Button>
+        )}
         <Button variant="quiet" dense onClick={notNow}>
           Not now
         </Button>
@@ -63,7 +134,7 @@ export function UpdateNotice() {
               {release.notes ? <Markdown text={release.notes} /> : <p className="text-[14px] text-ink-2">This release has no release note.</p>}
             </div>
             <div className="px-6 pt-4 max-sm:px-5">
-              {update.download ? (
+              {line.button ? null : update.download ? (
                 <p className="text-[13px] text-ink-2">Download the newest app and open it. It takes the place of this one, and your workspaces stay as they are.</p>
               ) : (
                 <>
@@ -74,7 +145,9 @@ export function UpdateNotice() {
                   </div>
                 </>
               )}
-              <p className="mt-2 text-[12px] text-ink-3">Catervas stops for a moment while it updates. Agents that are running keep running.</p>
+              <p className={`${line.button ? "" : "mt-2 "}text-[12px] text-ink-3`}>
+                Catervas stops for a moment while it updates. Agents that are running keep running.{line.button && ` If ${release.version} does not start, Catervas goes back to the version you have.`}
+              </p>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 px-6 pt-4 pb-6 max-sm:px-5">
               {release.url && (
@@ -83,7 +156,11 @@ export function UpdateNotice() {
                 </a>
               )}
               <Button onClick={notNow}>Not now</Button>
-              {update.download ? (
+              {line.button ? (
+                <Button variant="primary" onClick={install} autoFocus>
+                  Update
+                </Button>
+              ) : update.download ? (
                 <a href={update.download} target="_blank" rel="noreferrer" autoFocus className={buttonClass({ variant: "primary" })}>
                   Download
                 </a>

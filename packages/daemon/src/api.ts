@@ -469,6 +469,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get("/api/doctor", async () => runChecks(manager, github, options.discord, options.webDir !== null, options.updates?.news()));
   // What Catervas last learned about a newer release. It never asks GitHub here: the daily check does.
   routes.get("/api/update", async () => options.updates?.news() ?? NO_UPDATE_NEWS);
+  // The Update button. The update is a program of its own that stops this Catervas, so this answers at once.
+  routes.post("/api/update", async (_request, reply) => {
+    if (!options.updates) throw new CatervasError(404, "This copy of Catervas does not update itself.");
+    if (options.backups.state().phase === "running") throw new CatervasError(409, "Catervas makes a backup now. Update Catervas when it is finished.");
+    if (options.storage.cleaning()) throw new CatervasError(409, "Catervas deletes old data now. Update Catervas when it is finished.");
+    return reply.code(202).send(options.updates.begin(options.port()));
+  });
   routes.get("/api/backups", async () => listBackups(options.home));
   // A backup can take minutes, so this answers at once. The dashboard then asks how far it is.
   routes.post("/api/backups", async (_request, reply) => {
