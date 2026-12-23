@@ -76,7 +76,7 @@ static class Setup {
       if (SystemParameters.ClientAreaAnimation) ((Storyboard)window.FindResource("Live")).Begin(window);
       window.Activate();
     };
-    window.ContentRendered += delegate { Mark("shown"); WakeLinux(); };
+    window.ContentRendered += delegate { Mark("shown"); };
     var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
     clock.Tick += delegate { Look(); };
     clock.Start();
@@ -136,22 +136,6 @@ static class Setup {
     Say("Copying the app to your computer…");
     // Windows makes room for a large file at once, and then nothing changes for some seconds. The line creeps on then.
     Draw(Math.Max(0.08 + 0.86 * Math.Min(1, now / total), shown + (0.94 - shown) * 0.012));
-  }
-
-  /// <summary>
-  /// The app needs Linux in some seconds, and its start is the longest wait of the first page. So it starts now, beside
-  /// the copy of the files. Without a Linux system, wsl.exe would ask a question that nobody sees, so nothing is started.
-  /// </summary>
-  static void WakeLinux() {
-    try {
-      using (var systems = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Lxss")) {
-        if (systems == null || systems.GetValue("DefaultDistribution") == null) return;
-      }
-      var wsl = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), Environment.Is64BitProcess ? "System32" : "Sysnative", "wsl.exe");
-      Process.Start(new ProcessStartInfo(wsl, "--exec /bin/sleep 30") { UseShellExecute = false, CreateNoWindow = true });
-    } catch (Exception) {
-      // The app starts Linux itself then.
-    }
   }
 
   static void Open() {
