@@ -266,8 +266,8 @@ function Row({ agent, row, way, onChoose }: { agent: AgentView; row: ClaudeConne
           {way === "claude"
             ? `At claude.ai, open ${service} and press "Add another account". Sign in with the account for ${agent.name}. It is on here when you come back.`
             : way === "catervas"
-              ? `Claude holds only one ${service} account. Catervas can connect another one, for ${agent.name} alone.`
-              : `Claude holds only one ${service} account. For another one, sign ${agent.name} in to another Claude account.`}
+              ? `Claude has only one connection to ${service}. Catervas can connect another one, for ${agent.name} alone.`
+              : `Claude has only one connection to ${service}. For another one, sign ${agent.name} in to another Claude account.`}
         </p>
       )}
     </li>
