@@ -6,7 +6,7 @@ description: Catervas is released, and new versions come out often. This page li
 
 Catervas is released. The first version, 0.1.0, came out on 3 December 2026, as open source under the MIT License. You install it from its repository on GitHub, as [Install Catervas](/guide/getting-started) explains.
 
-New versions come out often. When one is out, a line at the top of the dashboard opens its release note, and `scripts/update.sh` installs it.
+New versions come out often. When one is out, a line at the top of the dashboard opens its release note and installs it with one press.
 
 An automatic test suite runs the whole product against stand-ins for the agent programs, so that the tests need no account and no model. People also tried many features with real Claude Code and Codex agents on Linux.
 

@@ -1,8 +1,8 @@
 /**
  * Whether a newer release of Catervas exists. Catervas on a person's own computer asks GitHub for the newest
  * release of its public repository at most once a day, keeps the answer in `update-check.json` in its folder, and
- * the dashboard and the `catervas` command read it from there. It only tells the person: nothing is ever installed
- * by itself. The person installs a release with `catervas update` (`packages/cli/src/update.ts`).
+ * the dashboard and the `catervas` command read it from there. Nothing is ever installed by itself: the person
+ * installs a release with the Update button (`update-run.ts`) or with `catervas update` (`packages/cli/src/update.ts`).
  *
  * The call carries nothing about the person or their work: it is one unsigned GET to GitHub's public address.
  * The setting CATERVAS_UPDATE_CHECK=off stops it.
@@ -11,6 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setting } from "@catervas/core";
+import { beginUpdate, readUpdateRun, type UpdateRun } from "./update-run.js";
+import { CatervasError } from "./errors.js";
 
 /** GitHub's answer for the newest release that is neither a draft nor a pre-release. */
 export const RELEASES_URL = "https://api.github.com/repos/abdshaat/Catervas/releases/latest";
@@ -61,6 +63,10 @@ export interface UpdateNews {
   command: string;
   /** Where the person downloads it instead, for a Catervas that belongs to the desktop app. */
   download?: string;
+  /** Whether the dashboard can install it with one press, as it can for a copy of the repository. */
+  button?: boolean;
+  /** The update that runs, or the last one, unless it failed and its version runs by now. */
+  run?: Omit<UpdateRun, "pid" | "boot"> | null;
 }
 
 /** What is said where nothing is known about updates, such as a host that does not check. */
@@ -190,6 +196,7 @@ export interface UpdateCheckOptions {
 /** Asks GitHub for the newest release at most once a day, and says what it last learned. */
 export class UpdateCheck {
   private readonly file: string;
+  private readonly home: string;
   private readonly install: Install | null;
   private readonly off: boolean;
   private readonly url: string;
@@ -199,6 +206,7 @@ export class UpdateCheck {
   private underWay: Promise<UpdateNews> | null = null;
 
   constructor(options: UpdateCheckOptions) {
+    this.home = options.home;
     this.file = path.join(options.home, "update-check.json");
     this.install = options.install === undefined ? ownInstall() : options.install;
     this.off = options.off ?? setting("UPDATE_CHECK") === "off";
@@ -221,7 +229,23 @@ export class UpdateCheck {
     const saved = this.off ? {} : this.saved();
     const current = this.install?.version ?? null;
     const latest = saved.latest && current !== null && compareVersions(saved.latest.version, current) > 0 ? saved.latest : null;
-    return { current, checks: !this.off, checkedAt: saved.checkedAt ?? null, latest, command: updateCommand(this.install), ...(this.install?.kind === "ready" && { download: latest?.url ?? RELEASES_PAGE }) };
+    return { current, checks: !this.off, checkedAt: saved.checkedAt ?? null, latest, command: updateCommand(this.install), button: this.install?.kind === "clone", run: this.run(current), ...(this.install?.kind === "ready" && { download: latest?.url ?? RELEASES_PAGE }) };
+  }
+
+  /** The update that runs. A failed one is forgotten once its version, or a newer one, runs. */
+  private run(current: string | null): UpdateNews["run"] {
+    const run = readUpdateRun(this.home);
+    if (!run || (run.phase === "failed" && (current === null || compareVersions(run.version, current) <= 0))) return null;
+    const { pid: _pid, boot: _boot, ...told } = run;
+    return told;
+  }
+
+  /** The person pressed Update: install the newest release that is known. `port` is where Catervas listens. */
+  begin(port: number): UpdateNews {
+    const { latest } = this.news();
+    if (!latest) throw new CatervasError(409, "This is the newest Catervas. There is nothing to update.");
+    beginUpdate({ home: this.home, port, install: this.install, version: latest.version });
+    return this.news();
   }
 
   /**
