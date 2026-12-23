@@ -6,6 +6,7 @@ import { Modal, Shelf } from "./Directory";
 import type { MailReview } from "./MailApproval";
 import type { DraftBatch } from "./MailDrafts";
 import { Button, FIELD } from "./ui";
+import { comeBackToApp } from "./desktopApp";
 import { call, HttpError, store, useCatervas } from "./store";
 import { agentsOn, workspaceOnScreen } from "./space";
 
@@ -243,6 +244,7 @@ function Steps({ agent, service, finish }: { agent: AgentView; service: Provider
         setStatus(result);
         if (result.waiting) timer = window.setTimeout(refresh, 1200);
         else if (result.address) {
+          if (status?.waiting) comeBackToApp();
           sessionStorage.removeItem(resume);
           setUrl("");
           setUpgrade(false);

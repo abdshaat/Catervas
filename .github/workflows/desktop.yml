@@ -180,6 +180,30 @@ jobs:
         if: always()
         with: { name: "walk-windows-${{ matrix.app }}-${{ matrix.forwarding }}", path: desktop/e2e/shots, if-no-files-found: warn }
 
+  # A person with no Linux in Windows yet, who opens the installer and sees its window. The walk above installs in silence.
+  first-day:
+    needs: windows
+    if: ${{ !cancelled() }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
+      - uses: actions/download-artifact@v4
+        with: { name: Catervas-Setup, path: installer }
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: desktop
+      - name: The first day, from the installer to the removal
+        working-directory: desktop
+        shell: bash
+        timeout-minutes: 15
+        run: node e2e/first-day.mjs ../installer/Catervas-Setup-*.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: first-day, path: desktop/e2e/shots, if-no-files-found: warn }
+
   # Microsoft's own check of a package, which its Store runs too before a person sees the app.
   store-check:
     needs: windows

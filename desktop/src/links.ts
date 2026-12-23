@@ -32,7 +32,8 @@ export function localPorts(url: URL): number[] {
     if (LOCAL.test(each.hostname) && port >= 1024) ports.add(port);
   };
   add(url);
-  for (const name of ["redirect_uri", "redirect_url"]) {
+  // "return" is the name at auth.catervas.com, where a sign-in to Gmail or Outlook begins.
+  for (const name of ["redirect_uri", "redirect_url", "return"]) {
     try {
       add(new URL(url.searchParams.get(name) ?? ""));
     } catch {
@@ -40,6 +41,13 @@ export function localPorts(url: URL): number[] {
     }
   }
   return [...ports];
+}
+
+/** Whether a page is a step of a sign-in, so that its end brings the app back to the front. No other link does that. */
+export function isSignIn(url: URL): boolean {
+  if (["redirect_uri", "redirect_url", "return"].some((name) => url.searchParams.has(name))) return true;
+  // GitHub and OpenAI have a page where the person types a code, and GitHub one for the access to repositories.
+  return /\/device$/.test(url.pathname) || (url.hostname === "github.com" && /^\/apps\/[^/]+\/installations\//.test(url.pathname));
 }
 
 /**
