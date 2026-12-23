@@ -56,6 +56,8 @@ export interface RunnerLaunch {
   systemPrompt?: string;
   /** Settings of the program itself, given with every conversation. Only Claude Code's helper takes them. */
   programSettings?: Record<string, unknown>;
+  /** Connections that the program makes with the person's own account with its maker, in the program's own form. */
+  programServers?: Record<string, unknown>;
 }
 
 export type RunnerRequest =

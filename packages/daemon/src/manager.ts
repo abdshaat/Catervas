@@ -138,7 +138,7 @@ import { ChatGptConnectors, writeCodexStart } from "./chatgpt-connectors.js";
 import { ClaudeConnectors } from "./claude-connectors.js";
 import { readCodexAccount, type CodexAccount } from "./codex-account.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
-import { agentChatGptFile, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
+import { agentChatGptFile, chatGptAccount, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
 import type { ConnectorSignIn } from "./oauth.js";
 import { RequestRefused, RunnerClient } from "./runner-client.js";
 import { WorkspaceManager, type WorkspaceHost } from "./manager-workspaces.js";
@@ -639,7 +639,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.claudeConnectors = new ClaudeConnectors({
       hostSetting: (key) => this.store.hostSetting(key),
       setHostSetting: (key, value) => this.store.setHostSetting(key, value),
-      run: (agentId, args, timeoutMs, env) => this.runClaude(agentId, args, timeoutMs, env),
+      run: (agentId, args, timeoutMs, more) => this.runClaude(agentId, args, timeoutMs, more),
       signIn: (agentId) => this.openClaudeSignIn(agentId),
       addSource: (agentId, account, place) => {
         if (!this.claudeSource(agentId)) this.modelCenter.addSignIn(agentId, account, place);
@@ -661,7 +661,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.emitModelCenter(agentId);
       },
       restart: (agentId, why) => this.restartForAccount(agentId, "the connectors of the person's Claude account", why),
-      gateCommand: `"${process.execPath}" "${path.join(path.dirname(options.credentialHelper), "claude-connector-gate.mjs")}"`,
+      elsewhere: (agentId) => this.agentsElsewhere(agentId).filter(({ spec }) => this.offersClaudeConnectors(spec)).map(({ spec }) => this.asKnown(spec)),
     });
     this.chatgptConnectors = new ChatGptConnectors({
       hostSetting: (key) => this.store.hostSetting(key),
@@ -673,6 +673,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (!order.includes(sourceId)) this.modelCenter.setOrder(agentId, [...order, sourceId]);
       },
       changed: (agentId) => this.emit("chatgpt-connectors", agentId),
+      elsewhere: (agentId) => this.agentsElsewhere(agentId).filter(({ spec }) => this.offersChatGptConnectors(spec)).map(({ spec }) => this.asKnown(spec)),
+      accountOf: (agentId, sourceId) => chatGptAccount(this.vault.get(modelSecretKey(agentId, sourceId))),
       restart: (agentId) => this.restartForAccount(agentId, "the connectors and skills of the person's ChatGPT account"),
     });
     this.on("model-center", (_groupId, agentId) => {
@@ -2192,6 +2194,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return spec.runtime.type === "local" && getAdapter(spec.harness.id)?.claudeAccount === true;
   }
 
+  /** The agents that are in another workspace than this one. An agent in no workspace stands alone. */
+  private agentsElsewhere(agentId: string): AgentRecord[] {
+    const here = this.store.getAgent(agentId)?.spec.group?.groupId;
+    return this.store.listAgents().filter(({ spec }) => spec.id !== agentId && (here === undefined || spec.group?.groupId !== here));
+  }
+
+  /** An agent and its workspace as the person calls them. */
+  private asKnown(spec: AgentSpec): { id: string; agent: string; workspace: string | null } {
+    return { id: spec.id, agent: spec.name, workspace: spec.group ? (this.store.listGroups().find((each) => each.spec.id === spec.group?.groupId)?.spec.name ?? null) : null };
+  }
+
   /** The same for a call that needs it, with the reason when it does not. Answers the agent's id. */
   claudeAgent(agentId: string): string {
     const { spec } = this.record(agentId);
@@ -2241,9 +2254,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return { spec, command: detected.path, cwd: paths.workspace, env: { ...adapter.profileEnv?.(paths, detected), ...this.agentEnv(spec) } };
   }
 
-  private async runClaude(agentId: string, args: string[], timeoutMs: number, more: Record<string, string> = {}): Promise<RunResult> {
+  private async runClaude(agentId: string, args: string[], timeoutMs: number, more?: { env: Record<string, string>; input: string }): Promise<RunResult> {
     const { spec, command, cwd, env } = await this.claudeProgram(agentId);
-    return this.runtime(spec).run(spec, command, args, { cwd, env: { ...env, ...more }, timeoutMs, outputLimit: 400_000 });
+    return this.runtime(spec).run(spec, command, args, { cwd, env: { ...env, ...more?.env }, ...(more && { input: more.input }), timeoutMs, outputLimit: 400_000 });
   }
 
   /** Claude Code's sign-in, which hands the page to open to a program of Catervas's in place of a browser. */
@@ -5000,7 +5013,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           startSeq: this.store.maxSeq(id),
           mcpServers: this.mcpServers(spec),
           ...(adapter.briefing === "session" && { systemPrompt: note }),
-          ...(claude && { programSettings: claude.settings }),
+          ...(claude && { programSettings: claude.settings, programServers: claude.servers }),
           install: adapter.docker?.install(detected.version) ?? [],
         });
         // This start was given the tool a job's run reports through.
@@ -5373,6 +5386,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         void this.start(spec.id).catch(() => undefined);
       }
     }
+    // One agent after the other, so that a connection that two workspaces had on under one name goes to one of them.
+    void (async () => {
+      for (const { spec } of this.store.listAgents()) if (this.offersClaudeConnectors(spec)) await this.claudeConnectors.upgrade(spec.id);
+    })().catch((error: unknown) => console.error(`Could not bring the Claude connectors up to date: ${(error as Error).message}`));
   }
 
   /** Called when the daemon stops. Disconnects from every agent and leaves them running. */

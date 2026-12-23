@@ -117,6 +117,25 @@ function accountOf(token: unknown): string | null {
 }
 
 /**
+ * Which ChatGPT account a sign-in file is of, to tell that two workspaces are signed in to the same one: the account and,
+ * because people of one company share an account, the person. Null when it cannot be read.
+ */
+export function chatGptAccount(file: string | undefined): string | null {
+  const tokens = file === undefined ? null : parseChatGptTokens(file);
+  if (!tokens?.account_id) return null;
+  for (const token of [tokens.id_token, tokens.access_token]) {
+    try {
+      const claims = JSON.parse(Buffer.from(token!.split(".")[1]!, "base64url").toString()) as { sub?: unknown; "https://api.openai.com/auth"?: { chatgpt_user_id?: unknown } };
+      const person = claims["https://api.openai.com/auth"]?.chatgpt_user_id ?? claims.sub;
+      if (typeof person === "string") return `${tokens.account_id} ${person}`;
+    } catch {
+      // Not a token with a readable body; the next one may be.
+    }
+  }
+  return tokens.account_id;
+}
+
+/**
  * The e-mail address of a ChatGPT account, read from a sign-in file, to name the plan in the Model center. The file
  * holds OpenAI's tokens; the ID token's middle part names the account. Null when it cannot be read.
  */

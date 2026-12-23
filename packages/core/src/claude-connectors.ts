@@ -13,6 +13,11 @@ export interface ClaudeAccount {
 }
 
 export interface ClaudeConnector {
+  /**
+   * claude.ai's fixed id of this one connection. An account can hold several of a service, such as two Gmail accounts,
+   * each with an id of its own. Their names can change places: when the first one leaves, "Gmail (2)" becomes "Gmail".
+   */
+  id: string;
   /** As claude.ai names it, such as "Microsoft 365". */
   name: string;
   /** "sign-in": listed in the account but not connected there yet. */
@@ -22,7 +27,11 @@ export interface ClaudeConnector {
 /** The tab "Claude Connectors" of one agent. */
 export interface ClaudeConnectorsView {
   account: ClaudeAccount | null;
-  connectors: (ClaudeConnector & { on: boolean })[];
+  connectors: (ClaudeConnector & {
+    on: boolean;
+    /** The agent of another workspace that has this connection on. A connection belongs to one workspace only. */
+    usedBy: { agent: string; workspace: string | null } | null;
+  })[];
   /** When the list was last read. */
   checkedAt: number | null;
   /** The account or the list is read right now. */
@@ -35,7 +44,7 @@ export interface ClaudeConnectorsView {
   /** What went wrong last, in words for the person. */
   problem: string | null;
   /** The connectors that the person's last visit to claude.ai from this tab switched on. */
-  justAdded: string[];
+  justAdded: { id: string; name: string }[];
   /** The Model center also holds another key or subscription, which waits while a connector is on. */
   otherKey: boolean;
   /** Until when the plan of this account is at its limit. The connectors pause until then. Null when it is not. */

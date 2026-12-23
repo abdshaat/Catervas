@@ -56,7 +56,7 @@ describe("what Codex answers about the account", () => {
 describe("what Codex is started with", () => {
   const plugin = 'odd "name"@m';
   const saved = { one: { connectors: [{ id: "gmail" }, { id: "notion" }], plugins: [{ id: plugin }], checkedAt: 1, on: { connector: ["gmail"], plugin: [] }, gone: [] } };
-  const connectors = new ChatGptConnectors({ hostSetting: () => JSON.stringify(saved), setHostSetting() {}, plan: () => null, read: () => Promise.reject(new Error()), useSource() {}, changed() {}, restart() {} });
+  const connectors = new ChatGptConnectors({ hostSetting: () => JSON.stringify(saved), setHostSetting() {}, plan: () => null, read: () => Promise.reject(new Error()), useSource() {}, changed() {}, restart() {}, elsewhere: () => [], accountOf: () => null });
 
   it("names what is on, switches the rest off, and gives a second plan nothing of the first one", () => {
     expect(connectors.overrides("a", "one", "codex-cli 0.177.4")).toEqual([
@@ -257,6 +257,29 @@ describe("an agent's ChatGPT connectors", { timeout: 120_000 }, () => {
     await allow(agent.id, "connector_gmail", false);
     await expect(allow(agent.id, "connector_gmail", true)).rejects.toMatchObject({ status: 409 });
     expect(names(await post(agent.id, "refresh"))).toEqual(["Notion off"]);
+  });
+
+  it("belong to one workspace: another one on the same ChatGPT account cannot have the connector, and can have the skills", async () => {
+    has([app("Gmail")], ["Writer"]);
+    const elsewhere = async (name: string) => client.createAgent({ harness: { id: "codexish" }, groupId: (await client.call<GroupView>("POST", "/api/groups", { name })).id, start: false });
+    const first = await elsewhere("Client one");
+    const second = await elsewhere("Client two");
+    const other = await elsewhere("Client three");
+    plan(first, "cleo");
+    plan(second, "cleo");
+    plan(other, "dan");
+    for (const agent of [first, second, other]) await post(agent.id, "refresh");
+    await allow(first.id, "connector_gmail", true);
+    await allow(first.id, "Writer@m", true);
+    const usedBy = async (agent: AgentView) => (await view(agent.id)).items.map((each) => each.usedBy?.workspace ?? null);
+    expect(await usedBy(second)).toEqual(["Client one", null]);
+    await expect(allow(second.id, "connector_gmail", true)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Client one") });
+    await allow(second.id, "Writer@m", true);
+    // The same connector of another ChatGPT account is another mailbox.
+    expect(await usedBy(other)).toEqual([null, null]);
+    await allow(other.id, "connector_gmail", true);
+    await allow(first.id, "connector_gmail", false);
+    expect(await usedBy(second)).toEqual([null, null]);
   });
 
   it("belong to one plan: a second plan starts with nothing on, and a plan that leaves takes its choices along", async () => {

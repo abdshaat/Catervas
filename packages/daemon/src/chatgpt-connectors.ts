@@ -45,6 +45,10 @@ export interface ChatGptConnectorsHost {
   read(agentId: string, sourceId: string, first: (account: CodexAccount) => void): Promise<CodexAccount>;
   /** Make sure that the order of the Model center holds the plan. */
   useSource(agentId: string, sourceId: string): void;
+  /** The agents of other workspaces that can use a ChatGPT account too, and what the person calls them. */
+  elsewhere(agentId: string): { id: string; agent: string; workspace: string | null }[];
+  /** Which ChatGPT account a plan is, or null when it cannot be told. Two plans can be one account. */
+  accountOf(agentId: string, sourceId: string): string | null;
   /** Tell the dashboards that something of this agent changed. */
   changed(agentId: string): void;
   /** Restart the agent, if it runs, so that it starts with what is on now. */
@@ -64,7 +68,7 @@ interface Live {
 
 const listOf = (saved: Saved, part: Part): (CodexConnector | CodexPlugin)[] => (part === "connector" ? saved.connectors : saved.plugins);
 
-interface Item extends ChatGptItem {
+interface Item extends Omit<ChatGptItem, "usedBy"> {
   parts: Record<Part, string | null>;
 }
 
@@ -132,9 +136,10 @@ export class ChatGptConnectors {
     const plan = this.host.plan(agentId);
     const saved = plan ? this.read(agentId, plan.sourceId) : EMPTY;
     const live = this.of(agentId);
+    const taken = plan ? this.taken(agentId, plan.sourceId) : new Map<string, NonNullable<ChatGptItem["usedBy"]>>();
     return {
       account: plan && { sourceId: plan.sourceId, name: plan.name },
-      items: itemsIn(saved).map(({ parts: _, ...each }) => each),
+      items: itemsIn(saved).map(({ parts, ...each }) => ({ ...each, usedBy: (parts.connector !== null && taken.get(parts.connector)) || null })),
       checkedAt: saved.checkedAt,
       checking: live.reading > 0,
       problem: live.problem,
@@ -142,6 +147,29 @@ export class ChatGptConnectors {
       otherKey: plan?.otherKey ?? false,
       limitedUntil: plan?.limitedUntil ?? null,
     };
+  }
+
+  /**
+   * The connectors of this ChatGPT account that agents of other workspaces have on. A connector's id is the same for
+   * every account, so the account counts too.
+   */
+  private taken(agentId: string, sourceId: string): Map<string, NonNullable<ChatGptItem["usedBy"]>> {
+    const taken = new Map<string, NonNullable<ChatGptItem["usedBy"]>>();
+    const account = this.host.accountOf(agentId, sourceId);
+    if (account === null) return taken;
+    for (const { id, agent, workspace } of this.host.elsewhere(agentId)) {
+      for (const [source, saved] of Object.entries(this.plans(id))) {
+        if (saved.on.connector.length === 0 || this.host.accountOf(id, source) !== account) continue;
+        for (const on of saved.on.connector) taken.set(on, { agent, workspace });
+      }
+    }
+    return taken;
+  }
+
+  /** What is on for one agent shows in the tabs of the others too. */
+  private changedEverywhere(agentId: string): void {
+    this.host.changed(agentId);
+    for (const { id } of this.host.elsewhere(agentId)) if (Object.keys(this.plans(id)).length > 0) this.host.changed(id);
   }
 
   /** The plan that the agent has to think with before any other key, because something of its account is on. */
@@ -261,7 +289,9 @@ export class ChatGptConnectors {
     if (choosing && choosing.sourceId === sourceId && this.now() < choosing.until) {
       const fresh = (id: string | null) => id !== null && !choosing.had.has(id) && !next.gone.includes(id);
       // ChatGPT brings new tools of its own now and then. The person did not add those.
-      for (const item of itemsIn(next)) if (!item.builtIn && !item.on && PARTS.some((part) => fresh(item.parts[part]))) added.push(item);
+      const taken = this.taken(agentId, sourceId);
+      const free = (item: Item) => item.parts.connector === null || !taken.has(item.parts.connector);
+      for (const item of itemsIn(next)) if (free(item) && !item.builtIn && !item.on && PARTS.some((part) => fresh(item.parts[part]))) added.push(item);
       for (const { parts } of added) {
         for (const part of PARTS) {
           const id = parts[part];
@@ -280,7 +310,7 @@ export class ChatGptConnectors {
       this.host.useSource(agentId, sourceId);
     }
     if (added.length > 0 || joined.length > 0) this.host.restart(agentId);
-    this.host.changed(agentId);
+    this.changedEverywhere(agentId);
     return true;
   }
 
@@ -295,6 +325,8 @@ export class ChatGptConnectors {
       return this.view(agentId);
     }
     if (on && item.gone) throw new CatervasError(409, `Add ${item.name} at chatgpt.com again first.`);
+    const other = on && item.parts.connector !== null ? this.taken(agentId, plan.sourceId).get(item.parts.connector) : undefined;
+    if (other) throw new CatervasError(409, `${other.workspace ?? other.agent} uses ${item.name} of this ChatGPT account. Each workspace needs its own.`);
     const live = this.of(agentId);
     live.justAdded = live.justAdded.filter((each) => each.id !== id);
     if (item.on !== on) {
@@ -308,7 +340,7 @@ export class ChatGptConnectors {
       this.write(agentId, plan.sourceId, next);
       this.host.restart(agentId);
     }
-    this.host.changed(agentId);
+    this.changedEverywhere(agentId);
     return this.view(agentId);
   }
 
@@ -320,13 +352,14 @@ export class ChatGptConnectors {
     live.problem = null;
     live.justAdded = [];
     live.choosing = null;
-    this.host.changed(agentId);
+    this.changedEverywhere(agentId);
   }
 
   /** Forget a deleted agent. */
   forget(agentId: string): void {
     this.live.delete(agentId);
     this.host.setHostSetting(settingKey(agentId), "");
+    this.changedEverywhere(agentId);
   }
 }
 

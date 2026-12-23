@@ -15,6 +15,11 @@ export interface ChatGptItem {
   /** The names of the skills it brings, or null while Codex has not fetched its plugin. */
   skills: string[] | null;
   on: boolean;
+  /**
+   * The agent of another workspace that has this connector of the same ChatGPT account on. A connection belongs to one
+   * workspace only. Skills alone hold nothing of the person's, so every workspace can have them.
+   */
+  usedBy: { agent: string; workspace: string | null } | null;
   /** ChatGPT has it for everyone, such as Sites. The person did not add it. */
   builtIn: boolean;
   /** Its page at chatgpt.com. */

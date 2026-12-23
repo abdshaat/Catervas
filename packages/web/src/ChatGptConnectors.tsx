@@ -6,7 +6,7 @@ import { JustAdded, Note, PopularConnectors, Problem, SomeLogos } from "./Accoun
 import { ServiceLogo } from "./Catalog";
 import { accountWords, byName, CHATGPT_DIRECTORY_PAGE, chatgptPage, chatgptPopularLeft, itemWords } from "./chatgptConnectorsLogic";
 import { CHATGPT_POPULAR } from "./chatgptPopular";
-import { restEndWords } from "./claudeConnectorsLogic";
+import { restEndWords, usedByWords } from "./claudeConnectorsLogic";
 import { claudeLogo } from "./claudeLogo";
 import { Spinner } from "./ClaudeSignIn";
 import { KindMark } from "./ModelCenter";
@@ -279,8 +279,8 @@ function Rows({ agent, items, onChoose }: { agent: AgentView; items: ChatGptItem
               <span className="block truncate text-[14px] leading-5 font-medium" title={each.name}>
                 {each.name}
               </span>
-              <span className={`block truncate text-[12px] leading-5 ${each.gone ? "text-fail-ink" : "text-ink-3"}`} title={each.gone ? undefined : (each.skills?.join(", ") || each.about) ?? undefined}>
-                {each.gone ? "No longer in your ChatGPT account" : itemWords(each)}
+              <span className={`block truncate text-[12px] leading-5 ${each.gone ? "text-fail-ink" : "text-ink-3"}`} title={each.usedBy ? `For a separate one, sign ${agent.name} in with another ChatGPT account.` : each.gone ? undefined : (each.skills?.join(", ") || each.about) ?? undefined}>
+                {each.usedBy ? usedByWords(each.usedBy) : each.gone ? "No longer in your ChatGPT account" : itemWords(each)}
               </span>
             </span>
             {each.gone && (
@@ -288,7 +288,7 @@ function Rows({ agent, items, onChoose }: { agent: AgentView; items: ChatGptItem
                 Add again
               </Button>
             )}
-            <Switch label={`${each.name} for ${agent.name}`} on={each.on} onChange={(next) => void store.allowChatGpt(agent.id, [each.id], next)} />
+            {(each.usedBy === null || each.on) && <Switch label={`${each.name} for ${agent.name}`} on={each.on} onChange={(next) => void store.allowChatGpt(agent.id, [each.id], next)} />}
           </li>
         );
       })}

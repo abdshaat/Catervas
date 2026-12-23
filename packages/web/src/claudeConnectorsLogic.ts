@@ -14,7 +14,7 @@ export const CLAUDE_CONNECTORS_PAGE = "https://claude.ai/customize/connectors";
 
 /** The popular connectors that this account does not list yet, in Claude's own order. */
 export function popularLeft(connectors: { name: string }[]): readonly PopularConnector[] {
-  const have = new Set(connectors.map((each) => connectorId(each.name)));
+  const have = new Set(connectors.map((each) => serviceOf(each.name)));
   return POPULAR_CONNECTORS.filter((each) => !have.has(connectorId(each.name)));
 }
 
@@ -22,6 +22,35 @@ export function popularLeft(connectors: { name: string }[]): readonly PopularCon
 export function connectPage(name: string): string {
   const popular = POPULAR_CONNECTORS.find((each) => connectorId(each.name) === connectorId(name));
   return popular ? `${CLAUDE_DIRECTORY_PAGE}/${popular.id}` : CLAUDE_CONNECTORS_PAGE;
+}
+
+/** The services of which one Claude account holds several (Anthropic, 16 December 2026). */
+const SEVERAL = new Set(["gmail", "google-calendar", "google-drive"]);
+
+/** The service of a connection, without the number that tells two of them apart: "gmail" for "Gmail (2)". */
+export function serviceOf(name: string): string {
+  return connectorId(name.replace(/ \(\d+\)$/, ""));
+}
+
+/** Who has a connection, as the person knows it. */
+export function usedByWords(usedBy: { agent: string; workspace: string | null }): string {
+  return `Used by ${usedBy.workspace ?? usedBy.agent}`;
+}
+
+/**
+ * How this workspace gets an account of its own, where another one has this connection: a second account in Claude, a
+ * connector of Catervas's own, or neither. Null where nothing is to be said, as when a second one is there already.
+ */
+export function ownAccountWay(
+  row: Pick<ClaudeConnectorsView["connectors"][number], "name" | "usedBy">,
+  rows: Pick<ClaudeConnectorsView["connectors"][number], "name" | "usedBy" | "state">[],
+  catalog: { title: string }[],
+): "claude" | "catervas" | "none" | null {
+  if (row.usedBy === null) return null;
+  const service = serviceOf(row.name);
+  if (rows.some((each) => each.usedBy === null && each.state !== "problem" && serviceOf(each.name) === service)) return null;
+  if (SEVERAL.has(service)) return "claude";
+  return catalog.some((each) => connectorId(each.title) === service) ? "catervas" : "none";
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -48,7 +77,7 @@ export function restEndWords(until: number, now: number = Date.now()): string {
 
 /** The connectors that can be switched come first, each part by name, so that a switch never moves a row. */
 export function inOrder(connectors: ClaudeConnectorsView["connectors"]): ClaudeConnectorsView["connectors"] {
-  return [...connectors].sort((a, b) => Number(b.state === "ready") - Number(a.state === "ready") || a.name.localeCompare(b.name));
+  return [...connectors].sort((a, b) => Number(b.state === "ready") - Number(a.state === "ready") || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
 /** "Gmail and Notion", "Gmail, Notion and Slack". */

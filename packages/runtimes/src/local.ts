@@ -279,6 +279,7 @@ export class LocalRuntime implements RuntimeDriver {
       mcpServers: options.mcpServers,
       ...(options.systemPrompt !== undefined && { systemPrompt: options.systemPrompt }),
       ...(options.programSettings !== undefined && { programSettings: options.programSettings }),
+      ...(options.programServers !== undefined && { programServers: options.programServers }),
     };
     fs.writeFileSync(paths.launch, JSON.stringify(runnerLaunch), { mode: 0o600 });
 
@@ -518,9 +519,12 @@ export class LocalRuntime implements RuntimeDriver {
       const child = spawn(command, args, {
         cwd: options.cwd,
         env: { ...this.buildEnv(agent), ...options.env },
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
         detached: options.timeoutMs !== undefined || options.signal !== undefined,
       });
+      // A command that ends before it read everything is no fault of its own.
+      child.stdin?.on("error", () => undefined);
+      child.stdin?.end(options.input);
       let output = "";
       let timedOut = false;
       // Twice the limit is held before it is cut, so that a command that prints a lot is not cut on every chunk.
@@ -528,8 +532,8 @@ export class LocalRuntime implements RuntimeDriver {
         output += chunk.toString();
         if (options.outputLimit !== undefined && output.length > 2 * options.outputLimit) output = keepTail(output, options.outputLimit);
       };
-      child.stdout.on("data", hold);
-      child.stderr.on("data", hold);
+      child.stdout?.on("data", hold);
+      child.stderr?.on("data", hold);
       const kill = () => {
         try {
           if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");

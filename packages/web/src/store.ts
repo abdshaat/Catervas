@@ -2625,8 +2625,8 @@ class Store {
     await this.changeClaude(agentId, "POST", "choose", {});
   }
 
-  async allowClaude(agentId: string, names: string[], on: boolean): Promise<void> {
-    for (const name of names) await this.changeClaude(agentId, "PUT", "allowed", { name, on });
+  async allowClaude(agentId: string, ids: string[], on: boolean): Promise<void> {
+    for (const id of ids) await this.changeClaude(agentId, "PUT", "allowed", { id, on });
   }
 
   /* ---------- The connectors and skills of the person's own ChatGPT account (the tab ChatGPT Connectors) ---------- */
