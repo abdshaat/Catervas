@@ -9,10 +9,12 @@ export interface Settings {
   toldAboutTray: boolean;
   /** Whether the dashboard was dark the last time, so that the first page has the same look. */
   dark: boolean;
+  /** Whether the dashboard was open before, so that a usual start shows only the logo. */
+  used: boolean;
   window: { width: number; height: number; x?: number; y?: number; maximized?: boolean } | null;
 }
 
-const EMPTY: Settings = { linux: null, toldAboutTray: false, dark: false, window: null };
+const EMPTY: Settings = { linux: null, toldAboutTray: false, dark: false, used: false, window: null };
 
 export function readSettings(folder: string): Settings {
   try {
@@ -22,6 +24,7 @@ export function readSettings(folder: string): Settings {
       linux: typeof saved.linux === "string" ? saved.linux : null,
       toldAboutTray: saved.toldAboutTray === true,
       dark: saved.dark === true,
+      used: saved.used === true,
       window: size && Number.isFinite(size.width) && Number.isFinite(size.height) ? size : null,
     };
   } catch {

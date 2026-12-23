@@ -81,7 +81,7 @@ import type { AccountView } from "./catervasAccountLogic";
 import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
-import { inDesktopApp } from "./desktopApp";
+import { comeBackToApp, inDesktopApp, newSignInTab, showSignInPage } from "./desktopApp";
 import { checkedSignInPage } from "./signInPage";
 import { forgetPin, readPins } from "./pins";
 
@@ -955,6 +955,9 @@ class Store {
       const agent = message.agent as AgentView;
       const before = this.state.agents.find((other) => other.id === agent.id);
       const exists = before !== undefined;
+      // A sign-in to one of its services ended well in the browser.
+      const signedIn = (one: AgentView, name: string) => one.connectors?.find((each) => each.name === name)?.signedIn;
+      if (before?.connectors?.some((one) => one.signedIn === false && signedIn(agent, one.name) === true)) comeBackToApp();
       // A change waiting for the next start is over once the agent is no longer running.
       if (agent.state !== "running") this.clearRestart(agent.id);
       // An agent back from a restart, such as one Catervas made by itself to bring in
@@ -2373,14 +2376,13 @@ class Store {
    * there. The tab is opened at once, while the press still counts as the person's.
    */
   async signInAccount(): Promise<boolean> {
-    const tab = window.open("about:blank", "_blank");
+    const tab = newSignInTab();
     const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in"), "signInAccount");
     if (!started) {
       tab?.close();
       return false;
     }
-    if (tab) tab.location.href = started.url;
-    else window.location.href = started.url;
+    showSignInPage(tab, started.url);
     this.watchAccountLink();
     return true;
   }
@@ -2403,6 +2405,7 @@ class Store {
           this.set({ account: view });
           if (!view.linked) return;
           this.stopAccountWatch();
+          comeBackToApp();
           await this.loadAccount();
         })
         .catch(() => undefined);
@@ -2575,7 +2578,7 @@ class Store {
       const done = await this.setUpApp(provider);
       return done ? done.tab : undefined;
     }
-    return opened === undefined ? window.open("about:blank", "_blank") : opened;
+    return opened === undefined ? newSignInTab() : opened;
   }
 
 
@@ -2616,6 +2619,8 @@ class Store {
   }
 
   private keepClaudeConnectors(agentId: string, view: ClaudeConnectorsView): void {
+    // The person approved in the browser a moment ago.
+    if (this.state.claudeConnectors[agentId]?.account === null && view.account !== null) comeBackToApp();
     this.set({ claudeConnectors: { ...this.state.claudeConnectors, [agentId]: view } });
   }
 
@@ -2627,16 +2632,13 @@ class Store {
 
   /** Sign an agent in to Claude: Claude Code gives Anthropic's page, which opens in the tab that the press made. */
   async signInClaude(agentId: string): Promise<void> {
-    // The window of the desktop app has no tabs. It hands each page to the person's own browser.
-    const app = inDesktopApp();
-    const tab = app ? null : window.open("about:blank", "_blank");
+    const tab = newSignInTab();
     // Every screen that offers the sign-in shows its state from here on.
     if (!this.state.claudeConnectors[agentId]) void this.loadClaudeConnectors(agentId);
     const view = await this.changeClaude(agentId, "POST", "sign-in", {});
     const page = view?.signingIn?.page;
     // Without a page yet, or with tabs blocked, the tab Claude Connectors shows a link to it.
-    if (page && tab) tab.location.href = checkedSignInPage(page);
-    else if (page && app) window.open(checkedSignInPage(page), "_blank");
+    if (page && (tab || inDesktopApp())) showSignInPage(tab, checkedSignInPage(page));
     else tab?.close();
   }
 
@@ -2768,6 +2770,7 @@ class Store {
     const reading = setInterval(() => void this.loadModelCenter(agentId), 1500);
     try {
       this.keepModelCenter(agentId, await call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/chatgpt`, { way }));
+      comeBackToApp();
       return null;
     } catch (error) {
       if (isSignedOut(error)) this.set({ phase: "signed-out" });
@@ -3792,8 +3795,7 @@ class Store {
     if (tab === undefined) return;
     const started = await this.attempt(async () => ({ url: checkedSignInPage((await call<{ url: string }>("POST", `${base(agentId)}/connectors/${name}/sign-in`)).url) }), "signIn");
     if (!started) tab?.close();
-    else if (tab) tab.location.href = started.url;
-    else window.location.href = started.url;
+    else showSignInPage(tab, started.url);
   }
 
   async signOut(agentId: string, name: string): Promise<void> {
