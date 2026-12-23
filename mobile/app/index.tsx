@@ -78,14 +78,14 @@ function NewThread() {
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginHorizontal: 12, marginBottom: 6, paddingLeft: 12, paddingRight: 6, paddingVertical: 6, borderRadius: 18, borderCurve: "continuous", backgroundColor: colours.panel }}>
               <PlanMark kind={plan.kind} size={30} />
               <Words size={14} tone="ink2" style={{ flex: 1 }}>
-                {`${chosen.name} needs a sign-in to ${planWords(plan.kind).name} before its first message.`}
+                {`${chosen.name} is not signed in to ${planWords(plan.kind).name} yet.`}
               </Words>
               <Button onPress={() => router.push({ pathname: "/sign-in/[agent]", params: { agent: chosen.id } })} style={{ minHeight: 42, paddingVertical: 8, backgroundColor: colours.raised }}>
                 Sign in
               </Button>
             </View>
           )}
-          <MessageBox tall label="Message for a new thread" placeholder={`Ask ${chosen.name}…`} text={text} onText={setText} onSend={send} sending={sent !== null} disabled={!online || needsPlan} below={<AgentChoice />} />
+          <MessageBox tall label="Message for a new thread" placeholder={`Ask ${chosen.name}…`} text={text} onText={setText} onSend={send} sending={sent !== null} disabled={!online} below={<AgentChoice />} />
           </>
         ) : (
           loaded && (
