@@ -62,12 +62,12 @@ export function InstallFailed({
           </Button>
         )}
       </div>
-      {command !== null && (
+      {command !== null && problem.answered && (
         <div className="border-t border-line px-4 py-3">
-          <p className="text-ink-2">Or paste this line in a terminal. Then {then}.</p>
+          <p className="text-ink-2">You can also paste this line in a terminal. Then {then}.</p>
           <div className="mt-2 flex items-center gap-1 rounded-md border border-line bg-canvas py-1 pr-1 pl-3">
             <code className="min-w-0 flex-1 overflow-x-auto py-1 font-mono text-[12px] whitespace-nowrap text-ink select-all">{command}</code>
-            <CopyButton text={command} label="Copy the command" />
+            <CopyButton text={command} label="Copy command" />
           </div>
         </div>
       )}

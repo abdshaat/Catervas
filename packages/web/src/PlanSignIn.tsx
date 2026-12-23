@@ -57,7 +57,7 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
         <p className="flex flex-wrap items-center gap-2 text-ink-2">
           {WORDS.typeCode}
           <code className="rounded-md border border-line bg-canvas px-2 py-1 font-mono text-[15px] font-semibold tracking-wide text-ink select-all">{signingIn.code}</code>
-          <CopyButton text={signingIn.code} label="Copy the code" />
+          <CopyButton text={signingIn.code} label="Copy code" words="Copy code" />
         </p>
       ) : (
         <p className="text-pretty text-ink-2">{WORDS.waiting(name)}</p>

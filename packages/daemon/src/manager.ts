@@ -1007,10 +1007,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (view.installed && !view.update) return view;
     const said = installerSaid(result.output);
     const output = said === "" ? undefined : said;
-    if (view.update) {
-      const why = result.ok ? `Run "${view.update}" in a terminal, then try again.` : whyInstallFailed(result.output);
-      throw new CatervasError(502, `${name} is still too old for Catervas. ${why}`, output);
-    }
+    if (view.update) throw new CatervasError(502, `${name} is still too old for Catervas.${result.ok ? "" : ` ${whyInstallFailed(result.output)}`}`, output);
     throw new CatervasError(
       502,
       result.ok

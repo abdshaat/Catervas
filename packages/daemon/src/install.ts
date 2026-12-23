@@ -68,7 +68,7 @@ const REASONS: [RegExp, string][] = [
     "This computer could not reach the download page. Check your internet connection, then try again.",
   ],
   [/curl: \(22\)/, "The download page refused the request. Try again in a few minutes. Its maker does not offer it in every country."],
-  [/EACCES|EPERM|permission denied|operation not permitted|rejected by your operating system/i, "This computer did not let Catervas write into the folder of the program."],
+  [/EACCES|EPERM|permission denied|operation not permitted|rejected by your operating system/i, "This computer did not let Catervas write into your own folder for programs, ~/.local. Ask the person who looks after this computer."],
 ];
 
 /** Why an installation failed, in plain words. What the installer itself said goes beside it, never into it. */

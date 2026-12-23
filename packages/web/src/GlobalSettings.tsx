@@ -608,7 +608,7 @@ function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; on
                         <span className="font-mono">{backup.name}</span>
                       </span>
                     </span>
-                    <CopyButton text={restoreCommand(backup.name)} label={`Copy the command that puts back ${whenWords(backup.createdAt)}'s backup`} />
+                    <CopyButton text={restoreCommand(backup.name)} label={`Copy command that puts back ${whenWords(backup.createdAt)}'s backup`} />
                   </li>
                 ))}
               </ul>

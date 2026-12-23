@@ -278,6 +278,8 @@ export interface InstallProblem {
   words: string;
   /** What the installer itself said, or null when it said nothing. */
   output: string | null;
+  /** False when Catervas itself did not answer. A command for the program does not help then. */
+  answered: boolean;
 }
 
 export class HttpError extends Error {
@@ -3793,7 +3795,9 @@ class Store {
           await new Promise((resolve) => setTimeout(resolve, INSTALL_ASK_AGAIN_MS));
           continue;
         }
-        return { words: error instanceof Error ? error.message : "The installer did not finish.", output: error instanceof HttpError ? error.output : null };
+        // It can have changed something all the same, for example when the program that came is too old for Catervas.
+        if (!(error instanceof HttpError && error.status === 0)) await this.refreshHarnesses();
+        return { words: error instanceof Error ? error.message : "The installer did not finish.", output: error instanceof HttpError ? error.output : null, answered: !(error instanceof HttpError && error.status === 0) };
       }
     }
   }

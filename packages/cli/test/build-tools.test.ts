@@ -61,6 +61,17 @@ describe.runIf(LINUX)("the tools that Catervas is built with", () => {
     expect(build().said).toContain("sudo dnf install -y python3 make gcc-c++");
   });
 
+  it("sends a person who may not install programs to an administrator", () => {
+    fs.rmSync(path.join(bin, "sudo"));
+    fs.rmSync(path.join(bin, "id"));
+    program("id", "#!/bin/sh\necho 1000\n");
+    const { code, said } = build();
+    expect(code).toBe(1);
+    expect(said).toContain("An administrator of this computer must install them");
+    expect(said).toContain("  apt-get update && apt-get install -y python3 make g++");
+    expect(said).not.toContain("sudo");
+  });
+
   it("names the tools where it knows no command", () => {
     fs.rmSync(path.join(bin, "apt-get"));
     const { code, said } = build();

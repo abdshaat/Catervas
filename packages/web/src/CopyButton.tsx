@@ -2,8 +2,17 @@ import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./ui";
 
-/** A small button that copies a command, and says so for a moment. */
-export function CopyButton({ text, label }: { text: string; label: string }) {
+/** A small button that copies a command or a code, and says so for a moment. */
+export function CopyButton({
+  text,
+  label,
+  words = "Copy command",
+}: {
+  text: string;
+  /** What a screen reader says. It starts with the words on the button, so that voice control finds the button. */
+  label: string;
+  words?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -26,7 +35,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         }
       }}
     >
-      <span className="max-sm:sr-only">{copied ? "Copied" : "Copy command"}</span>
+      <span className="max-sm:sr-only">{copied ? "Copied" : words}</span>
     </Button>
   );
 }

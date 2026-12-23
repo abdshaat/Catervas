@@ -99,6 +99,16 @@ need_tools() {
     } >&2
     exit 1
   fi
+  if [ "$(id -u)" != "0" ] && ! command -v sudo >/dev/null 2>&1; then
+    {
+      echo "An administrator of this computer must install them with this command:"
+      echo
+      echo "  ${command//sudo /}"
+      echo
+      echo "Then run scripts/start.sh again."
+    } >&2
+    exit 1
+  fi
   if [ -t 0 ] && [ -t 2 ]; then
     {
       echo "This command installs them:"
