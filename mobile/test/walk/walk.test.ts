@@ -203,9 +203,9 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await seen("Asks you").waitFor();
   await phone.goto(app);
   // The first screen says it, and leads there.
-  await phone.getByRole("button", { name: "1 thing waits on you" }).waitFor();
+  await phone.getByRole("button", { name: "1 thing waits on you", exact: true }).waitFor();
   await shot(phone, "phone-home-waiting");
-  await phone.getByRole("button", { name: "1 thing waits on you" }).click();
+  await phone.getByRole("button", { name: "1 thing waits on you", exact: true }).click();
   await phone.getByRole("radio", { name: "Blue" }).waitFor();
   await shot(phone, "phone-waiting");
   await phone.getByRole("radio", { name: "Blue" }).click();
