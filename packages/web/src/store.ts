@@ -72,7 +72,7 @@ import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./wai
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
 import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
-import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
+import { NOT_ANSWERING, readLink, retryDelay, startWith, whyNotReceived } from "./connection";
 import { typesNow, updateRuns } from "./updateNoticeLogic";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
@@ -2184,7 +2184,7 @@ class Store {
       if (!response.ok) return { error: data.error ?? "The recording could not be turned into text." };
       return { text: data.text ?? "" };
     } catch {
-      return { error: NOT_ANSWERING };
+      return { error: await whyNotReceived("recording") };
     }
   }
 
@@ -3394,8 +3394,8 @@ class Store {
       method: "POST",
       headers: { "content-type": "application/octet-stream" },
       body: file,
-    }).catch(() => {
-      throw new HttpError(0, NOT_ANSWERING);
+    }).catch(async () => {
+      throw new HttpError(0, await whyNotReceived("file"));
     });
     const data = await response.json().catch(() => undefined);
     if (!response.ok) throw new HttpError(response.status, data?.error ?? "The file could not be attached.");
@@ -3408,8 +3408,8 @@ class Store {
       method: "POST",
       headers: { "content-type": file.type.startsWith("image/") ? file.type : "image/png" },
       body: file,
-    }).catch(() => {
-      throw new HttpError(0, NOT_ANSWERING);
+    }).catch(async () => {
+      throw new HttpError(0, await whyNotReceived("picture"));
     });
     const data = await response.json().catch(() => undefined);
     if (!response.ok) throw new HttpError(response.status, data?.error ?? "The picture could not be added.");

@@ -153,7 +153,7 @@ export function stillCatervas(info: DaemonInfo, commandLine: string | null, boot
   return commandLine === null || /catervas|\/(daemon|cli)\/dist\/main\.js/i.test(commandLine);
 }
 
-function commandLineOf(pid: number): string | null {
+export function commandLineOf(pid: number): string | null {
   try {
     if (fs.existsSync("/proc/self/cmdline")) return fs.readFileSync(`/proc/${pid}/cmdline`, "latin1").replaceAll("\0", " ");
     return execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 });
