@@ -111,11 +111,15 @@ export function keepBeforeUpdate(home: string, version: string, layout: number, 
     for (const { copy } of files(home)) if (fs.existsSync(copy) && !fs.existsSync(`${copy}-first`)) fs.renameSync(copy, `${copy}-first`);
   }
   const waiting: UnprovenUpdate = { from: state.version ?? null, to: version, at: Date.now(), tries: 1 };
-  const problem = roomForUpdate(home, options.free);
+  const worked = state.version !== undefined && { version: state.version };
   try {
+    const problem = roomForUpdate(home, options.free);
     if (problem) throw new Error(`There is not enough room on the disk. ${problem}`);
-    for (const { file, copy } of files(home)) {
-      fs.rmSync(copy, { force: true });
+    for (const { copy } of files(home)) fs.rmSync(copy, { force: true });
+    // Said before the copy is made, because much data takes a while, and who started Catervas must know to wait. Until
+    // the copy has its name, the data is as it was.
+    write(home, { ...worked, waiting });
+    for (const { file, copy } of files(home).reverse()) {
       if (!fs.existsSync(file)) continue;
       const fresh = `${copy}.new`;
       // Where the disk can, the copy shares its room with the file until one of them changes.
@@ -126,11 +130,10 @@ export function keepBeforeUpdate(home: string, version: string, layout: number, 
   } catch (error) {
     for (const { copy } of files(home)) for (const file of [copy, `${copy}.new`]) fs.rmSync(file, { force: true });
     // No update waits, so nothing is brought back from a copy that is not there.
-    write(home, { ...(state.version !== undefined && { version: state.version }) });
+    write(home, { ...worked });
     say(`Catervas ${version} starts without a copy of your data from before the update: ${(error as Error).message}`);
     return false;
   }
-  write(home, { ...(state.version !== undefined && { version: state.version }), waiting });
   say(`Catervas copied its data before version ${version} opens it for the first time.`);
   return true;
 }
@@ -152,16 +155,22 @@ export function unprovenUpdate(home: string): UnprovenUpdate | null {
 }
 
 /**
- * Put the data back as it was before an update that did not work. Catervas must not run. Answers false, and changes
- * nothing, when no such update waits: then the data is that of a version that worked.
+ * Put the data back as it was before an update that did not work. Catervas must not run. Answers false when there is
+ * nothing to put back: no such update waits, or it ended before its copy was whole, and so before it opened the data.
  */
 export function bringBack(home: string): boolean {
   const { waiting } = read(home);
   const [database] = files(home);
-  if (!waiting || !fs.existsSync(database!.copy)) return false;
+  if (!waiting) return false;
+  const back = { ...(waiting.from !== null && { version: waiting.from }) };
+  // The database is copied last, so without its copy the new version did not come to the data.
+  if (!fs.existsSync(database!.copy)) {
+    write(home, back);
+    return false;
+  }
   // The journal belongs to the database that goes. Beside the older one it would damage it.
   for (const leftover of ["-wal", "-shm"]) fs.rmSync(`${database!.file}${leftover}`, { force: true });
   for (const { file, copy } of files(home)) if (fs.existsSync(copy)) fs.renameSync(copy, file);
-  write(home, { ...(waiting.from !== null && { version: waiting.from }) });
+  write(home, back);
   return true;
 }
