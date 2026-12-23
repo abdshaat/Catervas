@@ -1,9 +1,15 @@
 <h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup.svg">
-    <img src="docs/brand/lockup-light.svg" alt="Catervas" height="96">
-  </picture>
+  <a href="https://catervas.com/products/catervas">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup.svg">
+      <img src="docs/brand/lockup-light.svg" alt="Catervas" height="96">
+    </picture>
+  </a>
 </h1>
+
+<p align="center">
+  <a href="https://catervas.com/products/catervas"><strong>Visit the Catervas website</strong></a>
+</p>
 
 <h3 align="center">Every project gets its own GitHub connection, connectors, skills and private context.</h3>
 
@@ -16,16 +22,16 @@
 <p align="center">
   <a href="https://docs.catervas.com"><strong>Docs</strong></a> ·
   <a href="https://docs.catervas.com/guide/getting-started">Get started</a> ·
-  <a href="https://catervas.com/products/catervas">Website</a> ·
   <a href="https://github.com/abdshaat/Catervas/issues">Issues</a>
 </p>
 
 Catervas runs on your computer. Give each project a workspace and connect the accounts that belong to it. Agents in that workspace share the project’s guides, decisions and skills. Each agent keeps its own conversations.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/dashboard-dark.svg">
-  <img src="docs/pictures/dashboard-light.svg" width="100%" alt="A drawing of the Catervas dashboard with a workspace called Catervas website, which has the Catervas logo. On the left, one sidebar with the places Home, Waiting on you, Settled, Artifacts and Schedule, and the workspace's agents. On the right, the workspace's Home: a greeting, a box to ask the agent to do something, two questions waiting on you and the newest changes, a document and a settled thread.">
-</picture>
+## See it in two minutes
+
+https://github.com/user-attachments/assets/6e32b6b8-bda0-4411-a2d2-e15bbef6a898
+
+The video has sound. The clients and their accounts in it are made up.
 
 ---
 
@@ -44,6 +50,11 @@ Each workspace chooses its own accounts for each service. For example, two clien
 Ask “What needs to happen before release?” in either workspace. All agents in Orchard can use Orchard’s release rule. All agents in Harbor can use Harbor’s rule. Each workspace keeps its project context private from other workspaces.
 
 ## What stays with the project
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/dashboard-dark.svg">
+  <img src="docs/pictures/dashboard-light.svg" width="100%" alt="A drawing of the Catervas dashboard with a workspace called Catervas website, which has the Catervas logo. On the left, one sidebar with the places Home, Waiting on you, Settled, Artifacts and Schedule, and the workspace's agents. On the right, the workspace's Home: a greeting, a box to ask the agent to do something, two questions waiting on you and the newest changes, a document and a settled thread.">
+</picture>
 
 - **GitHub and service accounts.** Connect the project’s repositories and services once. Its agents can open pull requests under the project’s GitHub identity.
 - **Skills.** Give Orchard a workspace skill for release checks. Any agent in Orchard can follow that checklist. Field Notes can keep a different one.
@@ -97,3 +108,5 @@ Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md). Every ch
 ## License
 
 [MIT](LICENSE). The ready-made skills that ship with Catervas keep their own licences, listed in [`NOTICE`](NOTICE).
+
+The names and logos of other services in the video belong to their owners. These companies do not sponsor or endorse Catervas.
