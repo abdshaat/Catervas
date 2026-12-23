@@ -544,7 +544,7 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
       <p className="mt-1 max-w-sm text-[13px] text-ink-2">
         {needsModel
           ? waits !== null
-            ? "First connect it to a model below. Your message waits here until then:"
+            ? "First connect it to a model below. Your message waits:"
             : "First connect it to a model below. Then you can write to it."
           : agent.state === "starting"
           ? `${agent.name} is waking up. Type a message below, and it goes as soon as ${agent.name} is ready.`
