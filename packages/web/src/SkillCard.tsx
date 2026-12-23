@@ -177,9 +177,14 @@ export function SkillCard({
     <dialog
       ref={dialog}
       aria-label={title}
-      onClose={onClose}
+      // React hands both on to a dialog that this card was opened from, which would close with it.
+      onClose={(event) => {
+        event.stopPropagation();
+        onClose();
+      }}
       onCancel={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         close();
       }}
       onClick={(event) => {
