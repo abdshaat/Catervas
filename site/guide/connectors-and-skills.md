@@ -271,6 +271,7 @@ Every connector of your Claude account is off at first. Switch on the ones that 
 - **The levels of access do not cover these connectors.** Claude Code asks you before it uses one, unless the agent's mode or approvals let it act alone.
 - **The plugins and skills of your Claude account stay out.** Only connectors reach the agent.
 - **Claude Code keeps the sign-in** in the agent's own folder on this computer. Catervas reads your email address, your plan and the names of your connectors, and not the sign-in.
+- **To show the address of a Gmail account**, Catervas looks at one conversation with an email that you sent, and keeps only the sender's address. It does this without a model. If you use Gmail with several addresses, it shows the one of that email.
 
 ### Give each workspace its own Google account
 
@@ -284,7 +285,7 @@ To give the second workspace its own Gmail, follow these steps:
 4. Sign in with the Google account for this workspace.
 5. Return to Catervas. The new account is now on for this workspace. The first workspace keeps its own.
 
-Both accounts show inside **Gmail**, each with the name of its workspace. If Catervas says that nothing new came from claude.ai, the sign-in there is not complete, or claude.ai is open with another Claude account.
+Both accounts show inside **Gmail**, each with its email address and the name of its workspace. A mailbox with no sent email shows only the name of the workspace. So do Google Calendar and Google Drive. If Catervas says that nothing new came from claude.ai, the sign-in there is not complete, or claude.ai is open with another Claude account.
 
 Claude can hold several accounts of Gmail, Google Calendar and Google Drive. This is a beta feature of Claude for the Free, Pro and Max plans. Of every other service, Claude holds one account. For many of those, such as Notion, the tab offers **Connect in Catervas**. Catervas's own connector then has a separate sign-in for that agent.
 

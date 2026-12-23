@@ -57,6 +57,11 @@ export interface RunOptions {
   outputLimit?: number;
   /** What the command reads, whole. Without it, it has nothing to read. Only for an agent on this computer. */
   input?: string;
+  /**
+   * Keeps the input open after `input`, for a command that answers line by line: called with each line it prints, it
+   * gives what to write next, null to end the input, or undefined to wait for more. Only on this computer too.
+   */
+  reply?: (line: string) => string | null | undefined;
   /** Stops the command and everything it started, as the time limit does. */
   signal?: AbortSignal;
 }

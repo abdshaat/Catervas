@@ -59,6 +59,90 @@ describe("the service of a connection", () => {
   });
 });
 
+describe("the address of a Gmail account", () => {
+  const AUTH = JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "ada@example.com", subscriptionType: "max" });
+  const gmail = (name: string, id: string) => ({ name: `claude.ai ${name}`, status: "connected", scope: "claudeai", config: { type: "claudeai-proxy", id, url: "https://gmailmcp.googleapis.com/mcp/v1" } });
+  const wrote = (sender: string, ...labelIds: string[]) => ({ sender, labelIds });
+  /** Mailboxes by connection: the thread that a search finds, as far as the search shows it, and the whole of it. */
+  type Mailbox = { shown: object[]; whole?: object[] } | "empty" | "broken";
+
+  /** One Claude account in agents "a" and "b" of two workspaces, with these mailboxes in it. */
+  function account(mailboxes: Record<string, Mailbox>) {
+    const kept = new Map<string, string>();
+    const asked: string[] = [];
+    let now = 1_000_000;
+    const list = stateOf(Object.keys(mailboxes).map((id, at) => gmail(at === 0 ? "Gmail" : `Gmail 1f2e3d4${at}`, id)));
+    const run = async (args: string[], reply?: (line: string) => string | null | undefined) => {
+      if (args[0] === "auth") return { code: 0, output: AUTH };
+      if (!reply) return { code: 0, output: list };
+      const { id } = JSON.parse(args.at(-1)!).mcpServers.mail;
+      const box = mailboxes[id]!;
+      const answer = (request_id: string, structuredContent: object) => reply(JSON.stringify({ type: "control_response", response: box === "broken" ? { subtype: "error", request_id, error: "no" } : { subtype: "success", request_id, response: { structuredContent } } }));
+      asked.push(id);
+      expect(reply("a line that is no answer")).toBeUndefined();
+      const more = answer("search_threads", { threads: typeof box === "string" ? [] : [{ id: "t1", messages: box.shown }] });
+      if (typeof more === "string") {
+        expect(JSON.parse(more).request).toMatchObject({ tool: "mcp__mail__get_thread", arguments: { threadId: "t1" } });
+        expect(answer("get_thread", { messages: (box as { whole?: object[] }).whole ?? [] })).toBeNull();
+      } else expect(more).toBeNull();
+      return { code: 0, output: "" };
+    };
+    const claude = new ClaudeConnectors(
+      {
+        hostSetting: (key: string) => kept.get(key) ?? null,
+        setHostSetting: (key: string, value: string) => void kept.set(key, value),
+        run: (_agent: string, args: string[], _ms: number, more?: { reply?: (line: string) => string | null | undefined }) => run(args, more?.reply),
+        addSource: () => undefined, removeSource: () => null, useSource: () => undefined, source: () => ({ otherKey: false, limitedUntil: null }),
+        changed: () => undefined, restart: () => undefined,
+        elsewhere: (agentId: string) => ["a", "b"].filter((id) => id !== agentId).map((id) => ({ id, agent: id, workspace: `Shop ${id}` })),
+      } as unknown as ConstructorParameters<typeof ClaudeConnectors>[0],
+      () => now,
+    );
+    const addresses = (agentId: string) => claude.view(agentId).connectors.map((each) => each.address);
+    return { claude, asked, kept, addresses, later: (ms: number) => void (now += ms) };
+  }
+
+  it("is the sender of a sent email, never of what others wrote in the same thread", async () => {
+    const { claude, addresses, kept } = account({
+      one: { shown: [wrote("Someone <someone@else.example>", "INBOX"), wrote("Ada <ada@shop.example>", "SENT")] },
+      // The search shows only the newest emails of a long thread, and none of them is the person's own.
+      two: { shown: [wrote("client@else.example", "INBOX")], whole: [wrote("old@two.example", "SENT"), wrote("ada@two.example", "SENT"), wrote("client@else.example", "INBOX")] },
+    });
+    await claude.refresh("a");
+    await vi.waitFor(() => expect(addresses("a")).toEqual(["ada@shop.example", "ada@two.example"]));
+    expect([...kept.values()].join()).not.toContain("else.example");
+  });
+
+  it("stays unknown for a mailbox with no sent email, which is looked at again a day later", async () => {
+    const { claude, addresses, asked, later } = account({ one: "empty", two: "broken" });
+    const look = async () => {
+      await claude.refresh("a");
+      // Each read waits for the look after the one before it.
+      await claude.refresh("a");
+      await claude.refresh("a");
+    };
+    await look();
+    expect(addresses("a")).toEqual([null, null]);
+    expect(asked.filter((id) => id === "one")).toHaveLength(1);
+    // One that could not be read is tried at the next look.
+    expect(asked.filter((id) => id === "two").length).toBeGreaterThan(1);
+    later(25 * 60 * 60_000);
+    await look();
+    expect(asked.filter((id) => id === "one")).toHaveLength(2);
+  });
+
+  it("is looked for only where it is on or has to be told apart, and shows to the other workspace too", async () => {
+    const { claude, addresses, asked } = account({ one: { shown: [wrote("ada@shop.example", "SENT")] } });
+    for (const agent of ["a", "b", "a", "b"]) await claude.refresh(agent);
+    expect(asked).toEqual([]);
+    claude.allow("a", "one", true);
+    await vi.waitFor(() => expect(addresses("a")).toEqual(["ada@shop.example"]));
+    await claude.refresh("b");
+    expect(claude.view("b").connectors).toMatchObject([{ address: "ada@shop.example", usedBy: { agent: "a", workspace: "Shop a" } }]);
+    expect(asked).toEqual(["one"]);
+  });
+});
+
 describe("a switch pressed while Catervas reads the account", () => {
   const AUTH = JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "ada@example.com", subscriptionType: "max" });
   const LIST = stateOf([{ name: "claude.ai Gmail", status: "connected", scope: "claudeai", config: { type: "claudeai-proxy", id: "srv_Gmail", url: "https://service.example/Gmail" } }]);
@@ -105,7 +189,7 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
   const post = (id: string, what: string, body: unknown = {}) => client.call<ClaudeConnectorsView>("POST", `/api/agents/${id}/claude-connectors/${what}`, body);
   /** A connector by its fixed id, which the stand-in makes from the name unless a line gives one. */
   const allow = (id: string, name: string, on: boolean) => client.call<ClaudeConnectorsView>("PUT", `/api/agents/${id}/claude-connectors/allowed`, { id: name.startsWith("srv_") ? name : `srv_${name}`, on });
-  const row = (name: string, more: object = {}) => ({ id: `srv_${name}`, name, service: name, state: "ready", on: false, usedBy: null, ...more });
+  const row = (name: string, more: object = {}) => ({ id: `srv_${name}`, name, service: name, address: null, state: "ready", on: false, usedBy: null, ...more });
   /** The options that Claude Code gets with each conversation. */
   const options = async (agent: AgentView) => JSON.parse(await say(agent, "session-meta")).claudeCode.options;
   /** An agent in a workspace of its own. */
@@ -269,7 +353,7 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     await post(first.id, "refresh");
     await post(second.id, "refresh");
     expect(await gmail(first)).toEqual([
-      { id: "srv_two", name: "Gmail", service: "Gmail", state: "ready", on: false, usedBy: { agent: second.name, workspace: "Client two" } },
+      { id: "srv_two", name: "Gmail", service: "Gmail", address: null, state: "ready", on: false, usedBy: { agent: second.name, workspace: "Client two" } },
       row("Gmail", { state: "problem", on: true }),
     ]);
     expect((await options(first)).mcpServers["claude-gmail"].id).toBe("srv_Gmail");
