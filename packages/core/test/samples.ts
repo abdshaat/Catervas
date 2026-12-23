@@ -87,6 +87,16 @@ export const samples = {
   jpeg: () => join(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), new Uint8Array(16)),
   gif: () => encoder.encode("GIF89a\u0001\u0000\u0001\u0000"),
   webp: () => join(encoder.encode("RIFF"), new Uint8Array([4, 0, 0, 0]), encoder.encode("WEBPVP8 ")),
+  /** The openings of real clips that ffmpeg made, one for each way a video file is built. */
+  mp4: () => join(new Uint8Array([0, 0, 0, 0x20]), encoder.encode("ftypisom"), new Uint8Array([0, 0, 2, 0]), encoder.encode("isomiso2avc1mp41"), new Uint8Array([0, 0, 0, 8]), encoder.encode("free")),
+  quicktime: () => join(new Uint8Array([0, 0, 0, 0x14]), encoder.encode("ftypqt  "), new Uint8Array([0, 0, 2, 0]), encoder.encode("qt  "), new Uint8Array([0, 0, 0, 8]), encoder.encode("wide")),
+  /** A QuickTime film from before files opened with their type. */
+  olderQuicktime: () => join(new Uint8Array([0, 0, 0, 8]), encoder.encode("wide"), new Uint8Array([0, 0, 7, 0x84]), encoder.encode("mdat")),
+  webm: () => join(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 1, 0x42, 0xf7, 0x81, 1, 0x42, 0xf2, 0x81, 4, 0x42, 0xf3, 0x81, 8, 0x42, 0x82, 0x84]), encoder.encode("webm")),
+  matroska: () => join(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0xa3, 0x42, 0x86, 0x81, 1, 0x42, 0xf7, 0x81, 1, 0x42, 0xf2, 0x81, 4, 0x42, 0xf3, 0x81, 8, 0x42, 0x82, 0x88]), encoder.encode("matroska")),
+  avi: () => join(encoder.encode("RIFF"), new Uint8Array([0x0e, 0x28, 0, 0]), encoder.encode("AVI LIST")),
+  wmv: () => join(new Uint8Array([0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9, 0, 0xaa, 0, 0x62, 0xce, 0x6c]), new Uint8Array(16)),
+  mpeg: () => join(new Uint8Array([0, 0, 1, 0xba, 0x44, 0, 4, 0, 4, 1]), new Uint8Array(16)),
   /** The opening of a Windows program, which someone might rename to `.pdf`. */
   program: () => join(encoder.encode("MZ"), new Uint8Array([0x90, 0, 3, 0, 0, 0, 4, 0]), new Uint8Array(54)),
   text: (text: string) => encoder.encode(text),

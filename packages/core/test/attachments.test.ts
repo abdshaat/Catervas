@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ACCEPTED_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
+  MAX_VIDEO_BYTES,
   attachmentBytesProblem,
   attachmentKind,
   attachmentNoteLine,
@@ -15,9 +16,10 @@ import {
 import { join, samples, zipOf } from "./samples.js";
 
 describe("the kinds of file a message can carry", () => {
-  it("are the seventeen the design names, each in a group", () => {
+  it("are the seventeen the design names and ten kinds of video, each in a group", () => {
     expect(ACCEPTED_ATTACHMENTS.map((each) => each.extension).sort()).toEqual(
-      [".pdf", ".docx", ".xlsx", ".pptx", ".doc", ".xls", ".ppt", ".csv", ".tsv", ".txt", ".md", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif"].sort(),
+      [".pdf", ".docx", ".xlsx", ".pptx", ".doc", ".xls", ".ppt", ".csv", ".tsv", ".txt", ".md", ".json", ".png", ".jpg", ".jpeg", ".webp", ".gif",
+        ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".mpg", ".mpeg", ".3gp"].sort(),
     );
     expect(attachmentKind("budget.XLSX")?.group).toBe("table");
     expect(attachmentKind("deck.ppt")?.group).toBe("slides");
@@ -25,6 +27,8 @@ describe("the kinds of file a message can carry", () => {
     expect(attachmentKind("notes.json")?.group).toBe("text");
     expect(attachmentKind("contract.pdf")?.group).toBe("document");
     expect(attachmentKind("cat.webp")?.group).toBe("picture");
+    expect(attachmentKind("Holiday.MOV")?.group).toBe("video");
+    expect(attachmentKind("clip.mpeg")?.extension).toBe(".mpeg");
   });
 
   it("refuse any other ending, and a name that is only an ending", () => {
@@ -32,7 +36,7 @@ describe("the kinds of file a message can carry", () => {
     expect(attachmentProblem("NOTES.MD", 10)).toBeNull();
     expect(attachmentProblem("setup.exe", 10)).toBe(wrongKindSentence());
     expect(attachmentProblem("archive.zip", 10)).toBe(wrongKindSentence());
-    expect(attachmentProblem("clip.mp4", 10)).toBe(wrongKindSentence());
+    expect(attachmentProblem("song.mp3", 10)).toBe(wrongKindSentence());
     expect(attachmentProblem(".md", 10)).not.toBeNull();
   });
 
@@ -48,6 +52,21 @@ describe("the kinds of file a message can carry", () => {
     expect(MAX_ATTACHMENT_BYTES).toBe(20 * 1024 * 1024);
     expect(attachmentProblem("a.pdf", MAX_ATTACHMENT_BYTES)).toBeNull();
     expect(attachmentProblem("a.pdf", 21 * 1024 * 1024)).toContain("larger than 20 MB");
+  });
+
+  it("let only a video be larger than 20 MB, up to 500 MB", () => {
+    expect(MAX_VIDEO_BYTES).toBe(500 * 1024 * 1024);
+    for (const { extension, group } of ACCEPTED_ATTACHMENTS) {
+      const problem = attachmentProblem(`a${extension}`, MAX_ATTACHMENT_BYTES + 1);
+      if (group === "video") expect([extension, problem]).toEqual([extension, null]);
+      else expect(problem).toContain("larger than 20 MB");
+    }
+    expect(attachmentProblem("a.mp4", MAX_VIDEO_BYTES)).toBeNull();
+    expect(attachmentProblem("a.mp4", MAX_VIDEO_BYTES + 1)).toBe("That video is larger than 500 MB, which is the most that can be attached.");
+  });
+
+  it("can be held to a smaller limit, for a way in that carries less", () => {
+    expect(attachmentProblem("a.mp4", MAX_ATTACHMENT_BYTES + 1, MAX_ATTACHMENT_BYTES)).toContain("larger than 20 MB");
   });
 });
 
@@ -71,6 +90,17 @@ describe("a file's bytes", () => {
       ["a.jpeg", samples.jpeg()],
       ["a.webp", samples.webp()],
       ["a.gif", samples.gif()],
+      ["a.mp4", samples.mp4()],
+      ["a.m4v", samples.mp4()],
+      ["a.3gp", samples.mp4()],
+      ["a.mov", samples.quicktime()],
+      ["old.mov", samples.olderQuicktime()],
+      ["a.webm", samples.webm()],
+      ["a.mkv", samples.matroska()],
+      ["a.avi", samples.avi()],
+      ["a.wmv", samples.wmv()],
+      ["a.mpg", samples.mpeg()],
+      ["a.mpeg", samples.mpeg()],
     ];
     for (const [name, bytes] of good) expect([name, attachmentBytesProblem(name, bytes)]).toEqual([name, null]);
   });
@@ -81,6 +111,21 @@ describe("a file's bytes", () => {
     );
     expect(attachmentBytesProblem("photo.png", samples.jpeg())).toContain("not a PNG picture file");
     expect(attachmentBytesProblem("a.doc", samples.pdf())).toContain("not an older Word file");
+  });
+
+  it("of a video must be a video of that kind", () => {
+    expect(attachmentBytesProblem("a.mp4", samples.program())).toBe(
+      "That file's name ends in .mp4, but the file inside is not an MP4 video file, so it was not attached.",
+    );
+    expect(attachmentBytesProblem("a.mp4", samples.webm())).toContain("not an MP4 video file");
+    expect(attachmentBytesProblem("a.webm", samples.matroska())).toContain("not a WebM video file");
+    expect(attachmentBytesProblem("a.avi", samples.webp())).toContain("not an AVI video file");
+    expect(attachmentBytesProblem("a.mov", samples.text("plain words"))).toContain("not a QuickTime video file");
+  });
+
+  it("of a video are known from its opening alone, with its whole size given beside it", () => {
+    expect(attachmentBytesProblem("a.mp4", samples.mp4(), MAX_VIDEO_BYTES)).toBeNull();
+    expect(attachmentBytesProblem("a.mp4", samples.mp4(), MAX_VIDEO_BYTES + 1)).toContain("larger than 500 MB");
   });
 
   it("of a newer Office kind must hold that kind's part, not another's", () => {

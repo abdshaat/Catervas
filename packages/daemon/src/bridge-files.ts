@@ -1,11 +1,12 @@
-import { attachmentProblem, attachmentSize, MAX_ATTACHMENTS, tooManySentence, type AgentEvent } from "@catervas/core";
+import { attachmentKind, attachmentProblem, attachmentSize, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_VIDEO_BYTES, tooManySentence, type AgentEvent } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import type { AgentManager } from "./manager.js";
 
 /**
  * Files carried between Slack or Discord and an agent. What comes in goes through the same checks and the same
  * saving as a file attached in the chat: each one is taken as an upload, which checks its bytes, and the message
- * then names the uploads. What the agent gives with give_file goes out as an upload in the chat service.
+ * then names the uploads. A file from a chat service is held in memory on its way, so that a video is held to the
+ * limit of the other kinds here. What the agent gives with give_file goes out as an upload in the chat service.
  */
 
 /** A file attached to a message in Slack or Discord, before its bytes are fetched. */
@@ -46,9 +47,11 @@ export async function takeIncoming(
       refused.push(`"${name}" was not passed on. ${tooManySentence()}`);
       continue;
     }
-    const early = attachmentProblem(name, file.bytes);
+    const early = attachmentProblem(name, file.bytes, MAX_ATTACHMENT_BYTES);
     if (early) {
-      refused.push(`"${name}" was not passed on. ${early}`);
+      const largeVideo = attachmentKind(name)?.group === "video" && file.bytes <= MAX_VIDEO_BYTES;
+      const instead = largeVideo ? ` Open Catervas and attach it in the chat there, where a video can be up to ${attachmentSize(MAX_VIDEO_BYTES)}.` : "";
+      refused.push(`"${name}" was not passed on. ${early}${instead}`);
       continue;
     }
     let bytes: Uint8Array;

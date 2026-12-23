@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { refusalSentence, tooLargeSentence } from "@catervas/core";
+import { refusalSentence } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 
 /**
@@ -182,10 +182,6 @@ export function answerError(error: unknown, url: string, tooLarge: () => Caterva
   if ((error as { code?: string }).code === "FST_ERR_CTP_BODY_TOO_LARGE" && /\/files(\?|$)/.test(url)) {
     const refusal = tooLarge();
     return { status: refusal.status, body: { error: refusal.message } };
-  }
-  // So is a file attached to a message.
-  if ((error as { code?: string }).code === "FST_ERR_CTP_BODY_TOO_LARGE" && /\/uploads(\?|$)/.test(url)) {
-    return { status: 413, body: { error: tooLargeSentence() } };
   }
   const status = (error as { statusCode?: number }).statusCode;
   if (status !== undefined && status < 500) return { status, body: { error: (error as Error).message } };
