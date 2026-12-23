@@ -265,14 +265,28 @@ If your browser is on another computer than Catervas, press **Get a code from Cl
 
 ### Choose what the agent can use
 
-Every connector of your Claude account is off at first. Switch on the ones that this agent needs. Your other agents do not get them, even when they are signed in to the same Claude account.
-
-After you switch a connector on or off, the agent starts again and its task carries on. If you switch one off, Catervas refuses it at once.
+Every connector of your Claude account is off at first. Switch on the ones that this agent needs. After you switch a connector on or off, the agent starts again and its task carries on.
 
 - **While a connector is on, the agent thinks with your Claude plan** before the other keys in its Model center. If the plan reaches its limit, the agent moves to the next key, and the connectors pause until the limit ends.
 - **The levels of access do not cover these connectors.** Claude Code asks you before it uses one, unless the agent's mode or approvals let it act alone.
 - **The plugins and skills of your Claude account stay out.** Only connectors reach the agent.
 - **Claude Code keeps the sign-in** in the agent's own folder on this computer. Catervas reads your email address, your plan and the names of your connectors, and not the sign-in.
+
+### Give each workspace its own Google account
+
+You can sign in to the same Claude account in several workspaces. A connected account still belongs to one workspace only. When one workspace has your Gmail on, the others show **Used by** and the name of that workspace, and cannot switch it on.
+
+To give the second workspace its own Gmail, follow these steps:
+
+1. Open the agent of the second workspace, then its **Claude Connectors** tab.
+2. Beside Gmail, press **Connect another account**. The page of your connectors at claude.ai opens.
+3. Open **Gmail** there, and press **Add another account**.
+4. Sign in with the Google account for this workspace.
+5. Return to Catervas. The new account is now on for this workspace. The first workspace keeps its own.
+
+Claude can hold several accounts of Gmail, Google Calendar and Google Drive. This is a beta feature of Claude for the Free, Pro and Max plans. Of every other service, Claude holds one account. For many of those, such as Notion, the tab offers **Connect in Catervas**. Catervas's own connector then has a separate sign-in for that agent.
+
+If Claude names two accounts "Gmail" and "Gmail (2)", these names can change when you remove one of them. Catervas goes by the account itself, so each workspace keeps the account that you gave it.
 
 If you signed the agent in to Claude already, for example in its chat, the tab shows your connectors at once. **Sign out** in the same tab removes the sign-in and every choice, and the agent loses that Claude plan too. To disconnect a service itself, use claude.ai.
 
@@ -299,7 +313,7 @@ If the agent has a ChatGPT plan already, for example from its chat, the tab show
 
 **Your connectors and skills** lists what you added in ChatGPT, with one switch each. A service such as Linear can bring a connector and skills. Its one switch is for both. **Comes with ChatGPT**, at the end, holds the tools that ChatGPT gives to everyone, such as Sites.
 
-Everything is off at first. Switch on what this agent needs. Your other agents do not get it, even when they use the same ChatGPT account. After a change, the agent starts again and its task carries on.
+Everything is off at first. Switch on what this agent needs. A connector of one ChatGPT account belongs to one workspace only. Another workspace on the same account shows **Used by** and the name of that workspace. For a separate connector, sign in there with another ChatGPT account. After a change, the agent starts again and its task carries on.
 
 - **Before this tab existed, a Codex agent on a ChatGPT plan had every connector and plugin of that account.** Now it has none until you switch one on.
 - **While something is on, the agent thinks with this ChatGPT plan first.** If the plan reaches its limit, the agent goes on with its next plan, without these connectors and skills. If an agent has two ChatGPT plans, the tab shows the first one.

@@ -12,6 +12,8 @@ export interface StartOptions {
   systemPrompt?: string;
   /** Settings of the program itself, given with every conversation (see RunnerLaunch.programSettings). */
   programSettings?: Record<string, unknown>;
+  /** See RunnerLaunch.programServers. */
+  programServers?: Record<string, unknown>;
   /** For a container: the commands that install the harness into the agent's image. */
   install?: string[];
 }
@@ -53,6 +55,8 @@ export interface RunOptions {
   env?: Record<string, string>;
   timeoutMs?: number;
   outputLimit?: number;
+  /** What the command reads, whole. Without it, it has nothing to read. Only for an agent on this computer. */
+  input?: string;
   /** Stops the command and everything it started, as the time limit does. */
   signal?: AbortSignal;
 }

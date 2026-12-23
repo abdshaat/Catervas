@@ -131,7 +131,7 @@ const SteerBody = z.object({ text: z.string().refine((text) => text.trim() !== "
 const UploadQuery = z.object({ name: z.string().min(1).max(300) });
 const OptionBody = z.object({ value: z.string().min(1) });
 const ClaudeCodeBody = z.object({ code: z.string().trim().min(4).max(2000) });
-const ClaudeAllowedBody = z.object({ name: z.string().min(1).max(200), on: z.boolean() });
+const ClaudeAllowedBody = z.object({ id: z.string().min(1).max(200), on: z.boolean() });
 const ChatGptAllowedBody = z.object({ id: z.string().min(1).max(300), on: z.boolean() });
 const SlackBody = z.object({ appToken: z.string().min(1), botToken: z.string().min(1) });
 const PermissionBody = z.object({
@@ -1118,8 +1118,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/choose", async (request) => claude.choose(of(request)));
     routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/refresh", async (request) => claude.refresh(of(request)));
     routes.put<{ Params: Params }>("/api/agents/:id/claude-connectors/allowed", async (request) => {
-      const { name, on } = ClaudeAllowedBody.parse(request.body);
-      return claude.allow(of(request), name, on);
+      const { id, on } = ClaudeAllowedBody.parse(request.body);
+      return claude.allow(of(request), id, on);
     });
   }
   // The connectors and skills of the person's own ChatGPT account, which is a plan of the agent's Model center.

@@ -15,7 +15,7 @@ import { store } from "../src/store";
 const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, connectors: [], chatgptConnectors: true, state: "running" } as unknown as AgentView;
 const base: ChatGptConnectorsView = { account: null, items: [], checkedAt: null, checking: false, problem: null, justAdded: [], otherKey: false, limitedUntil: null };
 const account = { sourceId: "msrc_1", name: "ChatGPT ada@example.com" };
-const item = (name: string, more: Partial<ChatGptItem> = {}): ChatGptItem => ({ id: name.toLowerCase(), name, about: null, connector: true, skills: [], on: false, builtIn: false, page: null, ...more });
+const item = (name: string, more: Partial<ChatGptItem> = {}): ChatGptItem => ({ id: name.toLowerCase(), name, about: null, connector: true, skills: [], on: false, builtIn: false, page: null, usedBy: null, ...more });
 const draw = (view: Partial<ChatGptConnectorsView>, more: object = {}) => {
   vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), chatgptConnectors: { ag_1: { ...base, ...view } }, ...more });
   return renderToStaticMarkup(createElement(ChatGptConnectors, { agent }));
@@ -51,6 +51,12 @@ describe("the tab", () => {
     expect(html.indexOf("Sites")).toBeGreaterThan(html.indexOf("Comes with ChatGPT"));
     // The owner does not want the Model center on this page (22 December 2026).
     expect(html).not.toContain("Model center");
+  });
+
+  it("gives no switch to a connector that another workspace has", () => {
+    const html = draw({ account, checkedAt: 1, items: [item("Gmail", { usedBy: { agent: "Leo", workspace: "Client one" } })] });
+    expect(html).toContain("Used by Client one");
+    expect(html).not.toContain('role="switch"');
   });
 
   it("says that the account is read only until it was, and then that nothing was added", () => {

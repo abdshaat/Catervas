@@ -188,6 +188,8 @@ export class AcpConnection implements HarnessConnection {
     recordsDir: string | null = null,
     /** Settings of the program itself, which its helper joins to those in its settings files. */
     private readonly programSettings?: Record<string, unknown>,
+    /** Connections of the person's own account with the program's maker, which only the program itself can make. */
+    private readonly programServers: Record<string, unknown> = {},
   ) {
     this.waiting = new WaitingTracker((sessionId, items) => this.emit(sessionId, { type: "waiting.update", items }), recordsDir);
     onLines(input, (line) => this.onLine(line));
@@ -275,13 +277,14 @@ export class AcpConnection implements HarnessConnection {
    * Claude Code's helper passes on what a subagent says only when asked to, with the session option
    * `forwardSubagentText` (claude-agent-acp 0.102.0). Without it the person sees a subagent's steps and never its words
    * (card kcard_e92066c12f). Each piece comes marked with the subagent's Agent call, so it is kept out of the main reply.
-   * The session option `settings` carries what Catervas sets for this agent, such as which connectors of the person's
-   * Claude account stay off, so that nothing is written into the program's own settings file.
+   * The session option `settings` carries what Catervas sets for this agent, so that nothing is written into the
+   * program's own settings file, and `mcpServers` the connections of the person's Claude account that are on for it.
    */
   private claudeCodeParams(): { _meta?: { claudeCode: { options: Record<string, unknown> } } } {
     const options = {
       ...(this.harnessId === "claude-code" && { forwardSubagentText: true }),
       ...(this.programSettings && { settings: this.programSettings }),
+      ...(Object.keys(this.programServers).length > 0 && { mcpServers: this.programServers }),
     };
     return Object.keys(options).length > 0 ? { _meta: { claudeCode: { options } } } : {};
   }
