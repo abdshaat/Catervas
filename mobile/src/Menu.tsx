@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { BackHandler, Pressable, ScrollView, View, useWindowDimensions } from "react-native";
-import Animated, { Easing, FadeOut, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
 import { Icon } from "./drawings";
 import { useColours } from "./theme";
 import { tick } from "./touch";
@@ -44,7 +45,6 @@ const listen = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
-export const closeMenu = (): void => set(null);
 
 /** A ref for the button, and a function that opens a menu from it. */
 export function useMenu(): { button: RefObject<ComponentRef<typeof View> | null>; openMenu: (label: string, items: MenuItem[], options?: { width?: number; end?: boolean }) => void } {
@@ -57,13 +57,14 @@ export function useMenu(): { button: RefObject<ComponentRef<typeof View> | null>
 
 export function MenuHost() {
   const menu = useSyncExternalStore(listen, () => open, () => open);
-  return menu ? <Menu menu={menu} /> : null;
+  // Another menu is another one from its start, also while the one before it goes.
+  return menu ? <Menu key={`${menu.at.x}/${menu.at.y}/${menu.label}`} menu={menu} onGone={() => open === menu && set(null)} /> : null;
 }
 
 const GAP = 6;
 const EDGE = 12;
 
-function Menu({ menu }: { menu: Open }) {
+function Menu({ menu, onGone }: { menu: Open; onGone: () => void }) {
   const colours = useColours();
   const screen = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -74,15 +75,24 @@ function Menu({ menu }: { menu: Open }) {
   const left = Math.min(Math.max(menu.end ? at.x + at.width - width : at.x, EDGE), screen.width - width - EDGE);
   const shown = useSharedValue(0);
   const [gone, setGone] = useState(false);
+  /** While it fades, the menu takes no touch, so that the next one reaches what is under it. */
+  const leave = () => {
+    if (gone) return;
+    setGone(true);
+    shown.value = withTiming(0, { duration: 120 }, () => {
+      "worklet";
+      scheduleOnRN(onGone);
+    });
+  };
   useEffect(() => {
     shown.value = withTiming(1, { duration: 190, easing: Easing.bezier(0.2, 0.9, 0.3, 1) });
-    const back = BackHandler.addEventListener("hardwareBackPress", () => (closeMenu(), true));
+    const back = BackHandler.addEventListener("hardwareBackPress", () => (leave(), true));
     return () => back.remove();
-  }, [shown]);
+  }, []);
   const grow = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ translateY: (1 - shown.value) * (above ? 8 : -8) }, { scale: 0.94 + shown.value * 0.06 }] }));
   return (
-    <Animated.View exiting={FadeOut.duration(120)} pointerEvents={gone ? "none" : "auto"} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close the menu" onPress={closeMenu} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} />
+    <View pointerEvents={gone ? "none" : "auto"} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close the menu" onPress={leave} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} />
       <Animated.View
         accessibilityViewIsModal
         accessibilityLabel={menu.label}
@@ -103,9 +113,8 @@ function Menu({ menu }: { menu: Open }) {
                 accessibilityLabel={item.detail ? `${item.title}, ${item.detail}` : item.title}
                 onPress={() => {
                   if (gone) return;
-                  setGone(true);
                   tick();
-                  closeMenu();
+                  leave();
                   item.onPress();
                 }}
                 style={({ pressed }) => ({ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, borderCurve: "continuous", backgroundColor: pressed ? colours.active : "transparent" })}
@@ -128,6 +137,6 @@ function Menu({ menu }: { menu: Open }) {
           ))}
         </ScrollView>
       </Animated.View>
-    </Animated.View>
+    </View>
   );
 }
