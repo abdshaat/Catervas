@@ -78,7 +78,7 @@ jobs:
         run: node scripts/runtime/update.mjs
       - run: pnpm install --frozen-lockfile && node scripts/build.mjs
         working-directory: desktop
-      - run: pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version") -c.mac.identity=-
+      - run: pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version") -c.mac.identity=- -c.mac.entitlements=mac/entitlements.unsigned.plist -c.mac.entitlementsInherit=mac/entitlements.unsigned.plist
         working-directory: desktop
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
       - uses: actions/upload-artifact@v4
@@ -91,7 +91,7 @@ jobs:
         run: |
           node ../scripts/runtime/next.mjs 99.0.0 darwin-arm64
           node scripts/build.mjs
-          pnpm exec electron-builder --publish never --dir -c.extraMetadata.version=99.0.0 -c.mac.identity=- -c.directories.output=../release/next
+          pnpm exec electron-builder --publish never --dir -c.extraMetadata.version=99.0.0 -c.mac.identity=- -c.mac.entitlements=mac/entitlements.unsigned.plist -c.mac.entitlementsInherit=mac/entitlements.unsigned.plist -c.directories.output=../release/next
       - run: bash desktop/e2e/mac.sh
       - name: Walk through the app
         timeout-minutes: 12
