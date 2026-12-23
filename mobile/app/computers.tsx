@@ -1,13 +1,13 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Linking, View } from "react-native";
-import { phone } from "../../src/app";
-import { Icon } from "../../src/drawings";
-import { signInOffered } from "../../src/browser";
-import { usePhone } from "../../src/phone";
-import { Place } from "../../src/screen";
-import { useSignIn } from "../../src/signIn";
-import { Button, Heading, Row, Words } from "../../src/ui";
+import { phone } from "../src/app";
+import { Icon } from "../src/drawings";
+import { signInOffered } from "../src/browser";
+import { usePhone } from "../src/phone";
+import { Place } from "../src/screen";
+import { useSignIn } from "../src/signIn";
+import { Button, Heading, Row, Words } from "../src/ui";
 
 /** The computer that this phone shows, the others, and the account. */
 export default function Computers() {
@@ -17,7 +17,7 @@ export default function Computers() {
   const [asking, setAsking] = useState(false);
   const shown = computers.find((each) => each.id === current);
   return (
-    <Place title="Computers" connection={false}>
+    <Place title="Computers">
       <View accessibilityRole="radiogroup" accessibilityLabel="The computer on this phone">
         {computers.map((computer, index) => (
           <Row

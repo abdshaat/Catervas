@@ -1,4 +1,4 @@
-import { connectorTool, type ChatAnswer, type StoredEvent, type ThreadReason, type ThreadState } from "@catervas/core";
+import { connectorTool, type ChatAnswer, type StoredEvent, type ThreadReason, type ThreadRequest, type ThreadState } from "@catervas/core";
 import type { LinkState, PhoneAgent, PhonePermission, PhoneQuestion } from "@catervas/remote";
 import type { ChatItem } from "../../packages/web/src/chatLogic";
 import { stepWords } from "../../packages/web/src/chatSteps";
@@ -95,6 +95,16 @@ export function needsYou(threads: readonly PhoneThread[], waiting: readonly Wait
 /** The unsettled threads of one reason, newest change first. */
 export function threadsOf(threads: readonly PhoneThread[], reason: ThreadReason): PhoneThread[] {
   return threads.filter((thread) => !thread.state.settled && thread.state.reason === reason).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+}
+
+/** What came of a settled thread, from its newest request with a result: the first line, where a link keeps its words only. */
+export function cameTo(requests: readonly Pick<ThreadRequest, "state" | "result" | "endedAt">[]): string | null {
+  const newest = [...requests].sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0));
+  for (const request of newest) {
+    const line = request.state === "closed" ? "Closed by you" : request.result?.split("\n").map((each) => each.trim()).find((each) => each !== "");
+    if (line) return line.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "");
+  }
+  return null;
 }
 
 export type ToolItem = Extract<ChatItem, { kind: "tool" }>;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ComponentRef, type ReactNode, type Ref } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { Icon, type IconName } from "./drawings";
 import { FONT, useColours, useWorkspaceColour, type Colours } from "./theme";
@@ -19,18 +19,18 @@ export function Words({ children, size = 16, tone = "ink", bold, medium, lines, 
 }
 
 /** The large title of a place, or of the first screen. */
-export function Title({ children, size = 28 }: { children: string; size?: number }) {
+export function Title({ children, size = 28, centre }: { children: string; size?: number; centre?: boolean }) {
   return (
-    <Text accessibilityRole="header" style={{ color: useColours().ink, fontFamily: FONT.title, fontSize: size, lineHeight: Math.round(size * 1.2), letterSpacing: size * -0.025 }}>
+    <Text accessibilityRole="header" style={{ color: useColours().ink, fontFamily: FONT.title, fontSize: size, lineHeight: Math.round(size * 1.2), letterSpacing: size * -0.025, textAlign: centre ? "center" : "left" }}>
       {children}
     </Text>
   );
 }
 
 /** The heading of a part of a list, with the mark of a state or of a workspace before it. */
-export function Heading({ children, mark }: { children: string; mark?: ReactNode }) {
+export function Heading({ children, mark, first }: { children: string; mark?: ReactNode; /** The first of the page needs no room above it. */ first?: boolean }) {
   return (
-    <View style={styles.heading}>
+    <View style={[styles.heading, first && { marginTop: 0 }]}>
       {mark}
       <Text accessibilityRole="header" style={{ flex: 1, color: useColours().ink3, fontFamily: FONT.bold, fontSize: 14, lineHeight: 20 }}>
         {children}
@@ -70,6 +70,37 @@ export function Button({ children, onPress, kind = "plain", icon, disabled, busy
         </>
       )}
     </Pressable>
+  );
+}
+
+/** A button that is only a symbol, with its words for a screen reader. */
+export function IconButton({ icon, label, onPress, tone = "ink", size = 22, disabled, children, ref }: { icon: IconName; label: string; onPress: () => void; tone?: keyof Colours; size?: number; disabled?: boolean; children?: ReactNode; ref?: Ref<ComponentRef<typeof View>> }) {
+  const colours = useColours();
+  return (
+    <Pressable
+      ref={ref}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: disabled === true }}
+      disabled={disabled}
+      hitSlop={4}
+      onPress={onPress}
+      style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? colours.active : "transparent", opacity: disabled ? 0.4 : 1 })}
+    >
+      <Icon name={icon} size={size} tone={tone} />
+      {children}
+    </Pressable>
+  );
+}
+
+/** How many things wait on the person. */
+export function Count({ children }: { children: number }) {
+  return (
+    <View style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: useColours().waiting }}>
+      <Text allowFontScaling={false} style={{ color: "#FFFFFF", fontFamily: FONT.bold, fontSize: 12, lineHeight: 16 }}>
+        {children > 99 ? "99+" : children}
+      </Text>
+    </View>
   );
 }
 
@@ -125,18 +156,18 @@ export function Pill({ children }: { children: string }) {
   );
 }
 
-export function Tile({ name, colour }: { name: string; colour: string | undefined }) {
+export function Tile({ name, colour, size = 22 }: { name: string; colour: string | undefined; size?: number }) {
   return (
-    <View style={{ width: 22, height: 22, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: useWorkspaceColour(colour) }}>
-      <Text allowFontScaling={false} style={{ color: "#FFFFFF", fontFamily: FONT.bold, fontSize: 12, lineHeight: 16 }}>
+    <View style={{ width: size, height: size, borderRadius: size * 0.27, borderCurve: "continuous", alignItems: "center", justifyContent: "center", backgroundColor: useWorkspaceColour(colour) }}>
+      <Text allowFontScaling={false} style={{ color: "#FFFFFF", fontFamily: FONT.bold, fontSize: size * 0.55, lineHeight: size * 0.73 }}>
         {name.trim().charAt(0).toUpperCase()}
       </Text>
     </View>
   );
 }
 
-/** A row that opens something. Its words are never cut: a long title takes a second line. */
-export function Row({ title, before, state, detail, after, first, selected, onPress }: { title: string; before?: ReactNode; state?: ReactNode; detail?: ReactNode; after?: ReactNode; first?: boolean; selected?: boolean; onPress: () => void }) {
+/** A row that opens something. A long title takes a second line. `lines` ends one that has no end of its own. */
+export function Row({ title, lines, before, state, detail, after, first, selected, onPress }: { title: string; lines?: number; before?: ReactNode; state?: ReactNode; detail?: ReactNode; after?: ReactNode; first?: boolean; selected?: boolean; onPress: () => void }) {
   const colours = useColours();
   return (
     <Pressable
@@ -149,7 +180,7 @@ export function Row({ title, before, state, detail, after, first, selected, onPr
       {before}
       <View style={styles.grow}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Words medium style={{ flex: 1, lineHeight: 22 }}>
+          <Words medium {...(lines !== undefined && { lines })} style={{ flex: 1, lineHeight: 22 }}>
             {title}
           </Words>
           {state}
