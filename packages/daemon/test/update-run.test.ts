@@ -52,6 +52,12 @@ describe("what is kept of an update", () => {
     expect(updateUnderWay(home)).toBeNull();
   });
 
+  it("does not outlive a restart of the computer, where its number belongs to another program", () => {
+    writeUpdateRun(home, { ...run, boot: "another start" });
+    expect(updateUnderWay(home)).toBeNull();
+    expect(readUpdateRun(home)?.phase).toBe("failed");
+  });
+
   it("is not under way after its end", () => {
     writeUpdateRun(home, { ...run, phase: "done" });
     expect(updateUnderWay(home)).toBeNull();
@@ -116,7 +122,18 @@ describe("a running Catervas", () => {
     }
   });
 
-  it("forgets a failed update when a newer release than that one is there", async () => {
+  it("tells of a failed update to a release that came out after the last question to GitHub", async () => {
+    saved();
+    const client = await boot(home, undefined, { updates: { install: copyWith(REPORT), off: false } });
+    try {
+      writeUpdateRun(home, { version: "0.1.4", from: "0.1.2", pid: 1, startedAt: 5, phase: "failed", words: "No." });
+      expect((await client.call<UpdateNews>("GET", "/api/update")).run).toMatchObject({ version: "0.1.4", words: "No." });
+    } finally {
+      await client.daemon.close();
+    }
+  });
+
+  it("forgets a failed update when that version runs by now", async () => {
     saved();
     const failed = { from: "0.1.2", pid: 1, startedAt: 5, phase: "failed" as const, words: "No." };
     const client = await boot(home, undefined, { updates: { install: copyWith(REPORT), off: false } });
