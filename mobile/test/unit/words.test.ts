@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PhoneAgent, PhonePermission } from "@catervas/remote";
 import { readAccount, readComputers, underAnotherKey, withAccountComputers, withComputer } from "../../src/computers";
 import type { PhoneThread } from "../../src/phone";
-import { ago, agentState, answered, answeredWords, cameTo, isPlan, linkWords, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, withSteps, type ToolItem } from "../../src/words";
+import { ago, agentState, answered, answeredWords, cameTo, isPlan, linkWords, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, whenWords, withSteps, type ToolItem } from "../../src/words";
 
 const agent: PhoneAgent = { id: "ag_1", name: "Website-agent", program: "claude-code", groupId: "grp_1", state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [] };
 const permission: PhonePermission = {
@@ -144,4 +144,12 @@ describe("what came of a settled thread", () => {
     expect(cameTo([request("settled", null, 1)])).toBeNull();
     expect(cameTo([])).toBeNull();
   });
+});
+
+it("tells a moment to come in the phone's own time", () => {
+  const now = new Date(2026, 11, 22, 20).getTime();
+  expect(whenWords(new Date(2026, 11, 22, 23, 0).getTime(), now)).toBe("today, 23:00");
+  expect(whenWords(new Date(2026, 11, 23, 9, 30).getTime(), now)).toBe("tomorrow, 09:30");
+  expect(whenWords(new Date(2026, 11, 26, 9, 0).getTime(), now)).toBe("Saturday, 09:00");
+  expect(whenWords(new Date(2027, 0, 9, 9, 0).getTime(), now)).toBe("9 Jan, 09:00");
 });

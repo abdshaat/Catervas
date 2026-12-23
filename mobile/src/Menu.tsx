@@ -27,6 +27,8 @@ export interface MenuItem {
   onPress: () => void;
 }
 interface Open {
+  /** Each opening is a menu of its own, also when the one before it still fades. */
+  number: number;
   label: string;
   items: MenuItem[];
   /** Where the button is on the screen. */
@@ -36,6 +38,7 @@ interface Open {
 }
 
 let open: Open | null = null;
+let opened = 0;
 const listeners = new Set<() => void>();
 const set = (next: Open | null) => {
   open = next;
@@ -51,14 +54,13 @@ export function useMenu(): { button: RefObject<ComponentRef<typeof View> | null>
   const button = useRef<ComponentRef<typeof View>>(null);
   return {
     button,
-    openMenu: (label, items, { width = 280, end = false } = {}) => button.current?.measureInWindow((x, y, w, height) => set({ label, items, at: { x, y, width: w, height }, width, end })),
+    openMenu: (label, items, { width = 280, end = false } = {}) => button.current?.measureInWindow((x, y, w, height) => set({ number: ++opened, label, items, at: { x, y, width: w, height }, width, end })),
   };
 }
 
 export function MenuHost() {
   const menu = useSyncExternalStore(listen, () => open, () => open);
-  // Another menu is another one from its start, also while the one before it goes.
-  return menu ? <Menu key={`${menu.at.x}/${menu.at.y}/${menu.label}`} menu={menu} onGone={() => open === menu && set(null)} /> : null;
+  return menu ? <Menu key={menu.number} menu={menu} onGone={() => open === menu && set(null)} /> : null;
 }
 
 const GAP = 6;

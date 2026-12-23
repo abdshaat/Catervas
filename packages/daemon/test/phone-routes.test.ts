@@ -10,11 +10,20 @@ describe("what a phone may ask", () => {
     expect([...PHONE_ROUTES].sort()).toEqual([
       "GET /api/agents",
       "GET /api/agents/:id",
+      "GET /api/agents/:id/plan",
       "GET /api/agents/:id/sessions",
       "GET /api/agents/:id/sessions/:session/history",
       "GET /api/groups",
+      "GET /api/groups/:id/artifacts",
+      "GET /api/groups/:id/artifacts/:artifact",
+      "GET /api/groups/:id/jobs",
+      "GET /api/groups/:id/services",
       "GET /api/groups/:id/threads",
+      "GET /api/harnesses",
       "POST /api/agents/:id/permissions/:permission",
+      "POST /api/agents/:id/plan/code",
+      "POST /api/agents/:id/plan/sign-in",
+      "POST /api/agents/:id/plan/stop",
       "POST /api/agents/:id/sessions",
       "POST /api/agents/:id/sessions/:session/cancel",
       "POST /api/agents/:id/sessions/:session/prompt",
@@ -23,6 +32,11 @@ describe("what a phone may ask", () => {
       "POST /api/agents/:id/sessions/:session/steer",
       "POST /api/agents/:id/start",
       "POST /api/agents/:id/stop",
+      "POST /api/groups/:id/services/:name/sign-in",
+      "POST /api/jobs/:id/run",
+      "POST /api/new-workspace",
+      "POST /api/services/signed-in",
+      "PUT /api/jobs/:id/switch",
     ]);
   });
 
@@ -48,6 +62,22 @@ describe("what a phone may ask", () => {
     ["POST", "/api/agents"],
     ["GET", "/api/agents/ag_1/export"],
     ["GET", "/api/agents/ag_1/model-center"],
+    // Keys, and what a sign-in left behind, are for the computer only. So is everything that takes something away.
+    ["POST", "/api/agents/ag_1/model-center/keys"],
+    ["DELETE", "/api/agents/ag_1/claude-connectors/account"],
+    ["GET", "/api/connectors"],
+    ["POST", "/api/connectors"],
+    ["POST", "/api/groups/grp_1/connectors"],
+    ["PUT", "/api/groups/grp_1/connectors/notion/keys"],
+    ["DELETE", "/api/groups/grp_1/connectors/notion/sign-in"],
+    ["PATCH", "/api/groups/grp_1"],
+    ["DELETE", "/api/groups/grp_1"],
+    ["POST", "/api/groups"],
+    ["GET", "/api/items/page_1"],
+    ["PUT", "/api/items/page_1/content"],
+    ["DELETE", "/api/items/page_1"],
+    ["PUT", "/api/jobs/job_1"],
+    ["POST", "/api/groups/grp_1/services/../sign-in"],
     ["GET", "/api/agents/ag_1/terminal"],
     ["GET", "/api/stream"],
     ["GET", "/agent/ag_1/git"],
@@ -98,7 +128,11 @@ describe("what a phone is shown", () => {
   });
 
   it("hears only the kinds of change its screens use", () => {
-    for (const type of ["modelCenter", "itemChanged", "members", "presence", "jobs", "first-use", "spending", undefined]) expect(phoneLive({ type })).toBeNull();
+    for (const type of ["members", "presence", "first-use", "spending", "chatgptConnectors", undefined]) expect(phoneLive({ type })).toBeNull();
     expect(phoneLive({ type: "removed", agentId: "ag_1", secret: "x" })).toEqual({ type: "removed", agentId: "ag_1" });
+    // Of a sign-in, a page and the schedule it hears only that they changed.
+    expect(phoneLive({ type: "claudeConnectors", agentId: "ag_1", account: "x" })).toEqual({ type: "plan", agentId: "ag_1" });
+    expect(phoneLive({ type: "itemChanged", groupId: "grp_1", id: "page_1", entry: { name: "x" } })).toEqual({ type: "artifacts", groupId: "grp_1" });
+    expect(phoneLive({ type: "jobs", jobs: [{ name: "x" }] })).toEqual({ type: "jobs" });
   });
 });

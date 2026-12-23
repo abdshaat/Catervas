@@ -40,6 +40,8 @@ export const Sidebar = memo(function Sidebar() {
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 20 }} showsVerticalScrollIndicator={false}>
         {row("clock", "Waiting on you", "/waiting", count > 0 ? <Count>{count}</Count> : undefined)}
         {space?.id !== LOOSE && row("ok", "Settled", "/settled")}
+        {space?.id !== LOOSE && row("copies", "Artifacts", "/artifacts")}
+        {space?.id !== LOOSE && row("timer", "Schedule", "/schedule")}
         <Words size={13} bold tone="ink3" style={{ marginTop: 22, marginBottom: 4, paddingHorizontal: 12 }}>
           Agents
         </Words>
@@ -76,7 +78,7 @@ function Line({ icon, words, on, end, onPress }: { icon: IconName; words: string
 function SpaceMenu({ space, spaces, waiting }: { space: Space | null; spaces: Space[]; waiting: Record<string, number> }) {
   const colours = useColours();
   const { button, openMenu } = useMenu();
-  const { open } = useNav();
+  const { open, apart } = useNav();
   const { hide } = useSidebar();
   const elsewhere = Object.entries(waiting).some(([id, count]) => id !== space?.id && count > 0);
   const choose = (id: string) => {
@@ -93,7 +95,8 @@ function SpaceMenu({ space, spaces, waiting }: { space: Space | null; spaces: Sp
       onPress={() =>
         openMenu(
           "Workspaces",
-          spaces.map((each) => ({
+          [
+          ...spaces.map((each) => ({
             key: each.id,
             title: each.name,
             mark: <Tile name={each.name} colour={each.colour} size={26} />,
@@ -101,6 +104,14 @@ function SpaceMenu({ space, spaces, waiting }: { space: Space | null; spaces: Sp
             end: waiting[each.id] ? <Count>{waiting[each.id]!}</Count> : undefined,
             onPress: () => choose(each.id),
           })),
+          { key: "new", title: "New workspace", mark: <Icon name="plus" tone="ink2" />, apart: true, onPress: () => apart("/new-workspace") },
+          ...(space && space.id !== LOOSE
+            ? [
+                { key: "plans", title: "Claude and ChatGPT", detail: "Sign in its agents", mark: <Icon name="person" tone="ink2" />, onPress: () => open("/sign-ins") },
+                { key: "connectors", title: "Connectors", detail: `For ${space.name}`, mark: <Icon name="plug" tone="ink2" />, onPress: () => open("/connectors") },
+              ]
+            : []),
+          ],
           { width: 292 },
         )
       }

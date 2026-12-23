@@ -16,7 +16,8 @@ import { Sidebar } from "../src/Sidebar";
 import { useColours } from "../src/theme";
 
 /** Screens with one thing to do, which close by their own button. The sidebar does not open over them. */
-const APART = ["/add"];
+const APART = [/^\/add$/, /^\/new-workspace$/, /^\/sign-in\//, /^\/service\//];
+const SHEETS = ["add", "new-workspace", "sign-in/[agent]", "service/[name]"];
 
 export default function Layout() {
   const colours = useColours();
@@ -37,7 +38,7 @@ export default function Layout() {
   return (
     <>
       <StatusBar style="auto" />
-      <Shell locked={!known || APART.includes(path)} sidebar={<Sidebar />}>
+      <Shell locked={!known || APART.some((each) => each.test(path))} sidebar={<Sidebar />}>
         {/* A swipe from left to right belongs to the sidebar on every screen, so it is not also a way back. */}
         <Stack
           screenOptions={({ route }) => ({
@@ -47,7 +48,9 @@ export default function Layout() {
             contentStyle: { backgroundColor: colours.canvas },
           })}
         >
-          <Stack.Screen name="add" options={{ presentation: "modal", animation: "slide_from_bottom", gestureEnabled: true }} />
+          {SHEETS.map((name) => (
+            <Stack.Screen key={name} name={name} options={{ presentation: "modal", animation: "slide_from_bottom", gestureEnabled: true }} />
+          ))}
         </Stack>
       </Shell>
       <MenuHost />
