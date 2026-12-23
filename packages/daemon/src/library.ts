@@ -5,6 +5,7 @@ import { ConnectorConfig } from "@catervas/core";
 import { shelfConnector, skillCatalogDir, skillCatalogEntries } from "./catalog.js";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
+import { SKILL_NAME, SKILL_TEXT, copySkill, readSkill, sameSkill, skillInstructions, type SkillContents } from "./skill-files.js";
 import type { Store } from "./store.js";
 import { WHITEBOARD_LEFT_CONNECTOR, WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
 import { JOBS_CONNECTOR } from "./job-runs.js";
@@ -17,10 +18,12 @@ export interface LibraryConnector {
 export interface SkillInfo {
   name: string;
   description: string;
+  /** The agent that made it, for a skill that came to the shelf from an agent. */
+  by?: { id: string; name: string };
 }
 
 export const SkillInput = z.object({
-  name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "Use lowercase letters, digits and dashes."),
+  name: z.string().regex(SKILL_NAME, "Use lowercase letters, digits and dashes."),
   description: z.string().max(1024).refine((text) => text.trim() !== "", "Write what the skill is for."),
   /** The instructions themselves, in Markdown. */
   body: z.string().refine((text) => text.trim() !== "", "Write the skill's instructions."),
@@ -83,8 +86,14 @@ export function skillDescription(text: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
+/** The name at the top of a SKILL.md file, or null when it gives none that a skill's folder can have. */
+export function skillName(text: string): string | null {
+  const name = /^name:[ \t]*(["']?)([^"'\r\n]*)\1[ \t]*$/m.exec(/^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "")?.[2]?.trim();
+  return name !== undefined && SKILL_NAME.test(name) ? name : null;
+}
+
 /** Marks a skill folder that Catervas put into a harness's skills folder, so it can be taken out again. */
-const MARKER = ".catervas-skill";
+export const MARKER = ".catervas-skill";
 
 /**
  * The shared shelf of connectors and skills. An agent never uses these
@@ -93,12 +102,15 @@ const MARKER = ".catervas-skill";
  */
 export class Library {
   private readonly skillsRoot: string;
+  /** Which agent made each skill that came from one, beside the skills, so that a copy given away does not carry it. */
+  private readonly makersFile: string;
 
   constructor(
     private readonly store: Store,
     catervasHome: string,
   ) {
     this.skillsRoot = path.join(catervasHome, "library", "skills");
+    this.makersFile = path.join(catervasHome, "library", "skill-makers.json");
   }
 
   /** The shelf, each connector as it is given to an agent or a workspace from now on. */
@@ -156,13 +168,82 @@ export class Library {
     } catch {
       return [];
     }
+    const makers = this.makers();
     const skills: SkillInfo[] = [];
     for (const name of names) {
       const file = path.join(this.skillsRoot, name, "SKILL.md");
-      if (!fs.existsSync(file)) continue;
-      skills.push({ name, description: skillDescription(fs.readFileSync(file, "utf8")) });
+      if (name.startsWith(".") || !fs.existsSync(file)) continue;
+      skills.push({ name, description: skillDescription(fs.readFileSync(file, "utf8")), ...(makers[name] && { by: makers[name] }) });
     }
     return skills;
+  }
+
+  private makers(): Record<string, { id: string; name: string }> {
+    try {
+      return JSON.parse(fs.readFileSync(this.makersFile, "utf8")) as Record<string, { id: string; name: string }>;
+    } catch {
+      return {};
+    }
+  }
+
+  private setMaker(name: string, by: { id: string; name: string } | null): void {
+    const { [name]: before, ...makers } = this.makers();
+    if (!by && !before) return;
+    fs.writeFileSync(this.makersFile, `${JSON.stringify({ ...makers, ...(by && { [name]: by }) }, null, 2)}\n`);
+  }
+
+  /** A skill of the shelf as its card shows it. */
+  readSkill(name: string, file?: string): SkillContents {
+    const dir = this.skillDir(name);
+    return readSkill(dir, { name, description: skillDescription(skillInstructions(dir) ?? "") }, file);
+  }
+
+  /** A ready-made skill as its card shows it, before anyone has it. */
+  readCatalogSkill(name: string, file?: string): SkillContents {
+    const entry = skillCatalogEntries().find((candidate) => candidate.name === name);
+    if (!entry) throw new CatervasError(404, `There is no ready-made skill named "${name}".`);
+    return readSkill(path.join(skillCatalogDir(), "skills", entry.name), { name, description: entry.description }, file);
+  }
+
+  /**
+   * How a skill of an agent stands to the shelf: on it already, on it but changed by the agent since, or why it
+   * cannot go there. The shelf keeps one skill for each name, and a ready-made skill's name stays that skill's,
+   * because an agent is given the shelf's copy in place of the ready-made one.
+   */
+  standing(name: string, dir: string, agentId: string): { onShelf: boolean; changed: boolean; cannot: string | null } {
+    const no = (cannot: string) => ({ onShelf: false, changed: false, cannot });
+    if (!SKILL_NAME.test(name)) return no("Its folder's name can hold only lowercase letters, digits and dashes.");
+    if (skillCatalogEntries().some((entry) => entry.name === name)) return no(`Catervas has a ready-made skill named "${name}". Give this one another name first.`);
+    const shelved = path.join(this.skillsRoot, name);
+    if (!fs.existsSync(shelved)) return { onShelf: false, changed: false, cannot: null };
+    const same = sameSkill(dir, shelved);
+    if (!same && this.makers()[name]?.id !== agentId) return no(`Catervas Skills & Connectors already has another skill named "${name}".`);
+    return { onShelf: true, changed: !same, cannot: null };
+  }
+
+  /**
+   * Put a skill that an agent has on the shelf, with all its files, and keep which agent made it. What is there stays
+   * unless `replace` is given, and then only when it came from the same agent. It is given to nobody.
+   */
+  addSkillFrom(dir: string, name: string, by: { id: string; name: string }, replace = false): SkillInfo {
+    const description = skillDescription(skillInstructions(dir) ?? "");
+    if (description === "") throw new CatervasError(400, `The skill "${name}" has no description at the top of its ${SKILL_TEXT}. An agent reads it to decide when to use the skill.`);
+    const { onShelf, changed, cannot } = this.standing(name, dir, by.id);
+    if (cannot) throw new CatervasError(409, cannot);
+    if (onShelf && !(replace && changed)) throw new CatervasError(409, `Catervas Skills & Connectors already has the skill "${name}".`);
+    fs.mkdirSync(this.skillsRoot, { recursive: true });
+    // Copied beside its place first, so that the shelf never holds half a skill.
+    const target = path.join(this.skillsRoot, name);
+    const arriving = fs.mkdtempSync(path.join(this.skillsRoot, ".arriving-"));
+    try {
+      copySkill(dir, path.join(arriving, "new"));
+      if (onShelf) fs.renameSync(target, path.join(arriving, "old"));
+      fs.renameSync(path.join(arriving, "new"), target);
+    } finally {
+      fs.rmSync(arriving, { recursive: true, force: true });
+    }
+    this.setMaker(name, by);
+    return { name, description, by };
   }
 
   addSkill(input: SkillInput): SkillInfo {
@@ -191,6 +272,7 @@ export class Library {
   removeSkill(name: string): void {
     this.skillDir(name);
     fs.rmSync(path.join(this.skillsRoot, name), { recursive: true, force: true });
+    this.setMaker(name, null);
   }
 
   /** Give an agent its own copy of one of the ready-made skills, straight from the catalogue, leaving the shelf as it is. */
@@ -237,7 +319,8 @@ export class Library {
 /**
  * Make a harness's skills folder hold exactly the skills the agent can use:
  * its own, and those of its group. Each is named with the folder its copy is
- * kept in. Skills the harness or the user put there by other means are left alone.
+ * kept in. Skills the harness, the agent or the user put there by other means are left alone, also when Catervas has
+ * one of the same name to give: the agent's own is the one it uses, and its files may be nowhere else.
  */
 export function syncSkills(skills: { name: string; dir: string }[], harnessSkillsDir: string): void {
   fs.mkdirSync(harnessSkillsDir, { recursive: true });
@@ -249,7 +332,7 @@ export function syncSkills(skills: { name: string; dir: string }[], harnessSkill
     const source = path.join(dir, name);
     if (!fs.existsSync(source)) continue;
     const destination = path.join(harnessSkillsDir, name);
-    fs.rmSync(destination, { recursive: true, force: true });
+    if (fs.lstatSync(destination, { throwIfNoEntry: false })) continue;
     fs.cpSync(source, destination, { recursive: true });
     fs.writeFileSync(path.join(destination, MARKER), "");
   }

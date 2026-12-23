@@ -189,6 +189,8 @@ export interface HarnessAdapter {
   profileEnv?(paths: AgentPaths, detected: DetectedHarness): Record<string, string>;
   /** The folder inside the agent's profile where this harness looks for skills, if it has one. */
   skillsDir?(paths: AgentPaths): string;
+  /** Other folders there where it looks for skills, and where Catervas never puts any; the agent may make its own there. */
+  moreSkillsDirs?(paths: AgentPaths): string[];
   /** The harness's own instructions and settings files for an agent, for editing in the dashboard. */
   files?(paths: AgentPaths): HarnessFile[];
   /**

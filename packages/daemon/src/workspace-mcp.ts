@@ -1,3 +1,4 @@
+import type { SkillInfo } from "./library.js";
 import { mailTool } from "./mail-provider.js";
 import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool } from "./thread-tools.js";
 import type { Threads } from "./threads.js";
@@ -64,6 +65,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     offers.threads
       ? "- Questions for the person go on Waiting on you, never inside a page. A decision, a question, or something only they can do: ask_the_person, one question per call, then end your reply. A quick question while they are talking with you in this chat: ask_in_chat. A connector sign-in: ask_to_sign_in."
       : "- A quick question for the person while they are talking with you in this chat, never inside a page: ask_in_chat. A connector sign-in: ask_to_sign_in.",
+    "- A skill you made that other agents can use too: add_skill.",
     "- Anything that should happen on a schedule, cron jobs too: a job, with create_job. Change one with update_job.",
     ...(offers.goal ? ["- The goal the person set for the workspace: read_goal, and report_goal to say how it stands."] : []),
     ...(offers.designSystem
@@ -172,6 +174,18 @@ const BASE_TOOLS = [
         reason: { type: "string", description: 'One plain sentence on why, shown on the card, such as "Sign in to Notion so that I can read your meeting notes." Left out, the card only asks to sign in.' },
       },
       required: ["connector"],
+    },
+  },
+  {
+    name: "add_skill",
+    description:
+      'Put a skill you made in Catervas Skills & Connectors, with all its files, so that the person sees it there and can give it to other agents. A skill is a folder with a file SKILL.md, whose top gives its name and a description of when to use it; its other files, such as scripts, references and pictures, go with it. Use it when you made or finished a skill and the person asked for one to keep or to share. Every workspace of this Catervas can be given it, so first take out what belongs to one project or client: names, addresses, keys and paths of your own folders. It gives the skill to no agent: the person does that. It never replaces a skill that is there already; for a newer one, tell the person to open your Skills tab and press Update on the skill. Example: {"skill": "cut-a-film"}.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        skill: { type: "string", description: 'The name of a skill in your home folder\'s skills, or the path of the skill\'s folder inside your project folder, such as "skills/cut-a-film".' },
+      },
+      required: ["skill"],
     },
   },
   {
@@ -690,6 +704,8 @@ export interface WorkspaceCaller {
    * the card cannot be shown at all, as for askInChat. Left out where the host cannot show such a card.
    */
   askToSignIn?: ((connector: string, reason: unknown) => Promise<string>) | string;
+  /** Put a skill the agent made on this Catervas's shelf, with add_skill. Left out where there is no shelf. */
+  addSkill?: (skill: string) => SkillInfo;
   /** Show a question asked with ask_the_person in the conversation this call came from too. Left out where it cannot. */
   showAskedCard?: (groupId: string, cardId: string) => void;
   /**
@@ -977,6 +993,19 @@ async function callTool(
       if (!name) throw new CatervasError(400, 'Give "connector": the name of the connector to sign in to, as your Connectors list names it.');
       const title = await askToSignIn(name, args.reason);
       return `The person sees a card in the chat with a button to sign in to ${title}. End your reply now. "I signed in" or "Not now" comes as their next message in this conversation.`;
+    }
+    case "add_skill": {
+      if (!caller.addSkill) throw new CatervasError(409, "This Catervas keeps no skills to share. Tell the person where the skill is in your project folder instead.");
+      const skill = text(args, "skill")?.trim();
+      if (!skill) throw new CatervasError(400, 'Give "skill": the name of a skill in your home folder, or the path of the skill\'s folder.');
+      let added: SkillInfo;
+      try {
+        added = caller.addSkill(skill);
+      } catch (error) {
+        if (!(error instanceof CatervasError) || error.status !== 409 || !/already has the skill/.test(error.message)) throw error;
+        throw new CatervasError(409, `${error.message} It stays as it is. If yours is newer, tell the person to open your Skills tab and press Update on the skill.`);
+      }
+      return `The skill "${added.name}" is in Catervas Skills & Connectors, under Yours. No other agent has it yet: tell the person that they can give it to one from there.`;
     }
     case "list_items": {
       // Only a page this agent has read can be changed since it read it; a page it never read is simply new to it.
