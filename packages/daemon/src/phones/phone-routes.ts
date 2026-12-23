@@ -22,7 +22,7 @@ export const PHONE_ROUTES: readonly string[] = [
   "POST /api/agents/:id/stop",
   // A new workspace with its agent, and the programs that an agent can run on.
   "GET /api/harnesses",
-  "POST /api/groups",
+  "POST /api/new-workspace",
   // Sign-ins, in the few steps of phone-setup.ts.
   "GET /api/agents/:id/plan",
   "POST /api/agents/:id/plan/sign-in",
@@ -33,8 +33,7 @@ export const PHONE_ROUTES: readonly string[] = [
   "POST /api/services/signed-in",
   // What the workspace made, to read, and its schedule.
   "GET /api/groups/:id/artifacts",
-  "GET /api/items/:id",
-  "GET /api/items/:id/sheet",
+  "GET /api/groups/:id/artifacts/:artifact",
   "GET /api/groups/:id/jobs",
   "PUT /api/jobs/:id/switch",
   "POST /api/jobs/:id/run",

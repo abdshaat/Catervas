@@ -567,6 +567,11 @@ export class WorkspaceManager {
     return this.signIn.begin(id, name, connector);
   }
 
+  /** Refuses with the reason when the workspace no longer has this connector. */
+  checkSignInConnector(id: string, name: string): void {
+    this.host.signInConnectorOf(this.groupHolder(this.groupSpec(id)), name);
+  }
+
   async groupSignOut(id: string, name: string): Promise<GroupView> {
     this.host.signInConnectorOf(this.groupHolder(this.groupSpec(id)), name);
     await this.signIn.signOut(id, name);

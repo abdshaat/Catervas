@@ -87,7 +87,7 @@ The sign-in stays on your computer, with that agent only.
 
 Every agent of the workspace can then use the service. Some services, such as those with **Continue with Google**, refuse to open inside an app. Then press **The page does not work here**. The page opens in the browser of your phone. After you approve, the browser shows a page that does not open. Copy the address of that page and paste it in the app.
 
-The list holds the services that sign in on a page. A connector that needs a key is added on your computer.
+The list holds the services that sign in on a page. A connector that needs a key is added on your computer. A connector without a sign-in stays in the list under **Needs a sign-in**. Remove it on your computer, if you do not want it.
 
 A phone cannot read or enter your keys. It cannot remove a connector, change a setting, export anything or open a command line. It also cannot delete an agent or add another phone.
 

@@ -9,6 +9,7 @@ import { Markdown } from "../../src/MarkdownText";
 import { pageText } from "../../src/pageText";
 import { usePart } from "../../src/phone";
 import { Away, Bar, NeedsComputer, Problem, useAway } from "../../src/screen";
+import { useSpaces } from "../../src/space";
 import { useColours } from "../../src/theme";
 import { Calm, Title, Words } from "../../src/ui";
 
@@ -17,7 +18,9 @@ export default function Artifact() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const away = useAway();
-  const known = usePart(phone, (state) => Object.values(state.artifacts).flat().find((each) => each.id === id));
+  const { space } = useSpaces();
+  const group = usePart(phone, (state) => Object.keys(state.artifacts).find((each) => state.artifacts[each]!.some((one) => one.id === id))) ?? space?.id;
+  const known = usePart(phone, (state) => state.artifacts[group ?? ""]?.find((each) => each.id === id));
   const online = usePart(phone, (state) => state.link === "online");
   const [page, setPage] = useState<PhonePage | null>(null);
   const [sheet, setSheet] = useState<PhoneSheet | null>(null);
@@ -26,20 +29,16 @@ export default function Artifact() {
   // Read again when somebody changed it, so that the person sees an agent write.
   const changed = known?.updatedAt;
   useEffect(() => {
-    if (!online || kind === "design_system") return;
+    if (!online || !group || kind === "design_system") return;
     let here = true;
-    const read = async () => {
-      if (kind === "sheet") {
-        const got = await phone.sheet(id);
-        if (here) got ? setSheet(got) : setMissing(true);
-      } else {
-        const got = await phone.page(id);
-        if (here) got ? setPage(got) : setMissing(true);
-      }
-    };
-    void read();
+    void phone.artifact(group, id).then((got) => {
+      if (!here) return;
+      if (got === null) setMissing(true);
+      else if ("page" in got) setPage(got.page);
+      else setSheet(got.sheet);
+    });
     return () => void (here = false);
-  }, [id, kind, changed, online]);
+  }, [id, group, kind, changed, online]);
   const text = useMemo(() => (page ? pageText(page.content) : ""), [page]);
   const name = page?.name ?? sheet?.name ?? known?.name ?? "";
   const shows = page !== null || sheet !== null;
@@ -53,7 +52,7 @@ export default function Artifact() {
           <Calm drawing={<Icon name="palette" size={44} />} title={name} words="A design system. Open it in Catervas on your computer to see its colours and screens." />
         ) : !shows && !missing && !away ? (
           <ActivityIndicator accessibilityLabel="Loading" style={{ marginTop: 32 }} />
-        ) : missing && !shows ? (
+        ) : missing && !shows && !away ? (
           <Calm drawing={<Cato size={52} asleep />} title="This does not open here" words="It is gone, or too large for a phone. Look at it on your computer." />
         ) : null}
         {page && (

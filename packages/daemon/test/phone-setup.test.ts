@@ -93,7 +93,7 @@ afterAll(async () => {
 
 let made = 0;
 /** A new workspace with its agent, as the phone makes one. The agent waits for its sign-in. */
-const workspace = (program: string) => post<PhoneGroup>("/api/groups", { name: `From the phone ${++made}`, colour: "moss", firstAgent: true, agentHarness: program, startAgent: false, welcomePage: true });
+const workspace = (program: string) => post<PhoneGroup>("/api/new-workspace", { name: `From the phone ${++made}`, colour: "moss", program });
 
 describe("a workspace from the phone", () => {
   it("is made with its agent, and the answer holds only what the phone shows", async () => {
@@ -105,9 +105,18 @@ describe("a workspace from the phone", () => {
   });
 
   it("is made one time, also when the phone asks again because the answer was lost", async () => {
-    const body = { name: "One time", firstAgent: false };
-    const [first, second] = await Promise.all([phone.call<PhoneGroup>("POST", "/api/groups", body, "the-same-name"), phone.call<PhoneGroup>("POST", "/api/groups", body, "the-same-name")]);
+    const body = { name: "One time", colour: "teal", program: "codex" };
+    const [first, second] = await Promise.all([phone.call<PhoneGroup>("POST", "/api/new-workspace", body, "the-same-name"), phone.call<PhoneGroup>("POST", "/api/new-workspace", body, "the-same-name")]);
     expect(first.id).toBe(second.id);
+  });
+});
+
+describe("a phone that asks for more than its screens do", () => {
+  it("gets no ready-made space, no running agent and no other route for a workspace", async () => {
+    const body = { name: "More", colour: "teal", program: "codex" };
+    await expect(post("/api/new-workspace", { ...body, space: "software" })).rejects.toMatchObject({ status: 400 });
+    await expect(post("/api/new-workspace", { ...body, startAgent: true })).rejects.toMatchObject({ status: 400 });
+    await expect(post("/api/groups", { name: "More" })).rejects.toMatchObject({ status: 403 });
   });
 });
 
@@ -197,6 +206,18 @@ describe("the services of a workspace", () => {
     await client.call("POST", "/api/connectors", { kind: "http", name: "notion", url: `${service.origin}/mcp`, signIn: true });
     await expect(post(`/api/groups/${group.id}/services/notion/sign-in`)).rejects.toMatchObject({ status: 409 });
   });
+
+  it("leave nothing of a sign-in whose connector was removed while its page was open", async () => {
+    const group = await workspace("codex");
+    const own = await client.call<{ id: string }>("POST", "/api/connectors", { kind: "http", name: "late", url: `${service.origin}/mcp`, signIn: true });
+    const attach = () => client.call<GroupView>("POST", `/api/groups/${group.id}/connectors`, { connectorId: own.id });
+    await attach();
+    const { url } = await post<{ url: string }>(`/api/groups/${group.id}/services/late/sign-in`);
+    const back = new URL((await fetch(`${url}&login=ada`, { redirect: "manual" })).headers.get("location")!);
+    await client.call("DELETE", `/api/groups/${group.id}/connectors/late`);
+    await expect(post("/api/services/signed-in", { state: back.searchParams.get("state"), code: back.searchParams.get("code") })).rejects.toBeInstanceOf(Error);
+    expect((await attach()).connectors.find((each) => each.name === "late")).toMatchObject({ signedIn: false });
+  });
 });
 
 describe("what a workspace made", () => {
@@ -207,9 +228,18 @@ describe("what a workspace made", () => {
     const sheet = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/sheets`, { name: "Costs" });
     const list = await get<PhoneArtifact[]>(`/api/groups/${group.id}/artifacts`);
     expect(list.find((each) => each.id === page.id)).toEqual({ id: page.id, kind: "page", name: "Launch plan", emoji: null, parentId: null, updatedAt: expect.any(Number) });
-    expect(Object.keys(await get<PhonePage>(`/api/items/${page.id}`)).sort()).toEqual(["content", "emoji", "id", "name", "updatedAt"]);
-    expect((await get<PhonePage>(`/api/items/${page.id}`)).content).toContain("Monday");
-    expect(await get<PhoneSheet>(`/api/items/${sheet.id}/sheet`)).toMatchObject({ name: "Costs", total: expect.any(Number) });
+    const read = <T>(id: string) => get<T>(`/api/groups/${group.id}/artifacts/${id}`);
+    const { page: shown } = await read<{ page: PhonePage }>(page.id);
+    expect(Object.keys(shown).sort()).toEqual(["content", "emoji", "id", "name", "updatedAt"]);
+    expect(shown.content).toContain("Monday");
+    expect(await read<{ sheet: PhoneSheet }>(sheet.id)).toMatchObject({ sheet: { name: "Costs", total: expect.any(Number) } });
+    // The guides are for the agents, and what was deleted or belongs to another workspace is not the phone's to read.
+    const guide = (await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!.items.find((each) => (each as { guide?: boolean }).guide)!;
+    expect(list.map((each) => each.id)).not.toContain(guide.id);
+    await expect(read(guide.id)).rejects.toMatchObject({ status: 404 });
+    await expect(get(`/api/groups/${(await workspace("codex")).id}/artifacts/${page.id}`)).rejects.toMatchObject({ status: 404 });
+    await client.call("DELETE", `/api/items/${page.id}`);
+    await expect(read(page.id)).rejects.toMatchObject({ status: 404 });
 
     const job = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/jobs`, { name: "Weekly report", runner: group.members[0], schedule: { days: [1], time: "09:00" }, steps: [{ key: "one", kind: "task", title: "Report", instructions: "Write the report." }] });
     const jobs = await get<PhoneJob[]>(`/api/groups/${group.id}/jobs`);

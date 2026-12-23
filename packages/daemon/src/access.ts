@@ -224,6 +224,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/groups/:id/services/:name/sign-in": at("group", "manage-connections"),
   "POST /api/services/signed-in": signedIn,
   "GET /api/groups/:id/artifacts": at("group", "write"),
+  "GET /api/groups/:id/artifacts/:artifact": at("group", "write"),
+  // As POST /api/groups: a new workspace makes its maker its first Owner.
+  "POST /api/new-workspace": signedIn,
   // The person's own Claude account behind an agent on Claude Code, and which of its connectors the agent may use.
   "GET /api/agents/:id/claude-connectors": at("agent", "manage-agents"),
   "POST /api/agents/:id/claude-connectors/sign-in": at("agent", "manage-agents"),

@@ -74,10 +74,13 @@ function Make({ onMade }: { onMade: (group: PhoneGroup) => void }) {
   const offered = (Object.keys(PLANS) as Program[]).map((id) => ({ id, program: programs?.find((each) => each.id === id) }));
   // The first one that is ready is chosen, until the person chooses.
   const chosen = picked ?? offered.find((each) => each.program?.ready)?.id ?? null;
-  const taken = groups.some((group) => group.name.trim().toLowerCase() === name.trim().toLowerCase());
+  // The computer names the new workspace before its answer comes, and a second try asks for the same one.
+  const [asked, setAsked] = useState<string | null>(null);
+  const taken = name.trim() !== asked && groups.some((group) => group.name.trim().toLowerCase() === name.trim().toLowerCase());
   const make = async () => {
     if (chosen === null) return;
     setBusy(true);
+    setAsked(name.trim());
     const group = await phone.newWorkspace(name.trim(), colour, chosen);
     setBusy(false);
     if (group) onMade(group);

@@ -1697,7 +1697,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.threads,
   );
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
-  registerPhoneSetup(routes, manager, library);
+  registerPhoneSetup(routes, manager, library, personOf);
   // Who changed a connection is kept, once the change has been made. The connector is named in the path, or
   // for a new one by its id on the shelf in the body.
   const CONNECTION_CHANGES: Record<string, ConnectionChangeKind> = {

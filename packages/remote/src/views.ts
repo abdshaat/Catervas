@@ -98,6 +98,9 @@ export interface PhoneSheet {
   total: number;
 }
 
+/** What reading one artifact gives. */
+export type PhoneReading = { page: PhonePage } | { sheet: PhoneSheet };
+
 export interface PhoneJob {
   id: string;
   name: string;

@@ -20,11 +20,14 @@ export default function Service() {
   const router = useRouter();
   const service = usePart(phone, (state) => state.services[group]?.find((each) => each.name === name));
   const [page, setPage] = useState<string | null>(null);
-  const [step, setStep] = useState<"start" | "page" | "browser" | "ending" | "done">("start");
+  const [step, setStep] = useState<"start" | "page" | "browser" | "ending" | "again" | "done">("start");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [address, setAddress] = useState("");
   const ended = useRef(false);
+  const online = usePart(phone, (state) => state.link === "online");
+  // What the service sent, while the computer did not get it yet.
+  const [back, setBack] = useState<SignBack | null>(null);
   const label = title || service?.title || name;
   useEffect(() => {
     void phone.readServices(group);
@@ -34,6 +37,7 @@ export default function Service() {
     setBusy(true);
     setProblem(null);
     ended.current = false;
+    setAddress("");
     const url = await phone.signInService(group, name);
     setBusy(false);
     if (url === null) return;
@@ -51,8 +55,15 @@ export default function Service() {
       setProblem(`${label} did not complete the sign-in.`);
       return setStep("start");
     }
+    setBack(back);
+    await tell(back);
+  };
+  const tell = async (sent: SignBack) => {
     setStep("ending");
-    setStep((await phone.signedInService(group, back)) ? "done" : "start");
+    const said = await phone.signedInService(group, sent);
+    if (typeof said === "string") return setStep(said);
+    setProblem(said.problem);
+    setStep("start");
   };
   const close = () => (router.canGoBack() ? router.back() : router.replace("/connectors"));
 
@@ -96,6 +107,13 @@ export default function Service() {
         )}
         {step === "ending" ? (
           <ActivityIndicator accessibilityLabel="Completing the sign-in" style={{ margin: 16 }} />
+        ) : step === "again" ? (
+          <View style={{ gap: 12 }}>
+            <Words>{`${label} said yes. Your computer does not know it yet, because the phone is not connected.`}</Words>
+            <Button kind="primary" disabled={!online || !back} onPress={() => back && void tell(back)}>
+              {online ? "Try again" : "Waiting for your computer"}
+            </Button>
+          </View>
         ) : step === "done" ? (
           <Button kind="primary" onPress={close}>
             Done
@@ -113,8 +131,8 @@ export default function Service() {
               onChangeText={setAddress}
               style={{ minHeight: 48, borderRadius: 12, borderCurve: "continuous", borderWidth: 1, borderColor: colours.lineStrong, color: colours.ink, fontFamily: FONT.mono, fontSize: 14, paddingHorizontal: 14, outlineWidth: 0 }}
             />
-            <Button kind="primary" disabled={given === null} onPress={() => given && void finish(given)}>
-              Complete the sign-in
+            <Button kind="primary" disabled={given === null || !online} onPress={() => given && void finish(given)}>
+              {online ? "Complete the sign-in" : "Connecting to your computer"}
             </Button>
             <Button kind="quiet" onPress={() => page && void Linking.openURL(page)}>
               Open the page again

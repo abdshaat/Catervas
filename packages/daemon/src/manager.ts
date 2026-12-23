@@ -3815,10 +3815,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** The browser came back from the service: finish the sign-in, for the agent or group that began it. */
-  async completeSignIn(state: string, code: string, iss?: string): Promise<AgentView | GroupView> {
+  async completeSignIn(state: string, code: string, iss?: string, wait = true): Promise<AgentView | GroupView> {
     const { agentId: holderId, connector } = await this.signIn.complete(state, code, iss);
-    // The page that says "Connected" is shown once the agent can use the connection.
-    await this.connectionChanged(holderId, connector);
+    try {
+      if (isGroupId(holderId)) this.workspaces.checkSignInConnector(holderId, connector);
+      else this.signInConnectorOf(this.own(holderId), connector);
+    } catch (error) {
+      // The workspace, the agent or the connector was removed while the page was open: nothing of the sign-in stays.
+      await this.signIn.signOut(holderId, connector);
+      throw error;
+    }
+    // The page that says "Connected" is shown once the agent can use the connection. A phone does not wait for that,
+    // because the restart of several busy agents can take longer than its patience.
+    const ready = this.connectionChanged(holderId, connector);
+    if (wait) await ready;
+    else void ready.catch(() => undefined);
     return isGroupId(holderId) ? this.workspaces.groupChanged(holderId) : this.changed(holderId);
   }
 
@@ -5110,6 +5121,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     await this.stopAgent(id, "catervas");
     return this.start(id);
+  }
+
+  /** A new plan reached an agent. It starts on it, and a task that goes on is carried on or ended first. */
+  async startOnNewPlan(id: string): Promise<void> {
+    if (this.store.getAgent(id)?.state === "running") await this.restartToConnect(id, ["new-plan"]);
+    else await this.start(id);
   }
 
   /**

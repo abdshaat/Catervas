@@ -44,7 +44,9 @@ export function ServicePage({ title, page, onBack, onCancel, onBrowser }: Servic
         incognito
         originWhitelist={["https://*", "http://127.0.0.1*", "http://localhost*", "about:*"]}
         setSupportMultipleWindows={false}
-        onShouldStartLoadWithRequest={({ url }) => {
+        onShouldStartLoadWithRequest={({ url, isTopFrame }) => {
+          // A frame inside the page, such as a check that the person is no robot, is the service's own matter.
+          if (isTopFrame === false) return readBack(url) === null;
           const back = readBack(url);
           if (back) onBack(back);
           return back === null && (isSecurePage(url) || url.startsWith("about:"));

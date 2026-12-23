@@ -100,16 +100,16 @@ export function phoneAnswer(route: string, body: unknown): unknown {
       const history = body as { events: StoredEvent[]; more: boolean };
       return { events: history.events.map(phoneEvent), more: history.more };
     }
-    case "POST /api/groups":
+    case "POST /api/new-workspace":
       return phoneGroup(body as GroupView);
     case "GET /api/harnesses":
       return (body as HarnessView[]).map(phoneProgram);
     case "GET /api/groups/:id/artifacts":
       return (body as WorkspaceItemSummary[]).map(phoneArtifact);
-    case "GET /api/items/:id":
-      return phonePage(body as WorkspaceItem);
-    case "GET /api/items/:id/sheet":
-      return phoneSheet(body as SheetItem);
+    case "GET /api/groups/:id/artifacts/:artifact": {
+      const read = body as { page: WorkspaceItem } | { sheet: SheetItem };
+      return "page" in read ? { page: phonePage(read.page) } : { sheet: phoneSheet(read.sheet) };
+    }
     case "GET /api/groups/:id/jobs":
       return (body as JobSummary[]).map(phoneJob);
     // The whole job, with its steps, stays on the computer. The phone reads the list again.
