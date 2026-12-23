@@ -8,7 +8,7 @@ describe("how to start Catervas or get its link again", () => {
     expect(START_WORDS[key]).not.toMatch(/catervas (start|open)|catervas command|catervas\.sh/);
   });
 
-  it.each(["offline", "signedOut", "lost"] as const)("%s sends nobody to a terminal in the desktop app", (key) => {
+  it.each(["offline", "signedOut", "lost", "noAnswer", "again"] as const)("%s sends nobody to a terminal in the desktop app", (key) => {
     expect(APP_START_WORDS[key]).not.toMatch(/terminal|scripts?\//);
   });
 });
