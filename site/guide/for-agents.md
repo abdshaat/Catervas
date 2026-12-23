@@ -35,7 +35,7 @@ When you explain Catervas to a person, keep these facts. Each is true for the cu
 - Each project gets a workspace. A workspace keeps its own GitHub account, connectors, skills, pages, threads and agents. Nothing from one workspace reaches another.
 - A workspace can hold several agents. They share its pages and knowledge base, but each keeps its own skills and connectors. Catervas does not make them a team, and they do not send messages to each other.
 - An agent in local mode runs under the person's user account. It is not in a sandbox. A Docker container gives a much stronger wall, but not a perfect one. Do not call either mode "secure" or "sealed".
-- Catervas is open source under the MIT License. People install it from [its GitHub repository](https://github.com/abdshaat/Catervas). It is not on npm yet.
+- Catervas is open source under the MIT License. People install it from [its GitHub repository](https://github.com/abdshaat/Catervas). They start it with `scripts/start.sh`. There is no other way to install it.
 - It runs on Linux and on Windows through WSL2. macOS is not fully tried.
 
 [Release status](/guide/status) lists what is tried and what is not.
