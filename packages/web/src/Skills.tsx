@@ -2,7 +2,7 @@ import { Check } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { AgentView, HomeSkill, SkillCatalogEntry, SkillInfo } from "@catervas/daemon";
 import { CatalogPicker } from "./Catalog";
-import { CategoryMark, Directory, RowGrid, Shelf } from "./Directory";
+import { AgentMark, CategoryMark, Directory, RowGrid, Shelf } from "./Directory";
 import { DIRECTORY_CATEGORIES, directoryCategory } from "./directoryLogic";
 import { pageOf } from "./paging";
 import type { Holder } from "./Settings";
@@ -276,8 +276,8 @@ export function SkillsPage({
 
 /** What the agent's own skill is to Catervas Skills & Connectors, in a few words. */
 export function shelfWords(home: HomeSkill): string {
-  if (home.changed) return "Newer than the one in Skills & Connectors";
-  if (home.onShelf) return "In Skills & Connectors";
+  if (home.changed) return "Newer than the shared one";
+  if (home.onShelf) return "Shared in Catervas Skills & Connectors";
   return "Only this agent has it";
 }
 
@@ -300,7 +300,7 @@ function TakeAway({ agent, entry, onChanged, onDone }: { agent: AgentView; entry
       <ConfirmButton
         dense
         aria-label={`${words} ${entry.title}`}
-        question={entry.lastCopy ? "This is its only copy. It goes for good." : "Skills & Connectors keeps its copy."}
+        question={entry.lastCopy ? "This is its only copy. It goes for good." : "The shared copy stays."}
         confirmLabel={entry.state === "made" ? "Delete" : "Switch off and delete"}
         onConfirm={() => void off()}
       >
@@ -334,12 +334,12 @@ function HeldSkill({
 }) {
   const place = placeOf(entry);
   return (
-    <li className="group/row relative flex items-start rounded-xl transition-colors hover:bg-hover">
-      <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3.5 rounded-xl px-2 pt-3 text-left">
-        <span className="pt-0.5">
-          <CategoryMark category={place.category} />
-        </span>
-        <span className="rule min-w-0 flex-1 border-b border-line pb-3">
+    <li className="relative rounded-xl px-2 transition-colors hover:bg-hover">
+      <div className="rule flex items-start gap-3 border-b border-line">
+      {/* The button covers the whole row, and what stands at the row's end lies above it. */}
+      <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3.5 py-3 text-left before:absolute before:inset-0 before:rounded-xl focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-[var(--color-focus)]">
+        <span className="pt-0.5">{home ? <AgentMark agent={agent} /> : <CategoryMark category={place.category} />}</span>
+        <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] leading-5 font-medium" title={entry.title}>
             {entry.title}
           </span>
@@ -352,29 +352,31 @@ function HeldSkill({
         </span>
       </button>
       {entry.state === "on" && (
-        <span className="flex shrink-0 items-center pt-3 pr-2">
+        <span className="relative flex shrink-0 items-center pt-3">
           <TakeAway agent={agent} entry={entry} onChanged={onChanged} />
         </span>
       )}
       {home && (!home.onShelf || home.changed) && home.cannot === null && (
-        <span className="flex shrink-0 items-center pt-3 pr-2">
+        <span className="relative flex shrink-0 items-center pt-3">
           <ShareButton agent={agent} home={home} onChanged={onChanged} dense />
         </span>
       )}
+      </div>
     </li>
   );
 }
 
 /** Puts the agent's own skill in Catervas Skills & Connectors, or its newer one in place of its older. */
-function ShareButton({ agent, home, onChanged, dense }: { agent: AgentView; home: HomeSkill; onChanged: () => Promise<void>; dense?: boolean }) {
+function ShareButton({ agent, home, onChanged, onShared, dense }: { agent: AgentView; home: HomeSkill; onChanged: () => Promise<void>; onShared?: () => void; dense?: boolean }) {
   const { offers } = useCatervas();
   const [busy, setBusy] = useState(false);
   if (!offers.shelf) return null;
   const share = async () => {
     setBusy(true);
     try {
-      await store.shelveSkill(agent.id, home.name, home.changed);
+      const shared = await store.shelveSkill(agent.id, home.name, home.changed);
       await onChanged();
+      if (shared) onShared?.();
     } finally {
       setBusy(false);
     }
@@ -384,10 +386,11 @@ function ShareButton({ agent, home, onChanged, dense }: { agent: AgentView; home
       dense={dense}
       variant={dense ? "plain" : "primary"}
       disabled={busy}
-      aria-label={home.changed ? `Update ${home.name} in Skills & Connectors` : `Add ${home.name} to Skills & Connectors`}
+      aria-label={home.changed ? `Update the shared ${home.name}` : `Share ${home.name} with other agents`}
+      title={home.changed ? "Put this newer one in place of the shared one" : "Put it in Catervas Skills & Connectors, where you can give it to other agents"}
       onClick={() => void share()}
     >
-      {busy ? (home.changed ? "Updating…" : "Adding…") : home.changed ? "Update" : dense ? "Share" : "Add to Skills & Connectors"}
+      {busy ? (home.changed ? "Updating…" : "Sharing…") : home.changed ? "Update" : dense ? "Share" : "Share with other agents"}
     </Button>
   );
 }
@@ -407,18 +410,19 @@ function HeldSkillCard({
   onClose: () => void;
 }) {
   const place = placeOf(entry);
+  const [shared, setShared] = useState(false);
   const canShare = home !== undefined && home.cannot === null && (!home.onShelf || home.changed);
   return (
     <SkillCard
       name={entry.name}
       title={entry.title}
       from={{ id: agent.id }}
-      mark={<CategoryMark category={place.category} />}
+      mark={home ? <AgentMark agent={agent} /> : <CategoryMark category={place.category} />}
       meta={["Skill", home ? shelfWords(home) : entry.state === "workspace" && agent.group ? `From the workspace “${agent.group.name}”` : `On for ${agent.name}`]}
       description={entry.description}
       action={
         canShare ? (
-          <ShareButton agent={agent} home={home} onChanged={onChanged} />
+          <ShareButton agent={agent} home={home} onChanged={onChanged} onShared={() => setShared(true)} />
         ) : home?.onShelf ? (
           <span className="flex h-8 items-center gap-1.5 px-2 text-[13px] text-ink-2">
             <Check size={15} aria-hidden />
@@ -426,7 +430,17 @@ function HeldSkillCard({
           </span>
         ) : undefined
       }
-      notice={home?.cannot ?? undefined}
+      notice={
+        home?.cannot ??
+        (shared ? (
+          <>
+            It is in Catervas Skills & Connectors now.{" "}
+            <button type="button" className="font-medium text-ink underline underline-offset-2" onClick={() => store.showPage("library")}>
+              Give it to other agents
+            </button>
+          </>
+        ) : undefined)
+      }
       foot={
         <>
           {entry.source && <SourceLink source={entry.source} />}

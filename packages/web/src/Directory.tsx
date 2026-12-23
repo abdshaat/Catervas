@@ -102,9 +102,24 @@ function categoryOf(id: DirectoryCategoryId) {
 
 /** A skill's mark: the symbol of its category on the same small tile a connector's logo sits on. */
 function ItemMark({ item, size = 36 }: { item: DirectoryItem; size?: number }) {
+  const { agents } = useCatervas();
   if (item.kind === "connector") return <ServiceLogo name={item.name} size={size} />;
+  const maker = item.by && agents.find((agent) => agent.id === item.by!.id);
+  if (maker) return <AgentMark agent={maker} size={size} />;
   return <CategoryMark category={item.category} size={size} />;
 }
+
+/** The mark of a skill that an agent made: the agent, on the tile that other skills have their symbol on. */
+export function AgentMark({ agent, size = 36 }: { agent: AgentView; size?: number }) {
+  return (
+    <span aria-hidden className="inline-flex shrink-0 items-center justify-center rounded-md border border-line bg-sunken" style={{ width: size, height: size }}>
+      <Seal agent={agent} size={Math.round(size * 0.6)} />
+    </span>
+  );
+}
+
+/** Where an item belongs, in a word: its category, or the agent that made it. */
+const placeWords = (item: DirectoryItem) => (item.by ? `Made by ${item.by.name}` : categoryOf(item.category).title);
 
 /** The symbol of a category of the directory on a small tile, as a skill is shown. */
 export function CategoryMark({ category, size = 36 }: { category: DirectoryCategoryId; size?: number }) {
@@ -533,7 +548,7 @@ function ItemRow({
   onOpen: () => void;
 }) {
   // On one agent's tab the list holds one kind only, so the row does not say which.
-  const meta = held === undefined ? [item.kind === "connector" ? "Connector" : "Skill", categoryOf(item.category).title] : [categoryOf(item.category).title];
+  const meta = held === undefined ? [item.kind === "connector" ? "Connector" : "Skill", placeWords(item)] : [placeWords(item)];
   if (held === "has") meta.push("Added");
   else if (held === "workspace") meta.push("Has it from its workspace");
   else if (held === undefined && given > 0) meta.push(given === 1 ? "Added to 1" : `Added to ${given}`);
@@ -719,7 +734,7 @@ export function ItemDialog({
   /** What was said after an add, by whom it was for. Shown only once the change has arrived. */
   const [said, setSaid] = useState<Record<string, string>>({});
   // A skill on the shelf can come from an agent here, which has it in its home folder and needs no copy.
-  const makerId = item.kind === "skill" && !live ? (state.skills.find((skill) => skill.name === item.name)?.by?.id ?? null) : null;
+  const makerId = item.kind === "skill" && !live ? (item.by?.id ?? null) : null;
   const [maker, setMaker] = useState<string | null>(null);
   useEffect(() => {
     if (makerId === null) return;
@@ -910,7 +925,7 @@ export function ItemDialog({
         title={item.title}
         from={source}
         mark={<ItemMark item={item} />}
-        meta={["Skill", about.title, ...(item.license ? [`Licence: ${item.license}`] : [])]}
+        meta={["Skill", placeWords(item), ...(item.license ? [`Licence: ${item.license}`] : [])]}
         description={item.description}
         action={
           route === "none" ? undefined : one ? (

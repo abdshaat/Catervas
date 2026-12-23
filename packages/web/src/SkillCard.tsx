@@ -25,6 +25,7 @@ export function SkillCard({
   action,
   notice,
   foot,
+  missing,
   onClose,
 }: {
   name: string;
@@ -40,6 +41,8 @@ export function SkillCard({
   /** A line under the name that says what came of the action. */
   notice?: ReactNode;
   foot?: ReactNode;
+  /** What to say in place of its files when Catervas has none of it. */
+  missing?: string;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -107,6 +110,8 @@ export function SkillCard({
     // `source` stands for `from`, which is a new object at each drawing.
   }, [source, name, path]);
 
+  /** Nothing of the skill could be read, so there is nothing to list either. */
+  const none = problem !== null && skill === null;
   const files = skill?.files ?? [];
   const rows = useMemo(() => fileRows(files, folders), [skill, folders]);
   const file = read[path];
@@ -204,7 +209,7 @@ export function SkillCard({
           </p>
         )}
         <div className="flex min-h-0 flex-1 max-sm:flex-col">
-          <aside className="flex w-[236px] shrink-0 flex-col border-r border-line bg-sidebar max-sm:w-full max-sm:border-r-0 max-sm:border-b">
+          <aside className={`flex w-[236px] shrink-0 flex-col border-r border-line bg-sidebar max-sm:w-full max-sm:border-r-0 max-sm:border-b ${none ? "hidden" : ""}`}>
             <button
               type="button"
               aria-expanded={listed}
@@ -225,7 +230,9 @@ export function SkillCard({
           <div ref={text} tabIndex={0} aria-label={path} role="region" className="min-h-0 min-w-0 flex-1 overflow-y-auto focus-visible:outline-none">
             <div ref={shown} className="mx-auto w-full max-w-[720px] px-8 pt-6 pb-12 max-sm:px-4 max-sm:pt-4">
               {path === INSTRUCTIONS ? (
-                <p className="mb-5 border-b border-line pb-5 text-[14.5px] leading-relaxed text-ink-2">{description || skill?.description || "This skill does not say what it is for."}</p>
+                (description || skill?.description) && (
+                  <p className="mb-5 border-b border-line pb-5 text-[14.5px] leading-relaxed text-ink-2">{description || skill?.description}</p>
+                )
               ) : (
                 <div className="mb-4 flex min-h-7 items-center gap-2">
                   <p className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-3" title={path}>
@@ -235,8 +242,8 @@ export function SkillCard({
                 </div>
               )}
               {problem ? (
-                <p role="alert" className="text-[13px] text-ink-2">
-                  {problem}
+                <p role="alert" className={none ? "py-16 text-center text-[14px] text-ink-2" : "text-[13px] text-ink-2"}>
+                  {none ? (missing ?? problem) : problem}
                 </p>
               ) : !file ? (
                 <Loading />

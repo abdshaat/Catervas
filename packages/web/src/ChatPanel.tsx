@@ -315,6 +315,7 @@ export function ChatPanel({
               mark={<SymbolTile icon={Sparkles} />}
               meta={["Skill", "Used in this conversation"]}
               description=""
+              missing={`Catervas has no files of this skill. It comes with ${agent.name}'s program, or ${agent.name} no longer has it.`}
               onClose={() => setSkill(null)}
             />
           )}
@@ -421,7 +422,7 @@ function StepMark({ state }: { state: Step["state"] }) {
 
 function Used({ icon, label, value }: { icon: ReactNode; label: string; value: ReactNode }) {
   return (
-    <div className="flex min-h-8 items-center gap-2">
+    <div className="flex min-h-8 items-start gap-2 py-1.5">
       <dt className="flex items-center gap-2 text-ink-2">
         <span className="text-ink-3">{icon}</span>
         {label}

@@ -5,6 +5,7 @@ import type { AgentView } from "@catervas/daemon";
 import { Markdown } from "../src/Markdown.js";
 import { parseBlocks, parseInline } from "../src/markdownLogic.js";
 import { SkillsPage } from "../src/Skills.js";
+import { directoryItems } from "../src/directoryLogic.js";
 import { fileRows, fileWords, linkedFile, skillText } from "../src/skillCardLogic.js";
 import { MADE_BY_AGENT, skillLibrary } from "../src/skillLibrary.js";
 
@@ -85,8 +86,23 @@ describe("a skill the agent made", () => {
       ["film", MADE_BY_AGENT, "made"],
       ["house-style", "Made by you", "on"],
     ]);
-    expect(library[0]).toMatchObject({ description: "Cut a film.", readyMade: false, lastCopy: false });
-    expect(skillLibrary({ catalog: [], shelf: [], own: [], made })[0]).toMatchObject({ lastCopy: true });
+    expect(library[0]).toMatchObject({ description: "Cut a film.", readyMade: false });
+  });
+});
+
+describe("deleting a skill the agent made", () => {
+  it("throws away the only copy unless the same skill is shared", () => {
+    const lastCopy = (onShelf: boolean, changed: boolean) =>
+      skillLibrary({ catalog: [], shelf: [], own: [], made: [{ name: "film", description: "", onShelf, changed, cannot: null }] })[0]!.lastCopy;
+    expect([lastCopy(false, false), lastCopy(true, true), lastCopy(true, false)]).toEqual([true, true, false]);
+  });
+});
+
+describe("a skill on the shelf that an agent made", () => {
+  it("names that agent in the directory", () => {
+    const by = { id: "ada", name: "Ada" };
+    const items = directoryItems({ catalog: [], skillCatalog: [], skills: [{ name: "film", description: "Cut a film.", by }, { name: "notes", description: "" }] });
+    expect(items.map((item) => item.by)).toEqual([by, undefined]);
   });
 });
 

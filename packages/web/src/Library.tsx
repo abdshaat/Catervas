@@ -12,7 +12,7 @@ import type {
   SkillInfo,
 } from "@catervas/daemon";
 import { ServiceLogo } from "./Catalog";
-import { Directory, EcosystemsSection, ItemDialog, ListRow, Modal, Shelf } from "./Directory";
+import { AgentMark, Directory, EcosystemsSection, ItemDialog, ListRow, Modal, Shelf } from "./Directory";
 import { directoryItems, ofKind } from "./directoryLogic";
 import { FloatingMenu, MenuItem, anchorBelow } from "./Menu";
 import { store } from "./store";
@@ -131,8 +131,10 @@ interface ShelfEntry {
   name: string;
   title: string;
   description: string;
-  /** For a skill that came from an agent: that agent's name. */
-  by?: string;
+  /** For a skill that came from an agent: that agent. */
+  by?: SkillInfo["by"];
+  /** For a skill: true when it is one that ships with Catervas. */
+  readyMade?: boolean;
   /** For a connector: its address or command, and how an agent gets in. */
   connector?: LibraryConnector;
 }
@@ -209,9 +211,10 @@ export function Library({
           key: `skill:${skill.name}`,
           kind: "skill" as const,
           name: skill.name,
-          title: skill.name,
+          title: skillCatalog.find((entry) => entry.name === skill.name)?.title ?? skill.name,
+          readyMade: skillCatalog.some((entry) => entry.name === skill.name),
           description: skill.description,
-          by: skill.by?.name,
+          by: skill.by,
         })),
       ]
     : [];
@@ -246,16 +249,17 @@ export function Library({
                     <ul className="-mx-2 [&>li:last-child_.rule]:border-transparent">
                       {(allYours ? mine : mine.slice(0, YOURS_SHOWN)).map((entry) => {
                         const given = holders(entry);
+                        const maker = entry.by && agents.find((agent) => agent.id === entry.by!.id);
                         return (
                           <ListRow
                             key={entry.key}
-                            mark={entry.connector ? <ServiceLogo name={entry.name} size={36} /> : <SkillMark />}
+                            mark={entry.connector ? <ServiceLogo name={entry.name} size={36} /> : maker ? <AgentMark agent={maker} /> : <SkillMark />}
                             title={entry.title}
                             description={entry.description}
                             meta={[
                               entry.kind === "connector" ? "Connector" : "Skill",
-                              entry.connector ? needsOf(entry.connector) : entry.by ? `Made by ${entry.by}` : "Written here",
-                              given.length === 0 ? "Not given to an agent here yet" : `Given to ${given.map((one) => one.name).join(", ")}`,
+                              entry.connector ? needsOf(entry.connector) : entry.by ? `Made by ${entry.by.name}` : entry.readyMade ? "Ready-made" : "Written here",
+                              given.length === 0 ? (entry.by ? "Not given to another agent yet" : "Not given to an agent here yet") : `Given to ${given.map((one) => one.name).join(", ")}`,
                             ]}
                             onOpen={() => setManaging(entry.key)}
                             end={
@@ -325,8 +329,6 @@ export function Library({
           key={managedSkill.name}
           item={managedSkill}
           foot={
-            <>
-              {managed?.by && <p>Made by {managed.by}.</p>}
               <ConfirmButton
                 dense
                 aria-label={`Remove ${managedSkill.title}`}
@@ -339,7 +341,6 @@ export function Library({
               >
                 Remove from Catervas
               </ConfirmButton>
-            </>
           }
           onClose={() => setManaging(null)}
         />
