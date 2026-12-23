@@ -141,6 +141,11 @@ export function confirmUpdate(home: string, version: string): void {
   if (state.version !== version || state.waiting) write(home, { version });
 }
 
+/** The version that worked last on this data, or null when it left no name. */
+export function workedVersion(home: string): string | null {
+  return read(home).version ?? null;
+}
+
 /** The update that is not known to work yet, or null. */
 export function unprovenUpdate(home: string): UnprovenUpdate | null {
   return read(home).waiting ?? null;

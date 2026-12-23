@@ -94,7 +94,7 @@ describe("links that leave the window", () => {
 describe("what Catervas says first", () => {
   const ready = { type: "ready", port: 4777, token: "a".repeat(64), version: "0.1.11", kind: "ready", newer: null, started: true };
   it("is checked before anything rests on it", () => {
-    expect(readHello(ready)).toEqual({ port: 4777, token: "a".repeat(64), version: "0.1.11", kind: "ready", newer: null, started: true, took: "{}" });
+    expect(readHello(ready)).toEqual({ port: 4777, token: "a".repeat(64), version: "0.1.11", kind: "ready", newer: null, started: true, returned: false, took: "{}" });
     for (const bad of [null, "ready", {}, { ...ready, port: 0 }, { ...ready, port: "4777" }, { ...ready, token: "short" }, { ...ready, token: "Z".repeat(64) }]) expect(readHello(bad)).toBeNull();
     const problem = readHello({ type: "problem", text: "Catervas did not start.\n EADDRINUSE" });
     expect(problem).toBeInstanceOf(Obstacle);

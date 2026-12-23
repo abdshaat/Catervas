@@ -3,7 +3,7 @@
 name: Desktop app
 on:
   pull_request:
-    paths: ["desktop/**", "scripts/runtime/**", "packages/**", "pnpm-lock.yaml", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "scripts/runtime/**", "scripts/old-data/**", "packages/**", "pnpm-lock.yaml", ".github/workflows/desktop.yml"]
   workflow_dispatch:
   # A release uses the same build and the same walk (release.yml), so what people download is what was tried.
   workflow_call:
@@ -61,6 +61,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: runtime-linux-x64, path: "release/catervas-runtime-*", retention-days: 3, compression-level: 0 }
       - run: node scripts/runtime/check.mjs
+      - name: Updates of the ready-made Catervas, good ones and broken ones
+        run: node scripts/runtime/update.mjs
 
   mac:
     needs: runtime
@@ -77,6 +79,8 @@ jobs:
       - run: node scripts/runtime/build.mjs
         env: { CATERVAS_PACKED: "yes" }
       - run: node scripts/runtime/check.mjs
+      - name: Updates of the ready-made Catervas, good ones and broken ones
+        run: node scripts/runtime/update.mjs
       - run: pnpm install --frozen-lockfile && node scripts/build.mjs
         working-directory: desktop
       - run: pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version") -c.mac.identity=-
@@ -84,10 +88,17 @@ jobs:
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
       - uses: actions/upload-artifact@v4
         with: { name: Catervas-Mac, path: "release/desktop/*.dmg", retention-days: 14, compression-level: 0 }
+      - name: The next version of the app, for its update
+        working-directory: desktop
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+        run: |
+          node ../scripts/runtime/next.mjs 99.0.0 darwin-arm64
+          node scripts/build.mjs
+          pnpm exec electron-builder --publish never --dir -c.extraMetadata.version=99.0.0 -c.mac.identity=- -c.directories.output=../release/next
       - run: bash desktop/e2e/mac.sh
       - name: Walk through the app
         working-directory: desktop
-        env: { WALK_MODEL: "yes", CATERVAS_KEYCHAIN: "off" }
+        env: { WALK_MODEL: "yes", CATERVAS_KEYCHAIN: "off", WALK_NEXT: ../release/next/mac-arm64/Catervas.app/Contents/MacOS/Catervas }
         run: node e2e/walk.mjs ../release/desktop/mac-arm64/Catervas.app/Contents/MacOS/Catervas
       - run: tail -n 40 /opt/walk/model.log
         if: always()
@@ -142,6 +153,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.app == 'installer' && matrix.forwarding == 'true'
         with: { name: Catervas-Setup, path: "release/desktop/Catervas-Setup-*.exe", retention-days: 14, compression-level: 0 }
+      - name: The next version of the installer, for its update
+        if: matrix.app == 'installer' && matrix.forwarding == 'true'
+        working-directory: desktop
+        shell: bash
+        run: |
+          node ../scripts/runtime/next.mjs 99.0.0 linux-x64
+          node scripts/build.mjs
+          pnpm exec electron-builder --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=../release/next
+          echo "WALK_NEXT=../release/next/Catervas-Setup-99.0.0.exe" >> "$GITHUB_ENV"
       - name: Prepare a Linux system
         shell: pwsh
         run: |

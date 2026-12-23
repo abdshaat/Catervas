@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import type { DaemonPaths } from "@catervas/core";
 import { Tunnel } from "@catervas/core/tunnel";
-import { bootId, bringBack, compareVersions, ownInstall, unprovenUpdate, type DaemonInfo, type Install } from "@catervas/daemon";
+import { bootId, bringBack, compareVersions, ownInstall, unprovenUpdate, workedVersion, type DaemonInfo, type Install } from "@catervas/daemon";
 
 /** What the app hears first. */
 export type DesktopHello =
@@ -304,21 +304,28 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
    * Catervas that worked. The new one is then tried again only when the person asks, or when a newer app comes.
    */
   async function goBack(): Promise<DaemonInfo | null> {
-    if (mine === null) return null;
+    if (mine === null || leaving) return null;
     const waiting = unprovenUpdate(paths.home);
-    const earlier = earlierCopy(mine, waiting?.from ?? null);
+    // A version that worked here before fails for another reason, such as a port in use. The earlier one is no help.
+    const fresh = !didNotWork();
+    if (fresh && !waiting && workedVersion(paths.home) === own!.version) return null;
+    const earlier = earlierCopy(mine, waiting?.from ?? workedVersion(paths.home));
     // Without an earlier copy the data stays as it is, and the copy of it too. The app then says what went wrong.
-    if (earlier === null || (!waiting && !didNotWork())) return null;
-    if (waiting) {
-      console.error(`Catervas ${waiting.to} did not work. Catervas goes back to ${path.basename(earlier)}.`);
+    if (earlier === null) return null;
+    if (fresh) {
+      console.error(`Catervas ${own!.version} did not work. Catervas goes back to ${path.basename(earlier)}.`);
       const info = running();
       if (info) process.kill(info.pid, "SIGKILL");
       for (let waited = 0; waited < 5_000 && running(); waited += 50) await sleep(50);
-      if (!bringBack(paths.home)) return null;
+      // One that ended before it opened the data left nothing to bring back.
+      if (waiting && !bringBack(paths.home)) return null;
       fs.writeFileSync(failedFile, JSON.stringify({ copy: path.basename(mine), at: Date.now() }), { mode: 0o600 });
-      returned = true;
     }
-    return start(earlier);
+    const back = await start(earlier);
+    returned = fresh && back !== null;
+    // Where the earlier one does not start either, the reason is not the update, so the next start tries the new one.
+    if (back === null) fs.rmSync(failedFile, { force: true });
+    return back;
   }
 
   function hello(info: DaemonInfo, started: boolean): DesktopHello {
