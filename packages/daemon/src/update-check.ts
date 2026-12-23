@@ -65,8 +65,8 @@ export interface UpdateNews {
   download?: string;
   /** Whether the dashboard can install it with one press, as it can for a copy of the repository. */
   button?: boolean;
-  /** The update that runs, or the last one when it still says something about the newest release. */
-  run?: Omit<UpdateRun, "pid"> | null;
+  /** The update that runs, or the last one, unless it failed and its version runs by now. */
+  run?: Omit<UpdateRun, "pid" | "boot"> | null;
 }
 
 /** What is said where nothing is known about updates, such as a host that does not check. */
@@ -229,14 +229,14 @@ export class UpdateCheck {
     const saved = this.off ? {} : this.saved();
     const current = this.install?.version ?? null;
     const latest = saved.latest && current !== null && compareVersions(saved.latest.version, current) > 0 ? saved.latest : null;
-    return { current, checks: !this.off, checkedAt: saved.checkedAt ?? null, latest, command: updateCommand(this.install), button: this.install?.kind === "clone", run: this.run(latest), ...(this.install?.kind === "ready" && { download: latest?.url ?? RELEASES_PAGE }) };
+    return { current, checks: !this.off, checkedAt: saved.checkedAt ?? null, latest, command: updateCommand(this.install), button: this.install?.kind === "clone", run: this.run(current), ...(this.install?.kind === "ready" && { download: latest?.url ?? RELEASES_PAGE }) };
   }
 
-  /** The update that runs. A failed one is forgotten once it is not about the newest release any more. */
-  private run(latest: Release | null): UpdateNews["run"] {
+  /** The update that runs. A failed one is forgotten once its version, or a newer one, runs. */
+  private run(current: string | null): UpdateNews["run"] {
     const run = readUpdateRun(this.home);
-    if (!run || (run.phase === "failed" && run.version !== latest?.version)) return null;
-    const { pid: _pid, ...told } = run;
+    if (!run || (run.phase === "failed" && (current === null || compareVersions(run.version, current) <= 0))) return null;
+    const { pid: _pid, boot: _boot, ...told } = run;
     return told;
   }
 

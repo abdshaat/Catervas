@@ -7,6 +7,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { bootId } from "./boot-id.js";
 import { CatervasError } from "./errors.js";
 import type { Install } from "./update-check.js";
 
@@ -24,6 +25,8 @@ export interface UpdateRun {
   phase: UpdatePhase;
   /** Why it failed, and what runs now, for the person. */
   words?: string;
+  /** The start of the computer that it runs in, where the computer names one. After a restart its number says nothing. */
+  boot?: string;
 }
 
 /** After this time the number of its program can belong to another one. No update takes so long. */
@@ -54,7 +57,8 @@ export function readUpdateRun(home: string): UpdateRun | null {
     return null;
   }
   if (typeof run?.version !== "string" || typeof run.pid !== "number" || typeof run.startedAt !== "number") return null;
-  if (ended(run) || (alive(run.pid) && Date.now() - run.startedAt < LONGEST)) return run;
+  const sameStart = run.boot === undefined || run.boot === bootId();
+  if (ended(run) || (sameStart && alive(run.pid) && Date.now() - run.startedAt < LONGEST)) return run;
   return { ...run, phase: "failed", words: "The update stopped before it was finished." };
 }
 
@@ -67,7 +71,8 @@ export function updateUnderWay(home: string): UpdateRun | null {
 export function writeUpdateRun(home: string, run: UpdateRun): void {
   // Written beside it and renamed, so that nobody reads half of it.
   const file = fileOf(home);
-  fs.writeFileSync(`${file}.new`, JSON.stringify(run), { mode: 0o600 });
+  const boot = run.boot ?? bootId();
+  fs.writeFileSync(`${file}.new`, JSON.stringify({ ...run, ...(boot && { boot }) }), { mode: 0o600 });
   fs.renameSync(`${file}.new`, file);
 }
 
