@@ -119,6 +119,7 @@ it("lets only the dashboard use the microphone and copy text, and refuses the re
 
 it("says each moment of the start in few words, with a button only when something stands in the way", () => {
   expect(shown({ at: "copy", host: "Ubuntu", part: 0.4 })).toMatchObject({ bar: 0.4, buttons: [] });
+  expect(shown({ at: "update" })).toMatchObject({ title: "Updating Catervas", bar: null });
   expect(shown({ at: "start", first: false })).toMatchObject({ title: "Starting Catervas", bar: null });
   expect(shown({ at: "problem", title: "T", text: "Why", help: "install-wsl" }).buttons.map((button) => button.id)).toEqual(["install-wsl", "quit"]);
 });

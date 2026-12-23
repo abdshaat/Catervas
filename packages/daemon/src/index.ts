@@ -37,6 +37,7 @@ import { Store } from "./store.js";
 import { Vault } from "./vault.js";
 import { systemKeyStore, type KeyStore } from "./keychain.js";
 import { Voice } from "./voice.js";
+import { bootId } from "./boot-id.js";
 import { ownInstall, UpdateCheck, type Install, type UpdateCheckOptions } from "./update-check.js";
 import { FirstUse } from "./first-use.js";
 
@@ -119,6 +120,8 @@ export {
   type UpdateCheckOptions,
   type UpdateNews,
 } from "./update-check.js";
+export { bootId } from "./boot-id.js";
+export { readUpdateRun, updateLog, updateUnderWay, writeUpdateRun, type UpdatePhase, type UpdateRun } from "./update-run.js";
 export type { LibraryConnector, SkillInfo } from "./library.js";
 export type { SkillContents, SkillFile } from "./skill-files.js";
 export type { GitHubAccount, ListedRepository, SignInAttempt } from "./github.js";
@@ -245,18 +248,6 @@ export interface DaemonInfo {
   kind?: Install["kind"];
   /** The start of the computer that Catervas runs in, by Linux's own name for it. Left out on a Mac. */
   boot?: string;
-}
-
-/**
- * Linux's own name for this start of the computer, or null where there is none. A time cannot tell two starts apart:
- * in WSL the clock goes on while the computer sleeps, and the time since the start does not.
- */
-export function bootId(): string | null {
-  try {
-    return fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() || null;
-  } catch {
-    return null;
-  }
 }
 
 export interface Daemon {
