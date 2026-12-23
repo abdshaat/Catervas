@@ -65,6 +65,15 @@ export async function codexLogin(
   }
 }
 
+/** Codex's sign-in file for a plan that Catervas keeps: the access token, and no way to renew it. */
+export function planFile(tokens: ChatGptTokens): string {
+  return JSON.stringify({
+    auth_mode: "chatgpt",
+    last_refresh: new Date().toISOString(),
+    tokens: { access_token: tokens.access_token, id_token: tokens.id_token, account_id: tokens.account_id, refresh_token: AGENT_REFRESH },
+  });
+}
+
 /** Keep renewal in Model center. Never adopt or overwrite a separate CLI sign-in. */
 export function codexPlan(home: string, tokens: ChatGptTokens | null): void {
   const dir = path.join(home, ".codex");
@@ -87,17 +96,7 @@ export function codexPlan(home: string, tokens: ChatGptTokens | null): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const temp = fs.mkdtempSync(path.join(dir, "plan-"));
   try {
-    const data = {
-      auth_mode: "chatgpt",
-      last_refresh: new Date().toISOString(),
-      tokens: {
-        access_token: tokens.access_token,
-        id_token: tokens.id_token,
-        account_id: tokens.account_id,
-        refresh_token: AGENT_REFRESH,
-      },
-    };
-    fs.writeFileSync(path.join(temp, "auth.json"), JSON.stringify(data), { mode: 0o600 });
+    fs.writeFileSync(path.join(temp, "auth.json"), planFile(tokens), { mode: 0o600 });
     fs.renameSync(path.join(temp, "auth.json"), file);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

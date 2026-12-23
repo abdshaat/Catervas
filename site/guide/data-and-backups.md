@@ -24,7 +24,9 @@ When the key is in your keyring, start Catervas from your desktop session. If yo
 2. Choose **Backups**.
 3. Press **Make a backup now**.
 
-The same section lists every backup with its date and size. This command in a terminal does the same:
+Catervas first counts the files. Then a bar shows how much of the backup is ready. You can leave the page and continue to work, because Catervas makes the backup on its own. To end a backup early, press **Stop**. Catervas then removes the unfinished copy.
+
+The same section lists every finished backup with its date and size. This command in a terminal does the same:
 
 ```bash
 catervas backup
@@ -38,9 +40,13 @@ A backup holds these items:
 - the shelf of connectors and skills
 - each agent's own folder.
 
-You can make a backup while agents work.
+You can make a backup while agents work. Catervas makes one backup at a time.
 
 A backup does not include project folders, because they can be large. Also, the code in them belongs in its repository. Push your agents' work before you rely on a backup.
+
+A backup also leaves out the downloads that programs keep in an agent's own folder, such as `.cache` and `.npm`. Programs download these files again when they need them. If you restore a backup, Catervas does not remove the downloads that are there.
+
+Catervas checks the room on your disk before it copies. If the backup would leave less than 1 GB free, Catervas does not start it, and tells you so.
 
 ::: warning A backup is as sensitive as Catervas itself
 Treat each copy of a backup as you treat a password. A backup contains the key that opens your saved keys and sign-ins. It contains this key even when your computer's password store also keeps the key. As a result, you can restore the backup on its own. Catervas keeps the backup inside its own folder.
@@ -62,6 +68,42 @@ catervas restore <name>
 ```
 
 Stop Catervas and its agents before you restore a backup. The **Copy command** button beside each backup in Settings copies its `catervas restore` command for you.
+
+## Seeing how much data Catervas keeps
+
+In **Settings**, under **Backups**, the section **Data on this computer** shows how much Catervas and your agents keep in Catervas's folder. Each part has its own number:
+
+- **Backups**: the finished backups.
+- **Copies from updates**: copies of the database that Catervas made before an update changed it.
+- **Conversations and pages**: the database.
+- **Downloads of programs**: files that your agents' programs download again when they need them.
+- **Agents' own folders**: settings, sign-ins, skills and the programs' own records of each conversation.
+- **Project folders**: the work of your agents.
+- **Everything else**: pictures, attached files, connectors and logs.
+
+Catervas measures the data when you open the section for the first time. Large project folders take a while. To get new numbers, press **Measure again**.
+
+## Deleting old data
+
+1. In **Settings**, open **Backups** and go to **Delete old data**.
+2. Choose **30 days** or **60 days**.
+3. Tick what to delete. Each line shows how many things are that old and how much room they take.
+4. Press **Delete**. The button shows the whole amount.
+5. Read the question, then press **Delete** again.
+
+Warning: You cannot get deleted data back. Make a copy of a backup in another place before you delete it, if you possibly need it.
+
+These things always stay, however old they are:
+
+- the newest backup
+- each conversation that waits for you or holds open work
+- pages, sheets and design systems
+- keys and sign-ins
+- project folders.
+
+A conversation counts as old when nobody wrote in it for that long. The records that the agent's program keeps of the conversation go with it. A download counts as old when no file in it was used for that long.
+
+If your Catervas is older than this feature, the database gets smaller at the next start of Catervas, and that start takes a little longer. After that, it gets smaller at once.
 
 ## Exporting a workspace to your own storage
 

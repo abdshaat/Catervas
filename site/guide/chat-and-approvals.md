@@ -4,7 +4,7 @@
 
 Type in the box at the bottom and press Enter. The chat looks the same for every agent program behind the agent. It shows your messages, the agent's replies, each tool that the agent uses, and any request for permission. The replies come from the AI model that you connected to the agent, because Catervas provides no AI model.
 
-You do not need to start an agent before you write to it. If the agent is stopped, type your message and press Enter. Catervas starts the agent, which takes a few seconds. Meanwhile, the message waits above the box under **Waiting for** the agent **to wake up**. When the agent is ready, Catervas sends the message into the conversation that you wrote it in. If the agent cannot start, the message stays above the box, and Catervas shows the reason. Then you can change the message, remove it, or send it again later. Any file that you attached goes with the message. **Start** and **Stop** stay in the agent's bar, for when you want to start or stop the agent without a message.
+You do not need to start an agent before you write to it. If the agent is stopped, type your message and press Enter. Catervas starts the agent, which takes a few seconds. Meanwhile, the message waits above the box under **Waiting for** the agent **to wake up**. When the agent is ready, Catervas sends the message into the conversation that you wrote it in. If the agent cannot start, the message stays above the box, and Catervas shows the reason. Then you can change the message, remove it, or send it again later. Any file that you attached goes with the message. **Start** and **Stop** stay in the agent's bar, for when you want to start or stop the agent without a message. If you reload the page while a message waits, its text is back in the message box, and Catervas does not send it by itself. If Catervas itself stops while the agent wakes up, Catervas wakes the agent and sends the message when it is back.
 
 **New thread** opens the message box at once. You can type while Catervas starts the agent. If you press Enter before the thread is ready, your message waits above the box. Catervas sends the message when the thread opens.
 
@@ -69,14 +69,17 @@ Catervas accepts these kinds:
 | Slides | `.pptx`, and the older PowerPoint kind `.ppt` |
 | Text | `.txt`, `.md` and `.json` |
 | Pictures | `.png`, `.jpg`, `.jpeg`, `.webp` and `.gif` |
+| Videos | `.mp4`, `.m4v`, `.mov`, `.webm`, `.mkv`, `.avi`, `.wmv`, `.mpg`, `.mpeg` and `.3gp` |
 
-A file can be up to 20 MB, and one message can carry at most 10 files. Catervas refuses any other kind and any larger file, with a short sentence that says why. Catervas also refuses Office files that carry macros, which are small programs inside a file (`.docm`, `.xlsm` and `.pptm`). For such a file, first save it without macros, as `.docx`, `.xlsx` or `.pptx`. Then attach the new file.
+A video can be up to 500 MB. Any other file can be up to 20 MB. One message can carry at most 10 files. Catervas refuses any other kind and any larger file, with a short sentence that says why. Catervas also refuses Office files that carry macros, which are small programs inside a file (`.docm`, `.xlsm` and `.pptm`). For such a file, first save it without macros, as `.docx`, `.xlsx` or `.pptx`. Then attach the new file.
 
 Catervas does not judge a file by its name only. It reads the first bytes of each file to check that the file really is the kind that its name shows. As a result, Catervas refuses a program renamed to `.pdf`.
 
 Each attached file shows above the message box as a small chip. The chip shows an icon for the file's kind, the file's name and its size. While the file goes to Catervas, the chip says "Sending…". You can send the message after every file arrives. To remove a file before you send, press the cross on its chip.
 
 When you send, Catervas saves each file inside that agent's own project folder. Catervas also adds a line to your message that tells the agent the file's name, its size and its place. As a result, the agent reads the file. Catervas also tells the agent never to change your file itself. The agent must save any changed version under a new name beside your file.
+
+Most AI models cannot play a video. For a video, Catervas tells the agent to save still pictures from it and to look at those. The agent does this with **ffmpeg**, a free program for video. If ffmpeg is not on your computer, the agent tells you, and it installs ffmpeg only if you agree. Still pictures have no sound, so the agent possibly does not know what people say in the video.
 
 In the chat, your message shows the same chips under your words. You can send files with no text, and a message with no files works as before. If you attach a file but never send it, Catervas removes the file after a day.
 
@@ -90,7 +93,7 @@ Catervas keeps a copy of the file as it was at the moment that the agent gave it
 
 The card stays in the conversation, so it is still there when you open the conversation again. Anyone who can open the workspace can download the file. The button always saves the file to your computer, where you open it in your own program. Apart from pictures, Catervas never opens a file in the browser.
 
-The agent can give the same kinds of file that you can attach, up to 20 MB. Catervas asks you nothing when an agent gives a file, because the file only moves from the agent's folder to you inside Catervas. An agent that is in no workspace cannot give files this way. Instead, it tells you in its reply where the file is in its project folder. An agent that started before your copy of Catervas had this feature needs a restart before it can give files.
+The agent can give the same kinds of file that you can attach. Each file that it gives can be up to 20 MB, videos too. Catervas asks you nothing when an agent gives a file, because the file only moves from the agent's folder to you inside Catervas. An agent that is in no workspace cannot give files this way. Instead, it tells you in its reply where the file is in its project folder. An agent that started before your copy of Catervas had this feature needs a restart before it can give files.
 
 ### Opening what the agent made or changed
 
@@ -292,7 +295,7 @@ The buttons at the top of the page go to each group and section. Each question h
 
 You can answer a question in the chat or on **Waiting on you**. In both cases, Catervas marks the question as answered in both places at once. The agent gets your answer one time only.
 
-Each question has a box for your own words. If you write in the box and then press a choice, **Yes**, **No** or the button of a task, your words go with that answer as a note. If you write in the box and press **Send my answer**, your words are the whole answer, and the agent knows that you chose none of its choices. On a task, **Send reply** sends your words to the agent, and the question stays open until you press the button. Your answer goes directly back to the thread that the agent asked from, so the agent continues where it stopped. Catervas also writes your decisions and answers on the workspace's knowledge page "Decisions", so that every agent knows them. [Pages](/guide/pages#the-knowledge-base) tells which answers go there.
+Each question has a box for your own words. If you write in the box and then press a choice, **Yes**, **No** or the button of a task, your words go with that answer as a note. If you write in the box and press **Send my answer**, your words are the whole answer, and the agent knows that you chose none of its choices. On a task, **Send reply** sends your words to the agent, and the question stays open until you press the button. Your answer goes directly back to the thread that the agent asked from, so the agent continues where it stopped. Catervas also writes your decisions and answers on the workspace's knowledge page "Decisions", so that every agent knows them. [Pages](/guide/context-center#guides) tells which answers go there.
 
 ### Quick questions inside the chat
 

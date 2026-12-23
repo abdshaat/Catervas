@@ -26,6 +26,33 @@ export function rememberLocal(agent: string, rows: SessionView[], queued: Record
   }
 }
 
+const WAITING = "catervas.waiting-messages";
+
+/** Keep the words of messages that wait for an agent in a saved thread, so that a reload of this tab does not lose them. */
+export function rememberWaiting(waiting: Record<string, { text: string }[]>): void {
+  try {
+    const words = Object.entries(waiting).filter(([key]) => !key.includes(" local-")).map(([key, messages]) => [key, messages.map((message) => message.text)]);
+    if (words.length) sessionStorage.setItem(WAITING, JSON.stringify(words));
+    else sessionStorage.removeItem(WAITING);
+  } catch {
+    // The tab can still work without browser storage.
+  }
+}
+
+/** After a reload, those words are back in the box of their thread, before anything that was typed there. Nothing is sent by itself. */
+export function recoverWaiting(): void {
+  try {
+    const saved: unknown = JSON.parse(sessionStorage.getItem(WAITING) ?? "[]");
+    sessionStorage.removeItem(WAITING);
+    if (!Array.isArray(saved)) return;
+    for (const [draft, texts] of saved as [string, string[]][]) {
+      keepChatDraft(draft, [...texts, readChatDraft(draft)].filter((text) => typeof text === "string" && text.trim()).join("\n"));
+    }
+  } catch {
+    // Something else wrote there. The person starts with an empty box, as before.
+  }
+}
+
 export function recoverLocal(agent: string): SessionView[] {
   try {
     const saved: unknown = JSON.parse(sessionStorage.getItem(key(agent)) ?? "[]");

@@ -35,7 +35,7 @@ import { store, useCatervas } from "./store";
 import { canWrite } from "./agentState";
 import { connectorTitle } from "./connectorNames";
 import { clock, HOLD_MS, insertSpoken, isShortcut, SHORTCUT } from "./voice";
-import { Button, Cato, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
+import { Button, Cato, onSinglePress, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
 import { PersonMark } from "./PersonMark";
 import { answeredWords, firstReaderWords, isShared } from "./people";
 import { ConnectModel, useNeedsModel } from "./ConnectModel";
@@ -535,19 +535,24 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
   }
   // A stopped agent needs no Start first: the first message wakes it up (owner, 21 December 2026).
   const asleep = agent.state !== "running";
+  // The box is not there without a model, so a message written before, on the start page for example, looked lost.
+  const waits = needsModel ? readChatDraft(chatDraftKey(agent.id, null)) : null;
   return (
     <div className="fade-in flex flex-col items-center px-4 pt-[12vh] pb-6 text-center">
       <Seal agent={agent} size={64} alive={!asleep} />
       <p className="mt-3 text-[15px] font-medium">Start a conversation with {agent.name}</p>
       <p className="mt-1 max-w-sm text-[13px] text-ink-2">
         {needsModel
-          ? "First connect it to a model below. Then you can write to it."
+          ? waits !== null
+            ? "First connect it to a model below. Your message waits:"
+            : "First connect it to a model below. Then you can write to it."
           : agent.state === "starting"
           ? `${agent.name} is waking up. Type a message below, and it goes as soon as ${agent.name} is ready.`
           : asleep
           ? `${agent.name} is asleep. Type a message below and press Enter: ${agent.name} wakes up and answers it.`
           : "Type a message below. Press Enter to send it, and Shift and Enter for a new line."}
       </p>
+      {waits !== null && <p className="mt-3 line-clamp-3 max-w-md rounded-xl bg-active px-3.5 py-2 text-[14px] text-pretty [overflow-wrap:anywhere]">{waits}</p>}
     </div>
   );
 }
@@ -879,7 +884,7 @@ function Permission({
             variant={variant}
             className="max-w-full min-w-0"
             title={option.label}
-            onClick={() => void store.answer(agent.id, item.id, option.id)}
+            onClick={onSinglePress(() => void store.answer(agent.id, item.id, option.id))}
           >
             <span className="truncate">{option.label}</span>
           </Button>
@@ -1186,6 +1191,7 @@ function Composer({
           messages={waiting}
           local={store.isLocal(sessionId)}
           asleep={!awake}
+          failed={agent.state === "error"}
           canSteer={later && agent.canSteer === true}
           onSteer={(id) => store.steerWaiting(agent.id, sessionId, id)}
           onRemove={(id) => store.unwait(agent.id, sessionId, id)}
@@ -1380,6 +1386,7 @@ function Composer({
 function WaitingList({
   local,
   asleep,
+  failed,
   agentName,
   messages,
   canSteer,
@@ -1391,6 +1398,8 @@ function WaitingList({
   local: boolean;
   /** Whether the agent is not running yet, so that the messages wait for it to wake up. */
   asleep: boolean;
+  /** Whether its last start failed, so that nothing brings it up by itself. */
+  failed: boolean;
   messages: { id: number; text: string; attachments?: unknown[] }[];
   /** Whether a message can go into the agent's work now, where its program reads one at its next pause. */
   canSteer: boolean;
@@ -1401,7 +1410,7 @@ function WaitingList({
   return (
     <section aria-label="Messages waiting to be sent" className="mb-2 space-y-1">
       <p className="px-1.5 text-[12px] text-ink-3">
-        {local ? "Waiting for the new thread" : asleep ? `Waiting for ${agentName} to wake up` : `Waiting for ${agentName} to finish`}
+        {local ? "Waiting for the new thread" : failed ? `${agentName} did not start. This waits until it does` : asleep ? `Waiting for ${agentName} to wake up` : `Waiting for ${agentName} to finish`}
       </p>
       <ul className="space-y-1">
         {messages.map((message) => (

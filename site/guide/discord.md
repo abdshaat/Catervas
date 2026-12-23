@@ -47,7 +47,7 @@ You can write to the agent while it works. If its agent program can read a messa
 You can attach files to a message in a chat's thread or in an agent's channel. These files reach the agent in the same way as files that you attach in the dashboard:
 
 - Catervas accepts the same kinds of file.
-- Each file can be up to 20 MB, and one message can carry up to 10 files.
+- Each file can be up to 20 MB, videos too, and one message can carry up to 10 files. To send a larger video, attach it in the chat in Catervas.
 - If Catervas refuses a file, you get the same short sentence in reply, which names the file.
 
 When an agent in a workspace gives you a file, the bot posts it in the chat's thread as an ordinary file. The text of the post is the agent's line about the file.

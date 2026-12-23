@@ -66,6 +66,61 @@ jobs:
       - run: pnpm --filter @catervas/site build
       # Installs the finished package into an empty folder and runs an agent from it.
       - run: node scripts/check-package.mjs
+  # The phone app (mobile/), which is installed apart from the rest, in two parts that run at the same time. This one
+  # checks its types and its pure parts, and makes the bundles for iPhone and Android.
+  phone-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm install --frozen-lockfile
+        working-directory: mobile
+      - run: pnpm typecheck
+        working-directory: mobile
+      - run: pnpm test
+        working-directory: mobile
+      - run: pnpm bundle:phones
+        working-directory: mobile
+  # A walk through the app's web build against a real daemon, in a browser of a phone's size.
+  phone-walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm install --frozen-lockfile
+        working-directory: mobile
+      - run: pnpm bundle:web
+        working-directory: mobile
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: mobile
+      - run: pnpm walk
+        working-directory: mobile
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-walk
+          path: mobile/walk-shots
+          retention-days: 14
   # What a person with a Mac does after the download: the one command of the guide, on a computer that has Node.js and
   # no pnpm. A Mac takes file names that differ only in capital letters for one name, which the Linux jobs cannot show.
   from-source-on-mac:
@@ -83,13 +138,50 @@ jobs:
         run: scripts/start.sh --no-open
       - name: The dashboard answers, and so does an agent
         run: node scripts/check-started.mjs
+      - name: Catervas installs Claude Code and Codex
+        run: node scripts/check-installs.mjs
       - if: always()
         run: scripts/stop.sh
+  # What a new customer with Ubuntu or Windows does: the steps of the guide on a clean Ubuntu, as a normal user. Every
+  # other computer of these checks has build tools and a folder of Node.js that anybody can write into, so none of
+  # them showed that the build and the Install button failed there (customer review, 22 December 2026).
+  from-source-on-ubuntu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: ubuntu:24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Make the computer of a new customer
+        run: |
+          apt-get update -qq
+          # Ubuntu inside Windows has these. It has no make and no C++ compiler.
+          apt-get install -y -qq sudo curl git python3 ca-certificates lsof
+          useradd -m -s /bin/bash sam
+          echo "sam ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/sam
+      - uses: actions/checkout@v4
+      - name: Install Node.js as the guide says
+        run: |
+          cp -r "$GITHUB_WORKSPACE" /home/sam/Catervas
+          chown -R sam:sam /home/sam/Catervas
+          su - sam -c "curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - && sudo apt-get install -y nodejs"
+      - name: Without the build tools, Catervas says which ones it needs
+        run: |
+          if su - sam -c "cd Catervas && scripts/start.sh --no-open" > first.log 2>&1 < /dev/null; then echo "It did not ask for the tools."; exit 1; fi
+          cat first.log
+          grep -q "One more step: Catervas needs make and g++." first.log
+          grep -q "sudo apt-get update && sudo apt-get install -y python3 make g++" first.log
+      - name: With them, it builds and starts
+        run: |
+          su - sam -c "sudo apt-get update -qq && sudo apt-get install -y -qq python3 make g++"
+          su - sam -c "cd Catervas && scripts/start.sh --no-open && node scripts/check-started.mjs"
+      - name: Catervas installs Claude Code and Codex
+        run: su - sam -c "cd Catervas && node scripts/check-installs.mjs"
   # The branch rules in .github/rulesets/ require a check named "test", so this job keeps that name and passes only
   # when every part above passed. It runs even when one of them failed or was skipped, because GitHub counts a
   # skipped required check as passed.
   test:
-    needs: [node-tests, other-checks, from-source-on-mac]
+    needs: [node-tests, other-checks, from-source-on-mac, from-source-on-ubuntu, phone-app, phone-walk]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -98,6 +190,9 @@ jobs:
           NODE_TESTS: ${{ needs.node-tests.result }}
           OTHER_CHECKS: ${{ needs.other-checks.result }}
           MAC: ${{ needs.from-source-on-mac.result }}
+          UBUNTU: ${{ needs.from-source-on-ubuntu.result }}
+          PHONE_APP: ${{ needs.phone-app.result }}
+          PHONE_WALK: ${{ needs.phone-walk.result }}
         run: |
-          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. From source on a Mac: $MAC."
-          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$MAC" = success ]
+          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. From source on a Mac: $MAC. From source on a clean Ubuntu: $UBUNTU. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK."
+          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$MAC" = success ] && [ "$UBUNTU" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MAX_ATTACHMENT_BYTES, agentPaths } from "@catervas/core";
-import { UPLOAD_LIFETIME_MS, Uploads } from "../src/attachments.js";
+import { UPLOAD_LIFETIME_MS, Uploads, attachmentNote } from "../src/attachments.js";
 import { samples } from "../../core/test/samples.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
@@ -96,10 +96,33 @@ describe("a file attached to a message", () => {
     tooLarge.set(samples.pdf());
     const sentence = "That file is larger than 20 MB, which is the most that can be attached.";
     await expect(upload(agent.id, "huge.pdf", tooLarge)).rejects.toMatchObject({ status: 413, message: sentence });
-    // Just over the limit, the request itself fits, and the check of the file refuses it.
+    // One byte over is refused in the same way.
     const justOver = new Uint8Array(MAX_ATTACHMENT_BYTES + 1);
     justOver.set(samples.pdf());
-    await expect(upload(agent.id, "over.pdf", justOver)).rejects.toMatchObject({ status: 400, message: sentence });
+    await expect(upload(agent.id, "over.pdf", justOver)).rejects.toMatchObject({ status: 413, message: sentence });
+    expect(fs.readdirSync(uploadsFolder()).filter((name) => !name.endsWith(".json") && !fs.existsSync(path.join(uploadsFolder(), `${name}.json`)))).toEqual([]);
+  });
+
+  it("can be a video of more than 20 MB, which reaches the agent's folder whole", async () => {
+    const agent = await client.createAgent();
+    const video = new Uint8Array(30 * 1024 * 1024).fill(7);
+    video.set(samples.mp4());
+    video[video.length - 1] = 9;
+    const uploaded = await upload(agent.id, "Demo.mp4", video);
+    expect(uploaded).toMatchObject({ name: "Demo.mp4", bytes: video.length, group: "video" });
+    const reply = await send(agent.id, { text: "What happens here?", uploads: [uploaded.id] });
+    const found = reply.match(/- Demo\.mp4 \(30 MB\): (\S+)/);
+    expect(found).not.toBeNull();
+    expect(Buffer.compare(fs.readFileSync(found![1]!), video)).toBe(0);
+    expect(reply).toContain("ffmpeg");
+    expect(fs.readdirSync(uploadsFolder()).filter((name) => name.startsWith(uploaded.id))).toEqual([]);
+  });
+
+  it("is refused when it is named as a video and is not one, and leaves nothing behind", async () => {
+    const agent = await client.createAgent();
+    const before = fs.existsSync(uploadsFolder()) ? fs.readdirSync(uploadsFolder()) : [];
+    await expect(upload(agent.id, "clip.mp4", samples.program())).rejects.toMatchObject({ status: 400, message: expect.stringContaining("not an MP4 video file") });
+    expect(fs.readdirSync(uploadsFolder())).toEqual(before);
   });
 
   it("is refused when its bytes are not the kind its name says, such as a program renamed to .pdf", async () => {
@@ -170,6 +193,50 @@ describe("a file attached to a message", () => {
     expect(reply).not.toContain("The person attached");
     const session = await client.newSession(agent.id);
     await expect(client.call("POST", `/api/agents/${agent.id}/sessions/${session.id}/prompt`, { text: "" })).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe("a file that arrives as a stream", () => {
+  const folder = () => path.join(tempHome(), "uploads");
+  async function* pieces(...parts: Uint8Array[]) {
+    yield* parts;
+  }
+
+  it("is refused by the size it says it has, before any of it is read", async () => {
+    const at = folder();
+    let read = false;
+    const body = (async function* () {
+      read = true;
+      yield samples.mp4();
+    })();
+    await expect(new Uploads(at).receive("ag_1", "film.mp4", body, 501 * 1024 * 1024)).rejects.toMatchObject({ status: 413, message: expect.stringContaining("500 MB") });
+    expect(read).toBe(false);
+  });
+
+  it("is stopped at its kind's limit when it does not say its size", async () => {
+    const at = folder();
+    const piece = new Uint8Array(11 * 1024 * 1024);
+    await expect(new Uploads(at).receive("ag_1", "a.pdf", pieces(samples.pdf(), piece, piece), undefined)).rejects.toMatchObject({ status: 413 });
+    expect(fs.readdirSync(at)).toEqual([]);
+  });
+
+  it("leaves nothing behind when the sending stops part of the way", async () => {
+    const at = folder();
+    const cut = (async function* () {
+      yield samples.mp4();
+      throw Object.assign(new Error("aborted"), { code: "ECONNRESET" });
+    })();
+    await expect(new Uploads(at).receive("ag_1", "a.mp4", cut, undefined)).rejects.toMatchObject({ status: 400, message: expect.stringContaining("did not arrive whole") });
+    expect(fs.readdirSync(at)).toEqual([]);
+  });
+});
+
+describe("the note on attached files", () => {
+  const saved = (name: string) => ({ name, relative: `attachments/1a/${name}`, bytes: 10 });
+
+  it("says how to look at a video, and only when there is one", () => {
+    expect(attachmentNote([saved("a.mp4"), saved("b.pdf")], "/work", true)).toMatch(/ffmpeg/);
+    expect(attachmentNote([saved("b.pdf")], "/work", true)).not.toMatch(/ffmpeg/);
   });
 });
 

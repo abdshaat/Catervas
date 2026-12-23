@@ -6,9 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadManifests, registerAdapter } from "@catervas/adapters";
-import { catervasHome, daemonPaths, setting } from "@catervas/core";
+import { catervasHome, daemonPaths, DEFAULT_OWNER, setting } from "@catervas/core";
 import { DockerRuntime, LocalRuntime } from "@catervas/runtimes";
 import { buildApi } from "./api.js";
+import { Backups } from "./backup.js";
+import { compactDatabase, compactsAtStart } from "./sql.js";
+import { Storage } from "./storage.js";
 import type { Sockets } from "./sockets.js";
 import { DiscordLink, type SurfaceFactory } from "./discord-bridge.js";
 import { discordSurface } from "./discord.js";
@@ -22,8 +25,11 @@ import type { NoticeLimits } from "./notices.js";
 import { ConnectorSignIn, appReturnAddress } from "./oauth.js";
 import { OwnApps, type AppProvider, type OwnApp } from "./own-apps.js";
 import { SLACK_READ_SCOPES } from "./slack-messages.js";
+import { ACCOUNTS_URL, CatervasAccount } from "./catervas-account.js";
+import { Phones } from "./phones/phones.js";
+import type { LinkTimes } from "./phones/relay-link.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "./sign-in-relay.js";
-import { CallLimits, type CallLimitsOptions } from "./call-limits.js";
+import { CallLimits, NO_LIMITS, type CallLimitsOptions } from "./call-limits.js";
 import { MICROSOFT_ENDPOINTS, MicrosoftApp, type MicrosoftClient, type MicrosoftEndpoints } from "./microsoft.js";
 import { GOOGLE_ENDPOINTS, GoogleApp, type GoogleClient, type GoogleEndpoints } from "./google.js";
 import { SLACK_ENDPOINTS, SlackApp, type SlackClient, type SlackEndpoints } from "./slack-app.js";
@@ -47,6 +53,7 @@ export type {
   WorkspaceSpending,
   WorkspaceThread,
 } from "./manager.js";
+export type { PhoneView, PhonesView } from "./phones/phones.js";
 export type { WorkspaceNotice } from "./store-workspace.js";
 export type { RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 export {
@@ -95,7 +102,8 @@ export {
 } from "./notices.js";
 export type { VoiceService, VoiceStatus } from "./voice.js";
 export { FIRST_USES, type FirstUseChoice, type FirstUseView } from "./first-use.js";
-export { createBackup, listBackups, restoreBackup, type BackupInfo } from "./backup.js";
+export { OLD_DAYS, type OldDays, type OldKind, type OldThings, type StoragePart, type StorageView } from "./storage.js";
+export { createBackup, listBackups, restoreBackup, type BackupInfo, type BackupProgress, type BackupState } from "./backup.js";
 export { systemKeyStore, type KeyStore } from "./keychain.js";
 export type { Finding } from "./doctor.js";
 export {
@@ -154,6 +162,19 @@ export interface DaemonOptions {
    * CATERVAS_SIGN_IN_RELAY, or else catervas.com's.
    */
   signInRelay?: string | null;
+  /**
+   * The address of Catervas's account service, such as a test's stand-in, or null for none. Left out, the setting
+   * CATERVAS_ACCOUNTS, or else catervas.com's. A copy with no linked account never calls it.
+   */
+  accounts?: string | null;
+  /**
+   * The address of the phone relay, such as a test's stand-in, or null for none. Left out, the setting
+   * CATERVAS_PHONE_RELAY ("off" for none), or else the address that the account service tells an account that phones
+   * are open for. Without one, Settings shows nothing about phones.
+   */
+  phoneRelay?: string | null;
+  /** How long the connection to the phone relay waits and how often it checks itself. Tests make it short. */
+  phoneTimes?: LinkTimes & { freshMs?: number };
   /**
    * Catervas's limits on calls to the services it reaches with Catervas's own apps, or null for none. A test gives
    * its own; the setting CATERVAS_CALL_LIMITS=off switches them off.
@@ -219,6 +240,20 @@ export interface DaemonInfo {
   /** The version that runs and how it was installed. Left out by a Catervas from before the desktop app. */
   version?: string;
   kind?: Install["kind"];
+  /** The start of the computer that Catervas runs in, by Linux's own name for it. Left out on a Mac. */
+  boot?: string;
+}
+
+/**
+ * Linux's own name for this start of the computer, or null where there is none. A time cannot tell two starts apart:
+ * in WSL the clock goes on while the computer sleeps, and the time since the start does not.
+ */
+export function bootId(): string | null {
+  try {
+    return fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 export interface Daemon {
@@ -257,6 +292,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   fs.mkdirSync(paths.logs, { recursive: true });
 
+  compactDatabase(paths.db);
   const store = new Store(paths.db);
   const local = new LocalRuntime({ catervasHome: home });
   // Containers are offered only where Docker is installed and running.
@@ -320,6 +356,10 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   const signInRelay =
     relayAddress === null || relayAddress === "off" ? null : new SignInRelay(relayAddress.replace(/\/$/, ""), undefined, undefined, installation);
   void signInRelay?.apps();
+  // The optional Catervas account (owner, 21 December 2026). Making this calls nothing: only a linked copy, or a
+  // person who selects Sign in, reaches the account service. "off" switches it off, as the tests do.
+  const accountsAddress = options.accounts === undefined ? (setting("ACCOUNTS") ?? ACCOUNTS_URL) : options.accounts;
+  const account = new CatervasAccount(vault, accountsAddress === null || accountsAddress === "off" ? null : accountsAddress.replace(/\/$/, ""), installation);
   const github = new GitHub(
     {
       // GitHub's sign-in needs only the app's public ID: the person's own, or the one the relay gives.
@@ -351,6 +391,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       : new CallLimits(options.callLimits ?? {});
   const manager = new AgentManager({
     callLimits,
+    mailByAccount: { relay: () => signInRelay, account, limits: callLimits ?? NO_LIMITS },
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
@@ -389,7 +430,22 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     setting("WEB_DIR") ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
   // Whether a newer release of Catervas exists, asked of GitHub at most once a day and only told to the person.
   const updates = new UpdateCheck({ home, ...options.updates });
+  let phones: Phones;
+  const backups = new Backups(home, vault.key);
+  const storage = new Storage(home, {
+    oldConversations: (before) => manager.oldConversations(before),
+    conversationBytes: () => manager.conversationBytes(),
+    deleteConversation: (conversation) => manager.deleteOldConversation(conversation),
+    giveBackRoom: async () => {
+      const free = await manager.giveBackRoom();
+      const later = free > 0 ? compactsAtStart(paths.db) : 0;
+      return { later, reused: later > 0 ? 0 : free };
+    },
+    backingUp: () => backups.state().phase === "running",
+  });
   const { app, answer, routes } = await buildApi({
+    backups,
+    storage,
     manager,
     updates,
     library,
@@ -408,8 +464,27 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     slackReady: () => slackApp.offered,
     ownApps,
     ...(signInRelay && { signInRelay }),
+    account,
+    phones: () => phones,
+    accountReturn: () => `${baseUrl()}/api/account/callback`,
+    computerName: () => os.hostname(),
     home,
-    vaultKey: vault.key,
+  });
+  const phoneRelay = options.phoneRelay === undefined ? setting("PHONE_RELAY") : options.phoneRelay;
+  phones = new Phones({
+    vault,
+    account,
+    relay: phoneRelay === "off" ? null : phoneRelay?.replace(/\/$/, ""),
+    computerName: () => os.hostname(),
+    version: () => ownInstall()?.version ?? "",
+    answer,
+    // The number of events of an agent is for the people who may read it, as its events are.
+    newestEvent: (agentId) => {
+      const place = store.agents.getAgent(agentId) ? manager.rights.placeOfAgent(agentId) : null;
+      return place !== null && manager.rights.may(DEFAULT_OWNER, "converse", place) ? manager.lastEventNumber(agentId) : null;
+    },
+    own: () => ({ url: baseUrl(), token }),
+    ...(options.phoneTimes && { times: options.phoneTimes, againMs: options.phoneTimes.pingMs, freshMs: options.phoneTimes.freshMs }),
   });
   await app.listen({ port, host: "127.0.0.1" });
   port = (app.server.address() as AddressInfo).port;
@@ -464,11 +539,13 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   // Notices that were waiting when Catervas went down are handed over now.
   manager.notices.boot();
   updates.start();
+  phones.start();
   // The desktop app opens on the start page, so the helper of the first agent is fetched while the person reads it.
   if (setting("DESKTOP") === "1") void manager.fetchHelpers();
 
   const install = ownInstall();
-  const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now(), ...(install && { version: install.version, kind: install.kind }) };
+  const boot = bootId();
+  const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now(), ...(install && { version: install.version, kind: install.kind }), ...(boot && { boot }) };
   fs.writeFileSync(paths.info, JSON.stringify(info));
 
   let closed = false;
@@ -485,6 +562,9 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       clearInterval(limitTimer);
       await activeLimitCheck;
       updates.stop();
+      phones.close();
+      await backups.close();
+      await storage.close();
       // Closing stops new connections at once, then waits for open requests to end.
       // Those still open after the grace period are cut, so that closing always ends.
       const cut = setTimeout(() => {

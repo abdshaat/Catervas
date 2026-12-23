@@ -1,5 +1,5 @@
 import { claudeOutcome, SIGN_IN_STOPPED } from "./quickStartLogic";
-import { localThread, recoverLocal, rememberLocal } from "./localThreads";
+import { localThread, recoverLocal, recoverWaiting, rememberLocal, rememberWaiting } from "./localThreads";
 import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
@@ -10,6 +10,7 @@ import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { cannotMoveInto, movedWords, placeOf, siblingsOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
 import type {
+  PhonesView,
   WorkspaceRepositories,
   EcosystemAdded,
   EcosystemOffer,
@@ -41,6 +42,10 @@ import type {
   AgentUsage,
   AgentView,
   BackupInfo,
+  BackupState,
+  OldDays,
+  OldKind,
+  StorageView,
   CatalogEntry,
   DiscordStatus,
   Finding,
@@ -64,11 +69,12 @@ import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
-import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ModelSourceKind } from "@catervas/core";
+import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
 import { firstPage, hostOffers, startReads } from "./hostOffers";
+import type { AccountView } from "./catervasAccountLogic";
 import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
@@ -111,6 +117,12 @@ export interface State {
    * computer. Null until read, and where it does not ask.
    */
   ownApps: OwnAppView[] | null;
+  /** This copy's optional Catervas account, or null until Settings read it. */
+  account: AccountView | null;
+  /** The phones that reach this computer, or null until Settings read them. */
+  phones: PhonesView | null;
+  /** Whether who is here and their account were asked for, so that the first start does not change under the person. */
+  accountRead: boolean;
   /** What Catervas last learned about a newer release of itself. Null until read, and where the host tells nothing. */
   update: UpdateNews | null;
   /** The service whose numbered steps for registering an app are shown, or null. */
@@ -135,6 +147,8 @@ export interface State {
   modelCenters: Record<string, ModelCenterView>;
   /** The Claude account of each agent and its connectors, by agent, once read. */
   claudeConnectors: Record<string, ClaudeConnectorsView>;
+  /** The tab ChatGPT Connectors, by agent, once it was opened. */
+  chatgptConnectors: Record<string, ChatGptConnectorsView>;
   /** The agent whose Model center each workspace's Settings show, by workspace. */
   modelCenterAgents: Record<string, string>;
   /** Who else has each open page open, by the item's id, as the live stream last said. */
@@ -253,12 +267,29 @@ export function fileNameOf(disposition: string | null, fallback: string): string
   return plain?.[1] || fallback;
 }
 
+/** The answer to a message for a conversation that works on another one, possibly from a second window. */
+const STILL_WORKING = 423;
+/** How long such a message waits before the next try. */
+const TAKEN_WAIT_MS = 1_000;
+
+/** Why an agent program could not be installed. */
+export interface InstallProblem {
+  /** In plain words, with what to do. */
+  words: string;
+  /** What the installer itself said, or null when it said nothing. */
+  output: string | null;
+  /** False when Catervas itself did not answer. A command for the program does not help then. */
+  answered: boolean;
+}
+
 export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
     /** Catervas said that this browser is not signed in to it, rather than that something else is. */
     readonly signedOut = false,
+    /** What another program said, such as an installer, for a person who wants to know more. */
+    readonly output: string | null = null,
   ) {
     super(message);
   }
@@ -294,7 +325,7 @@ export async function call<T>(method: string, route: string, body?: unknown): Pr
   const text = await response.text();
   const data = text === "" ? undefined : JSON.parse(text);
   if (!response.ok) {
-    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true);
+    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, typeof data?.output === "string" ? data.output : null);
   }
   return data as T;
 }
@@ -325,6 +356,11 @@ function keepSpace(space: string | null): void {
 
 /** Everything the dashboard knows, and the actions that change it. */
 class Store {
+  constructor() {
+    // Before the first chat box reads its draft.
+    recoverWaiting();
+  }
+
   private state: State = {
     phase: "loading",
     connection: "live",
@@ -340,6 +376,9 @@ class Store {
     containers: false,
     github: { available: false, accounts: [] },
     ownApps: null,
+    account: null,
+    phones: null,
+    accountRead: false,
     update: null,
     appSetup: null,
     groups: [],
@@ -352,6 +391,7 @@ class Store {
     spendingChanges: {},
     modelCenters: {},
     claudeConnectors: {},
+    chatgptConnectors: {},
     modelCenterAgents: {},
     activityChanges: {},
     threads: {},
@@ -459,6 +499,7 @@ class Store {
     this.visible = undefined;
     const before = this.state;
     this.state = { ...before, ...patch };
+    if (patch.waiting) rememberWaiting(this.state.waiting);
     if (patch.sessions || patch.waiting) {
       for (const [agent, rows] of Object.entries(this.state.sessions)) {
         if (rows === before.sessions[agent] && !patch.waiting) continue;
@@ -752,7 +793,9 @@ class Store {
     // The workspaces' goals are not needed to show the dashboard, and a host that keeps none leaves them empty.
     if (offered["/api/goals"]) void this.loadGoals();
     // Who is here, and who else is in each workspace. Neither is needed to show the dashboard.
-    void this.loadPeople(got.groups.map((group) => group.id));
+    // An account that is not linked is read from this computer alone: nothing is asked of catervas.com.
+    // The answer of the account service comes later, because nothing may wait for catervas.com here.
+    void Promise.all([this.loadPeople(got.groups.map((group) => group.id)), this.readAccount().then((linked) => void (linked && this.refreshAccount()))]).finally(() => this.set({ accountRead: true }));
     // With agents the first page is Home; with none it is the first-run screen.
     // "Try again" on a dashboard that was already open leaves the person where they were.
     // Where agents are not offered, the first page is the first workspace.
@@ -804,7 +847,7 @@ class Store {
       // A new connection knows nothing of what this dashboard shows, so it is told again.
       this.sendViewing();
       // Whatever changed while the page was cut off was never sent to it, so it is read again.
-      if (wasCutOff) void this.catchUp();
+      if (wasCutOff) void this.catchUp().then(() => this.wakeAgain());
     };
     socket.onmessage = (message) => this.receive(JSON.parse(message.data as string));
     socket.onclose = () => {
@@ -946,6 +989,9 @@ class Store {
     } else if (message.type === "claudeConnectors") {
       const agentId = message.agentId as string;
       if (this.state.claudeConnectors[agentId]) void this.loadClaudeConnectors(agentId);
+    } else if (message.type === "chatgptConnectors") {
+      const agentId = message.agentId as string;
+      if (this.state.chatgptConnectors[agentId]) void this.loadChatGptConnectors(agentId);
     } else if (message.type === "spending") {
       const groupId = message.groupId as string;
       this.set({ spendingChanges: { ...this.state.spendingChanges, [groupId]: (this.state.spendingChanges[groupId] ?? 0) + 1 } });
@@ -1486,6 +1532,8 @@ class Store {
     text: string,
     sessionId: string | null,
     attachments: Attached[] = [],
+    /** Whether the message is one of the waiting ones, which can wait longer. */
+    waits = false,
   ): Promise<string | null> {
     if (sessionId && this.isLocal(sessionId)) {
       if (this.deleting.has(sessionId) || !this.state.sessions[agentId]?.some(row => row.id === sessionId)) return null;
@@ -1538,6 +1586,8 @@ class Store {
         }
       } else if (isSignedOut(error)) {
         this.set({ phase: "signed-out" });
+      } else if (waits && error instanceof HttpError && error.status === STILL_WORKING) {
+        this.taken.add(chatDraftKey(agentId, target));
       } else {
         this.raise((error as Error).message, "send");
       }
@@ -1545,6 +1595,12 @@ class Store {
     void this.loadSessions(agentId);
     return sent;
   }
+
+  /**
+   * Conversations whose last message was not taken because the agent works on one from another window. That reply can
+   * end before the refusal arrives, and then no news of its end comes any more to send the message on.
+   */
+  private taken = new Set<string>();
 
   /** When a waiting message was last sent to a conversation, until the agent has finished with it. */
   private sentAt = new Map<string, number>();
@@ -1588,6 +1644,20 @@ class Store {
     return await wake;
   }
 
+  /** Agents whose wake was cut off because Catervas did not answer. */
+  private wakesLost = new Set<string>();
+
+  /** Wake the agents again whose wake was cut off, where a message still waits for them. */
+  private wakeAgain(): void {
+    const lost = [...this.wakesLost];
+    this.wakesLost.clear();
+    for (const agentId of lost) {
+      if (this.wakes.has(agentId) || !Object.keys(this.state.waiting).some((key) => key.startsWith(`${agentId} `))) continue;
+      this.waking.add(agentId);
+      this.wakes.set(agentId, this.wake(agentId));
+    }
+  }
+
   /** The wake of each agent now in progress, so that several messages share one. */
   private wakes = new Map<string, Promise<boolean>>();
 
@@ -1600,6 +1670,8 @@ class Store {
       this.wakes.delete(agentId);
       this.waking.delete(agentId);
     }
+    // Catervas itself went away, so the agent never heard of the message. Once Catervas is back, it wakes the agent.
+    if (!woke && (this.state.problem === NOT_ANSWERING || this.state.connection !== "live")) this.wakesLost.add(agentId);
     if (woke) this.sendAllWaiting(agentId);
     return woke;
   }
@@ -1684,7 +1756,7 @@ class Store {
     this.sending.add(key);
     this.sentAt.set(key, lastSeq(events));
     this.setWaiting(key, (this.state.waiting[key] ?? []).filter((each) => each.id !== first.id));
-    void this.deliver(agentId, first.text, sessionId, first.attachments ?? []).then((reached) => {
+    void this.deliver(agentId, first.text, sessionId, first.attachments ?? [], true).then((reached) => {
       this.sending.delete(key);
       if (reached !== null && reached !== sessionId) {
         // The conversation could not be picked up again, so the message started a
@@ -1706,6 +1778,7 @@ class Store {
       this.sentAt.delete(key);
       if (!this.state.sessions[agentId]?.some(row => row.id === sessionId) && !this.deleting.has(sessionId)) return;
       this.setWaiting(key, [first, ...(this.state.waiting[key] ?? [])]);
+      if (this.taken.delete(key)) setTimeout(() => this.sendWaiting(agentId, sessionId), TAKEN_WAIT_MS);
     });
   }
 
@@ -2142,9 +2215,39 @@ class Store {
     return this.fetchForPage<BackupInfo[]>("/api/backups");
   }
 
-  /** Make a backup now. It is safe while agents are running. */
-  makeBackup(): Promise<BackupInfo | undefined> {
-    return this.attempt(() => call<BackupInfo>("POST", "/api/backups"));
+  /** Start a backup, or join the one that is made already. It is safe while agents are running. */
+  makeBackup(): Promise<BackupState | undefined> {
+    return this.attempt(() => call<BackupState>("POST", "/api/backups"));
+  }
+
+  /** How far the backup is, or how the last one since Catervas started ended. */
+  backupProgress(): Promise<BackupState | { error: string }> {
+    return this.fetchForPage<BackupState>("/api/backups/progress");
+  }
+
+  /** How much room Catervas takes on this computer, and what of it is old. */
+  storage(): Promise<StorageView | { error: string }> {
+    return this.fetchForPage<StorageView>("/api/storage");
+  }
+
+  measureStorage(): Promise<StorageView | undefined> {
+    return this.attempt(() => call<StorageView>("POST", "/api/storage/measure"));
+  }
+
+  /** Delete what is older than so many days, of these kinds. It is gone for good. */
+  deleteOldData(days: OldDays, kinds: OldKind[]): Promise<StorageView | undefined> {
+    return this.attempt(() => call<StorageView>("POST", "/api/storage/clean", { days, kinds }));
+  }
+
+  /** Conversations were deleted together, so each list that this page read is read again. */
+  readConversationsAgain(): void {
+    for (const agentId of Object.keys(this.state.sessions)) void this.loadSessions(agentId);
+    for (const groupId of Object.keys(this.state.threads)) void this.loadThreads(groupId, true);
+  }
+
+  /** Stop the backup that is made now. */
+  stopBackup(): Promise<BackupState | undefined> {
+    return this.attempt(() => call<BackupState>("DELETE", "/api/backups/progress"));
   }
 
   /**
@@ -2226,6 +2329,117 @@ class Store {
   }
 
 
+
+  /* ---------- The optional Catervas account ---------- */
+
+  /**
+   * Read this copy's account. A linked copy also asks the account service, so that Settings learns when the person
+   * removed this computer on their account page. A copy with no account asks only this computer.
+   */
+  async loadAccount(): Promise<void> {
+    if (await this.readAccount()) await this.refreshAccount();
+  }
+
+  /** Read the account from this computer alone. Says whether it is linked. */
+  private async readAccount(): Promise<boolean> {
+    const view = await call<AccountView>("GET", "/api/account").catch(() => null);
+    if (view) this.set({ account: view });
+    return view?.linked === true;
+  }
+
+  /** Ask the account service, which can take long when catervas.com does not answer. */
+  private async refreshAccount(): Promise<void> {
+    const fresh = await call<AccountView>("POST", "/api/account/refresh").catch(() => null);
+    if (fresh) this.set({ account: fresh });
+  }
+
+  /**
+   * Sign in to a Catervas account: the account service's page opens in a new tab, and the person confirms the link
+   * there. The tab is opened at once, while the press still counts as the person's.
+   */
+  async signInAccount(): Promise<boolean> {
+    const tab = window.open("about:blank", "_blank");
+    const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in"), "signInAccount");
+    if (!started) {
+      tab?.close();
+      return false;
+    }
+    if (tab) tab.location.href = started.url;
+    else window.location.href = started.url;
+    this.watchAccountLink();
+    return true;
+  }
+
+  /** The look at this computer while a sign-in is under way, or null. */
+  private accountWatch: ReturnType<typeof setInterval> | null = null;
+
+  /**
+   * While the person confirms the link in the other tab, look at this computer every 2 seconds, for at most half
+   * an hour, because making an account can take a while, and stop as soon as it is linked. A browser does not always say when the person comes back to this tab,
+   * for example when the sign-in opened in a window of its own. Each look asks only this computer.
+   */
+  private watchAccountLink(): void {
+    if (this.accountWatch) clearInterval(this.accountWatch);
+    const until = Date.now() + 30 * 60_000;
+    this.accountWatch = setInterval(() => {
+      if (Date.now() >= until) return this.stopAccountWatch();
+      void call<AccountView>("GET", "/api/account")
+        .then(async (view) => {
+          this.set({ account: view });
+          if (!view.linked) return;
+          this.stopAccountWatch();
+          await this.loadAccount();
+        })
+        .catch(() => undefined);
+    }, 2_000);
+  }
+
+  private stopAccountWatch(): void {
+    if (this.accountWatch) clearInterval(this.accountWatch);
+    this.accountWatch = null;
+  }
+
+  /** Sign out of the Catervas account on this computer. */
+  async signOutAccount(): Promise<void> {
+    const view = await this.attempt(() => call<AccountView>("POST", "/api/account/sign-out"), "signOutAccount");
+    if (view) this.set({ account: view });
+  }
+
+  /* ---------- Phones that reach this computer ---------- */
+
+  /** Read the phones from this computer alone. A daemon from before phones has no such address, and shows none. */
+  async loadPhones(): Promise<void> {
+    const view = await call<PhonesView>("GET", "/api/phones").catch(() => null);
+    if (view) this.set({ phones: view });
+  }
+
+  async choosePhones(choice: { on?: boolean; askFirst?: boolean }): Promise<void> {
+    const view = await this.attempt(() => call<PhonesView>("PUT", "/api/phones", choice), "choosePhones");
+    if (view) this.set({ phones: view });
+  }
+
+  /** The person says yes to a phone that waits. */
+  async allowPhone(id: string): Promise<void> {
+    const view = await this.attempt(() => call<PhonesView>("POST", `/api/phones/${id}/allow`), "allowPhone");
+    if (view) this.set({ phones: view });
+  }
+
+  /** Ask for a code to add a phone with. An earlier code stops working. */
+  async beginPhonePairing(): Promise<{ text: string; until: number } | null> {
+    const begun = await this.attempt(() => call<{ text: string; until: number }>("POST", "/api/phones/pairing"), "beginPhonePairing");
+    if (begun) await this.loadPhones();
+    return begun ?? null;
+  }
+
+  async endPhonePairing(): Promise<void> {
+    const view = await call<PhonesView>("DELETE", "/api/phones/pairing").catch(() => null);
+    if (view) this.set({ phones: view });
+  }
+
+  async removePhone(id: string): Promise<void> {
+    const view = await this.attempt(() => call<PhonesView>("DELETE", `/api/phones/${id}`), "removePhone");
+    if (view) this.set({ phones: view });
+  }
 
   /* ---------- The person's own apps with each service ---------- */
 
@@ -2423,8 +2637,37 @@ class Store {
     await this.changeClaude(agentId, "POST", "choose", {});
   }
 
-  async allowClaude(agentId: string, names: string[], on: boolean): Promise<void> {
-    for (const name of names) await this.changeClaude(agentId, "PUT", "allowed", { name, on });
+  async allowClaude(agentId: string, ids: string[], on: boolean): Promise<void> {
+    for (const id of ids) await this.changeClaude(agentId, "PUT", "allowed", { id, on });
+  }
+
+  /* ---------- The connectors and skills of the person's own ChatGPT account (the tab ChatGPT Connectors) ---------- */
+
+  async loadChatGptConnectors(agentId: string): Promise<void> {
+    const view = await call<ChatGptConnectorsView>("GET", `/api/agents/${agentId}/chatgpt-connectors`).catch(() => null);
+    if (view) this.keepChatGptConnectors(agentId, view);
+  }
+
+  private keepChatGptConnectors(agentId: string, view: ChatGptConnectorsView): void {
+    this.set({ chatgptConnectors: { ...this.state.chatgptConnectors, [agentId]: view } });
+  }
+
+  private async changeChatGpt(agentId: string, method: string, what: string, body: unknown = {}): Promise<void> {
+    const view = await this.attempt(() => call<ChatGptConnectorsView>(method, `/api/agents/${agentId}/chatgpt-connectors/${what}`, body), `chatgpt:${what}`);
+    if (view) this.keepChatGptConnectors(agentId, view);
+  }
+
+  async refreshChatGpt(agentId: string): Promise<void> {
+    await this.changeChatGpt(agentId, "POST", "refresh");
+  }
+
+  /** The person goes to chatgpt.com to add connectors and plugins for this agent. */
+  async chooseChatGpt(agentId: string): Promise<void> {
+    await this.changeChatGpt(agentId, "POST", "choose");
+  }
+
+  async allowChatGpt(agentId: string, ids: string[], on: boolean): Promise<void> {
+    for (const id of ids) await this.changeChatGpt(agentId, "PUT", "allowed", { id, on });
   }
 
   /** Open the Model center in the workspace's Settings on this agent's tab. */
@@ -3540,13 +3783,22 @@ class Store {
    * holds for it. Returns nothing when it worked, or what went wrong in words,
    * which the screen shows beside the harness rather than as a page notice.
    */
-  async installHarness(harnessId: string): Promise<string | null> {
-    try {
-      await call<HarnessView>("POST", `/api/harnesses/${harnessId}/install`);
-      await this.refreshHarnesses();
-      return null;
-    } catch (error) {
-      return error instanceof Error ? error.message : "The installer did not finish.";
+  async installHarness(harnessId: string): Promise<InstallProblem | null> {
+    for (let tries = 1; ; tries++) {
+      try {
+        await call<HarnessView>("POST", `/api/harnesses/${harnessId}/install`);
+        await this.refreshHarnesses();
+        return null;
+      } catch (error) {
+        // Some browsers give up on an answer that takes minutes. The installation goes on, and a second ask joins it.
+        if (error instanceof HttpError && error.status === 0 && tries < INSTALL_ASKS) {
+          await new Promise((resolve) => setTimeout(resolve, INSTALL_ASK_AGAIN_MS));
+          continue;
+        }
+        // It can have changed something all the same, for example when the program that came is too old for Catervas.
+        if (!(error instanceof HttpError && error.status === 0)) await this.refreshHarnesses();
+        return { words: error instanceof Error ? error.message : "The installer did not finish.", output: error instanceof HttpError ? error.output : null, answered: !(error instanceof HttpError && error.status === 0) };
+      }
     }
   }
 
@@ -3557,6 +3809,10 @@ class Store {
     if (harnesses) this.set({ harnesses });
   }
 }
+
+/** How often one installation is asked for when the answer does not come, and the time between two asks. */
+const INSTALL_ASKS = 10;
+const INSTALL_ASK_AGAIN_MS = 1000;
 
 /** The parts of the state that a move from one place to another changes, as `place.ts` reads them. */
 const MOVES: (keyof State)[] = [

@@ -1,0 +1,315 @@
+import { useLocalSearchParams } from "expo-router";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ActivityIndicator, FlatList, Pressable, View } from "react-native";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import { buildTranscript, type ChatItem } from "../../../../packages/web/src/chatLogic";
+import { AgentCato } from "../../../src/AgentCato";
+import { phone } from "../../../src/app";
+import { Approval, AskCard, Questions } from "../../../src/Asked";
+import { Icon, type IconName } from "../../../src/drawings";
+import { Markdown } from "../../../src/MarkdownText";
+import { useMenu, type MenuItem } from "../../../src/Menu";
+import { useNav } from "../../../src/nav";
+import { usePart } from "../../../src/phone";
+import { Bar, MessageBox, NeedsComputer, Problem, useAway, WithBox } from "../../../src/screen";
+import { FONT, useColours } from "../../../src/theme";
+import { tick } from "../../../src/touch";
+import { Button, Done, Dot, IconButton, Note, Words } from "../../../src/ui";
+import { answeredWords, saidWords, stepsWords, stepWords, withSteps, type Shown } from "../../../src/words";
+
+/** One thread, as it happens. The newest is at the bottom, near the thumb, where the person answers and writes. */
+export default function Thread() {
+  const { agent: agentId, session } = useLocalSearchParams<{ agent: string; session: string }>();
+  const key = `${agentId}/${session}`;
+  const chat = usePart(phone, (state) => state.chats[key]);
+  const sent = usePart(phone, (state) => (state.sending?.key === key ? state.sending.text : null));
+  const agent = usePart(phone, (state) => state.agents.find((each) => each.id === agentId));
+  const list = usePart(phone, (state) => state.threads[agent?.groupId ?? ""]);
+  const link = usePart(phone, (state) => state.link);
+  const { open } = useNav();
+  const { button, openMenu } = useMenu();
+  const away = useAway();
+  const colours = useColours();
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [readsOlder, setReadsOlder] = useState(false);
+  const page = useRef<FlatList<Shown>>(null);
+  const thread = list?.find((each) => each.agentId === agentId && each.sessionId === session);
+
+  useEffect(() => {
+    void phone.openChat(agentId, session);
+    return () => phone.closeChat(agentId, session);
+  }, [agentId, session]);
+
+  const events = chat?.events;
+  const { items, busy } = useMemo(() => buildTranscript(events ?? [], session), [events, session]);
+  // The list is drawn from the bottom, so that it opens at the newest and stays there while a reply grows.
+  const shown = useMemo(() => withSteps(items.filter(visible)).reverse(), [items]);
+  const works = busy || sent !== null;
+  const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
+  const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
+
+  /** The plan that an approval is about, from the thread itself. */
+  const planOf = (id: string) => items.flatMap((item) => (item.kind === "permission" && item.id === id ? [item.detail ?? null] : []))[0] ?? null;
+
+  const send = async () => {
+    const words = text.trim();
+    if (words === "" || sending) return;
+    setSending(true);
+    setText("");
+    page.current?.scrollToOffset({ offset: 0, animated: true });
+    // The words are in the thread at once. When the computer did not take them, they come back to the box.
+    if (!(await phone.send(agentId, session, words))) setText((now) => (now === "" ? words : now));
+    setSending(false);
+  };
+  const more = (): MenuItem[] => [
+    ...(thread && !thread.state.settled && !works && permissions.length + questions.length === 0 && link === "online" ? [{ key: "settle", title: "Settle this thread", mark: <Icon name="ok" tone="ink2" />, onPress: () => void phone.settle(agentId, session) }] : []),
+    { key: "all", title: `All threads of ${agent?.name ?? "this agent"}`, mark: <Icon name="list" tone="ink2" />, onPress: () => open({ pathname: "/agent/[agent]", params: { agent: agentId } }) },
+  ];
+
+  return (
+    <NeedsComputer>
+    <WithBox
+      box={<MessageBox label="Message" placeholder={`Reply to ${agent?.name ?? "the agent"}…`} text={text} onText={setText} onSend={send} sending={sending} disabled={link !== "online"} onStop={busy ? () => void phone.stopReply(agentId, session) : undefined} />}
+    >
+      <Bar
+        title={thread?.title?.trim() || "New thread"}
+        below={
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <AgentCato id={agentId} size={15} />
+            <Words size={13} tone="ink3" lines={1} style={{ flexShrink: 1 }}>
+              {[agent?.name ?? "", ...(thread?.state.settled ? ["settled"] : [])].join(", ")}
+            </Words>
+          </View>
+        }
+      >
+        <IconButton icon="edit" size={21} label="New thread" onPress={() => open("/")} />
+        <IconButton ref={button} icon="dots" label="More for this thread" onPress={() => openMenu("This thread", more(), { width: 270, end: true })} />
+      </Bar>
+      <View style={{ paddingTop: away ? 12 : 0 }}>
+        <Problem />
+        {away && (
+          <Note title={away.title} words={away.detail}>
+            {away.retry && (
+              <Button kind="quiet" onPress={() => phone.retry()} style={{ paddingHorizontal: 10 }}>
+                Try again
+              </Button>
+            )}
+          </Note>
+        )}
+      </View>
+      <View style={{ flex: 1 }}>
+      <FlatList
+        ref={page}
+        inverted
+        data={shown}
+        style={{ flex: 1 }}
+        keyExtractor={(item) => `${item.kind}${item.key}`}
+        renderItem={({ item }) => <Item item={item} />}
+        onEndReached={() => phone.older(agentId, session)}
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        onScroll={({ nativeEvent }) => setReadsOlder(nativeEvent.contentOffset.y > 400)}
+        scrollEventThrottle={100}
+        contentContainerStyle={{ paddingVertical: 14, gap: 18 }}
+        ListHeaderComponent={
+          <View>
+            {permissions.map((permission) => (
+              <AskCard key={permission.id}>
+                <Approval agentId={agentId} permission={permission} plan={planOf(permission.id)} />
+              </AskCard>
+            ))}
+            {questions.map((each) => (
+              <AskCard key={each.id}>
+                <Questions agentId={agentId} sessionId={session} id={each.id} questions={each.questions} />
+              </AskCard>
+            ))}
+            {sent !== null && (
+              <View style={{ marginBottom: 18 }}>
+                <Mine>{sent}</Mine>
+              </View>
+            )}
+            {works && permissions.length + questions.length === 0 && (
+              <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20 }}>
+                <Dot tone="working" />
+                <Words size={15} tone="ink3">
+                  {`${agent?.name ?? "The agent"} is working`}
+                </Words>
+              </View>
+            )}
+          </View>
+        }
+        ListFooterComponent={chat?.loading && (shown.length === 0 ? sent === null : chat.read) ? <ActivityIndicator accessibilityLabel="Loading" style={{ margin: 24 }} /> : undefined}
+      />
+      {readsOlder && (
+        <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(150)} style={{ position: "absolute", bottom: 10, alignSelf: "center" }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Go to the newest message"
+            hitSlop={8}
+            onPress={() => {
+              tick();
+              page.current?.scrollToOffset({ offset: 0, animated: true });
+            }}
+            style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colours.raised, boxShadow: `0 0 0 1px ${colours.line}, 0 4px 16px ${colours.shade}` }}
+          >
+            <Icon name="down" tone="ink" />
+          </Pressable>
+        </Animated.View>
+      )}
+      </View>
+    </WithBox>
+    </NeedsComputer>
+  );
+}
+
+/** Thoughts stay on the computer's screen, and what waits for an answer has its card at the bottom. */
+function visible(item: ChatItem): boolean {
+  if (item.kind === "thought" || item.kind === "asked-card") return false;
+  if (item.kind === "permission") return item.choice !== undefined && item.options.length > 0;
+  if (item.kind === "questions") return item.answers !== undefined;
+  return true;
+}
+
+function Line({ children, icon, bad }: { children: ReactNode; icon?: IconName; bad?: boolean }) {
+  return (
+    <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 20 }}>
+      {icon && <Icon name={icon} size={18} tone={bad ? "problem" : "ink3"} />}
+      <Words size={15} tone={bad ? "problem" : "ink3"} style={{ flex: 1 }}>
+        {children}
+      </Words>
+    </View>
+  );
+}
+
+/** Something the agent made or changed. The phone names it, and the computer opens it. */
+function Made({ title, detail }: { title: string; detail: string }) {
+  const colours = useColours();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60, marginHorizontal: 16, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: colours.line }}>
+      <Icon name="file" />
+      <View style={{ flex: 1 }}>
+        <Words medium style={{ lineHeight: 22 }}>
+          {title}
+        </Words>
+        <Words size={14} tone="ink3">
+          {detail}
+        </Words>
+      </View>
+    </View>
+  );
+}
+
+/** The steps between two messages as one line, which opens in its place. */
+function StepLine({ tools }: { tools: Extract<Shown, { kind: "steps" }>["tools"] }) {
+  const colours = useColours();
+  const [open, setOpen] = useState(false);
+  const failed = tools.filter((tool) => tool.status === "failed").length;
+  const words = `${stepsWords(tools)}${failed > 0 ? `, ${failed} did not work` : ""}`;
+  return (
+    <View style={{ paddingHorizontal: 16, gap: 10 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={words}
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        hitSlop={6}
+        style={({ pressed }) => ({ alignSelf: "flex-start", maxWidth: "100%", minHeight: 36, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 18, borderWidth: 1, borderColor: colours.line, backgroundColor: pressed ? colours.press : "transparent" })}
+      >
+        <Icon name="list" size={18} />
+        <Words size={14} tone="ink3" style={{ flexShrink: 1 }}>
+          {words}
+        </Words>
+        <View style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }}>
+          <Icon name="down" size={18} />
+        </View>
+      </Pressable>
+      {open && (
+        <View style={{ gap: 8, marginLeft: 18, paddingLeft: 14, borderLeftWidth: 1, borderLeftColor: colours.line }}>
+          {tools.map((tool) => {
+            // What ran is told exactly, because "Ran a command" alone says too little to the person who opens it.
+            const exact = tool.toolKind === "execute" || tool.toolKind === "read" || tool.toolKind === "edit";
+            return (
+              <Words key={tool.key} size={14} tone={tool.status === "failed" ? "problem" : "ink2"} lines={4} style={exact ? { fontFamily: FONT.mono, fontSize: 13 } : undefined}>
+                {`${exact ? tool.name : stepWords(tool)}${tool.status === "failed" ? " (did not work)" : ""}`}
+              </Words>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** The person's own message. */
+function Mine({ children }: { children: ReactNode }) {
+  return (
+    <View style={{ alignSelf: "flex-end", maxWidth: "84%", marginHorizontal: 16, backgroundColor: useColours().bubble, borderRadius: 20, borderBottomRightRadius: 6, borderCurve: "continuous", paddingHorizontal: 15, paddingVertical: 10 }}>
+      <Words>{children}</Words>
+    </View>
+  );
+}
+
+const Item = memo(function Item({ item }: { item: Shown }) {
+  switch (item.kind) {
+    case "user":
+      if (item.fromCatervas || item.automatic) return <Line>Catervas sent a message.</Line>;
+      return (
+        <Mine>
+          {item.text}
+          {item.files?.map((file) => `\n${file.name}`).join("") ?? ""}
+        </Mine>
+      );
+    case "assistant":
+      return (
+        <View style={{ paddingHorizontal: 20 }}>
+          <Markdown text={item.text} />
+        </View>
+      );
+    case "steps":
+      return <StepLine tools={item.tools} />;
+    case "permission": {
+      const option = item.options.find((each) => each.id === item.choice);
+      return (
+        <View style={{ marginBottom: -12 }}>
+          <Done no={!option || option.kind.startsWith("reject")}>{`${option ? saidWords(option.kind) : "Nobody answered"}: ${item.tool}`}</Done>
+        </View>
+      );
+    }
+    case "questions":
+      return (
+        <View style={{ marginBottom: -12 }}>
+          <Done>{answeredWords(item.answers ?? [])}</Done>
+        </View>
+      );
+    case "plan":
+      return (
+        <View style={{ paddingHorizontal: 20, gap: 8 }}>
+          {item.steps.map((step, index) => (
+            <View key={index} style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+              <View style={{ width: 18, height: 22, alignItems: "center", justifyContent: "center" }}>{step.status === "done" ? <Icon name="ok" size={18} tone="ready" /> : <Dot tone={step.status === "in_progress" ? "working" : "quiet"} />}</View>
+              <Words size={15} tone={step.status === "in_progress" ? "ink" : "ink3"} style={{ flex: 1 }}>
+                {step.text}
+              </Words>
+            </View>
+          ))}
+        </View>
+      );
+    case "error":
+      return item.resolved ? null : (
+        <Line icon="alert" bad>
+          {item.message}
+        </Line>
+      );
+    case "notice":
+      return <Line>{item.text}</Line>;
+    case "file":
+      return <Made title={item.name} detail="A file. Open it on your computer." />;
+    case "item":
+      return <Made title={item.name} detail={`${item.made ? "Made" : "Changed"} in the workspace`} />;
+    case "outside":
+      return <Made title={item.link.title || item.link.url} detail="Changed outside Catervas" />;
+    default:
+      return null;
+  }
+});

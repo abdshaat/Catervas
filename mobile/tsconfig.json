@@ -1,0 +1,13 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["node"],
+    "paths": {
+      "@catervas/remote": ["../packages/remote/dist/index.d.ts"],
+      "@catervas/core": ["../packages/core/dist/index.d.ts"]
+    }
+  },
+  "include": ["app", "src", "expo-env.d.ts"]
+}

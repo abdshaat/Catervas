@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { ConnectorConfig } from "@catervas/core";
-import { skillCatalogDir, skillCatalogEntries } from "./catalog.js";
+import { shelfConnector, skillCatalogDir, skillCatalogEntries } from "./catalog.js";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
 import type { Store } from "./store.js";
@@ -101,7 +101,16 @@ export class Library {
     this.skillsRoot = path.join(catervasHome, "library", "skills");
   }
 
+  /** The shelf, each connector as it is given to an agent or a workspace from now on. */
   listConnectors(): LibraryConnector[] {
+    return this.store.listConnectors().map(({ id, config }) => ({ id, config: shelfConnector(config) }));
+  }
+
+  /**
+   * The shelf as it was saved, for jobs. A job reads its connectors from the shelf at each run and cannot hold a
+   * browser sign-in, so a job that uses a replaced program with a key goes on with that program.
+   */
+  savedConnectors(): LibraryConnector[] {
     return this.store.listConnectors();
   }
 

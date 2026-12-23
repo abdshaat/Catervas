@@ -1,17 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
 import type { ClaudeConnectorsView, ModelCenterView } from "@catervas/core";
 import type { AgentView, GroupView } from "../src/index.js";
-import { connectorKey, connectorKeyOfTool, readAuthStatus, readConnectors } from "../src/claude-connectors.js";
-import { Client, boot, send, tempHome } from "./helpers.js";
+import { ClaudeConnectors, readAuthStatus, readConnectors, serviceOf } from "../src/claude-connectors.js";
+import { Client, boot, tempHome } from "./helpers.js";
 
 /**
  * The connectors of a person's own Claude account (owner, 22 December 2026): an agent on Claude Code signs in on
  * Anthropic's page, and each connector stays off until the person switches it on for that agent. A stand-in program
  * plays Claude Code's own commands, so the tests need no account.
  */
+/** What Claude Code answers when it is asked for its state. */
+const stateOf = (mcpServers: object[]) => JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: "mcp_status", response: { mcpServers } } });
+
 describe("what Claude Code prints", () => {
   it("gives the account of a sign-in with a Claude plan, and none for a key or no sign-in", () => {
     const signedIn = { loggedIn: true, authMethod: "claude.ai", email: "ada@example.com", subscriptionType: "max", loginExpiresAt: "2027-01-20T16:37:16.621Z" };
@@ -22,22 +25,154 @@ describe("what Claude Code prints", () => {
     expect(readAuthStatus("no answer")).toBeUndefined();
   });
 
-  it("gives the connectors of the account with their true state, and leaves out every other server", () => {
+  it("gives the connectors of the account with their fixed ids and true state, and leaves out every other server", () => {
+    const url = "https://service.example/mcp";
+    const server = (name: string, id: string, status: string, scope = "claudeai") => ({ name, status, scope, config: { type: "claudeai-proxy", id, url } });
     const printed = [
       "Warning: something first",
-      JSON.stringify({ type: "system", subtype: "init", mcp_servers: [{ name: "claude.ai Gmail", status: "needs-auth" }, { name: "claude.ai Notion", status: "connected" }, { name: "claude.ai Trello", status: "pending" }, { name: "claude.ai Broken", status: "failed" }, { name: "my-own", status: "connected" }] }),
-      JSON.stringify({ type: "result", subtype: "success" }),
+      JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: "initialize", response: { commands: [] } } }),
+      stateOf([server("claude.ai Gmail", "one", "connected"), server("claude.ai Gmail 1f2e3d4c", "two", "needs-auth"), server("claude.ai Trello", "t", "pending"), server("claude.ai Broken", "b", "failed"), server("my-own", "x", "connected", "user")]),
     ].join("\n");
-    expect(readConnectors(printed)).toEqual([{ name: "Gmail", state: "sign-in" }, { name: "Notion", state: "ready" }, { name: "Trello", state: "ready" }, { name: "Broken", state: "problem" }]);
-    expect(readConnectors(JSON.stringify({ type: "system", subtype: "init", mcp_servers: [] }))).toEqual([]);
+    expect(readConnectors(printed)).toEqual([
+      { id: "one", name: "Gmail", url, state: "ready" },
+      { id: "two", name: "Gmail 1f2e3d4c", url, state: "sign-in" },
+      { id: "t", name: "Trello", url, state: "ready" },
+      { id: "b", name: "Broken", url, state: "problem" },
+    ]);
+    expect(readConnectors(stateOf([]))).toEqual([]);
     expect(readConnectors("something else went wrong")).toBeNull();
   });
+});
 
-  it("matches a tool to its connector as Claude Code names it", () => {
-    expect(connectorKey("Microsoft 365")).toBe("claude_ai_Microsoft_365");
-    expect(connectorKeyOfTool("mcp__claude_ai_Microsoft_365__get_me")).toBe("claude_ai_Microsoft_365");
-    expect(connectorKeyOfTool("mcp__catervas-workspace__create_page")).toBeNull();
-    expect(connectorKeyOfTool("Bash")).toBeNull();
+describe("the service of a connection", () => {
+  // claude.ai named the second Google account of a real person "Gmail 1f2e3d4c", at the same address as "Gmail".
+  const at = (name: string, url = "https://gmail.example/mcp") => ({ name, url });
+  it("is one for every account of it, whatever claude.ai adds to the name", () => {
+    const all = [at("Gmail"), at("Gmail 1f2e3d4c"), at("Gmail (2)"), at("Gmail Work"), at("Google Drive", "https://drive.example/mcp")];
+    expect(all.map((each) => serviceOf(each, all))).toEqual(["Gmail", "Gmail", "Gmail", "Gmail", "Google Drive"]);
+    // The further account is alone once the first one left Claude.
+    expect(serviceOf(at("Gmail 1f2e3d4c"), [at("Gmail 1f2e3d4c")])).toBe("Gmail");
+  });
+  it("is another one at another address, and a name of its own stays whole", () => {
+    const all = [at("Make", "https://make.example/mcp"), at("Make My Trip", "https://trip.example/mcp"), at("Microsoft 365", "https://ms.example/mcp")];
+    expect(all.map((each) => serviceOf(each, all))).toEqual(["Make", "Make My Trip", "Microsoft 365"]);
+  });
+});
+
+describe("the address of a Gmail account", () => {
+  const AUTH = JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "ada@example.com", subscriptionType: "max" });
+  const gmail = (name: string, id: string) => ({ name: `claude.ai ${name}`, status: "connected", scope: "claudeai", config: { type: "claudeai-proxy", id, url: "https://gmailmcp.googleapis.com/mcp/v1" } });
+  const wrote = (sender: string, ...labelIds: string[]) => ({ sender, labelIds });
+  /** Mailboxes by connection: the thread that a search finds, as far as the search shows it, and the whole of it. */
+  type Mailbox = { shown: object[]; whole?: object[] } | "empty" | "broken";
+
+  /** One Claude account in agents "a" and "b" of two workspaces, with these mailboxes in it. */
+  function account(mailboxes: Record<string, Mailbox>) {
+    const kept = new Map<string, string>();
+    const asked: string[] = [];
+    let now = 1_000_000;
+    const list = stateOf(Object.keys(mailboxes).map((id, at) => gmail(at === 0 ? "Gmail" : `Gmail 1f2e3d4${at}`, id)));
+    const run = async (args: string[], reply?: (line: string) => string | null | undefined) => {
+      if (args[0] === "auth") return { code: 0, output: AUTH };
+      if (!reply) return { code: 0, output: list };
+      const { id } = JSON.parse(args.at(-1)!).mcpServers.mail;
+      const box = mailboxes[id]!;
+      const answer = (request_id: string, structuredContent: object) => reply(JSON.stringify({ type: "control_response", response: box === "broken" ? { subtype: "error", request_id, error: "no" } : { subtype: "success", request_id, response: { structuredContent } } }));
+      asked.push(id);
+      expect(reply("a line that is no answer")).toBeUndefined();
+      const more = answer("search_threads", { threads: typeof box === "string" ? [] : [{ id: "t1", messages: box.shown }] });
+      if (typeof more === "string") {
+        expect(JSON.parse(more).request).toMatchObject({ tool: "mcp__mail__get_thread", arguments: { threadId: "t1" } });
+        expect(answer("get_thread", { messages: (box as { whole?: object[] }).whole ?? [] })).toBeNull();
+      } else expect(more).toBeNull();
+      return { code: 0, output: "" };
+    };
+    const claude = new ClaudeConnectors(
+      {
+        hostSetting: (key: string) => kept.get(key) ?? null,
+        setHostSetting: (key: string, value: string) => void kept.set(key, value),
+        run: (_agent: string, args: string[], _ms: number, more?: { reply?: (line: string) => string | null | undefined }) => run(args, more?.reply),
+        addSource: () => undefined, removeSource: () => null, useSource: () => undefined, source: () => ({ otherKey: false, limitedUntil: null }),
+        changed: () => undefined, restart: () => undefined,
+        elsewhere: (agentId: string) => ["a", "b"].filter((id) => id !== agentId).map((id) => ({ id, agent: id, workspace: `Shop ${id}` })),
+      } as unknown as ConstructorParameters<typeof ClaudeConnectors>[0],
+      () => now,
+    );
+    const addresses = (agentId: string) => claude.view(agentId).connectors.map((each) => each.address);
+    return { claude, asked, kept, addresses, later: (ms: number) => void (now += ms) };
+  }
+
+  it("is the sender of a sent email, never of what others wrote in the same thread", async () => {
+    const { claude, addresses, kept } = account({
+      one: { shown: [wrote("Someone <someone@else.example>", "INBOX"), wrote("Ada <ada@shop.example>", "SENT")] },
+      // The search shows only the newest emails of a long thread, and none of them is the person's own.
+      two: { shown: [wrote("client@else.example", "INBOX")], whole: [wrote("old@two.example", "SENT"), wrote("ada@two.example", "SENT"), wrote("client@else.example", "INBOX")] },
+    });
+    await claude.refresh("a");
+    await vi.waitFor(() => expect(addresses("a")).toEqual(["ada@shop.example", "ada@two.example"]));
+    expect([...kept.values()].join()).not.toContain("else.example");
+  });
+
+  it("stays unknown for a mailbox with no sent email, which is looked at again a day later", async () => {
+    const { claude, addresses, asked, later } = account({ one: "empty", two: "broken" });
+    const look = async () => {
+      await claude.refresh("a");
+      // Each read waits for the look after the one before it.
+      await claude.refresh("a");
+      await claude.refresh("a");
+    };
+    await look();
+    expect(addresses("a")).toEqual([null, null]);
+    expect(asked.filter((id) => id === "one")).toHaveLength(1);
+    // One that could not be read is tried at the next look.
+    expect(asked.filter((id) => id === "two").length).toBeGreaterThan(1);
+    later(25 * 60 * 60_000);
+    await look();
+    expect(asked.filter((id) => id === "one")).toHaveLength(2);
+  });
+
+  it("is looked for only where it is on or has to be told apart, and shows to the other workspace too", async () => {
+    const { claude, addresses, asked } = account({ one: { shown: [wrote("ada@shop.example", "SENT")] } });
+    for (const agent of ["a", "b", "a", "b"]) await claude.refresh(agent);
+    expect(asked).toEqual([]);
+    claude.allow("a", "one", true);
+    await vi.waitFor(() => expect(addresses("a")).toEqual(["ada@shop.example"]));
+    await claude.refresh("b");
+    expect(claude.view("b").connectors).toMatchObject([{ address: "ada@shop.example", usedBy: { agent: "a", workspace: "Shop a" } }]);
+    expect(asked).toEqual(["one"]);
+  });
+});
+
+describe("a switch pressed while Catervas reads the account", () => {
+  const AUTH = JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "ada@example.com", subscriptionType: "max" });
+  const LIST = stateOf([{ name: "claude.ai Gmail", status: "connected", scope: "claudeai", config: { type: "claudeai-proxy", id: "srv_Gmail", url: "https://service.example/Gmail" } }]);
+  it("stays as the person left it", async () => {
+    const kept = new Map<string, string>();
+    let signedIn: () => void = () => undefined;
+    const run = (args: string[]) =>
+      args[0] === "auth"
+        ? new Promise<{ code: number; output: string }>((resolve) => (signedIn = () => resolve({ code: 0, output: AUTH })))
+        : Promise.resolve({ code: 0, output: LIST });
+    const claude = new ClaudeConnectors({
+      hostSetting: (key: string) => kept.get(key) ?? null,
+      setHostSetting: (key: string, value: string) => void kept.set(key, value),
+      run: (_agent: string, args: string[]) => run(args),
+      addSource: () => undefined, removeSource: () => null, useSource: () => undefined, source: () => ({ otherKey: false, limitedUntil: null }),
+      changed: () => undefined, restart: () => undefined, elsewhere: () => [],
+    } as unknown as ConstructorParameters<typeof ClaudeConnectors>[0]);
+    const on = () => claude.view("a").connectors.filter((each) => each.on).map((each) => each.name);
+    const look = async (during: () => void) => {
+      const done = claude.refresh("a");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      during();
+      signedIn();
+      await done;
+    };
+    await look(() => undefined);
+    await look(() => void claude.allow("a", "srv_Gmail", true));
+    expect(on()).toEqual(["Gmail"]);
+    await look(() => void claude.allow("a", "srv_Gmail", false));
+    expect(on()).toEqual([]);
   });
 });
 
@@ -52,10 +187,29 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
 
   const view = (id: string) => client.call<ClaudeConnectorsView>("GET", `/api/agents/${id}/claude-connectors`);
   const post = (id: string, what: string, body: unknown = {}) => client.call<ClaudeConnectorsView>("POST", `/api/agents/${id}/claude-connectors/${what}`, body);
-  const allow = (id: string, name: string, on: boolean) => client.call<ClaudeConnectorsView>("PUT", `/api/agents/${id}/claude-connectors/allowed`, { name, on });
+  /** A connector by its fixed id, which the stand-in makes from the name unless a line gives one. */
+  const allow = (id: string, name: string, on: boolean) => client.call<ClaudeConnectorsView>("PUT", `/api/agents/${id}/claude-connectors/allowed`, { id: name.startsWith("srv_") ? name : `srv_${name}`, on });
+  const row = (name: string, more: object = {}) => ({ id: `srv_${name}`, name, service: name, address: null, state: "ready", on: false, usedBy: null, ...more });
+  /** The options that Claude Code gets with each conversation. */
+  const options = async (agent: AgentView) => JSON.parse(await say(agent, "session-meta")).claudeCode.options;
+  /** Which Gmail the agent gets. A switch starts the agent again a moment later, and until then a message can be refused. */
+  const reaches = (agent: AgentView, id: string) => vi.waitFor(async () => expect((await options(agent)).mcpServers["claude-gmail"].id).toBe(id), { timeout: 30_000, interval: 300 });
+  /** An agent in a workspace of its own. */
+  const elsewhere = async (name: string) => client.createAgent({ harness: { id: "claudish" }, groupId: (await client.call<GroupView>("POST", "/api/groups", { name })).id });
   const connectors = (...lines: string[]) => fs.writeFileSync(path.join(account, "connectors"), lines.join("\n"));
   const make = () => client.createAgent({ harness: { id: "claudish" }, groupId: group.id });
+  /**
+   * A change of the account starts the agent again a moment later, once for several changes. A question asked just
+   * before that gets an empty answer, so each question waits until no restart is left.
+   */
+  const settled = (agent: AgentView) => {
+    const { accountRestarts, connectionRestarts, restartWhenIdle } = client.daemon.manager as unknown as Record<string, Map<string, unknown>>;
+    return vi.waitFor(() => {
+      if ([accountRestarts, connectionRestarts, restartWhenIdle].some((each) => each!.has(agent.id))) throw new Error("A restart is left.");
+    }, { timeout: 30_000, interval: 50 });
+  };
   const say = async (agent: AgentView, words: string) => {
+    await settled(agent);
     const session = await client.newSession(agent.id);
     return client.ask(agent.id, session.id, words);
   };
@@ -73,9 +227,6 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
       expect((await client.agent(agent.id)).state).toBe("running");
       expect(await env(agent, name)).toBe(value);
     }, { timeout: 30_000, interval: 300 });
-  const gate = async (agent: AgentView, tool: string, secret?: string) =>
-    send(`${client.daemon.url}/agent/${agent.id}/claude-connector-gate`, "POST", { authorization: `Bearer ${secret ?? (await client.secretOf(agent.id))}`, "content-type": "application/json" }, JSON.stringify({ tool }));
-
   beforeAll(async () => {
     home = tempHome();
     account = path.join(home, "claude-account");
@@ -92,6 +243,9 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     client = await boot(home);
     group = await client.call<GroupView>("POST", "/api/groups", { name: "Claude connectors" });
   });
+
+  // One that fails half way leaves the next ones the whole account.
+  afterEach(() => connectors(...ALL));
 
   afterAll(async () => {
     await client.destroyAll();
@@ -127,9 +281,9 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     expect(now.account).toMatchObject({ email: "ada@example.com", plan: "max" });
     expect(now.signingIn).toBeNull();
     expect(now.connectors).toEqual([
-      { name: "Gmail", state: "ready", on: false },
-      { name: "Notion", state: "ready", on: false },
-      { name: "Plane", state: "sign-in", on: false },
+      row("Gmail"),
+      row("Notion"),
+      row("Plane", { state: "sign-in" }),
     ]);
     // The sign-in joins the end of the Model center's order, so the key that was there stays the main one.
     expect(now.otherKey).toBe(true);
@@ -143,32 +297,23 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     const agent = await make();
     await client.call<ModelCenterView>("POST", `/api/agents/${agent.id}/model-center/keys`, { key: "sk-ant-api03-test-0002" });
     await signedIn(agent);
-    expect((await gate(agent, "mcp__claude_ai_Gmail__send_message")).text).toContain('"allow":false');
     const on = await allow(agent.id, "Gmail", true);
     expect(on.connectors.find((each) => each.name === "Gmail")?.on).toBe(true);
     // Any key in the environment would switch the connectors off in Claude Code.
     await until(agent, "ANTHROPIC_API_KEY", "(unset)");
     // A second message must not move the agent back to the key that is ready in its Model center.
     expect(await env(agent, "ANTHROPIC_API_KEY")).toBe("(unset)");
-    expect(await env(agent, "ENABLE_CLAUDEAI_MCP_SERVERS")).toBe("(unset)");
+    // Claude Code never loads the account's connectors by itself. It gets the one that is on, by its fixed id.
+    expect(await env(agent, "ENABLE_CLAUDEAI_MCP_SERVERS")).toBe("false");
     expect(await env(agent, "MCP_CONNECTION_NONBLOCKING")).toBe("0");
-    const settings = JSON.parse(await say(agent, "session-meta")).claudeCode.options.settings;
-    expect(settings.disableClaudeAiConnectors).toBeUndefined();
-    expect(settings.deniedMcpServers).toEqual([{ serverName: "claude.ai Notion" }, { serverName: "claude.ai Plane" }]);
-    expect(settings.hooks.PreToolUse[0].matcher).toBe("^mcp__claude_ai_");
+    const given = await options(agent);
+    expect(given.settings.disableClaudeAiConnectors).toBeUndefined();
+    expect(given.mcpServers).toEqual({ "claude-gmail": { type: "claudeai-proxy", id: "srv_Gmail", url: "https://service.example/Gmail" } });
     const center = await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`);
     const own = center.sources.find((each) => each.signIn)!;
     expect(center.agent.sourceId).toBe(own.id);
 
-    // The check before each call: only what is on, and nothing that Catervas never saw.
-    expect(JSON.parse((await gate(agent, "mcp__claude_ai_Gmail__send_message")).text)).toEqual({ allow: true });
-    expect(JSON.parse((await gate(agent, "mcp__claude_ai_Notion__search")).text).allow).toBe(false);
-    expect(JSON.parse((await gate(agent, "mcp__claude_ai_Brand_new__read")).text).allow).toBe(false);
-    expect((await gate(agent, "mcp__claude_ai_Gmail__send_message", "wrong")).status).toBe(401);
-
-    // Off counts at once, before any restart.
     await allow(agent.id, "Gmail", false);
-    expect(JSON.parse((await gate(agent, "mcp__claude_ai_Gmail__send_message")).text).allow).toBe(false);
     await until(agent, "ANTHROPIC_API_KEY", "sk-ant-api03-test-0002");
   });
 
@@ -189,11 +334,71 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     connectors("Gmail Connected", "Notion Connected", "Plane Connected", "Linear Needs authentication");
     const back = await post(agent.id, "refresh");
     expect(back.connectors.filter((each) => each.on).map((each) => each.name)).toEqual(["Plane"]);
-    expect(back.justAdded).toEqual(["Plane"]);
+    expect(back.justAdded).toEqual([{ id: "srv_Plane", name: "Plane" }]);
     const others = await post(other.id, "refresh");
     expect(others.connectors.some((each) => each.on)).toBe(false);
     expect(others.connectors.map((each) => each.name)).toContain("Linear");
     connectors("Gmail Connected", "Notion Connected", "Plane Needs authentication");
+  });
+
+  it("belong to one workspace: another one on the same Claude account cannot have it, and takes a second account of its own", async () => {
+    const first = await elsewhere("Client one");
+    const second = await elsewhere("Client two");
+    const beside = await client.createAgent({ harness: { id: "claudish" }, groupId: first.group!.id });
+    for (const agent of [first, second, beside]) await signedIn(agent);
+    await allow(first.id, "Gmail", true);
+    const gmail = async (agent: AgentView) => (await view(agent.id)).connectors.filter((each) => each.name.startsWith("Gmail"));
+    expect(await gmail(second)).toEqual([row("Gmail", { usedBy: { agent: first.name, workspace: "Client one" } })]);
+    await expect(allow(second.id, "Gmail", true)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Client one") });
+    // An agent of the same workspace may have it too.
+    expect(await gmail(beside)).toEqual([row("Gmail")]);
+
+    // The person goes to claude.ai from the second workspace and adds another Google account.
+    await post(second.id, "choose");
+    // Coming back before the sign-in there is complete says so, in place of a page that looks as before.
+    expect((await post(second.id, "refresh")).nothingNew).toBe(true);
+    connectors("Gmail Connected", "Gmail=srv_two Connected", "Notion Connected");
+    const back = await post(second.id, "refresh");
+    expect(back.justAdded).toEqual([{ id: "srv_two", name: "Gmail" }]);
+    expect(back.connectors.filter((each) => each.service === "Gmail").map((each) => [each.id, each.on])).toEqual([["srv_Gmail", false], ["srv_two", true]]);
+    await vi.waitFor(async () => expect((await options(second)).mcpServers).toEqual({ "claude-gmail": { type: "claudeai-proxy", id: "srv_two", url: "https://service.example/Gmail" } }), { timeout: 30_000, interval: 300 });
+    await reaches(first, "srv_Gmail");
+
+    // The first account leaves Claude. The second one takes its name, and each workspace keeps what it had.
+    connectors("Gmail=srv_two Connected", "Notion Connected");
+    await post(first.id, "refresh");
+    await post(second.id, "refresh");
+    expect(await gmail(first)).toEqual([
+      { id: "srv_two", name: "Gmail", service: "Gmail", address: null, state: "ready", on: false, usedBy: { agent: second.name, workspace: "Client two" } },
+      row("Gmail", { state: "problem", on: true }),
+    ]);
+    await reaches(first, "srv_Gmail");
+    await reaches(second, "srv_two");
+    connectors(...ALL);
+    // Once the workspace switches it off, another one can have it.
+    await allow(first.id, "Gmail", false);
+    await post(second.id, "refresh");
+    expect((await gmail(second)).find((each) => each.id === "srv_Gmail")?.usedBy).toBeNull();
+  });
+
+  it("from Catervas 0.1.11, which knew only names, load nothing until the account tells which connection each one is", async () => {
+    const first = await elsewhere("Old one");
+    const second = await elsewhere("Old two");
+    for (const agent of [first, second]) await signedIn(agent);
+    const { store } = client.daemon.manager as unknown as { store: { hostSetting(key: string): string; setHostSetting(key: string, value: string): void } };
+    for (const agent of [first, second]) {
+      const { on: _, ...saved } = JSON.parse(store.hostSetting(`claude-connectors/${agent.id}`));
+      store.setHostSetting(`claude-connectors/${agent.id}`, JSON.stringify({ ...saved, connectors: saved.connectors.map(({ name, state }: { name: string; state: string }) => ({ name, state })), allowed: ["Gmail", "Gone"] }));
+    }
+    const { claudeConnectors } = client.daemon.manager;
+    expect(claudeConnectors.launch(first.id).servers).toEqual({});
+    await claudeConnectors.upgrade(first.id);
+    await claudeConnectors.upgrade(second.id);
+    expect(Object.values(claudeConnectors.launch(first.id).servers)).toMatchObject([{ id: "srv_Gmail" }]);
+    // Both had the one Gmail on. It stays with the first, and the second says who has it.
+    expect(claudeConnectors.launch(second.id).servers).toEqual({});
+    expect((await view(second.id)).connectors[0]).toMatchObject({ name: "Gmail", on: false, usedBy: { workspace: "Old one" } });
+    await allow(first.id, "Gmail", false);
   });
 
   it("says so when the list cannot be read, and keeps what it knew", async () => {
@@ -344,14 +549,22 @@ if (first === "auth" && second === "login") {
     console.log("\\nCouldn't log in: That code wasn't accepted. Sign in again to get a new code.");
     process.exit(1);
   });
-} else if (first === "-p" && second === "/cost") {
-  // The run that calls no model: its first line names each connector of the account with its state.
+} else if (first === "-p" && process.argv.includes("--input-format")) {
+  // The run that calls no model: asked for its state, it names each connector of the account with its fixed id. As in
+  // Claude Code, a second one of the same name gets a number, by its place in the list.
   if (has("broken")) { console.log("something else went wrong"); process.exit(1); }
+  let asked = "";
+  for await (const chunk of process.stdin) asked += chunk;
+  if (!asked.includes('"mcp_status"')) process.exit(1);
   const reaches = fs.existsSync(mine) && process.env.MCP_CONNECTION_NONBLOCKING === "0" && process.env.ENABLE_CLAUDEAI_MCP_SERVERS !== "false" && !process.env.ANTHROPIC_API_KEY;
   const lines = reaches ? fs.readFileSync(path.join(account, "connectors"), "utf8").split("\\n").filter(Boolean) : [];
-  const mcp_servers = lines.map((line) => ({ name: "claude.ai " + line.split(" ")[0], status: line.endsWith(" Connected") ? "connected" : "needs-auth" }));
-  console.log(JSON.stringify({ type: "system", subtype: "init", mcp_servers }));
-  console.log(JSON.stringify({ type: "result", subtype: "success", total_cost_usd: 0 }));
+  const seen = {};
+  const mcpServers = lines.map((line) => {
+    const [name, id = "srv_" + name] = line.split(" ")[0].split("=");
+    seen[name] = (seen[name] ?? 0) + 1;
+    return { name: "claude.ai " + name + (seen[name] > 1 ? " 1f2e3d4" + seen[name] : ""), status: line.endsWith(" Connected") ? "connected" : "needs-auth", scope: "claudeai", config: { type: "claudeai-proxy", id, url: "https://service.example/" + name } };
+  });
+  for (const [request_id, response] of [["initialize", {}], ["mcp_status", { mcpServers }]]) console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id, response } }));
   process.exit(0);
 } else {
   await import(FAKE_AGENT);

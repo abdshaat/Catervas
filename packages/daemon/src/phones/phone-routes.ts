@@ -1,0 +1,55 @@
+/**
+ * What a paired phone may ask of this computer. Everything that is not named here is refused, so a new route of
+ * Catervas is closed to phones until somebody adds it on purpose. A phone makes a workspace, signs an agent in to its
+ * plan and signs a workspace in to a service (owner, 22 December 2026). Nothing here gives out or takes a key, removes a
+ * connector, or reaches a setting, an export, a deletion or a command line. phone-routes.test.ts pins the list.
+ */
+export const PHONE_ROUTES: readonly string[] = [
+  "GET /api/groups",
+  "GET /api/agents",
+  "GET /api/agents/:id",
+  "GET /api/groups/:id/threads",
+  "GET /api/agents/:id/sessions",
+  "GET /api/agents/:id/sessions/:session/history",
+  "POST /api/agents/:id/sessions",
+  "POST /api/agents/:id/sessions/:session/prompt",
+  "POST /api/agents/:id/sessions/:session/steer",
+  "POST /api/agents/:id/sessions/:session/cancel",
+  "POST /api/agents/:id/sessions/:session/settle",
+  "POST /api/agents/:id/sessions/:session/questions/:question",
+  "POST /api/agents/:id/permissions/:permission",
+  "POST /api/agents/:id/start",
+  "POST /api/agents/:id/stop",
+  // A new workspace with its agent, and the programs that an agent can run on.
+  "GET /api/harnesses",
+  "POST /api/new-workspace",
+  // Sign-ins, in the few steps of phone-setup.ts.
+  "GET /api/agents/:id/plan",
+  "POST /api/agents/:id/plan/sign-in",
+  "POST /api/agents/:id/plan/code",
+  "POST /api/agents/:id/plan/stop",
+  "GET /api/groups/:id/services",
+  "POST /api/groups/:id/services/:name/sign-in",
+  "POST /api/services/signed-in",
+  // What the workspace made, to read, and its schedule.
+  "GET /api/groups/:id/artifacts",
+  "GET /api/groups/:id/artifacts/:artifact",
+  "GET /api/groups/:id/jobs",
+  "PUT /api/jobs/:id/switch",
+  "POST /api/jobs/:id/run",
+];
+
+/** An id as Catervas writes them. It starts with a letter or a digit, so that no part of a path can be "..". */
+const ID = "[A-Za-z0-9][A-Za-z0-9_-]{0,99}";
+
+const PATTERNS = PHONE_ROUTES.map((route) => {
+  const [method, path] = route.split(" ") as [string, string];
+  // Only the history takes something after the path: the number of the event to read back from.
+  const query = path.endsWith("/history") ? "(?:\\?before=\\d{1,15})?" : "";
+  return { route, method, pattern: new RegExp(`^${path.replace(/:[a-z]+/g, ID)}${query}$`) };
+});
+
+/** The route a phone's call goes to, or null when a phone may not make it. */
+export function phoneRoute(method: string, path: string): string | null {
+  return PATTERNS.find((each) => each.method === method && each.pattern.test(path))?.route ?? null;
+}

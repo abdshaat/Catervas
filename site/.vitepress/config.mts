@@ -57,6 +57,8 @@ const SIDEBAR = [
       { text: "GitHub", link: "/guide/github", icon: "branch" },
       { text: "Connectors and skills", link: "/guide/connectors-and-skills", icon: "plug" },
       { text: "Signing in to Microsoft, Google, Slack and GitHub", link: "/guide/own-apps", icon: "login" },
+      { text: "Catervas account", link: "/guide/catervas-account", icon: "login" },
+      { text: "Control your agents from your phone", link: "/guide/phone", icon: "chat" },
     ],
   },
   {

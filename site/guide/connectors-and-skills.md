@@ -132,6 +132,17 @@ If Catervas cannot reach email setup, check which copy of Catervas you started. 
 
 Warning: Keep your client secret out of chat. Enter it only in the **Client secret** field.
 
+#### Two ways to connect
+
+When Catervas offers Catervas's own email app, the setup first asks how you want to connect:
+
+- **Sign in to Catervas** uses Catervas's own app. You press one button and approve on Microsoft's or Google's page. This way needs an optional [Catervas account](/guide/catervas-account), and limits apply to each account. If you have no account yet, **Sign in to Catervas** opens the sign-in, and the setup continues after you link this computer.
+- **Use your own app** shows the numbered steps below. Your email never passes through catervas.com.
+
+Only the owner of the computer can use the first way. Where Catervas does not offer its own app, for example for Gmail today, the setup shows the numbered steps at once.
+
+With either way, your email goes directly between this computer and Microsoft or Google. With Catervas's app, catervas.com renews the sign-in about once an hour while an agent uses the mailbox. It keeps no email and no sign-in.
+
 #### Connect Gmail
 
 1. Select **Open Google Cloud**. Choose the account that owns your mailbox.
@@ -192,6 +203,10 @@ The agent never sends an email by itself. What you see depends on how many email
 
 If the mailbox does not allow sending yet, the card shows **Allow sending**. Select it one time, and allow it on the page of Google or Microsoft. For Outlook with an app of your own, add **Mail.Send** to the delegated permissions if your organisation requires it.
 
+While you change an email on its card, the agent cannot replace it, and **Send all** waits until you save or cancel. If an email changed after your page showed it, Catervas does not send it. It shows you the new text first.
+
+If you delete a thread, the emails that wait in it are deleted too.
+
 **Several emails.** The agent puts them into the **Drafts** folder of your own mailbox and tells you how many are there. You see no card for each email. Open Outlook or Gmail, then read and send them there.
 
 If the agent does not know the address of a person, it still saves the email, with no recipient. The agent tells you how many emails have no address. Add the address in Outlook or Gmail before you send the email. If the email is on a card in the chat, select **Add the address**.
@@ -233,7 +248,7 @@ Caution: If you added a domain for email in Catervas, remove its alias rules in 
 
 An agent on Claude Code can also use the connectors of your own Claude account. These are the services that you connect at claude.ai, such as Gmail, Google Calendar and Microsoft 365. They need no second setup in Catervas.
 
-You need a Claude plan and an agent that runs on this computer. An agent in a container and an agent on Codex do not have this tab.
+You need a Claude plan and an agent that runs on this computer. An agent in a container does not have this tab. An agent on Codex has [ChatGPT Connectors](#chatgpt-connectors) in its place.
 
 ### Give an agent your Claude connectors
 
@@ -250,16 +265,66 @@ If your browser is on another computer than Catervas, press **Get a code from Cl
 
 ### Choose what the agent can use
 
-Every connector of your Claude account is off at first. Switch on the ones that this agent needs. Your other agents do not get them, even when they are signed in to the same Claude account.
-
-After you switch a connector on or off, the agent starts again and its task carries on. If you switch one off, Catervas refuses it at once.
+Every connector of your Claude account is off at first. Switch on the ones that this agent needs. After you switch a connector on or off, the agent starts again and its task carries on.
 
 - **While a connector is on, the agent thinks with your Claude plan** before the other keys in its Model center. If the plan reaches its limit, the agent moves to the next key, and the connectors pause until the limit ends.
 - **The levels of access do not cover these connectors.** Claude Code asks you before it uses one, unless the agent's mode or approvals let it act alone.
 - **The plugins and skills of your Claude account stay out.** Only connectors reach the agent.
 - **Claude Code keeps the sign-in** in the agent's own folder on this computer. Catervas reads your email address, your plan and the names of your connectors, and not the sign-in.
+- **To show the address of a Gmail account**, Catervas looks at one conversation with an email that you sent, and keeps only the sender's address. It does this without a model. If you use Gmail with several addresses, it shows the one of that email.
+
+### Give each workspace its own Google account
+
+You can sign in to the same Claude account in several workspaces. A connected account still belongs to one workspace only. When one workspace has your Gmail on, the others show **Used by** and the name of that workspace, and cannot switch it on.
+
+To give the second workspace its own Gmail, follow these steps:
+
+1. Open the agent of the second workspace, then its **Claude Connectors** tab.
+2. Beside Gmail, press **Connect another account**. The page of your connectors at claude.ai opens.
+3. Open **Gmail** there, and press **Add another account**.
+4. Sign in with the Google account for this workspace.
+5. Return to Catervas. The new account is now on for this workspace. The first workspace keeps its own.
+
+Both accounts show inside **Gmail**, each with its email address and the name of its workspace. A mailbox with no sent email shows only the name of the workspace. So do Google Calendar and Google Drive. If Catervas says that nothing new came from claude.ai, the sign-in there is not complete, or claude.ai is open with another Claude account.
+
+Claude can hold several accounts of Gmail, Google Calendar and Google Drive. This is a beta feature of Claude for the Free, Pro and Max plans. Of every other service, Claude holds one account. For many of those, such as Notion, the tab offers **Connect in Catervas**. Catervas's own connector then has a separate sign-in for that agent.
+
+Claude can name a second account with extra letters, such as "Gmail 1f2e3d4c". You see such a name only for an account that no workspace uses yet. Catervas goes by the account itself and not by its name, so each workspace keeps the account that you gave it.
 
 If you signed the agent in to Claude already, for example in its chat, the tab shows your connectors at once. **Sign out** in the same tab removes the sign-in and every choice, and the agent loses that Claude plan too. To disconnect a service itself, use claude.ai.
+
+## ChatGPT Connectors
+
+An agent on Codex can also use the connectors and skills of your own ChatGPT account. A connector is a service that you connect at chatgpt.com, such as Gmail, Google Drive or Slack. ChatGPT keeps skills in plugins, which you install at chatgpt.com. None of them needs a second setup in Catervas.
+
+You need a ChatGPT plan and an agent that runs on this computer, in a workspace. OpenAI decides which connectors and plugins your plan has.
+
+### Give an agent your ChatGPT connectors and skills
+
+1. Open the agent, then its **ChatGPT Connectors** tab.
+2. Press **Sign in with ChatGPT**. OpenAI's page opens in a new tab.
+3. Sign in there and approve. The tab in Catervas then shows your account.
+4. Under **Popular with ChatGPT**, press a service. Its own page at chatgpt.com opens.
+5. Connect the service there.
+6. Return to Catervas. The service that you connected is now on for this agent.
+
+For every other service, and for plugins with skills, press **Add from ChatGPT**. ChatGPT's whole directory then opens. What you add there from this tab is on for this agent when you return.
+
+If the agent has a ChatGPT plan already, for example from its chat, the tab shows your account at once.
+
+### Choose what the agent can use
+
+**Your connectors and skills** lists what you added in ChatGPT, with one switch each. A service such as Linear can bring a connector and skills. Its one switch is for both. **Comes with ChatGPT**, at the end, holds the tools that ChatGPT gives to everyone, such as Sites.
+
+Everything is off at first. Switch on what this agent needs. A connector of one ChatGPT account belongs to one workspace only. Another workspace on the same account shows **Used by** and the name of that workspace. For a separate connector, sign in there with another ChatGPT account. After a change, the agent starts again and its task carries on.
+
+- **Before this tab existed, a Codex agent on a ChatGPT plan had every connector and plugin of that account.** Now it has none until you switch one on.
+- **While something is on, the agent thinks with this ChatGPT plan first.** If the plan reaches its limit, the agent goes on with its next plan, without these connectors and skills. If an agent has two ChatGPT plans, the tab shows the first one.
+- **The levels of access do not cover these connectors.** Codex asks you before it changes or sends something with one, unless the agent's mode or approvals let it act alone. It can read without a question.
+- **Skills that you wrote in ChatGPT itself, outside a plugin, do not come along.** OpenAI keeps those apart from Codex.
+- **To read the list, Catervas asks the installed Codex.** No model is used for that.
+
+**Sign out** in the same tab removes the plan from the agent, with every choice. To disconnect a service itself, use chatgpt.com.
 
 ## The list of well-known services
 
@@ -270,6 +335,8 @@ Some examples: Notion, Linear, Jira and Confluence, Basecamp, Vercel, Cloudflare
 Each program comes from its publisher the first time that an agent uses it. Most programs run with `npx`, which comes with Node.js. A few run with `uvx`, which needs [uv](https://docs.astral.sh/uv/) installed.
 
 Playwright brings its own browser. You do not need Google Chrome. The first time that an agent starts Playwright, Catervas downloads the browser in the background. The browser needs about 700 MB of disk space, and the download takes about a minute. If the agent tries to open a page during the download, Playwright says that the browser is not installed. A second try after the download works.
+
+ElevenLabs signs in through the browser since December 2026. Before that, it was a program with a key, and ElevenLabs no longer maintains that program. An agent that has the old program keeps it. To change to the new connector, remove ElevenLabs from the agent, then add it again and sign in. What the agent makes there uses the credits of your ElevenLabs account.
 
 ## Connectors that need a key
 

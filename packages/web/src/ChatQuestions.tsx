@@ -40,6 +40,9 @@ export function ChatQuestions({
   return <QuestionsCard item={item} agent={agent} sessionId={sessionId} shared={shared} marked={marked} />;
 }
 
+/** Answers begun and not sent, by the question's id, so that they are there again when the person comes back to the card. */
+const UNSENT = new Map<string, Draft[]>();
+
 function QuestionsCard({
   item,
   agent,
@@ -53,7 +56,7 @@ function QuestionsCard({
   shared: boolean;
   marked: boolean;
 }) {
-  const [drafts, setDrafts] = useState<Draft[]>(() => item.questions.map(() => ({ picked: [], own: "" })));
+  const [drafts, setDrafts] = useState<Draft[]>(() => UNSENT.get(item.id) ?? item.questions.map(() => ({ picked: [], own: "" })));
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -80,10 +83,16 @@ function QuestionsCard({
     const failed = await store.answerQuestions(agent.id, sessionId, item.id, answers);
     setSending(false);
     if (failed !== null) setProblem(failed);
+    else UNSENT.delete(item.id);
   }
 
   const single = oneClickAnswer(item.questions);
-  const set = (index: number, next: Draft) => setDrafts((current) => current.map((each, at) => (at === index ? next : each)));
+  const set = (index: number, next: Draft) =>
+    setDrafts((current) => {
+      const all = current.map((each, at) => (at === index ? next : each));
+      UNSENT.set(item.id, all);
+      return all;
+    });
 
   return (
     <div role="group" aria-label={`Questions from ${agent.name}`} data-question={marked ? item.id : undefined} className="panel pop-in border-line-mid px-4 py-3.5 text-[13px] shadow-xs">

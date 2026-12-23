@@ -14,6 +14,10 @@ Catervas opens in Light until you choose. Catervas remembers your choice only in
 
 These Settings hold no AI model. Each agent keeps its keys and plans in its own Model center, in the workspace's **Settings**. See [Giving agents a model](/guide/signing-in).
 
+**Catervas account** is optional. It links this computer to an account at catervas.com, so that you can connect an email account with Catervas's own app. **Sign in** opens a page of catervas.com in a new tab. After you sign in, the section shows your email address, the name of this computer, a link to your **Account page** and **Sign out…**. See [Catervas account](/guide/catervas-account).
+
+**Phones** lets you talk to your agents from your phone. It is on for a computer that is signed in to a Catervas account. See [Control your agents from your phone](/guide/phone).
+
 **GitHub accounts** are the accounts that your agents and workspaces can act as on GitHub. Each one says which workspaces and agents use it. **Connect a GitHub account** adds one account. Catervas shows a short code, and you enter it on GitHub. Then the account appears in the list.
 
 When you connect an account here, Catervas only knows about it. To let an agent use the account, choose it in that agent's Settings, under Access. Or choose it in **Shared access**, in the workspace's **Settings**.
@@ -28,9 +32,9 @@ This section sets how long a loop can continue before it stops and asks you whet
 
 ## Backups
 
-**Make a backup now** copies your agents, conversations, keys, sign-ins, connectors and skills into Catervas's own folder. You can safely make a backup while agents work. The list below shows every backup, newest first, with its date and size.
+**Make a backup now** copies your agents, conversations, keys, sign-ins, connectors and skills into Catervas's own folder. You can safely make a backup while agents work. A bar shows how much of the backup is ready, and **Stop** ends it early. The list below shows every backup, newest first, with its date and size.
 
-A backup does not include project folders. So push your agents' work before you rely on a backup. [Your data and backups](/guide/data-and-backups) tells more about what a backup holds.
+A backup does not include project folders or the downloads that programs keep for themselves. So push your agents' work before you rely on a backup. [Your data and backups](/guide/data-and-backups) tells more about what a backup holds.
 
 A restore replaces what Catervas holds now. So you restore a backup from a terminal, while Catervas is stopped:
 
@@ -39,6 +43,8 @@ A restore replaces what Catervas holds now. So you restore a backup from a termi
 3. Press **Copy command** beside the backup that you want.
 4. Paste the command into the terminal and run it. The command looks like `catervas restore 20261114-1402`.
 5. Start Catervas again with `catervas start`.
+
+**Data on this computer** shows how much Catervas keeps on your disk, and **Delete old data** deletes what is older than 30 or 60 days. [Your data and backups](/guide/data-and-backups#deleting-old-data) tells what goes and what always stays.
 
 ## Setup check
 

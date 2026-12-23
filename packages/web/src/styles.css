@@ -89,6 +89,8 @@
   --color-wait: #e0336e;
   --color-wait-soft: #ffe5ee;
   --color-wait-ink: #9c1846;
+  /* Words on the full wait colour, such as the number beside Waiting on you. */
+  --color-on-wait: #ffffff;
   --color-work: #1a86cf;
   --color-work-soft: #e0f1fc;
   --color-work-ink: #0a5687;
@@ -219,6 +221,7 @@
   --color-wait: #ff5c8a;
   --color-wait-soft: #3a1c27;
   --color-wait-ink: #ffa3bd;
+  --color-on-wait: #14161a;
   --color-work: #3fb6ff;
   --color-work-soft: #162a39;
   --color-work-ink: #93d4ff;
@@ -1140,7 +1143,7 @@ summary {
     border-radius: 999px;
     padding: 0 5px;
     background: var(--color-wait);
-    color: #fff;
+    color: var(--color-on-wait);
     font-size: 11px;
     font-weight: 650;
   }
@@ -1316,4 +1319,57 @@ body.resizing-panel * {
   50% {
     opacity: 0.45;
   }
+}
+
+/*
+ * The optional account at the first start (AccountStart.tsx). The picture is the one of the account pages at
+ * accounts.catervas.com: one line runs from the person to the computer, dashed until the two are linked.
+ */
+.account-stage {
+  background:
+    radial-gradient(60% 60% at 10% 0%, color-mix(in srgb, var(--color-ws-teal) 17%, transparent), transparent 72%),
+    radial-gradient(55% 55% at 96% 12%, color-mix(in srgb, var(--color-ws-violet) 15%, transparent), transparent 72%),
+    radial-gradient(70% 50% at 55% 104%, color-mix(in srgb, var(--color-brand) 18%, transparent), transparent 72%),
+    var(--color-sunken);
+}
+.account-card {
+  border-radius: 14px;
+  background: var(--color-raised);
+  box-shadow: 0 0 0 1px var(--color-line), 0 2px 4px rgb(20 22 26 / 0.04), 0 28px 60px -28px rgb(20 22 26 / 0.35);
+}
+.account-line {
+  position: relative;
+  width: 2px;
+  height: 64px;
+  background: repeating-linear-gradient(var(--color-line-strong) 0 5px, transparent 5px 9px);
+}
+.account-line[data-linked="yes"] {
+  background: var(--color-ink);
+  transform-origin: top;
+  animation: account-line-grows 500ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+.account-line[data-linked="yes"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-brand);
+  box-shadow: 0 0 0 1.5px #9a6600;
+  animation: account-line-travels 2.2s cubic-bezier(0.2, 0, 0, 1) 500ms 3 both;
+}
+@keyframes account-line-grows {
+  from { transform: scaleY(0); }
+}
+@keyframes account-line-travels {
+  0% { transform: translateY(-4px) scale(0.4); opacity: 0; }
+  18% { transform: none; opacity: 1; }
+  78% { transform: translateY(54px); opacity: 1; }
+  100% { transform: translateY(60px) scale(0.4); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .account-line, .account-line::after { animation: none !important; }
+  .account-line[data-linked="yes"]::after { top: 27px; }
 }

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { agentPaths, type StoredEvent } from "@catervas/core";
+import { ACCEPTED_ATTACHMENTS, agentPaths, type StoredEvent } from "@catervas/core";
 import { samples } from "../../core/test/samples.js";
 import { attachmentNote } from "../src/attachments.js";
 import { downloadDisposition, MAX_FILE_BYTES } from "../src/files.js";
@@ -140,6 +140,22 @@ describe("give_file", () => {
     expect(await (await download(cards[1]!.fileId)).text()).toBe("second, and longer");
     // A note that runs over lines is made one line; none at all is null.
     expect(cards[0]!.note).toBeNull();
+  });
+
+  it("tells the agent every kind it can give, apart from second endings of one kind", () => {
+    const words = WORKSPACE_TEXT.tools().find((tool) => tool.name === "give_file")!.description;
+    for (const { extension } of ACCEPTED_ATTACHMENTS) if (![".jpeg", ".mpeg"].includes(extension)) expect(words).toContain(extension);
+  });
+
+  it("gives a video, which is saved by the browser and never shown", async () => {
+    const session = await client.newSession(agent.id);
+    const server = await serverOf(session.id);
+    fs.writeFileSync(path.join(folder, "clip (cut).mp4"), samples.mp4());
+    await call(server, "give_file", { path: "clip (cut).mp4" });
+    const [card] = given(await client.events(agent.id), session.id);
+    const got = await download(card!.fileId, "");
+    expect(got.headers.get("content-type")).toBe("video/mp4");
+    expect(got.headers.get("content-disposition")).toMatch(/^attachment;/);
   });
 
   it("shows the file in the conversation the call came from, when two are open", async () => {

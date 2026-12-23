@@ -16,6 +16,8 @@ declare const ARCHIVE: Omit<Archive, "file"> & { name: string };
 
 const WINDOWS = process.platform === "win32";
 const MAC = process.platform === "darwin";
+/** Installed from the Microsoft Store, which updates the app and keeps it apart from the rest of Windows. */
+const STORE = process.windowsStore === true;
 /** Started with the computer, so the window waits until the person asks for it. */
 const hidden = () => process.argv.includes("--hidden") || (process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin);
 const began = Date.now();
@@ -31,7 +33,8 @@ const note = (text: string) => {
   }
 };
 
-app.setAppUserModelId("com.catervas.desktop");
+// Windows knows a package from the Store by its own name.
+if (!STORE) app.setAppUserModelId("com.catervas.desktop");
 if (process.env.CATERVAS_DESKTOP_DATA) app.setPath("userData", process.env.CATERVAS_DESKTOP_DATA);
 // Every page of the app runs in the browser's sandbox.
 app.enableSandbox();
@@ -169,7 +172,7 @@ async function main(): Promise<void> {
   function openDashboard(address: string, visible = !hidden()): void {
     const window = new BrowserWindow({ ...place(), ...LOOK, backgroundColor: colour(), show: false, webPreferences: { ...SAFE, session: pages } });
     dashboard = window;
-    window.webContents.setUserAgent(`${window.webContents.getUserAgent().replace(/ (catervas-desktop|Catervas|Electron)\/\S+/g, "")} CatervasDesktop/${app.getVersion()}`);
+    window.webContents.setUserAgent(`${window.webContents.getUserAgent().replace(/ (catervas-desktop|Catervas|Electron)\/\S+/g, "")} CatervasDesktop/${app.getVersion()}${STORE ? " CatervasStore" : ""}`);
     if (settings.window?.maximized) window.maximize();
     keepInside(window);
     const reveal = () => {
@@ -277,12 +280,16 @@ async function main(): Promise<void> {
     const items: MenuItemConstructorOptions[] = [{ label: "Open Catervas", click: show }, { type: "separator" }];
     if (ready?.newer) items.push({ label: `Update Catervas to ${ready.newer}…`, click: () => void replace(ready) });
     if (WINDOWS && catervas.system) items.push({ label: `Runs in ${catervas.system}…`, click: () => void chooseLinux() });
-    items.push({
-      label: WINDOWS ? "Start with Windows" : "Start at login",
-      type: "checkbox",
-      checked: app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin,
-      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, args: ["--hidden"] }),
-    });
+    // For a package from the Store, only the person switches this, on the page of Windows for it.
+    if (STORE) items.push({ label: "Start with Windows…", click: () => void shell.openExternal("ms-settings:startupapps") });
+    else
+      items.push({
+        label: WINDOWS ? "Start with Windows" : "Start at login",
+        type: "checkbox",
+        checked: app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin,
+        click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, args: ["--hidden"] }),
+      });
+    if (ready?.kind === "ready") items.push({ type: "separator" }, { label: "Remove Catervas…", click: () => void removeAll() });
     items.push({ type: "separator" }, { label: "Quit Catervas", click: () => void leave() });
     tray.setContextMenu(Menu.buildFromTemplate(items));
   }
@@ -319,9 +326,57 @@ async function main(): Promise<void> {
     await quit();
   }
 
+  /**
+   * Take Catervas out of Linux or the Mac before the person removes the app, which cannot do that when it is gone. The
+   * work is deleted only after a tick and a second question.
+   */
+  async function removeAll(): Promise<void> {
+    const where = catervas.system ?? "this computer";
+    const asked = await dialog.showMessageBox({
+      type: "question",
+      message: `Remove Catervas from ${where}?`,
+      detail: "Your agents stop, and the program is deleted there. Your workspaces stay in the folder .catervas, so you can come back to them.",
+      checkboxLabel: "Also delete my workspaces, conversations and sign-ins",
+      buttons: ["Remove", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (asked.response !== 0) return;
+    if (asked.checkboxChecked) {
+      const sure = await dialog.showMessageBox({
+        type: "warning",
+        message: "Delete all your work?",
+        detail: "This deletes every workspace with its files, conversations and sign-ins. Nobody can bring them back.",
+        buttons: ["Delete everything", "Cancel"],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (sure.response !== 0) return;
+    }
+    try {
+      await catervas.remove(asked.checkboxChecked);
+    } catch (error) {
+      dialog.showErrorBox("Catervas was not removed", (error as Error).message);
+      return;
+    }
+    note("removed");
+    await dialog.showMessageBox({
+      type: "info",
+      message: "Now remove the app",
+      detail: WINDOWS ? "Windows opens its list of apps. Find Catervas there, and remove it." : "Move Catervas from Applications to the bin.",
+      buttons: ["OK"],
+      noLink: true,
+    });
+    if (WINDOWS) await shell.openExternal("ms-settings:appsfeatures");
+    await quit();
+  }
+
   /** Quit, after a question when an agent is in the middle of its work. */
   async function leave(): Promise<void> {
-    const busy = await catervas.busyAgents();
+    // A Catervas that the person started themselves goes on after the app quits, and so do its agents.
+    const busy = catervas.ready?.kind === "ready" ? await catervas.busyAgents() : [];
     if (busy.length > 0) {
       const { response } = await dialog.showMessageBox({
         type: "question",

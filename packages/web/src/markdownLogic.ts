@@ -137,7 +137,8 @@ function readInline(text: string): Inline[] {
   return out;
 }
 
-const FENCE = /^\s*(```+|~~~+)\s*([\w+-]*)\s*$/;
+/** The start of a block of code: its indent, its marks and its language. Words after the language, such as a title, are left out. */
+const FENCE = /^(\s*)(```+|~~~+)\s*([^\s`{]*)[^`]*$/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const BULLET = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
@@ -167,13 +168,15 @@ export function parseBlocks(source: string): Block[] {
 
     const fence = FENCE.exec(line);
     if (fence) {
-      const marker = fence[1]!;
+      const marker = fence[2]!;
+      // Under a step of a list the whole block is indented, and that indent is no part of the code.
+      const indent = new RegExp(`^\\s{0,${fence[1]!.length}}`);
       const body: string[] = [];
       i++;
       // A reply still being written may not have closed its code block yet.
-      while (i < lines.length && !lines[i]!.trim().startsWith(marker)) body.push(lines[i++]!);
+      while (i < lines.length && !lines[i]!.trim().startsWith(marker)) body.push(lines[i++]!.replace(indent, ""));
       i++;
-      blocks.push({ kind: "code", language: fence[2] ?? "", text: body.join("\n") });
+      blocks.push({ kind: "code", language: fence[3] ?? "", text: body.join("\n") });
       continue;
     }
 
@@ -215,7 +218,7 @@ export function parseBlocks(source: string): Block[] {
             content: parseInline(item[3]!),
           });
           i++;
-        } else if (lines[i]!.trim() !== "" && /^\s+/.test(lines[i]!) && items.length > 0) {
+        } else if (lines[i]!.trim() !== "" && /^\s+/.test(lines[i]!) && !FENCE.test(lines[i]!) && items.length > 0) {
           // An indented line carries on the item above it.
           const previous = items[items.length - 1]!;
           previous.content = [...previous.content, ...parseInline(` ${lines[i]!.trim()}`)];

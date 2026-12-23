@@ -1,5 +1,7 @@
-import { PersonalMail, type MailScope } from "./personal-mail.js";
+import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mail.js";
 import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
+import { conversationKey, type OldConversation } from "./storage.js";
+import { requestIsOpen } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
@@ -17,7 +19,7 @@ import { archiveBoards, noteJobsFromBoard } from "./board-left.js";
 import type { DesignSystem } from "./design-system.js";
 import { EventEmitter } from "node:events";
 import { tomlProblem, yamlProblem } from "./settings-text.js";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -101,7 +103,7 @@ import { ActivityNotes } from "./activity-notes.js";
 import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop } from "./attachments.js";
 import { People } from "./people.js";
 import { Rights } from "./access.js";
-import { runInstall } from "./install.js";
+import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
 import type { GitHub, GitHubAccount } from "./github.js";
 import { afterCommand, readCommand, type PullRequestState, type RemoteCommand } from "./remote.js";
 import { WorkspaceFiles } from "./files.js";
@@ -132,9 +134,11 @@ import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.
 import { changedGuideLines, guidesTold, projectContextLines, runNote, workspaceNote, type GuidesTold, type ProjectContext, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
 import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
+import { ChatGptConnectors, writeCodexStart } from "./chatgpt-connectors.js";
 import { ClaudeConnectors } from "./claude-connectors.js";
+import { readCodexAccount, type CodexAccount } from "./codex-account.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
-import { agentChatGptFile, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
+import { agentChatGptFile, chatGptAccount, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
 import type { ConnectorSignIn } from "./oauth.js";
 import { RequestRefused, RunnerClient } from "./runner-client.js";
 import { WorkspaceManager, type WorkspaceHost } from "./manager-workspaces.js";
@@ -326,6 +330,7 @@ interface ManagerEvents {
   "model-center": [groupId: string, agentId: string];
   /** The Claude account of an agent, its connectors or a sign-in under way changed. */
   "claude-connectors": [agentId: string];
+  "chatgpt-connectors": [agentId: string];
   /** An agent of a workspace did something that the workspace's record notes (card kcard_0ccf1ad774). */
   activity: [groupId: string];
   /** What the agent does with a card changed, so that an open card reads its work again (card kcard_4c5aa5ade1). */
@@ -349,6 +354,8 @@ export interface EcosystemAdded {
 }
 
 export interface ManagerOptions {
+  /** The account way of Personal email: the sign-in relay and this copy's Catervas account. Left out, only own apps. */
+  mailByAccount?: MailByAccount;
   catervasHome: string;
   /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
   threadContinueMs?: number;
@@ -395,7 +402,7 @@ export interface ManagerOptions {
 const DETECTION_TTL_MS = 30_000;
 const JUST_FOUND_MS = 5_000;
 /** How long a switch of a Claude connector waits for the next one, before the agent starts again. */
-const CLAUDE_RESTART_WAIT_MS = 1_500;
+const ACCOUNT_RESTART_WAIT_MS = 1_500;
 const HARNESS_SIGN_IN_TIMEOUT_MS = 15 * 60_000;
 /**
  * Where agents' blocks of ports begin. This sits below the range operating
@@ -403,6 +410,14 @@ const HARNESS_SIGN_IN_TIMEOUT_MS = 15 * 60_000;
  * in an agent's block is not taken by something unrelated at the wrong moment.
  */
 const PORT_BASE = 21_000;
+
+/** What the runner answers to a message for a conversation that works on another one (packages/runner/src/main.ts). */
+const STILL_WORKING = "This session is still working on its last message.";
+/** "Locked": the message was not taken, and can go when the reply that is written now has ended. The dashboard knows it. */
+const STILL_WORKING_STATUS = 423;
+
+/** Where Catervas keeps that an agent still has to start again for a change of its account's connectors. */
+const accountRestartKey = (agentId: string) => `account-restart/${agentId}`;
 const PORT_BLOCK = 20;
 /** A harness file larger than this is not shown for editing. */
 const HARNESS_FILE_LIMIT = 256 * 1024;
@@ -543,8 +558,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly modelCenter: ModelCenter;
   /** The connectors of the person's own Claude account that each agent may use. See ClaudeConnectors. */
   readonly claudeConnectors: ClaudeConnectors;
+  /** The connectors and skills of the person's own ChatGPT account that each agent may use. See ChatGptConnectors. */
+  readonly chatgptConnectors: ChatGptConnectors;
   /** Agents about to start again for a change of those connectors, so that several switches give one restart. */
-  private readonly claudeRestarts = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly accountRestarts = new Map<string, ReturnType<typeof setTimeout>>();
   readonly limitResumes: LimitResumes;
   private checkingLimitResumes = false;
   /** The Model center source each running agent was started with, by agent. */
@@ -599,7 +616,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.host = options.host;
     this.library = options.library;
     this.vault = options.vault;
-    this.mail = new PersonalMail(this.vault);
+    this.mail = new PersonalMail(this.vault, fetch, options.mailByAccount);
     this.mail.host = {
       opened: ({ agent, provider }, thread, id, mailbox) => {
         this.noteDrafts(agent, (open) => [...open, id]);
@@ -622,7 +639,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.claudeConnectors = new ClaudeConnectors({
       hostSetting: (key) => this.store.hostSetting(key),
       setHostSetting: (key, value) => this.store.setHostSetting(key, value),
-      run: (agentId, args, timeoutMs, env) => this.runClaude(agentId, args, timeoutMs, env),
+      run: (agentId, args, timeoutMs, more) => this.runClaude(agentId, args, timeoutMs, more),
       signIn: (agentId) => this.openClaudeSignIn(agentId),
       addSource: (agentId, account, place) => {
         if (!this.claudeSource(agentId)) this.modelCenter.addSignIn(agentId, account, place);
@@ -643,10 +660,27 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // The Model center and the chat say which access the agent thinks with.
         this.emitModelCenter(agentId);
       },
-      restart: (agentId, why) => this.restartForClaude(agentId, why),
-      gateCommand: `"${process.execPath}" "${path.join(path.dirname(options.credentialHelper), "claude-connector-gate.mjs")}"`,
+      restart: (agentId, why) => this.restartForAccount(agentId, "the connectors of the person's Claude account", why),
+      elsewhere: (agentId) => this.agentsElsewhere(agentId).filter(({ spec }) => this.offersClaudeConnectors(spec)).map(({ spec }) => this.asKnown(spec)),
+    });
+    this.chatgptConnectors = new ChatGptConnectors({
+      hostSetting: (key) => this.store.hostSetting(key),
+      setHostSetting: (key, value) => this.store.setHostSetting(key, value),
+      plan: (agentId) => this.chatgptPlan(agentId),
+      read: (agentId, sourceId, first) => this.readChatGptAccount(agentId, sourceId, first),
+      useSource: (agentId, sourceId) => {
+        const { order } = this.modelCenter.read(agentId);
+        if (!order.includes(sourceId)) this.modelCenter.setOrder(agentId, [...order, sourceId]);
+      },
+      changed: (agentId) => this.emit("chatgpt-connectors", agentId),
+      elsewhere: (agentId) => this.agentsElsewhere(agentId).filter(({ spec }) => this.offersChatGptConnectors(spec)).map(({ spec }) => this.asKnown(spec)),
+      accountOf: (agentId, sourceId) => chatGptAccount(this.vault.get(modelSecretKey(agentId, sourceId))),
+      restart: (agentId) => this.restartForAccount(agentId, "the connectors and skills of the person's ChatGPT account"),
     });
     this.on("model-center", (_groupId, agentId) => {
+      // The tab ChatGPT Connectors names the plan of the Model center.
+      const spec = this.store.getAgent(agentId)?.spec;
+      if (spec && this.offersChatGptConnectors(spec)) this.emit("chatgpt-connectors", agentId);
       // Clear now, not on the timer: a person can switch off and on between two checks.
       if (!this.modelCenter.read(agentId).continueAfterLimit) this.limitResumes.clearAgent(agentId);
     });
@@ -670,6 +704,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         chatQuestions: (agentId) => this.chatQuestions(agentId),
         modelPicks: (spec) => this.modelPicks(spec),
         offersClaudeConnectors: (spec) => this.offersClaudeConnectors(spec),
+        offersChatGptConnectors: (spec) => this.offersChatGptConnectors(spec),
         get workspaces() {
           return workspaces();
         },
@@ -938,40 +973,48 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  private installing = new Set<string>();
+  /** The installations under way, by harness. A second ask for the same one waits for it. */
+  private installing = new Map<string, Promise<HarnessView>>();
 
   /**
    * Install a harness that is not found on this machine, by running the fixed
    * command in its description, then look for it again. One that is found but too
    * old for Catervas is brought up to date with its own command. Only the harness's
    * id comes from the dashboard; the command never does.
+   *
+   * It can be asked again at any time: while it runs, for example after a reload of the page, the ask joins it, and
+   * once the harness is there, for example because the person installed it in a terminal, the answer is the harness.
    */
   async installHarness(harnessId: string): Promise<HarnessView> {
     const adapter = getAdapter(harnessId);
     if (!adapter || adapter.hidden) throw new CatervasError(404, "Catervas does not know that agent program.");
     if (!adapter.install) throw new CatervasError(400, `Catervas does not know how to install ${adapter.displayName}. Its makers' instructions explain how.`);
-    const old = await this.detect(adapter, true);
-    const update = old === null ? null : (adapter.update?.(old) ?? null);
-    if (old !== null && update === null) throw new CatervasError(409, `${adapter.displayName} is already installed on this machine.`);
-    if (this.installing.has(harnessId)) throw new CatervasError(409, `${adapter.displayName} is already being installed.`);
-    this.installing.add(harnessId);
-    try {
-      const result = await runInstall(update ?? adapter.install.command);
-      const view = (await this.harnesses(true)).find((each) => each.id === harnessId)!;
-      if (!result.ok || !view.installed) {
-        const tail = result.output.split("\n").slice(-6).join("\n").trim();
-        throw new CatervasError(
-          502,
-          result.ok
-            ? `The installer finished, but Catervas still cannot find ${adapter.displayName}. It may need a new terminal or a change to PATH; its makers' instructions explain what to do.`
-            : `${adapter.displayName} could not be installed.${tail ? ` The installer said: ${tail}` : ""}`,
-        );
-      }
-      if (view.update) throw new CatervasError(502, `${adapter.displayName} is still too old for Catervas. Run "${view.update}" in a terminal, then try again.`);
-      return view;
-    } finally {
-      this.installing.delete(harnessId);
-    }
+    const running = this.installing.get(harnessId);
+    if (running) return running;
+    const work = this.runInstallation(adapter, adapter.install.command).finally(() => this.installing.delete(harnessId));
+    this.installing.set(harnessId, work);
+    return work;
+  }
+
+  private async runInstallation(adapter: HarnessAdapter, command: string): Promise<HarnessView> {
+    const name = adapter.displayName;
+    const look = async () => (await this.harnesses(true)).find((each) => each.id === adapter.id)!;
+    const before = await look();
+    if (before.installed && !before.update) return before;
+    const result = await runInstall(before.update ?? command);
+    const view = await look();
+    // The harness on this machine is what counts. An installer can end badly after it put the program in its place.
+    if (view.installed && !view.update) return view;
+    const said = installerSaid(result.output);
+    const output = said === "" ? undefined : said;
+    if (view.update) throw new CatervasError(502, `${name} is still too old for Catervas.${result.ok ? "" : ` ${whyInstallFailed(result.output)}`}`, output);
+    throw new CatervasError(
+      502,
+      result.ok
+        ? `The installer finished, but Catervas cannot find ${name} on this computer.`
+        : `${name} is not installed yet. ${whyInstallFailed(result.output)}`,
+      output,
+    );
   }
 
   sessions(agentId: string): SessionView[] {
@@ -2159,6 +2202,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return spec.runtime.type === "local" && getAdapter(spec.harness.id)?.claudeAccount === true;
   }
 
+  /** The agents that are in another workspace than this one. An agent in no workspace stands alone. */
+  private agentsElsewhere(agentId: string): AgentRecord[] {
+    const here = this.store.getAgent(agentId)?.spec.group?.groupId;
+    return this.store.listAgents().filter(({ spec }) => spec.id !== agentId && (here === undefined || spec.group?.groupId !== here));
+  }
+
+  /** An agent and its workspace as the person calls them. */
+  private asKnown(spec: AgentSpec): { id: string; agent: string; workspace: string | null } {
+    return { id: spec.id, agent: spec.name, workspace: spec.group ? (this.store.listGroups().find((each) => each.spec.id === spec.group?.groupId)?.spec.name ?? null) : null };
+  }
+
   /** The same for a call that needs it, with the reason when it does not. Answers the agent's id. */
   claudeAgent(agentId: string): string {
     const { spec } = this.record(agentId);
@@ -2184,6 +2238,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.offersClaudeConnectors(spec) && this.claudeConnectors.needsPlan(spec.id) ? this.claudeSource(spec.id)?.id : undefined;
   }
 
+  /** The same for the ChatGPT plan whose connectors or skills are on. */
+  private neededChatGptSource(spec: AgentSpec): string | undefined {
+    return this.offersChatGptConnectors(spec) ? this.chatgptConnectors.neededPlan(spec.id) : undefined;
+  }
+
   /** Whether the Model center holds a key beside the sign-in that the agent could think with. */
   private hasOtherModelKey(agentId: string): boolean {
     const spec = this.store.getAgent(agentId)?.spec;
@@ -2203,9 +2262,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return { spec, command: detected.path, cwd: paths.workspace, env: { ...adapter.profileEnv?.(paths, detected), ...this.agentEnv(spec) } };
   }
 
-  private async runClaude(agentId: string, args: string[], timeoutMs: number, more: Record<string, string> = {}): Promise<RunResult> {
+  private async runClaude(agentId: string, args: string[], timeoutMs: number, more?: { env: Record<string, string>; input: string; reply?: (line: string) => string | null | undefined }): Promise<RunResult> {
     const { spec, command, cwd, env } = await this.claudeProgram(agentId);
-    return this.runtime(spec).run(spec, command, args, { cwd, env: { ...env, ...more }, timeoutMs, outputLimit: 400_000 });
+    return this.runtime(spec).run(spec, command, args, { cwd, env: { ...env, ...more?.env }, ...(more && { input: more.input }), ...(more?.reply && { reply: more.reply }), timeoutMs, outputLimit: 400_000 });
   }
 
   /** Claude Code's sign-in, which hands the page to open to a program of Catervas's in place of a browser. */
@@ -2218,21 +2277,62 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return { terminal, pages };
   }
 
-  /** Start a running agent again for a change of its Claude connectors, a moment later, once for several changes. */
-  private restartForClaude(agentId: string, why?: "new-plan"): void {
+  /** Start a running agent again for a change of what it gets from the person's own account, a moment later, once for several changes. */
+  private restartForAccount(agentId: string, what: string, why?: "new-plan"): void {
     // A restart that already waits takes the new plan too.
-    if (why === "new-plan" && this.claudeRestarts.has(agentId)) return;
-    clearTimeout(this.claudeRestarts.get(agentId));
+    if (why === "new-plan" && this.accountRestarts.has(agentId)) return;
+    clearTimeout(this.accountRestarts.get(agentId));
+    // Written down until the restart: Catervas can stop before it, and the agent would go on with what is switched off.
+    this.store.setHostSetting(accountRestartKey(agentId), what);
     const timer = setTimeout(() => {
-      this.claudeRestarts.delete(agentId);
+      this.accountRestarts.delete(agentId);
       if (this.detaching) return;
+      this.store.setHostSetting(accountRestartKey(agentId), "");
       // An agent that was started after the sign-in thinks with the plan already, and possibly writes its first reply.
       const plan = this.claudeSource(agentId);
       if (why === "new-plan" && plan && this.modelInUse.get(agentId)?.sourceId === plan.id) return;
-      void this.restartToConnect(agentId, ["the connectors of the person's Claude account"]).catch(() => undefined);
-    }, CLAUDE_RESTART_WAIT_MS);
+      void this.restartToConnect(agentId, [what]).catch(() => undefined);
+    }, ACCOUNT_RESTART_WAIT_MS);
     timer.unref?.();
-    this.claudeRestarts.set(agentId, timer);
+    this.accountRestarts.set(agentId, timer);
+  }
+
+  // ---- the connectors and skills of a person's own ChatGPT account ---------------
+
+  /** Whether an agent has the tab ChatGPT Connectors: on this computer, in a workspace, on a program that can use a ChatGPT account. */
+  offersChatGptConnectors(spec: AgentSpec): boolean {
+    return spec.runtime.type === "local" && spec.group !== null && getAdapter(spec.harness.id)?.chatgptAccount !== undefined;
+  }
+
+  /** The same for a call that needs it, with the reason when it does not. Answers the agent's id. */
+  chatgptAgent(agentId: string): string {
+    const { spec } = this.record(agentId);
+    if (!this.offersChatGptConnectors(spec)) throw new CatervasError(400, "ChatGPT connectors work only for an agent on Codex on this computer, in a workspace.");
+    return agentId;
+  }
+
+  /** The small program that starts Codex for an agent with what the person switched on. */
+  private codexStart(agentId: string): string {
+    return path.join(agentPaths(agentId, this.catervasHome).run, "codex-start");
+  }
+
+  /** The ChatGPT plan whose account the agent's tab shows: the first in the order of its Model center. */
+  private chatgptPlan(agentId: string): { sourceId: string; name: string; otherKey: boolean; limitedUntil: number | null } | null {
+    const { sources, order } = this.modelCenter.read(agentId);
+    const plans = sources.filter((each) => each.kind === "chatgpt");
+    const plan = order.map((id) => plans.find((each) => each.id === id)).find((each) => each !== undefined) ?? plans[0];
+    if (!plan) return null;
+    const rests = plan.limitedUntil !== null && plan.limitedUntil > Date.now() ? plan.limitedUntil : null;
+    return { sourceId: plan.id, name: plan.label, otherKey: order.some((id) => id !== plan.id), limitedUntil: rests };
+  }
+
+  private async readChatGptAccount(agentId: string, sourceId: string, first: (account: CodexAccount) => void): Promise<CodexAccount> {
+    const { spec } = this.record(agentId);
+    const secret = this.vault.get(modelSecretKey(agentId, sourceId));
+    const tokens = secret === undefined ? null : await this.freshChatGpt(agentId, sourceId, secret);
+    if (!tokens) throw new CatervasError(409, "its sign-in ended. Sign out here, then sign in again.");
+    const { detected } = await this.usable(spec.harness.id, spec.runtime.type);
+    return readCodexAccount(detected.path, path.join(agentPaths(agentId, this.catervasHome).run, "chatgpt-account"), tokens, first);
   }
 
   // ---- the workspace's Model center ----------------------------------------------
@@ -2300,7 +2400,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // plain folder.
     if (spec.runtime.type !== "local") kinds.delete("chatgpt");
     const chosen = readModelPick(spec.settings[MODEL_PICK_SETTING]);
-    return this.modelCenter.pick(spec.id, kinds, undefined, prefer ?? this.neededClaudeSource(spec) ?? chosen?.sourceId, orResting);
+    return this.modelCenter.pick(spec.id, kinds, undefined, prefer ?? this.neededClaudeSource(spec) ?? this.neededChatGptSource(spec) ?? chosen?.sourceId, orResting);
   }
 
   /**
@@ -2719,6 +2819,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       return;
     }
     this.modelCenter.remove(agentId, sourceId);
+    this.chatgptConnectors.forgetPlan(agentId, sourceId);
     const use = this.modelInUse.get(agentId);
     if (use?.centerId !== agentId || use.sourceId !== sourceId) return;
     const record = this.store.getAgent(agentId);
@@ -3722,10 +3823,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** The browser came back from the service: finish the sign-in, for the agent or group that began it. */
-  async completeSignIn(state: string, code: string, iss?: string): Promise<AgentView | GroupView> {
+  async completeSignIn(state: string, code: string, iss?: string, wait = true): Promise<AgentView | GroupView> {
     const { agentId: holderId, connector } = await this.signIn.complete(state, code, iss);
-    // The page that says "Connected" is shown once the agent can use the connection.
-    await this.connectionChanged(holderId, connector);
+    try {
+      if (isGroupId(holderId)) this.workspaces.checkSignInConnector(holderId, connector);
+      else this.signInConnectorOf(this.own(holderId), connector);
+    } catch (error) {
+      // The workspace, the agent or the connector was removed while the page was open: nothing of the sign-in stays.
+      await this.signIn.signOut(holderId, connector);
+      throw error;
+    }
+    // The page that says "Connected" is shown once the agent can use the connection. A phone does not wait for that,
+    // because the restart of several busy agents can take longer than its patience.
+    const ready = this.connectionChanged(holderId, connector);
+    if (wait) await ready;
+    else void ready.catch(() => undefined);
     return isGroupId(holderId) ? this.workspaces.groupChanged(holderId) : this.changed(holderId);
   }
 
@@ -4523,7 +4635,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The connectors and skills on the shelf, which a job can be given. */
   jobShelf(): { connectors: { name: string; title: string; secrets: string[]; signIn: boolean }[]; skills: { name: string; description: string }[] } {
     return {
-      connectors: this.library.listConnectors().map(({ config }) => ({
+      connectors: this.library.savedConnectors().map(({ config }) => ({
         name: config.name,
         title: config.name,
         secrets: config.secrets,
@@ -4535,14 +4647,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Of a shelf connector's keys, those a job does not hold yet. */
   jobMissingKeys(jobId: string, name: string): string[] {
-    const found = this.library.listConnectors().find(({ config }) => config.name === name);
+    const found = this.library.savedConnectors().find(({ config }) => config.name === name);
     if (!found) return [];
     return found.config.secrets.filter((key) => !this.vault.get(secretKey(jobId, name, key)));
   }
 
   /** Keep the keys a job's connector needs. They are the job's own, used in its runs alone. */
   setJobKeys(jobId: string, name: string, values: Record<string, string>): void {
-    const found = this.library.listConnectors().find(({ config }) => config.name === name);
+    const found = this.library.savedConnectors().find(({ config }) => config.name === name);
     if (!found) throw new CatervasError(404, `There is no connector called "${name}" on the shelf.`);
     for (const [key, value] of Object.entries(values)) {
       if (!found.config.secrets.includes(key)) {
@@ -4555,7 +4667,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** A job's own connectors, from the shelf, as one of its run's conversations is given them. */
   private jobServers(spec: AgentSpec, wanted: { jobId: string; names: string[] }): McpServerSpec[] {
-    const shelf = this.library.listConnectors();
+    const shelf = this.library.savedConnectors();
     return wanted.names.flatMap((name) => {
       const found = shelf.find(({ config }) => config.name === name);
       // One taken off the shelf since, or signed in through the browser, which a job cannot hold, is left out.
@@ -4830,6 +4942,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.startOnSource(id);
   }
 
+  /** A fingerprint of the connectors that an agent gets at a start, to tell whether a later choice changed them. It holds no secret. */
+  private connectionsOf(spec: AgentSpec, planId: string | null, version: string | null): string {
+    const all = [
+      this.mcpServers(spec),
+      this.offersClaudeConnectors(spec) ? this.claudeConnectors.launch(spec.id) : null,
+      this.offersChatGptConnectors(spec) ? this.chatgptConnectors.overrides(spec.id, planId, version) : null,
+    ];
+    return createHash("sha256").update(JSON.stringify(all)).digest("hex");
+  }
+
   private startOnSource(id: string, preferSource?: string): Promise<AgentView> {
     return this.locked(id, async () => {
       const record = this.record(id);
@@ -4893,7 +5015,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           launch.env.BROWSER = this.browserProgram(id).program;
         }
         const claude = this.offersClaudeConnectors(spec) ? this.claudeConnectors.launch(id) : null;
+        const planId = fromCenter?.source.kind === "chatgpt" ? fromCenter.source.id : null;
+        const given = this.connectionsOf(spec, planId, detected.version);
         if (claude) Object.assign(launch.env, claude.env);
+        if (adapter.chatgptAccount && spec.runtime.type === "local") {
+          // Codex would load every connector and plugin of the ChatGPT account it runs on.
+          const start = this.codexStart(id);
+          writeCodexStart(start, detected.path, this.chatgptConnectors.overrides(id, planId, detected.version));
+          launch.env[adapter.chatgptAccount.program] = start;
+        }
         // The new runner numbers its events on from the last one in the history.
         this.store.setSeqOffset(id, 0);
         await runtime.start(spec, launch, {
@@ -4902,7 +5032,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           startSeq: this.store.maxSeq(id),
           mcpServers: this.mcpServers(spec),
           ...(adapter.briefing === "session" && { systemPrompt: note }),
-          ...(claude && { programSettings: claude.settings }),
+          ...(claude && { programSettings: claude.settings, programServers: claude.servers }),
           install: adapter.docker?.install(detected.version) ?? [],
         });
         // This start was given the tool a job's run reports through.
@@ -4933,7 +5063,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.carryOn(id);
         this.jobs.onStarted(id);
         this.notices.onStarted(id);
+        // A connector changed while it started. Most often this start has the change already, and another start would
+        // only cut off a message on its way. The restart comes after this start, because it waits for the same lock.
+        const changed = this.restartWhenIdle.get(id);
+        if (changed && this.connectionsOf(this.record(id).spec, planId, detected.version) === given) this.restartWhenIdle.delete(id);
+        else if (changed) void this.restartToConnect(id, changed).catch(() => undefined);
       } catch (error) {
+        this.restartWhenIdle.delete(id);
         this.live.get(id)?.client?.close();
         await runtime.stop(spec).catch(() => undefined);
         this.collectLeftovers(this.record(id));
@@ -4993,6 +5129,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     await this.stopAgent(id, "catervas");
     return this.start(id);
+  }
+
+  /** A new plan reached an agent. It starts on it, and a task that goes on is carried on or ended first. */
+  async startOnNewPlan(id: string): Promise<void> {
+    if (this.store.getAgent(id)?.state === "running") await this.restartToConnect(id, ["new-plan"]);
+    else await this.start(id);
   }
 
   /**
@@ -5071,6 +5213,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       return running.done;
     }
     const record = this.store.getAgent(id);
+    if (record?.state === "starting") {
+      // This start possibly read its connectors before the change, so the agent starts again once it runs.
+      this.restartWhenIdle.set(id, [...new Set([...(this.restartWhenIdle.get(id) ?? []), ...connectors])]);
+      return Promise.resolve();
+    }
     if (!record || record.state !== "running") {
       this.restartWhenIdle.delete(id);
       return Promise.resolve();
@@ -5130,9 +5277,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.setState(id, "stopping");
       this.live.get(id)?.client?.close();
       await this.runtime(record.spec).destroy(record.spec);
+      this.mail.forgetAgent(id);
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
       this.claudeConnectors.forget(id);
+      this.store.setHostSetting(accountRestartKey(id), "");
+      this.chatgptConnectors.forget(id);
       this.store.setHostSetting(reopenOnlyKey(id), "[]");
       this.live.delete(id);
       this.store.deleteAgent(id);
@@ -5217,6 +5367,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           this.setState(spec.id, "running");
           // A message Catervas still owed when it went down, in the middle of a restart.
           this.carryOn(spec.id);
+          // One that an older Catervas started has every connector and plugin of its ChatGPT account until it starts again.
+          if (this.offersChatGptConnectors(spec) && this.modelInUse.get(spec.id)?.kind === "chatgpt" && !fs.existsSync(this.codexStart(spec.id))) {
+            this.restartForAccount(spec.id, "the connectors and skills of the person's ChatGPT account");
+          }
+          const owed = this.store.hostSetting(accountRestartKey(spec.id));
+          if (owed) this.restartForAccount(spec.id, owed);
           continue;
         } catch {
           await runtime.stop(spec).catch(() => undefined);
@@ -5255,12 +5411,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         void this.start(spec.id).catch(() => undefined);
       }
     }
+    // One agent after the other, so that a connection that two workspaces had on under one name goes to one of them.
+    void (async () => {
+      for (const { spec } of this.store.listAgents()) if (this.offersClaudeConnectors(spec)) await this.claudeConnectors.upgrade(spec.id);
+    })().catch((error: unknown) => console.error(`Could not bring the Claude connectors up to date: ${(error as Error).message}`));
   }
 
   /** Called when the daemon stops. Disconnects from every agent and leaves them running. */
   shutdown(): void {
     clearInterval(this.planRenewal);
-    for (const timer of this.claudeRestarts.values()) clearTimeout(timer);
+    for (const timer of this.accountRestarts.values()) clearTimeout(timer);
     this.claudeConnectors.close();
     this.uploads.close();
     this.jobs.close();
@@ -5568,11 +5728,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }) });
-    await this.client(agentId).request("session.prompt", {
-      sessionId: session.harnessSessionId,
-      ...(automatic && { automatic }),
-      text: sent,
-    });
+    await this.client(agentId)
+      .request("session.prompt", {
+        sessionId: session.harnessSessionId,
+        ...(automatic && { automatic }),
+        text: sent,
+      })
+      .catch((error: Error) => {
+        // Two windows can send at the same moment. The later message waits in its window for the end of this reply.
+        if (error.message === STILL_WORKING) throw new CatervasError(STILL_WORKING_STATUS, `${record.spec.name} still works on the last message of this thread.`);
+        throw error;
+      });
     if (stamp !== undefined) delivery.stamp = stamp;
     if (text.trimStart().startsWith("/compact")) {
       delivery.guides.clear();
@@ -5700,8 +5866,82 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (permission.sessionId === sessionId) live.permissions.delete(id);
     }
     this.store.deleteSession(agentId, sessionId);
+    // The emails that wait in the conversation go with it. Without it nothing shows them, and they still went out.
+    const { group, ownerId } = record.spec;
+    if (group) for (const each of provider.options) this.mail.forgetThread({ agent: agentId, group: group.groupId, person: ownerId, provider: each }, sessionId);
     this.openChatQuestions.delete(agentId);
     this.changed(agentId);
+  }
+
+  /**
+   * The conversations that nobody used since a moment, for the deletion of old data (storage.ts). One that waits for
+   * the person, works, waits for a merge, has an open request or holds an email in draft stays, however old it is.
+   */
+  async oldConversations(before: number): Promise<{ old: OldConversation[]; kept: number }> {
+    const old: OldConversation[] = [];
+    let kept = 0;
+    for (const { spec } of this.store.listAgents()) {
+      let looked = 0;
+      for (const session of this.store.listSessions(spec.id)) {
+        const lastActiveAt = session.lastActiveAt ?? session.createdAt;
+        if (lastActiveAt >= before) continue;
+        if (this.mayGo(spec, session.id)) old.push({ agentId: spec.id, sessionId: session.id, programId: session.harnessSessionId, lastActiveAt });
+        else kept += 1;
+        if (++looked % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+    return { old, kept };
+  }
+
+  private mayGo(spec: AgentSpec, sessionId: string): boolean {
+    const requests = this.store.threadRequests(spec.id, sessionId);
+    if (requests.some(requestIsOpen)) return false;
+    const state = this.threads.stateOf(spec.id, sessionId, requests);
+    if (!state.settled && state.reason !== "idle") return false;
+    if ([...this.liveState(spec.id).permissions.values()].some((permission) => permission.sessionId === sessionId)) return false;
+    const { group, ownerId } = spec;
+    return !group || !provider.options.some((each) => this.mail.batches({ agent: spec.id, group: group.groupId, person: ownerId, provider: each }, sessionId).length > 0);
+  }
+
+  /** How many bytes each conversation holds in the database, by agent and conversation id. */
+  async conversationBytes(): Promise<Map<string, number>> {
+    const all = new Map<string, number>();
+    for (const { spec } of this.store.listAgents()) {
+      for (let after: number | null = -1; after !== null; ) {
+        const part = this.store.conversationBytes(spec.id, after, 5_000);
+        for (const { sessionId, bytes } of part.bytes) {
+          const key = conversationKey(spec.id, sessionId);
+          all.set(key, (all.get(key) ?? 0) + bytes);
+        }
+        after = part.next;
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+    return all;
+  }
+
+  /** Delete an old conversation, a long one in parts, so that nobody waits for it. Refused when somebody used it meanwhile. */
+  async deleteOldConversation({ agentId, sessionId, lastActiveAt }: OldConversation): Promise<void> {
+    const record = this.store.getAgent(agentId);
+    const session = this.store.listSessions(agentId).find((each) => each.id === sessionId);
+    if (!record || !session) return;
+    if ((session.lastActiveAt ?? session.createdAt) !== lastActiveAt || !this.mayGo(record.spec, sessionId)) {
+      throw new CatervasError(409, "Somebody used this conversation in the meantime, so it stays.");
+    }
+    while (this.store.deleteSomeEvents(agentId, sessionId, 1_000) === 1_000) await new Promise((resolve) => setImmediate(resolve));
+    await this.deleteSession(agentId, sessionId);
+  }
+
+  /** Give the room of deleted rows back to the disk, in small steps. Answers how many bytes stay free in the database. */
+  async giveBackRoom(): Promise<number> {
+    for (;;) {
+      const { free, more } = this.store.giveBackRoom(500);
+      if (!more) {
+        this.store.emptyJournal();
+        return free;
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
   }
 
   async resolvePermission(

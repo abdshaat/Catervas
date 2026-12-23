@@ -32,7 +32,7 @@ import type { GlobalSection } from "./globalSettingsLogic";
  */
 
 const ALONE = new Set(["waiting", "library", "discord", "voice"]);
-const AGENT_TABS = new Set<string>(["chat", "connectors", "claude-connectors", "skills", "loops", "terminal", "customize", "jobs"]);
+const AGENT_TABS = new Set<string>(["chat", "connectors", "claude-connectors", "chatgpt-connectors", "skills", "loops", "terminal", "customize", "jobs"]);
 const SECTIONS = new Set<string>(["appearance", "accounts", "loops", "backups", "check"]);
 
 const part = (value: string) => encodeURIComponent(value);

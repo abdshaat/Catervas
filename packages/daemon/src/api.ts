@@ -1,4 +1,4 @@
-import { DraftEdit, provider as mailProvider } from "./mail-provider.js";
+import { readDraftEdit, provider as mailProvider } from "./mail-provider.js";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -24,9 +24,11 @@ import {
   type StoredEvent,
 } from "@catervas/core";
 import type { Toolchain } from "@catervas/runtimes";
-import { createBackup, listBackups } from "./backup.js";
+import { listBackups, type Backups } from "./backup.js";
+import { OLD_DAYS, OLD_KINDS, type Storage } from "./storage.js";
 import { catalogOffered, skillCatalogEntries } from "./catalog.js";
 import { pageTextAnswer } from "./page-search.js";
+import type { CatervasAccount } from "./catervas-account.js";
 import { isAppProvider, type AppProvider, type OwnApps } from "./own-apps.js";
 import type { SignInRelay } from "./sign-in-relay.js";
 import { ECOSYSTEMS } from "./ecosystems.js";
@@ -41,13 +43,14 @@ import { RouteTable, answerError, type RouteReply, type RouteRequest } from "./r
 import { accessOf } from "./access.js";
 import { fileSafe } from "./workspace-export.js";
 import { Presence } from "./presence.js";
+import { registerPhoneSetup } from "./phones/phone-setup.js";
 import { serveOnFastify } from "./routes-fastify.js";
 import { DEFAULT_BODY_LIMIT, answerFetch } from "./routes-fetch.js";
 import { OwnerToken, StandInPeople, sameToken, sessionValueFor, type Call, type Identity, type Person } from "./sockets.js";
 import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
 import { CatervasError, type AgentManager, type AgentView, type GroupView } from "./manager.js";
-import { AccessChange, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, refusalSentence } from "@catervas/core";
+import { AccessChange, MAX_ATTACHMENTS, refusalSentence } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import type { ItemChange, WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
@@ -63,6 +66,7 @@ import { parseLoopSave, parseLoopSettings, parseLoopTemplateDetails } from "./lo
 import { parseJobSave } from "./job-book.js";
 import type { JobStatus } from "./job-runs.js";
 import type { GoalView } from "./notices.js";
+import type { Phones } from "./phones/phones.js";
 
 const SESSION_COOKIE = "catervas_session";
 const REPLAY_PAGE = 500;
@@ -85,8 +89,10 @@ export interface ApiOptions {
   webDir: string | null;
   /** Catervas's own folder. */
   home: string;
-  /** The key that locks the vault, written into a backup when it is kept in the keychain. */
-  vaultKey: Buffer;
+  /** Makes the backups that the dashboard asks for, one at a time. */
+  backups: Backups;
+  /** What Catervas keeps on this computer, and the deletion of what is old. */
+  storage: Storage;
   /** Whether a newer release of Catervas exists. Left out, nothing is said about updates. */
   updates?: UpdateCheck;
   /**
@@ -102,6 +108,14 @@ export interface ApiOptions {
   ownApps?: OwnApps;
   /** Catervas's sign-in relay, which signs people in with Catervas's own apps where they registered none. */
   signInRelay?: SignInRelay;
+  /** The optional Catervas account of this copy. Left out, no account is offered. */
+  account?: CatervasAccount;
+  /** The phones that reach this computer. Asked at each call, because they begin after the routes. */
+  phones?: () => Phones;
+  /** Where the account service sends the browser back to, on this computer. */
+  accountReturn?: () => string;
+  /** The name this computer is known by on the person's account page. */
+  computerName?: () => string;
 }
 
 const PromptBody = z
@@ -118,7 +132,8 @@ const SteerBody = z.object({ text: z.string().refine((text) => text.trim() !== "
 const UploadQuery = z.object({ name: z.string().min(1).max(300) });
 const OptionBody = z.object({ value: z.string().min(1) });
 const ClaudeCodeBody = z.object({ code: z.string().trim().min(4).max(2000) });
-const ClaudeAllowedBody = z.object({ name: z.string().min(1).max(200), on: z.boolean() });
+const ClaudeAllowedBody = z.object({ id: z.string().min(1).max(200), on: z.boolean() });
+const ChatGptAllowedBody = z.object({ id: z.string().min(1).max(300), on: z.boolean() });
 const SlackBody = z.object({ appToken: z.string().min(1), botToken: z.string().min(1) });
 const PermissionBody = z.object({
   optionId: z.string().nullable(),
@@ -342,7 +357,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // protects it instead.
   const needsSignIn = (path: string) =>
     path.startsWith("/api/") &&
-    !["/api/health", "/api/auth", "/api/oauth/callback"].includes(path);
+    !["/api/health", "/api/auth", "/api/oauth/callback", "/api/account/callback"].includes(path);
   // Who made a call. A person seen for the first time is kept, and their invitations become memberships.
   const caller = async (headers: Record<string, string | string[] | undefined>): Promise<Person | null> => {
     const person = await identity.who(callOf(headers));
@@ -452,9 +467,23 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // What Catervas last learned about a newer release. It never asks GitHub here: the daily check does.
   routes.get("/api/update", async () => options.updates?.news() ?? NO_UPDATE_NEWS);
   routes.get("/api/backups", async () => listBackups(options.home));
-  routes.post("/api/backups", async (_request, reply) =>
-    reply.code(201).send(await createBackup(options.home, options.vaultKey)),
-  );
+  // A backup can take minutes, so this answers at once. The dashboard then asks how far it is.
+  routes.post("/api/backups", async (_request, reply) => {
+    if (options.storage.cleaning()) throw new CatervasError(409, "Catervas deletes old data now. Make a backup when it is finished.");
+    return reply.code(202).send(options.backups.start());
+  });
+  routes.get("/api/backups/progress", async () => options.backups.state());
+  routes.delete("/api/backups/progress", async () => options.backups.stop());
+
+  // What Catervas keeps on this computer. Measuring and deleting go on after the answer, and the page asks how far they are.
+  routes.get("/api/storage", async () => options.storage.state());
+  routes.post("/api/storage/measure", async (_request, reply) => reply.code(202).send(options.storage.measure()));
+  routes.post("/api/storage/clean", async (request, reply) => {
+    const { days, kinds } = z
+      .strictObject({ days: z.literal(OLD_DAYS, "Choose 30 or 60 days."), kinds: z.array(z.enum(OLD_KINDS)).min(1, "Choose what to delete.") })
+      .parse(request.body);
+    return reply.code(202).send(options.storage.clean(days, kinds));
+  });
 
   // GitHub accounts. One sign-in can be given to any number of agents.
   // Discord, as a second way to reach agents. The bot is the owner's own.
@@ -469,10 +498,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   app.addContentTypeParser(/^audio\//, { parseAs: "buffer", bodyLimit: MAX_RECORDING_BYTES }, (_request, body, done) =>
     done(null, body),
   );
-  // A file attached to a message arrives as raw bytes, whatever its kind; its bytes say what it is.
-  app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: MAX_ATTACHMENT_BYTES + 1024 }, (_request, body, done) =>
-    done(null, body),
-  );
+  // A file attached to a message arrives as raw bytes, whatever its kind; its bytes say what it is. It is handed
+  // to its route as it comes, because a video is too large to hold in memory. The route keeps it to its limit.
+  app.addContentTypeParser("application/octet-stream", (_request, payload, done) => done(null, payload));
   // A picture for a workspace arrives the same way: raw bytes with the browser's own type.
   app.addContentTypeParser(/^image\//, { parseAs: "buffer" }, (_request, body, done) =>
     done(null, body),
@@ -489,6 +517,47 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
 
   routes.get("/api/github", async () => ({ available: github.offered, accounts: github.accounts() }));
+
+  // The optional Catervas account (owner, 21 December 2026). Reading it calls nothing: `view` knows only what this
+  // computer keeps. Only Sign in, a refresh of a linked copy and Sign out reach the account service.
+  const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, tester: false, page: null, problem: null };
+  routes.get("/api/account", async () => options.account?.view() ?? NO_ACCOUNT);
+  routes.post("/api/account/sign-in", async () => {
+    if (!options.account || !options.accountReturn) throw new CatervasError(404, "A Catervas account is not available in this copy of Catervas.");
+    return options.account.begin(options.accountReturn(), options.computerName?.() ?? "This computer");
+  });
+  routes.post("/api/account/refresh", async () => (await options.account?.refresh()) ?? NO_ACCOUNT);
+  routes.post("/api/account/sign-out", async () => (await options.account?.signOut()) ?? NO_ACCOUNT);
+  // The phones that control this computer from elsewhere (phones/phones.ts).
+  const phones = (): Phones => {
+    if (!options.phones) throw new CatervasError(404, "Phones are not available in this copy of Catervas.");
+    return options.phones();
+  };
+  routes.get("/api/phones", async () => phones().view());
+  routes.put("/api/phones", async (request) => phones().choose(z.object({ on: z.boolean().optional(), askFirst: z.boolean().optional() }).parse(request.body)));
+  // The code on the screen holds a secret, so no browser keeps the answer.
+  routes.post("/api/phones/pairing", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+    return phones().beginPairing();
+  });
+  routes.delete("/api/phones/pairing", async () => phones().endPairing());
+  routes.delete<{ Params: Params }>("/api/phones/:id", async (request) => phones().remove(request.params.id));
+  // The person's yes to a new phone, where they asked to be asked.
+  routes.post<{ Params: Params }>("/api/phones/:id/allow", async (request) => phones().allow(request.params.id));
+
+  // Where the account service sends the browser back to after the person confirmed the link. The browser comes from
+  // another site and carries no sign-in of the dashboard; the one-time state protects this address instead.
+  routes.get<{ Querystring: { code?: string; state?: string } }>("/api/account/callback", async (request, reply) => {
+    const { code, state } = request.query;
+    try {
+      if (!options.account || typeof code !== "string" || typeof state !== "string") throw new CatervasError(400, "The link was not complete. Go back to Catervas and select Sign in again.");
+      await options.account.finish(code, state);
+    } catch (error) {
+      reply.code(error instanceof CatervasError && error.status >= 400 && error.status < 500 ? 400 : 502);
+      return signInResultPage(reply, "This computer could not be linked", error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.", false, "Open Catervas");
+    }
+    return signInResultPage(reply, "This computer is linked", "Return to Catervas. You can close this tab.", true, "Open Catervas");
+  });
 
   // The apps the person registered with Microsoft, Google, Slack and GitHub, for this copy of Catervas only.
   const ownApps = (): OwnApps => {
@@ -562,7 +631,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     "/api/oauth/callback",
     async (request, reply) => {
       const { code, state, error, iss } = request.query;
-      const page = (title: string, detail: string) => signInResultPage(reply, title, detail);
+      const page = (title: string, detail: string) => signInResultPage(reply, title, detail, title === "Connected");
       if (error !== undefined || code === undefined || state === undefined) {
         return page("Not connected", "The sign-in was not completed. You can close this tab and press Connect again.");
       }
@@ -1049,8 +1118,20 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/choose", async (request) => claude.choose(of(request)));
     routes.post<{ Params: Params }>("/api/agents/:id/claude-connectors/refresh", async (request) => claude.refresh(of(request)));
     routes.put<{ Params: Params }>("/api/agents/:id/claude-connectors/allowed", async (request) => {
-      const { name, on } = ClaudeAllowedBody.parse(request.body);
-      return claude.allow(of(request), name, on);
+      const { id, on } = ClaudeAllowedBody.parse(request.body);
+      return claude.allow(of(request), id, on);
+    });
+  }
+  // The connectors and skills of the person's own ChatGPT account, which is a plan of the agent's Model center.
+  {
+    const chatgpt = manager.chatgptConnectors;
+    const of = (request: { params: Params }) => manager.chatgptAgent(request.params.id);
+    routes.get<{ Params: Params }>("/api/agents/:id/chatgpt-connectors", async (request) => chatgpt.view(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/chatgpt-connectors/choose", async (request) => chatgpt.choose(of(request)));
+    routes.post<{ Params: Params }>("/api/agents/:id/chatgpt-connectors/refresh", async (request) => chatgpt.refresh(of(request)));
+    routes.put<{ Params: Params }>("/api/agents/:id/chatgpt-connectors/allowed", async (request) => {
+      const { id, on } = ChatGptAllowedBody.parse(request.body);
+      return chatgpt.allow(of(request), id, on);
     });
   }
   routes.get<{ Params: Params }>("/api/groups/:id/spending-by-month", async (request) => {
@@ -1284,16 +1365,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   // A file for a message the person is writing, sent on its own as raw bytes. The answer is the id the message
   // names it by. The file is checked now, so that a refusal is shown while the message is still being written.
-  routes.post<{ Params: Params }>(
-    "/api/agents/:id/uploads",
-    { bodyLimit: MAX_ATTACHMENT_BYTES + 1024 },
-    async (request, reply) => {
-      const { name } = UploadQuery.parse(request.query);
-      if (!Buffer.isBuffer(request.body)) throw new CatervasError(415, "Send the file itself, as raw bytes.");
-      manager.get(request.params.id);
-      return reply.code(201).send(manager.uploads.take(request.params.id, name, request.body));
-    },
-  );
+  routes.post<{ Params: Params }>("/api/agents/:id/uploads", async (request, reply) => {
+    const { name } = UploadQuery.parse(request.query);
+    if (!(request.body instanceof Readable)) throw new CatervasError(415, "Send the file itself, as raw bytes.");
+    manager.get(request.params.id);
+    const declared = Number(request.headers["content-length"] ?? NaN);
+    return reply.code(201).send(await manager.uploads.receive(request.params.id, name, request.body, Number.isNaN(declared) ? undefined : declared));
+  });
 
   routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/cancel", async (request) => {
     await manager.cancel(request.params.id, request.params.session!);
@@ -1443,6 +1521,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (seesAgentId(agentId)) send({ type: "claudeConnectors", agentId });
     };
     manager.on("claude-connectors", onClaudeConnectors);
+    const onChatGptConnectors = (agentId: string) => {
+      if (seesAgentId(agentId)) send({ type: "chatgptConnectors", agentId });
+    };
+    manager.on("chatgpt-connectors", onChatGptConnectors);
     // An agent did something the workspace's record notes: the dashboard reads the record again if it shows it.
     const onActivity = (groupId: string) => {
       if (inGroup(groupId)) send({ type: "activity", groupId });
@@ -1504,6 +1586,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.off("spending", onSpending);
       manager.off("model-center", onModelCenter);
       manager.off("claude-connectors", onClaudeConnectors);
+      manager.off("chatgpt-connectors", onChatGptConnectors);
       manager.off("activity", onActivity);
       manager.off("threads", onThreads);
       manager.off("notices", onNotices);
@@ -1554,40 +1637,47 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", (request, reply) => {
     reply.header("cache-control", "no-store");
     const status = (provider: "gmail" | "outlook") => {
-      const s = manager.mailScope(request.params.id, personOf(request).id, provider);
+      const person = personOf(request).id;
+      const s = manager.mailScope(request.params.id, person, provider);
       const { thread } = z.object({ thread: z.string().optional() }).parse(request.query);
-      return { ...manager.mail.status(s), reviews: thread ? manager.mail.reviews(s, thread) : [], drafts: thread ? manager.mail.batches(s, thread) : [] };
+      return { ...manager.mail.status(s, manager.rights.mayReachMachine(person)), reviews: thread ? manager.mail.reviews(s, thread) : [], drafts: thread ? manager.mail.batches(s, thread) : [] };
     };
     return { gmail: status("gmail"), outlook: status("outlook") };
   });
+  // This work goes on after the answer. A fault in it must never end Catervas.
+  const lostMail = (error: unknown) => console.error("The work on the emails ended early:", error);
   routes.post<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
     reply.header("cache-control", "no-store");
     const body = z.object({
       provider: mailProvider,
-      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer", "send-drafts", "discard-drafts", "edit-draft", "allow-drafts", "save-drafts", "keep-in-chat"]),
+      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer", "send-drafts", "discard-drafts", "edit-draft", "allow-drafts", "save-drafts", "keep-in-chat", "hold-draft"]),
     }).parse(request.body);
     const s = manager.mailScope(request.params.id, personOf(request).id, body.provider);
     if (body.action === "connect" || body.action === "enable" || body.action === "allow-drafts") {
-      return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s), body.action === "allow-drafts");
+      const owner = manager.rights.mayReachMachine(personOf(request).id);
+      return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s), owner, body.action === "allow-drafts");
     }
     if (body.action === "answer") {
       const { thread, id, allow, always } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean(), always: z.boolean().optional() }).parse(request.body);
       manager.mail.answer(s, thread, id, allow, always);
     } else if (body.action === "send-drafts" || body.action === "discard-drafts") {
-      const { thread, ids } = z.object({ thread: z.string(), ids: z.array(z.string()).min(1).max(100) }).parse(request.body);
+      const { thread, ids, versions } = z.object({ thread: z.string(), ids: z.array(z.string()).min(1).max(100), versions: z.record(z.string(), z.number()).optional() }).parse(request.body);
       if (body.action === "discard-drafts") manager.mail.drafts.discard(s, thread, ids);
       // The emails go out one after the other. The card reads how far that is.
-      else void manager.mail.drafts.send(s, thread, ids, (draft) => manager.mail.deliver(s, draft, () => manager.mailAccess(s)));
+      else manager.mail.drafts.send(s, thread, ids, (draft) => manager.mail.deliver(s, draft, () => manager.mailAccess(s)), versions).catch(lostMail);
     } else if (body.action === "save-drafts" || body.action === "keep-in-chat") {
       const { thread } = z.object({ thread: z.string() }).parse(request.body);
       if (body.action === "keep-in-chat") manager.mail.keepInChat(s, thread);
-      else void manager.mail.saveWaiting(s, () => manager.mailAccess(s), thread);
+      else manager.mail.saveWaiting(s, () => manager.mailAccess(s), thread).catch(lostMail);
     } else if (body.action === "edit-draft") {
-      const { thread, id } = z.object({ thread: z.string(), id: z.string() }).parse(request.body);
-      manager.mail.drafts.edit(s, thread, id, DraftEdit.parse(request.body));
+      const { thread, id, version } = z.object({ thread: z.string(), id: z.string(), version: z.number().optional() }).parse(request.body);
+      manager.mail.drafts.edit(s, thread, id, readDraftEdit(request.body), version);
+    } else if (body.action === "hold-draft") {
+      const { thread, id, on } = z.object({ thread: z.string(), id: z.string(), on: z.boolean() }).parse(request.body);
+      manager.mail.drafts.hold(s, thread, id, on);
     } else if (body.action === "cancel") manager.mail.cancel(s);
     else manager.mail.disconnect(s);
-    return manager.mail.status(s);
+    return manager.mail.status(s, manager.rights.mayReachMachine(personOf(request).id));
   });
 
   await registerConnectorProxy(app, manager);
@@ -1603,6 +1693,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.threads,
   );
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
+  registerPhoneSetup(routes, manager, library, personOf);
   // Who changed a connection is kept, once the change has been made. The connector is named in the path, or
   // for a new one by its id on the shelf in the body.
   const CONNECTION_CHANGES: Record<string, ConnectionChangeKind> = {
@@ -1611,6 +1702,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     "PUT /api/groups/:id/connectors/:name/keys": "keys",
     "POST /api/groups/:id/connectors/:name/sign-in": "signed-in",
     "DELETE /api/groups/:id/connectors/:name/sign-in": "signed-out",
+    "POST /api/groups/:id/services/:name/sign-in": "signed-in",
     "POST /api/agents/:id/connectors": "added",
     "DELETE /api/agents/:id/connectors/:name": "removed",
     "PUT /api/agents/:id/connectors/:name/keys": "keys",
@@ -1698,21 +1790,31 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 const safe = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 /** The small page a browser sees when it comes back from a sign-in on another site. */
-function signInResultPage(reply: RouteReply, rawTitle: string, rawDetail: string) {
+/**
+ * The page a browser shows at the end of a sign-in, in the look of the account pages at accounts.catervas.com. It
+ * loads nothing. `good` draws Cato happy with the line joined; otherwise the line is broken and the words say what to do.
+ */
+/** `back` names a link to the dashboard, for a page that can stand in the dashboard's own tab when the browser opened no new one. */
+function signInResultPage(reply: RouteReply, rawTitle: string, rawDetail: string, good = true, back?: string) {
   const title = safe(rawTitle);
   const detail = safe(rawDetail);
+  const tuft = "M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78Z";
+  const face = good
+    ? `<path d="M-15 2Q-9.5-7-4 2M4 2Q9.5-7 15 2" fill="none" stroke="#14161A" stroke-width="4" stroke-linecap="round"/>`
+    : `<g fill="#14161A"><rect x="-14" y="0" width="9" height="4.5" rx="2.2"/><rect x="5" y="0" width="9" height="4.5" rx="2.2"/></g>`;
   return reply
     .type("text/html")
     .header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'")
     .send(
-      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>` +
-        // Brand kit v2 colours; this page is shown outside the dashboard, so it carries its own small style.
-        `<style>body{margin:0;background:#0C0E10;color:#E6E4DF;font:16px/1.5 system-ui,sans-serif}` +
-        `main{max-width:28rem;margin:18vh auto 0;padding:0 1.5rem}` +
-        `h1{font-size:1.6rem;letter-spacing:-.02em;margin:2rem 0 .5rem}p{color:#B5B8B9;margin:0}` +
-        `.brand{display:flex;align-items:center;gap:.6rem;font-weight:700;font-size:1.2rem;letter-spacing:-.02em}</style>` +
-        `<main><div class="brand"><svg aria-hidden="true" viewBox="0 0 100 100" height="22" width="22" fill="#E6E4DF">` +
-        `<path d="M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78ZM54 64Q54 54 64 54L90 54Q100 54 100 64L100 90Q100 100 90 100L64 100Q54 100 54 90Z"/></svg>Catervas</div>` +
-        `<h1>${title}</h1><p>${detail}</p></main>`,
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>` +
+        // The colours of the design system "Catervas website"; this page is shown outside the dashboard, so it carries its own small style.
+        `<style>:root{color-scheme:light dark;--ink:light-dark(#14161A,#F7F4EE);--page:light-dark(#fff,#0E0F12)}` +
+        `body{margin:0;min-height:100dvh;display:flex;flex-direction:column;background:radial-gradient(50% 45% at 12% 0,light-dark(#007F8A24,#1A8C9630),transparent 75%),radial-gradient(45% 45% at 92% 6%,light-dark(#7951CA20,#8E6DD22c),transparent 75%),radial-gradient(60% 40% at 50% 104%,#FFC23D2b,transparent 75%),var(--page);color:light-dark(#575B63,#A7ABB3);font:17px/1.5 Geist,ui-sans-serif,system-ui,sans-serif}` +
+        `.brand{display:flex;align-items:center;gap:.6rem;padding:2rem 2.5rem;font-weight:650;letter-spacing:-.02em;color:var(--ink)}` +
+        `main{margin:auto;padding:0 1.5rem 14vh;max-width:28rem;text-align:center}h1{margin:1.75rem 0 .6rem;font:600 clamp(1.9rem,5vw,2.4rem)/1.1 "Schibsted Grotesk",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.025em;color:var(--ink);text-wrap:balance}p{margin:0;text-wrap:balance}` +
+        `.cato{width:104px;height:118px}@media(prefers-reduced-motion:no-preference){.good .cato{animation:hop .7s cubic-bezier(.2,0,0,1) .1s both}@keyframes hop{0%{transform:translateY(10px)}45%{transform:translateY(-12px)}100%{transform:none}}}</style>` +
+        `<div class="brand"><svg aria-hidden="true" viewBox="0 0 100 100" height="24" width="24"><path fill="currentColor" d="${tuft}"/><rect x="55" y="55" width="44" height="44" rx="9" fill="#FFC23D" stroke="#9A6600" stroke-width="3"/></svg>Catervas</div>` +
+        `<main${good ? ` class="good"` : ""}><svg class="cato" viewBox="-42 -68 84 110" aria-hidden="true"><path transform="translate(-40 -66) scale(.36)" fill="light-dark(#007F8A,#1A8C96)" d="${tuft}"/><rect x="-40" y="-40" width="80" height="80" rx="22" fill="#FFC23D"/>${face}</svg>` +
+        `<h1>${title}</h1><p>${detail}</p>${back ? `<p style="margin-top:1rem"><a href="/" style="color:var(--ink)">${safe(back)}</a></p>` : ""}</main></html>`,
     );
 }

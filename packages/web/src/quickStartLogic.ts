@@ -13,10 +13,14 @@ export interface StartProgram {
   /** The name people know: the plan they pay for, with the program behind it. */
   name: string;
   maker: string;
+  /** The program behind the plan, such as "Claude Code". */
+  program: string;
   /** What the page says about it, in a few words. */
   state: string;
   /** What must happen on the computer before an agent can run on it. */
   prepare: "install" | "update" | null;
+  /** The command behind `prepare`, for a person who runs it in a terminal. */
+  command: string | null;
   /** The plan the person signs in to. */
   plan: "claude" | "chatgpt";
 }
@@ -44,7 +48,8 @@ export function startPrograms(harnesses: HarnessView[], signedIn: Record<string,
             : signedIn[harness.id]
               ? `You use ${program} on this computer`
               : `${program} is on this computer`;
-      return { id: harness.id, ...PLANS[harness.id]!, state, prepare };
+      const command = prepare === "install" ? (harness.install?.command ?? null) : prepare === "update" ? harness.update! : null;
+      return { id: harness.id, ...PLANS[harness.id]!, program, state, prepare, command };
     });
 }
 
@@ -63,12 +68,14 @@ export type StartStep = "prepare" | "approve" | "start";
 export const QUICK_WORDS = {
   title: "What should your agent do first?",
   placeholder: "For example: build a one-page website for my bakery",
-  button: (name: string) => `Connect ${name}`,
+  /** A program that is not on the computer is installed only by a button that says so. */
+  button: (program: StartProgram) => (program.prepare === "install" ? `Install ${program.program} and connect` : `Connect ${program.name}`),
   /** Under the button, before it is pressed. */
   after: (program: StartProgram) =>
-    `Your browser opens, and you approve there. Your agent thinks with your own ${program.name} plan.`,
+    `${program.prepare === "install" ? `Catervas installs ${program.program} from ${program.maker}. Then your` : program.prepare === "update" ? `Catervas updates ${program.program}. Then your` : "Your"} browser opens, and you approve there. Your agent thinks with your own ${program.name} plan.`,
   steps: {
-    prepare: (program: StartProgram | null) => (program?.prepare === "install" ? "Install the program" : program?.prepare === "update" ? "Update the program" : "Prepare your agent"),
+    prepare: (program: Pick<StartProgram, "prepare" | "program">) =>
+      program.prepare === "install" ? `Install ${program.program}` : program.prepare === "update" ? `Update ${program.program}` : "Prepare your agent",
     approve: "Approve in your browser",
     start: "Start your agent",
   },
@@ -79,7 +86,7 @@ export const QUICK_WORDS = {
   paste: "Paste the code here",
   typeCode: "Type this code on the page:",
   useCode: "Use a code instead",
-  key: "Use an API key instead",
+  key: (program: StartProgram) => (program.prepare === "install" ? `Install ${program.program} and use an API key` : "Use an API key instead"),
   stop: "Cancel",
 };
 

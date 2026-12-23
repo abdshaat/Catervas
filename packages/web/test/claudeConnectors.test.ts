@@ -6,7 +6,7 @@ import type { ClaudeConnectorsView } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
 import { agentTabsFor, AGENT_TAB_LABELS } from "../src/agentTabs";
 import { ClaudeConnectors } from "../src/ClaudeConnectors";
-import { CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, planWords, popularLeft } from "../src/claudeConnectorsLogic";
+import { CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, ownAccountWay, planWords, popularLeft, usedByWords } from "../src/claudeConnectorsLogic";
 import { claudeLogo, connectorId } from "../src/claudeLogo";
 import { POPULAR_CONNECTORS } from "../src/claudePopular";
 import { ConnectModel } from "../src/ConnectModel";
@@ -15,7 +15,9 @@ import { store } from "../src/store";
 
 /** The tab Claude Connectors of an agent on Claude Code (owner, 22 December 2026). */
 const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, connectors: [], claudeConnectors: true, state: "running" } as unknown as AgentView;
-const base: ClaudeConnectorsView = { account: null, connectors: [], checkedAt: null, checking: false, signingIn: null, problem: null, justAdded: [], otherKey: false, limitedUntil: null };
+const base: ClaudeConnectorsView = { account: null, connectors: [], checkedAt: null, checking: false, signingIn: null, problem: null, justAdded: [], nothingNew: false, otherKey: false, limitedUntil: null };
+type Row = ClaudeConnectorsView["connectors"][number];
+const row = (name: string, more: Partial<Row> = {}): Row => ({ id: `srv_${name}`, name, service: name, address: null, state: "ready", on: false, usedBy: null, ...more });
 const account = { email: "ada@example.com", plan: "max", endsAt: null };
 const draw = (view: Partial<ClaudeConnectorsView> | null) => {
   vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), claudeConnectors: view ? { ag_1: { ...base, ...view } } : {} });
@@ -57,8 +59,8 @@ describe("before the sign-in", () => {
 
 describe("after the sign-in", () => {
   const connectors = [
-    { name: "Gmail", state: "ready" as const, on: true },
-    { name: "Plane", state: "sign-in" as const, on: false },
+    row("Gmail", { on: true }),
+    row("Plane", { state: "sign-in" }),
   ];
 
   it("names the account and gives each connected service a switch", () => {
@@ -83,8 +85,70 @@ describe("after the sign-in", () => {
   });
 
   it("names what was just switched on, and what to do with an empty account", () => {
-    expect(draw({ account, connectors, justAdded: ["Gmail"] })).toContain("Gmail is on for Rosa");
+    expect(draw({ account, connectors, justAdded: [{ id: "one", name: "Gmail" }] })).toContain("Gmail is on for Rosa");
     expect(draw({ account, connectors: [] })).toContain("No connectors in this Claude account yet");
+  });
+});
+
+describe("a connection that another workspace has", () => {
+  const usedBy = { agent: "Leo", workspace: "Client one" };
+  const catalog = [{ title: "Notion" }];
+
+  it("has no switch, says who has it, and offers an account of this workspace's own", () => {
+    const html = draw({ account, connectors: [row("Gmail", { usedBy })] });
+    expect(html).toContain("Used by Client one");
+    expect(html).not.toContain('role="switch"');
+    expect(html).toContain('aria-label="Connect another Gmail account at claude.ai"');
+    expect(html).toContain("Add another account");
+  });
+
+  it("shows two accounts of one service inside one connector, and asks for no more once the workspace has its own", () => {
+    const html = draw({ account, connectors: [row("Gmail", { usedBy }), row("Gmail 1f2e3d4c", { service: "Gmail", on: true })] });
+    expect(html.match(/>Gmail</g)).toHaveLength(1);
+    expect(html).not.toContain("1f2e3d4c");
+    expect(html).toContain("2 accounts");
+    expect(html).toMatch(/aria-checked="true" aria-label="Gmail for Rosa, the account of Shop"/);
+    expect(html.match(/role="switch"/g)).toHaveLength(1);
+    expect(html).toContain("Account of Shop");
+    expect(html).toContain("Account of Client one");
+    expect(html).toContain("Not available here");
+    expect(html).not.toContain("Connect another");
+    // The workspace's own account comes first.
+    expect(html.indexOf("Account of Shop")).toBeLessThan(html.indexOf("Account of Client one"));
+  });
+
+  it("names each Gmail account by its address where that is known, and says how it knows", () => {
+    const html = draw({ account, connectors: [row("Gmail", { usedBy, address: "one@example.com" }), row("Gmail 1f2e3d4c", { service: "Gmail", on: true, address: "two@example.com" })] });
+    expect(html).toContain("one@example.com");
+    expect(html).toContain("Account of Client one, not available here");
+    expect(html).toMatch(/aria-checked="true" aria-label="Gmail for Rosa, two@example.com"/);
+    expect(html).toContain("keeps only the address of the sender");
+    expect(draw({ account, connectors: [row("Gmail", { on: true, address: "two@example.com" })] })).toContain("two@example.com");
+    expect(draw({ account, connectors: [row("Notion")] })).not.toContain("sent email");
+  });
+
+  it("tells free accounts apart by claude.ai's own names, and offers another one when every account is taken", () => {
+    const free = draw({ account, connectors: [row("Gmail"), row("Gmail 1f2e3d4c", { service: "Gmail" })] });
+    expect(free).toContain("Gmail 1f2e3d4c");
+    expect(free.match(/role="switch"/g)).toHaveLength(2);
+    expect(free).not.toContain("Connect another");
+    const taken = draw({ account, connectors: [row("Gmail", { usedBy }), row("Gmail 1f2e3d4c", { service: "Gmail", usedBy: { agent: "Mia", workspace: "Client two" } })] });
+    expect(taken).toContain('aria-label="Connect another Gmail account at claude.ai"');
+    expect(taken).not.toContain('role="switch"');
+  });
+
+  it("says that nothing new came from claude.ai, when the person comes back before the sign-in there is complete", () => {
+    expect(draw({ account, connectors: [row("Gmail", { usedBy })], nothingNew: true })).toContain("Nothing new came from claude.ai yet");
+    expect(draw({ account, connectors: [row("Gmail", { usedBy })] })).not.toContain("Nothing new came");
+  });
+
+  it("is replaced by a connector of Catervas's own where Claude holds only one account of the service", () => {
+    const way = (name: string) => ownAccountWay({ name, accounts: [row(name, { usedBy })] }, catalog);
+    expect(["Gmail", "Google Drive", "Google Calendar"].map(way)).toEqual(["claude", "claude", "claude"]);
+    expect(way("Notion")).toBe("catervas");
+    expect(way("HubSpot")).toBe("none");
+    expect(ownAccountWay({ name: "Gmail", accounts: [row("Gmail", { usedBy }), row("Gmail 1f2e3d4c", { service: "Gmail" })] }, catalog)).toBeNull();
+    expect(usedByWords({ agent: "Leo", workspace: null })).toBe("Used by Leo");
   });
 });
 
@@ -146,7 +210,7 @@ describe("the popular connectors", () => {
   });
 
   it("show twelve at first, then a way to all of them and to Claude's whole directory", () => {
-    const html = draw({ account, connectors: [{ name: "Gmail", state: "ready", on: true }] });
+    const html = draw({ account, connectors: [row("Gmail", { on: true })] });
     expect(html.match(/aria-label="Connect [^"]+ at claude\.ai"/g)).toHaveLength(12);
     expect(html).toContain(`Show all ${POPULAR_CONNECTORS.length - 1}`);
     expect(html).toContain("Add more connectors from Claude");

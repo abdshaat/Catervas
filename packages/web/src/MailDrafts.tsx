@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Mail, X } from "lucide-react";
 import type { AgentView } from "@catervas/daemon";
 import type { ChatItem } from "./chatLogic";
@@ -23,6 +23,8 @@ export type MailDraft = {
   problem?: string;
   asks?: string;
   about?: string;
+  /** Goes up at each change. A send and a change name the one that this page showed. */
+  version?: number;
 };
 export type DraftBatch = {
   id: string;
@@ -35,7 +37,10 @@ export type DraftBatch = {
 export type DraftActs = {
   send: (ids: string[]) => void;
   discard: (ids: string[]) => void;
-  edit: (id: string, email: { to: string[]; subject: string; body: string }) => Promise<boolean>;
+  /** The person starts to change an email, or ends that without a change. The agent leaves it alone meanwhile. */
+  hold: (id: string, on: boolean) => void;
+  /** `version` is the one that the person started from. */
+  edit: (id: string, email: { to: string[]; subject: string; body: string }, version: number | undefined) => Promise<boolean>;
   /** Opens the provider's page that allows sending. */
   allowSending: () => void;
   /** Opens the provider's page that allows drafts. */
@@ -60,13 +65,29 @@ export function draftsDone(choice: string | null, service: string): string {
   return `You sent ${emails(sent)} from ${service}.${total > sent ? ` You discarded ${total - sent}.` : ""}`;
 }
 
-function Draft({ draft, open, busy, canSend, toggle, acts }: { draft: MailDraft; open: boolean; busy: boolean; canSend: boolean; toggle: (() => void) | undefined; acts: DraftActs }) {
-  const [edit, setEdit] = useState<{ to: string; subject: string; body: string } | null>(null);
+/** The addresses in what a person types: "kim@example.org, Lee <lee@example.org>". */
+export function addressesIn(text: string): string[] {
+  return text
+    .split(/[,;\n]+/)
+    .flatMap((part) => /<([^<>]+)>/.exec(part)?.[1]?.trim() ?? part.trim().split(/\s+/))
+    .filter(Boolean);
+}
+
+function Draft({ draft, open, busy, canSend, toggle, onEditing, acts }: { draft: MailDraft; open: boolean; busy: boolean; canSend: boolean; toggle: (() => void) | undefined; onEditing: (id: string, on: boolean) => void; acts: DraftActs }) {
+  const [edit, setEdit] = useState<{ to: string; subject: string; body: string; version: number | undefined } | null>(null);
   const [confirm, setConfirm] = useState(false);
   const free = draft.state === "waiting" || draft.state === "failed";
   const recipients = draft.to.join(", ");
   const noAddress = draft.to.length === 0;
-  const change = () => setEdit({ to: recipients, subject: draft.subject, body: draft.body });
+  const change = () => {
+    setEdit({ to: recipients, subject: draft.subject, body: draft.body, version: draft.version });
+    onEditing(draft.id, true);
+    acts.hold(draft.id, true);
+  };
+  const close = () => {
+    setEdit(null);
+    onEditing(draft.id, false);
+  };
   const head = (
     <>
       {toggle && <ChevronRight size={14} aria-hidden className={`mt-0.5 shrink-0 text-ink-3 transition-transform ${open ? "rotate-90" : ""}`} />}
@@ -84,8 +105,7 @@ function Draft({ draft, open, busy, canSend, toggle, acts }: { draft: MailDraft;
   );
   async function save() {
     if (!edit) return;
-    const to = edit.to.split(/[,;\s]+/).filter(Boolean);
-    if (await acts.edit(draft.id, { to, subject: edit.subject, body: edit.body })) setEdit(null);
+    if (await acts.edit(draft.id, { to: addressesIn(edit.to), subject: edit.subject, body: edit.body }, edit.version)) close();
   }
   return (
     <li className="border-t border-line first:border-t-0">
@@ -120,7 +140,13 @@ function Draft({ draft, open, busy, canSend, toggle, acts }: { draft: MailDraft;
                 <Button type="submit" variant="primary" disabled={busy}>
                   Save
                 </Button>
-                <Button type="button" onClick={() => setEdit(null)}>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    acts.hold(draft.id, false);
+                  }}
+                >
                   Cancel
                 </Button>
               </div>
@@ -170,24 +196,29 @@ function Draft({ draft, open, busy, canSend, toggle, acts }: { draft: MailDraft;
   );
 }
 
-export function DraftsCard({ agentName, service, batch, address, canSend, busy, error, acts }: { agentName: string; service: Provider; batch: DraftBatch; address: string | undefined; canSend: boolean; busy: boolean; error: string; acts: DraftActs }) {
+export function DraftsCard({ agentName, service, batch, address, canSend, busy, error, page, acts }: { agentName: string; service: Provider; batch: DraftBatch; address: string | undefined; canSend: boolean; busy: boolean; error: string; page?: string | null; acts: DraftActs }) {
   const [opened, setOpened] = useState<string | null>(null);
+  const [editing, setEditing] = useState<readonly string[]>([]);
+  const onEditing = (id: string, on: boolean) => setEditing((now) => (on ? [...now, id] : now.filter((each) => each !== id)));
   const waiting = batch.drafts.filter((draft) => draft.state !== "sent");
   const free = waiting.filter((draft) => draft.state === "waiting" && draft.to.length > 0);
   const one = batch.drafts.length === 1;
+  const sending = waiting.length > 0 && waiting.every((draft) => draft.state === "sending");
+  // An email that the person changes now is not finished, so nothing sends it from under their hands.
+  const unsaved = batch.drafts.some((draft) => editing.includes(draft.id));
   return (
     <div role="group" aria-label={`Emails that ${agentName} wrote`} className="panel pop-in overflow-hidden py-0">
       <p className="flex items-start gap-2.5 px-4 pt-3.5 pb-2.5 text-[14px] text-ink">
         <Mail size={16} aria-hidden className="mt-0.5 shrink-0 text-ink-3" />
         <span className="min-w-0 flex-1">
-          <span className="font-medium">{waiting.length === 1 ? "1 email is in draft" : `${waiting.length} emails are in draft`}</span>
+          <span className="font-medium" role="status">{sending ? `Catervas sends ${emails(waiting.length)}…` : waiting.length === 1 ? "1 email is in draft" : `${waiting.length} emails are in draft`}</span>
           <span className="block truncate text-[12px] text-ink-3">{address ? `From ${address}` : NAMES[service]}</span>
         </span>
         <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full bg-wait" />
       </p>
       <ul className={one ? "" : "border-t border-line"}>
         {batch.drafts.map((draft) => (
-          <Draft key={draft.id} draft={draft} open={one || opened === draft.id} busy={busy} canSend={canSend} toggle={one ? undefined : () => setOpened(opened === draft.id ? null : draft.id)} acts={acts} />
+          <Draft key={draft.id} draft={draft} open={one || opened === draft.id || editing.includes(draft.id)} busy={busy} canSend={canSend} toggle={one ? undefined : () => setOpened(opened === draft.id ? null : draft.id)} onEditing={onEditing} acts={acts} />
         ))}
       </ul>
       {(!canSend || !one || error) && (
@@ -203,14 +234,15 @@ export function DraftsCard({ agentName, service, batch, address, canSend, busy, 
             !one && (
               <>
                 {free.length > 1 && (
-                  <Button variant="primary" disabled={busy} onClick={() => acts.send(free.map((draft) => draft.id))}>
+                  <Button variant="primary" disabled={busy || unsaved} onClick={() => acts.send(free.map((draft) => draft.id))}>
                     Send all {free.length}
                   </Button>
                 )}
-                <span className="min-w-0 flex-1 text-[12px] text-ink-3">Press an email to read it. Nothing goes out before you choose Send.</span>
+                <span className="min-w-0 flex-1 text-[12px] text-ink-3">{unsaved ? "Save or cancel your change before you send all." : "Press an email to read it. Nothing goes out before you choose Send."}</span>
               </>
             )
           )}
+          {!canSend && <PageLink page={page} />}
           {error && (
             <p role="alert" className="w-full text-[12px] text-fail-ink">
               {error}
@@ -222,8 +254,21 @@ export function DraftsCard({ agentName, service, batch, address, canSend, busy, 
   );
 }
 
+/** For a browser that did not open the provider's page by itself, as one that blocks new tabs does. */
+function PageLink({ page }: { page: string | null | undefined }) {
+  if (!page) return null;
+  return (
+    <p className="w-full text-[12px] text-ink-2">
+      Finish on the page that opened.{" "}
+      <a href={page} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+        Open the page again
+      </a>
+    </p>
+  );
+}
+
 /** Several emails on their way to the Drafts folder: the one permission that is missing, or what went wrong. */
-export function MailboxCard({ service, batch, mayDraft, address, busy, error, acts }: { service: Provider; batch: DraftBatch; mayDraft: boolean; address: string | undefined; busy: boolean; error: string; acts: DraftActs }) {
+export function MailboxCard({ service, batch, mayDraft, address, busy, error, page, acts }: { service: Provider; batch: DraftBatch; mayDraft: boolean; address: string | undefined; busy: boolean; error: string; page?: string | null; acts: DraftActs }) {
   const company = service === "gmail" ? "Google" : "Microsoft";
   const left = batch.drafts.filter((draft) => draft.state !== "sent");
   const failed = left.find((draft) => draft.state === "failed");
@@ -242,7 +287,9 @@ export function MailboxCard({ service, batch, mayDraft, address, busy, error, ac
               ? `Connect ${NAMES[service]} under Catervas Skills & Connectors first. The emails stay here.`
               : failed
                 ? failed.problem
-                : `${company} asks you one time. Its page says that Catervas can read and change your email. Catervas only adds drafts.`}
+                : mayDraft
+                  ? `They are not in your ${NAMES[service]} drafts yet.`
+                  : `${company} asks you one time. Its page says that Catervas can read and change your email. Catervas only adds drafts.`}
           </p>
           <div className="mt-3 flex flex-wrap gap-2 pl-[26px]">
             {address && (
@@ -251,8 +298,9 @@ export function MailboxCard({ service, batch, mayDraft, address, busy, error, ac
               </Button>
             )}
             <Button disabled={busy} onClick={acts.keepInChat}>
-              Show them here instead
+              {left.length === 1 ? "Show it here instead" : "Show them here instead"}
             </Button>
+            {!mayDraft && <PageLink page={page} />}
           </div>
         </>
       )}
@@ -271,24 +319,40 @@ export function MailDrafts({ item, agent, sessionId }: { item: Extract<ChatItem,
   const [found, setFound] = useState<{ service: Provider; batch: DraftBatch; address: string | undefined; canSend: boolean; mayDraft: boolean } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [allowing, setAllowing] = useState(false);
+  /** The provider's page that waits for the person, by its address. */
+  const [page, setPage] = useState<string | null>(null);
+  /** Whether the last read failed, so that its words go away when the next one succeeds. */
+  const unread = useRef(false);
+  const allowing = page !== null;
   const load = useCallback(async () => {
     if (!sessionId) return;
     const accounts = await loadMailAccounts(agent, sessionId);
     const service = (["gmail", "outlook"] as const).find((each) => accounts[each].drafts?.some((batch) => item.id.endsWith(batch.id)));
     if (!service) return;
-    const { drafts, address, send, mayDraft, waiting, error: refused } = accounts[service];
-    setFound({ service, batch: drafts!.find((batch) => item.id.endsWith(batch.id))!, address, canSend: Boolean(address) && send, mayDraft: mayDraft === true });
+    const { drafts, address, send, mayDraft, again, waiting, error: refused } = accounts[service];
+    setFound({ service, batch: drafts!.find((batch) => item.id.endsWith(batch.id))!, address, canSend: Boolean(address) && send && !again, mayDraft: mayDraft === true && !again });
     // The provider's page is open for as long as Catervas waits for the person to come back from it.
-    if (!waiting) setAllowing(false);
-    if (!waiting && refused) setError(refused);
+    if (!waiting) setPage(null);
+    if (!waiting && refused && !again) setError(refused);
   }, [agent.id, sessionId, item.id]);
   // The agent can add drafts while the card shows, and each email that goes out changes its row.
   const moves = agent.activity !== "idle" || allowing || (found?.batch.drafts.some((draft) => draft.state === "sending") ?? false);
   useEffect(() => {
     if (!waits) return;
     let active = true;
-    const read = () => void load().then(() => active && setError((now) => (now.startsWith("Catervas cannot") ? "" : now)), () => active && setError("Catervas cannot show the drafts now. It tries again."));
+    const read = () =>
+      void load().then(
+        () => {
+          if (active && unread.current) setError("");
+          unread.current = false;
+        },
+        (problem) => {
+          if (!active) return;
+          unread.current = true;
+          // With the reason, such as an invitation to the workspace that is open. The person can do something about it.
+          setError(`Catervas cannot show the drafts now. ${(problem as Error).message}`);
+        },
+      );
     read();
     const timer = window.setInterval(read, moves ? 1200 : 15_000);
     return () => {
@@ -317,6 +381,8 @@ export function MailDrafts({ item, agent, sessionId }: { item: Extract<ChatItem,
       return answer;
     } catch (problem) {
       setError((problem as Error).message);
+      // What was refused can be out of date on this page, so it shows what is there now.
+      await load().catch(() => undefined);
       return null;
     } finally {
       setBusy(false);
@@ -325,18 +391,22 @@ export function MailDrafts({ item, agent, sessionId }: { item: Extract<ChatItem,
   const open = (action: "enable" | "allow-drafts") =>
     void act({ action }).then((answer) => {
       if (!answer?.url) return;
-      setAllowing(true);
+      setPage(answer.url);
       window.open(answer.url, "_blank", "noopener,noreferrer");
     });
   const acts: DraftActs = {
-    send: (ids) => void act({ action: "send-drafts", ids }),
+    send: (ids) => void act({ action: "send-drafts", ids, versions: Object.fromEntries(found.batch.drafts.flatMap((each) => (ids.includes(each.id) && each.version !== undefined ? [[each.id, each.version]] : []))) }),
     discard: (ids) => void act({ action: "discard-drafts", ids }),
-    edit: async (id, email) => (await act({ action: "edit-draft", id, ...email })) !== null,
+    hold: (id, on) => {
+      if (!on) setError("");
+      void call("POST", mailPath(agent), { provider: service, thread: sessionId, action: "hold-draft", id, on }).catch(() => undefined);
+    },
+    edit: async (id, email, version) => (await act({ action: "edit-draft", id, ...email, ...(version !== undefined && { version }) })) !== null,
     allowSending: () => open("enable"),
     allowDrafts: () => open("allow-drafts"),
     save: () => void act({ action: "save-drafts" }),
     keepInChat: () => void act({ action: "keep-in-chat" }),
   };
-  if (found.batch.mailbox) return <MailboxCard service={service} batch={found.batch} mayDraft={found.mayDraft} address={found.address} busy={busy} error={error} acts={acts} />;
-  return <DraftsCard agentName={agent.name} service={service} batch={found.batch} address={found.address} canSend={found.canSend} busy={busy} error={error} acts={acts} />;
+  if (found.batch.mailbox) return <MailboxCard service={service} batch={found.batch} mayDraft={found.mayDraft} address={found.address} busy={busy} error={error} page={page} acts={acts} />;
+  return <DraftsCard agentName={agent.name} service={service} batch={found.batch} address={found.address} canSend={found.canSend} busy={busy} error={error} page={page} acts={acts} />;
 }

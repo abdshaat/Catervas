@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AgentView, Finding, GroupView } from "@catervas/daemon";
 import {
+  backupEndWords,
+  chosenOld,
+  cleanedWords,
+  deleteOldQuestion,
+  oldThingsWords,
+  backupProgressWords,
+  backupSizeWords,
   findingSummary,
   forgetQuestion,
   gitHubAccountUsers,
@@ -126,5 +133,67 @@ describe("the setup check", () => {
     );
     expect(findingSummary([{ level: "problem", text: "x" }])).toBe("1 thing needs your attention.");
     expect(findingSummary([])).toBe("The check found nothing to report.");
+  });
+});
+
+describe("a backup on its way", () => {
+  const running = { phase: "running" as const, startedAt: 0, files: 1200, totalFiles: 4000, bytes: 1_500_000_000, totalBytes: 6_000_000_000 };
+
+  it("says how much is copied, and rounds down so that it never says 100% before the end", () => {
+    expect(backupProgressWords({ ...running, stage: "copying", done: 0.2567 })).toEqual({ percent: 25, words: "1.5 GB of 6.0 GB copied" });
+    expect(backupProgressWords({ ...running, stage: "copying", done: 0.9999 }).percent).toBe(99);
+  });
+
+  it("gives no percentage while it still counts the files", () => {
+    expect(backupProgressWords({ ...running, stage: "counting", done: 0 })).toEqual({ percent: null, words: "Counting your files: 1,200 so far" });
+  });
+
+  it("says how it ended, with the files that it could not read", () => {
+    const backup = { name: "20261222-140000", createdAt: 0, bytes: 6_000_000_000, unread: 0 };
+    expect(backupEndWords({ phase: "done", backup })).toBe("Backup made, 6.0 GB.");
+    expect(backupEndWords({ phase: "done", backup: { ...backup, unread: 2 } })).toBe("Backup made, 6.0 GB. Catervas could not read 2 files, so the backup does not hold them.");
+    expect(backupEndWords({ phase: "failed", error: "The disk is full." })).toBe("The backup was not made. The disk is full.");
+    expect(backupEndWords({ phase: "stopped" })).toBe("You stopped the backup. Catervas removed its unfinished copy.");
+    expect(backupEndWords({ phase: "idle" })).toBe("");
+  });
+
+  it("says so when an earlier version did not write down a backup's size", () => {
+    expect(backupSizeWords(null)).toBe("Size not known");
+    expect(backupSizeWords(1_500_000)).toBe("1.5 MB");
+  });
+});
+
+describe("old data", () => {
+  const things = [
+    { kind: "copies" as const, count: 1, bytes: 2_000_000_000, kept: 0 },
+    { kind: "backups" as const, count: 2, bytes: 1_000_000_000, kept: 1 },
+    { kind: "downloads" as const, count: 0, bytes: 0, kept: 0 },
+    { kind: "conversations" as const, count: 14, bytes: 500_000_000, kept: 3 },
+  ];
+
+  it("says how much there is of each kind, and what stays although it is old", () => {
+    expect(things.map(oldThingsWords)).toEqual([
+      "1 copy.",
+      "2 backups. The newest backup stays.",
+      "Nothing this old.",
+      "14 conversations. 3 conversations stay, because they wait for you or hold open work.",
+    ]);
+    expect(oldThingsWords({ kind: "conversations", count: 0, kept: 1 })).toBe("Nothing this old. 1 conversation stays, because it waits for you or holds open work.");
+  });
+
+  it("adds up only what the person ticked, and names all of it in the question", () => {
+    const chosen = new Set(["copies", "backups", "downloads"] as const);
+    expect(chosenOld(things, chosen)).toEqual({ count: 3, bytes: 3_000_000_000, kinds: ["copies", "backups"] });
+    expect(deleteOldQuestion(things, chosen)).toBe("Delete 1 copy and 2 backups for good? You cannot get them back.");
+    expect(deleteOldQuestion(things, new Set(["copies", "backups", "conversations"] as const))).toBe("Delete 1 copy, 2 backups and 14 conversations for good? You cannot get them back.");
+  });
+
+  it("says what went, and what does not leave the disk at once", () => {
+    const cleaned = { days: 30 as const, bytes: 3_500_000_000, things: [{ kind: "conversations" as const, count: 14, bytes: 3_500_000_000 }], failed: 0, later: 0, reused: 0 };
+    expect(cleanedWords(cleaned)).toBe("Catervas deleted 3.5 GB.");
+    expect(cleanedWords({ ...cleaned, later: 500_000_000 })).toBe("Catervas deleted 3.5 GB. 500 MB of it is free again after the next start of Catervas.");
+    expect(cleanedWords({ ...cleaned, reused: 20_000_000 })).toBe("Catervas deleted 3.5 GB. The database keeps 20 MB of it for new conversations.");
+    expect(cleanedWords({ ...cleaned, failed: 1 })).toContain("1 thing stays, because Catervas could not delete it");
+    expect(cleanedWords({ ...cleaned, bytes: 0, things: [] })).toBe("There was nothing to delete.");
   });
 });

@@ -3,6 +3,8 @@ export class CatervasError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** What another program said, such as an installer. A person opens it only when they want to know more. */
+    readonly output?: string,
   ) {
     super(message);
   }

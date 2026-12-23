@@ -1,6 +1,7 @@
 import { CircleArrowUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { CopyButton } from "./GlobalSettings";
+import { CopyButton } from "./CopyButton";
+import { inStoreApp } from "./desktopApp";
 import { Markdown } from "./Markdown";
 import { useCatervas } from "./store";
 import { Button, buttonClass } from "./ui";
@@ -16,7 +17,7 @@ export function UpdateNotice() {
   const [later, setLater] = useState(laterVersion);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const release = releaseToShow(update, later);
+  const release = releaseToShow(update, later, inStoreApp());
   useEffect(() => {
     if (open && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [open]);
@@ -69,7 +70,7 @@ export function UpdateNotice() {
                   <p className="text-[13px] text-ink-2">To install it, run this command in a terminal:</p>
                   <div className="mt-2 flex items-center gap-2 rounded-lg border border-line bg-sunken py-1 pr-1 pl-3">
                     <code className="min-w-0 flex-1 overflow-x-auto py-1 font-mono text-[12.5px] whitespace-nowrap">{update.command}</code>
-                    <CopyButton text={update.command} label="Copy the command that installs the release" />
+                    <CopyButton text={update.command} label="Copy command that installs the release" />
                   </div>
                 </>
               )}

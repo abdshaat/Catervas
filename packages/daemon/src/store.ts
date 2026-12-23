@@ -2758,6 +2758,23 @@ export class Store {
     }
   }
 
+  /**
+   * Give some of the room of deleted rows back to the disk. Answers how many bytes are still free in the file, and
+   * whether another call gives more back: a database from before 22 December 2026 does it at the next start only.
+   */
+  giveBackRoom(pages: number): { free: number; more: boolean } {
+    const number = (name: string) => Object.values(this.db.prepare(`PRAGMA ${name}`).get() as Record<string, number>)[0]!;
+    const steps = number("auto_vacuum") === 2;
+    if (steps) this.db.exec(`PRAGMA incremental_vacuum(${Math.trunc(pages)})`);
+    const free = number("freelist_count");
+    return { free: free * number("page_size"), more: steps && free > 0 };
+  }
+
+  /** Write what the journal beside the database holds into the database itself, so that the journal gets small again. */
+  emptyJournal(): void {
+    this.db.prepare(`PRAGMA wal_checkpoint(TRUNCATE)`).get();
+  }
+
   close(): void {
     this.db.close();
   }

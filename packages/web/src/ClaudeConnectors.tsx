@@ -1,19 +1,19 @@
 import type { ClaudeConnectorsView } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
-import { Check, ChevronDown, CircleAlert, ExternalLink, Info, Plus, RefreshCw } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ExternalLink, Plus, RefreshCw } from "lucide-react";
+import { useEffect, useId, useRef } from "react";
+import { AccountMark, JustAdded, Note, PopularConnectors, Problem, SomeLogos, Steps } from "./AccountConnectors";
 import { ServiceLogo } from "./Catalog";
 import { ClaudeSignInButton, ClaudeSignInWaiting, Spinner } from "./ClaudeSignIn";
-import { CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, inOrder, listWords, planWords, popularLeft, restEndWords } from "./claudeConnectorsLogic";
+import { wantAgentTab } from "./agentTabs";
+import { CLAUDE_CONNECTORS_PAGE, CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, ownAccountWay, planWords, popularLeft, restEndWords, servicesOf, usedByWords, type Service } from "./claudeConnectorsLogic";
 import { claudeLogo } from "./claudeLogo";
-import { POPULAR_CONNECTORS, type PopularConnector } from "./claudePopular";
+import { POPULAR_CONNECTORS } from "./claudePopular";
 import { store, useCatervas } from "./store";
 import { Button, ConfirmButton, Switch } from "./ui";
 
 /** How old a list may be before the tab reads it again when it opens. */
 const FRESH_MS = 60_000;
-/** How many popular connectors show before "Show all". */
-const FIRST_ROWS = 12;
 
 /**
  * The tab Claude Connectors of an agent on Claude Code (owner, 22 December 2026): the connectors of the person's own
@@ -67,21 +67,8 @@ export function ClaudeConnectors({ agent }: { agent: AgentView }) {
   );
 }
 
-function ClaudeMark({ size = 40 }: { size?: number }) {
-  return (
-    <span aria-hidden className="inline-flex shrink-0 items-center justify-center rounded-lg border border-line bg-canvas" style={{ width: size, height: size }}>
-      <img src="/logos/claude.svg" alt="" width={size * 0.56} height={size * 0.56} />
-    </span>
-  );
-}
-
-function Problem({ children }: { children: ReactNode }) {
-  return (
-    <p role="alert" className="flex items-start gap-2 text-[13px] text-pretty text-fail-ink">
-      <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
-      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
-    </p>
-  );
+function ClaudeMark({ size }: { size?: number }) {
+  return <AccountMark src="/logos/claude.svg" {...(size !== undefined && { size })} />;
 }
 
 /** Before the sign-in: what it gives, the three steps, and the one button. */
@@ -90,7 +77,7 @@ function SignedOut({ agent, view }: { agent: AgentView; view: ClaudeConnectorsVi
   const steps: [string, string][] = [
     ["Sign in to Claude", "On Anthropic's own page, with your Claude plan."],
     ["Choose at claude.ai", "Connect Gmail, Google Calendar, Microsoft 365 or any other service there."],
-    [`Use them with ${agent.name}`, "Only what you switch on reaches this agent. Other agents get nothing."],
+    [`Use them with ${agent.name}`, "Only what you switch on reaches this agent. No other workspace can use the same account."],
   ];
   return (
     <section aria-labelledby={titleId} className="panel overflow-hidden">
@@ -103,27 +90,8 @@ function SignedOut({ agent, view }: { agent: AgentView; view: ClaudeConnectorsVi
           <p className="text-[13px] text-pretty text-ink-2">The services that you connect at claude.ai, without a second setup in Catervas.</p>
         </div>
       </header>
-      <ul aria-label="Some of the connectors" className="flex flex-wrap gap-2 border-b border-line px-5 py-4">
-        {POPULAR_CONNECTORS.slice(0, FIRST_ROWS).map((each) => (
-          <li key={each.id} title={each.name}>
-            <span className="sr-only">{each.name}</span>
-            <ServiceLogo name={each.name} src={claudeLogo(each.logo)} size={36} />
-          </li>
-        ))}
-      </ul>
-      <ol className="grid gap-x-6 gap-y-4 px-5 py-5 @2xl:grid-cols-3">
-        {steps.map(([title, text], at) => (
-          <li key={title} className="flex gap-3">
-            <span aria-hidden className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-line-mid text-[12px] font-medium text-ink-2">
-              {at + 1}
-            </span>
-            <span className="min-w-0">
-              <span className="block text-[13px] leading-6 font-medium [overflow-wrap:anywhere]">{title}</span>
-              <span className="block text-[12px] text-pretty text-ink-3">{text}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
+      <SomeLogos connectors={POPULAR_CONNECTORS} />
+      <Steps steps={steps} />
       <div className="space-y-3 border-t border-line bg-sunken px-5 py-4">
         {view.problem && !view.signingIn && <Problem>{view.problem}</Problem>}
         {view.signingIn ? (
@@ -143,9 +111,10 @@ function SignedOut({ agent, view }: { agent: AgentView; view: ClaudeConnectorsVi
 
 function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: ClaudeConnectorsView; account: NonNullable<ClaudeConnectorsView["account"]>; onChoose: (page: string) => void }) {
   const ends = endsSoonWords(account.endsAt, Date.now());
-  const rows = inOrder(view.connectors);
-  const on = rows.filter((each) => each.on).length;
-  const popular = popularLeft(view.connectors);
+  const services = servicesOf(view.connectors);
+  const on = view.connectors.filter((each) => each.on).length;
+  const popular = popularLeft(services);
+  const { catalog } = useCatervas();
   const headingId = useId();
   return (
     <>
@@ -182,17 +151,12 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
         </div>
       )}
       {view.problem && <Problem>{view.problem}</Problem>}
-      {view.justAdded.length > 0 && (
-        <div role="status" className="pop-in flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-sunken px-3.5 py-2.5 text-[13px]">
-          <Check size={15} aria-hidden className="shrink-0 text-run-ink" />
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            {listWords(view.justAdded)} {view.justAdded.length === 1 ? "is" : "are"} on for {agent.name}.
-          </span>
-          <Button dense variant="quiet" onClick={() => void store.allowClaude(agent.id, view.justAdded, false)}>
-            Switch off
-          </Button>
-        </div>
+      {view.nothingNew && !view.checking && (
+        <p role="status" className="rounded-lg border border-line bg-sunken px-3.5 py-2.5 text-[13px] text-pretty">
+          Nothing new came from claude.ai yet. Complete the sign-in there, with the Claude account shown above. Then come back to this page.
+        </p>
       )}
+      <JustAdded names={view.justAdded.map((each) => each.name)} agent={agent} onSwitchOff={() => void store.allowClaude(agent.id, view.justAdded.map((each) => each.id), false)} />
 
       <section aria-labelledby={headingId} className="space-y-3">
         <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
@@ -201,7 +165,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
               Connectors in this Claude account
             </h2>
             <p className="text-[12px] text-pretty text-ink-3">
-              {agent.name} can use only what is on. A change starts {agent.name} again, and its task carries on.
+              {agent.name} can use only what is on. No other workspace can then use the same account.
             </p>
           </div>
           <Button
@@ -220,39 +184,29 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
           </Button>
         </div>
 
-        {rows.length === 0 ? (
+        {services.length === 0 ? (
           <div className="rounded-lg border border-dashed border-line-mid px-4 py-8 text-center">
             <p className="text-[13px] font-medium">{view.checkedAt === null && view.checking ? "Reading the connectors…" : "No connectors in this Claude account yet"}</p>
             <p className="mt-1 text-[12px] text-pretty text-ink-3">What you connect at claude.ai from here is switched on for {agent.name}.</p>
           </div>
         ) : (
           <ul className="panel divide-y divide-line">
-            {rows.map((row) => (
-              <li key={row.name} className="flex items-center gap-3.5 px-4 py-3">
-                <ServiceLogo name={row.name} src={claudeLogo(row.name)} size={36} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[14px] leading-5 font-medium" title={row.name}>
-                    {row.name}
-                  </span>
-                  <span className={`block truncate text-[12px] leading-5 ${row.state === "problem" ? "text-fail-ink" : "text-ink-3"}`}>
-                    {row.state === "sign-in" ? "Not connected at claude.ai yet" : row.state === "problem" ? "Claude could not reach this service" : row.on ? `On for ${agent.name}` : "Off"}
-                  </span>
-                </span>
-                {row.state === "sign-in" && (
-                  <Button dense onClick={() => onChoose(connectPage(row.name))} aria-label={`Connect ${row.name} at claude.ai`}>
-                    Connect
-                  </Button>
-                )}
-                {(row.state === "ready" || row.on) && (
-                  <Switch label={`${row.name} for ${agent.name}`} on={row.on} onChange={(next) => void store.allowClaude(agent.id, [row.name], next)} />
-                )}
-              </li>
+            {services.map((service) => (
+              <ServiceRow key={service.name} agent={agent} service={service} way={ownAccountWay(service, catalog)} onChoose={onChoose} />
             ))}
           </ul>
         )}
       </section>
 
-      <Popular agent={agent} connectors={popular} onChoose={onChoose} />
+      <PopularConnectors
+        agent={agent}
+        maker="Claude"
+        site="claude.ai"
+        mark={<ClaudeMark size={36} />}
+        connectors={popular}
+        onChoose={(each) => onChoose(connectPage(each.name))}
+        onAll={() => onChoose(CLAUDE_DIRECTORY_PAGE)}
+      />
 
       <div className="space-y-1.5 text-[12px] text-pretty text-ink-3">
         {on > 0 && view.limitedUntil !== null && (
@@ -263,6 +217,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
             While a connector is on, {agent.name} thinks with this Claude plan before the other keys in its Model center. At the plan's limit, {agent.name} moves to the next key without these connectors.
           </Note>
         )}
+        {services.some((each) => each.name === "Gmail") && <Note>To show the address of a Gmail account, Catervas looks at one conversation with a sent email. It keeps only the address of the sender.</Note>}
         <Note>
           Catervas's levels of access do not cover these connectors. Claude Code asks you before it uses one, unless {agent.name}'s mode or approvals let it act alone.
         </Note>
@@ -271,68 +226,88 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
   );
 }
 
-/** The connectors that people use most with Claude and this account does not have, and the way to all the others. */
-function Popular({ agent, connectors, onChoose }: { agent: AgentView; connectors: readonly PopularConnector[]; onChoose: (page: string) => void }) {
-  const [all, setAll] = useState(false);
-  const headingId = useId();
-  const shown = all ? connectors : connectors.slice(0, FIRST_ROWS);
+/**
+ * One service of the account. With one account it is a single row. With several, each account shows inside it with the
+ * workspace it belongs to, because claude.ai gives a second one only a name such as "Gmail 1f2e3d4c".
+ */
+function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; service: Service; way: ReturnType<typeof ownAccountWay>; onChoose: (page: string) => void }) {
+  const { name, accounts } = service;
+  const only = accounts.length === 1 ? accounts[0]! : null;
+  const here = agent.group?.name ?? agent.name;
   return (
-    <section aria-labelledby={headingId} className="space-y-3">
-      <div>
-        <h2 id={headingId} className="text-[15px] font-semibold">
-          Popular with Claude
-        </h2>
-        <p className="text-[12px] text-pretty text-ink-3">Press one to connect it at claude.ai. When you come back, it is on for {agent.name}.</p>
+    <li className="px-4 py-3">
+      <div className="flex items-center gap-3.5">
+        <ServiceLogo name={name} src={claudeLogo(name)} size={36} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px] leading-5 font-medium" title={name}>
+            {name}
+          </span>
+          {only?.address && <span className="block text-[12px] leading-5 [overflow-wrap:anywhere] text-ink-2">{only.address}</span>}
+          {only ? <State agent={agent} account={only} /> : <span className="block text-[12px] leading-5 text-ink-3">{accounts.length} accounts</span>}
+        </span>
+        {only && only.usedBy === null && only.state === "sign-in" && (
+          <Button dense onClick={() => onChoose(connectPage(name))} aria-label={`Connect ${name} at claude.ai`}>
+            Connect
+          </Button>
+        )}
+        {way === "claude" && (
+          <Button dense onClick={() => onChoose(CLAUDE_CONNECTORS_PAGE)} aria-label={`Connect another ${name} account at claude.ai`}>
+            Connect another account <ExternalLink size={12} aria-hidden />
+          </Button>
+        )}
+        {way === "catervas" && (
+          <Button dense onClick={() => wantAgentTab("connectors")} aria-label={`Connect another ${name} account in Catervas`}>
+            Connect in Catervas
+          </Button>
+        )}
+        {only && <AccountSwitch agent={agent} account={only} label={`${name} for ${agent.name}`} />}
       </div>
-      {shown.length > 0 && (
-        <ul className="grid gap-2 @lg:grid-cols-2">
-          {shown.map((each) => (
-            <li key={each.id}>
-              <button
-                type="button"
-                onClick={() => onChoose(connectPage(each.name))}
-                aria-label={`Connect ${each.name} at claude.ai`}
-                className="press group flex w-full items-center gap-3 rounded-lg border border-line bg-canvas px-3 py-2.5 text-left hover:border-line-strong hover:bg-hover"
-              >
-                <ServiceLogo name={each.name} src={claudeLogo(each.logo)} size={36} />
+      {!only && (
+        <ul className="mt-2 ml-[50px] divide-y divide-line border-t border-line">
+          {accounts.map((each) => {
+            const owner = each.usedBy ? `Account of ${each.usedBy.workspace ?? each.usedBy.agent}` : null;
+            const title = each.address ?? owner ?? (each.on ? `Account of ${here}` : each.name);
+            return (
+              <li key={each.id} className="flex items-center gap-3.5 py-2 last:pb-0">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13.5px] leading-5 font-medium">{each.name}</span>
-                  <span className="block truncate text-[12px] leading-5 text-ink-3" title={each.about}>
-                    {each.about}
-                  </span>
+                  <span className="block text-[13px] leading-5 [overflow-wrap:anywhere]">{title}</span>
+                  {each.usedBy ? <span className="block text-[12px] leading-5 text-ink-3">{each.address ? `${owner}, not available here` : "Not available here"}</span> : <State agent={agent} account={each} />}
                 </span>
-                <Plus size={16} aria-hidden className="shrink-0 text-ink-3 group-hover:text-ink" />
-              </button>
-            </li>
-          ))}
+                <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${each.address ?? (each.on ? `the account of ${here}` : each.name)}`} />
+              </li>
+            );
+          })}
         </ul>
       )}
-      {!all && connectors.length > FIRST_ROWS && (
-        <Button variant="quiet" icon={<ChevronDown size={14} aria-hidden />} onClick={() => setAll(true)}>
-          Show all {connectors.length}
-        </Button>
+      {way !== null && (
+        <p className="mt-1 pl-[50px] text-[12px] text-pretty text-ink-3">
+          {way === "claude"
+            ? `At claude.ai, open ${name} and press "Add another account". Sign in with the account for ${agent.name}. It is on here when you come back.`
+            : way === "catervas"
+              ? `Claude has only one connection to ${name}. Catervas can connect another one, for ${agent.name} alone.`
+              : `Claude has only one connection to ${name}. For another one, sign ${agent.name} in to another Claude account.`}
+        </p>
       )}
-      <button
-        type="button"
-        onClick={() => onChoose(CLAUDE_DIRECTORY_PAGE)}
-        className="press flex w-full items-center gap-3 rounded-lg border border-dashed border-line-strong px-4 py-3.5 text-left hover:border-ink hover:bg-hover"
-      >
-        <ClaudeMark size={36} />
-        <span className="min-w-0 flex-1">
-          <span className="block text-[14px] leading-5 font-medium">Add more connectors from Claude</span>
-          <span className="block text-[12px] leading-5 text-pretty text-ink-3">Open the whole directory at claude.ai, and connect any service there.</span>
-        </span>
-        <ExternalLink size={16} aria-hidden className="shrink-0 text-ink-2" />
-      </button>
-    </section>
+    </li>
   );
 }
 
-function Note({ children }: { children: ReactNode }) {
-  return (
-    <p className="flex items-start gap-2">
-      <Info size={13} aria-hidden className="mt-[3px] shrink-0" />
-      <span className="min-w-0">{children}</span>
-    </p>
-  );
+function State({ agent, account }: { agent: AgentView; account: Service["accounts"][number] }) {
+  const words = account.usedBy
+    ? usedByWords(account.usedBy)
+    : account.state === "sign-in"
+      ? "Not connected at claude.ai yet"
+      : account.state === "problem"
+        ? "Claude could not reach this service"
+        : account.on
+          ? `On for ${agent.name}`
+          : "Off";
+  // Who has it is what the person needs here, so on a phone it takes a second line.
+  return <span className={`block text-[12px] ${account.usedBy ? "leading-4" : "truncate leading-5"} ${account.state === "problem" ? "text-fail-ink" : "text-ink-3"}`}>{words}</span>;
+}
+
+/** None for an account of another workspace, or one that claude.ai has no authorization for. */
+function AccountSwitch({ agent, account, label }: { agent: AgentView; account: Service["accounts"][number]; label: string }) {
+  if (account.usedBy !== null || (account.state !== "ready" && !account.on)) return null;
+  return <Switch label={label} on={account.on} onChange={(next) => void store.allowClaude(agent.id, [account.id], next)} />;
 }

@@ -55,6 +55,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/health": open,
   "POST /api/auth": open,
   "GET /api/oauth/callback": open,
+  // The browser's return from the account service, protected by its one-time state.
+  "GET /api/account/callback": open,
 
   // What any signed-in person may read: what Catervas offers, and the lists cut to what they may see.
   "GET /api/harnesses": signedIn,
@@ -90,6 +92,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/doctor": machine,
   "GET /api/update": machine,
   "GET /api/backups": machine,
+  "GET /api/backups/progress": machine,
+  "GET /api/storage": machine,
+  "POST /api/storage/measure": machine,
+  "POST /api/storage/clean": machine,
+  "DELETE /api/backups/progress": machine,
   "GET /api/loop-settings": machine,
   "PUT /api/loop-settings": machine,
   "POST /api/backups": machine,
@@ -102,6 +109,18 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PUT /api/voice": machine,
   "DELETE /api/voice": machine,
   "POST /api/voice/transcribe": machine,
+  // The optional Catervas account belongs to the person whose computer this is.
+  "GET /api/account": machine,
+  "POST /api/account/sign-in": machine,
+  "POST /api/account/refresh": machine,
+  "POST /api/account/sign-out": machine,
+  // Phones that control this computer: only its owner, and never a phone itself (phones/phone-routes.ts).
+  "GET /api/phones": machine,
+  "PUT /api/phones": machine,
+  "POST /api/phones/pairing": machine,
+  "DELETE /api/phones/pairing": machine,
+  "DELETE /api/phones/:id": machine,
+  "POST /api/phones/:id/allow": machine,
   "GET /api/own-apps": machine,
   "PUT /api/own-apps/:provider": machine,
   "DELETE /api/own-apps/:provider": machine,
@@ -196,6 +215,18 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PUT /api/agents/:id/model-center/order": at("agent", "manage-agents"),
   "PUT /api/agents/:id/model-center/continue-after-limit": at("agent", "manage-agents"),
   "PUT /api/agents/:id/model-center/at-limit": at("agent", "manage-agents"),
+  // The same sign-ins and the workspace's connectors in the few steps that a phone may take (phones/phone-setup.ts).
+  "GET /api/agents/:id/plan": at("agent", "manage-agents"),
+  "POST /api/agents/:id/plan/sign-in": at("agent", "manage-agents"),
+  "POST /api/agents/:id/plan/code": at("agent", "manage-agents"),
+  "POST /api/agents/:id/plan/stop": at("agent", "manage-agents"),
+  "GET /api/groups/:id/services": at("group", "manage-connections"),
+  "POST /api/groups/:id/services/:name/sign-in": at("group", "manage-connections"),
+  "POST /api/services/signed-in": signedIn,
+  "GET /api/groups/:id/artifacts": at("group", "write"),
+  "GET /api/groups/:id/artifacts/:artifact": at("group", "write"),
+  // As POST /api/groups: a new workspace makes its maker its first Owner.
+  "POST /api/new-workspace": signedIn,
   // The person's own Claude account behind an agent on Claude Code, and which of its connectors the agent may use.
   "GET /api/agents/:id/claude-connectors": at("agent", "manage-agents"),
   "POST /api/agents/:id/claude-connectors/sign-in": at("agent", "manage-agents"),
@@ -205,6 +236,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/claude-connectors/choose": at("agent", "manage-agents"),
   "POST /api/agents/:id/claude-connectors/refresh": at("agent", "manage-agents"),
   "PUT /api/agents/:id/claude-connectors/allowed": at("agent", "manage-agents"),
+  // The person's own ChatGPT account behind an agent on Codex, and what of it the agent may use.
+  "GET /api/agents/:id/chatgpt-connectors": at("agent", "manage-agents"),
+  "POST /api/agents/:id/chatgpt-connectors/choose": at("agent", "manage-agents"),
+  "POST /api/agents/:id/chatgpt-connectors/refresh": at("agent", "manage-agents"),
+  "PUT /api/agents/:id/chatgpt-connectors/allowed": at("agent", "manage-agents"),
   "GET /api/groups/:id/members": at("group", "converse"),
   "GET /api/groups/:id/connection-changes": at("group", "converse"),
   "POST /api/groups/:id/invitations": at("group", "manage-people"),

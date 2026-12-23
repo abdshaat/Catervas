@@ -476,12 +476,22 @@ function structureText(facts: AreaFacts, parsed: ReadonlyMap<string, ParsedFile>
   // As many main files as leave room for the names of all the others; never fewer than MAIN_FILES, whose names of code
   // are the most useful part of the note.
   const room = budget - text.length;
-  const linesFor = (n: number) => ranked.slice(0, n).map(lineOf).join("");
+  // A repository can hold many thousands of files in one folder, and this runs on the thread that answers everybody. So
+  // the lengths are added up one time, and the names of the other files are laid out only where they can fit.
+  const lines = ranked.map(lineOf);
+  const upTo = [0];
+  for (const line of lines) upTo.push(upTo.at(-1)! + line.length);
+  const least = new Array<number>(ranked.length + 1).fill(0);
+  for (let at = ranked.length - 1; at >= 0; at--) least[at] = least[at + 1]! + baseName(ranked[at]!).length - ending(ranked[at]!).length;
   let kept = ranked.length;
-  while (kept > MAIN_FILES && title.length + linesFor(kept).length + otherFiles(ranked.slice(kept), area.folder, Number.POSITIVE_INFINITY).length > room) kept -= 1;
-  while (kept > 0 && title.length + linesFor(kept).length + (kept < ranked.length ? moreFiles(ranked.length - kept).length : 0) > room) kept -= 1;
+  while (
+    kept > MAIN_FILES &&
+    (title.length + upTo[kept]! + least[kept]! > room || title.length + upTo[kept]! + otherFiles(ranked.slice(kept), area.folder, Number.POSITIVE_INFINITY).length > room)
+  )
+    kept -= 1;
+  while (kept > 0 && title.length + upTo[kept]! + (kept < ranked.length ? moreFiles(ranked.length - kept).length : 0) > room) kept -= 1;
   if (kept === 0) return text;
-  const main = `${text}${title}${linesFor(kept)}`;
+  const main = `${text}${title}${lines.slice(0, kept).join("")}`;
   return `${main}${otherFiles(ranked.slice(kept), area.folder, budget - main.length)}`;
 }
 
@@ -504,7 +514,10 @@ function otherFiles(files: readonly string[], folder: string, room: number): str
     const inside = folder === "" ? file : file.slice(folder.length + 1);
     const under = folderOf(inside);
     const name = baseName(inside);
-    groups.set(under, [...(groups.get(under) ?? []), shared === "" ? name : name.slice(0, -shared.length)]);
+    const names = groups.get(under);
+    const short = shared === "" ? name : name.slice(0, -shared.length);
+    if (names) names.push(short);
+    else groups.set(under, [short]);
   }
   const head = `\n\nOther files${shared ? ` (all ${shared})` : ""}:`;
   let out = head;

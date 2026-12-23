@@ -115,7 +115,12 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
     stdio: ["ignore", log, log],
   });
   child.unref();
-  for (let attempt = 0; attempt < 100; attempt++) {
+  let ended = false;
+  child.once("exit", () => (ended = true));
+  // A start can take longer than usual, such as after an update that changes the database, or when the database is
+  // written anew to give room back to the disk. As long as Catervas works on it, it did not fail.
+  for (let attempt = 0; attempt < 1_800 && !ended; attempt++) {
+    if (attempt === 100) console.log("Catervas still prepares its data. This start takes a little longer.");
     const info = readInfo();
     if (info && (await healthy(info.port))) {
       console.log("Catervas is running.");
@@ -201,7 +206,7 @@ function megabytes(bytes: number): string {
 }
 
 function describe(backup: BackupInfo): string {
-  return `${backup.name}  (${megabytes(backup.bytes)})`;
+  return `${backup.name}  (${backup.bytes === null ? "size not known" : megabytes(backup.bytes)})`;
 }
 
 async function backup(): Promise<void> {
@@ -209,9 +214,33 @@ async function backup(): Promise<void> {
     console.log("There is nothing to back up yet. Catervas has not been started on this machine.");
     return;
   }
-  const made = await createBackup(paths.home);
+  // One line that changes in place. Written to a file or to another program, it would only fill it.
+  let said = "";
+  const say = (words: string) => {
+    if (!process.stdout.isTTY || words === said) return;
+    process.stdout.write(`\r\x1b[2K${words}`);
+    said = words;
+  };
+  let made: BackupInfo;
+  try {
+    made = await createBackup(paths.home, undefined, {
+      onProgress: ({ stage, done }) =>
+        say(
+          stage === "counting"
+            ? "Counting the files…"
+            : `[${"#".repeat(Math.floor(done * 30)).padEnd(30)}] ${Math.min(99, Math.floor(done * 100))}%`,
+        ),
+    });
+  } catch (error) {
+    say("");
+    console.error((error as Error).message);
+    process.exitCode = 1;
+    return;
+  }
+  say("");
   console.log(`Backup made: ${describe(made)}`);
-  console.log("It holds your agents, conversations, keys and sign-ins. Workspaces are not included.");
+  if (made.unread > 0) console.log(`Catervas could not read ${made.unread === 1 ? "1 file" : `${made.unread} files`}, so the backup does not hold ${made.unread === 1 ? "it" : "them"}.`);
+  console.log("It holds your agents, conversations, keys and sign-ins. Project folders are not included.");
 }
 
 function backups(): void {

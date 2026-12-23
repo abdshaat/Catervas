@@ -1,7 +1,7 @@
 import type { Duplex } from "node:stream";
 import { Connection, type Ready } from "./connection.js";
 import { LinuxInWindows, ThisComputer, type Host } from "./host.js";
-import { look, obstacle, Obstacle, unpack, type Archive } from "./runtime.js";
+import { look, obstacle, Obstacle, remove, unpack, type Archive } from "./runtime.js";
 import type { Progress } from "./setup/words.js";
 import { chooseSystem, linuxSystems, wsl } from "./wsl.js";
 
@@ -14,6 +14,11 @@ export interface CatervasOptions {
   onProgress: (progress: Progress) => void;
   /** Told when a Catervas answers, also when the connection was lost and is back. */
   onReady: (ready: Ready) => void;
+}
+
+/** The names of the agents that quitting would stop in their work. One that waits for an answer is in the middle of it too. */
+export function agentsAtWork(agents: { name: string; activity: string }[]): string[] {
+  return agents.filter((agent) => agent.activity !== "idle").map((agent) => agent.name);
 }
 
 /** Finds, copies and starts Catervas, and keeps the connection to it open until the app quits. */
@@ -143,6 +148,24 @@ export class Catervas {
     connection.close();
   }
 
+  /**
+   * Take the app's Catervas out of the system before the person removes the app, with their workspaces when they asked
+   * for that. Nothing is deleted while it still runs, and a Catervas that the person started themselves is not touched.
+   */
+  async remove(work: boolean): Promise<void> {
+    const connection = this.connection;
+    if (!connection || connection.ready.kind !== "ready") throw new Error("The Catervas that runs does not belong to the app.");
+    const host = await this.host();
+    this.closed = true;
+    if (!(await connection.stop())) {
+      this.closed = false;
+      throw new Error("Catervas did not stop. Nothing was deleted. Try again.");
+    }
+    this.connection = null;
+    connection.close();
+    await remove(host, work);
+  }
+
   /** How many agents are at work now, for the question before the app quits. */
   async busyAgents(): Promise<string[]> {
     const ready = this.ready;
@@ -158,7 +181,7 @@ export class Catervas {
           answer.on("data", (part) => (text += part));
           answer.on("end", () => {
             try {
-              resolve((JSON.parse(text) as { name: string; activity: string }[]).filter((agent) => agent.activity === "working").map((agent) => agent.name));
+              resolve(agentsAtWork(JSON.parse(text)));
             } catch {
               resolve([]);
             }

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { imageSize } from "image-size";
-import { DEFAULT_OWNER, fileKind, wrongKindSentence } from "@catervas/core";
+import { DEFAULT_OWNER, fileKind, withArticle, wrongKindSentence } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
 import type { ProjectFolder } from "./project-folder.js";
@@ -47,11 +47,6 @@ export const tooLarge = () => new CatervasError(413, "That picture is too large 
 /** The sentence an agent is given for a file too large to give to the person. */
 const tooLargeToGive = () =>
   new CatervasError(413, "That file is larger than 20 MB, which is the most that can be given to the person. Make it smaller, or tell the person where it is in your project folder.");
-
-/** "an Excel", "a PDF": a kind's name with the word that goes before it. */
-function withArticle(label: string): string {
-  return /^[aeiou]/i.test(label) ? `an ${label}` : `a ${label}`;
-}
 
 /** Whether a kept file is a picture, which a design can show. */
 export function isPicture(type: string): boolean {
