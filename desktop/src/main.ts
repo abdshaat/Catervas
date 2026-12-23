@@ -63,6 +63,8 @@ async function main(): Promise<void> {
   let door: Door | null = null;
   let progress: Progress = { at: "start", first: false };
   let quitting = false;
+  /** The person was asked whether to remove Catervas, and that goes on. */
+  let removing = false;
   /** The dashboard's own address, such as http://127.0.0.1:4777. */
   let origin: string | null = null;
 
@@ -164,7 +166,7 @@ async function main(): Promise<void> {
 
   function showProgress(): void {
     // A connection that is lost for a moment comes back behind the dashboard. What the person must do comes in front.
-    if (open && progress.at !== "problem") return;
+    if ((open && progress.at !== "problem") || (removing && !shellWindow)) return;
     if (progress.at === "problem" && !quitting) {
       open = false;
       layOut();
@@ -222,6 +224,8 @@ async function main(): Promise<void> {
     drawTray();
     // A sign-in to a service comes back to Catervas's own port in the person's browser.
     if (WINDOWS) void ports.open(ready.port).then((how) => note(`port of Catervas: ${how}`));
+    // Only the question about the removal is on the screen.
+    if (removing && !shellWindow) return;
     if (!dashboard) return openDashboard(next);
     if (!same) return void dashboard.webContents.loadURL(`${next}/`);
     // Its page waits between its tries to connect again. It need not wait any more.
@@ -447,20 +451,36 @@ async function main(): Promise<void> {
     await quit();
   }
 
+  /** The program that takes the app out of Windows. A package of the Store and an app on a Mac have none. */
+  const uninstaller = path.join(path.dirname(process.execPath), "Uninstall Catervas.exe");
+
   /**
-   * Take Catervas out of Linux or the Mac before the person removes the app, which cannot do that when it is gone. The
-   * work is deleted only after a tick and a second question.
+   * Take Catervas out of Linux or the Mac, and then the app itself. Windows alone would leave what is inside Linux.
+   * The work is deleted only after a tick and a second question. `leaving` says that the person came from Windows's
+   * list of apps, so the app goes also when Catervas cannot be reached.
    */
-  async function removeAll(): Promise<void> {
-    const where = catervas.system ?? "this computer";
+  async function removeAll(leavingWindows = false): Promise<void> {
+    if (removing) return;
+    removing = true;
+    try {
+      await remove(leavingWindows);
+    } finally {
+      removing = false;
+    }
+  }
+
+  async function remove(leavingWindows: boolean): Promise<void> {
+    // A Catervas that the person started from its repository is theirs, and stays.
+    const own = () => catervas.ready === null || catervas.ready.kind === "ready";
     const asked = await asker.ask({
-      title: `Remove Catervas from ${where}?`,
-      text: "Your agents stop, and the program is deleted there. Your workspaces stay in the folder .catervas, so you can come back to them.",
-      tick: "Also delete my workspaces, conversations and sign-ins",
+      title: "Remove Catervas?",
+      text: own() ? "Your agents stop, and the program is deleted. Your workspaces stay in the folder .catervas, so you can come back to them." : "The app is removed. The Catervas that you started yourself stays.",
+      ...(own() && { tick: "Also delete my workspaces, conversations and sign-ins" }),
       buttons: [{ label: "Remove", kind: "danger" }, { label: "Cancel" }],
       cancel: 1,
     });
-    if (asked.index !== 0) return;
+    const quitAfter = leavingWindows && !shellWindow;
+    if (asked.index !== 0) return quitAfter ? quit() : undefined;
     if (asked.ticked) {
       const sure = await asker.ask({
         title: "Delete all your work?",
@@ -468,14 +488,30 @@ async function main(): Promise<void> {
         buttons: [{ label: "Delete everything", kind: "danger" }, { label: "Cancel" }],
         cancel: 1,
       });
-      if (sure.index !== 0) return;
+      if (sure.index !== 0) return quitAfter ? quit() : undefined;
     }
-    try {
-      await catervas.remove(asked.ticked);
-    } catch (error) {
-      return asker.tell("Catervas was not removed", (error as Error).message);
+    if (!catervas.ready) await catervas.open();
+    if (own()) {
+      try {
+        await catervas.remove(asked.ticked);
+      } catch (error) {
+        if (!leavingWindows) return asker.tell("Catervas was not removed", (error as Error).message);
+        const { index } = await asker.ask({
+          title: "Remove only the app?",
+          text: `The app could not take Catervas out of Linux. ${(error as Error).message} You can remove the app now, and what is in Linux stays there.`,
+          buttons: [{ label: "Remove the app", kind: "danger" }, { label: "Cancel" }],
+          cancel: 1,
+        });
+        if (index !== 0) return quitAfter ? quit() : undefined;
+      }
     }
     note("removed");
+    if (WINDOWS && !STORE && fs.existsSync(uninstaller)) {
+      const { spawn } = await import("node:child_process");
+      // It waits until the app is gone, and then takes its files.
+      spawn(uninstaller, ["/currentuser", "/S", ...(asked.ticked ? ["--delete-app-data"] : [])], { detached: true, stdio: "ignore", cwd: app.getPath("temp") }).unref();
+      return quit();
+    }
     await asker.tell("Now remove the app", WINDOWS ? "Windows opens its list of apps. Find Catervas there, and remove it." : "Move Catervas from Applications to the bin.");
     if (WINDOWS) await shell.openExternal("ms-settings:appsfeatures");
     await quit();
@@ -521,7 +557,7 @@ async function main(): Promise<void> {
     void quit();
   });
   app.on("window-all-closed", () => undefined);
-  app.on("second-instance", show);
+  app.on("second-instance", (_event, words) => (words.includes("--remove") ? void removeAll(true) : show()));
   app.on("activate", show);
   Menu.setApplicationMenu(menu(viewItems(), () => void leave()));
 
@@ -536,6 +572,8 @@ async function main(): Promise<void> {
 
   note(`Catervas ${app.getVersion()} with ${ARCHIVE.version} for ${ARCHIVE.target}`);
   powerMonitor.on("resume", () => catervas.check());
+  // Windows's list of apps opens the app like this when the person presses Uninstall there (installer/installer.nsh).
+  if (process.argv.includes("--remove")) return removeAll(true);
   if (!hidden()) shellOf();
   await catervas.open();
 }

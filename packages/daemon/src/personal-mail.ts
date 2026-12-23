@@ -7,6 +7,7 @@ import { MailDrafts, type Delivery, type DraftBatch, type DraftPlace, type MailD
 import { mailRequest, type MailAction, type Operation, type Provider } from "./mail-provider.js";
 import type { CallLimits } from "./call-limits.js";
 import type { CatervasAccount } from "./catervas-account.js";
+import { signInPage, SIGN_IN_PAGE_RULES } from "./sign-in-page.js";
 import { ANSWERED_BY, type SignInRelay } from "./sign-in-relay.js";
 
 export type MailScope = { agent: string; person: string; group: string; provider: Provider };
@@ -356,7 +357,8 @@ export class PersonalMail {
       used = false;
     const server = createServer(async (req, res) => {
       const callback = URL.parse(req.url ?? "/", redirect);
-      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Content-Security-Policy", SIGN_IN_PAGE_RULES);
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("Referrer-Policy", "no-referrer");
       if (
@@ -367,7 +369,7 @@ export class PersonalMail {
         callback.searchParams.get("state") !== state ||
         req.headers.host !== new URL(redirect).host
       ) {
-        res.writeHead(400).end("This sign-in link is invalid.");
+        res.writeHead(400).end(signInPage("Not connected", "This sign-in link is invalid.", false));
         return;
       }
       used = true;
@@ -427,11 +429,11 @@ export class PersonalMail {
         // A new sign-in by account is a new connection: the one it replaces stops counting.
         if (viaAccount && old?.connection && old.connection !== connection) this.endConnection(s.agent, old.connection);
         if (drafts) this.saveWaiting(s, valid).catch((error: unknown) => console.error("The emails that wait were not saved:", error));
-        res.end("Connected. Return to Catervas. You can close this tab.");
+        res.end(signInPage("Connected", `Catervas can use ${address} now. You can close this tab.`));
       } catch {
         if (connection && !kept) void this.byAccount?.account.endConnection(connection);
         if (this.sessions.get(key) === stop) this.problems.set(key, message);
-        res.writeHead(400).end(message);
+        res.writeHead(400).end(signInPage("Not connected", message, false));
       } finally {
         stop();
       }

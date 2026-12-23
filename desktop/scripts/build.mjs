@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { icons } from "./icons.mjs";
+import { installer } from "./installer.mjs";
 
 const top = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const release = path.join(top, "..", "release");
@@ -45,4 +46,5 @@ const letters = (name) => path.join(top, "node_modules", "@fontsource-variable",
 fs.copyFileSync(letters("geist"), path.join(dist, "setup", "geist.woff2"));
 fs.copyFileSync(letters("schibsted-grotesk"), path.join(dist, "setup", "schibsted.woff2"));
 icons(path.join(top, "..", "docs", "brand"), dist, path.join(top, "build"));
+installer(top);
 console.log(`Built the app with Catervas ${version} for ${target} (${sha256.slice(0, 12)}).`);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, ExternalLink, X } from "lucide-react";
+import { newSignInTab } from "./desktopApp";
 import { store, useCatervas } from "./store";
 import { Button, buttonClass, ConfirmButton, FIELD } from "./ui";
 import { opensTab, PROVIDER_NAME, PROVIDER_USE, type AppProvider, type OwnAppView } from "./ownApps";
@@ -231,7 +232,7 @@ function SetupWindow({ provider, signsIn, app }: { provider: AppProvider; signsI
     setProblem(null);
     setSaving(true);
     // The sign-in page opens in a new tab, and only a tab opened by the person's own press is allowed.
-    const tab = signsIn && opensTab(provider) ? window.open("about:blank", "_blank") : null;
+    const tab = signsIn && opensTab(provider) ? newSignInTab() : null;
     const saved = await store.saveOwnApp(provider, clientId, needsSecret ? secret : undefined);
     setSaving(false);
     if (saved.error) {
