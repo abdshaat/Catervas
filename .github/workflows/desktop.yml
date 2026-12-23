@@ -83,6 +83,8 @@ jobs:
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
       - uses: actions/upload-artifact@v4
         with: { name: Catervas-Mac, path: "release/desktop/*.dmg", retention-days: 14, compression-level: 0 }
+      - name: Every program in the app, as Apple's check sees it
+        run: node desktop/e2e/apple.mjs release/desktop/mac-arm64/Catervas.app
       - name: The next version of the app, for its update
         working-directory: desktop
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
