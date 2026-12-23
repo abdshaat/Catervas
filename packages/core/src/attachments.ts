@@ -10,7 +10,7 @@ import { withoutWorkspaceNote } from "./workspace-note.js";
  */
 
 /** What a kind is, for the icon the chat shows beside it. */
-export type AttachmentGroup = "document" | "table" | "slides" | "text" | "picture";
+export type AttachmentGroup = "document" | "table" | "slides" | "text" | "picture" | "video";
 
 /** How a kind is recognised from its bytes. */
 export type AttachmentSignature =
@@ -23,7 +23,14 @@ export type AttachmentSignature =
   | "png"
   | "jpeg"
   | "webp"
-  | "gif";
+  | "gif"
+  | "mp4"
+  | "quicktime"
+  | "webm"
+  | "matroska"
+  | "avi"
+  | "wmv"
+  | "mpeg";
 
 export interface AcceptedAttachment {
   /** The end of the file's name, in lower case, with its dot. */
@@ -54,6 +61,16 @@ export const ACCEPTED_ATTACHMENTS: readonly AcceptedAttachment[] = [
   { extension: ".jpeg", label: "JPEG picture", group: "picture", signature: "jpeg", type: "image/jpeg" },
   { extension: ".webp", label: "WebP picture", group: "picture", signature: "webp", type: "image/webp" },
   { extension: ".gif", label: "GIF picture", group: "picture", signature: "gif", type: "image/gif" },
+  { extension: ".mp4", label: "MP4 video", group: "video", signature: "mp4", type: "video/mp4" },
+  { extension: ".m4v", label: "M4V video", group: "video", signature: "mp4", type: "video/x-m4v" },
+  { extension: ".mov", label: "QuickTime video", group: "video", signature: "quicktime", type: "video/quicktime" },
+  { extension: ".webm", label: "WebM video", group: "video", signature: "webm", type: "video/webm" },
+  { extension: ".mkv", label: "Matroska video", group: "video", signature: "matroska", type: "video/x-matroska" },
+  { extension: ".avi", label: "AVI video", group: "video", signature: "avi", type: "video/x-msvideo" },
+  { extension: ".wmv", label: "Windows Media video", group: "video", signature: "wmv", type: "video/x-ms-wmv" },
+  { extension: ".mpg", label: "MPEG video", group: "video", signature: "mpeg", type: "video/mpeg" },
+  { extension: ".mpeg", label: "MPEG video", group: "video", signature: "mpeg", type: "video/mpeg" },
+  { extension: ".3gp", label: "3GP video", group: "video", signature: "mp4", type: "video/3gpp" },
 ];
 
 /**
@@ -62,8 +79,12 @@ export const ACCEPTED_ATTACHMENTS: readonly AcceptedAttachment[] = [
  */
 const WITH_MACROS: Readonly<Record<string, string>> = { ".docm": ".docx", ".xlsm": ".xlsx", ".pptm": ".pptx" };
 
-/** The largest file that can be attached, in bytes. It is the limit the workspace's picture store uses. */
+/** The largest file that can be attached, in bytes, unless it is a video. It is the limit the workspace's picture store uses. */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+/** The largest video that can be attached, in bytes. A minute from a phone is often more than 100 MB. */
+export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
+/** How many of a video's first bytes are enough to know its kind, so that a large one is never held in memory. */
+export const VIDEO_OPENING_BYTES = 1024;
 /** The most files one message can carry. */
 export const MAX_ATTACHMENTS = 10;
 
@@ -80,6 +101,11 @@ function endingOf(name: string): AcceptedAttachment | null {
   return [...ACCEPTED_ATTACHMENTS].sort((a, b) => b.extension.length - a.extension.length).find((each) => lower.endsWith(each.extension)) ?? null;
 }
 
+/** The largest a file of this name may be, in bytes: only a video may be larger than the other kinds. */
+export function attachmentLimit(name: string): number {
+  return attachmentKind(name)?.group === "video" ? MAX_VIDEO_BYTES : MAX_ATTACHMENT_BYTES;
+}
+
 /** The value for a file chooser's `accept`, such as ".pdf,.docx". */
 export function acceptedExtensions(): string {
   return ACCEPTED_ATTACHMENTS.map((each) => each.extension).join(",");
@@ -87,14 +113,15 @@ export function acceptedExtensions(): string {
 
 /** The accepted kinds as a short phrase, for a hint beside the button that attaches a file. */
 export function acceptedKinds(): string {
-  return "PDF, Word, Excel, PowerPoint, tables, text and pictures";
+  return "PDF, Word, Excel, PowerPoint, tables, text, pictures and videos";
 }
 
 /** The sentence for a file of a kind that is not accepted. */
 export function wrongKindSentence(): string {
   return (
     "Catervas accepts PDF, Word, Excel and PowerPoint files (.pdf, .docx, .xlsx, .pptx, .doc, .xls, .ppt), " +
-    "tables (.csv, .tsv), text (.txt, .md, .json) and pictures (.png, .jpg, .webp, .gif)."
+    "tables (.csv, .tsv), text (.txt, .md, .json), pictures (.png, .jpg, .webp, .gif) " +
+    "and videos (.mp4, .m4v, .mov, .webm, .mkv, .avi, .wmv, .mpg, .3gp)."
   );
 }
 
@@ -104,18 +131,23 @@ export function macrosSentence(extension: string): string {
   return `That file can hold macros, which are small programs inside a file, and Catervas does not accept those. Save it as ${instead} first, and attach that.`;
 }
 
-export function tooLargeSentence(): string {
-  return `That file is larger than ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB, which is the most that can be attached.`;
+/** The sentence for a file over its limit, which is the smaller one unless a video's is given. */
+export function tooLargeSentence(most = MAX_ATTACHMENT_BYTES): string {
+  return `That ${most > MAX_ATTACHMENT_BYTES ? "video" : "file"} is larger than ${most / (1024 * 1024)} MB, which is the most that can be attached.`;
 }
 
 export function tooManySentence(): string {
   return `A message can carry at most ${MAX_ATTACHMENTS} files.`;
 }
 
+/** "an Excel", "a PDF", "an MP4 video": a kind's label with the word that goes before it. */
+export function withArticle(label: string): string {
+  return /^([aeiou]|MP|M4)/i.test(label) ? `an ${label}` : `a ${label}`;
+}
+
 /** The sentence for a file whose bytes are not the kind its name ends with. */
 export function notThatKindSentence(kind: AcceptedAttachment): string {
-  const named = /^[aeiou]/i.test(kind.label) ? `an ${kind.label}` : `a ${kind.label}`;
-  return `That file's name ends in ${kind.extension}, but the file inside is not ${named} file, so it was not attached.`;
+  return `That file's name ends in ${kind.extension}, but the file inside is not ${withArticle(kind.label)} file, so it was not attached.`;
 }
 
 /** The sentence for an Office file that turns out to carry macros although its name says it does not. */
@@ -126,23 +158,24 @@ function hiddenMacrosSentence(kind: AcceptedAttachment): string {
 /**
  * A sentence saying why a file cannot be attached, by its name and size alone, or null when it may be. The
  * browser asks this before it sends anything; the daemon asks it again, and then looks at the bytes.
+ * `most` holds it to another limit than its kind's own, where the way it comes in carries less.
  */
-export function attachmentProblem(name: string, bytes: number): string | null {
+export function attachmentProblem(name: string, bytes: number, most = attachmentLimit(name)): string | null {
   const lower = name.toLowerCase();
   const macro = Object.keys(WITH_MACROS).find((extension) => lower.endsWith(extension));
   if (macro) return macrosSentence(macro);
   if (!attachmentKind(name)) return wrongKindSentence();
-  if (bytes > MAX_ATTACHMENT_BYTES) return tooLargeSentence();
+  if (bytes > most) return tooLargeSentence(most);
   return null;
 }
 
 /**
  * A sentence saying why a file cannot be attached, by its name and its bytes, or null when it may be. The bytes
  * must be the kind the name ends with: a program renamed to `.pdf` is refused, and so is a `.docx` that holds
- * macros.
+ * macros. Of a video, `bytes` may be only its opening, of VIDEO_OPENING_BYTES, with its whole size in `size`.
  */
-export function attachmentBytesProblem(name: string, bytes: Uint8Array): string | null {
-  const early = attachmentProblem(name, bytes.byteLength);
+export function attachmentBytesProblem(name: string, bytes: Uint8Array, size = bytes.byteLength): string | null {
+  const early = attachmentProblem(name, size);
   if (early) return early;
   const found = fileKind(name, bytes);
   // A name that ends in a kind with macros was refused above, so here the macros were hidden inside.
@@ -187,6 +220,11 @@ const OLDER_OFFICE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 /** A zip archive's first bytes, which every newer Office file is. */
 const ZIP = [0x50, 0x4b, 0x03, 0x04];
 
+/** The first bytes of a Matroska or WebM file. Which of the two it is comes a little after them, as a word. */
+const EBML = [0x1a, 0x45, 0xdf, 0xa3];
+/** The first bytes of a Windows Media file. */
+const WINDOWS_MEDIA = [0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9, 0x00, 0xaa, 0x00, 0x62, 0xce, 0x6c];
+
 /** The part inside each newer Office kind that shows what it is. */
 const OFFICE_PART: Readonly<Record<string, { main: string; folder: string }>> = {
   word: { main: "word/document.xml", folder: "word/" },
@@ -222,6 +260,23 @@ function recognise(signature: AttachmentSignature, bytes: Uint8Array): boolean |
       return startsWith(bytes, ascii("GIF87a")) || startsWith(bytes, ascii("GIF89a"));
     case "webp":
       return startsWith(bytes, ascii("RIFF")) && startsWith(bytes, ascii("WEBP"), 8);
+    case "mp4":
+      return startsWith(bytes, ascii("ftyp"), 4);
+    case "quicktime":
+      // Older QuickTime files do not open with their type, but with one of the parts a film is made of.
+      return ["ftyp", "moov", "mdat", "wide", "free", "skip", "pnot"].some((part) => startsWith(bytes, ascii(part), 4));
+    case "webm":
+      return startsWith(bytes, EBML) && indexOf(bytes.subarray(0, 256), ascii("webm")) !== -1;
+    case "matroska":
+      // A WebM file is a Matroska file of a narrower kind, so it may carry either name.
+      return startsWith(bytes, EBML) && ["matroska", "webm"].some((type) => indexOf(bytes.subarray(0, 256), ascii(type)) !== -1);
+    case "avi":
+      return startsWith(bytes, ascii("RIFF")) && startsWith(bytes, ascii("AVI "), 8);
+    case "wmv":
+      return startsWith(bytes, WINDOWS_MEDIA);
+    case "mpeg":
+      // A film with sound opens with a pack, and one of pictures alone with a sequence.
+      return startsWith(bytes, [0x00, 0x00, 0x01, 0xba]) || startsWith(bytes, [0x00, 0x00, 0x01, 0xb3]);
     case "text":
       return looksLikeText(bytes);
   }

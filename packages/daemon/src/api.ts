@@ -50,7 +50,7 @@ import { OwnerToken, StandInPeople, sameToken, sessionValueFor, type Call, type 
 import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
 import { CatervasError, type AgentManager, type AgentView, type GroupView } from "./manager.js";
-import { AccessChange, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, refusalSentence } from "@catervas/core";
+import { AccessChange, MAX_ATTACHMENTS, refusalSentence } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import type { ItemChange, WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
@@ -498,10 +498,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   app.addContentTypeParser(/^audio\//, { parseAs: "buffer", bodyLimit: MAX_RECORDING_BYTES }, (_request, body, done) =>
     done(null, body),
   );
-  // A file attached to a message arrives as raw bytes, whatever its kind; its bytes say what it is.
-  app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: MAX_ATTACHMENT_BYTES + 1024 }, (_request, body, done) =>
-    done(null, body),
-  );
+  // A file attached to a message arrives as raw bytes, whatever its kind; its bytes say what it is. It is handed
+  // to its route as it comes, because a video is too large to hold in memory. The route keeps it to its limit.
+  app.addContentTypeParser("application/octet-stream", (_request, payload, done) => done(null, payload));
   // A picture for a workspace arrives the same way: raw bytes with the browser's own type.
   app.addContentTypeParser(/^image\//, { parseAs: "buffer" }, (_request, body, done) =>
     done(null, body),
@@ -1366,16 +1365,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   // A file for a message the person is writing, sent on its own as raw bytes. The answer is the id the message
   // names it by. The file is checked now, so that a refusal is shown while the message is still being written.
-  routes.post<{ Params: Params }>(
-    "/api/agents/:id/uploads",
-    { bodyLimit: MAX_ATTACHMENT_BYTES + 1024 },
-    async (request, reply) => {
-      const { name } = UploadQuery.parse(request.query);
-      if (!Buffer.isBuffer(request.body)) throw new CatervasError(415, "Send the file itself, as raw bytes.");
-      manager.get(request.params.id);
-      return reply.code(201).send(manager.uploads.take(request.params.id, name, request.body));
-    },
-  );
+  routes.post<{ Params: Params }>("/api/agents/:id/uploads", async (request, reply) => {
+    const { name } = UploadQuery.parse(request.query);
+    if (!(request.body instanceof Readable)) throw new CatervasError(415, "Send the file itself, as raw bytes.");
+    manager.get(request.params.id);
+    const declared = Number(request.headers["content-length"] ?? NaN);
+    return reply.code(201).send(await manager.uploads.receive(request.params.id, name, request.body, Number.isNaN(declared) ? undefined : declared));
+  });
 
   routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/cancel", async (request) => {
     await manager.cancel(request.params.id, request.params.session!);

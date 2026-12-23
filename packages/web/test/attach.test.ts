@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, attachmentNoteLine, type StoredEvent } from "@catervas/core";
+import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_VIDEO_BYTES, attachmentNoteLine, type StoredEvent } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, forAnotherAgent, takeBack, uploadChosen, type Attached } from "../src/attach";
 import { buildTranscript } from "../src/chatLogic";
 
@@ -43,6 +43,13 @@ describe("attaching files", () => {
     expect(result.refused[0]).toBe("That file is larger than 20 MB, which is the most that can be attached.");
   });
 
+  it("takes a video of up to 500 MB, and refuses a larger one before sending anything", () => {
+    const result = chooseFiles([sized("demo.mp4", MAX_VIDEO_BYTES), sized("Holiday.MOV", 60 * 1024 * 1024)], []);
+    expect(result.chosen.map((each) => [each.attached.name, each.attached.group])).toEqual([["demo.mp4", "video"], ["Holiday.MOV", "video"]]);
+    expect(result.refused).toEqual([]);
+    expect(chooseFiles([sized("film.mp4", MAX_VIDEO_BYTES + 1)], []).refused).toEqual(["That video is larger than 500 MB, which is the most that can be attached."]);
+  });
+
   it("adds the same file only once, and stops at the most a message can carry", () => {
     expect(chooseFiles([file("a.md", "# hi")], [attached("a.md", 4)]).chosen).toEqual([]);
     const full = Array.from({ length: MAX_ATTACHMENTS }, (_, i) => attached(`f${i}.md`));
@@ -74,7 +81,7 @@ describe("attaching files", () => {
   });
 
   it("takes what a drop holds, as the chat does when a file is dropped on it", () => {
-    const drop = { types: ["Files"], files: [file("dropped.md", "# dropped"), file("movie.mp4")] };
+    const drop = { types: ["Files"], files: [file("dropped.md", "# dropped"), file("song.mp3")] };
     expect(dragHoldsFiles(drop.types)).toBe(true);
     const result = chooseFiles(droppedFiles(drop), []);
     expect(result.chosen.map((each) => each.attached.name)).toEqual(["dropped.md"]);

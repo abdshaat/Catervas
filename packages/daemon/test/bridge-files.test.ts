@@ -116,10 +116,13 @@ describe("files through Slack", () => {
     slack.dmFiles(app, "owner", "Read these", [
       { name: "program.pdf", bytes: samples.program() },
       { name: "huge.pdf", bytes: samples.pdf(), size: MAX_ATTACHMENT_BYTES + 1 },
+      { name: "film.mp4", bytes: samples.mp4(), size: MAX_ATTACHMENT_BYTES + 1 },
       { name: "notes.md", bytes: samples.text("# Notes") },
     ]);
     await slackSays(app, `"program.pdf" was not passed on. That file's name ends in .pdf, but the file inside is not a PDF file`);
     await slackSays(app, `"huge.pdf" was not passed on. That file is larger than 20 MB`);
+    // A larger video goes through the chat in Catervas, which does not hold it in memory.
+    await slackSays(app, `"film.mp4" was not passed on. That file is larger than 20 MB, which is the most that can be attached. Open Catervas and attach it in the chat there, where a video can be up to 500 MB.`);
     await slackSays(app, "notes.md");
     expect(attached(agent).map((each) => path.basename(each))).toEqual(["notes.md"]);
   });
