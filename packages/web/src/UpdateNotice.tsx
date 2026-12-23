@@ -1,6 +1,6 @@
 import { CircleArrowUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { CopyButton } from "./GlobalSettings";
+import { CopyButton } from "./CopyButton";
 import { inStoreApp } from "./desktopApp";
 import { Markdown } from "./Markdown";
 import { useCatervas } from "./store";

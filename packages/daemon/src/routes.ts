@@ -173,7 +173,7 @@ const METHOD_NOT_ALLOWED: Route = {
 
 /** The answer to a call whose route failed: the same status and words on every host. */
 export function answerError(error: unknown, url: string, tooLarge: () => CatervasError): { status: number; body: unknown } {
-  if (error instanceof CatervasError) return { status: error.status, body: { error: error.message } };
+  if (error instanceof CatervasError) return { status: error.status, body: { error: error.message, ...(error.output !== undefined && { output: error.output }) } };
   if (error instanceof z.ZodError) {
     // The rule that was broken says why in its own sentence, where it has one.
     return { status: 400, body: { error: refusalSentence(error.issues), details: error.issues } };

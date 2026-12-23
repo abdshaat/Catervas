@@ -1,10 +1,11 @@
 import { ArrowRight, Check, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { KindMark } from "./ModelCenter";
+import { InstallFailed, InstallWait } from "./Installing";
 import { PlanSignIn } from "./PlanSignIn";
 import { QUICK_WORDS as WORDS, START_IDEAS, START_NAME, startPrograms, type StartProgram, type StartStep } from "./quickStartLogic";
 import { chatDraftKey, keepChatDraft } from "./chatDrafts";
-import { store, useCatervas } from "./store";
+import { store, useCatervas, type InstallProblem } from "./store";
 import { Button, LogoMark } from "./ui";
 
 /** What the person typed, kept in this browser until the agent has it, so that a reload loses nothing. */
@@ -40,14 +41,16 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
   const [text, setText] = useState(readDraft);
   const [name, setName] = useState("");
   const [step, setStep] = useState<StartStep | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | InstallProblem | null>(null);
+  // What this try began with. The program counts as installed as soon as it is there, and the first step keeps its name.
+  const [began, setBegan] = useState<StartProgram | null>(null);
   const [made, setMade] = useState<{ groupId: string; agentId: string; program: string } | null>(null);
   const boxId = useId();
   const nameId = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   // Each press of the button is one try. A try that was stopped must not go on when its answer comes later.
   const attempt = useRef(0);
-  const installs = useRef(new Map<string, Promise<string | null>>());
+  const installs = useRef(new Map<string, Promise<InstallProblem | null>>());
 
   useEffect(() => {
     void store.signedInPrograms().then(setSignedIn);
@@ -60,7 +63,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
   const busy = step !== null;
 
   /** The workspace and its agent, made once. Another program after a stopped try gets a new agent. */
-  async function prepare(program: StartProgram, stopped: () => boolean): Promise<{ groupId: string; agentId: string } | string | null> {
+  async function prepare(program: StartProgram, stopped: () => boolean): Promise<{ groupId: string; agentId: string } | string | InstallProblem | null> {
     if (program.prepare !== null) {
       // An installation goes on when the person stops the try, and the next try for the same program joins it.
       const under = installs.current.get(program.id) ?? store.installHarness(program.id);
@@ -96,10 +99,11 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
     const mine = ++attempt.current;
     const stopped = () => mine !== attempt.current;
     setProblem(null);
+    setBegan(program);
     setStep("prepare");
     const ready = await prepare(program, stopped);
     if (stopped() || ready === null) return;
-    if (typeof ready === "string") {
+    if (typeof ready === "string" || "words" in ready) {
       setProblem(ready);
       setStep(null);
       return;
@@ -147,11 +151,12 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
     if (!program) return;
     const mine = ++attempt.current;
     setProblem(null);
+    setBegan(program);
     setStep("prepare");
     const ready = await prepare(program, () => mine !== attempt.current);
     if (mine !== attempt.current || ready === null) return;
     setStep(null);
-    if (typeof ready === "string") return setProblem(ready);
+    if (typeof ready === "string" || "words" in ready) return setProblem(ready);
     // The message waits in the chat's box, under the panel that takes the key.
     keepChatDraft(chatDraftKey(ready.agentId, null), text);
     keepDraft("");
@@ -240,13 +245,28 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
               <legend className="sr-only">The plan your agent thinks with</legend>
               <div className="grid gap-2 sm:grid-cols-2">
                 {programs.map((each) => (
-                  <ProgramCard key={each.id} program={each} chosen={each.id === program?.id} onChoose={() => setChosen(each.id)} />
+                  <ProgramCard key={each.id} program={each} chosen={each.id === program?.id} onChoose={() => {
+                      setChosen(each.id);
+                      setProblem(null);
+                    }} />
                 ))}
               </div>
             </fieldset>
           )}
 
-          {problem && (
+          {problem !== null && typeof problem !== "string" && (
+            <InstallFailed
+              problem={problem}
+              command={program?.command ?? null}
+              then={
+                <>
+                  press <strong className="font-medium text-ink">{program ? WORDS.button(program) : ""}</strong>
+                </>
+              }
+              className="panel mt-4 overflow-hidden"
+            />
+          )}
+          {typeof problem === "string" && (
             <p role="alert" className="mt-4 rounded-xl border border-line bg-fail-soft px-3.5 py-2.5 text-[13px] text-pretty text-fail-ink">
               {problem}
             </p>
@@ -255,7 +275,14 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
           {busy && program ? (
             <section aria-label="What happens now" className="panel pop-in mt-5 px-4 py-3.5">
               <ol className="space-y-2.5">
-                <StepLine state={step === "prepare" ? "now" : "done"}>{WORDS.steps.prepare(program)}</StepLine>
+                <StepLine state={step === "prepare" ? "now" : "done"}>
+                  {WORDS.steps.prepare(began ?? program)}
+                  {step === "prepare" && program.prepare !== null && (
+                    <div className="mt-0.5">
+                      <InstallWait from={program.maker} />
+                    </div>
+                  )}
+                </StepLine>
                 <StepLine state={step === "approve" ? "now" : step === "start" ? "done" : "later"}>
                   {WORDS.steps.approve}
                   {step === "approve" && made && (

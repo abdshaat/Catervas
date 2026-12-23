@@ -11,9 +11,9 @@ import DocsSymbol from "./DocsSymbol.vue";
 
 const steps = [
   { title: "Install and start Catervas", text: "Three lines in a terminal open the dashboard.", link: "/guide/quick-start#_1-install-and-start-catervas" },
-  { title: "Set up your first project", text: "Name it and choose its kind. It gets its own workspace.", link: "/guide/quick-start#_2-set-up-your-first-project" },
-  { title: "Sign the agent in", text: "With your own AI account or key.", link: "/guide/quick-start#_3-sign-the-agent-in" },
-  { title: "Give it its first task", text: "Type it, then answer on Waiting on you.", link: "/guide/quick-start#_4-give-the-agent-its-first-task" },
+  { title: "Say what to do first", text: "Type the first task and name the project.", link: "/guide/quick-start#_2-say-what-your-agent-must-do-first" },
+  { title: "Connect your AI plan", text: "Approve once in your browser, with Claude or ChatGPT.", link: "/guide/quick-start#_3-connect-your-own-ai-plan" },
+  { title: "Work with your agent", text: "Read its answer, and say yes when it asks.", link: "/guide/quick-start#_4-work-with-your-agent" },
 ];
 
 const sections = [

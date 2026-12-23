@@ -34,6 +34,14 @@ it("installs a program only by a button that says so", () => {
   expect(QUICK_WORDS.after(missing!)).toContain("Catervas installs Claude Code from Anthropic.");
 });
 
+it("names the program that it installs or updates, and keeps the command for a terminal", () => {
+  const [missing] = startPrograms([harness("claude-code", { installed: false })], {});
+  const [old] = startPrograms([harness("claude-code", { update: "claude update" })], {});
+  const [ready] = startPrograms([harness("claude-code")], {});
+  expect([missing, old, ready].map((each) => QUICK_WORDS.steps.prepare(each!))).toEqual(["Install Claude Code", "Update Claude Code", "Prepare your agent"]);
+  expect([missing, old, ready].map((each) => each!.command)).toEqual(["x", "claude update", null]);
+});
+
 it("opens each sign-in page once", () => {
   expect(pageToOpen(null, null)).toBeNull();
   expect(pageToOpen({ page: null }, null)).toBeNull();

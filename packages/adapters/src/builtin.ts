@@ -23,7 +23,10 @@ const MANIFESTS: HarnessManifestInput[] = [
     displayName: "Claude Code",
     binaries: ["claude"],
     signedInArgs: ["auth", "status"],
-    install: { command: "npm install -g @anthropic-ai/claude-code", docs: "https://docs.anthropic.com/en/docs/claude-code/setup" },
+    // The way its makers recommend (code.claude.com/docs/en/setup, checked 2026-12-22). It writes into the person's own
+    // folder ~/.local/bin. `npm install -g` writes into the folder of Node.js, which belongs to the system where
+    // Node.js came from the steps in our own guide, so it failed there for every new customer.
+    install: { command: "curl -fsSL https://claude.ai/install.sh | bash", docs: "https://code.claude.com/docs/en/setup" },
     launch: {
       kind: "bridge",
       package: "@agentclientprotocol/claude-agent-acp",
@@ -166,7 +169,9 @@ const MANIFESTS: HarnessManifestInput[] = [
     displayName: "Codex",
     binaries: ["codex"],
     signedInArgs: ["login", "status"],
-    install: { command: "npm install -g @openai/codex", docs: "https://github.com/openai/codex" },
+    // The way its makers recommend (github.com/openai/codex, checked 2026-12-22), into ~/.local/bin as well. Without the
+    // variable it can stop and ask, for example whether to start Codex now.
+    install: { command: "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh", docs: "https://github.com/openai/codex" },
     launch: { kind: "bridge", package: "@agentclientprotocol/codex-acp", version: "2.6.0" },
     env: {
       CODEX_HOME: "{{profile}}/.codex",

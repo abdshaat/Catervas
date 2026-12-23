@@ -1,0 +1,86 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+/**
+ * scripts/build.sh on a computer that has Node.js and Git but no tools to build with, as a new Ubuntu has them
+ * (customer review, 22 December 2026). The copy of the repository here is empty, and `pnpm` is a stand-in that writes
+ * down what it is asked, so that nothing is downloaded or built.
+ */
+const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
+const LINUX = process.platform === "linux";
+
+let dir: string;
+let bin: string;
+
+/** A program in the made-up computer's only folder of programs. */
+function program(name: string, text = "#!/bin/sh\nexit 0\n"): void {
+  fs.writeFileSync(path.join(bin, name), text, { mode: 0o755 });
+}
+
+function build(): { code: number | null; said: string; pnpm: string[] } {
+  const result = spawnSync("/bin/bash", [path.join(dir, "scripts", "build.sh")], { env: { PATH: bin, HOME: dir }, encoding: "utf8", input: "" });
+  const log = path.join(dir, "pnpm.log");
+  return { code: result.status, said: `${result.stdout}${result.stderr}`, pnpm: fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [] };
+}
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-build-tools-"));
+  bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  fs.mkdirSync(path.join(dir, "scripts"));
+  fs.copyFileSync(path.join(REPOSITORY, "scripts", "build.sh"), path.join(dir, "scripts", "build.sh"));
+  for (const name of ["dirname", "uname", "rm", "id", "cat"]) {
+    const real = ["/usr/bin", "/bin"].map((each) => path.join(each, name)).find((each) => fs.existsSync(each))!;
+    fs.symlinkSync(real, path.join(bin, name));
+  }
+  fs.symlinkSync(process.execPath, path.join(bin, "node"));
+  program("pnpm", `#!/bin/sh\necho "$1" >> "${path.join(dir, "pnpm.log")}"\n[ ! -e "${path.join(dir, "refuse")}" ]\n`);
+  program("apt-get");
+  program("sudo");
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+describe.runIf(LINUX)("the tools that Catervas is built with", () => {
+  it("names the missing ones and the command that installs them, before anything is downloaded", () => {
+    program("python3");
+    const { code, said, pnpm } = build();
+    expect(code).toBe(1);
+    expect(said).toContain("make and g++");
+    expect(said).not.toContain("python3 is");
+    expect(said).toContain("sudo apt-get update && sudo apt-get install -y python3 make g++");
+    expect(said).toContain("run scripts/start.sh again");
+    expect(pnpm).toEqual([]);
+  });
+
+  it("uses the package tool that the computer has", () => {
+    fs.rmSync(path.join(bin, "apt-get"));
+    program("dnf");
+    expect(build().said).toContain("sudo dnf install -y python3 make gcc-c++");
+  });
+
+  it("names the tools where it knows no command", () => {
+    fs.rmSync(path.join(bin, "apt-get"));
+    const { code, said } = build();
+    expect(code).toBe(1);
+    expect(said).toContain("python3, make and g++");
+    expect(said).not.toContain("sudo");
+  });
+
+  it("builds when the tools are there", () => {
+    for (const name of ["python3", "make", "g++"]) program(name);
+    expect(build()).toMatchObject({ code: 0, pnpm: ["install", "clean", "build"] });
+  });
+
+  it("does not ask for them once Catervas is installed, unless the installation then fails", () => {
+    fs.mkdirSync(path.join(dir, "node_modules"));
+    expect(build()).toMatchObject({ code: 0 });
+    fs.writeFileSync(path.join(dir, "refuse"), "");
+    const failed = build();
+    expect(failed.code).toBe(1);
+    expect(failed.said).toContain("python3, make and g++");
+  });
+});

@@ -42,6 +42,7 @@ import { choiceOf } from "./firstUseLogic";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
 import { Button, ConfirmButton, FIELD, PageHeader, ROW, rowTone } from "./ui";
 import { hoursText, limitsOf } from "./loops";
+import { CopyButton } from "./CopyButton";
 import { HarnessLogo } from "./InstallPrograms";
 
 const SECTIONS: { id: GlobalSection; label: string; icon: React.ReactNode }[] = [
@@ -676,35 +677,6 @@ function BackupBar({ state, lost, stopping, onStop }: { state: Extract<BackupSta
 
 function Kbd({ children }: { children: React.ReactNode }) {
   return <kbd className="rounded-[5px] border border-line-mid bg-sunken px-1.5 py-px font-mono text-[12px]">{children}</kbd>;
-}
-
-/** A small button that copies a command, and says so for a moment. */
-export function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  return (
-    <Button
-      variant="quiet"
-      dense
-      icon={copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-      aria-label={copied ? "Copied" : label}
-      title={copied ? "Copied" : `Copy “${text}”`}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          setCopied(true);
-          clearTimeout(timer.current);
-          timer.current = setTimeout(() => setCopied(false), 2000);
-        } catch {
-          // Without the clipboard (an address that is not secure), the title still shows the command.
-          window.prompt("Copy this command:", text);
-        }
-      }}
-    >
-      <span className="max-sm:sr-only">{copied ? "Copied" : "Copy command"}</span>
-    </Button>
-  );
 }
 
 /* ---------- Setup check ---------- */

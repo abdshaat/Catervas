@@ -103,7 +103,7 @@ import { ActivityNotes } from "./activity-notes.js";
 import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop } from "./attachments.js";
 import { People } from "./people.js";
 import { Rights } from "./access.js";
-import { runInstall } from "./install.js";
+import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
 import type { GitHub, GitHubAccount } from "./github.js";
 import { afterCommand, readCommand, type PullRequestState, type RemoteCommand } from "./remote.js";
 import { WorkspaceFiles } from "./files.js";
@@ -973,40 +973,48 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  private installing = new Set<string>();
+  /** The installations under way, by harness. A second ask for the same one waits for it. */
+  private installing = new Map<string, Promise<HarnessView>>();
 
   /**
    * Install a harness that is not found on this machine, by running the fixed
    * command in its description, then look for it again. One that is found but too
    * old for Catervas is brought up to date with its own command. Only the harness's
    * id comes from the dashboard; the command never does.
+   *
+   * It can be asked again at any time: while it runs, for example after a reload of the page, the ask joins it, and
+   * once the harness is there, for example because the person installed it in a terminal, the answer is the harness.
    */
   async installHarness(harnessId: string): Promise<HarnessView> {
     const adapter = getAdapter(harnessId);
     if (!adapter || adapter.hidden) throw new CatervasError(404, "Catervas does not know that agent program.");
     if (!adapter.install) throw new CatervasError(400, `Catervas does not know how to install ${adapter.displayName}. Its makers' instructions explain how.`);
-    const old = await this.detect(adapter, true);
-    const update = old === null ? null : (adapter.update?.(old) ?? null);
-    if (old !== null && update === null) throw new CatervasError(409, `${adapter.displayName} is already installed on this machine.`);
-    if (this.installing.has(harnessId)) throw new CatervasError(409, `${adapter.displayName} is already being installed.`);
-    this.installing.add(harnessId);
-    try {
-      const result = await runInstall(update ?? adapter.install.command);
-      const view = (await this.harnesses(true)).find((each) => each.id === harnessId)!;
-      if (!result.ok || !view.installed) {
-        const tail = result.output.split("\n").slice(-6).join("\n").trim();
-        throw new CatervasError(
-          502,
-          result.ok
-            ? `The installer finished, but Catervas still cannot find ${adapter.displayName}. It may need a new terminal or a change to PATH; its makers' instructions explain what to do.`
-            : `${adapter.displayName} could not be installed.${tail ? ` The installer said: ${tail}` : ""}`,
-        );
-      }
-      if (view.update) throw new CatervasError(502, `${adapter.displayName} is still too old for Catervas. Run "${view.update}" in a terminal, then try again.`);
-      return view;
-    } finally {
-      this.installing.delete(harnessId);
-    }
+    const running = this.installing.get(harnessId);
+    if (running) return running;
+    const work = this.runInstallation(adapter, adapter.install.command).finally(() => this.installing.delete(harnessId));
+    this.installing.set(harnessId, work);
+    return work;
+  }
+
+  private async runInstallation(adapter: HarnessAdapter, command: string): Promise<HarnessView> {
+    const name = adapter.displayName;
+    const look = async () => (await this.harnesses(true)).find((each) => each.id === adapter.id)!;
+    const before = await look();
+    if (before.installed && !before.update) return before;
+    const result = await runInstall(before.update ?? command);
+    const view = await look();
+    // The harness on this machine is what counts. An installer can end badly after it put the program in its place.
+    if (view.installed && !view.update) return view;
+    const said = installerSaid(result.output);
+    const output = said === "" ? undefined : said;
+    if (view.update) throw new CatervasError(502, `${name} is still too old for Catervas. ${whyInstallFailed(result.ok ? "" : result.output)}`, output);
+    throw new CatervasError(
+      502,
+      result.ok
+        ? `The installer finished, but Catervas cannot find ${name} on this computer.`
+        : `${name} is not installed yet. ${whyInstallFailed(result.output)}`,
+      output,
+    );
   }
 
   sessions(agentId: string): SessionView[] {
