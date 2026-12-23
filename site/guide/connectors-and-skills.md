@@ -32,6 +32,8 @@ Press any entry. The entry opens and shows these items:
 
 The list shows only the current workspace and its agents. To give a connector or skill to an agent elsewhere, choose that workspace first.
 
+A skill opens on a card with its files. There, press **Add to an agent** to see this list.
+
 Each agent or workspace shows **Added** if it has the entry already, and an **Add** button if it does not. Press **Add** next to each agent that you want to have it.
 
 A connector that signs in through the browser says **Add and sign in**. The service's sign-in page opens in a new tab, one agent at a time. The reason is that a browser lets one press open only one new tab. A connector that needs a key asks for it on that agent's row. When you add a whole workspace, every agent in it gets the connector or skill.
@@ -443,6 +445,40 @@ If the agent has more than six skills, use **Next** and **Previous** to see six 
 Below the list, **Add a skill** is the same directory as Catervas Skills & Connectors, with only its skills. Search, or browse the rows and the categories, and press a skill to add it to this agent.
 
 Skills that you wrote yourself are under the category **Made by you**. A skill that the agent has through its workspace says so, and you switch it off on the workspace's screen.
+
+### Read a skill before you use it
+
+Press any skill to open its card, in the **Skills** tab, in Catervas Skills & Connectors or in a workspace's list. The files of the skill are on the left. The open file is on the right. The card starts with `SKILL.md`, the instructions that the agent reads.
+
+- Press a file to read it. A link in a text to another file of the skill opens that file.
+- The card shows texts, programs and pictures. For another kind of file, such as a font or a sound, it shows only the kind and the size.
+- The up and down arrow keys move through the files. **Esc** closes the card.
+
+### Skills that an agent made
+
+An agent can make a skill of its own. The skill is a folder in the agent's home folder, and the agent can use it at once. **Skills** shows such skills first, under the agent's name. They are always on.
+
+Only that agent has the skill until you share it. There are two ways to share it:
+
+- Press **Share** beside the skill.
+- Ask the agent to add it to Catervas Skills & Connectors.
+
+The skill is then under **Yours** in Catervas Skills & Connectors, with all its files and the name of the agent that made it. Give it to another agent from there. No agent gets it by itself.
+
+If the agent changes its skill later, the button says **Update**. Press it to put the newer skill in place of the shared one. An agent cannot do this itself. Agents that already have the skill keep their copy.
+
+Catervas does not share a skill in these cases:
+
+- It has the name of a ready-made skill, or of another shared skill.
+- It has no description at the top of `SKILL.md`.
+- It holds a `.env` file, because such a file usually keeps keys.
+- It is larger than 25 MB, or it holds more than 500 files.
+
+Warning: Read a skill before you give it to an agent of another project. It can hold names or addresses from the project where it was made.
+
+To delete an agent's own skill, open its card and press **Delete**. A shared copy stays.
+
+### When a change to a skill takes effect
 
 A skill change reaches the agent the next time it starts. While the agent runs, the tab offers **Restart now**.
 

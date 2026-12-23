@@ -457,6 +457,17 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   routes.get("/api/catalog", async () => catalogOffered(options.googleReady?.() ?? false, options.microsoftReady?.() ?? false, options.slackReady?.() ?? false));
   routes.get("/api/skill-catalog", async () => skillCatalogEntries());
+  // A skill's files for its card, one of them opened: `file` names it, and without it the instructions are.
+  routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/skills/:name", async (request) =>
+    library.readSkill(request.params.name!, request.query.file),
+  );
+  routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/skill-catalog/:name", async (request) =>
+    library.readCatalogSkill(request.params.name!, request.query.file),
+  );
+  routes.post("/api/skills/from-agent", async (request, reply) => {
+    const body = z.object({ agentId: z.string(), name: z.string(), replace: z.boolean().default(false) }).parse(request.body);
+    return reply.code(201).send(manager.shelveSkill(body.agentId, body.name, body.replace));
+  });
   routes.get("/api/ecosystems", async () => ECOSYSTEMS);
   routes.post("/api/skills/from-catalog", async (request, reply) =>
     reply
@@ -683,6 +694,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   );
   routes.post("/api/agents/import", async (request, reply) =>
     reply.code(201).send(await manager.importAgent(AgentExport.parse(request.body), personOf(request).id)),
+  );
+  routes.get<{ Params: Params }>("/api/agents/:id/skills", async (request) => manager.homeSkills(request.params.id));
+  routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/agents/:id/skills/:name", async (request) =>
+    manager.readAgentSkill(request.params.id, request.params.name!, request.query.file),
   );
   routes.post<{ Params: Params }>("/api/agents/:id/skills", async (request, reply) => {
     const body = AttachSkillBody.parse(request.body);
@@ -920,6 +935,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   }));
   routes.delete<{ Params: Params }>("/api/groups/:id/connectors/:name/sign-in", async (request) =>
     manager.groupSignOut(request.params.id, request.params.name!),
+  );
+  routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/groups/:id/skills/:name", async (request) =>
+    manager.readGroupSkill(request.params.id, request.params.name!, request.query.file),
   );
   routes.post<{ Params: Params }>("/api/groups/:id/skills", async (request, reply) => {
     const body = AttachSkillBody.parse(request.body);

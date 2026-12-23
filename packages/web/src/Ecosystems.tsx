@@ -1,8 +1,10 @@
 import { Chooser } from "./Chooser";
+import { BookOpen } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { AgentView, CatalogEntry, EcosystemAdded, EcosystemOffer, SkillCatalogEntry } from "@catervas/daemon";
+import { SkillCard } from "./SkillCard";
 import { store } from "./store";
-import { Button } from "./ui";
+import { Button, SymbolTile } from "./ui";
 
 /**
  * The ready-made bundles of connectors and skills, one for each kind of work.
@@ -98,6 +100,8 @@ export function AddEcosystem({
   // A part this Catervas cannot give yet is never ticked.
   const notHere = ecosystem.notHere ?? { connectors: {}, skills: {} };
   const [connectors, setConnectors] = useState<string[]>(ecosystem.connectors.core.filter((name) => !notHere.connectors[name]));
+  /** The skill of the set whose card is open. */
+  const [reading, setReading] = useState<string | null>(null);
   const [skills, setSkills] = useState<string[]>(ecosystem.skills.core.filter((name) => !notHere.skills[name]));
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState<EcosystemAdded | null>(null);
@@ -205,7 +209,20 @@ export function AddEcosystem({
         hint={(name) => skillCatalog.find((entry) => entry.name === name)?.description ?? ""}
         disabledWhy={(name) => notHere.skills[name] ?? null}
         onToggle={(name) => toggle(skills, setSkills, name)}
+        onRead={setReading}
       />
+      {reading !== null && (
+        <SkillCard
+          key={reading}
+          name={reading}
+          title={skillCatalog.find((entry) => entry.name === reading)?.title}
+          from="catalog"
+          mark={<SymbolTile icon={BookOpen} />}
+          meta={["Skill", `In the ${ecosystem.title} ready-made set`]}
+          description={skillCatalog.find((entry) => entry.name === reading)?.description ?? ""}
+          onClose={() => setReading(null)}
+        />
+      )}
       <p className="text-[12px] text-ink-2">
         These lines go at the end of the agent's instructions, where you can change them later:
       </p>
@@ -233,6 +250,7 @@ function Choices({
   hint,
   disabledWhy,
   onToggle,
+  onRead,
 }: {
   legend: string;
   names: string[];
@@ -244,6 +262,8 @@ function Choices({
   hint: (name: string) => string;
   disabledWhy: (name: string) => string | null;
   onToggle: (name: string) => void;
+  /** Opens one to be read before it is ticked, where there is something to read. */
+  onRead?: (name: string) => void;
 }) {
   return (
     <fieldset>
@@ -253,8 +273,8 @@ function Choices({
           const why = disabledWhy(name);
           const had = has.includes(name);
           return (
-            <li key={name}>
-              <label className={`flex items-start gap-2 text-[12px] ${why || had ? "text-ink-2" : "cursor-pointer"}`}>
+            <li key={name} className="flex items-start gap-2">
+              <label className={`flex min-w-0 flex-1 items-start gap-2 text-[12px] ${why || had ? "text-ink-2" : "cursor-pointer"}`}>
                 <input
                   type="checkbox"
                   className="mt-0.5"
@@ -269,6 +289,11 @@ function Choices({
                   {why && <span className="block">{why}</span>}
                 </span>
               </label>
+              {onRead && (
+                <button type="button" aria-haspopup="dialog" aria-label={`Read ${label(name)}`} onClick={() => onRead(name)} className="shrink-0 text-[12px] text-ink-2 underline underline-offset-2 hover:text-ink">
+                  Read
+                </button>
+              )}
             </li>
           );
         })}

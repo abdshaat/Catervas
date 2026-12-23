@@ -95,7 +95,11 @@ function openPackaged(...words) {
 const debug = 9333;
 function openApp(...more) {
   if (packaged) return openPackaged(`--remote-debugging-port=${debug}`, ...more);
-  return spawn(program, [`--remote-debugging-port=${debug}`, ...more], { stdio: ["ignore", "inherit", "inherit"] });
+  // The app keeps the key of its cookies in the keychain of the Mac. Without Apple's signature, each build counts as the
+  // app of another maker, and macOS then asks for the person's password before a newer one may read that key. Nobody
+  // answers here, and the app waited (seen on 23 December 2026). A signed app is tried with the real keychain.
+  const mock = process.platform === "darwin" && process.env.APPLE_FINAL !== "yes" ? ["--use-mock-keychain"] : [];
+  return spawn(program, [`--remote-debugging-port=${debug}`, ...mock, ...more], { stdio: ["ignore", "inherit", "inherit"] });
 }
 async function browserOf() {
   for (let tries = 0; ; tries++) {

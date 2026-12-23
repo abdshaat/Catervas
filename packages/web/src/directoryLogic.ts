@@ -154,6 +154,8 @@ export interface DirectoryItem {
   shelved?: LibraryConnector;
   /** True when it is a skill that ships with Catervas. */
   readyMade?: boolean;
+  /** For a skill of the shelf that came from an agent: that agent. */
+  by?: SkillInfo["by"];
 }
 
 /** How a connector is reached, in one sentence for its card. */
@@ -233,6 +235,7 @@ export function directoryItems({
       description: skill.description,
       category: "yours",
       readyMade: false,
+      ...(skill.by && { by: skill.by }),
     });
   }
   return items;

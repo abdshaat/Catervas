@@ -68,7 +68,10 @@ export function CatalogPicker<T extends PickerEntry = CatalogEntry>({
   asks,
   renderAction,
   filter,
+  onOpen,
 }: {
+  /** Opens a card to be read, when its name is pressed. */
+  onOpen?: (entry: T) => void;
   /** The things still on offer here. One that has been added is left out by the caller. */
   entries: T[];
   onAdd?: (entry: T) => void;
@@ -218,7 +221,13 @@ export function CatalogPicker<T extends PickerEntry = CatalogEntry>({
                         <div className="flex items-start gap-3">
                         {logos && <ServiceLogo name={entry.name} />}
                         <span className="min-w-0 flex-1">
-                          <span className="block text-[13px] font-medium">{entry.title}</span>
+                          {onOpen ? (
+                            <button type="button" aria-haspopup="dialog" onClick={() => onOpen(entry)} className="block text-left text-[13px] font-medium hover:underline">
+                              {entry.title}
+                            </button>
+                          ) : (
+                            <span className="block text-[13px] font-medium">{entry.title}</span>
+                          )}
                           <span className="block text-[12px] text-ink-3">{entry.description}</span>
                           {(entry.note || entry.license || entry.source) && (
                             <span className="mt-1 block text-[12px] text-ink-3">
