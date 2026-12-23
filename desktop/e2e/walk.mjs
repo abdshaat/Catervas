@@ -120,7 +120,7 @@ const appLog = () => {
   const file = packaged
     ? path.join(process.env.LOCALAPPDATA, "Packages", packaged.split("!")[0], "LocalCache", "Roaming", "Catervas", "logs", "app.log")
     : WINDOWS ? path.join(process.env.APPDATA, "catervas-desktop", "logs", "app.log") : path.join(os.homedir(), process.platform === "darwin" ? "Library/Logs/catervas-desktop/app.log" : ".config/catervas-desktop/logs/app.log");
-  return [file, file.replaceAll("catervas-desktop", "Catervas")].filter((each) => fs.existsSync(each)).map((each) => fs.readFileSync(each, "utf8")).join("\n");
+  return [...new Set([file, file.replaceAll("catervas-desktop", "Catervas")])].filter((each) => fs.existsSync(each)).map((each) => fs.readFileSync(each, "utf8")).join("\n");
 };
 /** What the app handed to the person's browser, and each time that it came back to the front after a sign-in. */
 const handed = () => appLog().split("\n").flatMap((line) => /opened in the browser: (\S+)/.exec(line)?.[1] ?? (line.endsWith("the sign-in is done") ? "back" : []));
