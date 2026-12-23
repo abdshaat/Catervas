@@ -1923,6 +1923,12 @@ const MIGRATIONS: string[] = [
      PRIMARY KEY (agent_id, request_id),
      FOREIGN KEY (agent_id, request_id) REFERENCES thread_requests(agent_id, id) ON DELETE CASCADE
    );`,
+  // The artifacts pinned to the top of the Artifacts place and to Home (owner, 22 December 2026: an agent can pin one).
+  // Each browser kept its own pins before. A table of its own, so that the step is safe to apply twice.
+  `CREATE TABLE IF NOT EXISTS artifact_pins (
+     id TEXT PRIMARY KEY REFERENCES workspace_items(id) ON DELETE CASCADE,
+     pinned_at INTEGER NOT NULL
+   );`,
 ];
 
 /** The number of the step that deleted every design, for its test. */
@@ -2569,6 +2575,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   team_conversations: "agent",
   // Workspace data.
   artifact_order: "workspace",
+  artifact_pins: "workspace",
   boards: "workspace",
   discord_workspace_channels: "workspace",
   deleted_seen: "workspace",

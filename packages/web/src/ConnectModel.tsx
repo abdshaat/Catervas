@@ -106,7 +106,7 @@ export function ConnectModel({
 
   async function saveKey() {
     if (pastedKeyKind(key) === null) {
-      setProblem(WORDS.refused(agent.name));
+      setProblem(WORDS.refused(agent.name, signsIn));
       return;
     }
     setProblem(null);

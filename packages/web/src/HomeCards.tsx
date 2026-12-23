@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { PageMark } from "./PageMark";
 import { WaitingSymbol } from "./placeSymbols";
-import { pinLink, pinnableUrl, shownPins, unpin, usePins } from "./pins";
+import { forgetPin, newestPin, pinLink, pinnableUrl, shownPins, usePins } from "./pins";
 import { artifactsOf, guidesOf } from "./workspaceItems";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { isJobQuestion } from "./jobAnswers";
@@ -83,10 +83,36 @@ function saveHidden(next: HomeCard[]): void {
   for (const listener of hiddenListeners) listener(next);
 }
 
-/** Puts a card back on Home, as when the person pins a page to Home while the Pinned card is off it. */
+/** Puts a card back on Home, as when an artifact is pinned while the Pinned card is off it. */
 export function showCardOnHome(card: HomeCard): void {
   const hidden = readHidden();
   if (hidden.includes(card)) saveHidden(hidden.filter((id) => id !== card));
+}
+
+/**
+ * Whether a workspace has a pin this browser did not show yet, given the newest pin it noted before. Then the Pinned
+ * card goes back on Home, whoever made the pin. A person who takes the card off after that keeps it off until the next pin.
+ */
+export function hasNewPin(newest: number | null, noted: string | null): boolean {
+  return newest !== null && newest > (Number(noted) || 0);
+}
+
+/** Moves the pins this browser kept before to the workspace, and puts the Pinned card on Home when there is a new pin. */
+export function useWorkspacePins(group: GroupView): void {
+  const newest = newestPin(group);
+  useEffect(() => {
+    void store.moveOldPins(group.id);
+  }, [group.id]);
+  useEffect(() => {
+    const key = `catervas.pins.newest.${group.id}`;
+    try {
+      if (!hasNewPin(newest, localStorage.getItem(key))) return;
+      localStorage.setItem(key, String(newest));
+    } catch {
+      // Without storage the card is shown for this visit.
+    }
+    showCardOnHome("pinned");
+  }, [group.id, newest]);
 }
 
 /** Which cards the person took off Home, remembered in this browser for every workspace. */
@@ -269,11 +295,11 @@ export function WaitingCard({ members, groupId = null, limit = 3 }: { members: A
 }
 
 /**
- * The Pinned card on a workspace's Home: pages and design systems the person pinned from their "⋯" menu, and links to
- * anywhere, added here. Pins are kept in this browser. A pinned one that was deleted drops out of the list.
+ * The Pinned card on a workspace's Home: the artifacts that a person or an agent pinned, which the workspace keeps,
+ * and links to anywhere, added here and kept in this browser. A pinned one that was deleted drops out of the list.
  */
 export function PinnedCard({ group }: { group: GroupView }) {
-  const pins = usePins(group.id);
+  const pins = usePins(group);
   // A pinned page that moved to the Context center stays pinned.
   const items = [...artifactsOf(group), ...guidesOf(group)];
   const [adding, setAdding] = useState(false);
@@ -295,7 +321,7 @@ export function PinnedCard({ group }: { group: GroupView }) {
       }
     >
       {shown.length === 0 && !adding && (
-        <PanelEmpty>Nothing pinned yet. Choose Pin to Home in the &ldquo;⋯&rdquo; menu of an artifact.</PanelEmpty>
+        <PanelEmpty>Nothing pinned yet. Choose Pin to Home in the &ldquo;⋯&rdquo; menu of an artifact, or ask an agent to pin it.</PanelEmpty>
       )}
       {shown.length > 0 && (
         <ul>
@@ -310,7 +336,7 @@ export function PinnedCard({ group }: { group: GroupView }) {
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[13px]">{item.name}</span>
                   </button>
-                  <UnpinButton name={item.name} onUnpin={() => unpin(group.id, pin)} />
+                  <UnpinButton name={item.name} onUnpin={() => void store.setPinned(group.id, item.id, false)} />
                 </li>
               );
             }
@@ -325,7 +351,7 @@ export function PinnedCard({ group }: { group: GroupView }) {
                     <span className="block truncate text-[12px] text-ink-3">{new URL(pin.url).hostname}</span>
                   </span>
                 </a>
-                <UnpinButton name={pin.label} onUnpin={() => unpin(group.id, pin)} />
+                <UnpinButton name={pin.label} onUnpin={() => forgetPin(group.id, pin)} />
               </li>
             );
           })}

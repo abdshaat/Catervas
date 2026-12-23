@@ -146,10 +146,19 @@ export function ownInstall(from: string = fileURLToPath(import.meta.url)): Insta
   }
 }
 
-/** What the person types to install the newest release. A copy of the repository has no `catervas` command of its own. */
+/**
+ * A command of Catervas as the person types it on this computer, such as "catervas open". A copy of the repository has
+ * no `catervas` command of its own: it has scripts, and `scripts/catervas.sh` for each command without one.
+ */
+export function ownCommand(install: Install | null, args: string): string {
+  if (install?.kind !== "clone") return `catervas ${args}`;
+  const folder = /^[\w./-]+$/.test(install.root) ? install.root : `'${install.root.replaceAll("'", `'\\''`)}'`;
+  return `cd ${folder} && ${args === "start" || args === "update" ? `scripts/${args}.sh` : `scripts/catervas.sh ${args}`}`;
+}
+
+/** What the person types to install the newest release. */
 export function updateCommand(install: Install | null): string {
-  if (install?.kind !== "clone") return "catervas update";
-  return `cd ${/^[\w./-]+$/.test(install.root) ? install.root : `'${install.root.replaceAll("'", `'\\''`)}'`} && scripts/update.sh`;
+  return ownCommand(install, "update");
 }
 
 /** One line that says a newer release exists and how to install it, or null when there is none. */

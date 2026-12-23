@@ -3,10 +3,12 @@
 Start with:
 
 ```bash
-catervas doctor
+scripts/catervas.sh doctor
 ```
 
-This command lists what it checked and marks each item that needs a fix. It says in plain words what each problem causes. While Catervas runs, the dashboard has the same check. To use it, open **Settings** at the foot of the sidebar and choose **Setup check**, under **Catervas**.
+Open a terminal in the `Catervas` folder before you run a script on this page.
+
+The check lists what it looked at and marks each item that needs a fix. It says in plain words what each problem causes. While Catervas runs, the dashboard has the same check. To use it, open **Settings** at the foot of the sidebar and choose **Setup check**, under **Catervas**.
 
 ## When something you asked for fails
 
@@ -16,7 +18,7 @@ Catervas shows a notice at the top of the page. If an agent's Settings are open,
 
 ### "Catervas is not running"
 
-Start it with `catervas start`. If it still does not start, `catervas doctor` shows the reason.
+Start it with `scripts/start.sh`. If it does not start, the command says why and what to do. [When setup goes wrong](/guide/getting-started#when-setup-goes-wrong) lists each message.
 
 ### "Node.js 22 or newer is needed"
 
@@ -26,7 +28,7 @@ Install a current Node.js release, then run the command again.
 
 This line shows at the top of the dashboard when the dashboard cannot reach Catervas any more. For example, Catervas stopped, or the computer went to sleep. While the line is there, the page can show old information. Agents that ran at that time continue to run.
 
-Start Catervas again with `catervas start`. The dashboard tries again every few seconds. When it reaches Catervas, the line disappears and the page updates itself. You do not need to reload.
+Start Catervas again with `scripts/start.sh`. The dashboard tries again every few seconds. When it reaches Catervas, the line disappears and the page updates itself. You do not need to reload.
 
 ### "Part of the dashboard could not be loaded"
 
@@ -34,15 +36,15 @@ The dashboard opened, but it failed to read one of its lists. So possibly that l
 
 ### I lost the dashboard link
 
-Run `catervas open`. The dashboard opens only from Catervas's own link, because the link carries the secret that lets your browser in.
+Run `scripts/start.sh`. The dashboard opens only from Catervas's own link, because the link carries the secret that lets your browser in.
 
 ### The dashboard asks for its link again after an update
 
-Since 27 November 2026, the browser keeps a sign-in of its own in place of Catervas's secret. As a result, the dashboard asks a browser that signed in before that date to open Catervas's link again, one time. Run `catervas open`.
+Since 27 November 2026, the browser keeps a sign-in of its own in place of Catervas's secret. As a result, the dashboard asks a browser that signed in before that date to open Catervas's link again, one time. Run `scripts/start.sh`.
 
 ### An agent program is missing from the list
 
-Catervas shows only the agent programs that it found on your computer. Check that the program is installed and works in a terminal. Then run `catervas doctor`.
+Catervas shows only the agent programs that it found on your computer. Check that the program is installed and works in a terminal. Then run `scripts/catervas.sh doctor`.
 
 ### "Claude Code is not installed yet"
 
@@ -166,4 +168,4 @@ Then sign in again.
 
 ## Still stuck?
 
-[Open an issue on GitHub](https://github.com/ashaat-catervas/Catervas/issues). Tell us what you did, what you expected, and what `catervas doctor` printed. Remove any keys or links from the text that you paste.
+[Open an issue on GitHub](https://github.com/abdshaat/Catervas/issues). Tell us what you did, what you expected, and what `scripts/catervas.sh doctor` printed. Remove any keys or links from the text that you paste.

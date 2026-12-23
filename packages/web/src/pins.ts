@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { GroupView, WorkspaceItemSummary } from "@catervas/daemon";
 
 /**
- * What a person pinned to a workspace's Home (the owner's design of 2026-11-22): a page of the workspace, or a link to
- * anywhere. Pins are kept in this browser, one list per workspace.
+ * What is pinned to a workspace's Home (the owner's design of 2026-11-22): an artifact of the workspace, or a link to
+ * anywhere. The workspace keeps which artifacts are pinned, so that an agent can pin one too (owner, 22 December 2026).
+ * This browser keeps the links, and the artifacts pinned here before that day until the workspace has them.
  */
 export type Pin = { kind: "item"; id: string } | { kind: "link"; url: string; label: string };
 
@@ -59,16 +61,30 @@ export function isPinned(pins: Pin[], itemId: string): boolean {
   return pins.some((pin) => pin.kind === "item" && pin.id === itemId);
 }
 
-export function pinItem(groupId: string, itemId: string): void {
-  const pins = readPins(groupId);
-  if (!isPinned(pins, itemId)) writePins(groupId, [...pins, { kind: "item", id: itemId }]);
+/** The pins of a workspace: its pinned artifacts in the order they were pinned, those only this browser has, and links. */
+export function pinsOf(group: Pick<GroupView, "items">, saved: Pin[]): Pin[] {
+  const pinned = (group.items ?? []).filter((item) => item.pinned !== undefined).sort((a, b) => a.pinned! - b.pinned!);
+  const kept = pinned.map((item): Pin => ({ kind: "item", id: item.id }));
+  const here = saved.filter((pin) => pin.kind === "item" && !isPinned(kept, pin.id));
+  return [...kept, ...here, ...saved.filter((pin) => pin.kind === "link")];
+}
+
+/** Whether an artifact is pinned, in the workspace or still only in this browser. */
+export function itemIsPinned(groupId: string, item: Pick<WorkspaceItemSummary, "id" | "pinned">): boolean {
+  return item.pinned !== undefined || isPinned(readPins(groupId), item.id);
+}
+
+/** When the newest pin of a workspace was made, or null when nothing is pinned. */
+export function newestPin(group: Pick<GroupView, "items">): number | null {
+  return (group.items ?? []).reduce<number | null>((newest, item) => (item.pinned !== undefined && item.pinned > (newest ?? 0) ? item.pinned : newest), null);
 }
 
 export function pinLink(groupId: string, url: string, label: string): void {
   writePins(groupId, [...readPins(groupId), { kind: "link", url, label: label.trim() || new URL(url).hostname }]);
 }
 
-export function unpin(groupId: string, pin: Pin): void {
+/** Take a pin out of this browser. The workspace's own pins go through `store.setPinned`. */
+export function forgetPin(groupId: string, pin: Pin): void {
   writePins(
     groupId,
     readPins(groupId).filter((each) => (pin.kind === "item" ? !(each.kind === "item" && each.id === pin.id) : !(each.kind === "link" && each.url === pin.url))),
@@ -83,9 +99,10 @@ export function shownPins(pins: Pin[], items: { id: string }[]): Pin[] {
   return pins.filter((pin) => pin.kind === "link" || items.some((item) => item.id === pin.id));
 }
 
-/** A workspace's pins, kept up to date when a menu anywhere pins or unpins something. */
-export function usePins(groupId: string): Pin[] {
-  const [pins, setPins] = useState(() => readPins(groupId));
+/** A workspace's pins, kept up to date when a person or an agent pins or unpins something. */
+export function usePins(group: GroupView): Pin[] {
+  const groupId = group.id;
+  const [saved, setPins] = useState(() => readPins(groupId));
   useEffect(() => {
     const update = () => setPins(readPins(groupId));
     update();
@@ -96,5 +113,5 @@ export function usePins(groupId: string): Pin[] {
       window.removeEventListener("storage", update);
     };
   }, [groupId]);
-  return pins;
+  return useMemo(() => pinsOf({ items: group.items }, saved), [group.items, saved]);
 }

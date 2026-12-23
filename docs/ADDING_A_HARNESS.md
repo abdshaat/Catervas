@@ -11,7 +11,7 @@ A harness that meets the two conditions needs no code. It needs one file that de
 
 ## Where the file goes
 
-Put a file ending in `.json` in the `manifests` folder inside Catervas's own folder, which is `~/.catervas/manifests` unless you moved it. Catervas reads the folder when it starts. A file it cannot read is skipped, and the reason is written to Catervas's log, `~/.catervas/logs/daemon.log`. The harness is then absent from the list that `catervas doctor` prints.
+Put a file ending in `.json` in the `manifests` folder inside Catervas's own folder, which is `~/.catervas/manifests` unless you moved it. Catervas reads the folder when it starts. A file it cannot read is skipped, and the reason is written to Catervas's log, `~/.catervas/logs/daemon.log`. The harness is then absent from the list that `scripts/catervas.sh doctor` prints.
 
 The harnesses that come with Catervas are described the same way, in `packages/adapters/src/builtin.ts`. To add one for everybody, add its description there.
 
@@ -183,7 +183,7 @@ Choosing "Harness default", or leaving text empty, removes the key from the file
 
 ## Checking your manifest
 
-1. Start Catervas again and run `catervas doctor`. The harness should be listed as installed, with its version.
+1. Start Catervas again and run `scripts/catervas.sh doctor`. The harness should be listed as installed, with its version.
 2. Create two agents on it in the dashboard and send each a message.
 3. Open the Terminal tab of each agent and confirm that the harness's settings folder is inside that agent's own home folder, and that neither agent can see the other's.
 

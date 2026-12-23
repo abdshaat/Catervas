@@ -35,7 +35,7 @@ When you explain Catervas to a person, keep these facts. Each is true for the cu
 - Each project gets a workspace. A workspace keeps its own GitHub account, connectors, skills, pages, threads and agents. Nothing from one workspace reaches another.
 - A workspace can hold several agents. They share its pages and knowledge base, but each keeps its own skills and connectors. Catervas does not make them a team, and they do not send messages to each other.
 - An agent in local mode runs under the person's user account. It is not in a sandbox. A Docker container gives a much stronger wall, but not a perfect one. Do not call either mode "secure" or "sealed".
-- Catervas is open source under the MIT License. People install it from [its GitHub repository](https://github.com/ashaat-catervas/Catervas). It is not on npm yet.
+- Catervas is open source under the MIT License. People install it from [its GitHub repository](https://github.com/abdshaat/Catervas). They start it with `scripts/start.sh`. There is no other way to install it.
 - It runs on Linux and on Windows through WSL2. macOS is not fully tried.
 
 [Release status](/guide/status) lists what is tried and what is not.
@@ -64,11 +64,11 @@ The person reads your replies in the dashboard and possibly on a phone. Start ea
 
 ## When you change Catervas itself
 
-The code of Catervas is in [its GitHub repository](https://github.com/ashaat-catervas/Catervas). Read these files in the repository before you change anything:
+The code of Catervas is in [its GitHub repository](https://github.com/abdshaat/Catervas). Read these files in the repository before you change anything:
 
-- [`AGENTS.md`](https://github.com/ashaat-catervas/Catervas/blob/development/AGENTS.md): how changes reach the repository, and the rules for agents.
-- [`CONTRIBUTING.md`](https://github.com/ashaat-catervas/Catervas/blob/development/CONTRIBUTING.md): how to build and test Catervas.
-- [`SECURITY.md`](https://github.com/ashaat-catervas/Catervas/blob/development/SECURITY.md): how to report a security problem in private.
-- [`docs/ADDING_A_HARNESS.md`](https://github.com/ashaat-catervas/Catervas/blob/development/docs/ADDING_A_HARNESS.md): how to add a new agent program.
+- [`AGENTS.md`](https://github.com/abdshaat/Catervas/blob/development/AGENTS.md): how changes reach the repository, and the rules for agents.
+- [`CONTRIBUTING.md`](https://github.com/abdshaat/Catervas/blob/development/CONTRIBUTING.md): how to build and test Catervas.
+- [`SECURITY.md`](https://github.com/abdshaat/Catervas/blob/development/SECURITY.md): how to report a security problem in private.
+- [`docs/ADDING_A_HARNESS.md`](https://github.com/abdshaat/Catervas/blob/development/docs/ADDING_A_HARNESS.md): how to add a new agent program.
 
 Every change goes on its own branch, into the branch `development`, by a pull request. When a change alters what a person sees or can do, change the matching page of these docs in `site/guide/` in the same pull request.

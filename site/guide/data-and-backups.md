@@ -26,10 +26,10 @@ When the key is in your keyring, start Catervas from your desktop session. If yo
 
 Catervas first counts the files. Then a bar shows how much of the backup is ready. You can leave the page and continue to work, because Catervas makes the backup on its own. To end a backup early, press **Stop**. Catervas then removes the unfinished copy.
 
-The same section lists every finished backup with its date and size. This command in a terminal does the same:
+The same section lists every finished backup with its date and size. This command in a terminal does the same. Run each command on this page in the `Catervas` folder:
 
 ```bash
-catervas backup
+scripts/catervas.sh backup
 ```
 
 A backup holds these items:
@@ -57,17 +57,17 @@ Treat each copy of a backup as you treat a password. A backup contains the key t
 To list the backups, run:
 
 ```bash
-catervas backups
+scripts/catervas.sh backups
 ```
 
 To restore a backup, run:
 
 ```bash
-catervas stop
-catervas restore <name>
+scripts/catervas.sh stop
+scripts/catervas.sh restore <name>
 ```
 
-Stop Catervas and its agents before you restore a backup. The **Copy command** button beside each backup in Settings copies its `catervas restore` command for you.
+Stop Catervas and its agents before you restore a backup. The **Copy command** button beside each backup in Settings copies its `scripts/catervas.sh restore` command for you.
 
 ## Seeing how much data Catervas keeps
 

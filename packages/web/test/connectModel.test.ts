@@ -17,7 +17,10 @@ describe("the key field of the panel Connect to a model", () => {
 
   it("refuses any other key, with words that name the two kinds", () => {
     for (const key of ["sk-proj-abc", "AIzaSyabc", "xai-abc", "sk-or-v1-abc", "hello", ""]) expect(pastedKeyKind(key), key).toBeNull();
-    for (const words of ["Builder", "Anthropic key", "Claude token", "sk-ant-api", "sk-ant-oat"]) expect(CONNECT_WORDS.refused("Builder")).toContain(words);
+    for (const words of ["Builder", "Anthropic key", "Claude token", "sk-ant-api", "sk-ant-oat"]) expect(CONNECT_WORDS.refused("Builder", false)).toContain(words);
+    // An agent that signs in to Claude itself is not asked for a token (owner, 22 December 2026).
+    expect(CONNECT_WORDS.refused("Builder", true)).toContain("sk-ant-api");
+    expect(CONNECT_WORDS.refused("Builder", true)).not.toMatch(/token|sk-ant-oat/);
   });
 
   it("says where to get an Anthropic key and a Claude token", () => {

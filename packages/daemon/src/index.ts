@@ -110,6 +110,7 @@ export {
   UpdateCheck,
   compareVersions,
   fetchLatestRelease,
+  ownCommand,
   ownInstall,
   updateLine,
   type Install,

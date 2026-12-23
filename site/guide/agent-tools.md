@@ -44,9 +44,9 @@ Documents (the pages of the Artifacts place) and design systems are both artifac
 | Tool | What it does |
 | --- | --- |
 | `list_artifacts` | Lists the documents and design systems of the workspace, with the kind, name, path and place of each. It can list one kind only, or only those whose name holds given words. |
-| `create_artifact` | Makes a document or a design system, at the top level or inside another artifact. A new design system is empty. |
+| `create_artifact` | Makes a document or a design system, at the top level or inside another artifact. A new design system is empty. With `pinned`, it also pins the artifact, when the person asks for that. |
 | `read_artifact` | Reads a document as Markdown, or one part of it. Reads a design system in short, or one section or item in full. |
-| `edit_artifact` | Changes part of an artifact. In a document, it replaces one exact passage or adds text at the end. In a design system, it changes one section. |
+| `edit_artifact` | Changes part of an artifact. In a document, it replaces one exact passage or adds text at the end. In a design system, it changes one section. With `pinned`, it pins an artifact or takes its pin away. |
 | `rewrite_artifact` | Replaces the whole text of a document. A design system has no whole text, so the agent changes it with `edit_artifact`. |
 | `rename_artifact` | Gives a document or a design system a new name. |
 | `move_artifact` | Puts an artifact inside another artifact, or at the top level. A document can sit inside a design system, and a design system inside a document. |

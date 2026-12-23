@@ -17,7 +17,7 @@
   <a href="https://docs.catervas.com"><strong>Docs</strong></a> ·
   <a href="https://docs.catervas.com/guide/getting-started">Get started</a> ·
   <a href="https://catervas.com/products/catervas">Website</a> ·
-  <a href="https://github.com/ashaat-catervas/Catervas/issues">Issues</a>
+  <a href="https://github.com/abdshaat/Catervas/issues">Issues</a>
 </p>
 
 Catervas runs on your computer. Give each project a workspace and connect the accounts that belong to it. Agents in that workspace share the project’s guides, decisions and skills. Each agent keeps its own conversations.
@@ -56,17 +56,35 @@ Catervas is free under the MIT License. Bring your own model key or plan and pay
 
 ## Get started
 
-You need Node.js 22 or newer and Git, on macOS, Linux or Windows (through WSL).
+You need Node.js 22 or newer and Git, on macOS, Linux or Windows (through WSL). Catervas builds two of its parts on your computer. If the build tools for them are missing, `scripts/start.sh` names them and offers to install them.
 
 ```bash
-git clone --branch main https://github.com/ashaat-catervas/Catervas.git
+git clone --branch main https://github.com/abdshaat/Catervas.git
 cd Catervas
 scripts/start.sh
 ```
 
-Catervas opens the dashboard in your browser. Keep its link private, because anyone with the link can use your dashboard. To stop Catervas, run `scripts/stop.sh`.
+Catervas opens the dashboard in your browser. Keep its link private, because anyone with the link can use your dashboard. To get the link again, run `scripts/start.sh` again. To stop Catervas, run `scripts/stop.sh`.
 
-New to the terminal? The [step-by-step guide](https://docs.catervas.com/guide/getting-started) starts from zero.
+### Prepare a Mac
+
+Do these steps first if your Mac does not have Node.js and Git yet. To open a terminal, press **Command (⌘) and Space**, type `Terminal`, and press **Enter**.
+
+1. Paste this command, press **Enter**, and choose **Install** in the window that opens. It installs Git and the build tools that Catervas needs. If the terminal says that the tools are already installed, go to step 2.
+
+   ```bash
+   xcode-select --install
+   ```
+
+2. Open [nodejs.org/en/download](https://nodejs.org/en/download), choose version **24** and **macOS Installer**, and open the downloaded file.
+3. When both installations are finished, open a new Terminal window and run `node --version`. A number that starts with `v22` or higher is correct.
+4. Run the three commands under [Get started](#get-started).
+
+To start Catervas again later, run `cd ~/Catervas`, then `scripts/start.sh`. If a step fails, read [When setup goes wrong](https://docs.catervas.com/guide/getting-started#when-setup-goes-wrong).
+
+### Prepare Linux or Windows
+
+The [step-by-step guide](https://docs.catervas.com/guide/getting-started) starts from zero, also for someone who is new to the terminal.
 
 ## Is it safe?
 

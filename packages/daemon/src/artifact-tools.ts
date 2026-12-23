@@ -82,12 +82,14 @@ const sheetRange = {
   limit: { type: "integer", minimum: 1, maximum: 500, description: "Sheet rows to read, from 1 to 500. Default: 100." },
 };
 
+const pinnedArg = (description: string) => ({ type: "boolean", description });
+
 /** The nine tools, in the order they are listed: before the older page tools. */
 export const ARTIFACT_TOOLS = [
   {
     name: "list_artifacts",
     description:
-      'List the workspace\'s artifacts: its documents, sheets and design systems, in the order the sidebar shows them. Each comes with its id, its kind ("document", "sheet" or "design system"), its name, its emoji (documents only), its path through the artifacts it sits inside, and in "inside" the id of the one it sits inside (null at the top level). A document someone else changed since you last read it says "changedSinceYouRead". Give "kind" to list one kind only, and "words" to list only those whose name or path holds every word; to find what documents, sheets and design systems say, use search_pages. With "deleted", it also lists the Deleted list, from which delete_artifact with "restore" brings one back. Example: {"kind": "design system"}.',
+      'List the workspace\'s artifacts: its documents, sheets and design systems, in the order the sidebar shows them. Each comes with its id, its kind ("document", "sheet" or "design system"), its name, its emoji (documents only), its path through the artifacts it sits inside, and in "inside" the id of the one it sits inside (null at the top level). A document someone else changed since you last read it says "changedSinceYouRead". Give "kind" to list one kind only, and "words" to list only those whose name or path holds every word; to find what documents, sheets and design systems say, use search_pages. With "deleted", it also lists the Deleted list, from which delete_artifact with "restore" brings one back. A pinned one says "pinned": true. Example: {"kind": "design system"}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -100,7 +102,7 @@ export const ARTIFACT_TOOLS = [
   {
     name: "create_artifact",
     description:
-      'Make a new artifact: a document, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, a sheet for rows of data (give "columns" and "rows"), or a design system, the look and voice of a project. Use it rather than a file in your project folder or another service. Put it inside any other artifact with "inside", by its id, name or path; left out, it goes at the top level. A document takes an emoji, so that the person finds it at a glance, and its first text in Markdown. In the Markdown, name another document in plain words, as each stands alone and exports on its own; write a formula as LaTeX between single dollar signs, such as $E = mc^2$ (\\$ for a dollar sign that must never start a formula), and a checklist the person ticks off as lines such as "- [ ] Send the invoice". A design system is made empty: fill it with edit_artifact, one section for each call, and read_artifact shows the sections still empty. Do not put open questions or decisions for the person in a document: ask each one with ask_the_person. Example: {"kind": "document", "name": "Launch plan", "inside": "Plan", "emoji": "🚀", "markdown": "# Launch plan\\n\\nWe launch in May."}.',
+      'Make a new artifact: a document, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, a sheet for rows of data (give "columns" and "rows"), or a design system, the look and voice of a project. Use it rather than a file in your project folder or another service. Put it inside any other artifact with "inside", by its id, name or path; left out, it goes at the top level. A document takes an emoji, so that the person finds it at a glance, and its first text in Markdown. In the Markdown, name another document in plain words, as each stands alone and exports on its own; write a formula as LaTeX between single dollar signs, such as $E = mc^2$ (\\$ for a dollar sign that must never start a formula), and a checklist the person ticks off as lines such as "- [ ] Send the invoice". A design system is made empty: fill it with edit_artifact, one section for each call, and read_artifact shows the sections still empty. Do not put open questions or decisions for the person in a document: ask each one with ask_the_person. When the person asks you to pin it, give "pinned": true. Example: {"kind": "document", "name": "Launch plan", "inside": "Plan", "emoji": "🚀", "markdown": "# Launch plan\\n\\nWe launch in May."}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -110,6 +112,7 @@ export const ARTIFACT_TOOLS = [
         ...sheetChanges,
         emoji: { type: "string", description: "For a document: one emoji, such as 📘. It may be left out." },
         markdown: { type: "string", description: "For a document: its first text, in Markdown. It may be left out." },
+        pinned: pinnedArg("True to pin it to the top of Artifacts and to the workspace's Home. Default: false. Pin only when the person asks for it."),
       },
       required: ["kind", "name"],
     },
@@ -135,7 +138,7 @@ export const ARTIFACT_TOOLS = [
   {
     name: "edit_artifact",
     description:
-      'Change part of an artifact, with the steps of its kind. For a sheet, give "revision" and a range with values or clear, or changes by ID (columns, rows, removeRows, removeColumns, rowOrder, columnOrder). Example: {"artifact":"Costs","revision":2,"range":"B2:B3","values":[[10],[15]]}. A document, which makes a new version of it: "find" an exact passage that appears once (include enough of the text around it) and "replace" it, empty to remove it, or "append" Markdown at its end. To tick a checklist item, replace "- [ ] Send the invoice" with "- [x] Send the invoice". A design system, which people see change at once in the Design System: one "section" for each call, with "items" to add or change by name (give only the fields that change), "fields" for overview and voice, "notes" for the section\'s notes, and "remove" for the names of items to delete. When the person asks you to create the design system, fill all twelve sections: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. Steps of the other kind are refused. To replace a whole document, use rewrite_artifact. Examples: {"artifact": "Launch plan", "find": "in May", "replace": "in June"}; {"artifact": "Brand", "section": "colours", "items": [{"name": "Primary", "light": "#1F6FEB", "dark": "#58A6FF"}]}.',
+      'Change part of an artifact, with the steps of its kind. For a sheet, give "revision" and a range with values or clear, or changes by ID (columns, rows, removeRows, removeColumns, rowOrder, columnOrder). Example: {"artifact":"Costs","revision":2,"range":"B2:B3","values":[[10],[15]]}. A document, which makes a new version of it: "find" an exact passage that appears once (include enough of the text around it) and "replace" it, empty to remove it, or "append" Markdown at its end. To tick a checklist item, replace "- [ ] Send the invoice" with "- [x] Send the invoice". A design system, which people see change at once in the Design System: one "section" for each call, with "items" to add or change by name (give only the fields that change), "fields" for overview and voice, "notes" for the section\'s notes, and "remove" for the names of items to delete. When the person asks you to create the design system, fill all twelve sections: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. Steps of the other kind are refused. To pin an artifact of any kind when the person asks, give "pinned": true. To replace a whole document, use rewrite_artifact. Examples: {"artifact": "Launch plan", "find": "in May", "replace": "in June"}; {"artifact": "Brand", "section": "colours", "items": [{"name": "Primary", "light": "#1F6FEB", "dark": "#58A6FF"}]}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -154,6 +157,7 @@ export const ARTIFACT_TOOLS = [
         fields: { type: "object", description: `A design system only. ${DESIGN_FIELDS_HELP}` },
         notes: { type: "string", description: "A design system only: the section's notes in Markdown, such as rules to follow and mistakes to avoid. Replaces its notes." },
         remove: { type: "array", items: { type: "string" }, description: "A design system only: names of items of the section to delete." },
+        pinned: pinnedArg('Any kind: true to pin it to the top of Artifacts and to the workspace\'s Home, alone or beside another change. To take the pin away, give false with "artifact" and nothing else. Only when the person asks for it. A sheet needs no "revision" for this.'),
       },
       required: ["artifact"],
     },
@@ -272,6 +276,14 @@ function given(args: Args, key: string): boolean {
   return true;
 }
 
+/** Whether to pin an artifact, or undefined when the call does not say. */
+function pinnedOf(args: Args): boolean | undefined {
+  const value = args.pinned;
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") throw new CatervasError(400, '"pinned" is true or false.');
+  return value;
+}
+
 function text(args: Args, key: string): string {
   const value = args[key];
   if (typeof value !== "string") throw new CatervasError(400, `"${key}" must be text.`);
@@ -380,6 +392,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
     path: item.path ?? item.name,
     version: item.version ?? 1,
     revision: item.revision,
+    ...(item.pinned !== undefined && { pinned: true }),
     // A page that starts with "Use when:", or sits inside a guide, is a guide of the Context center, not an artifact.
     ...(item.guide === true && {
       guide: true,
@@ -390,11 +403,11 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
   const systemAnswer = (id: string) => {
     const entry = items.artifactSummary(id);
     if (!entry) throw new CatervasError(404, "That design system is no longer in this workspace.");
-    return { kind: "design system" as const, id, name: entry.name, inside: entry.parentId ?? null, path: entry.path ?? entry.name, open: openLink(id, entry.name) };
+    return { kind: "design system" as const, id, name: entry.name, inside: entry.parentId ?? null, path: entry.path ?? entry.name, ...(entry.pinned !== undefined && { pinned: true }), open: openLink(id, entry.name) };
   };
   const sheetAnswer = ({ id, name, revision, version, content }: SheetItem) => {
     const entry = items.artifactSummary(id);
-    return { kind: "sheet" as const, id, name, revision, version, inside: entry?.parentId ?? null, path: entry?.path ?? name, totalRows: content.rows.length };
+    return { kind: "sheet" as const, id, name, revision, version, inside: entry?.parentId ?? null, path: entry?.path ?? name, ...(entry?.pinned !== undefined && { pinned: true }), totalRows: content.rows.length };
   };
   const readSheet = (id: string, version?: number) => {
     const { offset = 0, limit = 100 } = args;
@@ -425,6 +438,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
           ...(each.kind === "page" && { emoji: each.emoji ?? null }),
           path: each.path ?? each.name,
           inside: each.parentId ?? null,
+          ...(each.pinned !== undefined && { pinned: true }),
           // Only a document this agent has read can be changed since it read it.
           ...(each.changed && each.changed.seenVersion > 0 && { changedSinceYouRead: true }),
         }));
@@ -453,19 +467,25 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
       const kind = artifactKindOf(args.kind);
       const label = text(args, "name");
       const inside = given(args, "inside") ? named("inside").id : null;
+      const pinned = pinnedOf(args) === true;
       if (kind === "sheet") {
         if (given(args, "markdown") || given(args, "emoji")) throw new CatervasError(400, 'Give "columns" and "rows" for a sheet, not "markdown" or "emoji".');
-        return sheetAnswer(items.createSheet(groupId, label, sheetSteps(args), agentName, inside));
+        const made = items.createSheet(groupId, label, sheetSteps(args), agentName, inside);
+        if (pinned) items.setPinned(made.id, true, groupId);
+        return sheetAnswer(made);
       }
       if (Object.keys(sheetChanges).some((key) => given(args, key))) throw new CatervasError(400, 'Only a sheet takes rows or columns.');
       if (kind === "page") {
         const made = items.createPage(groupId, label, agentName, typeof args.markdown === "string" ? args.markdown : "", inside, args.emoji ?? null);
-        return documentAnswer(made);
+        if (!pinned) return documentAnswer(made);
+        items.setPinned(made.id, true, groupId);
+        return documentAnswer(items.get(made.id, groupId));
       }
       if (given(args, "markdown")) throw new CatervasError(400, 'A design system has no text, so it takes no "markdown". Make it without, then fill its sections with edit_artifact.');
       if (given(args, "emoji")) throw new CatervasError(400, 'A design system has no emoji; the sidebar draws its own symbol. Leave out "emoji".');
       const made = designSystem().createSystem(groupId, { name: label }, { name: agentName, agent: true });
       if (inside !== null) items.move(made.id, inside, groupId, undefined, agentName);
+      if (pinned) items.setPinned(made.id, true, groupId);
       return {
         ...systemAnswer(made.id),
         message: `The design system "${made.name}" was made ${placeWords(inside)}. It is empty: fill it with edit_artifact, one section for each call, and give the person the link in "open".`,
@@ -488,6 +508,21 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
     }
     case "edit_artifact": {
       const record = named();
+      const pinned = pinnedOf(args);
+      if (pinned !== undefined) {
+        const { pinned: _, ...rest } = args;
+        const changes = Object.keys(rest).some((key) => key !== "artifact" && key !== "revision" && rest[key] !== false && given(rest, key));
+        if (!changes) {
+          items.setPinned(record.id, pinned, groupId);
+          return { ...answerFor(record), message: `The ${artifactKindWord(record.kind)} "${record.name}" is ${pinned ? "now pinned" : "no longer pinned"}.` };
+        }
+        // The change first, so that one that is refused pins nothing. False beside a change comes from an agent that
+        // fills in every field, so it takes no pin away.
+        const answer = (await callArtifactTool(host, name, rest)) as object;
+        if (!pinned) return answer;
+        items.setPinned(record.id, true, groupId);
+        return { ...answer, pinned: true };
+      }
       const documentSteps = ["find", "replace", "append"].filter((key) => given(args, key));
       const systemSteps = ["section", "items", "fields", "notes", "remove"].filter((key) => given(args, key));
       if (record.kind === "sheet") {

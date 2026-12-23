@@ -80,6 +80,7 @@ import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
 import { inDesktopApp } from "./desktopApp";
 import { checkedSignInPage } from "./signInPage";
+import { forgetPin, readPins } from "./pins";
 
 export interface Toolchain {
   id: string;
@@ -3036,6 +3037,47 @@ class Store {
         ...group, items: group.items.map(item => item.id === id ? { ...item, ...patch } : item),
       }),
     }), () => call("PATCH", `/api/items/${id}`, patch));
+  }
+
+  /** Pin an artifact for everyone in the workspace, or take its pin away. */
+  async setPinned(groupId: string, itemId: string, pinned: boolean): Promise<void> {
+    const at = Date.now();
+    const done = await this.edit("item:" + itemId, state => ({
+      groups: state.groups.map(group => group.id !== groupId || !group.items ? group : {
+        ...group, items: group.items.map(item => item.id === itemId ? { ...item, pinned: pinned ? (item.pinned ?? at) : undefined } : item),
+      }),
+    }), () => call("PATCH", `/api/items/${itemId}`, { pinned }));
+    // One pinned here before the workspace kept pins must not stay behind, or it shows as pinned again.
+    if (done !== undefined) forgetPin(groupId, { kind: "item", id: itemId });
+  }
+
+  private movingPins = new Map<string, Promise<void>>();
+
+  /**
+   * Give the workspace the artifacts that were pinned in this browser before the workspace kept pins (22 December
+   * 2026), each once. One that is not taken stays in this browser and shows as before, so nothing is said about it.
+   */
+  moveOldPins(groupId: string): Promise<void> {
+    const going = this.movingPins.get(groupId);
+    if (going) return going;
+    const move = async () => {
+      for (const pin of readPins(groupId)) {
+        if (pin.kind !== "item") continue;
+        const item = this.state.groups.find(group => group.id === groupId)?.items?.find(each => each.id === pin.id);
+        if (!item) continue;
+        if (item.pinned === undefined) {
+          const now = await call<{ pinned?: number }>("PATCH", `/api/items/${pin.id}`, { pinned: true }).catch(() => null);
+          if (!now) return;
+          this.set({ groups: this.state.groups.map(group => group.id !== groupId ? group : {
+            ...group, items: group.items.map(each => each.id === pin.id ? { ...each, pinned: now.pinned } : each),
+          }) });
+        }
+        forgetPin(groupId, pin);
+      }
+    };
+    const moving = move().finally(() => this.movingPins.delete(groupId));
+    this.movingPins.set(groupId, moving);
+    return moving;
   }
 
   async renameItem(itemId: string, name: string): Promise<void> {

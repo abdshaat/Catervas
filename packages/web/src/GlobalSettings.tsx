@@ -28,6 +28,7 @@ import {
   findingSummary,
   forgetQuestion,
   gitHubAccountUsers,
+  ownCommandFrom,
   restoreCommand,
   sizeWords,
   sortFindings,
@@ -495,6 +496,7 @@ function ConnectGitHub({ first }: { first: boolean }) {
 function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; onReload: () => void }) {
   // The backup belongs to Catervas and not to this page: after a reload, or in a second window, the bar is here again.
   const [state, setState] = useState<BackupState>({ phase: "idle" });
+  const updateWith = useCatervas().update?.command;
   const [stopping, setStopping] = useState(false);
   const [lost, setLost] = useState(false);
   // An end is told only to a page that saw the backup on its way, so that no old news shows. A failure always shows.
@@ -608,7 +610,7 @@ function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; on
                         <span className="font-mono">{backup.name}</span>
                       </span>
                     </span>
-                    <CopyButton text={restoreCommand(backup.name)} label={`Copy command that puts back ${whenWords(backup.createdAt)}'s backup`} />
+                    <CopyButton text={restoreCommand(backup.name, updateWith)} label={`Copy command that puts back ${whenWords(backup.createdAt)}'s backup`} />
                   </li>
                 ))}
               </ul>
@@ -623,12 +625,12 @@ function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; on
         hint="This replaces what Catervas holds now with the backup's copy, so it is done with Catervas stopped."
       >
         <ol className="max-w-prose list-decimal space-y-1.5 pl-5 text-[13px] marker:text-ink-3">
-          <li>Stop every agent, then stop Catervas with <Kbd>catervas stop</Kbd> in a terminal.</li>
+          <li>Stop every agent, then stop Catervas with <Kbd>{ownCommandFrom(updateWith, "stop")}</Kbd> in a terminal.</li>
           <li>
             Copy the command beside the backup you want, with the <Copy size={12} aria-label="copy" className="inline align-[-1px]" /> button,
             and run it in the same terminal.
           </li>
-          <li>Start Catervas again with <Kbd>catervas start</Kbd>.</li>
+          <li>Start Catervas again with <Kbd>{ownCommandFrom(updateWith, "start")}</Kbd>.</li>
         </ol>
         <p className="mt-2 max-w-prose text-[12px] text-ink-3">
           Project folders are not touched. Anything done since the backup was made, such as new agents or new
@@ -693,7 +695,7 @@ function SetupCheck({ loaded, onRun }: { loaded: Loaded<Finding[]> | null; onRun
       title="Setup check"
       icon={<Stethoscope size={15} aria-hidden />}
       hint="Catervas looks over this computer and says what works and what needs attention."
-      info="The check looks for the programs Catervas relies on (Node.js, git and npm), the agent programs installed on this computer, GitHub sign-in, Discord, and each agent's problems and missing sign-ins. It changes nothing. It is the same check as the catervas doctor command."
+      info="The check looks for the programs Catervas relies on (Node.js, git and npm), the agent programs installed on this computer, GitHub sign-in, Discord, and each agent's problems and missing sign-ins. It changes nothing."
     >
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="plain" icon={<RefreshCw size={14} aria-hidden className={running ? "animate-spin motion-reduce:animate-none" : ""} />} disabled={running} onClick={onRun}>

@@ -10,7 +10,6 @@ You need Node.js 22 or newer and pnpm. Docker is also needed for the tests that 
 pnpm install         # fetches everything the project depends on
 pnpm test            # builds the project, then runs every test
 pnpm check-package   # installs the finished package into an empty folder and runs an agent from it
-pnpm package         # writes release/catervas-<version>.tgz
 ```
 
 `pnpm test` takes a few minutes. Run `pnpm check-package` when you change how Catervas is built or what it depends on.
@@ -24,7 +23,7 @@ Each folder under `packages/` is a separate piece of the product:
 - `runner` is the small supervisor that starts one agent's harness and keeps it going when the daemon stops.
 - `runtimes` holds the drivers that start a runner, either directly on this machine or inside a Docker container.
 - `daemon` is the background process that stores state, launches agents and serves the dashboard.
-- `cli` is the small `catervas` command that starts and stops the daemon and checks the setup.
+- `cli` is the small program behind the scripts that starts and stops the daemon and checks the setup.
 - `web` is the dashboard that you open in a browser.
 
 Outside `packages/`, `docs/` holds the guide to adding a harness, the specs and the notes on past work, `scripts/` holds the programs that build and check the installable package, and `site/` holds the user guide, published at https://docs.catervas.com, and its landing page. `site/README.md` describes how to work on it.
@@ -68,7 +67,7 @@ The user guide on the public website is kept in `site/guide/` and updated in the
 
 ## Reporting problems and asking for features
 
-Open an issue on GitHub for a fault or an idea, with the "Fault" or the "Idea" form. Say what you did, what you expected and what `catervas doctor` printed, and remove any keys or dashboard links from what you paste. A security problem is never reported in an issue: follow [`SECURITY.md`](SECURITY.md) instead.
+Open an issue on GitHub for a fault or an idea, with the "Fault" or the "Idea" form. Say what you did, what you expected and what `scripts/catervas.sh doctor` printed, and remove any keys or dashboard links from what you paste. A security problem is never reported in an issue: follow [`SECURITY.md`](SECURITY.md) instead.
 
 ## The licence of what you contribute
 

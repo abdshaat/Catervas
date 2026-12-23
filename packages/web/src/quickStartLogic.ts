@@ -80,7 +80,10 @@ export const QUICK_WORDS = {
     start: "Start your agent",
   },
   /** Shown under the steps while the browser has the page open. */
-  waiting: (name: string) => `${name} asks in your browser if your agent can use your plan. Approve there, then come back.`,
+  waiting: (name: string, refused = false) =>
+    refused
+      ? `Your browser did not open the page of ${name} by itself. Press the button, approve on that page, then come back here.`
+      : `${name} asks in your browser if your agent can use your plan. Approve there, then come back.`,
   again: "Open the page again",
   noReturn: "The page shows a code",
   paste: "Paste the code here",

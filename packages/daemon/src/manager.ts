@@ -6079,7 +6079,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const adapter = getAdapter(harnessId);
     const left = retiredProgram(harnessId);
     if (left !== null) throw new CatervasError(400, retiredProgramWords(left));
-    if (!adapter) throw new CatervasError(400, `Catervas does not know a harness called "${harnessId}".`);
+    if (!adapter) throw new CatervasError(400, `Catervas does not know an agent program called "${harnessId}".`);
     if (adapter.unsupported !== undefined) throw new CatervasError(400, adapter.unsupported);
     // One press can ask for the same program several times: for the workspace, for its agent and for the sign-in. Each
     // look starts the program, so one that was found a moment ago is not looked for again.
@@ -6102,7 +6102,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private runtime(spec: AgentSpec): RuntimeDriver {
     const runtime = this.runtimes[spec.runtime.type];
     if (!runtime) {
-      throw new CatervasError(400, `The ${spec.runtime.type} runtime is not available yet.`);
+      throw new CatervasError(
+        400,
+        spec.runtime.type === "docker"
+          ? "Docker was not found, or it is not running, so this agent cannot run in a container. Install and start Docker, then try again. An agent that runs on this computer needs no Docker."
+          : `Catervas cannot run an agent in the place "${spec.runtime.type as string}".`,
+      );
     }
     return runtime;
   }

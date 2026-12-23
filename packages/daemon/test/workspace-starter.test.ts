@@ -76,7 +76,7 @@ describe("a new workspace's agent and Welcome page", () => {
   it("refuses a program that cannot be used, before it makes the workspace", async () => {
     await expect(newWorkspace({ name: "Unknown program", welcomePage: true, firstAgent: true, agentHarness: "no-such-program" })).rejects.toMatchObject({
       status: 400,
-      message: expect.stringContaining('does not know a harness called "no-such-program"'),
+      message: expect.stringContaining('does not know an agent program called "no-such-program"'),
     });
     const groups = await client.call<GroupView[]>("GET", "/api/groups");
     expect(groups.some((group) => group.name === "Unknown program")).toBe(false);

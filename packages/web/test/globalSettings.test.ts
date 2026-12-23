@@ -102,6 +102,9 @@ describe("backups", () => {
 
   it("gives the command that puts a backup back", () => {
     expect(restoreCommand("20261114-1402")).toBe("catervas restore 20261114-1402");
+    // A copy of the repository has no `catervas` command. The update command of that copy says where it is.
+    expect(restoreCommand("20261114-1402", "cd '/home/sam/my code' && scripts/update.sh")).toBe("cd '/home/sam/my code' && scripts/catervas.sh restore 20261114-1402");
+    expect(restoreCommand("20261114-1402", "catervas update")).toBe("catervas restore 20261114-1402");
   });
 });
 

@@ -8,7 +8,7 @@
  * the person starts it, with this command or scripts/update.sh.
  */
 import { execFile, spawn } from "node:child_process";
-import { compareVersions, type Install, type Release } from "@catervas/daemon";
+import { compareVersions, ownCommand, type Install, type Release } from "@catervas/daemon";
 
 export interface UpdateSteps {
   /** This copy of Catervas, or null when it could not be found. */
@@ -103,7 +103,7 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
   // From here on the files of Catervas change, so a running Catervas stops first. Its agents keep running.
   const wasRunning = steps.running();
   if (wasRunning && !(await steps.stop())) {
-    say("Catervas did not stop, so the update did not go on. Stop it with: catervas stop. Then run the update again.");
+    say(`Catervas did not stop, so the update did not go on. Stop it with: ${ownCommand(install, "stop")}. Then run the update again.`);
     return false;
   }
   const again = install.kind === "clone" ? `cd ${install.root} && scripts/start.sh` : "catervas update";

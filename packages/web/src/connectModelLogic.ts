@@ -36,7 +36,8 @@ export const CONNECT_WORDS = {
   claudeWhere: "A Claude token starts with sk-ant-oat. With a Claude plan, the command claude setup-token prints one.",
   anthropicWhere: "An Anthropic key starts with sk-ant-api. Make one at platform.claude.com, under API keys.",
   /** Said when a pasted key is neither kind. */
-  refused: (agent: string) => `${agent} cannot use this key. Paste a Claude token (sk-ant-oat…) or an Anthropic key (sk-ant-api…).`,
+  refused: (agent: string, signsIn: boolean) =>
+    `${agent} cannot use this key. Paste ${signsIn ? "" : "a Claude token (sk-ant-oat…) or "}an Anthropic key (sk-ant-api…).`,
   starting: (agent: string) => `${agent} starts again with your key.`,
   /** Closes the panel for a person whose agent has a sign-in that Catervas does not see, such as one made in its terminal. */
   otherWay: "I signed in another way",

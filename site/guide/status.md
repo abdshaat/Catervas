@@ -6,7 +6,7 @@ description: Catervas is released, and new versions come out often. This page li
 
 Catervas is released. The first version, 0.1.0, came out on 3 December 2026, as open source under the MIT License. You install it from its repository on GitHub, as [Install Catervas](/guide/getting-started) explains.
 
-New versions come out often. When one is out, a line at the top of the dashboard opens its release note, and `catervas update` installs it.
+New versions come out often. When one is out, a line at the top of the dashboard opens its release note, and `scripts/update.sh` installs it.
 
 An automatic test suite runs the whole product against stand-ins for the agent programs, so that the tests need no account and no model. People also tried many features with real Claude Code and Codex agents on Linux.
 
@@ -21,8 +21,7 @@ These parts ran only against stand-ins. A stand-in behaves the way the service's
 
 ## What comes later
 
-- Catervas on npm, so that one command installs it. Until then, you install it from the repository.
 - Other agent programs beside Claude Code and Codex.
 - More than one user account.
 
-If something does not work for you, please tell us in [Catervas's issues on GitHub](https://github.com/ashaat-catervas/Catervas/issues).
+If something does not work for you, please tell us in [Catervas's issues on GitHub](https://github.com/abdshaat/Catervas/issues).
