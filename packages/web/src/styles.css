@@ -275,6 +275,16 @@ body {
   overflow: hidden;
 }
 
+/*
+ * `overflow: hidden` stops the mouse wheel, but a button that brings a part of a page into view still moved the
+ * whole dashboard up (23 December 2026, "Approvals" in Waiting on you). So the root holds everything placed inside
+ * it, which keeps the document as tall as the window, and `clip` lets nothing scroll the root itself.
+ */
+#root {
+  position: relative;
+  overflow: clip;
+}
+
 body {
   background: var(--color-canvas);
   color: var(--color-ink);
