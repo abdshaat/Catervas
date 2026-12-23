@@ -12,7 +12,11 @@ export type Inline =
   | { kind: "bold"; children: Inline[] }
   | { kind: "italic"; children: Inline[] }
   /** A link to a place in the dashboard itself, such as /workspaces/grp_1/board, has `inside`. */
-  | { kind: "link"; href: string; children: Inline[]; inside?: true };
+  /** A link to another file of the skill whose card is open has `file`, and its href is that file's path. */
+  | { kind: "link"; href: string; children: Inline[]; inside?: true; file?: true };
+
+/** Finds the file a link or a name in code stands for, or null. Given only where files can be opened, as on a skill's card. */
+export type FindFile = (target: string) => string | null;
 
 export interface ListItem {
   /** How far the item is indented under the one above it. */
@@ -99,8 +103,8 @@ export function pageMarkdown(source: string): string {
     .join("\n");
 }
 
-export function parseInline(source: string): Inline[] {
-  return withCharacters(readInline(source));
+export function parseInline(source: string, files?: FindFile): Inline[] {
+  return withCharacters(readInline(source, files));
 }
 
 /** The pieces with each stand-in of pageMarkdown put back as its character. */
@@ -112,20 +116,25 @@ function withCharacters(nodes: Inline[]): Inline[] {
   });
 }
 
-function readInline(text: string): Inline[] {
+function readInline(text: string, files?: FindFile): Inline[] {
   const out: Inline[] = [];
   let last = 0;
   for (const match of text.matchAll(INLINE)) {
     const index = match.index ?? 0;
     if (index > last) out.push({ kind: "text", text: text.slice(last, index) });
     const [whole, , code, strong, strongAlt, em, emAlt, label, href, bare] = match;
-    if (code !== undefined) out.push({ kind: "code", text: code });
+    if (code !== undefined) {
+      const file = files?.(code) ?? null;
+      const shown: Inline = { kind: "code", text: code };
+      out.push(file === null ? shown : { kind: "link", href: file, file: true, children: [shown] });
+    }
     else if (strong !== undefined || strongAlt !== undefined) {
-      out.push({ kind: "bold", children: parseInline((strong ?? strongAlt)!) });
+      out.push({ kind: "bold", children: parseInline((strong ?? strongAlt)!, files) });
     } else if (em !== undefined || emAlt !== undefined) {
-      out.push({ kind: "italic", children: parseInline((em ?? emAlt)!) });
+      out.push({ kind: "italic", children: parseInline((em ?? emAlt)!, files) });
     } else if (label !== undefined && href !== undefined) {
       if (safeLink(href)) out.push({ kind: "link", href, children: parseInline(label) });
+      else if (files?.(href)) out.push({ kind: "link", href: files(href)!, file: true, children: parseInline(label) });
       else if (dashboardLink(href)) out.push({ kind: "link", href, children: parseInline(label), inside: true });
       else out.push({ kind: "text", text: whole });
     } else if (bare !== undefined) {
@@ -153,7 +162,8 @@ function cells(line: string): string[] {
     .map((cell) => cell.trim().replaceAll("\\|", "|"));
 }
 
-export function parseBlocks(source: string): Block[] {
+export function parseBlocks(source: string, files?: FindFile): Block[] {
+  const read = (text: string) => parseInline(text, files);
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const blocks: Block[] = [];
   let i = 0;
@@ -182,7 +192,7 @@ export function parseBlocks(source: string): Block[] {
 
     const heading = HEADING.exec(line);
     if (heading) {
-      blocks.push({ kind: "heading", level: heading[1]!.length, content: parseInline(heading[2]!) });
+      blocks.push({ kind: "heading", level: heading[1]!.length, content: read(heading[2]!) });
       i++;
       continue;
     }
@@ -194,11 +204,11 @@ export function parseBlocks(source: string): Block[] {
     }
 
     if (line.includes("|") && i + 1 < lines.length && TABLE_DIVIDER.test(lines[i + 1]!)) {
-      const header = cells(line).map(parseInline);
+      const header = cells(line).map(read);
       const rows: Inline[][][] = [];
       i += 2;
       while (i < lines.length && lines[i]!.includes("|") && lines[i]!.trim() !== "") {
-        rows.push(cells(lines[i++]!).map(parseInline));
+        rows.push(cells(lines[i++]!).map(read));
       }
       blocks.push({ kind: "table", header, rows });
       continue;
@@ -215,13 +225,13 @@ export function parseBlocks(source: string): Block[] {
             depth: Math.min(3, Math.floor(item[1]!.length / 2)),
             ordered,
             ...(ordered && { number: Number.parseInt(item[2]!, 10) }),
-            content: parseInline(item[3]!),
+            content: read(item[3]!),
           });
           i++;
         } else if (lines[i]!.trim() !== "" && /^\s+/.test(lines[i]!) && !FENCE.test(lines[i]!) && items.length > 0) {
           // An indented line carries on the item above it.
           const previous = items[items.length - 1]!;
-          previous.content = [...previous.content, ...parseInline(` ${lines[i]!.trim()}`)];
+          previous.content = [...previous.content, ...read(` ${lines[i]!.trim()}`)];
           i++;
         } else break;
       }
@@ -232,7 +242,7 @@ export function parseBlocks(source: string): Block[] {
     if (/^\s*>/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i]!)) body.push(lines[i++]!.replace(/^\s*>\s?/, ""));
-      blocks.push({ kind: "quote", content: parseInline(body.join(" ")) });
+      blocks.push({ kind: "quote", content: read(body.join(" ")) });
       continue;
     }
 
@@ -248,7 +258,7 @@ export function parseBlocks(source: string): Block[] {
     ) {
       paragraph.push(lines[i++]!);
     }
-    blocks.push({ kind: "paragraph", content: parseInline(paragraph.join("\n")) });
+    blocks.push({ kind: "paragraph", content: read(paragraph.join("\n")) });
   }
   return blocks;
 }
