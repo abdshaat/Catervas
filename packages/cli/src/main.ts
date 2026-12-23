@@ -18,15 +18,20 @@ import {
   ownInstall,
   DEFAULT_PORT,
   updateLine,
+  updateLog,
+  updateUnderWay,
+  writeUpdateRun,
   type BackupInfo,
   type ExportManifest,
   type DaemonInfo,
   type Finding,
   type UpdateNews,
+  type UpdateRun,
 } from "@catervas/daemon";
 import { desktop } from "./desktop.js";
 import { freeRoom, startProblem } from "./start-problem.js";
 import { update } from "./update.js";
+import { dropData, keepData, returnData } from "./update-data.js";
 
 const paths = daemonPaths(catervasHome());
 const daemonEntry = fileURLToPath(import.meta.resolve("@catervas/daemon/main"));
@@ -91,7 +96,8 @@ async function sayUpdate(port: number): Promise<void> {
   }
 }
 
-async function start(foreground: boolean, open: boolean): Promise<void> {
+/** Start Catervas. `orStop` ends one that does not answer in time, so that an update can go back to the version before. */
+async function start(foreground: boolean, open: boolean, orStop = false): Promise<void> {
   const running = readInfo();
   if (running) {
     if (await healthy(running.port)) {
@@ -149,20 +155,26 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
     }
     await sleep(100);
   }
+  if (orStop && !ended) {
+    child.kill("SIGTERM");
+    for (let attempt = 0; attempt < 100 && !ended; attempt++) await sleep(100);
+    if (!ended) child.kill("SIGKILL");
+    while (!ended) await sleep(100);
+  }
   failed(fs.readFileSync(logFile).subarray(before).toString("utf8"));
 }
 
 /** Stop Catervas, and say whether it is stopped at the end. */
-async function stop(): Promise<boolean> {
+async function stop(seconds = 10): Promise<boolean> {
   const info = readInfo();
   if (!info) {
     console.log("Catervas is not running.");
     return true;
   }
   process.kill(info.pid, "SIGTERM");
-  for (let attempt = 0; attempt < 100 && readInfo(); attempt++) await sleep(100);
+  for (let attempt = 0; attempt < seconds * 10 && readInfo(); attempt++) await sleep(100);
   if (readInfo()) {
-    console.error(`Catervas did not stop within 10 seconds. It is still running as process ${info.pid}.`);
+    console.error(`Catervas did not stop within ${seconds} seconds. It is still running as process ${info.pid}.`);
     process.exitCode = 1;
     return false;
   }
@@ -349,10 +361,59 @@ function unlock(folder: string | undefined): void {
   }
 }
 
+/** Install the newest release, one update at a time, and keep how far it is for the dashboard. */
+async function updateOnce(): Promise<boolean> {
+  const other = updateUnderWay(paths.home);
+  if (other && other.pid !== process.pid) {
+    console.log(`Catervas is updated to ${other.version} already. What it does is in ${updateLog(paths.home)}`);
+    return false;
+  }
+  const install = ownInstall();
+  let run: UpdateRun | null = other;
+  let last = "";
+  const keep = (next: Partial<UpdateRun>) => {
+    run = { version: install?.version ?? "", from: install?.version ?? "", pid: process.pid, startedAt: Date.now(), phase: "checking", ...run, ...next };
+    try {
+      writeUpdateRun(paths.home, run);
+    } catch {
+      // The folder is not there yet, or cannot be written to. The update goes on without the dashboard's line.
+    }
+  };
+  // The dashboard's program ends with a word in every case, or its line would say that the update runs.
+  try {
+    const fine = await update({
+      install,
+      latest: async () => {
+        const release = await fetchLatestRelease();
+        if (release) keep({ version: release.version });
+        return release;
+      },
+      running: () => readInfo() !== null,
+      // Catervas can need longer than usual to finish what it does. Once it was told to stop, it does stop.
+      stop: () => stop(60),
+      say: (line) => {
+        last = line.trim();
+        console.log(line);
+      },
+      onPhase: (phase) => keep({ phase }),
+      keepData: () => keepData(paths.home),
+      returnData: () => returnData(paths.home),
+      dropData: () => dropData(paths.home),
+      self: process.argv[1]!,
+    });
+    if (fine) keep({ phase: "done" });
+    else keep({ phase: "failed", words: last });
+    return fine;
+  } catch (error) {
+    keep({ phase: "failed", words: `The update stopped before it was finished: ${(error as Error).message}` });
+    throw error;
+  }
+}
+
 const [command, ...flags] = process.argv.slice(2);
 switch (command) {
   case "start":
-    await start(flags.includes("--foreground"), !flags.includes("--no-open"));
+    await start(flags.includes("--foreground"), !flags.includes("--no-open"), flags.includes("--or-stop"));
     break;
   case "open": {
     const info = readInfo();
@@ -386,15 +447,7 @@ switch (command) {
     unlock(flags[0]);
     break;
   case "update": {
-    const fine = await update({
-      install: ownInstall(),
-      latest: () => fetchLatestRelease(),
-      running: () => readInfo() !== null,
-      stop,
-      say: (line) => console.log(line),
-      self: process.argv[1]!,
-    });
-    if (!fine) process.exitCode = 1;
+    if (!(await updateOnce())) process.exitCode = 1;
     break;
   }
   default:

@@ -71,6 +71,7 @@ import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place
 import { addsStep, placeAt, showAddress } from "./address";
 import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
 import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
+import { typesNow, updateRuns } from "./updateNoticeLogic";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
 import { firstPage, hostOffers, startReads } from "./hostOffers";
@@ -126,6 +127,10 @@ export interface State {
   accountRead: boolean;
   /** What Catervas last learned about a newer release of itself. Null until read, and where the host tells nothing. */
   update: UpdateNews | null;
+  /** The version that ran when this page was opened, to see when another one runs. */
+  updateFirst: string | null;
+  /** When the person pressed Update in this page, until the update ended. */
+  updatePressedAt: number | null;
   /** The service whose numbered steps for registering an app are shown, or null. */
   appSetup: { provider: AppProvider; signsIn: boolean } | null;
   /** The owner's Discord bot, as a second way to reach agents. */
@@ -381,6 +386,8 @@ class Store {
     phones: null,
     accountRead: false,
     update: null,
+    updateFirst: null,
+    updatePressedAt: null,
     appSetup: null,
     groups: [],
     selectedGroupId: null,
@@ -894,6 +901,8 @@ class Store {
       quietly<LibraryConnector[]>("/api/connectors", (connectors) => this.set({ connectors })),
       quietly<SkillInfo[]>("/api/skills", (skills) => this.set({ skills })),
       quietly<DiscordStatus>("/api/discord", (discord) => this.set({ discord })),
+      // The connection is lost when Catervas is updated, so another version possibly runs now.
+      this.state.offers.updates ? this.loadUpdate() : Promise.resolve(),
     ]);
     // The threads of every workspace read so far: a change missed while the connection was down is not lost.
     for (const groupId of Object.keys(this.state.threads)) void this.loadThreads(groupId, true);
@@ -2458,7 +2467,43 @@ class Store {
    */
   async loadUpdate(): Promise<void> {
     const update = await call<UpdateNews>("GET", "/api/update").catch(() => null);
-    if (update) this.set({ update });
+    if (update) this.takeUpdate(update);
+  }
+
+  private takeUpdate(update: UpdateNews): void {
+    const runs = updateRuns(update);
+    const updateFirst = this.state.updateFirst ?? update.current;
+    const pressed = this.state.updatePressedAt !== null;
+    this.set({ update, updateFirst, ...(!runs && { updatePressedAt: null }) });
+    if (runs) this.followUpdate();
+    // The page of the old version goes, but never while the person types. The line then offers the reload instead.
+    else if (pressed && update.current !== updateFirst && !typesNow()) window.location.reload();
+  }
+
+  private updateTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Ask how far the update is until it ended. While it has Catervas stopped nothing answers, which is no reason to stop. */
+  private followUpdate(): void {
+    if (this.updateTimer) return;
+    this.updateTimer = setTimeout(async () => {
+      const update = await call<UpdateNews>("GET", "/api/update").catch(() => null);
+      this.updateTimer = null;
+      if (update) this.takeUpdate(update);
+      else {
+        // Drawn again, so that the line can say when it takes longer than usual.
+        this.set({ update: this.state.update && { ...this.state.update } });
+        this.followUpdate();
+      }
+    }, 2_000);
+  }
+
+  /** The Update button: Catervas installs the newest release, and comes back by itself. */
+  async installUpdate(): Promise<void> {
+    if (this.state.updatePressedAt !== null) return;
+    this.set({ updatePressedAt: Date.now() });
+    const update = await this.attempt(() => call<UpdateNews>("POST", "/api/update"), "update");
+    if (update) this.takeUpdate(update);
+    else this.set({ updatePressedAt: null });
   }
 
   /** Read the apps again, waiting at most two seconds, so that a press still counts as the person's when the sign-in tab opens. */

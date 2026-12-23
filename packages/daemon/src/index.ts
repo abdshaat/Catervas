@@ -118,6 +118,7 @@ export {
   type UpdateCheckOptions,
   type UpdateNews,
 } from "./update-check.js";
+export { readUpdateRun, updateLog, updateUnderWay, writeUpdateRun, type UpdatePhase, type UpdateRun } from "./update-run.js";
 export type { LibraryConnector, SkillInfo } from "./library.js";
 export type { GitHubAccount, ListedRepository, SignInAttempt } from "./github.js";
 export type { AgentUsage } from "@catervas/runtimes";

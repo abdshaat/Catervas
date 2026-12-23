@@ -83,7 +83,7 @@ export class Catervas {
       });
     }
     onProgress({ at: "start", first: !seen.ready });
-    const connection = await Connection.open(host, archive, () => onProgress({ at: "backup" }));
+    const connection = await Connection.open(host, archive, (what) => onProgress({ at: what }));
     this.connection = connection;
     connection.once("lost", () => {
       this.connection = null;
