@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import type { DaemonPaths } from "@catervas/core";
 import { Tunnel } from "@catervas/core/tunnel";
-import { bootId, compareVersions, ownInstall, updateUnderWay, type DaemonInfo, type Install } from "@catervas/daemon";
+import { bootId, bringBack, compareVersions, ownInstall, unprovenUpdate, updateUnderWay, workedVersion, type DaemonInfo, type Install } from "@catervas/daemon";
 
 /** What the app hears first. */
 export type DesktopHello =
@@ -31,16 +31,22 @@ export type DesktopHello =
       newer: string | null;
       /** True when this command started Catervas, false when it already ran. */
       started: boolean;
+      /** True when the version the app carries did not work here, so that the one from before it was started. */
+      returned?: boolean;
       /** How long the person's shell took to say its PATH, and the start after it, in milliseconds. */
       took?: { shell: number; start: number };
     }
-  /** Said every few seconds while something takes long: the backup before an update, or an update that runs already. */
+  /** Said every few seconds while something takes long: the backup before an update and its change of the data, or an update that runs already. */
   | { type: "working"; what: "backup" | "update" }
   | { type: "problem"; text: string; log: string };
 
 const WINDOWS_DIR = /^\/mnt\/[a-z](\/|$)/i;
 const DEFAULT_PORT = 4777;
 const START_LIMIT_MS = 40_000;
+/** The first start of a new version can change much data. Cut off in the middle, that helps nobody. */
+const UPDATE_LIMIT_MS = 30 * 60_000;
+/** How often a new version that ends by itself is started before the earlier one comes back. */
+const TRIES = 3;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -120,6 +126,30 @@ function programsRunning(): string[] {
   }
 }
 
+/** The name of a ready-made copy: its version and the start of its archive's SHA-256. */
+const COPY_NAME = /^(\d+\.\d+\.\d+[\w.-]*)-[a-f0-9]{12}$/;
+
+/**
+ * The ready-made copy of Catervas from before an update, beside the one in `own`: the one of `version` where it is
+ * there, and else the newest one. Only a whole copy that is older than `own` counts. Null when there is none.
+ */
+export function earlierCopy(own: string, version: string | null): string | null {
+  const top = path.dirname(own);
+  if (path.basename(top) !== "catervas-app" || !fs.existsSync(top)) return null;
+  const real = fs.realpathSync(top);
+  const mine = COPY_NAME.exec(path.basename(own))?.[1];
+  const found = fs
+    .readdirSync(real)
+    .flatMap((name) => {
+      const its = COPY_NAME.exec(name)?.[1];
+      const folder = path.join(real, name);
+      if (!its || !mine || compareVersions(its, mine) >= 0) return [];
+      return fs.existsSync(path.join(folder, ".whole")) && fs.existsSync(path.join(folder, "bin", "catervas")) ? [{ folder, its }] : [];
+    })
+    .sort((a, b) => compareVersions(b.its, a.its));
+  return (found.find((each) => each.its === version) ?? found[0])?.folder ?? null;
+}
+
 /**
  * Remove the ready-made copies of Catervas that an update left behind, beside the one in `own`. A copy that an agent
  * still runs from is kept until that agent stops, and so is anything whose name is not that of a copy. Gives the
@@ -134,7 +164,7 @@ export function removeOldCopies(own: string, running: string[] = programsRunning
     const folder = path.join(real, name);
     // One that is being unpacked at this moment is left alone. One from an unpacking that was cut short goes.
     const unfinished = /^\.new-[a-f0-9]{12}$/.test(name) && now - fs.statSync(folder).mtimeMs > 3_600_000;
-    if (name === path.basename(own) || !(unfinished || /^\d+\.\d+\.\d+[\w.-]*-[a-f0-9]{12}$/.test(name))) continue;
+    if (name === path.basename(own) || !(unfinished || COPY_NAME.test(name))) continue;
     if (running.some((program) => program.startsWith(folder + path.sep))) continue;
     fs.rmSync(folder, { recursive: true, force: true });
     removed.push(name);
@@ -213,7 +243,8 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
   let took: { shell: number; start: number } | undefined;
   /** The person quits. What starts at this moment ends again, or it would go on without the app. */
   let leaving = false;
-  async function start(): Promise<DaemonInfo | null> {
+  /** Start Catervas, or with `copy` the one in that ready-made copy. */
+  async function start(copy: string | null = null): Promise<DaemonInfo | null> {
     if (leaving) return null;
     const began = Date.now();
     fs.mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
@@ -227,16 +258,30 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     env.CATERVAS_PORT ??= String(await freePort(DEFAULT_PORT));
     const output = fs.openSync(log, "a", 0o600);
     // The home folder, because the folder this command started in may be one of Windows, or gone after an update.
-    const child = spawn(process.execPath, [daemonEntry], { detached: true, cwd: os.homedir(), env, stdio: ["ignore", output, output] });
+    const [program, args] = copy === null ? [process.execPath, [daemonEntry]] : [path.join(copy, "bin", "catervas"), ["start", "--foreground"]];
+    const child = spawn(program, args, { detached: true, cwd: os.homedir(), env, stdio: ["ignore", output, output] });
     fs.closeSync(output);
     let ended = false;
     child.once("exit", () => (ended = true));
+    child.once("error", () => (ended = true));
     child.unref();
-    for (const until = Date.now() + START_LIMIT_MS; Date.now() < until && !ended && !leaving; await sleep(20)) {
+    let told = Date.now();
+    const limit = () => asked + (unprovenUpdate(paths.home) ? UPDATE_LIMIT_MS : START_LIMIT_MS);
+    for (; Date.now() < limit() && !ended && !leaving; await sleep(20)) {
       const info = running();
-      if (!info || !(await healthy(info.port))) continue;
-      took = { shell: asked - began, start: Date.now() - asked };
-      return info;
+      if (info && (await healthy(info.port))) {
+        took = { shell: asked - began, start: Date.now() - asked };
+        return info;
+      }
+      // The app waits only a minute without a word.
+      if (Date.now() - told < 5_000) continue;
+      told = Date.now();
+      if (unprovenUpdate(paths.home)) tunnel.send({ type: "working", what: "backup" } satisfies DesktopHello);
+    }
+    // One that hangs must not hold the data when the earlier version comes back.
+    if (!leaving && !ended && workedVersion(paths.home) !== own?.version) {
+      child.kill("SIGKILL");
+      while (!ended) await sleep(20);
     }
     if (leaving && !ended) {
       child.kill("SIGTERM");
@@ -245,11 +290,52 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     return null;
   }
 
+  /** The folder of this ready-made copy, and the file that names the one that did not work on this data. */
+  const mine = own?.kind === "ready" ? path.dirname(own.root) : null;
+  const failedFile = path.join(paths.home, "failed-update.json");
+  const didNotWork = (): boolean => {
+    try {
+      return mine !== null && (JSON.parse(fs.readFileSync(failedFile, "utf8")) as { copy?: string }).copy === path.basename(mine);
+    } catch {
+      return false;
+    }
+  };
+  let returned = false;
+
+  /**
+   * The version that the app carries did not work here. Put the data from before it back and start the copy of
+   * Catervas that worked. The new one is then tried again only when the person asks, or when a newer app comes.
+   */
+  async function goBack(): Promise<DaemonInfo | null> {
+    if (mine === null || leaving) return null;
+    const waiting = unprovenUpdate(paths.home);
+    // A version that worked here before fails for another reason, such as a port in use. The earlier one is no help.
+    const fresh = !didNotWork();
+    if (fresh && !waiting && workedVersion(paths.home) === own!.version) return null;
+    const earlier = earlierCopy(mine, waiting?.from ?? workedVersion(paths.home));
+    // Without an earlier copy the data stays as it is, and the copy of it too. The app then says what went wrong.
+    if (earlier === null) return null;
+    if (fresh) {
+      console.error(`Catervas ${own!.version} did not work. Catervas goes back to ${path.basename(earlier)}.`);
+      const info = running();
+      if (info) process.kill(info.pid, "SIGKILL");
+      for (let waited = 0; waited < 5_000 && running(); waited += 50) await sleep(50);
+      // False for one that ended before it opened the data, which is then as it was.
+      bringBack(paths.home);
+      fs.writeFileSync(failedFile, JSON.stringify({ copy: path.basename(mine), at: Date.now() }), { mode: 0o600 });
+    }
+    const back = await start(earlier);
+    returned = fresh && back !== null;
+    // Where the earlier one does not start either, the reason is not the update, so the next start tries the new one.
+    if (back === null) fs.rmSync(failedFile, { force: true });
+    return back;
+  }
+
   function hello(info: DaemonInfo, started: boolean): DesktopHello {
     const { token } = JSON.parse(fs.readFileSync(paths.auth, "utf8")) as { token: string };
     const version = info.version ?? null;
-    const newer = own && !started && (version === null || compareVersions(own.version, version) > 0) ? own.version : null;
-    return { type: "ready", port: info.port, token, version, kind: info.kind ?? null, newer, started, ...(started && took && { took }) };
+    const newer = own && (version === null || compareVersions(own.version, version) > 0) ? own.version : null;
+    return { type: "ready", port: info.port, token, version, kind: info.kind ?? null, newer, started, ...(returned && { returned }), ...(started && took && { took }) };
   }
 
   /** Whether the Catervas that runs belongs to the app, so that the app starts it again when it ends by itself. */
@@ -320,7 +406,7 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     }
     // A ready-made Catervas belongs to the app, so an older one makes way for the one the app carries now. Any other
     // Catervas was started by the person, and is replaced only when they ask. Its agents keep running either way.
-    const older = info !== null && own?.kind === "ready" && info.kind === "ready" && info.version !== undefined && compareVersions(own.version, info.version) > 0;
+    const older = info !== null && !didNotWork() && own?.kind === "ready" && info.kind === "ready" && info.version !== undefined && compareVersions(own.version, info.version) > 0;
     if (info && (replace || older)) {
       ours = false;
       if (fs.existsSync(paths.db)) await backup();
@@ -332,7 +418,12 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
       ours = own?.kind === "ready" && info.kind === "ready";
       return tunnel.send(hello(info, false));
     }
-    const started = await start();
+    if (replace) fs.rmSync(failedFile, { force: true });
+    returned = false;
+    // A new version that ended a few times before it counted as good is not started once more.
+    const update = unprovenUpdate(paths.home);
+    const tried = update !== null && update.to === own?.version ? update.tries : 0;
+    const started = didNotWork() || tried >= TRIES ? ((await goBack()) ?? (await start())) : ((await start()) ?? (await goBack()));
     if (leaving) return;
     if (started) {
       ours = true;
@@ -369,7 +460,8 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
   if (own?.kind === "ready") {
     setTimeout(() => {
       try {
-        removeOldCopies(path.dirname(own.root));
+        // The earlier copy stays until the new version works.
+        if (running()?.version === own.version && !unprovenUpdate(paths.home) && !didNotWork()) removeOldCopies(path.dirname(own.root));
       } catch (error) {
         console.error(`Old copies of Catervas stay for now: ${(error as Error).message}`);
       }

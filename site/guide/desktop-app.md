@@ -96,3 +96,5 @@ An agent without a container runs as you, so it can read your files. [Where agen
 Catervas tells you when a new release is available. Download the newest app and open it. Your workspaces stay as they are, and agents that run continue to run.
 
 If you started Catervas from the repository yourself, the app shows that Catervas. Then the line has the button **Update**, which updates it with one press.
+
+Before a new version opens your data, Catervas copies it. If the Catervas of the newest app does not work on your computer, the version from before goes on with your work as it was, and the app says so. It does not try that new version again by itself. To try it again, choose **Update Catervas to…** in the menu of its symbol.

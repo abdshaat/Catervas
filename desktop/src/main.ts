@@ -232,6 +232,14 @@ async function main(): Promise<void> {
 
   async function opened(ready: Ready): Promise<void> {
     note(`ready: Catervas ${ready.version ?? "of before the app"} (${ready.kind ?? "unknown"}), started ${ready.started} ${ready.took}`);
+    if (ready.returned) {
+      note(`the update to ${ARCHIVE.version} did not work, and Catervas ${ready.version ?? "from before"} goes on`);
+      if (Notification.isSupported()) {
+        const told = new Notification({ title: "The update did not work", body: `Catervas ${ready.version ?? "from before"} goes on with your work as it was before.`, silent: true });
+        told.on("click", show);
+        told.show();
+      }
+    }
     const next = `http://127.0.0.1:${ready.port}`;
     const same = next === origin;
     origin = next;
@@ -449,7 +457,7 @@ async function main(): Promise<void> {
   async function replace(ready: Ready): Promise<void> {
     const { index } = await asker.ask({
       title: `Update Catervas to ${ready.newer}?`,
-      text: `You started ${ready.version ? `Catervas ${ready.version}` : "an older Catervas"} yourself. The app makes a backup, stops it, and starts the newer one with the same workspaces and agents.`,
+      text: `${ready.version ? `Catervas ${ready.version}` : "An older Catervas"} runs now. The app makes a backup, stops it, and starts the newer one with the same workspaces and agents.`,
       buttons: [{ label: "Update", kind: "main" }, { label: "Not now" }],
       cancel: 1,
     });

@@ -9,10 +9,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { catervasHome, daemonPaths, setting } from "@catervas/core";
 import {
+  bringBack,
   codeMark,
   createBackup,
   listBackups,
   restoreBackup,
+  roomForUpdate,
+  unprovenUpdate,
   unlockExport,
   fetchLatestRelease,
   ownCommand,
@@ -33,7 +36,6 @@ import { commandLineOf, desktop } from "./desktop.js";
 import { runsOldCode } from "./outdated.js";
 import { freeRoom, startProblem } from "./start-problem.js";
 import { update } from "./update.js";
-import { dropData, keepData, returnData } from "./update-data.js";
 
 const paths = daemonPaths(catervasHome());
 const daemonEntry = fileURLToPath(import.meta.resolve("@catervas/daemon/main"));
@@ -153,8 +155,9 @@ async function start(foreground: boolean, open: boolean, orStop = false): Promis
   let ended = false;
   child.once("exit", () => (ended = true));
   // A start can take longer than usual, such as after an update that changes the database, or when the database is
-  // written anew to give room back to the disk. As long as Catervas works on it, it did not fail.
-  for (let attempt = 0; attempt < 1_800 && !ended; attempt++) {
+  // written anew to give room back to the disk. As long as Catervas works on it, it did not fail. The first start of a
+  // new version has more time, because a change of much data that is cut off in the middle helps nobody.
+  for (let attempt = 0; attempt < (unprovenUpdate(paths.home) ? 18_000 : 1_800) && !ended; attempt++) {
     if (attempt === 100) console.log("Catervas still prepares its data. This start takes a little longer.");
     const info = readInfo();
     if (info && (await healthy(info.port))) {
@@ -172,6 +175,33 @@ async function start(foreground: boolean, open: boolean, orStop = false): Promis
     while (!ended) await sleep(100);
   }
   failed(fs.readFileSync(logFile).subarray(before).toString("utf8"));
+  const updating = unprovenUpdate(paths.home);
+  // The update command brings the data back itself. This is for a new version that came in another way, as with git.
+  if (updating && !orStop) {
+    console.error(
+      `\nThis was the first start of Catervas ${updating.to} with your data. The data from before it is kept. ` +
+        `To put it back, before you start the earlier version again, run:\n\n  ${own("restore before-update")}`,
+    );
+  }
+}
+
+/** Wait until the Catervas that just started counts as good, which it says itself after it worked for a moment. */
+async function proven(): Promise<boolean> {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (!readInfo()) return false;
+    if (!unprovenUpdate(paths.home)) return true;
+    await sleep(100);
+  }
+  return false;
+}
+
+/** End a Catervas that does not work, without the time it has to close in the usual way, and put the data back. */
+async function returnData(): Promise<void> {
+  const info = readInfo();
+  if (info) process.kill(info.pid, "SIGKILL");
+  for (let attempt = 0; attempt < 100 && readInfo(); attempt++) await sleep(50);
+  // False where the new version ended before it opened the data, which is then as it was.
+  bringBack(paths.home);
 }
 
 /** Stop Catervas, and say whether it is stopped at the end. */
@@ -323,6 +353,15 @@ function restore(name: string | undefined): void {
     process.exitCode = 1;
     return;
   }
+  // The copy from before an update. Agents may run on, because it holds nothing of their folders.
+  if (name === "before-update") {
+    if (bringBack(paths.home)) console.log(`Your data from before the update has been put back. Start Catervas with: ${own("start")}`);
+    else {
+      console.log("There is nothing to put back: the last update worked, or it did not change your data.");
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (agentsRunning() > 0) {
     console.log(
       "Some agents are still running, and restoring would replace files they have open. " +
@@ -406,9 +445,9 @@ async function updateOnce(): Promise<boolean> {
         console.log(line);
       },
       onPhase: (phase) => keep({ phase }),
-      keepData: () => keepData(paths.home),
-      returnData: () => returnData(paths.home),
-      dropData: () => dropData(paths.home),
+      room: () => roomForUpdate(paths.home),
+      proven,
+      returnData,
       self: process.argv[1]!,
     });
     if (fine) keep({ phase: "done" });

@@ -1931,6 +1931,9 @@ const MIGRATIONS: string[] = [
    );`,
 ];
 
+/** How many steps this version knows for the layout of the data. */
+export const LAYOUT = MIGRATIONS.length;
+
 /** The number of the step that deleted every design, for its test. */
 export const DESIGNS_LEFT_STEP = MIGRATIONS.findIndex((step) => step.includes("DELETE FROM workspace_items WHERE kind = 'design';"));
 

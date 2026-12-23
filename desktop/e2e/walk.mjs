@@ -95,7 +95,11 @@ function openPackaged(...words) {
 const debug = 9333;
 function openApp(...more) {
   if (packaged) return openPackaged(`--remote-debugging-port=${debug}`, ...more);
-  return spawn(program, [`--remote-debugging-port=${debug}`, ...more], { stdio: ["ignore", "inherit", "inherit"] });
+  // The app keeps the key of its cookies in the keychain of the Mac. Without Apple's signature, each build counts as the
+  // app of another maker, and macOS then asks for the person's password before a newer one may read that key. Nobody
+  // answers here, and the app waited (seen on 23 December 2026). A signed app is tried with the real keychain.
+  const mock = process.platform === "darwin" && process.env.APPLE_FINAL !== "yes" ? ["--use-mock-keychain"] : [];
+  return spawn(program, [`--remote-debugging-port=${debug}`, ...mock, ...more], { stdio: ["ignore", "inherit", "inherit"] });
 }
 async function browserOf() {
   for (let tries = 0; ; tries++) {
@@ -314,6 +318,37 @@ try {
   await window.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 15_000 });
   check("the window shows again", (await window.evaluate(() => document.visibilityState)) === "visible");
   await shoot(window, "11-opened-again");
+
+  // ---- the next version of the app ---------------------------------------------------------
+  if (process.env.WALK_NEXT) {
+    const versionInside = () => inside(`sed -n 's/.*"version":"\\([^"]*\\)".*/\\1/p' ~/.catervas/daemon.json`);
+    const before = versionInside();
+    began = Date.now();
+    if (WINDOWS) {
+      // The person runs the newer installer while the app is open. It closes the app by itself.
+      const done = spawnSync(path.resolve(process.env.WALK_NEXT), ["/S"], { stdio: "inherit" });
+      check("the newer installer ends well over the older app", done.status === 0);
+    } else {
+      app.kill("SIGKILL");
+      program = path.resolve(process.env.WALK_NEXT);
+    }
+    await browser.close().catch(() => undefined);
+    await sleep(2_000);
+    check("the older app is closed", app.exitCode !== null || app.signalCode !== null);
+    app = openApp();
+    browser = await browserOf();
+    const newer = await pageAt(browser, dashboardUrl, 180_000);
+    await newer.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 60_000 });
+    mark("the newer app shows the same work");
+    check(`the newer Catervas runs (${before}, then ${versionInside()})`, versionInside() === "99.0.0" && before !== "99.0.0");
+    check("the agent's answer is still there", process.env.WALK_ANSWER === "no" || (await newer.evaluate(async () => {
+      const [agent] = await (await fetch("/api/agents")).json();
+      return (await fetch(`/api/agents/${agent.id}/events?after=0&limit=500`)).text();
+    })).includes("This answer came through"));
+    check("one Catervas runs after the update", inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
+    check("the data from before the update is kept", inside("ls ~/.catervas/catervas.db.before-update 2>/dev/null") !== "");
+    await shoot(newer, "12-newer-app");
+  }
 } catch (error) {
   failures.push(error.message.split("\n")[0]);
   console.log(error);

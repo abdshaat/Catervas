@@ -66,6 +66,23 @@ jobs:
       - run: pnpm --filter @catervas/site build
       # Installs the finished package into an empty folder and runs an agent from it.
       - run: node scripts/check-package.mjs
+  # Updates as a person does them: from the newest release to this code, to a good next one, and to a broken one, after
+  # which Catervas must go back by itself with all of the person's work.
+  updates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The check clones this copy, which git refuses for one without its history.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - run: node scripts/check-update.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
   # The phone app (mobile/), which is installed apart from the rest, in two parts that run at the same time. This one
   # checks its types and its pure parts, and makes the bundles for iPhone and Android.
   phone-app:
@@ -181,7 +198,7 @@ jobs:
   # when every part above passed. It runs even when one of them failed or was skipped, because GitHub counts a
   # skipped required check as passed.
   test:
-    needs: [node-tests, other-checks, from-source-on-mac, from-source-on-ubuntu, phone-app, phone-walk]
+    needs: [node-tests, other-checks, updates, from-source-on-mac, from-source-on-ubuntu, phone-app, phone-walk]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -189,10 +206,11 @@ jobs:
         env:
           NODE_TESTS: ${{ needs.node-tests.result }}
           OTHER_CHECKS: ${{ needs.other-checks.result }}
+          UPDATES: ${{ needs.updates.result }}
           MAC: ${{ needs.from-source-on-mac.result }}
           UBUNTU: ${{ needs.from-source-on-ubuntu.result }}
           PHONE_APP: ${{ needs.phone-app.result }}
           PHONE_WALK: ${{ needs.phone-walk.result }}
         run: |
-          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. From source on a Mac: $MAC. From source on a clean Ubuntu: $UBUNTU. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK."
-          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$MAC" = success ] && [ "$UBUNTU" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]
+          echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. Updates: $UPDATES. From source on a Mac: $MAC. From source on a clean Ubuntu: $UBUNTU. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK."
+          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$UPDATES" = success ] && [ "$MAC" = success ] && [ "$UBUNTU" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]

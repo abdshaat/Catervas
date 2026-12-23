@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Tunnel } from "@catervas/core/tunnel";
-import { freePort, joinPath, onPath, removeOldCopies, shellPath, stillCatervas, type DesktopHello } from "../src/desktop.js";
+import { earlierCopy, freePort, joinPath, onPath, removeOldCopies, shellPath, stillCatervas, type DesktopHello } from "../src/desktop.js";
 
 const main = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 let home: string;
@@ -205,6 +205,31 @@ describe("the copies that updates leave behind", () => {
     // A Catervas in any other place never removes anything beside itself.
     fs.mkdirSync(path.join(home, "elsewhere", names.old), { recursive: true });
     expect(removeOldCopies(path.join(home, "elsewhere", names.own), [])).toEqual([]);
+  });
+});
+
+describe("the earlier copy that Catervas goes back to", () => {
+  it("is the one of the version that worked last, and else the newest one that is whole", () => {
+    const top = path.join(home, "catervas-app");
+    const make = (name: string, whole = true, age = 0) => {
+      const folder = path.join(top, name);
+      fs.mkdirSync(path.join(folder, "bin"), { recursive: true });
+      fs.writeFileSync(path.join(folder, "bin", "catervas"), "", { mode: 0o755 });
+      if (whole) fs.writeFileSync(path.join(folder, ".whole"), "");
+      fs.utimesSync(folder, new Date(Date.now() - age), new Date(Date.now() - age));
+      return fs.realpathSync(folder);
+    };
+    const own = make("0.3.0-aaaaaaaaaaaa");
+    expect(earlierCopy(own, null)).toBeNull();
+    const second = make("0.2.0-bbbbbbbbbbbb", true, 1_000);
+    const first = make("0.1.0-cccccccccccc", true, 9_000);
+    make("0.2.5-dddddddddddd", false);
+    make("0.4.0-eeeeeeeeeeee");
+    expect(earlierCopy(own, null)).toBe(second);
+    expect(earlierCopy(own, "0.1.0")).toBe(first);
+    expect(earlierCopy(own, "0.0.9")).toBe(second);
+    // A Catervas in any other place has no copies beside it.
+    expect(earlierCopy(path.join(home, "elsewhere", "0.3.0-aaaaaaaaaaaa"), null)).toBeNull();
   });
 });
 

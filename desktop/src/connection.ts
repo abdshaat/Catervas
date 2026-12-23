@@ -14,6 +14,8 @@ export interface Ready {
   kind: "clone" | "package" | "ready" | null;
   newer: string | null;
   started: boolean;
+  /** The Catervas that the app carries did not work here, so the one from before it was started. */
+  returned: boolean;
   /** How long the start took, for the app's log. */
   took: string;
 }
@@ -29,7 +31,7 @@ export function readHello(message: unknown): Ready | Obstacle | null {
   if (said.type !== "ready") return null;
   if (!Number.isInteger(said.port) || said.port! < 1 || said.port! > 65_535 || typeof said.token !== "string" || !/^[a-f0-9]{32,}$/.test(said.token)) return null;
   const text = (value: unknown) => (typeof value === "string" ? value.slice(0, 40) : null);
-  return { port: said.port!, token: said.token, version: text(said.version), kind: text(said.kind) as Ready["kind"], newer: text(said.newer), started: said.started === true, took: JSON.stringify(said.took ?? {}).slice(0, 80) };
+  return { port: said.port!, token: said.token, version: text(said.version), kind: text(said.kind) as Ready["kind"], newer: text(said.newer), started: said.started === true, returned: said.returned === true, took: JSON.stringify(said.took ?? {}).slice(0, 80) };
 }
 
 /** Whether Catervas says that it is still at work, such as on the backup before an update. */

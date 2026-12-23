@@ -26,12 +26,15 @@ export interface UpdateSteps {
   self: string;
   /** Told what the update does now, for the dashboard. */
   onPhase?: (phase: "installing" | "starting" | "returning", version: string) => void;
-  /** Copy the database while Catervas is stopped, because a new version changes it at its first start. */
-  keepData?: () => Promise<void>;
-  /** Put that copy back, for the version from before. */
+  /**
+   * Why the copy of the data does not fit on the disk, or null when it does. The new version makes the copy itself,
+   * before it opens the data (`packages/daemon/src/before-update.ts`).
+   */
+  room?: () => string | null;
+  /** Wait until the new version worked for a moment. False when it ended before that. */
+  proven?: () => Promise<boolean>;
+  /** End what is left of a version that did not work, and put the copy of the data back for the one from before. */
   returnData?: () => Promise<void>;
-  /** Remove the copy when the new version runs. */
-  dropData?: () => Promise<void>;
   /** Run a program with its output shown to the person, and give its exit code. Tests give a stand-in. */
   run?: (program: string, args: string[], cwd: string) => Promise<number>;
 }
@@ -78,6 +81,12 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
   }
   say(`Catervas ${release.version} is available, and you have ${install.version}.`);
   if (release.notes) say(`\nWhat is new in ${release.version}:\n\n${release.notes}\n`);
+
+  const room = steps.room?.();
+  if (room) {
+    say(`Catervas copies your data before an update, and there is not enough room on the disk. ${room} Nothing was changed.`);
+    return false;
+  }
 
   /** The commit to go back to. */
   let before = "";
@@ -148,22 +157,14 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
     say(`Start it with: ${startWords}`);
     return true;
   }
-  if (install.kind === "clone") {
-    try {
-      await steps.keepData?.();
-    } catch (error) {
-      await steps.dropData?.().catch(() => undefined);
-      return goBack(`Catervas could not copy your data before the update: ${(error as Error).message}`);
-    }
-  }
   steps.onPhase?.("starting", release.version);
   const started = await run(process.execPath, [entry, "start", "--no-open", "--or-stop"], install.root);
-  if (started !== 0) {
+  if (started !== 0 || (await steps.proven?.()) === false) {
     if (install.kind === "clone") {
       try {
         await steps.returnData?.();
       } catch (error) {
-        say(`Catervas ${release.version} did not start on this computer, and the copy of your data could not be put back: ${(error as Error).message} The copy stays in the folder "before-update" of Catervas's data. Start Catervas with: ${startWords}`);
+        say(`Catervas ${release.version} did not start on this computer, and the copy of your data could not be put back: ${(error as Error).message} The copy stays in Catervas's folder, in the file "catervas.db.before-update". Start Catervas with: ${startWords}`);
         return false;
       }
       return goBack(`Catervas ${release.version} did not start on this computer.`);
@@ -171,7 +172,6 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
     say(`Catervas ${release.version} did not start. Start it with: ${startWords}`);
     return false;
   }
-  await steps.dropData?.().catch(() => undefined);
   say("Reload the dashboard in your browser to see the new version.");
   return true;
 }

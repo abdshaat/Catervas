@@ -10,6 +10,7 @@ import { catervasHome, daemonPaths, DEFAULT_OWNER, setting } from "@catervas/cor
 import { DockerRuntime, LocalRuntime } from "@catervas/runtimes";
 import { buildApi } from "./api.js";
 import { Backups } from "./backup.js";
+import { confirmUpdate, keepBeforeUpdate } from "./before-update.js";
 import { compactDatabase, compactsAtStart } from "./sql.js";
 import { Storage } from "./storage.js";
 import type { Sockets } from "./sockets.js";
@@ -33,7 +34,7 @@ import { CallLimits, NO_LIMITS, type CallLimitsOptions } from "./call-limits.js"
 import { MICROSOFT_ENDPOINTS, MicrosoftApp, type MicrosoftClient, type MicrosoftEndpoints } from "./microsoft.js";
 import { GOOGLE_ENDPOINTS, GoogleApp, type GoogleClient, type GoogleEndpoints } from "./google.js";
 import { SLACK_ENDPOINTS, SlackApp, type SlackClient, type SlackEndpoints } from "./slack-app.js";
-import { Store } from "./store.js";
+import { LAYOUT, Store } from "./store.js";
 import { Vault } from "./vault.js";
 import { systemKeyStore, type KeyStore } from "./keychain.js";
 import { Voice } from "./voice.js";
@@ -106,6 +107,7 @@ export {
 export type { VoiceService, VoiceStatus } from "./voice.js";
 export { FIRST_USES, type FirstUseChoice, type FirstUseView } from "./first-use.js";
 export { OLD_DAYS, type OldDays, type OldKind, type OldThings, type StoragePart, type StorageView } from "./storage.js";
+export { bringBack, roomForUpdate, unprovenUpdate, workedVersion, type UnprovenUpdate } from "./before-update.js";
 export { createBackup, listBackups, restoreBackup, type BackupInfo, type BackupProgress, type BackupState } from "./backup.js";
 export { systemKeyStore, type KeyStore } from "./keychain.js";
 export type { Finding } from "./doctor.js";
@@ -230,7 +232,14 @@ export interface DaemonOptions {
    * may do, and what happened that costs money. Each left out is the built-in piece.
    */
   sockets?: Partial<Sockets>;
+  /** The version that starts, for the copy of the data before an update. Tests give their own. */
+  version?: string;
+  /** How long a new version works before it counts as good. */
+  provenMs?: number;
 }
+
+/** How long a new version of Catervas works before its update counts as good (before-update.ts). */
+const PROVEN_MS = 5_000;
 
 /** Settings the owner of an installation can change, kept in config.json under Catervas's folder. */
 function readConfig(home: string): { githubClientId?: string } {
@@ -301,6 +310,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   fs.mkdirSync(paths.logs, { recursive: true });
 
+  const version = options.version ?? ownInstall()?.version ?? null;
+  if (version !== null) keepBeforeUpdate(home, version, LAYOUT);
   compactDatabase(paths.db);
   const store = new Store(paths.db);
   const local = new LocalRuntime({ catervasHome: home });
@@ -556,6 +567,10 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   const boot = bootId();
   const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now(), ...(install && { version: install.version, kind: install.kind }), ...(boot && { boot }), ...(code && { code }) };
   fs.writeFileSync(paths.info, JSON.stringify(info));
+  const proven = () => {
+    if (version !== null) confirmUpdate(home, version);
+  };
+  const provenTimer = setTimeout(proven, options.provenMs ?? PROVEN_MS).unref();
 
   let closed = false;
   return {
@@ -568,6 +583,9 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     async close() {
       if (closed) return;
       closed = true;
+      // A version that is told to stop, and does, worked until then.
+      clearTimeout(provenTimer);
+      proven();
       clearInterval(limitTimer);
       await activeLimitCheck;
       updates.stop();

@@ -155,23 +155,24 @@ describe("catervas update, in a copy of the repository", () => {
     expect(said.at(-1)).toBe("Catervas could not install 0.1.3 on this computer. Catervas 0.1.2 runs again, and your work is as it was.");
   });
 
-  it("goes back with the data from before when the new version does not start", async () => {
+  it.each([
+    ["does not start", 1, true],
+    ["starts and ends again right after", 0, false],
+  ])("goes back with the data from before when the new version %s", async (_what, code, works) => {
     const did: string[] = [];
     let starts = 0;
     const { given, said, start } = steps({
-      keepData: async () => void did.push("keep"),
+      proven: async () => works,
       returnData: async () => void did.push("return"),
-      dropData: async () => void did.push("drop"),
       run: async (_program, args) => {
         did.push(`${args.join(" ")} (${versionOf(copy)})`);
-        return args[1] === "start" && ++starts === 1 ? 1 : 0;
+        return args[1] === "start" && ++starts === 1 ? code : 0;
       },
     });
     start();
     expect(await update(given)).toBe(false);
     expect(did).toEqual([
       "scripts/build.sh (0.1.3)",
-      "keep",
       "packages/cli/dist/main.js start --no-open --or-stop (0.1.3)",
       "return",
       "scripts/build.sh (0.1.2)",
@@ -180,25 +181,21 @@ describe("catervas update, in a copy of the repository", () => {
     expect(said.at(-1)).toBe("Catervas 0.1.3 did not start on this computer. Catervas 0.1.2 runs again, and your work is as it was.");
   });
 
-  it("does not start the new version when the data could not be copied first", async () => {
-    const { given, said, ran, start } = steps({
-      keepData: async () => {
-        throw new Error("The disk is full.");
-      },
-    });
+  it("changes nothing when the disk has no room for the copy of the data", async () => {
+    const { given, said, ran, start } = steps({ room: () => "The copy needs 2.0 GB, and 1.1 GB is free." });
     start();
     expect(await update(given)).toBe(false);
-    expect(ran).toEqual(["stop", "bash scripts/build.sh", "bash scripts/build.sh", "node packages/cli/dist/main.js start --no-open"]);
+    expect(ran).toEqual([]);
     expect(versionOf(copy)).toBe("0.1.2");
-    expect(said.at(-1)).toBe("Catervas could not copy your data before the update: The disk is full. Catervas 0.1.2 runs again, and your work is as it was.");
+    expect(said.at(-1)).toBe("Catervas copies your data before an update, and there is not enough room on the disk. The copy needs 2.0 GB, and 1.1 GB is free. Nothing was changed.");
   });
 
-  it("removes the copy of the data when the new version runs", async () => {
+  it("does not bring data back when the new version works", async () => {
     const did: string[] = [];
-    const { given, start } = steps({ keepData: async () => void did.push("keep"), returnData: async () => void did.push("return"), dropData: async () => void did.push("drop") });
+    const { given, start } = steps({ proven: async () => true, returnData: async () => void did.push("return") });
     start();
     expect(await update(given)).toBe(true);
-    expect(did).toEqual(["keep", "drop"]);
+    expect(did).toEqual([]);
   });
 
   it("says how to go on when the version from before cannot be built either", async () => {
