@@ -141,6 +141,20 @@ describe("an agent's sign-in to its plan", { timeout: 60_000 }, () => {
     expect(await post(`/api/agents/${agent}/plan/sign-in`)).toMatchObject(waits);
     fs.writeFileSync(go, "");
     await expect.poll(plan, { timeout: 20_000 }).toMatchObject({ connected: true, needed: false, signingIn: null, problem: null });
+    fs.rmSync(go);
+  });
+
+  it("stays connected while the agent starts, when no source is in use yet", async () => {
+    const [agent] = (await workspace("codex")).members as [string];
+    await post(`/api/agents/${agent}/plan/sign-in`);
+    fs.writeFileSync(go, "");
+    await expect.poll(async () => (await get<PhonePlan>(`/api/agents/${agent}/plan`)).connected, { timeout: 20_000, interval: 20 }).toBe(true);
+    fs.rmSync(go);
+    // The start goes on now, and ends in a fault, because the stand-in is no whole Codex.
+    for (let look = 0; look < 40; look++) {
+      expect(await get<PhonePlan>(`/api/agents/${agent}/plan`)).toMatchObject({ connected: true, needed: false });
+      await sleep(25);
+    }
   });
 
   it("is not offered for an agent whose program signs in on the computer only", async () => {

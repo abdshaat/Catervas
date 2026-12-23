@@ -37,7 +37,8 @@ export function planOf(manager: AgentManager, agentId: string): PhonePlan {
   const kind = planKind(center);
   if (kind === null) return none;
   const own = center.sources.find((each) => each.kind === kind) ?? null;
-  const connected = center.agent.sourceId !== null;
+  // While an agent starts, the Model center names no source that it uses. One that it can use is there all the same.
+  const connected = center.agent.sourceId !== null || center.sources.some((each) => center.agent.kinds.includes(each.kind));
   // An agent that finished a reply before had a model, possibly by a sign-in that Catervas does not see.
   const needed = !connected && center.agent.answered !== true;
   if (kind === "claude") {
