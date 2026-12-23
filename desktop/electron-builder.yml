@@ -57,6 +57,8 @@ mac:
   icon: build/icon.png
   category: public.app-category.developer-tools
   hardenedRuntime: true
+  entitlements: mac/entitlements.plist
+  entitlementsInherit: mac/entitlements.plist
   extendInfo:
     NSMicrophoneUsageDescription: Catervas uses the microphone only when you dictate a message.
 dmg:

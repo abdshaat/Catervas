@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bridgeName } from "../../packages/adapters/dist/index.js";
 import { planModules, writeModules } from "./layout.mjs";
+import { signAll } from "./sign.mjs";
 import { tryIt } from "./try.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -123,6 +124,9 @@ exec "$top/node/bin/node" "$top/app/node_modules/@catervas/cli/dist/main.js" "$@
 `,
   { mode: 0o755 },
 );
+
+// Before the start below, so that what is tried is what goes out.
+if (process.platform === "darwin") for (const folder of ["node", "app", "helpers"]) signAll(path.join(stage, folder));
 
 // One start here, so that the archive brings the code as Node.js prepares it, and the first start on the person's
 // computer is as quick as the second.

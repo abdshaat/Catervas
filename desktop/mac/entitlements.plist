@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What the Mac app asks macOS for, and nothing more. Apple reads this list, so give the reason of each one here. -->
+<plist version="1.0">
+  <dict>
+    <!-- Electron runs the pages of the app with a compiler that writes code while they run. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!-- Dictation of a message. macOS asks the person before the first use. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+  </dict>
+</plist>

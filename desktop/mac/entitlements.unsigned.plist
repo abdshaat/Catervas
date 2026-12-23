@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- For a build without a Developer ID, which nobody gets. It is entitlements.plist and one more line, because macOS
+     otherwise refuses to load the libraries of an app that has no maker. -->
+<plist version="1.0">
+  <dict>
+    <!-- Electron runs the pages of the app with a compiler that writes code while they run. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!-- Dictation of a message. macOS asks the person before the first use. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+  </dict>
+</plist>

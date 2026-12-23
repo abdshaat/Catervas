@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What the Node.js inside the Mac app may do. The official one also lets other programs look into it while it runs
+     (get-task-allow), which is for debugging, and Apple refuses an app that has it. -->
+<plist version="1.0">
+  <dict>
+    <!-- Node.js runs JavaScript with a compiler that writes code while it runs. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!-- Agents build and run a person's own projects with it, and those load libraries of other makers. -->
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+  </dict>
+</plist>
