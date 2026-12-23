@@ -4,8 +4,9 @@
 //
 //   setup-window.exe <folder of the installer> <folder of the app> <size in KB> <number of the installer> <the app> <install or update>
 //
-// It writes "shown" into the folder of the installer when its window is there, and the work begins then. "done" says that the app is in its place. This program then opens the app, waits for
-// its window, and writes "closed" before it ends, so that the installer can clean up.
+// It writes "shown" into the folder of the installer when its window is there, and the work begins then. A file "done"
+// says that the app is in its place. This program then opens the app, waits for its window, and writes "closed" before
+// it ends, so that the installer can clean up.
 using System;
 using System.Diagnostics;
 using System.IO;

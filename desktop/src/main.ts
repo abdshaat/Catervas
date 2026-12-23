@@ -119,12 +119,11 @@ async function main(): Promise<void> {
     });
     shellWindow = window;
     window.setMenuBarVisibility(false);
-    if (settings.window?.maximized) window.maximize();
-    if (!visible && window.isVisible()) window.hide();
+    big = settings.window?.maximized === true;
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", (event) => event.preventDefault());
     window.once("ready-to-show", () => {
-      if (visible && !window.isDestroyed()) window.show();
+      if (visible && !window.isDestroyed()) appear(window);
     });
     for (const each of ["resize", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen", "show", "restore"] as const) window.on(each as "resize", layOut);
     window.on("focus", () => {
@@ -157,6 +156,14 @@ async function main(): Promise<void> {
     return window;
   }
 
+  /** Whether the window was maximized the last time. Electron shows a window that it makes maximal, so that waits for the first show. */
+  let big = false;
+  function appear(window: BrowserWindow): void {
+    if (big) window.maximize();
+    big = false;
+    window.show();
+  }
+
   const controls = () => ({ color: "#00000000", symbolColor: settings.dark ? "#c4c1ba" : "#3a3e45", height: TITLE_BAR - 1 });
   const keepPlace = (window: BrowserWindow) => change({ window: { ...window.getNormalBounds(), maximized: window.isMaximized() } });
 
@@ -183,7 +190,7 @@ async function main(): Promise<void> {
       layOut();
       showFrame();
       if (!shellWindow) shellOf(true);
-      else if (!shellWindow.isVisible()) shellWindow.show();
+      else if (!shellWindow.isVisible()) appear(shellWindow);
     }
     if (shellWindow && !shellWindow.isDestroyed()) shellWindow.webContents.send("setup:show", shown(progress, settings.used));
   }
@@ -384,7 +391,7 @@ async function main(): Promise<void> {
     // A connection that could not come back is tried again when the person asks for the window.
     if (!catervas.ready) void catervas.open();
     if (window.isMinimized()) window.restore();
-    window.show();
+    appear(window);
     window.focus();
   }
 
