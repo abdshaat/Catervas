@@ -281,10 +281,19 @@ function loadOrCreateToken(file: string): string {
   return token;
 }
 
+/** The mark of the code, or nothing when the files cannot be read, which is no reason not to start. */
+function markOrNothing(): string | undefined {
+  try {
+    return codeMark();
+  } catch {
+    return undefined;
+  }
+}
+
 export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> {
   const portBase = options.portBase ?? (Number(process.env.CATERVAS_PORT_BASE) || undefined);
   // Read first, while the files on the disk are still the ones that this process loaded.
-  const code = codeMark();
+  const code = markOrNothing();
   const home = options.home ?? catervasHome();
   const paths = daemonPaths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -543,7 +552,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
 
   const install = ownInstall();
   const boot = bootId();
-  const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now(), ...(install && { version: install.version, kind: install.kind }), ...(boot && { boot }), code };
+  const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now(), ...(install && { version: install.version, kind: install.kind }), ...(boot && { boot }), ...(code && { code }) };
   fs.writeFileSync(paths.info, JSON.stringify(info));
 
   let closed = false;

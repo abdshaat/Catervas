@@ -4,8 +4,10 @@
  * what the dashboard can do without when it starts.
  */
 
+import { START_WORDS } from "./startWords";
+
 /** What a person is told when a request could not reach Catervas at all. */
-export const NOT_ANSWERING = "The dashboard cannot reach Catervas. If this stays, run scripts/start.sh in the Catervas folder.";
+export const NOT_ANSWERING = START_WORDS.noAnswer;
 
 /**
  * What a person is told when what they sent got no answer. The connection can also break while Catervas runs, such as
@@ -20,7 +22,7 @@ export async function whyNotReceived(
     () => false,
   );
   if (!answers) return NOT_ANSWERING;
-  return `Catervas did not receive the whole ${what}. Try again. If it fails again, run scripts/stop.sh and then scripts/start.sh in the Catervas folder.`;
+  return `Catervas did not receive the whole ${what}. ${START_WORDS.again}`;
 }
 
 /**
