@@ -130,9 +130,9 @@ export function differentWords(category: AccessCategoryView): string | null {
  * starting levels, so agents began to ask before they send, change or delete. The Access screen shows this note the
  * first time a person opens it, and the workspace's Home shows it until it is closed or shown there.
  */
-export const FIRST_DAY_TITLE = "Your agents ask first.";
+export const FIRST_DAY_TITLE = "New: levels of access.";
 export const FIRST_DAY_WORDS =
-  "They ask before they send, change or delete with a connector. Reading goes ahead without a question. Set a category to Always allow where you want no question.";
+  "Your agents now ask before they send, change or delete with a connector. Reading still goes ahead. Set a category to Always allow where you want no question.";
 
 /** Where this browser remembers that the first-day note was shown. */
 export const FIRST_DAY_KEY = "catervas.accessLevels.firstDayShown";
