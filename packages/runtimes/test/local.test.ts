@@ -235,6 +235,13 @@ describe("running one command for a job's Run code step", () => {
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
+  it("answers a command line by line, and ends its input when nothing more is to say", async () => {
+    const talk = await runtime.run(spec, "sh", ["-c", "while read line; do echo got $line; done; echo end"], {
+      cwd: cwd(), timeoutMs: 20_000, input: "one\n", reply: (line) => (line === "got one" ? "two\n" : line === "got two" ? null : undefined),
+    });
+    expect(talk).toMatchObject({ code: 0, output: "got one\ngot two\nend\n" });
+  });
+
   it("keeps only the end of a long output", async () => {
     const result = await runtime.run(spec, "sh", ["-c", "seq 1 20000"], { cwd: cwd(), outputLimit: 100 });
     expect(result.code).toBe(0);

@@ -17,7 +17,7 @@ import { store } from "../src/store";
 const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, connectors: [], claudeConnectors: true, state: "running" } as unknown as AgentView;
 const base: ClaudeConnectorsView = { account: null, connectors: [], checkedAt: null, checking: false, signingIn: null, problem: null, justAdded: [], nothingNew: false, otherKey: false, limitedUntil: null };
 type Row = ClaudeConnectorsView["connectors"][number];
-const row = (name: string, more: Partial<Row> = {}): Row => ({ id: `srv_${name}`, name, service: name, state: "ready", on: false, usedBy: null, ...more });
+const row = (name: string, more: Partial<Row> = {}): Row => ({ id: `srv_${name}`, name, service: name, address: null, state: "ready", on: false, usedBy: null, ...more });
 const account = { email: "ada@example.com", plan: "max", endsAt: null };
 const draw = (view: Partial<ClaudeConnectorsView> | null) => {
   vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), claudeConnectors: view ? { ag_1: { ...base, ...view } } : {} });
@@ -115,6 +115,16 @@ describe("a connection that another workspace has", () => {
     expect(html).not.toContain("Connect another");
     // The workspace's own account comes first.
     expect(html.indexOf("Account of Shop")).toBeLessThan(html.indexOf("Account of Client one"));
+  });
+
+  it("names each Gmail account by its address where that is known, and says how it knows", () => {
+    const html = draw({ account, connectors: [row("Gmail", { usedBy, address: "one@example.com" }), row("Gmail 1f2e3d4c", { service: "Gmail", on: true, address: "two@example.com" })] });
+    expect(html).toContain("one@example.com");
+    expect(html).toContain("Account of Client one, not available here");
+    expect(html).toMatch(/aria-checked="true" aria-label="Gmail for Rosa, two@example.com"/);
+    expect(html).toContain("keeps only the address of the sender");
+    expect(draw({ account, connectors: [row("Gmail", { on: true, address: "two@example.com" })] })).toContain("two@example.com");
+    expect(draw({ account, connectors: [row("Notion")] })).not.toContain("sent email");
   });
 
   it("tells free accounts apart by claude.ai's own names, and offers another one when every account is taken", () => {

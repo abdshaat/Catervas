@@ -30,6 +30,8 @@ export interface ClaudeConnectorsView {
   connectors: (ClaudeConnector & {
     /** The service it is an account of, such as "Gmail" for "Gmail 1f2e3d4c". The accounts of one service show together. */
     service: string;
+    /** The email address of the mailbox, for a Gmail account that has sent an email. Null when Catervas does not know it. */
+    address: string | null;
     on: boolean;
     /** The agent of another workspace that has this connection on. A connection belongs to one workspace only. */
     usedBy: { agent: string; workspace: string | null } | null;
