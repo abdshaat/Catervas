@@ -135,6 +135,19 @@ describe("catervas desktop", () => {
     expect(fs.existsSync(path.join(home, "daemon.json"))).toBe(false);
   }, 60_000);
 
+  it("starts no second Catervas while an update has the first one stopped", async () => {
+    const port = await freePort(28_250);
+    const run = { version: "9.9.9", from: "0.1.2", pid: process.pid, startedAt: Date.now(), phase: "installing" };
+    fs.writeFileSync(path.join(home, "update-run.json"), JSON.stringify(run));
+    const app = await connect(port);
+    expect(app.hello).toEqual({ type: "working", what: "update" });
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    expect(fs.existsSync(path.join(home, "daemon.json"))).toBe(false);
+    const next = new Promise<DesktopHello>((resolve) => app.tunnel.on("message", (message) => (message as DesktopHello).type !== "working" && resolve(message as DesktopHello)));
+    fs.writeFileSync(path.join(home, "update-run.json"), JSON.stringify({ ...run, phase: "done" }));
+    expect(await next).toMatchObject({ type: "ready", port, started: true });
+  }, 60_000);
+
   it("says why when Catervas cannot start", async () => {
     const taken = net.createServer();
     await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve));
