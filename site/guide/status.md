@@ -25,4 +25,4 @@ These parts ran only against stand-ins. A stand-in behaves the way the service's
 - Other agent programs beside Claude Code and Codex.
 - More than one user account.
 
-If something does not work for you, please tell us in [Catervas's issues on GitHub](https://github.com/ashaat-catervas/Catervas/issues).
+If something does not work for you, please tell us in [Catervas's issues on GitHub](https://github.com/abdshaat/Catervas/issues).

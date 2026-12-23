@@ -10,7 +10,7 @@ import {
   type Install,
   type UpdateNews,
 } from "../src/index.js";
-import { parseRelease, updateCommand } from "../src/update-check.js";
+import { ownCommand, parseRelease, updateCommand } from "../src/update-check.js";
 import { boot, tempHome } from "./helpers.js";
 
 const HOUR = 3_600_000;
@@ -197,6 +197,15 @@ describe("what the person is told", () => {
 
   it("quotes a folder whose name holds a space", () => {
     expect(updateCommand({ root: "/home/ada/My Catervas", version: "0.1.2", kind: "clone" })).toBe("cd '/home/ada/My Catervas' && scripts/update.sh");
+  });
+
+  it("gives a copy of the repository commands of its own, because it has no `catervas` command", () => {
+    const clone: Install = { root: "/home/ada/My Catervas", version: "0.1.2", kind: "clone" };
+    expect(ownCommand(clone, "start")).toBe("cd '/home/ada/My Catervas' && scripts/start.sh");
+    expect(ownCommand(clone, "restore 1")).toBe("cd '/home/ada/My Catervas' && scripts/catervas.sh restore 1");
+    expect(ownCommand({ ...clone, kind: "package" }, "start")).toBe("catervas start");
+    expect(ownCommand(null, "open")).toBe("catervas open");
+    expect(fs.existsSync(path.join(ownInstall()!.root, "scripts", "catervas.sh"))).toBe(true);
   });
 
   it("finds this copy of Catervas, its version and how it was installed", () => {

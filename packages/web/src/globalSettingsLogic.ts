@@ -154,9 +154,18 @@ export function cleanedWords(cleaned: NonNullable<StorageView["cleaned"]>): stri
   return parts.join(" ");
 }
 
+/**
+ * A command of Catervas as the person types it here. A copy of the repository has no `catervas` command, and its update
+ * command names its folder, such as "cd /home/sam/Catervas && scripts/update.sh".
+ */
+export function ownCommandFrom(update: string | undefined, args: string): string {
+  const folder = update?.endsWith("scripts/update.sh") ? update.slice(0, -"scripts/update.sh".length) : null;
+  return folder === null ? `catervas ${args}` : `${folder}${args === "start" ? "scripts/start.sh" : `scripts/catervas.sh ${args}`}`;
+}
+
 /** The command that puts a backup back, for the person to copy. */
-export function restoreCommand(name: string): string {
-  return `catervas restore ${name}`;
+export function restoreCommand(name: string, update?: string): string {
+  return ownCommandFrom(update, `restore ${name}`);
 }
 
 const ORDER: Record<Finding["level"], number> = { problem: 0, note: 1, ok: 2 };

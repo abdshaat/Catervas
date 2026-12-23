@@ -62,3 +62,12 @@ it("goes on as soon as the agent has the Claude account, and tells what went wro
 it("gives every idea a whole request", () => {
   for (const idea of START_IDEAS) expect(idea.text.endsWith(".")).toBe(true);
 });
+
+describe("a sign-in page that the browser did not open", () => {
+  // A browser opens a tab only shortly after a press. The installation takes about a minute, so on a new computer the
+  // page never opens by itself (launch check, 23 December 2026).
+  it("says so and names the button, and does not say that the page is open", () => {
+    expect(QUICK_WORDS.waiting("Claude", true)).toMatch(/did not open the page of Claude by itself\. Press the button/);
+    expect(QUICK_WORDS.waiting("Claude")).toMatch(/asks in your browser/);
+  });
+});

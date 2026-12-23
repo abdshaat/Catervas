@@ -47,6 +47,7 @@ import { Connectors, Settings } from "./Settings";
 import { AgentJobsView } from "./JobsView";
 import { LoopsView } from "./LoopsView";
 import { SkillsPage } from "./Skills";
+import { START_WORDS } from "./startWords";
 import { store, useCatervas, type SettingsSection } from "./store";
 import { Terminal } from "./Terminal";
 import { setThemeChoice, useThemeChoice } from "./theme";
@@ -171,8 +172,8 @@ export function App() {
         title={state.phase === "offline" ? "Catervas is not answering" : "Open Catervas from its own link"}
         body={
           state.phase === "offline"
-            ? "The dashboard cannot reach Catervas on this machine. Start it again with “catervas start”, then press Try again."
-            : "For safety, the dashboard only opens from the link that Catervas prints when it starts. Run “catervas open” and use the link it gives you. You can also paste that link into this tab’s address bar."
+            ? START_WORDS.offline
+            : START_WORDS.signedOut
         }
       />
     );
@@ -496,7 +497,7 @@ function ConnectionLine({ state }: { state: ReturnType<typeof useCatervas> }) {
       <div role="status" aria-live="polite" className="notice mx-4 mt-4 flex shrink-0 items-center gap-2.5 px-3 py-2 text-[13px] md:mx-6">
         <LoaderCircle size={15} aria-hidden className="pulse shrink-0" />
         <span className="min-w-0 flex-1">
-          Lost the connection to Catervas, trying again… What you see may be out of date until it is back.
+          {START_WORDS.lost}
         </span>
       </div>
     );

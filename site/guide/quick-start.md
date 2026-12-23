@@ -26,7 +26,7 @@ Docker is optional. You need it only to run an agent inside its own container.
 Open a terminal, then paste these three lines, one at a time:
 
 ```bash
-git clone https://github.com/ashaat-catervas/Catervas.git
+git clone https://github.com/abdshaat/Catervas.git
 cd Catervas
 scripts/start.sh
 ```
@@ -49,7 +49,7 @@ If Claude Code or Codex is not on your computer, the button says **Install Claud
 
 ## 3. Connect your own AI plan
 
-1. Press **Connect Claude** or **Connect ChatGPT**. Your browser opens.
+1. Press **Connect Claude** or **Connect ChatGPT**. Your browser opens. If it does not open by itself, press **Open the sign-in page**. This is normal after an installation.
 2. Approve on the page of Claude or ChatGPT, then come back.
 
 **You see:** three steps that tick themselves, and then the chat with your agent. Your task is in it, and the agent starts to answer.

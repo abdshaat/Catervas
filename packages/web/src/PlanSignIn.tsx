@@ -60,7 +60,7 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
           <CopyButton text={signingIn.code} label="Copy code" words="Copy code" />
         </p>
       ) : (
-        <p className="text-pretty text-ink-2">{WORDS.waiting(name)}</p>
+        <p className="text-pretty text-ink-2">{WORDS.waiting(name, refused)}</p>
       )}
       <div className="mt-2.5 flex flex-wrap items-center gap-x-1 gap-y-1.5">
         <a

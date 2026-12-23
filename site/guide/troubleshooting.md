@@ -6,7 +6,9 @@ Start with:
 catervas doctor
 ```
 
-This command lists what it checked and marks each item that needs a fix. It says in plain words what each problem causes. While Catervas runs, the dashboard has the same check. To use it, open **Settings** at the foot of the sidebar and choose **Setup check**, under **Catervas**.
+If you run Catervas from the repository, there is no `catervas` command. Use `scripts/catervas.sh` in the `Catervas` folder in its place: `scripts/catervas.sh doctor`. The same is true for every `catervas` command on this page.
+
+The check lists what it looked at and marks each item that needs a fix. It says in plain words what each problem causes. While Catervas runs, the dashboard has the same check. To use it, open **Settings** at the foot of the sidebar and choose **Setup check**, under **Catervas**.
 
 ## When something you asked for fails
 
@@ -16,7 +18,7 @@ Catervas shows a notice at the top of the page. If an agent's Settings are open,
 
 ### "Catervas is not running"
 
-Start it with `catervas start`. If it still does not start, `catervas doctor` shows the reason.
+Start it with `catervas start`. If it does not start, the command says why and what to do. [When setup goes wrong](/guide/getting-started#when-setup-goes-wrong) lists each message.
 
 ### "Node.js 22 or newer is needed"
 
@@ -166,4 +168,4 @@ Then sign in again.
 
 ## Still stuck?
 
-[Open an issue on GitHub](https://github.com/ashaat-catervas/Catervas/issues). Tell us what you did, what you expected, and what `catervas doctor` printed. Remove any keys or links from the text that you paste.
+[Open an issue on GitHub](https://github.com/abdshaat/Catervas/issues). Tell us what you did, what you expected, and what `catervas doctor` printed. Remove any keys or links from the text that you paste.

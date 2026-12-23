@@ -7,14 +7,16 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { catervasHome, daemonPaths } from "@catervas/core";
+import { catervasHome, daemonPaths, setting } from "@catervas/core";
 import {
   createBackup,
   listBackups,
   restoreBackup,
   unlockExport,
   fetchLatestRelease,
+  ownCommand,
   ownInstall,
+  DEFAULT_PORT,
   updateLine,
   type BackupInfo,
   type ExportManifest,
@@ -23,10 +25,13 @@ import {
   type UpdateNews,
 } from "@catervas/daemon";
 import { desktop } from "./desktop.js";
+import { freeRoom, startProblem } from "./start-problem.js";
 import { update } from "./update.js";
 
 const paths = daemonPaths(catervasHome());
 const daemonEntry = fileURLToPath(import.meta.resolve("@catervas/daemon/main"));
+/** A command of Catervas as the person types it here. A copy of the repository has no `catervas` command. */
+const own = (args: string) => ownCommand(ownInstall(), args);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function readInfo(): DaemonInfo | null {
@@ -99,7 +104,7 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
     // and has not finished. Starting a second one beside it would only add to the trouble.
     console.error(
       `Catervas is running as process ${running.pid} but does not answer on port ${running.port}. ` +
-        `Run "catervas stop" and then start it again. If it still does not stop, end process ${running.pid}.`,
+        `Stop it, then start it again. If it still does not stop, end process ${running.pid}. This command stops it:\n\n  ${own("stop")}`,
     );
     process.exitCode = 1;
     return;
@@ -108,8 +113,22 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
     await import(daemonEntry);
     return;
   }
-  fs.mkdirSync(paths.logs, { recursive: true });
-  const log = fs.openSync(path.join(paths.logs, "daemon.log"), "a");
+  const logFile = path.join(paths.logs, "daemon.log");
+  const failed = (output: string) => {
+    const place = { home: paths.home, log: logFile, port: Number(setting("PORT") || DEFAULT_PORT), start: own("start"), catervas: own };
+    console.error(startProblem(output, place, freeRoom(paths.home)).join("\n"));
+    process.exitCode = 1;
+  };
+  let log: number;
+  try {
+    fs.mkdirSync(paths.logs, { recursive: true });
+    log = fs.openSync(logFile, "a");
+  } catch (error) {
+    failed(String(error));
+    return;
+  }
+  // The log keeps the errors of earlier starts. Only what this start adds can say why it failed.
+  const before = fs.fstatSync(log).size;
   const child = spawn(process.execPath, [daemonEntry], {
     detached: true,
     stdio: ["ignore", log, log],
@@ -130,8 +149,7 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
     }
     await sleep(100);
   }
-  console.error(`Catervas did not start. See ${path.join(paths.logs, "daemon.log")}.`);
-  process.exitCode = 1;
+  failed(fs.readFileSync(logFile).subarray(before).toString("utf8"));
 }
 
 /** Stop Catervas, and say whether it is stopped at the end. */
@@ -181,7 +199,7 @@ async function doctor(): Promise<void> {
         ? `✓ Node.js ${process.versions.node} is new enough.`
         : `✗ Node.js ${process.versions.node} is too old. Catervas needs version 22 or newer.`,
     );
-    console.log("✗ Catervas is not running, so the rest could not be checked. Start it with: catervas start");
+    console.log("✗ Catervas is not running, so the rest could not be checked. Start it with: " + own("start"));
     process.exitCode = 1;
     return;
   }
@@ -245,7 +263,7 @@ async function backup(): Promise<void> {
 
 function backups(): void {
   const found = listBackups(paths.home);
-  if (found.length === 0) console.log("There are no backups yet. Make one with: catervas backup");
+  if (found.length === 0) console.log(`There are no backups yet. Make one with: ${own("backup")}`);
   for (const entry of found) console.log(describe(entry));
 }
 
@@ -273,13 +291,13 @@ function agentsRunning(): number {
 
 function restore(name: string | undefined): void {
   if (!name) {
-    console.log("Say which backup to put back, for example: catervas restore 20261110-0712");
+    console.log(`Say which backup to put back, for example: ${own("restore 20261110-0712")}`);
     backups();
     process.exitCode = 1;
     return;
   }
   if (readInfo()) {
-    console.log("Catervas is running. Stop it first with: catervas stop");
+    console.log(`Catervas is running. Stop it first with: ${own("stop")}`);
     process.exitCode = 1;
     return;
   }
@@ -293,7 +311,7 @@ function restore(name: string | undefined): void {
   }
   try {
     restoreBackup(paths.home, name);
-    console.log(`Backup ${name} has been put back. Start Catervas with: catervas start`);
+    console.log(`Backup ${name} has been put back. Start Catervas with: ${own("start")}`);
   } catch (error) {
     console.log((error as Error).message);
     process.exitCode = 1;
@@ -339,7 +357,7 @@ switch (command) {
   case "open": {
     const info = readInfo();
     if (info) announce(info.port, !flags.includes("--no-open"));
-    else console.log("Catervas is not running. Start it with: catervas start");
+    else console.log(`Catervas is not running. Start it with: ${own("start")}`);
     break;
   }
   case "stop":

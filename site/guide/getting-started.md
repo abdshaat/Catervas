@@ -24,7 +24,7 @@ This page takes you from nothing to Catervas on your computer, with the dashboar
 | A web browser | To open the dashboard. |
 
 ::: tip Not sure what is missing?
-Once Catervas is installed, `catervas doctor` checks your setup and says in plain words what is fine and what needs fixing.
+Once Catervas is installed, `scripts/catervas.sh doctor` in the `Catervas` folder checks your setup and says in plain words what is fine and what needs fixing.
 :::
 
 ## New to the terminal? Prepare your computer first
@@ -109,18 +109,20 @@ This stops every agent and Catervas itself, then removes the Docker containers a
 
 ## Or: install the `catervas` command
 
-To use `catervas` from anywhere on your computer, build a package and install it:
+To use `catervas` from anywhere on your computer, build a package and install it. First do [Install the build tools](#install-the-build-tools). Then run these lines in the `Catervas` folder:
 
 ```bash
-pnpm install
-pnpm package
+npx --yes pnpm@10.28.0 install
+npx --yes pnpm@10.28.0 package
 npm install -g ./release/catervas-*.tgz
 catervas start
 ```
 
+If npm says `EACCES: permission denied`, Node.js is in a folder that belongs to the administrator. Run the third line again with `sudo` in front of it. Do not use `sudo` for the other lines.
+
 The `./` before `release/` matters. Without it, npm reads the path as the name of a repository and fails.
 
-Catervas is not published to npm yet, so for now the package is built from the repository first.
+Catervas is not published to npm yet, so for now the package is built from the repository first. The package named `catervas` on npm is empty. If you installed it, remove it with `npm uninstall -g catervas`.
 
 ## Updating Catervas
 
@@ -156,11 +158,13 @@ If your `Catervas` folder has no `scripts/update.sh`, your copy is older than th
 
 ## Keep the dashboard link private
 
-The link Catervas opens contains a secret that lets your browser in. Anyone who has the link can use your dashboard, so do not share it or paste it anywhere public. If you close the tab or lose the link, run:
+The link Catervas opens contains a secret that lets your browser in. Anyone who has the link can use your dashboard, so do not share it or paste it anywhere public. If you close the tab or lose the link, open a terminal in the `Catervas` folder and run:
 
 ```bash
-catervas open
+scripts/catervas.sh open
 ```
+
+If you installed the `catervas` command, run `catervas open`.
 
 ## When setup goes wrong
 
@@ -175,8 +179,15 @@ Find the last lines that the terminal printed in this table.
 | `git: command not found` | Do [Check that Git is there](#check-that-git-is-there). |
 | `scripts/start.sh: No such file or directory` | The terminal is not in the `Catervas` folder. Run `cd Catervas` first. |
 | `Catervas is already running.` | Use the link that it prints after that line. |
-| `Catervas did not start. See …daemon.log.` | Open the file it names, copy its last lines, and ask for help in [Catervas's issues on GitHub](https://github.com/abdshaat/Catervas/issues). |
-| Lines with `ERR_PNPM` or `ECONNRESET` | The download stopped. Check your internet connection and run `scripts/start.sh` again. |
+| `Catervas did not start, because another program on this computer already uses port 4777.` | Stop that program, or run the command that Catervas prints. It starts Catervas on another port. |
+| `Catervas did not start, because it may not write in its folder…` | Run the command that Catervas prints, then start Catervas again without `sudo`. |
+| `Catervas did not start, because its data file … is damaged.` | Put a backup back with the commands that Catervas prints. |
+| `Catervas did not start. The disk is full.` | Delete files that you do not need, then start Catervas again. |
+| `Catervas did not start.` and a reason that is not in this table | Open the file it names, copy its last lines, and ask for help in [Catervas's issues on GitHub](https://github.com/abdshaat/Catervas/issues). |
+| `Catervas could not download pnpm…` | Check your internet connection and run `scripts/start.sh` again. |
+| `Catervas could not install its parts.` | A download stopped. Check your internet connection and run `scripts/start.sh` again. |
+| `Catervas could not build its parts.` | Close other programs, check that the disk has free space, and run `scripts/start.sh` again. |
+| `catervas: command not found` | If you run Catervas from the repository, there is no `catervas` command. Use `scripts/catervas.sh` in the `Catervas` folder in its place. For example, `scripts/catervas.sh open`. |
 
 ## Next step
 

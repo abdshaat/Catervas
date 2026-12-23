@@ -93,4 +93,27 @@ describe.runIf(LINUX)("the tools that Catervas is built with", () => {
     expect(failed.code).toBe(1);
     expect(failed.said).toContain("python3, make and g++");
   });
+
+  it("says in plain words that a part could not be downloaded", () => {
+    for (const each of ["python3", "make", "g++"]) program(each);
+    fs.writeFileSync(path.join(dir, "refuse"), "");
+    const { code, said } = build();
+    expect(code).toBe(1);
+    expect(said).toContain("Catervas could not install its parts.");
+    expect(said).toContain("Check your internet connection, then run scripts/start.sh again.");
+    expect(said).toContain("https://github.com/abdshaat/Catervas/issues");
+  });
+
+  it("says that pnpm could not be fetched, without the helper's own error", () => {
+    for (const each of ["python3", "make", "g++"]) program(each);
+    fs.rmSync(path.join(bin, "pnpm"));
+    for (const name of ["mktemp", "chmod"]) fs.symlinkSync(["/usr/bin", "/bin"].map((each) => path.join(each, name)).find((each) => fs.existsSync(each))!, path.join(bin, name));
+    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ packageManager: "pnpm@10.28.0" }));
+    program("corepack", "#!/bin/sh\necho 'at fetch (corepack.cjs:10009:11)' >&2\nexit 1\n");
+    const { code, said } = build();
+    expect(code).toBe(1);
+    expect(said).toContain("Catervas could not download pnpm");
+    expect(said).toContain("Check your internet connection, then run scripts/start.sh again.");
+    expect(said).not.toContain("corepack.cjs");
+  });
 });
