@@ -84,7 +84,8 @@ describe("the first-day note", () => {
 
   it("uses the words of the screen design", () => {
     expect(`${FIRST_DAY_TITLE} ${FIRST_DAY_WORDS}`).toBe(
-      "New: levels of access. Your agents now ask before they send, change or delete with a connector. Reading still goes ahead. Set a category to Always allow where you want no question.",
+      // A new person never knew another behaviour, so nothing here is "new" (launch check, 23 December 2026).
+      "Your agents ask first. They ask before they send, change or delete with a connector. Reading goes ahead without a question. Set a category to Always allow where you want no question.",
     );
   });
 
