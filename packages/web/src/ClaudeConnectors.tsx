@@ -217,6 +217,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
             While a connector is on, {agent.name} thinks with this Claude plan before the other keys in its Model center. At the plan's limit, {agent.name} moves to the next key without these connectors.
           </Note>
         )}
+        {services.some((each) => each.name === "Gmail") && <Note>To show the address of a Gmail account, Catervas looks at one conversation with a sent email. It keeps only the address of the sender.</Note>}
         <Note>
           Catervas's levels of access do not cover these connectors. Claude Code asks you before it uses one, unless {agent.name}'s mode or approvals let it act alone.
         </Note>
@@ -241,6 +242,7 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
           <span className="block truncate text-[14px] leading-5 font-medium" title={name}>
             {name}
           </span>
+          {only?.address && <span className="block text-[12px] leading-5 [overflow-wrap:anywhere] text-ink-2">{only.address}</span>}
           {only ? <State agent={agent} account={only} /> : <span className="block text-[12px] leading-5 text-ink-3">{accounts.length} accounts</span>}
         </span>
         {only && only.usedBy === null && only.state === "sign-in" && (
@@ -263,14 +265,15 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
       {!only && (
         <ul className="mt-2 ml-[50px] divide-y divide-line border-t border-line">
           {accounts.map((each) => {
-            const title = each.usedBy ? `Account of ${each.usedBy.workspace ?? each.usedBy.agent}` : each.on ? `Account of ${here}` : each.name;
+            const owner = each.usedBy ? `Account of ${each.usedBy.workspace ?? each.usedBy.agent}` : null;
+            const title = each.address ?? owner ?? (each.on ? `Account of ${here}` : each.name);
             return (
               <li key={each.id} className="flex items-center gap-3.5 py-2 last:pb-0">
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] leading-5 [overflow-wrap:anywhere]">{title}</span>
-                  {each.usedBy ? <span className="block text-[12px] leading-5 text-ink-3">Not available here</span> : <State agent={agent} account={each} />}
+                  {each.usedBy ? <span className="block text-[12px] leading-5 text-ink-3">{each.address ? `${owner}, not available here` : "Not available here"}</span> : <State agent={agent} account={each} />}
                 </span>
-                <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${each.on ? `the account of ${here}` : each.name}`} />
+                <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${each.address ?? (each.on ? `the account of ${here}` : each.name)}`} />
               </li>
             );
           })}

@@ -33,11 +33,13 @@ interface Saved {
    * tells which connection each one is.
    */
   allowed?: string[];
+  /** The address of each Gmail account by its connection's id, null where no email was sent yet, and when Catervas looked. */
+  addresses: Record<string, { address: string | null; at: number }>;
   /** Where the sign-in stood in the Model center's order when it ended, so that a new one takes the same place. */
   place: number | null;
 }
 
-const EMPTY: Saved = { account: null, connectors: [], checkedAt: null, on: [], place: null };
+const EMPTY: Saved = { account: null, connectors: [], checkedAt: null, on: [], addresses: {}, place: null };
 const settingKey = (agentId: string) => `claude-connectors/${agentId}`;
 
 const SIGN_IN_MS = 10 * 60_000;
@@ -55,6 +57,15 @@ const READ_PAUSE_MS = 1_500;
  */
 const LIST_ARGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--settings", '{"syncClaudeAiPlugins":false,"syncClaudeAiSkills":false}'];
 const LIST_INPUT = ["initialize", "mcp_status"].map((subtype) => `${JSON.stringify({ type: "control_request", request_id: subtype, request: { subtype } })}\n`).join("");
+/**
+ * Claude Code tells no address of an account, so for Gmail it is the sender of a sent email (owner, 23 December 2026).
+ * The one tool call runs with no model, and only the address is kept.
+ */
+const GMAIL = "https://gmailmcp.googleapis.com/";
+const MAIL_SERVER = "mail";
+const MAIL_MS = 20_000;
+/** How long after a look that found no sent email the next one comes. */
+const NO_ADDRESS_MS = 24 * 60 * 60_000;
 /** How long a visit to claude.ai from an agent's tab counts as choosing connectors for that agent. */
 const CHOOSING_MS = 15 * 60_000;
 /** The addresses a sign-in page of Claude Code may have, so that nothing else is shown to the person as one. */
@@ -106,6 +117,48 @@ export function readConnectors(printed: string): Connection[] | null {
   return null;
 }
 
+interface Mail {
+  labelIds?: unknown;
+  sender?: unknown;
+}
+
+/** The sender of the newest sent email among these. A thread also holds what others wrote, so only the label counts. */
+function senderOf(messages: Mail[]): string | null {
+  const sent = messages.filter((each) => Array.isArray(each.labelIds) && each.labelIds.includes("SENT")).at(-1);
+  return typeof sent?.sender === "string" ? (/[^\s<>"]+@[^\s<>"]+/.exec(sent.sender)?.[0] ?? null) : null;
+}
+
+/**
+ * The talk with Claude Code that finds the address: one thread with a sent email, and that thread whole when the
+ * search shows only its newest emails. `address` stays undefined when the mailbox could not be read.
+ */
+function addressTalk(): { input: string; reply: (line: string) => string | null | undefined; found: { address: string | null | undefined } } {
+  const found: { address: string | null | undefined } = { address: undefined };
+  const ask = (id: string, request: object) => `${JSON.stringify({ type: "control_request", request_id: id, request })}\n`;
+  const call = (tool: string, args: object) => ask(tool, { subtype: "mcp_call", server: MAIL_SERVER, tool: `mcp__${MAIL_SERVER}__${tool}`, arguments: args });
+  const reply = (line: string): string | null | undefined => {
+    let answer: { request_id?: string; subtype?: string; response?: { structuredContent?: { threads?: { id?: unknown; messages?: Mail[] }[]; messages?: Mail[] } } } | undefined;
+    try {
+      answer = (JSON.parse(line) as { response?: typeof answer }).response;
+    } catch {
+      return undefined;
+    }
+    const content = answer?.response?.structuredContent;
+    if (answer?.request_id === "search_threads") {
+      if (answer.subtype !== "success" || !content) return null;
+      const [thread] = content.threads ?? [];
+      found.address = senderOf(thread?.messages ?? []);
+      return found.address === null && typeof thread?.id === "string" ? call("get_thread", { threadId: thread.id }) : null;
+    }
+    if (answer?.request_id === "get_thread") {
+      found.address = answer.subtype === "success" && content ? senderOf(content.messages ?? []) : undefined;
+      return null;
+    }
+    return undefined;
+  };
+  return { input: ask("initialize", { subtype: "initialize" }) + call("search_threads", { query: "in:sent from:me", pageSize: 1 }), reply, found };
+}
+
 /** What claude.ai adds to the name of a further account of one service, such as "Gmail 1f2e3d4c" (seen on 22 December 2026). */
 const FURTHER_ACCOUNT = / (?:[0-9a-f]{8}|\(\d+\))$/;
 
@@ -138,7 +191,7 @@ export interface ClaudeConnectorsHost {
   hostSetting(key: string): string | null;
   setHostSetting(key: string, value: string): void;
   /** Run one of Claude Code's own commands in the agent's environment. `input` is what it reads. */
-  run(agentId: string, args: string[], timeoutMs: number, more?: { env: Record<string, string>; input: string }): Promise<RunResult>;
+  run(agentId: string, args: string[], timeoutMs: number, more?: { env: Record<string, string>; input: string; reply?: (line: string) => string | null | undefined }): Promise<RunResult>;
   /** Start its sign-in. `pages` is the file that the page to open is written into. */
   signIn(agentId: string): Promise<{ terminal: AgentTerminal; pages: string }>;
   /** Keep the sign-in in the agent's Model center as one of its sources, at its former place when it had one. Nothing changes when it is there. */
@@ -201,9 +254,14 @@ export class ClaudeConnectors {
     const live = this.of(agentId);
     const on = new Set(saved.on);
     const taken = this.taken(agentId);
+    const address = (id: string) => saved.addresses[id]?.address ?? taken.get(id)?.address ?? null;
+    const usedBy = (id: string) => {
+      const other = taken.get(id);
+      return other ? { agent: other.agent, workspace: other.workspace } : null;
+    };
     return {
       account: saved.account,
-      connectors: saved.connectors.map(({ id, name, url, state }) => ({ id, name, service: serviceOf({ name, url }, saved.connectors), state, on: on.has(id), usedBy: taken.get(id) ?? null })),
+      connectors: saved.connectors.map(({ id, name, url, state }) => ({ id, name, service: serviceOf({ name, url }, saved.connectors), address: address(id), state, on: on.has(id), usedBy: usedBy(id) })),
       checkedAt: saved.checkedAt,
       checking: live.reading > 0,
       signingIn: live.signingIn ? { page: live.signingIn.page, codePage: live.signingIn.codePage } : null,
@@ -215,9 +273,12 @@ export class ClaudeConnectors {
   }
 
   /** The connections that agents of other workspaces have on, by id. An id is claude.ai's own, so it is the same in each. */
-  private taken(agentId: string): Map<string, { agent: string; workspace: string | null }> {
-    const taken = new Map<string, { agent: string; workspace: string | null }>();
-    for (const { id, agent, workspace } of this.host.elsewhere(agentId)) for (const on of this.read(id).on) taken.set(on, { agent, workspace });
+  private taken(agentId: string): Map<string, { agent: string; workspace: string | null; address: string | null }> {
+    const taken = new Map<string, { agent: string; workspace: string | null; address: string | null }>();
+    for (const { id, agent, workspace } of this.host.elsewhere(agentId)) {
+      const { on, addresses } = this.read(id);
+      for (const each of on) taken.set(each, { agent, workspace, address: addresses[each]?.address ?? null });
+    }
     return taken;
   }
 
@@ -380,7 +441,39 @@ export class ClaudeConnectors {
         return this.view(agentId);
       });
     live.queue = done;
+    this.lookForAddresses(agentId);
     return done;
+  }
+
+  /** After what is under way, so that nobody waits for it. A mailbox that cannot be read shows without its address. */
+  private lookForAddresses(agentId: string): void {
+    const live = this.of(agentId);
+    live.queue = live.queue.then(() => this.readAddresses(agentId)).catch(() => undefined);
+  }
+
+  /** Learn the addresses of the Gmail accounts that this agent has on, or that the person has to tell apart. */
+  private async readAddresses(agentId: string): Promise<void> {
+    const { account, connectors, on, addresses } = this.read(agentId);
+    if (account === null) return;
+    const taken = this.taken(agentId);
+    const mail = connectors.filter((each) => each.url.startsWith(GMAIL));
+    for (const { id, url, state } of mail) {
+      const known = addresses[id];
+      if (state !== "ready" || taken.has(id) || (!on.includes(id) && mail.length < 2)) continue;
+      if (known && (known.address !== null || this.now() - known.at < NO_ADDRESS_MS)) continue;
+      const { input, reply, found } = addressTalk();
+      const server = JSON.stringify({ mcpServers: { [MAIL_SERVER]: { type: ACCOUNT_TYPE, url, id } } });
+      await this.host.run(agentId, [...LIST_ARGS, "--strict-mcp-config", "--mcp-config", server], MAIL_MS, {
+        env: { ENABLE_CLAUDEAI_MCP_SERVERS: "false", MCP_CONNECTION_NONBLOCKING: "0" },
+        input,
+        reply,
+      });
+      // Read after the wait: the person can sign out or press a switch meanwhile.
+      const now = this.read(agentId);
+      if (found.address === undefined || now.account?.email !== account.email) continue;
+      this.write(agentId, { ...now, addresses: { ...now.addresses, [id]: { address: found.address, at: this.now() } } });
+      if (found.address !== null) this.changedEverywhere(agentId);
+    }
   }
 
   /** Answers whether the list was read. */
@@ -471,6 +564,7 @@ export class ClaudeConnectors {
       this.write(agentId, { ...saved, on: on ? [...saved.on, id] : saved.on.filter((each) => each !== id) });
       this.changedEverywhere(agentId);
       this.host.restart(agentId);
+      if (on) this.lookForAddresses(agentId);
     }
     return this.view(agentId);
   }

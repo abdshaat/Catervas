@@ -3,6 +3,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 import { NODE_COMMAND, type LaunchSpec } from "@catervas/adapters";
 import {
   agentPaths,
@@ -524,7 +525,17 @@ export class LocalRuntime implements RuntimeDriver {
       });
       // A command that ends before it read everything is no fault of its own.
       child.stdin?.on("error", () => undefined);
-      child.stdin?.end(options.input);
+      const { reply } = options;
+      if (reply && options.input !== undefined) {
+        child.stdin?.write(options.input);
+        if (child.stdout) {
+          readline.createInterface({ input: child.stdout }).on("line", (line) => {
+            const next = reply(line);
+            if (next === null) child.stdin?.end();
+            else if (next !== undefined) child.stdin?.write(next);
+          });
+        }
+      } else child.stdin?.end(options.input);
       let output = "";
       let timedOut = false;
       // Twice the limit is held before it is cut, so that a command that prints a lot is not cut on every chunk.

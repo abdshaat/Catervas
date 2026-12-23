@@ -2254,9 +2254,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return { spec, command: detected.path, cwd: paths.workspace, env: { ...adapter.profileEnv?.(paths, detected), ...this.agentEnv(spec) } };
   }
 
-  private async runClaude(agentId: string, args: string[], timeoutMs: number, more?: { env: Record<string, string>; input: string }): Promise<RunResult> {
+  private async runClaude(agentId: string, args: string[], timeoutMs: number, more?: { env: Record<string, string>; input: string; reply?: (line: string) => string | null | undefined }): Promise<RunResult> {
     const { spec, command, cwd, env } = await this.claudeProgram(agentId);
-    return this.runtime(spec).run(spec, command, args, { cwd, env: { ...env, ...more?.env }, ...(more && { input: more.input }), timeoutMs, outputLimit: 400_000 });
+    return this.runtime(spec).run(spec, command, args, { cwd, env: { ...env, ...more?.env }, ...(more && { input: more.input }), ...(more?.reply && { reply: more.reply }), timeoutMs, outputLimit: 400_000 });
   }
 
   /** Claude Code's sign-in, which hands the page to open to a program of Catervas's in place of a browser. */
