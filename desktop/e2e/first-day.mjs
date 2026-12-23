@@ -143,7 +143,7 @@ try {
   powershell(`& '${path.resolve("e2e/film.ps1")}' -To '${path.join(shots, "film-stopped")}' -Seconds 1`);
 }
 console.log("---- app.log");
-const log = path.join(process.env.APPDATA, "catervas-desktop", "logs", "app.log");
+const log = path.join(process.env.APPDATA, "Catervas", "logs", "app.log");
 if (fs.existsSync(log)) console.log(fs.readFileSync(log, "utf8"));
 if (failures.length > 0) {
   console.log(`\n${failures.length} failed:\n- ${failures.join("\n- ")}`);
