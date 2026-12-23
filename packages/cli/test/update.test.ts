@@ -64,6 +64,12 @@ function steps(more: Partial<UpdateSteps> = {}) {
       running = false;
       return true;
     },
+    room: () => null,
+    bringBack: () => {
+      ran.push("bring back the data");
+      return true;
+    },
+    proven: async () => true,
     say: (line) => said.push(line),
     self: "/usr/lib/node_modules/catervas/bin/catervas.mjs",
     run: async (program, args) => {
@@ -84,10 +90,10 @@ describe("catervas update, in a copy of the repository", () => {
     expect(versionOf(copy)).toBe("0.1.3");
     expect(git(copy, "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "v0.1.3^{commit}"));
     expect(git(copy, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
-    expect(ran).toEqual(["bash scripts/build.sh"]);
+    // Also when it did not run before: only a start shows that the new version works with the person's data.
+    expect(ran).toEqual(["bash scripts/build.sh", "node packages/cli/dist/main.js start --no-open"]);
     expect(said[0]).toBe("Catervas 0.1.3 is available, and you have 0.1.2.");
     expect(said[1]).toContain("- Pages open faster.");
-    expect(said.at(-1)).toBe(`Start it with: cd ${copy} && scripts/start.sh`);
   });
 
   it("stops a running Catervas first and starts the new one afterwards", async () => {
@@ -138,12 +144,67 @@ describe("catervas update, in a copy of the repository", () => {
     expect(versionOf(copy)).toBe("0.1.2");
   });
 
-  it("says how to go on when the build fails, and does not start Catervas", async () => {
-    const { given, said, ran, start } = steps({ run: async () => 1 });
+  /** A run where the commands of the new version end with an error, and those of the old one work. */
+  const broken = (fails: (line: string) => boolean) => {
+    const made = steps({
+      run: async (program, args) => {
+        const line = [program === process.execPath ? "node" : program, ...args].join(" ");
+        made.ran.push(`${versionOf(copy)}: ${line}`);
+        return versionOf(copy) === "0.1.3" && fails(line) ? 1 : 0;
+      },
+    });
+    return made;
+  };
+
+  it("goes back to the old version when the new one does not start, with the data from before", async () => {
+    const { given, said, ran, start } = broken((line) => line.includes(" start "));
     start();
     expect(await update(given)).toBe(false);
-    expect(ran).toEqual(["stop"]);
-    expect(said.at(-1)).toContain(`Catervas is stopped. Read the lines above for the reason, then run: cd ${copy} && scripts/start.sh`);
+    expect(ran).toEqual([
+      "stop",
+      "0.1.3: bash scripts/build.sh",
+      "0.1.3: node packages/cli/dist/main.js start --no-open",
+      "bring back the data",
+      "0.1.2: bash scripts/build.sh",
+      "0.1.2: node packages/cli/dist/main.js start --no-open",
+    ]);
+    expect(git(copy, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    expect(git(copy, "status", "--porcelain")).toBe("");
+    expect(said.at(-1)).toBe("Catervas 0.1.3 did not work here, so Catervas 0.1.2 runs again, with your work as it was before the update. Try the next release.");
+  });
+
+  it("goes back when the new version starts and ends again right after", async () => {
+    const { given, ran } = steps({ proven: async () => false });
+    expect(await update(given)).toBe(false);
+    // It can still be there in part, so it is stopped before its data is replaced.
+    expect(ran.slice(2, 4)).toEqual(["stop", "bring back the data"]);
+    expect(versionOf(copy)).toBe("0.1.2");
+  });
+
+  it("goes back when the new version cannot be built", async () => {
+    const { given, said, ran, start } = broken((line) => line.includes("build.sh"));
+    start();
+    expect(await update(given)).toBe(false);
+    expect(ran.slice(0, 2)).toEqual(["stop", "0.1.3: bash scripts/build.sh"]);
+    expect(ran.at(-1)).toBe("0.1.2: node packages/cli/dist/main.js start --no-open");
+    expect(versionOf(copy)).toBe("0.1.2");
+    expect(said.at(-1)).toMatch(/Catervas 0\.1\.2 runs again/);
+  });
+
+  it("says how to go on when the old version does not start either", async () => {
+    const { given, said, start } = steps({ run: async () => 1 });
+    start();
+    expect(await update(given)).toBe(false);
+    expect(said.at(-1)).toBe(`Catervas went back to 0.1.2, but it did not start. Read the lines above for the reason, then run: cd ${copy} && scripts/start.sh`);
+  });
+
+  it("changes nothing when the disk has no room for the copy of the data", async () => {
+    const { given, said, ran, start } = steps({ room: () => "The copy needs 2.0 GB, and 1.1 GB is free." });
+    start();
+    expect(await update(given)).toBe(false);
+    expect(ran).toEqual([]);
+    expect(versionOf(copy)).toBe("0.1.2");
+    expect(said.at(-1)).toBe("Catervas copies your data before each update, and there is not enough room for that. The copy needs 2.0 GB, and 1.1 GB is free. Nothing was changed.");
   });
 
   it("says so when GitHub cannot be reached, and changes nothing", async () => {
@@ -168,6 +229,19 @@ describe("catervas update, for an installed package", () => {
     expect(await update(given)).toBe(true);
     expect(ran).toEqual(["stop", `npm install -g ${packageUrl}`, "node /usr/lib/node_modules/catervas/bin/catervas.mjs start --no-open"]);
     expect(said).toContain("\nCatervas 0.1.3 is installed.");
+  });
+
+  it("goes back to the package of the old version when the new one does not start", async () => {
+    const { given, said, ran, start } = steps({ install, latest: async () => release("0.1.3", { packageUrl }), proven: async () => false });
+    start();
+    expect(await update(given)).toBe(false);
+    expect(ran.slice(3)).toEqual([
+      "stop",
+      "bring back the data",
+      "npm install -g https://github.com/abdshaat/Catervas/releases/download/v0.1.2/catervas-0.1.2.tgz",
+      "node /usr/lib/node_modules/catervas/bin/catervas.mjs start --no-open",
+    ]);
+    expect(said.at(-1)).toMatch(/Catervas 0\.1\.2 runs again/);
   });
 
   it("waits for a release that has no package yet", async () => {
