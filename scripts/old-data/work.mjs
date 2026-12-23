@@ -96,8 +96,7 @@ export async function check(call) {
   for (const text of [FIRST, SECOND]) if (!said.includes(`echo: ${text}`)) gone(`the answer to "${text}"`);
   const threads = await call("GET", `/api/agents/${agent.id}/sessions`);
   if (threads.length === 0) gone("the thread");
-  const found = await call("GET", `/api/groups/${group.id}/items`);
-  const items = Array.isArray(found) ? found : found.items;
+  const items = group.items;
   const page = items.find((each) => each.name === PAGE) ?? gone("the page");
   const text = JSON.stringify(await call("GET", `/api/items/${page.id}`));
   for (const words of ["We open in May.", "Bread first, cake later."]) if (!text.includes(words)) gone(`the text "${words}"`);

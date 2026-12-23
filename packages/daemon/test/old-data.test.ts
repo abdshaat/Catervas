@@ -56,8 +56,10 @@ describe("the data of earlier releases", () => {
     expect(broken(file)).toMatchObject({ whole: "ok", missing: [] });
     daemon = await startDaemon({ home: home!, port: 0 });
     const call = caller(daemon);
-    const { agent, thread } = await check(call);
+    const { agent } = await check(call);
     await call("POST", `/api/agents/${agent.id}/start`);
+    // In a new thread: a sample holds the database only, and the agent's program keeps its side of a thread itself.
+    const thread = await call("POST", `/api/agents/${agent.id}/sessions`);
     await say(call, agent.id, thread.id, "And now the prices");
     await call("POST", `/api/agents/${agent.id}/stop`);
     await daemon.close();
