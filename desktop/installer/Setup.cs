@@ -134,7 +134,8 @@ static class Setup {
     }
     if (now < total * 0.01) { Draw(shown + (0.08 - shown) * 0.03); return; }
     Say("Copying the app to your computer…");
-    Draw(0.08 + 0.86 * Math.Min(1, now / total));
+    // Windows makes room for a large file at once, and then nothing changes for some seconds. The line creeps on then.
+    Draw(Math.Max(0.08 + 0.86 * Math.Min(1, now / total), shown + (0.94 - shown) * 0.012));
   }
 
   static void Open() {

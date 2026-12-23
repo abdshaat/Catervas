@@ -48,7 +48,8 @@ import { Connectors, Settings } from "./Settings";
 import { AgentJobsView } from "./JobsView";
 import { LoopsView } from "./LoopsView";
 import { SkillsPage } from "./Skills";
-import { START_WORDS } from "./startWords";
+import { inDesktopApp } from "./desktopApp";
+import { APP_START_WORDS, START_WORDS as BROWSER_START_WORDS } from "./startWords";
 import { store, useCatervas, type SettingsSection } from "./store";
 import { Terminal } from "./Terminal";
 import { setThemeChoice, useThemeChoice } from "./theme";
@@ -65,6 +66,8 @@ import { artifactsOf, itemsOf } from "./workspaceItems";
 import { FirstUseQuestion, useFirstUseTicks } from "./FirstUse";
 import { QuickStart } from "./QuickStart";
 import { OwnAppSetup } from "./OwnAppSetup";
+
+const START_WORDS = inDesktopApp() ? APP_START_WORDS : BROWSER_START_WORDS;
 
 function RequestProgress() {
   const active = useSyncExternalStore(watchRequests, pending, pending);
