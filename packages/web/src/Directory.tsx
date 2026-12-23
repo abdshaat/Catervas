@@ -6,6 +6,7 @@ import {
   CalendarDays,
   ChartColumn,
   Check,
+  ChevronDown,
   CodeXml,
   Database,
   FileText,
@@ -33,7 +34,8 @@ import { AddEcosystem } from "./Ecosystems";
 import { EcosystemLogo } from "./ecosystemLogos";
 import { agentsOn, spaceOn } from "./space";
 import { WorkspaceMark } from "./Rail";
-import { store, useCatervas } from "./store";
+import { SkillCard } from "./SkillCard";
+import { store, useCatervas, type SkillSource } from "./store";
 import { Button, FIELD, Seal, SymbolTile } from "./ui";
 import {
   DIRECTORY_CATEGORIES,
@@ -166,6 +168,7 @@ export function Directory({
   footer,
   only,
   forAgent,
+  own = [],
 }: {
   headingLevel?: 1 | 2;
   title?: string;
@@ -184,6 +187,8 @@ export function Directory({
    * whether this agent has it rather than how many have it.
    */
   forAgent?: AgentView;
+  /** Skills that one agent has in its own home folder, which count as added too. */
+  own?: string[];
 }) {
   const { agents, groups, catalog, skillCatalog, connectors, skills, offers } = useCatervas();
   const [query, setQuery] = useState("");
@@ -249,7 +254,7 @@ export function Directory({
       key={item.key}
       item={item}
       given={counts.get(item.key) ?? 0}
-      held={forAgent ? holderState(item, forAgent) : undefined}
+      held={forAgent ? holderState(item, { ...forAgent, skills: [...forAgent.skills, ...own] }) : undefined}
       onOpen={() => setOpen(item)}
     />
   );
@@ -359,7 +364,7 @@ export function Directory({
         </>
       )}
 
-      {open && <ItemDialog key={open.key} item={open} forAgent={forAgent} onClose={() => setOpen(null)} />}
+      {open && <ItemDialog key={open.key} item={open} forAgent={forAgent} own={own} onClose={() => setOpen(null)} />}
     </section>
   );
 }
@@ -631,6 +636,43 @@ export function WorkflowDialog({ ecosystem, onClose }: { ecosystem: EcosystemOff
   );
 }
 
+/** A button on a card with a small panel under it. Escape and a press outside close the panel, and leave the card open. */
+function Drop({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    // Heard before the card hears it, because Escape would close the whole card.
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [open]);
+  return (
+    <div ref={box} className="relative">
+      <Button ref={button} variant="primary" aria-expanded={open} className="max-sm:w-full" onClick={() => setOpen(!open)}>
+        {label}
+        <ChevronDown size={14} aria-hidden className={`transition-transform ${open ? "rotate-180" : ""}`} />
+      </Button>
+      {/* It stays on the page while it is closed, so that what it says after an add is still there when it opens again. */}
+      <div hidden={!open} className="pop absolute top-full right-0 z-20 mt-1.5 max-h-[min(420px,60dvh)] w-[min(360px,calc(100vw-3rem))] overflow-y-auto p-4 text-[13px] max-sm:left-0 max-sm:w-auto">{children}</div>
+    </div>
+  );
+}
+
 /** Someone the dialog can add to: an agent, or on a computer a whole workspace. */
 interface Recipient {
   id: string;
@@ -647,12 +689,28 @@ interface Recipient {
  * agent with whether it has it and a button to add it. Adding needs one press for each agent, because a
  * connector that signs in opens the service's page, and a browser lets one press open only one page.
  */
-export function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; forAgent?: AgentView; onClose: () => void }) {
+export function ItemDialog({
+  item,
+  forAgent,
+  own = [],
+  foot,
+  onClose,
+}: {
+  item: DirectoryItem;
+  forAgent?: AgentView;
+  /** Skills that this one agent has in its own home folder. */
+  own?: string[];
+  /** For a skill: what else can be done with it from here, under its files. */
+  foot?: ReactNode;
+  onClose: () => void;
+}) {
   const state = useCatervas();
   const space = spaceOn(state);
   const scoped = !forAgent;
   const agents = scoped ? agentsOn(space, state.agents, state.groups) : state.agents;
   const groups = scoped ? state.groups.filter((group) => group.id === space) : state.groups;
+  // On one agent's tab, the dialog adds to that agent alone, as it is when the dialog opens.
+  const live = forAgent ? (agents.find((agent) => agent.id === forAgent.id) ?? forAgent) : undefined;
   const route = giveRoute(item);
   /** The agent whose keys are being typed. */
   const [asking, setAsking] = useState<string | null>(null);
@@ -660,16 +718,27 @@ export function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; f
   const [busy, setBusy] = useState<string | null>(null);
   /** What was said after an add, by whom it was for. Shown only once the change has arrived. */
   const [said, setSaid] = useState<Record<string, string>>({});
+  // A skill on the shelf can come from an agent here, which has it in its home folder and needs no copy.
+  const makerId = item.kind === "skill" && !live ? (state.skills.find((skill) => skill.name === item.name)?.by?.id ?? null) : null;
+  const [maker, setMaker] = useState<string | null>(null);
+  useEffect(() => {
+    if (makerId === null) return;
+    let current = true;
+    void store.homeSkills(makerId).then((skills) => {
+      if (current && skills.some((skill) => skill.name === item.name)) setMaker(makerId);
+    });
+    return () => {
+      current = false;
+    };
+  }, [makerId, item.name]);
 
-  // On one agent's tab, the dialog adds to that agent alone, as it is when the dialog opens.
-  const live = forAgent ? (agents.find((agent) => agent.id === forAgent.id) ?? forAgent) : undefined;
   const recipients: Recipient[] = [
     ...(live ? [live] : agents).map((agent) => ({
       id: agent.id,
       name: agent.name,
       agent,
       connectors: agent.connectors,
-      skills: agent.skills,
+      skills: live ? [...agent.skills, ...own] : maker === agent.id ? [...agent.skills, item.name] : agent.skills,
       inheritedSkills: agent.inheritedSkills,
     })),
     ...(live ? [] : groups).map((group) => ({ id: group.id, name: group.name, group, connectors: group.connectors, skills: group.skills })),
@@ -727,6 +796,156 @@ export function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; f
   }
 
   const about = categoryOf(item.category);
+  const giving = (
+    <>
+      <h3 className="text-[13px] font-semibold">
+        {live ? `Add to ${live.name}` : "Add to your agents"}
+        {recipients.length > 0 && !live && (
+        <span className="ml-2 text-[12px] font-normal text-ink-3">
+          {has} of {recipients.length} have it, counting workspaces
+        </span>
+        )}
+      </h3>
+      {route === "none" ? (
+        <p className="mt-2 text-ink-2">This one cannot be added here.</p>
+      ) : recipients.length === 0 ? (
+        <p className="mt-2 text-ink-2">There is no agent to add it to yet. Make an agent first, then come back here.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-line">
+          {recipients.map((recipient) => {
+            const state = holderState(item, recipient);
+            return (
+              <li key={recipient.id} className="py-2">
+                <div className="flex min-h-9 items-center gap-2.5">
+                  {recipient.agent ? <Seal agent={recipient.agent} size={24} /> : <WorkspaceMark name={recipient.name} logo={recipient.group?.logo ?? null} colour={recipient.group?.colour} size={24} />}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{recipient.name}</span>
+                    <span className="block truncate text-[12px] text-ink-3">
+                      {recipient.group
+                        ? "The whole workspace: every agent in it gets it"
+                        : (recipient.agent?.group?.name ?? "In no workspace")}
+                    </span>
+                  </span>
+                  {state === "has" ? (
+                    <span className="flex items-center gap-1 text-[12px] text-ink-2">
+                      <Check size={14} aria-hidden />
+                      Added
+                    </span>
+                  ) : state === "workspace" && item.kind === "skill" ? (
+                    <span className="text-[12px] text-ink-2">On through its workspace</span>
+                  ) : (
+                    <Button
+                      dense
+                      variant={asking === recipient.id ? "quiet" : "plain"}
+                      disabled={busy !== null}
+                      aria-expanded={secrets.length > 0 ? asking === recipient.id : undefined}
+                      aria-label={
+                        asking === recipient.id
+                          ? `Cancel adding ${item.title} to ${recipient.name}`
+                          : `${state === "workspace" ? "Add its own copy of" : "Add"} ${item.title} to ${recipient.name}`
+                      }
+                      onClick={() => (asking === recipient.id ? setAsking(null) : void add(recipient))}
+                    >
+                      {busy === recipient.id
+                        ? "Adding…"
+                        : asking === recipient.id
+                          ? "Cancel"
+                          : state === "workspace"
+                            ? "Add its own"
+                            : signsIn
+                              ? "Add and sign in"
+                              : "Add"}
+                    </Button>
+                  )}
+                </div>
+                {said[recipient.id] && state !== "none" && (
+                  <p role="status" className="mt-1 pl-[34px] text-[12px] text-ink-2">
+                    {said[recipient.id]}
+                  </p>
+                )}
+                {asking === recipient.id && (
+                  <form
+                    className="mt-2 space-y-2 pl-[34px]"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (secrets.every((key) => keys[key])) void add(recipient);
+                    }}
+                  >
+                    {item.entry?.note && <p className="text-[12px] text-ink-2">{item.entry.note}</p>}
+                    {secrets.map((key) => (
+                      <label key={key} className="flex items-center gap-2">
+                        <span className="w-40 truncate font-mono text-[12px] text-ink-2">{key}</span>
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          value={keys[key] ?? ""}
+                          className={`${FIELD} flex-1`}
+                          onChange={(event) => setKeys({ ...keys, [key]: event.target.value })}
+                        />
+                      </label>
+                    ))}
+                    <p className="text-[12px] text-ink-3">
+                      The key is kept encrypted, for this agent alone.
+                    </p>
+                    <Button type="submit" dense variant="primary" disabled={busy !== null || !secrets.every((key) => keys[key])}>
+                      Add {item.title}
+                    </Button>
+                  </form>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+
+  if (item.kind === "skill") {
+    const one = live ? recipients[0]! : null;
+    const held = one ? holderState(item, one) : "none";
+    const source: SkillSource = item.readyMade && !state.skills.some((skill) => skill.name === item.name) ? "catalog" : "shelf";
+    return (
+      <SkillCard
+        name={item.name}
+        title={item.title}
+        from={source}
+        mark={<ItemMark item={item} />}
+        meta={["Skill", about.title, ...(item.license ? [`Licence: ${item.license}`] : [])]}
+        description={item.description}
+        action={
+          route === "none" ? undefined : one ? (
+            held === "none" ? (
+              <Button variant="primary" disabled={busy !== null} onClick={() => void add(one)}>
+                {busy ? "Adding…" : `Add to ${one.name}`}
+              </Button>
+            ) : (
+              <span className="flex h-8 items-center gap-1.5 px-2 text-[13px] text-ink-2">
+                <Check size={15} aria-hidden />
+                {held === "has" ? "Added" : "On through its workspace"}
+              </span>
+            )
+          ) : (
+            <Drop label="Add to an agent">{giving}</Drop>
+          )
+        }
+        notice={one ? said[one.id] : undefined}
+        foot={
+          (item.source || foot) && (
+            <>
+              {item.source && (
+                <a href={item.source} target="_blank" rel="noreferrer" className="block underline">
+                  Where it comes from
+                </a>
+              )}
+              {foot}
+            </>
+          )
+        }
+        onClose={onClose}
+      />
+    );
+  }
+
   return (
     <Modal label={item.title} onClose={onClose}>
       <div className="space-y-3 pr-8">
@@ -743,7 +962,6 @@ export function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; f
         <p className="text-ink-2">{item.description}</p>
         <ul className="space-y-1 text-[12px] text-ink-2">
           {item.needs && <li>{item.needs}</li>}
-          {item.kind === "skill" && <li>An agent reads it only when a task calls for it, so having many does not slow an agent down.</li>}
           {item.license && <li>Licence: {item.license}.</li>}
           {item.source && (
             <li>
@@ -755,107 +973,7 @@ export function ItemDialog({ item, forAgent, onClose }: { item: DirectoryItem; f
         </ul>
       </div>
 
-      <div className="mt-4 border-t border-line pt-4">
-        <h3 className="text-[13px] font-semibold">
-          {live ? `Add to ${live.name}` : "Add to your agents"}
-          {recipients.length > 0 && !live && (
-          <span className="ml-2 text-[12px] font-normal text-ink-3">
-            {has} of {recipients.length} have it, counting workspaces
-          </span>
-          )}
-        </h3>
-        {route === "none" ? (
-          <p className="mt-2 text-ink-2">This one cannot be added here.</p>
-        ) : recipients.length === 0 ? (
-          <p className="mt-2 text-ink-2">There is no agent to add it to yet. Make an agent first, then come back here.</p>
-        ) : (
-          <ul className="mt-2 divide-y divide-line">
-            {recipients.map((recipient) => {
-              const state = holderState(item, recipient);
-              return (
-                <li key={recipient.id} className="py-2">
-                  <div className="flex min-h-9 items-center gap-2.5">
-                    {recipient.agent ? <Seal agent={recipient.agent} size={24} /> : <WorkspaceMark name={recipient.name} logo={recipient.group?.logo ?? null} colour={recipient.group?.colour} size={24} />}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{recipient.name}</span>
-                      <span className="block truncate text-[12px] text-ink-3">
-                        {recipient.group
-                          ? "The whole workspace: every agent in it gets it"
-                          : (recipient.agent?.group?.name ?? "In no workspace")}
-                      </span>
-                    </span>
-                    {state === "has" ? (
-                      <span className="flex items-center gap-1 text-[12px] text-ink-2">
-                        <Check size={14} aria-hidden />
-                        Added
-                      </span>
-                    ) : state === "workspace" && item.kind === "skill" ? (
-                      <span className="text-[12px] text-ink-2">On through its workspace</span>
-                    ) : (
-                      <Button
-                        dense
-                        variant={asking === recipient.id ? "quiet" : "plain"}
-                        disabled={busy !== null}
-                        aria-expanded={secrets.length > 0 ? asking === recipient.id : undefined}
-                        aria-label={
-                          asking === recipient.id
-                            ? `Cancel adding ${item.title} to ${recipient.name}`
-                            : `${state === "workspace" ? "Add its own copy of" : "Add"} ${item.title} to ${recipient.name}`
-                        }
-                        onClick={() => (asking === recipient.id ? setAsking(null) : void add(recipient))}
-                      >
-                        {busy === recipient.id
-                          ? "Adding…"
-                          : asking === recipient.id
-                            ? "Cancel"
-                            : state === "workspace"
-                              ? "Add its own"
-                              : signsIn
-                                ? "Add and sign in"
-                                : "Add"}
-                      </Button>
-                    )}
-                  </div>
-                  {said[recipient.id] && state !== "none" && (
-                    <p role="status" className="mt-1 pl-[34px] text-[12px] text-ink-2">
-                      {said[recipient.id]}
-                    </p>
-                  )}
-                  {asking === recipient.id && (
-                    <form
-                      className="mt-2 space-y-2 pl-[34px]"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        if (secrets.every((key) => keys[key])) void add(recipient);
-                      }}
-                    >
-                      {item.entry?.note && <p className="text-[12px] text-ink-2">{item.entry.note}</p>}
-                      {secrets.map((key) => (
-                        <label key={key} className="flex items-center gap-2">
-                          <span className="w-40 truncate font-mono text-[12px] text-ink-2">{key}</span>
-                          <input
-                            type="password"
-                            autoComplete="off"
-                            value={keys[key] ?? ""}
-                            className={`${FIELD} flex-1`}
-                            onChange={(event) => setKeys({ ...keys, [key]: event.target.value })}
-                          />
-                        </label>
-                      ))}
-                      <p className="text-[12px] text-ink-3">
-                        The key is kept encrypted, for this agent alone.
-                      </p>
-                      <Button type="submit" dense variant="primary" disabled={busy !== null || !secrets.every((key) => keys[key])}>
-                        Add {item.title}
-                      </Button>
-                    </form>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+      <div className="mt-4 border-t border-line pt-4">{giving}</div>
     </Modal>
   );
 }

@@ -487,7 +487,8 @@ export const AgentExport = z.object({
   connectors: z.array(ConnectorConfig).default([]),
   /** Each skill with the text of its files, so the file is complete in itself. */
   skills: z
-    .array(z.object({ name: z.string(), files: z.record(z.string(), z.string()) }))
+    // Files that are no text, such as a font, are in `binary`, in base64. A file from before 23 December 2026 has none.
+    .array(z.object({ name: z.string(), files: z.record(z.string(), z.string()), binary: z.record(z.string(), z.string()).optional() }))
     .default([]),
   /**
    * The text of the harness's own files, such as its instructions and

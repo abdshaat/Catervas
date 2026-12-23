@@ -62,6 +62,7 @@ const OWN_TOOL_WORDS: Record<string, string> = {
   ask_the_person: "Asked you a question",
   ask_in_chat: "Asked you a question",
   ask_to_sign_in: "Asked you to sign in",
+  add_skill: "Added a skill to Skills & Connectors",
   list_items: "Looked through the workspace",
   rename_item: "Renamed something in the workspace",
   delete_item: "Deleted something in the workspace",

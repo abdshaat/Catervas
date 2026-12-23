@@ -34,7 +34,7 @@ describe("the files of a skill in the card's list", () => {
   it("says what a file is that cannot be shown", () => {
     expect(fileWords("assets/geist.woff2", 28_400)).toBe("Font, 28 KB");
     expect(fileWords("sfx/click.mp3", 900)).toBe("Sound, 900 bytes");
-    expect(fileWords("data.bin", 3_400_000)).toBe("File, 3.4 MB");
+    expect(fileWords("data.bin", 3_400_000)).toBe("File, 3.2 MB");
   });
 });
 

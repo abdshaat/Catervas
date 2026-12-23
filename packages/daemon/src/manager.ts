@@ -17,6 +17,7 @@ import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from
 import { forgetEmailSecrets, noteJobsFromEmail } from "./email-left.js";
 import { archiveBoards, noteJobsFromBoard } from "./board-left.js";
 import type { DesignSystem } from "./design-system.js";
+import { isUtf8 } from "node:buffer";
 import { EventEmitter } from "node:events";
 import { tomlProblem, yamlProblem } from "./settings-text.js";
 import { createHash, randomBytes } from "node:crypto";
@@ -125,7 +126,8 @@ import type { LoopBook } from "./loop-book.js";
 import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type JobLimits, type SessionChoices } from "./job-runs.js";
 import { Notices, chatAgentOf, turnNews, type NoticeCaller, type NoticeLimits } from "./notices.js";
 import { JobBook, parseJobSave, type JobAccessNeed, type JobOwner } from "./job-book.js";
-import { syncSkills, type Library } from "./library.js";
+import { MARKER, skillDescription, skillName, syncSkills, type Library, type SkillInfo } from "./library.js";
+import { SKILL_TEXT, isInside, readSkill, skillInstructions, type SkillContents } from "./skill-files.js";
 import { CATALOG, addableBySignIn, currentConnector } from "./catalog.js";
 import { ConnectorGate, type GateAnswer, type GateQuestion } from "./connector-gate.js";
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
@@ -170,6 +172,18 @@ import { LoggedUsage, noLimits, type Limits, type Usage } from "./sockets.js";
 
 export { CatervasError };
 export type { AgentView, ConnectorView, GroupView, HarnessFileView, HarnessView, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
+
+/** A skill in an agent's own home folder, as its Skills tab lists it. */
+export interface HomeSkill {
+  name: string;
+  description: string;
+  /** True when Catervas Skills & Connectors has it. */
+  onShelf: boolean;
+  /** True when the shelf has an older one that came from this agent. */
+  changed: boolean;
+  /** Why it cannot go on the shelf, in a sentence for the person, or null when it can. */
+  cannot: string | null;
+}
 
 /** The ready-made skills every agent is given, so that it can read and change the files a person attaches. */
 export const FILE_SKILLS = ["pdf", "docx", "xlsx", "pptx"] as const;
@@ -1915,18 +1929,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     );
     const skills = written.map(({ name, dir: root }) => {
       const files: Record<string, string> = {};
+      const binary: Record<string, string> = {};
       const walk = (dir: string, prefix: string) => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
           const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
           const full = path.join(dir, entry.name);
           if (entry.isDirectory()) walk(full, relative);
           else if (entry.isFile() && fs.statSync(full).size <= EXPORT_FILE_LIMIT) {
-            files[relative] = fs.readFileSync(full, "utf8");
+            const bytes = fs.readFileSync(full);
+            // A font or a sound is no text, and would not come back as it was from one.
+            if (isUtf8(bytes)) files[relative] = bytes.toString("utf8");
+            else binary[relative] = bytes.toString("base64");
           }
         }
       };
       if (fs.existsSync(path.join(root, name))) walk(path.join(root, name), "");
-      return { name, files };
+      return { name, files, ...(Object.keys(binary).length > 0 && { binary }) };
     });
     return {
       format: "catervas-agent",
@@ -1987,7 +2005,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(skill.name)) {
         throw new CatervasError(400, `"${skill.name}" is not a usable skill name.`);
       }
-      for (const file of Object.keys(skill.files)) {
+      for (const file of [...Object.keys(skill.files), ...Object.keys(skill.binary ?? {})]) {
         // A file may only land inside its own skill's folder.
         if (path.isAbsolute(file) || file.split(/[\\/]/).includes("..")) {
           throw new CatervasError(400, "This file contains a skill that reaches outside its own folder.");
@@ -2008,10 +2026,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     for (const skill of document.skills) {
       // The file's own copy of a skill replaces one the new agent was given.
       fs.rmSync(path.join(root, skill.name), { recursive: true, force: true });
-      for (const [file, text] of Object.entries(skill.files)) {
+      const written = [
+        ...Object.entries(skill.files).map(([file, text]) => [file, Buffer.from(text, "utf8")] as const),
+        ...Object.entries(skill.binary ?? {}).map(([file, bytes]) => [file, Buffer.from(bytes, "base64")] as const),
+      ];
+      for (const [file, bytes] of written) {
         const target = path.join(root, skill.name, file);
         fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, text);
+        fs.writeFileSync(target, bytes);
       }
     }
     this.store.updateSpec({
@@ -2032,11 +2054,130 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Give an agent its own copy of a skill from the library. */
   attachSkill(agentId: string, name: string): AgentView {
+    if (this.homeSkillDirs(agentId).has(name)) {
+      throw new CatervasError(409, `${this.record(agentId).spec.name} has a skill of its own named "${name}", which it uses already.`);
+    }
     this.attachSkillTo(this.own(agentId), name);
     return this.get(agentId);
   }
 
+  /**
+   * The skills an agent has in its own home folder, which the agent, its program or the person put there, by the name
+   * of their folder, each with the real folder it is in. What Catervas put there carries a mark and is left out. A
+   * folder that is a link counts only while it leads to a place inside the agent's own folders.
+   */
+  private homeSkillDirs(agentId: string): Map<string, { dir: string; entry: string }> {
+    const { spec } = this.record(agentId);
+    const paths = agentPaths(spec.id, this.catervasHome);
+    const adapter = getAdapter(spec.harness.id);
+    const found = new Map<string, { dir: string; entry: string }>();
+    for (const root of [...(adapter?.skillsDir ? [adapter.skillsDir(paths)] : []), ...(adapter?.moreSkillsDirs?.(paths) ?? [])]) {
+      let names: string[];
+      let own: string[];
+      try {
+        own = [fs.realpathSync(paths.home), fs.realpathSync(paths.workspace)];
+        if (!isInside(own[0]!, fs.realpathSync(root))) continue;
+        names = fs.readdirSync(root).sort();
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        if (name.startsWith(".") || found.has(name)) continue;
+        const entry = path.join(root, name);
+        try {
+          const dir = fs.realpathSync(entry);
+          if (!own.some((each) => isInside(each, dir)) || fs.existsSync(path.join(dir, MARKER)) || skillInstructions(dir) === null) continue;
+          found.set(name, { dir, entry });
+        } catch {
+          // A link that leads nowhere, such as one that only means something inside a container.
+        }
+      }
+    }
+    return found;
+  }
+
+  /** The skills an agent has in its own home folder, and how each stands to the shelf. */
+  homeSkills(agentId: string): HomeSkill[] {
+    return [...this.homeSkillDirs(agentId)].map(([name, { dir }]) => ({
+      name,
+      description: skillDescription(skillInstructions(dir) ?? ""),
+      ...this.library.standing(name, dir, agentId),
+    }));
+  }
+
+  /** The folder of a skill an agent can use: its own in its home folder first, as its program finds it, then a copy it was given. */
+  private skillDirOf(agentId: string, name: string): string {
+    const own = this.homeSkillDirs(agentId).get(name)?.dir;
+    if (own) return own;
+    const { spec } = this.record(agentId);
+    const given = this.uses(spec).skills.find((skill) => skill.name === name);
+    if (!given) throw new CatervasError(404, `${spec.name} does not have the skill "${name}".`);
+    return path.join(given.dir, name);
+  }
+
+  /** A skill an agent can use, as its card shows it. */
+  readAgentSkill(agentId: string, name: string, file?: string): SkillContents {
+    const dir = this.skillDirOf(agentId, name);
+    return readSkill(dir, { name, description: skillDescription(skillInstructions(dir) ?? "") }, file);
+  }
+
+  /** A skill a workspace gives its agents, as its card shows it. */
+  readGroupSkill(id: string, name: string, file?: string): SkillContents {
+    const group = this.workspaces.groupSpec(id);
+    if (!group.skills.includes(name)) throw new CatervasError(404, `${group.name} does not have the skill "${name}".`);
+    const dir = path.join(this.workspaces.groupSkillsDir(id), name);
+    return readSkill(dir, { name, description: skillDescription(skillInstructions(dir) ?? "") }, file);
+  }
+
+  /** Put a skill an agent has on the shelf, for the person. `replace` puts the agent's newer one in place of its older. */
+  shelveSkill(agentId: string, name: string, replace: boolean): SkillInfo {
+    return this.library.addSkillFrom(this.skillDirOf(agentId, name), name, { id: agentId, name: this.record(agentId).spec.name }, replace);
+  }
+
+  /**
+   * How add_skill puts a skill the agent made on the shelf: one of its home folder by its name, or a folder inside
+   * its project or home folder. It never replaces one, because a job reads its skills from the shelf at each run, so
+   * an agent could change what the agents of another workspace do.
+   */
+  private skillAdder(agentId: string): (skill: string) => SkillInfo {
+    return (skill) => {
+      const { spec } = this.record(agentId);
+      const by = { id: agentId, name: spec.name };
+      const own = this.homeSkillDirs(agentId).get(skill)?.dir;
+      if (own) return this.library.addSkillFrom(own, skill, by);
+      const paths = agentPaths(agentId, this.catervasHome);
+      const seen = this.runtime(spec).view(spec);
+      let asked = skill.replace(/^~(?=\/|$)/, seen.home);
+      // An agent in a container names a folder as it sees it; the same folder is on this computer under its own paths.
+      for (const [inside, here] of [[seen.workspace, paths.workspace], [seen.home, paths.home]] as const) {
+        if (inside !== here && (asked === inside || asked.startsWith(`${inside}/`))) {
+          asked = path.join(here, asked.slice(inside.length));
+          break;
+        }
+      }
+      let dir: string;
+      try {
+        dir = fs.realpathSync(path.resolve(paths.workspace, asked));
+        if (path.basename(dir) === SKILL_TEXT) dir = path.dirname(dir);
+      } catch {
+        throw new CatervasError(404, `You have no skill named "${skill}", and there is no folder of that name in your project folder. Give the name of a skill in your home folder, or the path of the skill's folder.`);
+      }
+      const roots = [paths.workspace, paths.home].map((each) => fs.realpathSync(each));
+      if (!roots.some((root) => isInside(root, dir))) throw new CatervasError(403, `"${skill}" is not inside your project folder or your home folder.`);
+      const text = skillInstructions(dir);
+      if (text === null) throw new CatervasError(400, `"${skill}" is not a skill: a skill is a folder with a file ${SKILL_TEXT} in it.`);
+      if (fs.existsSync(path.join(dir, MARKER))) throw new CatervasError(409, `"${skill}" came from Catervas, which has it already.`);
+      return this.library.addSkillFrom(dir, skillName(text) ?? path.basename(dir), by);
+    };
+  }
+
   detachSkill(agentId: string, name: string): AgentView {
+    // A skill of the agent's own is its folder in the agent's home folder, or only the link where it is a link.
+    const own = this.homeSkillDirs(agentId).get(name);
+    if (own && !this.record(agentId).spec.skills.includes(name)) {
+      fs.rmSync(own.entry, { recursive: true, force: true });
+      return this.changed(agentId);
+    }
     this.detachSkillFrom(this.own(agentId), name);
     return this.get(agentId);
   }
@@ -3966,6 +4107,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       askInChat: this.chatAsker(agentId, conversation),
       askPerson: (question) => this.askPerson(agentId, conversation, question),
       askToSignIn: this.signInAsker(agentId, conversation),
+      addSkill: this.skillAdder(agentId),
       showAskedCard: this.askedCardShower(agentId, conversation),
       showItemChanged: this.itemChangeShower(agentId, conversation),
       showItem: this.itemShower(agentId, conversation),

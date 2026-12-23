@@ -47,6 +47,7 @@ export type {
   EcosystemAdded,
   GroupView,
   HarnessFileView,
+  HomeSkill,
   HarnessView,
   PendingPermission,
   SessionView,
@@ -119,6 +120,7 @@ export {
   type UpdateNews,
 } from "./update-check.js";
 export type { LibraryConnector, SkillInfo } from "./library.js";
+export type { SkillContents, SkillFile } from "./skill-files.js";
 export type { GitHubAccount, ListedRepository, SignInAttempt } from "./github.js";
 export type { AgentUsage } from "@catervas/runtimes";
 export type {

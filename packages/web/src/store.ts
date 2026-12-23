@@ -54,10 +54,12 @@ import type {
   ListedRepository,
   HarnessFileView,
   HarnessView,
+  HomeSkill,
   LibraryConnector,
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
+  SkillContents,
   SkillInfo,
   SlackStatus,
   VoiceStatus,
@@ -304,6 +306,9 @@ export class HttpError extends Error {
 function isSignedOut(error: unknown): boolean {
   return error instanceof HttpError && error.signedOut;
 }
+
+/** Where a skill's files are read from: the shelf, the ready-made ones, or an agent or a workspace that has it. */
+export type SkillSource = "shelf" | "catalog" | { id: string };
 
 /** Where an agent's or a group's own routes begin. A group's id starts with "grp_". */
 function base(id: string): string {
@@ -3577,6 +3582,30 @@ class Store {
   async addSkill(skill: { name: string; description: string; body: string }): Promise<boolean> {
     const added = await this.attempt(() => call("POST", "/api/skills", skill));
     if (added) await this.reloadLibrary();
+    return added !== undefined;
+  }
+
+  /** Read the shelf again, because an agent can put a skill on it while the dashboard is open. */
+  async refreshShelf(): Promise<void> {
+    if (!this.state.offers.shelf) return;
+    await this.reloadLibrary().catch(() => undefined);
+  }
+
+  /** The skills in an agent's own home folder, or nothing where they cannot be read. */
+  async homeSkills(agentId: string): Promise<HomeSkill[]> {
+    return call<HomeSkill[]>("GET", `${base(agentId)}/skills`).catch(() => []);
+  }
+
+  /** A skill's files, with one of them opened: its instructions, or the one named. Fails with the reason in words. */
+  readSkill(from: SkillSource, name: string, file?: string): Promise<SkillContents> {
+    const root = from === "shelf" ? "/api/skills" : from === "catalog" ? "/api/skill-catalog" : `${base(from.id)}/skills`;
+    return call<SkillContents>("GET", `${root}/${encodeURIComponent(name)}${file === undefined ? "" : `?file=${encodeURIComponent(file)}`}`);
+  }
+
+  /** Put a skill an agent made on the shelf. `replace` puts its newer one in place of its older one. */
+  async shelveSkill(agentId: string, name: string, replace: boolean): Promise<boolean> {
+    const added = await this.attempt(() => call("POST", "/api/skills/from-agent", { agentId, name, replace }));
+    await this.refreshShelf();
     return added !== undefined;
   }
 

@@ -12,8 +12,8 @@ import type {
   SkillInfo,
 } from "@catervas/daemon";
 import { ServiceLogo } from "./Catalog";
-import { Directory, EcosystemsSection, ListRow, Modal, Shelf } from "./Directory";
-import { ofKind } from "./directoryLogic";
+import { Directory, EcosystemsSection, ItemDialog, ListRow, Modal, Shelf } from "./Directory";
+import { directoryItems, ofKind } from "./directoryLogic";
 import { FloatingMenu, MenuItem, anchorBelow } from "./Menu";
 import { store } from "./store";
 import { Button, ConfirmButton, FIELD, PageHeader } from "./ui";
@@ -131,6 +131,8 @@ interface ShelfEntry {
   name: string;
   title: string;
   description: string;
+  /** For a skill that came from an agent: that agent's name. */
+  by?: string;
   /** For a connector: its address or command, and how an agent gets in. */
   connector?: LibraryConnector;
 }
@@ -148,7 +150,7 @@ export function Library({
   connectors,
   catalog,
   skills,
-  skillCatalog: _skillCatalog,
+  skillCatalog,
   onBack,
   alwaysBack = false,
   shelf = true,
@@ -209,10 +211,13 @@ export function Library({
           name: skill.name,
           title: skill.name,
           description: skill.description,
+          by: skill.by?.name,
         })),
       ]
     : [];
   const managed = yours.find((entry) => entry.key === managing);
+  // A skill opens on the same card as in every other list, read from the shelf.
+  const managedSkill = managed && !managed.connector ? directoryItems({ catalog: [], skillCatalog, skills }).find((item) => item.name === managed.name) : undefined;
 
   return (
     <main className="fade-in min-h-0 flex-1 overflow-y-auto">
@@ -249,7 +254,7 @@ export function Library({
                             description={entry.description}
                             meta={[
                               entry.kind === "connector" ? "Connector" : "Skill",
-                              entry.connector ? needsOf(entry.connector) : "Written here",
+                              entry.connector ? needsOf(entry.connector) : entry.by ? `Made by ${entry.by}` : "Written here",
                               given.length === 0 ? "Not given to an agent here yet" : `Given to ${given.map((one) => one.name).join(", ")}`,
                             ]}
                             onOpen={() => setManaging(entry.key)}
@@ -315,18 +320,42 @@ export function Library({
           </div>
         </Modal>
       )}
-      {managed && (
+      {managedSkill && (
+        <ItemDialog
+          key={managedSkill.name}
+          item={managedSkill}
+          foot={
+            <>
+              {managed?.by && <p>Made by {managed.by}.</p>}
+              <ConfirmButton
+                dense
+                aria-label={`Remove ${managedSkill.title}`}
+                question="Agents that have it keep their copy."
+                confirmLabel="Remove"
+                onConfirm={() => {
+                  setManaging(null);
+                  void store.removeSkill(managedSkill.name);
+                }}
+              >
+                Remove from Catervas
+              </ConfirmButton>
+            </>
+          }
+          onClose={() => setManaging(null)}
+        />
+      )}
+      {managed?.connector && (
         <Modal label={managed.title} onClose={() => setManaging(null)}>
           <div className="flex items-center gap-3 pr-8">
-            {managed.connector ? <ServiceLogo name={managed.name} size={44} /> : <SkillMark size={44} />}
+            <ServiceLogo name={managed.name} size={44} />
             <div className="min-w-0">
-              <p className="text-[12px] text-ink-3">{managed.kind === "connector" ? "Connector" : "Skill"} on this Catervas</p>
+              <p className="text-[12px] text-ink-3">Connector on this Catervas</p>
               <h2 className="truncate text-[16px] font-semibold">{managed.title}</h2>
             </div>
           </div>
-          <p className={`mt-3 text-ink-2 ${managed.connector ? "font-mono text-[12px] break-all" : "text-[13px]"}`}>{managed.description}</p>
+          <p className="mt-3 font-mono text-[12px] break-all text-ink-2">{managed.description}</p>
           <ul className="mt-2 space-y-1 text-[12px] text-ink-2">
-            {managed.connector && <li>{needsOf(managed.connector)}.</li>}
+            <li>{needsOf(managed.connector)}.</li>
             <li>
               {holders(managed).length === 0
                 ? "No agent here has this yet."
@@ -339,12 +368,10 @@ export function Library({
             <GiveTo
               what={managed.title}
               targets={recipients.filter((one) => !holders(managed).includes(one))}
-              keys={managed.connector?.config.secrets}
+              keys={managed.connector.config.secrets}
               note={catalog.find((entry) => entry.name === managed.name)?.note}
-              signsIn={managed.connector?.config.kind === "http" && managed.connector.config.signIn}
-              onGive={(target, values) =>
-                managed.connector ? store.giveConnector(target, managed.connector, values) : store.attachSkill(target, managed.name)
-              }
+              signsIn={managed.connector.config.kind === "http" && managed.connector.config.signIn}
+              onGive={(target, values) => store.giveConnector(target, managed.connector!, values)}
               onCancel={() => setManaging(null)}
             />
           </div>
@@ -356,7 +383,7 @@ export function Library({
               confirmLabel={`Remove ${managed.title}`}
               onConfirm={() => {
                 setManaging(null);
-                void (managed.connector ? store.removeConnector(managed.connector.id) : store.removeSkill(managed.name));
+                void store.removeConnector(managed.connector!.id);
               }}
             >
               Remove
