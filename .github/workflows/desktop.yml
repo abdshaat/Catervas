@@ -1,17 +1,12 @@
 # Builds the desktop app and walks through it on GitHub's own computers: on Windows with a real Linux system inside
-# (WSL 2), and on a Mac. It is apart from CI, so the required check "test" does not wait for it.
+# (WSL 2), and on a Mac. CI (ci.yml) runs it for each change that can reach the app, and its required check "test" waits
+# for it. A release runs it too, so what people download is what was tried.
 name: Desktop app
 on:
-  pull_request:
-    paths: ["desktop/**", "scripts/runtime/**", "scripts/old-data/**", "packages/**", "pnpm-lock.yaml", ".github/workflows/desktop.yml"]
   workflow_dispatch:
-  # A release uses the same build and the same walk (release.yml), so what people download is what was tried.
   workflow_call:
 permissions:
   contents: read
-concurrency:
-  group: desktop-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   # The parts that need no other computer: the app's own tests, and those of what it stands on in the repository.
   parts:
@@ -97,6 +92,7 @@ jobs:
           pnpm exec electron-builder --publish never --dir -c.extraMetadata.version=99.0.0 -c.mac.identity=- -c.directories.output=../release/next
       - run: bash desktop/e2e/mac.sh
       - name: Walk through the app
+        timeout-minutes: 12
         working-directory: desktop
         env: { WALK_MODEL: "yes", CATERVAS_KEYCHAIN: "off", WALK_NEXT: ../release/next/mac-arm64/Catervas.app/Contents/MacOS/Catervas }
         run: node e2e/walk.mjs ../release/desktop/mac-arm64/Catervas.app/Contents/MacOS/Catervas
@@ -163,11 +159,14 @@ jobs:
           pnpm exec electron-builder --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=../release/next
           echo "WALK_NEXT=../release/next/Catervas-Setup-99.0.0.exe" >> "$GITHUB_ENV"
       - name: Prepare a Linux system
+        timeout-minutes: 12
         shell: pwsh
         run: |
           "[wsl2]`nlocalhostForwarding=${{ matrix.forwarding }}" | Set-Content "$env:USERPROFILE\.wslconfig"
           ./desktop/e2e/linux.ps1
       - name: Walk through the installed app
+        # A walk takes about 4 minutes. One that hangs must not hold a change or a release for the whole job's time.
+        timeout-minutes: 15
         working-directory: desktop
         shell: bash
         env: { WALK_MODEL: "yes" }
