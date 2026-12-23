@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -146,6 +146,18 @@ describe("catervas desktop", () => {
     const next = new Promise<DesktopHello>((resolve) => app.tunnel.on("message", (message) => (message as DesktopHello).type !== "working" && resolve(message as DesktopHello)));
     fs.writeFileSync(path.join(home, "update-run.json"), JSON.stringify({ ...run, phase: "done" }));
     expect(await next).toMatchObject({ type: "ready", port, started: true });
+  }, 60_000);
+
+  it("keeps the secret out of the log of an update that the dashboard started", async () => {
+    const port = await freePort(28_300);
+    const env = { ...process.env, CATERVAS_HOME: home, CATERVAS_PORT: String(port) };
+    const start = () => execFileSync(process.execPath, [main, "start", "--no-open"], { env, encoding: "utf8" });
+    fs.writeFileSync(path.join(home, "update-run.json"), JSON.stringify({ version: "9.9.9", from: "0.1.2", pid: process.pid, startedAt: Date.now(), phase: "starting" }));
+    const during = start();
+    expect(during).toContain("Catervas is running.");
+    expect(during).not.toContain("token");
+    fs.rmSync(path.join(home, "update-run.json"));
+    expect(start()).toContain("#token=");
   }, 60_000);
 
   it("says why when Catervas cannot start", async () => {

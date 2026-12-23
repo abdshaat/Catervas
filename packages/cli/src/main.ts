@@ -79,6 +79,8 @@ function openInBrowser(link: string): void {
 }
 
 function announce(port: number, open: boolean): void {
+  // The link holds the secret, and the update that the dashboard started prints into a log.
+  if (!process.stdout.isTTY && updateUnderWay(paths.home)) return;
   const link = dashboardLink(port);
   console.log(`Open the dashboard: ${link}`);
   if (open) openInBrowser(link);

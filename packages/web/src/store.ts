@@ -2475,9 +2475,11 @@ class Store {
     const updateFirst = this.state.updateFirst ?? update.current;
     const pressed = this.state.updatePressedAt !== null;
     this.set({ update, updateFirst, ...(!runs && { updatePressedAt: null }) });
-    if (runs) this.followUpdate();
+    if (runs) return this.followUpdate();
+    // Catervas answers again, so the live connection does not wait for its next try.
+    this.connectNow();
     // The page of the old version goes, but never while the person types. The line then offers the reload instead.
-    else if (pressed && update.current !== updateFirst && !typesNow()) window.location.reload();
+    if (pressed && update.current !== updateFirst && !typesNow()) window.location.reload();
   }
 
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
