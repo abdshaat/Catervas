@@ -2,7 +2,7 @@
  * The copy of the data that Catervas makes before another version of it changes that data, and the way back.
  *
  * Every start compares the version that worked last on this folder with the one that starts now. So the copy is made
- * however the new version came: `catervas update`, the desktop app, or `git pull`. A start counts as good once
+ * however the new version came: the Update button and `catervas update`, the desktop app, or `git pull`. A start counts as good once
  * Catervas worked for a moment (`confirmUpdate`). When it ends before that, the program that started it brings the
  * copy back and starts the earlier version again.
  *

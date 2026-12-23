@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import type { DaemonPaths } from "@catervas/core";
 import { Tunnel } from "@catervas/core/tunnel";
-import { bootId, bringBack, compareVersions, ownInstall, unprovenUpdate, workedVersion, type DaemonInfo, type Install } from "@catervas/daemon";
+import { bootId, bringBack, compareVersions, ownInstall, unprovenUpdate, updateUnderWay, workedVersion, type DaemonInfo, type Install } from "@catervas/daemon";
 
 /** What the app hears first. */
 export type DesktopHello =
@@ -36,8 +36,8 @@ export type DesktopHello =
       /** How long the person's shell took to say its PATH, and the start after it, in milliseconds. */
       took?: { shell: number; start: number };
     }
-  /** Said every few seconds while something takes long, such as the backup before an update or a change of the data. */
-  | { type: "working"; what: "backup" }
+  /** Said every few seconds while something takes long: the backup before an update and its change of the data, or an update that runs already. */
+  | { type: "working"; what: "backup" | "update" }
   | { type: "problem"; text: string; log: string };
 
 const WINDOWS_DIR = /^\/mnt\/[a-z](\/|$)/i;
@@ -343,12 +343,13 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
   const inTurn = (work: () => Promise<void>): Promise<void> => (turn = turn.then(work).catch((error: Error) => void (leaving || failed(error))));
   /** Start Catervas again after it ended without being told to, such as when Linux ran out of memory. */
   async function watch(): Promise<void> {
-    if (!ours || busy || running()) return;
+    // An update of a copy of the repository has Catervas stopped, and starts it again itself.
+    if (!ours || busy || running() || updateUnderWay(paths.home)) return;
     busy = true;
     // Its end may be the first half of a restart that someone else asked for.
     await sleep(1_500);
     await inTurn(async () => {
-      if (!ours || leaving || running()) return;
+      if (!ours || leaving || running() || updateUnderWay(paths.home)) return;
       console.error("Catervas ended by itself. It starts again.");
       await open(false);
     });
@@ -381,7 +382,17 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     }
   }
 
+  /** Wait for an update that the person started, because a Catervas started now would use the data in the middle of it. */
+  async function updated(): Promise<void> {
+    for (let waited = 0; !leaving && updateUnderWay(paths.home); waited += 500) {
+      if (waited % 5_000 === 0) tunnel.send({ type: "working", what: "update" } satisfies DesktopHello);
+      await sleep(500);
+    }
+  }
+
   async function open(replace: boolean): Promise<void> {
+    await updated();
+    if (leaving) return;
     let info = running();
     if (info && !(await healthy(info.port))) {
       // It may have been told to stop a moment ago, or still be on its way up.

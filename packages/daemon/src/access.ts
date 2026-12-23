@@ -91,6 +91,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/skills/from-catalog": machine,
   "GET /api/doctor": machine,
   "GET /api/update": machine,
+  // Not for phones (phones/phone-routes.ts): the person starts an update at the computer that it changes.
+  "POST /api/update": machine,
   "GET /api/backups": machine,
   "GET /api/backups/progress": machine,
   "GET /api/storage": machine,

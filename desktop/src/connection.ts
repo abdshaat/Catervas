@@ -37,6 +37,9 @@ export function readHello(message: unknown): Ready | Obstacle | null {
 /** Whether Catervas says that it is still at work, such as on the backup before an update. */
 export const isWorking = (message: unknown): boolean => (message as { type?: unknown } | null)?.type === "working";
 
+/** Whether it waits for an update that the person started, and not for a backup. */
+const isUpdate = (message: unknown): boolean => (message as { what?: unknown } | null)?.what === "update";
+
 /** How often the app asks whether the other end is still there, and how long it may take to answer. */
 const PING_MS = 30_000;
 const PONG_MS = 15_000;
@@ -85,7 +88,7 @@ export class Connection extends EventEmitter<{ lost: []; ready: [Ready] }> {
    * Start `catervas desktop` there and wait until it says how to reach Catervas. `onWorking` is told when it needs
    * longer for a reason, which also gives it more time.
    */
-  static open(host: Host, archive: Archive, onWorking: () => void = () => undefined): Promise<Connection> {
+  static open(host: Host, archive: Archive, onWorking: (what: "backup" | "update") => void = () => undefined): Promise<Connection> {
     const child = host.start(desktopScript(archive));
     const tunnel = new Tunnel((bytes) => void child.stdin!.write(bytes));
     let error = "";
@@ -112,7 +115,7 @@ export class Connection extends EventEmitter<{ lost: []; ready: [Ready] }> {
         if (isWorking(message)) {
           clearTimeout(timer);
           timer = setTimeout(late, LIMIT_MS);
-          return onWorking();
+          return onWorking(isUpdate(message) ? "update" : "backup");
         }
         const said = readHello(message);
         if (said === null) return;
