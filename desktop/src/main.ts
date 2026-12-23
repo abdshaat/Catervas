@@ -88,11 +88,16 @@ async function main(): Promise<void> {
   lock(pagesOfApp, () => null);
   const asker = new Asker(pagesOfApp, () => settings.dark, () => (shellWindow?.isVisible() && !shellWindow.isMinimized() ? shellWindow : null), () => {
     // The window behind a question goes a little darker, so that the eye finds the question.
-    const covered = [shellWindow?.webContents, dashboard?.webContents].filter((each) => each !== undefined && !each.isDestroyed()).map((page) => ({ page: page!, key: page!.insertCSS(VEIL) }));
+    veils = [];
+    for (const page of [shellWindow?.webContents, dashboard?.webContents]) if (page) cover(page);
     return () => {
-      for (const { page, key } of covered) void key.then((name) => (page.isDestroyed() ? undefined : page.removeInsertedCSS(name))).catch(() => undefined);
+      for (const { page, key } of veils ?? []) void key.then((name) => (page.isDestroyed() ? undefined : page.removeInsertedCSS(name))).catch(() => undefined);
+      veils = null;
     };
   });
+  /** The pages that are darker while a question is open, or null without one. */
+  let veils: { page: WebContents; key: Promise<string> }[] | null = null;
+  const cover = (page: WebContents) => void (page.isDestroyed() || veils?.push({ page, key: page.insertCSS(VEIL) }));
   const pages = session.fromPartition("persist:dashboard");
   lock(pages, () => origin);
 
@@ -266,6 +271,8 @@ async function main(): Promise<void> {
     contents.on("did-start-navigation", (event) => {
       if (event.isMainFrame && !event.isSameDocument) failed = false;
     });
+    // A page that loads while a question is open is as dark as the rest.
+    contents.on("dom-ready", () => cover(contents));
     contents.on("dom-ready", () => void contents.executeJavaScript(PAINTED).then(() => failed || reveal(), () => undefined));
     contents.on("did-fail-load", (_event, code, text, _address, main) => {
       if (!main || code === -3) return;

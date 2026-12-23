@@ -2,10 +2,6 @@
 # the small box with a green bar, and the files go to their place in one step.
 
 !ifndef BUILD_UNINSTALLER
-  # By default the app is packed into a file, written to the disk, unpacked beside it and copied from there: three
-  # times the same bytes, and a virus scanner reads each. With this name, the installer writes each file once.
-  !define APP_BUILD_DIR "${PROJECT_DIR}\..\release\desktop\win-unpacked"
-  SetCompressor lzma
   Var catervasWindow
 !endif
 
@@ -29,6 +25,10 @@
       ${EndIf}
     ${Loop}
   ${EndIf}
+  ${nsProcess::Unload}
+  !ifndef BUILD_UNINSTALLER
+    !include "${PROJECT_DIR}\installer\direct.nsh"
+  !endif
 !macroend
 
 !macro customInit
