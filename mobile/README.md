@@ -35,7 +35,7 @@ pnpm typecheck && pnpm test
 pnpm bundle:web && pnpm walk # the web build, then the whole way in a browser; pictures land in walk-shots/
 ```
 
-The repository keeps no PNG, so the app has no icon file here yet. The icon for the stores is made from the logo when the app is built for them.
+The app has no icon file here yet. The icon for the stores is made from the logo when the app is built for them.
 
 Inside Expo Go the sign-in to an account is not offered, because the browser cannot come back to the app there. A code from the computer works. In a browser, `?code-only=1` shows the same.
 

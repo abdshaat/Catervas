@@ -14,7 +14,7 @@ Issue: <!-- the accepted issue this change is for, such as #12 -->
 
 ## Screenshots
 
-<!-- For a change that a person can see, attach screenshots before and after to this pull request. Never add picture files to the repository. Remove this section when nothing visible changed. -->
+<!-- For a change that a person can see, attach screenshots before and after to this pull request. Remove this section when nothing visible changed. -->
 
 ## AI help
 

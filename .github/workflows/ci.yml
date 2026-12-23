@@ -42,20 +42,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     uses: ./.github/workflows/desktop.yml
-  # The repository holds no PNG pictures. A screenshot for a pull request is linked from the
-  # pull request instead.
-  no-png:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Refuse PNG pictures
-        run: |
-          found=$(git ls-files | grep -i '\.png$' || true)
-          if [ -n "$found" ]; then
-            echo "This repository keeps no PNG pictures. Remove these and link them from the pull request instead:"
-            echo "$found"
-            exit 1
-          fi
   # The Node tests, divided into four parts that run at the same time, each on its own GitHub computer. On one
   # computer they run one file at a time (fileParallelism: false in vitest.config.ts), because they share its Docker
   # and its ports, and the 241 files took about 12.5 of the run's 14 minutes. Each computer here has its own Docker,

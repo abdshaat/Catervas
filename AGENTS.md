@@ -33,5 +33,5 @@ So when a change touches how agents are started, stopped, talked to or signed in
 
 - The maintainers keep the record of design decisions in their own notes, outside this repository. If your work departs from how Catervas works today, say so in the pull request and explain why.
 - Do not skip, disable or delete a test to make checks pass.
-- Do not add PNG pictures to this repository. It keeps none, and GitHub's check refuses them. Link the screenshots for a pull request from the pull request instead. The repository keeps no screenshots. The dashboard pictures that `README.md` shows, `docs/pictures/dashboard-light.svg` and `dashboard-dark.svg`, are drawings, not screenshots.
+- Put the screenshots for a pull request on the pull request, not in the repository. The dashboard pictures that `README.md` shows, `docs/pictures/dashboard-light.svg` and `dashboard-dark.svg`, are drawings, not screenshots.
 - Do not add a dependency, service or credential requirement without the maintainers' agreement.

@@ -45,7 +45,7 @@ Then:
 2. In your fork, make a branch from an up-to-date `development`.
 3. Make the change. Keep it about one thing, and run `pnpm test` before you push.
 4. Open the pull request against `development` in this repository. Fill in the template: what changed, why, how you tested it, and the issue it is for.
-5. For a change that a person can see, attach screenshots to the pull request. Never add picture files to the repository.
+5. For a change that a person can see, attach screenshots to the pull request.
 6. For a first contribution, a maintainer looks at the change before GitHub runs the tests on it. This is GitHub's normal rule for first-time contributors.
 7. A maintainer reviews the change and can ask for changes. The owner of the project approves each outside pull request before it is merged.
 
