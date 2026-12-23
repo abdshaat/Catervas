@@ -29,7 +29,7 @@ Catervas runs on your computer. Give each project a workspace and connect the ac
 
 ## See it in two minutes
 
-<!-- The address of the uploaded video goes here, alone on its line. -->
+https://github.com/user-attachments/assets/6e32b6b8-bda0-4411-a2d2-e15bbef6a898
 
 The video has sound. The clients and their accounts in it are made up.
 
