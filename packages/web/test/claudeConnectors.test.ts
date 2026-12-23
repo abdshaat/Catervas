@@ -111,6 +111,7 @@ describe("a connection that another workspace has", () => {
     expect(html.match(/role="switch"/g)).toHaveLength(1);
     expect(html).toContain("Account of Shop");
     expect(html).toContain("Account of Client one");
+    expect(html).toContain("Not available here");
     expect(html).not.toContain("Connect another");
     // The workspace's own account comes first.
     expect(html.indexOf("Account of Shop")).toBeLessThan(html.indexOf("Account of Client one"));

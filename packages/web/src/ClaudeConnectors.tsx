@@ -268,7 +268,7 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
               <li key={each.id} className="flex items-center gap-3.5 py-2 last:pb-0">
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] leading-5 [overflow-wrap:anywhere]">{title}</span>
-                  <State agent={agent} account={each} />
+                  {each.usedBy ? <span className="block text-[12px] leading-5 text-ink-3">Not available here</span> : <State agent={agent} account={each} />}
                 </span>
                 <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${each.on ? `the account of ${here}` : each.name}`} />
               </li>
