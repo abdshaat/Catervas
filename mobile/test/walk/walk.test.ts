@@ -264,7 +264,7 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await shot(phone, "phone-wrong-code");
   await phone.getByLabel("The code as text").fill(read!.data);
   await phone.getByRole("button", { name: "Add this computer" }).click();
-  await seen(/^Connected to /).waitFor();
+  await phone.getByText("What should happen on Bakery website today?").waitFor();
   await expect.poll(() => code.count()).toBe(0);
 
   expect(faults).toEqual([]);
