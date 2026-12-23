@@ -135,6 +135,22 @@ describe("the copy before an update", () => {
     expect(read(`${copy()}-first`)).toBe("day 1");
   });
 
+  it("leaves the data alone when the new version was cut off in the middle of its copy", () => {
+    write("before");
+    keepBeforeUpdate(home, "0.1.0", 0);
+    confirmUpdate(home, "0.1.0");
+    keepBeforeUpdate(home, "0.2.0", 0);
+    // As it is while much data is copied: the update is named already, and the copy has no name yet.
+    fs.renameSync(copy(), `${copy()}.new`);
+    expect(unprovenUpdate(home)).toMatchObject({ from: "0.1.0", to: "0.2.0" });
+    expect(bringBack(home)).toBe(false);
+    expect(read()).toBe("before");
+    expect(unprovenUpdate(home)).toBeNull();
+    // The next try makes a whole copy.
+    expect(keepBeforeUpdate(home, "0.2.0", 0)).toBe(true);
+    expect(read(copy())).toBe("before");
+  });
+
   it("goes on without a copy on a full disk, says so, and leaves nothing unfinished", () => {
     write("before");
     const said: string[] = [];

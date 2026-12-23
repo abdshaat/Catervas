@@ -279,7 +279,10 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
       if (unprovenUpdate(paths.home)) tunnel.send({ type: "working", what: "backup" } satisfies DesktopHello);
     }
     // One that hangs must not hold the data when the earlier version comes back.
-    if (!leaving && !ended && unprovenUpdate(paths.home)) child.kill("SIGKILL");
+    if (!leaving && !ended && workedVersion(paths.home) !== own?.version) {
+      child.kill("SIGKILL");
+      while (!ended) await sleep(20);
+    }
     if (leaving && !ended) {
       child.kill("SIGTERM");
       for (let waited = 0; waited < 12_000 && !ended; waited += 50) await sleep(50);
@@ -317,8 +320,8 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
       const info = running();
       if (info) process.kill(info.pid, "SIGKILL");
       for (let waited = 0; waited < 5_000 && running(); waited += 50) await sleep(50);
-      // One that ended before it opened the data left nothing to bring back.
-      if (waiting && !bringBack(paths.home)) return null;
+      // False for one that ended before it opened the data, which is then as it was.
+      bringBack(paths.home);
       fs.writeFileSync(failedFile, JSON.stringify({ copy: path.basename(mine), at: Date.now() }), { mode: 0o600 });
     }
     const back = await start(earlier);
@@ -418,7 +421,8 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     if (replace) fs.rmSync(failedFile, { force: true });
     returned = false;
     // A new version that ended a few times before it counted as good is not started once more.
-    const tried = unprovenUpdate(paths.home)?.tries ?? 0;
+    const update = unprovenUpdate(paths.home);
+    const tried = update !== null && update.to === own?.version ? update.tries : 0;
     const started = didNotWork() || tried >= TRIES ? ((await goBack()) ?? (await start())) : ((await start()) ?? (await goBack()));
     if (leaving) return;
     if (started) {
