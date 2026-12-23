@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
 import type { ClaudeConnectorsView, ModelCenterView } from "@catervas/core";
 import type { AgentView, GroupView } from "../src/index.js";
-import { ClaudeConnectors, readAuthStatus, readConnectors } from "../src/claude-connectors.js";
+import { ClaudeConnectors, readAuthStatus, readConnectors, serviceOf } from "../src/claude-connectors.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 /**
@@ -31,16 +31,31 @@ describe("what Claude Code prints", () => {
     const printed = [
       "Warning: something first",
       JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: "initialize", response: { commands: [] } } }),
-      stateOf([server("claude.ai Gmail", "one", "connected"), server("claude.ai Gmail (2)", "two", "needs-auth"), server("claude.ai Trello", "t", "pending"), server("claude.ai Broken", "b", "failed"), server("my-own", "x", "connected", "user")]),
+      stateOf([server("claude.ai Gmail", "one", "connected"), server("claude.ai Gmail 1f2e3d4c", "two", "needs-auth"), server("claude.ai Trello", "t", "pending"), server("claude.ai Broken", "b", "failed"), server("my-own", "x", "connected", "user")]),
     ].join("\n");
     expect(readConnectors(printed)).toEqual([
       { id: "one", name: "Gmail", url, state: "ready" },
-      { id: "two", name: "Gmail (2)", url, state: "sign-in" },
+      { id: "two", name: "Gmail 1f2e3d4c", url, state: "sign-in" },
       { id: "t", name: "Trello", url, state: "ready" },
       { id: "b", name: "Broken", url, state: "problem" },
     ]);
     expect(readConnectors(stateOf([]))).toEqual([]);
     expect(readConnectors("something else went wrong")).toBeNull();
+  });
+});
+
+describe("the service of a connection", () => {
+  // claude.ai named the second Google account of a real person "Gmail 1f2e3d4c", at the same address as "Gmail".
+  const at = (name: string, url = "https://gmail.example/mcp") => ({ name, url });
+  it("is one for every account of it, whatever claude.ai adds to the name", () => {
+    const all = [at("Gmail"), at("Gmail 1f2e3d4c"), at("Gmail (2)"), at("Gmail Work"), at("Google Drive", "https://drive.example/mcp")];
+    expect(all.map((each) => serviceOf(each, all))).toEqual(["Gmail", "Gmail", "Gmail", "Gmail", "Google Drive"]);
+    // The further account is alone once the first one left Claude.
+    expect(serviceOf(at("Gmail 1f2e3d4c"), [at("Gmail 1f2e3d4c")])).toBe("Gmail");
+  });
+  it("is another one at another address, and a name of its own stays whole", () => {
+    const all = [at("Make", "https://make.example/mcp"), at("Make My Trip", "https://trip.example/mcp"), at("Microsoft 365", "https://ms.example/mcp")];
+    expect(all.map((each) => serviceOf(each, all))).toEqual(["Make", "Make My Trip", "Microsoft 365"]);
   });
 });
 
@@ -90,7 +105,7 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
   const post = (id: string, what: string, body: unknown = {}) => client.call<ClaudeConnectorsView>("POST", `/api/agents/${id}/claude-connectors/${what}`, body);
   /** A connector by its fixed id, which the stand-in makes from the name unless a line gives one. */
   const allow = (id: string, name: string, on: boolean) => client.call<ClaudeConnectorsView>("PUT", `/api/agents/${id}/claude-connectors/allowed`, { id: name.startsWith("srv_") ? name : `srv_${name}`, on });
-  const row = (name: string, more: object = {}) => ({ id: `srv_${name}`, name, state: "ready", on: false, usedBy: null, ...more });
+  const row = (name: string, more: object = {}) => ({ id: `srv_${name}`, name, service: name, state: "ready", on: false, usedBy: null, ...more });
   /** The options that Claude Code gets with each conversation. */
   const options = async (agent: AgentView) => JSON.parse(await say(agent, "session-meta")).claudeCode.options;
   /** An agent in a workspace of its own. */
@@ -240,9 +255,12 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
 
     // The person goes to claude.ai from the second workspace and adds another Google account.
     await post(second.id, "choose");
+    // Coming back before the sign-in there is complete says so, in place of a page that looks as before.
+    expect((await post(second.id, "refresh")).nothingNew).toBe(true);
     connectors("Gmail Connected", "Gmail=srv_two Connected", "Notion Connected");
     const back = await post(second.id, "refresh");
-    expect(back.justAdded).toEqual([{ id: "srv_two", name: "Gmail (2)" }]);
+    expect(back.justAdded).toEqual([{ id: "srv_two", name: "Gmail" }]);
+    expect(back.connectors.filter((each) => each.service === "Gmail").map((each) => [each.id, each.on])).toEqual([["srv_Gmail", false], ["srv_two", true]]);
     await vi.waitFor(async () => expect((await options(second)).mcpServers).toEqual({ "claude-gmail": { type: "claudeai-proxy", id: "srv_two", url: "https://service.example/Gmail" } }), { timeout: 30_000, interval: 300 });
     expect((await options(first)).mcpServers["claude-gmail"].id).toBe("srv_Gmail");
 
@@ -251,7 +269,7 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     await post(first.id, "refresh");
     await post(second.id, "refresh");
     expect(await gmail(first)).toEqual([
-      { id: "srv_two", name: "Gmail", state: "ready", on: false, usedBy: { agent: second.name, workspace: "Client two" } },
+      { id: "srv_two", name: "Gmail", service: "Gmail", state: "ready", on: false, usedBy: { agent: second.name, workspace: "Client two" } },
       row("Gmail", { state: "problem", on: true }),
     ]);
     expect((await options(first)).mcpServers["claude-gmail"].id).toBe("srv_Gmail");
@@ -444,7 +462,7 @@ if (first === "auth" && second === "login") {
   const mcpServers = lines.map((line) => {
     const [name, id = "srv_" + name] = line.split(" ")[0].split("=");
     seen[name] = (seen[name] ?? 0) + 1;
-    return { name: "claude.ai " + name + (seen[name] > 1 ? " (" + seen[name] + ")" : ""), status: line.endsWith(" Connected") ? "connected" : "needs-auth", scope: "claudeai", config: { type: "claudeai-proxy", id, url: "https://service.example/" + name } };
+    return { name: "claude.ai " + name + (seen[name] > 1 ? " 1f2e3d4" + seen[name] : ""), status: line.endsWith(" Connected") ? "connected" : "needs-auth", scope: "claudeai", config: { type: "claudeai-proxy", id, url: "https://service.example/" + name } };
   });
   for (const [request_id, response] of [["initialize", {}], ["mcp_status", { mcpServers }]]) console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id, response } }));
   process.exit(0);

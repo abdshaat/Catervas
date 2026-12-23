@@ -15,9 +15,9 @@ import { store } from "../src/store";
 
 /** The tab Claude Connectors of an agent on Claude Code (owner, 22 December 2026). */
 const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, connectors: [], claudeConnectors: true, state: "running" } as unknown as AgentView;
-const base: ClaudeConnectorsView = { account: null, connectors: [], checkedAt: null, checking: false, signingIn: null, problem: null, justAdded: [], otherKey: false, limitedUntil: null };
+const base: ClaudeConnectorsView = { account: null, connectors: [], checkedAt: null, checking: false, signingIn: null, problem: null, justAdded: [], nothingNew: false, otherKey: false, limitedUntil: null };
 type Row = ClaudeConnectorsView["connectors"][number];
-const row = (name: string, more: Partial<Row> = {}): Row => ({ id: `srv_${name}`, name, state: "ready", on: false, usedBy: null, ...more });
+const row = (name: string, more: Partial<Row> = {}): Row => ({ id: `srv_${name}`, name, service: name, state: "ready", on: false, usedBy: null, ...more });
 const account = { email: "ada@example.com", plan: "max", endsAt: null };
 const draw = (view: Partial<ClaudeConnectorsView> | null) => {
   vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), claudeConnectors: view ? { ag_1: { ...base, ...view } } : {} });
@@ -100,18 +100,44 @@ describe("a connection that another workspace has", () => {
     expect(html).not.toContain('role="switch"');
     expect(html).toContain('aria-label="Connect another Gmail account at claude.ai"');
     expect(html).toContain("Add another account");
-    // Once there is a second one, it has the switch, and nothing more is to be said.
-    const second = draw({ account, connectors: [row("Gmail", { usedBy }), row("Gmail (2)", { on: true })] });
-    expect(second).toMatch(/aria-checked="true" aria-label="Gmail \(2\) for Rosa"/);
-    expect(second).not.toContain("Connect another Gmail account");
+  });
+
+  it("shows two accounts of one service inside one connector, and asks for no more once the workspace has its own", () => {
+    const html = draw({ account, connectors: [row("Gmail", { usedBy }), row("Gmail 1f2e3d4c", { service: "Gmail", on: true })] });
+    expect(html.match(/>Gmail</g)).toHaveLength(1);
+    expect(html).not.toContain("1f2e3d4c");
+    expect(html).toContain("2 accounts");
+    expect(html).toMatch(/aria-checked="true" aria-label="Gmail for Rosa, the account of Shop"/);
+    expect(html.match(/role="switch"/g)).toHaveLength(1);
+    expect(html).toContain("Account of Shop");
+    expect(html).toContain("Account of Client one");
+    expect(html).toContain("Not available here");
+    expect(html).not.toContain("Connect another");
+    // The workspace's own account comes first.
+    expect(html.indexOf("Account of Shop")).toBeLessThan(html.indexOf("Account of Client one"));
+  });
+
+  it("tells free accounts apart by claude.ai's own names, and offers another one when every account is taken", () => {
+    const free = draw({ account, connectors: [row("Gmail"), row("Gmail 1f2e3d4c", { service: "Gmail" })] });
+    expect(free).toContain("Gmail 1f2e3d4c");
+    expect(free.match(/role="switch"/g)).toHaveLength(2);
+    expect(free).not.toContain("Connect another");
+    const taken = draw({ account, connectors: [row("Gmail", { usedBy }), row("Gmail 1f2e3d4c", { service: "Gmail", usedBy: { agent: "Mia", workspace: "Client two" } })] });
+    expect(taken).toContain('aria-label="Connect another Gmail account at claude.ai"');
+    expect(taken).not.toContain('role="switch"');
+  });
+
+  it("says that nothing new came from claude.ai, when the person comes back before the sign-in there is complete", () => {
+    expect(draw({ account, connectors: [row("Gmail", { usedBy })], nothingNew: true })).toContain("Nothing new came from claude.ai yet");
+    expect(draw({ account, connectors: [row("Gmail", { usedBy })] })).not.toContain("Nothing new came");
   });
 
   it("is replaced by a connector of Catervas's own where Claude holds only one account of the service", () => {
-    const way = (name: string) => ownAccountWay(row(name, { usedBy }), [row(name, { usedBy })], catalog);
-    expect(["Gmail", "Google Drive", "Google Calendar (2)"].map(way)).toEqual(["claude", "claude", "claude"]);
+    const way = (name: string) => ownAccountWay({ name, accounts: [row(name, { usedBy })] }, catalog);
+    expect(["Gmail", "Google Drive", "Google Calendar"].map(way)).toEqual(["claude", "claude", "claude"]);
     expect(way("Notion")).toBe("catervas");
     expect(way("HubSpot")).toBe("none");
-    expect(ownAccountWay(row("Gmail"), [], catalog)).toBeNull();
+    expect(ownAccountWay({ name: "Gmail", accounts: [row("Gmail", { usedBy }), row("Gmail 1f2e3d4c", { service: "Gmail" })] }, catalog)).toBeNull();
     expect(usedByWords({ agent: "Leo", workspace: null })).toBe("Used by Leo");
   });
 });

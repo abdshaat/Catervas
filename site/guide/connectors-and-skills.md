@@ -284,9 +284,11 @@ To give the second workspace its own Gmail, follow these steps:
 4. Sign in with the Google account for this workspace.
 5. Return to Catervas. The new account is now on for this workspace. The first workspace keeps its own.
 
+Both accounts show inside **Gmail**, each with the name of its workspace. If Catervas says that nothing new came from claude.ai, the sign-in there is not complete, or claude.ai is open with another Claude account.
+
 Claude can hold several accounts of Gmail, Google Calendar and Google Drive. This is a beta feature of Claude for the Free, Pro and Max plans. Of every other service, Claude holds one account. For many of those, such as Notion, the tab offers **Connect in Catervas**. Catervas's own connector then has a separate sign-in for that agent.
 
-If Claude names two accounts "Gmail" and "Gmail (2)", these names can change when you remove one of them. Catervas goes by the account itself, so each workspace keeps the account that you gave it.
+Claude can name a second account with extra letters, such as "Gmail 1f2e3d4c". You see such a name only for an account that no workspace uses yet. Catervas goes by the account itself and not by its name, so each workspace keeps the account that you gave it.
 
 If you signed the agent in to Claude already, for example in its chat, the tab shows your connectors at once. **Sign out** in the same tab removes the sign-in and every choice, and the agent loses that Claude plan too. To disconnect a service itself, use claude.ai.
 
