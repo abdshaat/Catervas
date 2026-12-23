@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
 import type { ClaudeConnectorsView, ModelCenterView } from "@catervas/core";
 import type { AgentView, GroupView } from "../src/index.js";
@@ -192,6 +192,8 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
   const row = (name: string, more: object = {}) => ({ id: `srv_${name}`, name, service: name, address: null, state: "ready", on: false, usedBy: null, ...more });
   /** The options that Claude Code gets with each conversation. */
   const options = async (agent: AgentView) => JSON.parse(await say(agent, "session-meta")).claudeCode.options;
+  /** Which Gmail the agent gets. A switch starts the agent again a moment later, and until then a message can be refused. */
+  const reaches = (agent: AgentView, id: string) => vi.waitFor(async () => expect((await options(agent)).mcpServers["claude-gmail"].id).toBe(id), { timeout: 30_000, interval: 300 });
   /** An agent in a workspace of its own. */
   const elsewhere = async (name: string) => client.createAgent({ harness: { id: "claudish" }, groupId: (await client.call<GroupView>("POST", "/api/groups", { name })).id });
   const connectors = (...lines: string[]) => fs.writeFileSync(path.join(account, "connectors"), lines.join("\n"));
@@ -230,6 +232,9 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     client = await boot(home);
     group = await client.call<GroupView>("POST", "/api/groups", { name: "Claude connectors" });
   });
+
+  // One that fails half way leaves the next ones the whole account.
+  afterEach(() => connectors(...ALL));
 
   afterAll(async () => {
     await client.destroyAll();
@@ -346,7 +351,7 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     expect(back.justAdded).toEqual([{ id: "srv_two", name: "Gmail" }]);
     expect(back.connectors.filter((each) => each.service === "Gmail").map((each) => [each.id, each.on])).toEqual([["srv_Gmail", false], ["srv_two", true]]);
     await vi.waitFor(async () => expect((await options(second)).mcpServers).toEqual({ "claude-gmail": { type: "claudeai-proxy", id: "srv_two", url: "https://service.example/Gmail" } }), { timeout: 30_000, interval: 300 });
-    expect((await options(first)).mcpServers["claude-gmail"].id).toBe("srv_Gmail");
+    await reaches(first, "srv_Gmail");
 
     // The first account leaves Claude. The second one takes its name, and each workspace keeps what it had.
     connectors("Gmail=srv_two Connected", "Notion Connected");
@@ -356,8 +361,8 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
       { id: "srv_two", name: "Gmail", service: "Gmail", address: null, state: "ready", on: false, usedBy: { agent: second.name, workspace: "Client two" } },
       row("Gmail", { state: "problem", on: true }),
     ]);
-    expect((await options(first)).mcpServers["claude-gmail"].id).toBe("srv_Gmail");
-    expect((await options(second)).mcpServers["claude-gmail"].id).toBe("srv_two");
+    await reaches(first, "srv_Gmail");
+    await reaches(second, "srv_two");
     connectors(...ALL);
     // Once the workspace switches it off, another one can have it.
     await allow(first.id, "Gmail", false);
