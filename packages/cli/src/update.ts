@@ -1,7 +1,11 @@
 /**
  * `catervas update`: installs the newest release of Catervas, so that nobody has to type a git command. It shows
- * the release note, fetches the release, builds or installs it, and starts Catervas again if it was running.
+ * the release note, fetches the release, builds or installs it, and starts Catervas.
  * Agents that are running keep running, as they do whenever Catervas itself stops.
+ *
+ * The new Catervas copies its data before it opens it (packages/daemon/src/before-update.ts). When it cannot be built,
+ * does not start or ends right after, this command puts the old version and that copy back and starts them. It can do
+ * that because it still runs the old code.
  *
  * A copy of the repository is moved forward to the release's tag and built with scripts/build.sh. A Catervas
  * installed as a package gets the package attached to the release, through npm. Nothing here runs by itself: only
@@ -19,6 +23,14 @@ export interface UpdateSteps {
   running: () => boolean;
   /** Stop Catervas, and say whether it stopped. */
   stop: () => Promise<boolean>;
+  /** Why the copy of the data does not fit on the disk, or null when it does. */
+  room: () => string | null;
+  /** Wait until the new Catervas worked for a moment. False when it ended before that. */
+  proven: () => Promise<boolean>;
+  /** End what is left of a Catervas that did not work, without waiting for it. */
+  end: () => Promise<void>;
+  /** Put the data from before the update back. False when the new Catervas did not touch it. */
+  bringBack: () => boolean;
   say: (line: string) => void;
   /** The file this command was started from, to start the new Catervas of a package with. */
   self: string;
@@ -69,6 +81,14 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
   say(`Catervas ${release.version} is available, and you have ${install.version}.`);
   if (release.notes) say(`\nWhat is new in ${release.version}:\n\n${release.notes}\n`);
 
+  const room = steps.room();
+  if (room) {
+    say(`Catervas copies your data before each update, and there is not enough room for that. ${room} Nothing was changed.`);
+    return false;
+  }
+
+  /** The commit that the copy of the repository was at before. */
+  let before = "";
   if (install.kind === "clone") {
     const tag = `v${release.version}`;
     const changed = await git(install.root, ["status", "--porcelain", "--untracked-files=no"]);
@@ -90,6 +110,7 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
       say(`Catervas could not fetch release ${release.version}: ${fetched.out}`);
       return false;
     }
+    before = (await git(install.root, ["rev-parse", "HEAD"])).out;
     const moved = await git(install.root, ["merge", "--ff-only", "--quiet", tag]);
     if (!moved.ok) {
       say(`This copy of Catervas holds changes that release ${release.version} does not have, so it was left as it is: ${moved.out}`);
@@ -101,32 +122,39 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
   }
 
   // From here on the files of Catervas change, so a running Catervas stops first. Its agents keep running.
-  const wasRunning = steps.running();
-  if (wasRunning && !(await steps.stop())) {
+  if (steps.running() && !(await steps.stop())) {
     say(`Catervas did not stop, so the update did not go on. Stop it with: ${ownCommand(install, "stop")}. Then run the update again.`);
     return false;
   }
-  const again = install.kind === "clone" ? `cd ${install.root} && scripts/start.sh` : "catervas update";
-  const built =
-    install.kind === "clone"
-      ? await run("bash", ["scripts/build.sh"], install.root)
-      : await run("npm", ["install", "-g", release.packageUrl!], install.root);
-  if (built !== 0) {
-    say(`\nThe update to ${release.version} did not finish, and Catervas is stopped. Read the lines above for the reason, then run: ${again}`);
-    return false;
-  }
-  say(`\nCatervas ${release.version} is installed.`);
-  if (!wasRunning) {
-    say(`Start it with: ${install.kind === "clone" ? `cd ${install.root} && scripts/start.sh` : "catervas start"}`);
+  const again = install.kind === "clone" ? `cd ${install.root} && scripts/start.sh` : "catervas start";
+  const entry = install.kind === "clone" ? "packages/cli/dist/main.js" : steps.self;
+  const build = (address: string) =>
+    install.kind === "clone" ? run("bash", ["scripts/build.sh"], install.root) : run("npm", ["install", "-g", address], install.root);
+  // Catervas is started by the code on the disk, not by this process, which still holds the old code.
+  const start = () => run(process.execPath, [entry, "start", "--no-open"], install.root);
+
+  const built = (await build(release.packageUrl ?? "")) === 0;
+  if (built) say(`\nCatervas ${release.version} is installed.`);
+  // Only a start shows that the new version works with this person's data, so it starts also when it did not run before.
+  if (built && (await start()) === 0 && (await steps.proven())) {
+    say("Reload the dashboard in your browser to see the new version.");
     return true;
   }
-  // The new Catervas is started by the new code, not by this process, which still holds the old code.
-  const entry = install.kind === "clone" ? "packages/cli/dist/main.js" : steps.self;
-  const started = await run(process.execPath, [entry, "start", "--no-open"], install.root);
-  if (started !== 0) {
-    say(`Catervas ${release.version} did not start. Start it with: ${install.kind === "clone" ? `cd ${install.root} && scripts/start.sh` : "catervas start"}`);
+
+  say(`\nCatervas ${release.version} ${built ? "does not work here" : "could not be installed"}. The lines above say why. Catervas goes back to ${install.version}.`);
+  await steps.end();
+  steps.bringBack();
+  // --keep refuses to touch a file that the person changed meanwhile.
+  const back = install.kind === "clone" ? await git(install.root, ["reset", "--keep", "--quiet", before]) : { ok: true, out: "" };
+  if (!back.ok) {
+    say(`Catervas could not go back to ${install.version}: ${back.out}`);
     return false;
   }
-  say("Reload the dashboard in your browser to see the new version.");
-  return true;
+  const old = `https://github.com/abdshaat/Catervas/releases/download/v${install.version}/catervas-${install.version}.tgz`;
+  if ((await build(old)) !== 0 || (await start()) !== 0) {
+    say(`Catervas went back to ${install.version}, but it did not start. Read the lines above for the reason, then run: ${again}`);
+    return false;
+  }
+  say(`Catervas ${release.version} did not work here, so Catervas ${install.version} runs again, with your work as it was before the update. Try the next release.`);
+  return false;
 }

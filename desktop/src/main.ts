@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, protocol, screen, session, shell, Tray, type MenuItemConstructorOptions, type Session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, protocol, screen, session, shell, Tray, type MenuItemConstructorOptions, type Session } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { Catervas } from "./catervas.js";
@@ -146,6 +146,10 @@ async function main(): Promise<void> {
 
   async function opened(ready: Ready): Promise<void> {
     note(`ready: Catervas ${ready.version ?? "of before the app"} (${ready.kind ?? "unknown"}), started ${ready.started} ${ready.took}`);
+    if (ready.returned) {
+      note(`the update to ${ARCHIVE.version} did not work, and Catervas ${ready.version ?? "from before"} goes on`);
+      new Notification({ title: "The update did not work", body: `Catervas ${ready.version ?? ""} goes on with your work as it was before.`.replace("  ", " ") }).show();
+    }
     const next = `http://127.0.0.1:${ready.port}`;
     const same = next === origin;
     origin = next;
@@ -298,7 +302,7 @@ async function main(): Promise<void> {
     const { response } = await dialog.showMessageBox({
       type: "question",
       message: `Update Catervas to ${ready.newer}?`,
-      detail: `You started ${ready.version ? `Catervas ${ready.version}` : "an older Catervas"} yourself. The app makes a backup, stops it, and starts the newer one with the same workspaces and agents.`,
+      detail: `${ready.version ? `Catervas ${ready.version}` : "An older Catervas"} runs now. The app makes a backup, stops it, and starts the newer one with the same workspaces and agents.`,
       buttons: ["Update", "Not now"],
       defaultId: 0,
       cancelId: 1,

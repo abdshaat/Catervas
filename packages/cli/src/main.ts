@@ -9,9 +9,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { catervasHome, daemonPaths, setting } from "@catervas/core";
 import {
+  bringBack,
   createBackup,
   listBackups,
   restoreBackup,
+  roomForUpdate,
+  unprovenUpdate,
   unlockExport,
   fetchLatestRelease,
   ownCommand,
@@ -137,8 +140,9 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
   let ended = false;
   child.once("exit", () => (ended = true));
   // A start can take longer than usual, such as after an update that changes the database, or when the database is
-  // written anew to give room back to the disk. As long as Catervas works on it, it did not fail.
-  for (let attempt = 0; attempt < 1_800 && !ended; attempt++) {
+  // written anew to give room back to the disk. As long as Catervas works on it, it did not fail. The first start of a
+  // new version has more time, because a change of much data that is cut off in the middle helps nobody.
+  for (let attempt = 0; attempt < (unprovenUpdate(paths.home) ? 18_000 : 1_800) && !ended; attempt++) {
     if (attempt === 100) console.log("Catervas still prepares its data. This start takes a little longer.");
     const info = readInfo();
     if (info && (await healthy(info.port))) {
@@ -149,7 +153,34 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
     }
     await sleep(100);
   }
+  const updating = unprovenUpdate(paths.home);
+  // One that still hangs after all that time must not hold the data when the earlier version comes back.
+  if (updating && !ended) child.kill("SIGKILL");
   failed(fs.readFileSync(logFile).subarray(before).toString("utf8"));
+  if (updating) {
+    console.error(
+      `\nThis was the first start of Catervas ${updating.to} with your data. The data from before it is kept. ` +
+        `To put it back, for example before you start the earlier version again, run:\n\n  ${own("restore before-update")}`,
+    );
+  }
+}
+
+/** Wait until the Catervas that just started counts as good, which it says itself after it worked for a moment. */
+async function proven(): Promise<boolean> {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (!unprovenUpdate(paths.home)) return readInfo() !== null;
+    if (!readInfo()) return false;
+    await sleep(100);
+  }
+  return false;
+}
+
+/** End a Catervas that does not work, without the time it has to close in the usual way. */
+async function end(): Promise<void> {
+  const info = readInfo();
+  if (!info) return;
+  process.kill(info.pid, "SIGKILL");
+  for (let attempt = 0; attempt < 100 && readInfo(); attempt++) await sleep(50);
 }
 
 /** Stop Catervas, and say whether it is stopped at the end. */
@@ -301,6 +332,15 @@ function restore(name: string | undefined): void {
     process.exitCode = 1;
     return;
   }
+  // The copy from before an update. Agents may run on, because it holds nothing of their folders.
+  if (name === "before-update") {
+    if (bringBack(paths.home)) console.log(`Your data from before the update has been put back. Start Catervas with: ${own("start")}`);
+    else {
+      console.log("There is nothing to put back: the last update worked, or it did not change your data.");
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (agentsRunning() > 0) {
     console.log(
       "Some agents are still running, and restoring would replace files they have open. " +
@@ -391,6 +431,10 @@ switch (command) {
       latest: () => fetchLatestRelease(),
       running: () => readInfo() !== null,
       stop,
+      room: () => roomForUpdate(paths.home),
+      proven,
+      end,
+      bringBack: () => bringBack(paths.home),
       say: (line) => console.log(line),
       self: process.argv[1]!,
     });
