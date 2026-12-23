@@ -7,7 +7,7 @@ person=ada
 id $person >/dev/null 2>&1 || useradd -m -s /bin/bash $person
 mkdir -p /opt/walk/real
 cp "$here"/claude.py /usr/local/bin/claude
-cp "$here"/model.py /opt/walk/model.py
+cp "$here"/model.py "$here"/service.py /opt/walk/
 chmod 755 /usr/local/bin/claude
 # What a person's own shell often has: a greeting, and tools that only the shell knows.
 printf '\necho "Welcome back, Ada"\nexport PATH="$HOME/tools:$PATH"\n' >> /home/$person/.bashrc

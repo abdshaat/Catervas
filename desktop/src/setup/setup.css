@@ -1,62 +1,159 @@
-/* The colours and sizes of the dashboard (packages/web/src/styles.css), so that the first page feels like the next. */
+/* The colours, letters and sizes of the dashboard (packages/web/src/styles.css), so that the app's own pages and the
+   dashboard are one thing. The soft colours behind the first page are those of the page at the end of a sign-in. */
+@font-face { font-family: Geist; src: url("geist.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: Schibsted; src: url("schibsted.woff2") format("woff2"); font-weight: 400 900; }
 :root {
   color-scheme: light;
   --canvas: #ffffff;
+  --frame: #f7f7f5;
+  --raised: #ffffff;
   --ink: #14161a;
   --ink-2: #3a3e45;
   --ink-3: #575b63;
-  --line: rgb(20 22 26 / 0.12);
-  --hover: rgb(20 22 26 / 0.045);
+  --line: rgb(20 22 26 / 0.1);
+  --line-strong: rgb(20 22 26 / 0.22);
+  --hover: rgb(20 22 26 / 0.06);
+  --focus: #2450c8;
+  --fail: #d63a2e;
+  --on-fail: #ffffff;
+  --glow-1: #007f8a1f;
+  --glow-2: #7951ca1c;
+  --glow-3: #ffc23d2e;
+  --tuft: #007f8a;
+  --edge: #7a7262;
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
 }
-/* Set by the app when the dashboard was dark the last time, so that one follows the other without a flash. */
+/* Set by the app while the dashboard is dark, so that one follows the other without a flash. */
 :root[data-dark] {
   color-scheme: dark;
   --canvas: #121316;
+  --frame: #17191c;
+  --raised: #1d2024;
   --ink: #f7f4ee;
   --ink-2: #c4c1ba;
   --ink-3: #9a9ea6;
-  --line: rgb(247 244 238 / 0.14);
-  --hover: rgb(247 244 238 / 0.06);
+  --line: rgb(247 244 238 / 0.1);
+  --line-strong: rgb(247 244 238 / 0.24);
+  --hover: rgb(247 244 238 / 0.08);
+  --focus: #7fa6ff;
+  --fail: #ff6b5e;
+  --on-fail: #14161a;
+  --glow-1: #1a8c962b;
+  --glow-2: #8e6dd226;
+  --glow-3: #ffc23d14;
+  --tuft: #1a8c96;
+  --edge: transparent;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
-  display: grid;
-  place-items: center;
+  overflow: hidden;
   background: var(--canvas);
   color: var(--ink);
-  font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
+  font: 14px/1.5 Geist, "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
   user-select: none;
   cursor: default;
 }
-main { width: min(420px, calc(100vw - 48px)); text-align: center; }
-h1 { margin: 22px 0 0; font-size: 22px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
-p { margin: 8px 0 0; min-height: 22px; color: var(--ink-2); text-wrap: pretty; }
-#bar { position: relative; height: 4px; margin: 26px auto 0; max-width: 260px; overflow: hidden; border-radius: 999px; background: var(--line); }
-#bar span { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; background: var(--ink); transition: width 0.25s ease-out; }
-#bar.open span { width: 34%; animation: along 1.3s ease-in-out infinite; }
-@keyframes along { from { left: -34%; } to { left: 100%; } }
-#buttons { display: flex; justify-content: center; gap: 8px; margin-top: 24px; }
-button {
-  min-height: 36px;
-  padding: 0 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink);
-  font: 500 14px/1 inherit;
-  font-family: inherit;
-}
-button:hover { background: var(--hover); }
-button.main { border-color: var(--ink); background: var(--ink); color: var(--canvas); }
-button.main:hover { opacity: 0.9; background: var(--ink); }
-button:focus-visible { outline: 2px solid #3b6fe0; outline-offset: 2px; }
 [hidden] { display: none !important; }
-.mark-a { animation: from-left 0.5s cubic-bezier(0.2, 0, 0, 1) both; }
-.mark-b { animation: from-right 0.5s 0.1s cubic-bezier(0.2, 0, 0, 1) both; }
-@keyframes from-left { from { opacity: 0; transform: translateX(-10px); } }
-@keyframes from-right { from { opacity: 0; transform: translate(10px, 10px); } }
+h1 { margin: 0; font-family: Schibsted, Geist, sans-serif; font-weight: 600; letter-spacing: -0.025em; text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+button { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ---- the title bar: the window is moved by it, and Windows draws its three buttons at the right ---- */
+#frame {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 150px 0 14px;
+  color: var(--ink-2);
+  -webkit-app-region: drag;
+}
+:root[data-mac] #frame { padding: 0 14px 0 84px; }
+:root[data-mac] #frame .mark, :root[data-mac] #menu { display: none; }
+/* Over the dashboard it has the colour of the sidebar under it. */
+body.open #frame { background: var(--frame); border-bottom: 1px solid var(--line); }
+#frame .mark { margin-right: 8px; color: var(--ink); }
+#frame button { display: grid; place-items: center; width: 30px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; -webkit-app-region: no-drag; transition: background-color 0.12s; }
+#frame button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+#frame button:disabled { opacity: 0.35; }
+#frame button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+/* Nothing to go back to before the dashboard is there. */
+body:not(.open) :is(#back, #forward, #menu) { display: none; }
+
+/* ---- the first page ---- */
+#first {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  height: 100%;
+  padding: 40px 24px 8vh;
+  text-align: center;
+  background:
+    radial-gradient(50% 55% at 8% 0, var(--glow-1), transparent 75%),
+    radial-gradient(45% 55% at 94% 6%, var(--glow-2), transparent 75%),
+    radial-gradient(60% 45% at 50% 106%, var(--glow-3), transparent 75%);
+}
+body.open #first { display: none; }
+#words { width: min(400px, calc(100vw - 48px)); margin-top: 18px; animation: rise 0.5s 0.08s var(--out) both; }
+#words h1 { font-size: 27px; line-height: 1.2; }
+#bar { position: relative; height: 6px; margin: 24px 0 0; overflow: hidden; border-radius: 99px; background: var(--line); }
+#bar span { position: absolute; inset: 0; border-radius: inherit; background: var(--ink); transform: translateX(-100%); transition: transform 0.35s linear; }
+#bar.endless span { width: 36%; animation: along 1.5s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+#line { display: flex; justify-content: space-between; gap: 16px; margin-top: 10px; font-size: 13.5px; color: var(--ink-3); text-align: left; }
+#percent { font-variant-numeric: tabular-nums; }
+.stopped #line { justify-content: center; margin-top: 10px; font-size: 15px; color: var(--ink-2); text-align: center; }
+#buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 24px; }
+#buttons:empty { display: none; }
+/* A usual start is over in a second. Words that come and go so quickly only disturb. */
+body.quiet #words { visibility: hidden; }
+
+/* Cato is the logo's small square with its large piece on the head. It breathes and blinks while the person waits. */
+#cato { overflow: visible; }
+#cato .tuft { fill: var(--tuft); }
+#cato .body { fill: #ffc23d; }
+#cato :is(.eyes, .flat) { fill: #14161a; }
+#cato .shade { fill: var(--ink); opacity: 0.1; transform-origin: 0 43px; animation: shade 3.6s ease-in-out infinite; }
+#cato .figure { transform-origin: 0 40px; animation: arrive 0.6s var(--out) both, breathe 3.6s 0.6s ease-in-out infinite; }
+#cato .eyes { transform-origin: 0 0; animation: blink 4.8s 1.2s infinite; }
+#cato .flat { display: none; }
+.stopped.stuck #cato .eyes { display: none; }
+.stopped.stuck #cato .flat { display: inline; }
+
+/* ---- buttons and questions ---- */
+.button { min-height: 36px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); color: var(--ink); font-weight: 500; transition: background-color 0.12s, border-color 0.12s, transform 0.12s; }
+.button:hover { background: color-mix(in srgb, var(--ink) 6%, var(--raised)); }
+.button:active { transform: scale(0.98); }
+.button:disabled { opacity: 0.6; }
+.button.main { border-color: var(--ink); background: var(--ink); color: var(--canvas); }
+.button.main:hover { background: color-mix(in srgb, var(--ink) 86%, var(--canvas)); }
+.button.danger { border-color: var(--fail); background: var(--fail); color: var(--on-fail); }
+.button.danger:hover { background: color-mix(in srgb, var(--fail) 88%, var(--ink)); }
+body.ask { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); -webkit-app-region: drag; }
+#question { padding: 26px 24px 20px; }
+#question h1 { font-size: 19px; line-height: 1.3; }
+#question > p { margin-top: 8px; color: var(--ink-2); user-select: text; overflow-wrap: anywhere; -webkit-app-region: no-drag; }
+#choices { display: grid; gap: 6px; margin-top: 16px; }
+#choices:empty { display: none; }
+#choices button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: none; font-weight: 500; text-align: left; transition: background-color 0.12s; }
+#choices button:hover { background: var(--hover); }
+#choices small { font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
+#tick { display: flex; align-items: center; gap: 10px; margin-top: 16px; -webkit-app-region: no-drag; }
+#tick input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+#answers { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+:is(#answers, #choices) button { -webkit-app-region: no-drag; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes arrive { from { opacity: 0; transform: translateY(14px) scale(0.94); } }
+@keyframes breathe { 50% { transform: translateY(-3px) scale(1.012, 0.992); } }
+@keyframes shade { 50% { transform: scaleX(0.9); opacity: 0.07; } }
+@keyframes blink { 0%, 95.5%, 100% { transform: none; } 97.5% { transform: scaleY(0.1); } }
+@keyframes along { from { transform: translateX(-100%); } to { transform: translateX(280%); } }
 @media (prefers-reduced-motion: reduce) {
-  .mark-a, .mark-b { animation: none; }
-  #bar.open span { animation-duration: 4s; }
+  *, *::before { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  #bar.endless span { animation: along 5s linear infinite !important; }
 }
