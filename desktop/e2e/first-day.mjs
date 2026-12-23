@@ -20,8 +20,8 @@ const check = (what, fine) => {
   console.log(`${fine ? "  ok" : "FAIL"}    ${what}`);
   if (!fine) failures.push(what);
 };
-const powershell = (command) => spawnSync("powershell.exe", ["-NoProfile", "-Command", command], { encoding: "utf8" }).stdout.trim();
-const inside = (script, user) => spawnSync("wsl.exe", ["-d", system, ...(user ? ["-u", user] : []), "--exec", "sh", "-c", script], { encoding: "utf8", env: { ...process.env, WSL_UTF8: "1" } }).stdout.trim();
+const powershell = (command) => spawnSync("powershell.exe", ["-NoProfile", "-Command", command], { encoding: "utf8", timeout: 60_000 }).stdout.trim();
+const inside = (script, user) => spawnSync("wsl.exe", ["-d", system, ...(user ? ["-u", user] : []), "--exec", "sh", "-c", script], { encoding: "utf8", timeout: 60_000, env: { ...process.env, WSL_UTF8: "1" } }).stdout.trim();
 const running = () => powershell("@(Get-Process Catervas -ErrorAction SilentlyContinue).Count") !== "0";
 async function until(what, limit, look) {
   for (const end = Date.now() + limit; Date.now() < end; await sleep(500)) if (await look()) return true;
@@ -60,6 +60,18 @@ async function pageAt(browser, matches, limit = 30_000) {
   for (const end = Date.now() + limit; Date.now() < end; await sleep(100)) for (const context of browser.contexts()) for (const page of context.pages()) if (matches(page.url())) return page;
   throw new Error(`No such page: ${matches}`);
 }
+const printLog = () => {
+  console.log("---- app.log");
+  const log = path.join(process.env.APPDATA, "Catervas", "logs", "app.log");
+  if (fs.existsSync(log)) console.log(fs.readFileSync(log, "utf8"));
+};
+// A test that stops without a word teaches nothing. This one took no more than 3 minutes when it passed.
+setTimeout(() => {
+  console.log("FAIL    the first day took more than 12 minutes. It stopped after the last line above.");
+  printLog();
+  spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.resolve("e2e/film.ps1"), "-To", path.join(shots, "film-stopped"), "-Seconds", "2"], { timeout: 30_000 });
+  process.exit(1);
+}, 12 * 60_000);
 const stopApp = () => spawnSync("taskkill", ["/F", "/T", "/IM", "Catervas.exe"], { stdio: "ignore" });
 
 try {
@@ -88,7 +100,7 @@ try {
   await setupPage.getByRole("button", { name: "Install Ubuntu" }).click();
   await setupPage.getByRole("heading", { name: "Installing Ubuntu" }).waitFor({ timeout: 10_000 });
   const seen = new Set();
-  const start = pageAt(browser, (url) => /^http:\/\/127\.0\.0\.1:\d+\//.test(url), 12 * 60_000);
+  const start = pageAt(browser, (url) => /^http:\/\/127\.0\.0\.1:\d+\//.test(url), 8 * 60_000);
   let there = false;
   void start.then(() => (there = true), () => (there = true));
   while (!there) {
@@ -142,9 +154,7 @@ try {
   console.log(error);
   powershell(`& '${path.resolve("e2e/film.ps1")}' -To '${path.join(shots, "film-stopped")}' -Seconds 1`);
 }
-console.log("---- app.log");
-const log = path.join(process.env.APPDATA, "Catervas", "logs", "app.log");
-if (fs.existsSync(log)) console.log(fs.readFileSync(log, "utf8"));
+printLog();
 if (failures.length > 0) {
   console.log(`\n${failures.length} failed:\n- ${failures.join("\n- ")}`);
   process.exit(1);

@@ -178,6 +178,7 @@ jobs:
       - name: The first day, from the installer to the removal
         working-directory: desktop
         shell: bash
+        timeout-minutes: 15
         run: node e2e/first-day.mjs ../installer/Catervas-Setup-*.exe
       - uses: actions/upload-artifact@v4
         if: always()
