@@ -240,7 +240,8 @@ function Row({ agent, row, way, onChoose }: { agent: AgentView; row: ClaudeConne
           <span className="block truncate text-[14px] leading-5 font-medium" title={row.name}>
             {row.name}
           </span>
-          <span className={`block truncate text-[12px] leading-5 ${row.state === "problem" ? "text-fail-ink" : "text-ink-3"}`}>{state}</span>
+          {/* Who has it is what the person needs here, so on a phone it takes a second line. */}
+          <span className={`block text-[12px] ${row.usedBy ? "leading-4" : "truncate leading-5"} ${row.state === "problem" ? "text-fail-ink" : "text-ink-3"}`}>{state}</span>
         </span>
         {row.usedBy === null && row.state === "sign-in" && (
           <Button dense onClick={() => onChoose(connectPage(row.name))} aria-label={`Connect ${row.name} at claude.ai`}>
