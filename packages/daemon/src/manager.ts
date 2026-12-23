@@ -2072,18 +2072,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const adapter = getAdapter(spec.harness.id);
     const found = new Map<string, { dir: string; entry: string }>();
     for (const root of [...(adapter?.skillsDir ? [adapter.skillsDir(paths)] : []), ...(adapter?.moreSkillsDirs?.(paths) ?? [])]) {
-      let names: string[];
+      let folder: string;
       let own: string[];
+      let names: string[];
       try {
-        own = [fs.realpathSync(paths.home), fs.realpathSync(paths.workspace)];
-        if (!isInside(own[0]!, fs.realpathSync(root))) continue;
-        names = fs.readdirSync(root).sort();
+        folder = fs.realpathSync(root);
+        own = [paths.home, paths.workspace].filter((each) => fs.existsSync(each)).map((each) => fs.realpathSync(each));
+        if (!isInside(fs.realpathSync(paths.home), folder)) continue;
+        names = fs.readdirSync(folder).sort();
       } catch {
         continue;
       }
       for (const name of names) {
         if (name.startsWith(".") || found.has(name)) continue;
-        const entry = path.join(root, name);
+        // Under the real folder, so that a folder changed for a link later does not lead a deletion elsewhere.
+        const entry = path.join(folder, name);
         try {
           const dir = fs.realpathSync(entry);
           if (!own.some((each) => isInside(each, dir)) || fs.existsSync(path.join(dir, MARKER)) || skillInstructions(dir) === null) continue;

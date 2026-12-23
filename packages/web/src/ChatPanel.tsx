@@ -1,5 +1,5 @@
 import { ConnectorsSymbol, SkillsSymbol } from "./placeSymbols";
-import { Bot, Box, Check, ChevronDown, Circle, Download, FileText, Globe, LoaderCircle, Paperclip, Pencil, Sparkles, SquareTerminal, X } from "lucide-react";
+import { BookOpen, Bot, Box, Check, ChevronDown, Circle, Download, FileText, Globe, LoaderCircle, Paperclip, Pencil, Sparkles, SquareTerminal, X } from "lucide-react";
 import { attachmentKind, attachmentSize, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
 import type { AgentView, WorkspaceThread } from "@catervas/daemon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -312,7 +312,7 @@ export function ChatPanel({
               key={skill}
               name={skill}
               from={{ id: agent.id }}
-              mark={<SymbolTile icon={Sparkles} />}
+              mark={<SymbolTile icon={BookOpen} />}
               meta={["Skill", "Used in this conversation"]}
               description=""
               missing={`Catervas has no files of this skill. It comes with ${agent.name}'s program, or ${agent.name} no longer has it.`}

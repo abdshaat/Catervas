@@ -91,8 +91,8 @@ export function SkillCard({
 
   useEffect(() => {
     let current = true;
-    if (read[path]) return;
     setProblem(null);
+    if (read[path]) return;
     store
       .readSkill(from, name, path === INSTRUCTIONS ? undefined : path)
       .then((found) => {
@@ -269,19 +269,12 @@ export function SkillCard({
 }
 
 function RowIcon({ row }: { row: { kind: "file" | "folder"; path: string; open: boolean } }) {
-  const Icon =
-    row.kind === "folder"
-      ? row.open
-        ? FolderOpen
-        : Folder
-      : isMarkdown(row.path)
-        ? FileText
-        : /\.(png|jpe?g|gif|webp|svg|avif|ico)$/i.test(row.path)
-          ? Image
-          : /\.(m?[jt]sx?|c[jt]s|py|sh|rb|go|rs|css|html?|json|ya?ml|toml|sql|php)$/i.test(row.path)
-            ? FileCode
-            : File;
-  return <Icon size={15} strokeWidth={1.75} aria-hidden className="shrink-0 text-ink-3" />;
+  const look = { size: 15, strokeWidth: 1.75, "aria-hidden": true, className: "shrink-0 text-ink-3" } as const;
+  if (row.kind === "folder") return row.open ? <FolderOpen {...look} /> : <Folder {...look} />;
+  if (isMarkdown(row.path)) return <FileText {...look} className="shrink-0 text-ink-3" />;
+  if (/\.(png|jpe?g|gif|webp|svg|avif|ico)$/i.test(row.path)) return <Image {...look} />;
+  if (/\.(m?[jt]sx?|c[jt]s|py|sh|rb|go|rs|css|html?|json|ya?ml|toml|sql|php)$/i.test(row.path)) return <FileCode {...look} />;
+  return <File {...look} />;
 }
 
 /** Grey lines where the text will be, shown only when reading it takes long enough to notice. */

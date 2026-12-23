@@ -143,15 +143,17 @@ function SourceLink({ source }: { source: string }) {
 }
 
 /**
- * The skills in an agent's own home folder. The agent can make one at any time, so they are read again whenever the
- * person comes back to the page and whenever the agent changes.
+ * The skills in an agent's own home folder. The agent can make one at any time, so they are read again when the person
+ * comes back to the page, and when the agent starts, stops or gets another skill. An agent at work changes far more
+ * often than that, and reading them compares each with the shared one.
  */
 function useHomeSkills(agent: AgentView): [HomeSkill[], () => Promise<void>] {
   const [skills, setSkills] = useState<HomeSkill[]>([]);
   const again = useCallback(async () => setSkills(await store.homeSkills(agent.id)), [agent.id]);
+  const given = agent.skills.join(" ");
   useEffect(() => {
     void again();
-  }, [again, agent]);
+  }, [again, agent.state, given]);
   useEffect(() => {
     const back = () => {
       if (document.visibilityState !== "visible") return;

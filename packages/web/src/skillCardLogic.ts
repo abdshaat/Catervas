@@ -86,7 +86,7 @@ const KINDS: [RegExp, string][] = [
   [/\.(mp4|webm|mov|mkv)$/i, "Video"],
   [/\.(png|jpe?g|gif|webp|avif|ico|bmp|tiff?)$/i, "Picture"],
   [/\.(zip|t?gz|tar|7z|rar)$/i, "Archive"],
-  [/\.(pdf|docx?|xlsx?|pptx?)$/i, "Document"],
+  [/\.(pdf|docx?|xlsx?|pptx?)$/i, "Office file"],
 ];
 
 /** What a file is and how large, for one the card cannot show: "Font, 28 KB". */
