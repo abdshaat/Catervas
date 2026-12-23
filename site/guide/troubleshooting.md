@@ -30,6 +30,14 @@ This line shows at the top of the dashboard when the dashboard cannot reach Cate
 
 Start Catervas again with `scripts/start.sh`. The dashboard tries again every few seconds. When it reaches Catervas, the line disappears and the page updates itself. You do not need to reload.
 
+### "The dashboard cannot reach Catervas"
+
+What you tried got no answer. Run `scripts/start.sh` in the Catervas folder, then try the same thing again.
+
+### "Catervas did not receive the whole file"
+
+Catervas runs, but the connection broke while the file was on its way. Attach the file again. If it fails again, run `scripts/stop.sh`, then `scripts/start.sh`. The same can happen with a picture or a voice recording.
+
 ### "Part of the dashboard could not be loaded"
 
 The dashboard opened, but it failed to read one of its lists. So possibly that list shows no items. Press **Try again** on the line.
