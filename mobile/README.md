@@ -10,7 +10,10 @@ One app for iPhone and Android, made with Expo. It controls the agents of a Cate
 | --- | --- |
 | `app/` | the screens, one file for each address |
 | `src/phone.ts` | what the app knows, in memory only, and what it asks the computer |
-| `app/(tabs)/` | the three places at the bottom: Waiting on you, Agents and Computers |
+| `app/index.tsx` | the first screen: a new thread in the workspace on the screen |
+| `src/Shell.tsx`, `src/Sidebar.tsx`, `src/nav.ts` | the sidebar that a swipe opens, and the ways through the app |
+| `src/Menu.tsx` | the menu that opens from a button, such as the workspaces and the agents |
+| `src/places.ts`, `src/space.ts` | which workspace, which agent and which threads show |
 | `src/ui.tsx`, `src/screen.tsx`, `src/drawings.tsx`, `src/theme.ts` | the parts of every screen, as the design system "Catervas dashboard" draws them |
 | `src/words.ts`, `src/markdown.ts`, `src/computers.ts` | the pure parts, with tests in `test/unit` |
 | `src/keychain.ts` | the computers and keys of this phone, in the phone's keychain |
@@ -35,6 +38,8 @@ Inside Expo Go the sign-in to an account is not offered, because the browser can
 
 ## Rules
 
-- A conversation is never written to the phone's disk.
+- A conversation is never written to the phone's disk. Of what the person chose, only ids are.
+- The libraries for touch and movement have the versions that Expo Go holds (`npx expo install --check`). Another version stops the app there.
+- A swipe from left to right belongs to the sidebar on every screen, so no screen has another use for it.
 - The app asks only for what `packages/daemon/src/phones/phone-routes.ts` allows. A new screen that needs more starts there.
 - The code that pairs a phone is read by the camera inside the app only, never from a link.

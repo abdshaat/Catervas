@@ -3,7 +3,7 @@ import type { Held } from "../../src/computers";
 import { FakeAccounts } from "../../../packages/daemon/test/fake-accounts";
 import { FakePhoneRelay } from "../../../packages/daemon/test/fake-phone-relay";
 import { boot, tempHome, type Client } from "../../../packages/daemon/test/helpers";
-import { Phone } from "../../src/phone";
+import { Phone, type Choices } from "../../src/phone";
 
 /* What the app knows of its threads, without its screens: the app's own state against a real daemon. */
 let accounts: FakeAccounts;
@@ -20,6 +20,8 @@ const keychain = {
   },
   write: async (held: Held) => void (kept = held),
 };
+/** What the person chose, as the phone keeps it between two starts of the app. */
+const chosen = new Map<string, Choices>();
 const make = () =>
   new Phone(keychain, (address) => new WebSocket(address) as never, {
     accounts: accounts.origin,
@@ -27,7 +29,7 @@ const make = () =>
     // The person signs in and says yes in the phone's browser.
     open: async (url) => accounts.sayYesToPhone(url),
     ask: (address, init) => fetch(address, init),
-  });
+  }, { read: async (computer) => chosen.get(computer) ?? null, write: async (computer, choices) => void chosen.set(computer, choices) });
 const me = { name: "Test phone", platform: "android" as const };
 const words = (sessionId: string) => JSON.stringify(phone.get().chats[`${agentId}/${sessionId}`]?.events ?? []);
 
@@ -115,6 +117,56 @@ describe("the threads of the app", () => {
     phone.closeChat(agentId, two.id);
     await phone.openChat(agentId, one.id);
     for (const said of ["first words", "while closed", "while another is open"]) await expect.poll(() => words(one.id)).toContain(said);
+  });
+
+  it("shows a thread that was open before at once, and has no hole after much happened meanwhile", async () => {
+    const own = await client.newSession(agentId);
+    await client.ask(agentId, own.id, "echo the first turn");
+    await phone.openChat(agentId, own.id);
+    await expect.poll(() => words(own.id)).toContain("the first turn");
+    phone.closeChat(agentId, own.id);
+    for (let turn = 1; turn <= 12; turn++) await client.ask(agentId, own.id, `echo turn ${turn} meanwhile`);
+    const opened = phone.openChat(agentId, own.id);
+    // Before the computer answered, the thread stands there as it was.
+    expect(words(own.id)).toContain("the first turn");
+    expect(phone.get().chats[`${agentId}/${own.id}`]).toMatchObject({ read: false });
+    await opened;
+    const chat = () => phone.get().chats[`${agentId}/${own.id}`]!;
+    const known = (await client.events(agentId)).filter((each) => each.sessionId === own.id).map((each) => each.seq);
+    // Nothing is missing between the oldest event that shows and the newest.
+    expect(chat().events.map((each) => each.seq)).toEqual(known.filter((seq) => seq >= chat().events[0]!.seq));
+    expect(words(own.id)).toContain("turn 12 meanwhile");
+  });
+
+  it("shows the person's words at once, and one time only when they arrived", async () => {
+    const own = await client.newSession(agentId);
+    await phone.openChat(agentId, own.id);
+    const sent = phone.send(agentId, own.id, "echo right away");
+    expect(phone.get().sending).toMatchObject({ key: `${agentId}/${own.id}`, text: "echo right away" });
+    expect(await sent).toBe(true);
+    await expect.poll(() => phone.get().sending).toBeNull();
+    expect(words(own.id)).toContain("right away");
+  });
+
+  it("takes the words back when the computer did not take them", async () => {
+    expect(await phone.send(agentId, "ses_gone", "echo nobody hears this")).toBe(false);
+    expect(phone.get().sending).toBeNull();
+    phone.closeProblem();
+  });
+
+  it("remembers the workspace and its agent on this computer, as ids only", async () => {
+    phone.chooseAgent("grp_1", "ag_1");
+    phone.chooseAgent("grp_2", "ag_2");
+    phone.chooseSpace("grp_1");
+    expect([...chosen.values()]).toEqual([{ space: "grp_1", agents: { grp_1: "ag_1", grp_2: "ag_2" } }]);
+    const again = make();
+    await again.begin();
+    try {
+      await expect.poll(() => again.get().choices).toEqual({ space: "grp_1", agents: { grp_1: "ag_1", grp_2: "ag_2" } });
+    } finally {
+      again.wakeful(false);
+      chosen.clear();
+    }
   });
 
   it("reads a thread that was opened while the computer was away, though live words came first", async () => {

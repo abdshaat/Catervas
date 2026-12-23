@@ -4,17 +4,26 @@ import { Geist_600SemiBold } from "@expo-google-fonts/geist/600SemiBold";
 import { GeistMono_400Regular } from "@expo-google-fonts/geist-mono/400Regular";
 import { SchibstedGrotesk_600SemiBold } from "@expo-google-fonts/schibsted-grotesk/600SemiBold";
 import { useFonts } from "expo-font";
-import { Stack } from "expo-router";
+import { Stack, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { phone } from "../src/app";
+import { MenuHost } from "../src/Menu";
+import { usePart } from "../src/phone";
+import { Shell } from "../src/Shell";
+import { Sidebar } from "../src/Sidebar";
 import { useColours } from "../src/theme";
+
+/** Screens with one thing to do, which close by their own button. The sidebar does not open over them. */
+const APART = ["/add"];
 
 export default function Layout() {
   const colours = useColours();
+  const path = usePathname();
   // Without its typefaces the app shows the phone's own. It never waits for ever for them.
   const [loaded, failed] = useFonts({ Geist_400Regular, Geist_500Medium, Geist_600SemiBold, GeistMono_400Regular, SchibstedGrotesk_600SemiBold });
+  const known = usePart(phone, (state) => state.computers.some((each) => each.id === state.current));
   useEffect(() => {
     void phone.begin();
     // "inactive" is a moment, such as a call that comes in or the list of apps. Only the background ends the connection.
@@ -28,8 +37,20 @@ export default function Layout() {
   return (
     <>
       <StatusBar style="auto" />
-      {/* Each screen draws its own bar, so that a long title can take two lines. */}
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colours.canvas } }} />
+      <Shell locked={!known || APART.includes(path)} sidebar={<Sidebar />}>
+        {/* A swipe from left to right belongs to the sidebar on every screen, so it is not also a way back. */}
+        <Stack
+          screenOptions={({ route }) => ({
+            headerShown: false,
+            gestureEnabled: false,
+            animation: (route.params as { back?: string } | undefined)?.back === "1" ? "ios_from_right" : "none",
+            contentStyle: { backgroundColor: colours.canvas },
+          })}
+        >
+          <Stack.Screen name="add" options={{ presentation: "modal", animation: "slide_from_bottom", gestureEnabled: true }} />
+        </Stack>
+      </Shell>
+      <MenuHost />
     </>
   );
 }

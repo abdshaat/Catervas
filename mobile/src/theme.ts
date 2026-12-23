@@ -28,6 +28,11 @@ const light = {
   waitingInk: "#9C1846",
   problem: "#D63A2E",
   problemSoft: "#FCE6E3",
+  /** Over the page while the sidebar is open, and the soft shade at its edge. */
+  veil: "rgba(20,22,26,0.07)",
+  shade: "rgba(20,22,26,0.10)",
+  menuShade: "rgba(20,22,26,0.18)",
+  boxShade: "rgba(20,22,26,0.07)",
 };
 export type Colours = typeof light;
 const dark: Colours = {
@@ -54,6 +59,10 @@ const dark: Colours = {
   waitingInk: "#FFA3BD",
   problem: "#FF6B5E",
   problemSoft: "#3A1F1C",
+  veil: "rgba(0,0,0,0.45)",
+  shade: "rgba(0,0,0,0.40)",
+  menuShade: "rgba(0,0,0,0.60)",
+  boxShade: "rgba(0,0,0,0.25)",
 };
 
 export const useColours = (): Colours => (useColorScheme() === "dark" ? dark : light);

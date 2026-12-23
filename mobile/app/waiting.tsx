@@ -1,45 +1,44 @@
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
-import { phone } from "../../src/app";
-import { Approval, AskCard, Questions } from "../../src/Asked";
-import { AgentCato } from "../../src/AgentCato";
-import { Cato, Icon } from "../../src/drawings";
-import { usePhone, type PhoneThread } from "../../src/phone";
-import { Away, Place, useAway } from "../../src/screen";
-import { useColours } from "../../src/theme";
-import { Calm, Done, Dot, Heading, Row, Words } from "../../src/ui";
-import { ago, needsYou, threadsOf, waitingOf, type Tone } from "../../src/words";
+import { phone } from "../src/app";
+import { Approval, AskCard, Questions } from "../src/Asked";
+import { AgentCato } from "../src/AgentCato";
+import { Cato, Icon } from "../src/drawings";
+import { useNav } from "../src/nav";
+import { usePart, type PhoneThread } from "../src/phone";
+import { LOOSE } from "../src/places";
+import { Away, Place, useAway } from "../src/screen";
+import { useSpaces } from "../src/space";
+import { useColours } from "../src/theme";
+import { ThreadRow } from "../src/ThreadRow";
+import { Calm, Count, Done, Dot, Heading, Row, Tile, Words } from "../src/ui";
+import { ago, needsYou, threadsOf, waitingOf, type Tone } from "../src/words";
 
 /** The most threads of the last group that show here. All of them are with their agent. */
 const IDLE_SHOWN = 5;
 
-/** The first place: what waits on the person, from every workspace, with its answers. Then the work that goes on. */
+/** What waits on the person in this workspace, with its answers, then the work that goes on. Other workspaces are named below. */
 export default function WaitingOnYou() {
-  const { loaded, agents, threads } = usePhone(phone);
+  const loaded = usePart(phone, (state) => state.loaded);
+  const everybody = usePart(phone, (state) => state.agents);
+  const threads = usePart(phone, (state) => state.threads);
+  const { space, spaces, waiting: counts } = useSpaces();
   const away = useAway();
-  const router = useRouter();
+  const { push } = useNav();
   // What the person answered shows where the question was, until they leave this place.
   const [said, setSaid] = useState<{ key: string; thread: string; words: string; no: boolean }[]>([]);
   useFocusEffect(useCallback(() => () => setSaid([]), []));
 
-  const all = Object.values(threads).flat();
+  const agents = everybody.filter((agent) => (agent.groupId ?? LOOSE) === space?.id);
+  const all = threads[space?.id ?? ""] ?? [];
+  const elsewhere = spaces.filter((each) => each.id !== space?.id && (counts[each.id] ?? 0) > 0);
   const waiting = waitingOf(agents).filter((each) => !said.some(({ key }) => key === each.key));
   // The list of threads follows an answer about a second later, so a thread that was answered is not named meanwhile.
   const others = needsYou(all, waitingOf(agents)).filter((thread) => !said.some((each) => each.thread === thread.sessionId));
   const threadOf = (agentId: string, sessionId: string | null) => all.find((each) => each.agentId === agentId && each.sessionId === sessionId);
   const rows = (list: PhoneThread[]) =>
-    list.map((thread, index) => (
-      <Row
-        key={`${thread.agentId}/${thread.sessionId}`}
-        first={index === 0}
-        title={thread.title?.trim() || "New thread"}
-        detail={thread.state.settled || !thread.state.detail || thread.state.reason !== "needs-you" ? `${thread.agentName}, ${ago(thread.lastActiveAt, Date.now())}` : thread.state.detail}
-        before={<AgentCato id={thread.agentId} />}
-        after={<Icon name="next" size={18} />}
-        onPress={() => router.push(`/thread/${thread.agentId}/${thread.sessionId}`)}
-      />
-    ));
+    list.map((thread, index) => <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} first={index === 0} agent quiet detail={thread.state.settled || thread.state.reason !== "needs-you" || !thread.state.detail ? thread.agentName : thread.state.detail} />);
   const group = (words: string, tone: Tone, list: PhoneThread[]) =>
     list.length > 0 && (
       <View>
@@ -50,13 +49,13 @@ export default function WaitingOnYou() {
 
   if (away) {
     return (
-      <Place title="Waiting on you">
+      <Place title="Waiting on you" below={space?.name}>
         <Away {...away} />
       </Place>
     );
   }
   return (
-    <Place title="Waiting on you">
+    <Place title="Waiting on you" below={space?.name}>
       {!loaded && <ActivityIndicator accessibilityLabel="Loading" style={{ marginTop: 32 }} />}
       {said.map((each) => (
         <Done key={each.key} no={each.no}>
@@ -65,7 +64,7 @@ export default function WaitingOnYou() {
       ))}
       {waiting.map((each) => {
         const onSaid = (words: string, no: boolean) => setSaid((have) => [...have, { key: each.key, thread: each.sessionId ?? "", words, no }]);
-        const openThread = () => each.sessionId && router.push(`/thread/${each.agent.id}/${each.sessionId}`);
+        const openThread = () => each.sessionId && push(`/thread/${each.agent.id}/${each.sessionId}`);
         const title = threadOf(each.agent.id, each.sessionId)?.title?.trim() || "New thread";
         return (
           <AskCard key={each.key} head={<Head title={title} detail={`${each.agent.name}, ${ago(each.askedAt, Date.now())}`} agentId={each.agent.id} onPress={openThread} />}>
@@ -76,6 +75,14 @@ export default function WaitingOnYou() {
       })}
       {rows(others)}
       {loaded && waiting.length === 0 && others.length === 0 && <Calm drawing={<Cato size={52} />} title="Nothing waits on you" words="Your agents go on with their work." />}
+      {elsewhere.length > 0 && (
+        <View>
+          <Heading>In other workspaces</Heading>
+          {elsewhere.map((each, index) => (
+            <Row key={each.id} first={index === 0} title={each.name} before={<Tile name={each.name} colour={each.colour} size={30} />} after={<Count>{counts[each.id]!}</Count>} onPress={() => phone.chooseSpace(each.id)} />
+          ))}
+        </View>
+      )}
       {group("Working", "working", threadsOf(all, "working"))}
       {group("Waiting for merge", "merge", threadsOf(all, "merge"))}
       {group("Idle", "quiet", threadsOf(all, "idle").slice(0, IDLE_SHOWN))}

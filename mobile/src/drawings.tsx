@@ -20,6 +20,13 @@ const PATHS = {
   out: ["M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"],
   code: ["M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8.5 8.5h7v7h-7z"],
   alert: [CIRCLE, "M12 7.5v5M12 16h.01"],
+  menu: ["M4 8.5h16M4 15.5h10"],
+  edit: ["M12 3.5H6A2.5 2.5 0 0 0 3.500 6v12A2.5 2.5 0 0 0 6 20.500h12a2.500 2.500 0 0 0 2.500-2.500v-6", "M18.300 2.900a2 2 0 0 1 2.800 2.800l-8.700 8.700-3.700.900.900-3.700z"],
+  copies: ["M10.500 8h9A2.500 2.500 0 0 1 22 10.500v9a2.500 2.500 0 0 1-2.500 2.500h-9A2.500 2.500 0 0 1 8 19.500v-9A2.500 2.500 0 0 1 10.500 8z", "M4.500 16A2.500 2.500 0 0 1 2 13.500v-9A2.500 2.500 0 0 1 4.500 2h9A2.500 2.500 0 0 1 16 4.500"],
+  timer: ["M10 2.500h4", "m12 14 3-3", "M4 14a8 8 0 1 0 16 0a8 8 0 1 0-16 0"],
+  plus: ["M12 5v14M5 12h14"],
+  dots: ["M5.500 12h.01M12 12h.01M18.500 12h.01"],
+  close: ["M6.500 6.500l11 11M17.500 6.500l-11 11"],
   file: ["M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M14 3v5h5"],
 } as const;
 export type IconName = keyof typeof PATHS;
@@ -27,10 +34,21 @@ export type IconName = keyof typeof PATHS;
 export function Icon({ name, size = 22, tone = "ink3", heavy }: { name: IconName; size?: number; tone?: keyof Colours; heavy?: boolean }) {
   const colour = useColours()[tone];
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={colour} strokeWidth={heavy ? 2.2 : 1.75} strokeLinecap="round" strokeLinejoin="round">
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={colour} strokeWidth={name === "dots" ? 3 : heavy ? 2.2 : 1.75} strokeLinecap="round" strokeLinejoin="round">
       {PATHS[name].map((d) => (
         <Path key={d} d={d} />
       ))}
+    </Svg>
+  );
+}
+
+/** The logo of Catervas (`LogoMark` in packages/web/src/ui.tsx). */
+export function Logo({ size = 48 }: { size?: number }) {
+  const colours = useColours();
+  return (
+    <Svg width={size} height={size} viewBox="0 0 100 100">
+      <Path d={TUFT_PATH} fill={colours.ink} />
+      <Path d="M54 64Q54 54 64 54L90 54Q100 54 100 64L100 90Q100 100 90 100L64 100Q54 100 54 90Z" fill={YELLOW} />
     </Svg>
   );
 }

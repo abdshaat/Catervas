@@ -1,31 +1,40 @@
 import { useLocalSearchParams } from "expo-router";
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, FlatList, Pressable, View } from "react-native";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { buildTranscript, type ChatItem } from "../../../../packages/web/src/chatLogic";
 import { AgentCato } from "../../../src/AgentCato";
 import { phone } from "../../../src/app";
 import { Approval, AskCard, Questions } from "../../../src/Asked";
 import { Icon, type IconName } from "../../../src/drawings";
 import { Markdown } from "../../../src/MarkdownText";
-import { usePhone } from "../../../src/phone";
-import { Bar, MessageBox, Problem, useAway, WithBox } from "../../../src/screen";
+import { useMenu, type MenuItem } from "../../../src/Menu";
+import { useNav } from "../../../src/nav";
+import { usePart } from "../../../src/phone";
+import { Bar, MessageBox, NeedsComputer, Problem, useAway, WithBox } from "../../../src/screen";
 import { FONT, useColours } from "../../../src/theme";
-import { Button, Done, Dot, Note, Words } from "../../../src/ui";
+import { tick } from "../../../src/touch";
+import { Button, Done, Dot, IconButton, Note, Words } from "../../../src/ui";
 import { answeredWords, saidWords, stepsWords, stepWords, withSteps, type Shown } from "../../../src/words";
 
 /** One thread, as it happens. The newest is at the bottom, near the thumb, where the person answers and writes. */
 export default function Thread() {
   const { agent: agentId, session } = useLocalSearchParams<{ agent: string; session: string }>();
-  const { chats, agents, threads, link } = usePhone(phone);
+  const key = `${agentId}/${session}`;
+  const chat = usePart(phone, (state) => state.chats[key]);
+  const sent = usePart(phone, (state) => (state.sending?.key === key ? state.sending.text : null));
+  const agent = usePart(phone, (state) => state.agents.find((each) => each.id === agentId));
+  const list = usePart(phone, (state) => state.threads[agent?.groupId ?? ""]);
+  const link = usePart(phone, (state) => state.link);
+  const { open } = useNav();
+  const { button, openMenu } = useMenu();
   const away = useAway();
+  const colours = useColours();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const [settling, setSettling] = useState(false);
-  const chat = chats[`${agentId}/${session}`];
-  const agent = agents.find((each) => each.id === agentId);
-  const thread = Object.values(threads)
-    .flat()
-    .find((each) => each.agentId === agentId && each.sessionId === session);
+  const [readsOlder, setReadsOlder] = useState(false);
+  const page = useRef<FlatList<Shown>>(null);
+  const thread = list?.find((each) => each.agentId === agentId && each.sessionId === session);
 
   useEffect(() => {
     void phone.openChat(agentId, session);
@@ -36,6 +45,7 @@ export default function Thread() {
   const { items, busy } = useMemo(() => buildTranscript(events ?? [], session), [events, session]);
   // The list is drawn from the bottom, so that it opens at the newest and stays there while a reply grows.
   const shown = useMemo(() => withSteps(items.filter(visible)).reverse(), [items]);
+  const works = busy || sent !== null;
   const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
   const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
 
@@ -46,43 +56,37 @@ export default function Thread() {
     const words = text.trim();
     if (words === "" || sending) return;
     setSending(true);
-    // The words leave the box only when the computer has them.
-    if (await phone.send(agentId, session, words)) setText("");
+    setText("");
+    page.current?.scrollToOffset({ offset: 0, animated: true });
+    // The words are in the thread at once. When the computer did not take them, they come back to the box.
+    if (!(await phone.send(agentId, session, words))) setText((now) => (now === "" ? words : now));
     setSending(false);
   };
-  const settle = async () => {
-    setSettling(true);
-    await phone.settle(agentId, session);
-    setSettling(false);
-  };
+  const more = (): MenuItem[] => [
+    ...(thread && !thread.state.settled && !works && permissions.length + questions.length === 0 && link === "online" ? [{ key: "settle", title: "Settle this thread", mark: <Icon name="ok" tone="ink2" />, onPress: () => void phone.settle(agentId, session) }] : []),
+    { key: "all", title: `All threads of ${agent?.name ?? "this agent"}`, mark: <Icon name="list" tone="ink2" />, onPress: () => open({ pathname: "/agent/[agent]", params: { agent: agentId } }) },
+  ];
 
   return (
+    <NeedsComputer>
     <WithBox
-      box={<MessageBox label="Message" placeholder="Write a reply…" text={text} onText={setText} onSend={send} sending={sending} disabled={link !== "online"} onStop={busy ? () => void phone.stopReply(agentId, session) : undefined} />}
+      box={<MessageBox label="Message" placeholder={`Reply to ${agent?.name ?? "the agent"}…`} text={text} onText={setText} onSend={send} sending={sending} disabled={link !== "online"} onStop={busy ? () => void phone.stopReply(agentId, session) : undefined} />}
     >
       <Bar
         title={thread?.title?.trim() || "New thread"}
         below={
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <AgentCato id={agentId} size={16} />
-            <Words size={13} tone="ink3" lines={1}>
-              {agent?.name ?? ""}
+            <AgentCato id={agentId} size={15} />
+            <Words size={13} tone="ink3" lines={1} style={{ flexShrink: 1 }}>
+              {[agent?.name ?? "", ...(thread?.state.settled ? ["settled"] : [])].join(", ")}
             </Words>
           </View>
         }
-        action={
-          thread?.state.settled ? (
-            <Words size={15} tone="ink3" style={{ paddingHorizontal: 12 }}>
-              Settled
-            </Words>
-          ) : thread && !busy && permissions.length + questions.length === 0 && link === "online" ? (
-            <Button kind="quiet" busy={settling} onPress={() => void settle()} style={{ paddingHorizontal: 12 }}>
-              Settle
-            </Button>
-          ) : undefined
-        }
-      />
-      <View style={{ paddingTop: 12 }}>
+      >
+        <IconButton icon="edit" size={21} label="New thread" onPress={() => open("/")} />
+        <IconButton ref={button} icon="dots" label="More for this thread" onPress={() => openMenu("This thread", more(), { width: 270, end: true })} />
+      </Bar>
+      <View style={{ paddingTop: away ? 12 : 0 }}>
         <Problem />
         {away && (
           <Note title={away.title} words={away.detail}>
@@ -94,7 +98,9 @@ export default function Thread() {
           </Note>
         )}
       </View>
+      <View style={{ flex: 1 }}>
       <FlatList
+        ref={page}
         inverted
         data={shown}
         style={{ flex: 1 }}
@@ -102,6 +108,9 @@ export default function Thread() {
         renderItem={({ item }) => <Item item={item} />}
         onEndReached={() => phone.older(agentId, session)}
         keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        onScroll={({ nativeEvent }) => setReadsOlder(nativeEvent.contentOffset.y > 400)}
+        scrollEventThrottle={100}
         contentContainerStyle={{ paddingVertical: 14, gap: 18 }}
         ListHeaderComponent={
           <View>
@@ -115,7 +124,12 @@ export default function Thread() {
                 <Questions agentId={agentId} sessionId={session} id={each.id} questions={each.questions} />
               </AskCard>
             ))}
-            {busy && permissions.length + questions.length === 0 && (
+            {sent !== null && (
+              <View style={{ marginBottom: 18 }}>
+                <Mine>{sent}</Mine>
+              </View>
+            )}
+            {works && permissions.length + questions.length === 0 && (
               <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20 }}>
                 <Dot tone="working" />
                 <Words size={15} tone="ink3">
@@ -125,9 +139,27 @@ export default function Thread() {
             )}
           </View>
         }
-        ListFooterComponent={chat?.loading ? <ActivityIndicator accessibilityLabel="Loading" style={{ margin: 24 }} /> : undefined}
+        ListFooterComponent={chat?.loading && (shown.length === 0 ? sent === null : chat.read) ? <ActivityIndicator accessibilityLabel="Loading" style={{ margin: 24 }} /> : undefined}
       />
+      {readsOlder && (
+        <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(150)} style={{ position: "absolute", bottom: 10, alignSelf: "center" }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Go to the newest message"
+            hitSlop={8}
+            onPress={() => {
+              tick();
+              page.current?.scrollToOffset({ offset: 0, animated: true });
+            }}
+            style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colours.raised, boxShadow: `0 0 0 1px ${colours.line}, 0 4px 16px ${colours.shade}` }}
+          >
+            <Icon name="down" tone="ink" />
+          </Pressable>
+        </Animated.View>
+      )}
+      </View>
     </WithBox>
+    </NeedsComputer>
   );
 }
 
@@ -209,20 +241,24 @@ function StepLine({ tools }: { tools: Extract<Shown, { kind: "steps" }>["tools"]
   );
 }
 
+/** The person's own message. */
+function Mine({ children }: { children: ReactNode }) {
+  return (
+    <View style={{ alignSelf: "flex-end", maxWidth: "84%", marginHorizontal: 16, backgroundColor: useColours().bubble, borderRadius: 20, borderBottomRightRadius: 6, borderCurve: "continuous", paddingHorizontal: 15, paddingVertical: 10 }}>
+      <Words>{children}</Words>
+    </View>
+  );
+}
+
 const Item = memo(function Item({ item }: { item: Shown }) {
-  const colours = useColours();
   switch (item.kind) {
     case "user":
       if (item.fromCatervas || item.automatic) return <Line>Catervas sent a message.</Line>;
       return (
-        <View style={{ alignSelf: "flex-end", maxWidth: "84%", marginHorizontal: 16, backgroundColor: colours.bubble, borderRadius: 18, borderBottomRightRadius: 4, paddingHorizontal: 14, paddingVertical: 10 }}>
-          <Words>{item.text}</Words>
-          {item.files?.map((file) => (
-            <Words key={file.name} size={14} tone="ink3">
-              {file.name}
-            </Words>
-          ))}
-        </View>
+        <Mine>
+          {item.text}
+          {item.files?.map((file) => `\n${file.name}`).join("") ?? ""}
+        </Mine>
       );
     case "assistant":
       return (
