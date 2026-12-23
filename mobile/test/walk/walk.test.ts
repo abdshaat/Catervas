@@ -44,8 +44,25 @@ function serve(folder: string): Promise<http.Server> {
 
 /** The words on the screen in front. The screens behind it stay in the page, so the last one found is the one seen. */
 const seen = (words: string | RegExp) => phone.getByText(words).last();
-/** Go to one of the three places at the bottom. */
-const place = (name: string) => phone.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+/** Draw a finger over the phone's screen, as a hand does it. */
+async function swipe(from: number, to: number, y = 420): Promise<void> {
+  const hand = await phone.context().newCDPSession(phone);
+  const at = (x: number) => ({ touchPoints: [{ x, y }] });
+  await hand.send("Input.dispatchTouchEvent", { type: "touchStart", ...at(from) });
+  for (let step = 1; step <= 12; step++) await hand.send("Input.dispatchTouchEvent", { type: "touchMove", ...at(from + ((to - from) * step) / 12) });
+  await hand.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await hand.detach();
+}
+/** The sidebar, which a swipe from left to right opens. */
+async function sidebar(): Promise<void> {
+  await swipe(60, 330);
+  await phone.getByRole("button", { name: "Close the sidebar" }).waitFor();
+}
+const place = async (name: RegExp) => {
+  await sidebar();
+  await phone.getByRole("button", { name }).click();
+  await phone.getByRole("button", { name: "Close the sidebar" }).waitFor({ state: "detached" });
+};
 
 let count = 0;
 const shot = (page: Page, name: string) => page.screenshot({ path: path.join(shots, `${String(++count).padStart(2, "0")}-${name}.png`) });
@@ -57,6 +74,14 @@ beforeAll(async () => {
   client = await boot(tempHome(), undefined, { accounts: accounts.origin, phoneRelay: relay.origin, phoneTimes: { waits: [200], pingMs: 5_000 } });
   const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Bakery website" });
   await client.createAgent({ name: "Bakery-agent", groupId: group.id, settings: { mode: "ask" } });
+  await client.createAgent({ name: "Bakery-writer", groupId: group.id });
+  const other = await client.call<{ id: string }>("POST", "/api/groups", { name: "Bakery books" });
+  const booker = await client.createAgent({ name: "Books-agent", groupId: other.id });
+  // Seven threads: the sidebar shows five of them.
+  for (let one = 1; one <= 7; one++) {
+    const thread = await client.newSession(booker.id);
+    await client.ask(booker.id, thread.id, `Count the flour of week ${one}`);
+  }
   accounts.names.set("sam@example.com", "Sam");
   const { url } = await client.call<{ url: string }>("POST", "/api/account/sign-in");
   await fetch(accounts.confirm(url, "sam@example.com"));
@@ -96,19 +121,50 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   const [page] = await Promise.all([phone.waitForEvent("popup"), phone.getByRole("button", { name: "Sign in", exact: true }).click()]);
   await page.getByRole("link", { name: "Sign in on this phone" }).click();
 
-  // The computer shows by itself.
-  await seen("Nothing waits on you").waitFor();
+  // The computer shows by itself. The first screen is a new thread in its first workspace.
+  await phone.getByText("What should happen on Bakery website today?").waitFor();
   await shot(phone, "phone-home");
-  await place("Agents");
-  await phone.getByRole("button", { name: /^Bakery-agent/ }).waitFor();
-  await shot(phone, "phone-agents");
   await desk.getByText("Connected now").waitFor({ timeout: 20_000 });
   await shot(desk, "computer-phone-listed");
 
+  // Under the message box, only the agents of this workspace are there to choose from.
+  await phone.getByRole("button", { name: /^Agent: / }).click();
+  await phone.getByRole("radio", { name: /^Bakery-writer/ }).waitFor();
+  expect(await phone.getByRole("radio").count()).toBe(2);
+  await shot(phone, "phone-choose-agent");
+  await phone.getByRole("radio", { name: /^Bakery-agent/ }).click();
+  await phone.getByRole("button", { name: /^Agent: Bakery-agent/ }).waitFor();
+
+  // The sidebar: a short swipe does not open it, a long one does, and it goes back the same way.
+  await swipe(60, 90);
+  await phone.getByRole("button", { name: "Close the sidebar" }).waitFor({ state: "detached" });
+  await sidebar();
+  await shot(phone, "phone-sidebar");
+  await swipe(330, 60);
+  await phone.getByRole("button", { name: "Close the sidebar" }).waitFor({ state: "detached" });
+  await sidebar();
+
+  // Another workspace, with its own agents and their newest five threads. View more shows all of them.
+  await phone.getByRole("button", { name: /^Workspace: Bakery website/ }).click();
+  await phone.getByRole("radio", { name: "Bakery books" }).waitFor();
+  await shot(phone, "phone-workspaces");
+  await phone.getByRole("radio", { name: "Bakery books" }).click();
+  await phone.getByText("What should happen on Bakery books today?").waitFor();
+  await sidebar();
+  await expect.poll(() => phone.getByRole("button", { name: /^Count the flour of week/ }).count()).toBe(5);
+  await phone.getByRole("button", { name: "View more threads of Books-agent" }).click();
+  await expect.poll(() => phone.getByRole("button", { name: /^Count the flour of week/ }).count()).toBe(7);
+  await shot(phone, "phone-all-threads");
+  await phone.getByRole("button", { name: /^Count the flour of week 1/ }).click();
+  await phone.getByRole("button", { name: "Back" }).last().click();
+  await expect.poll(() => phone.getByRole("button", { name: /^Count the flour of week/ }).count()).toBe(7);
+  await sidebar();
+  await phone.getByRole("button", { name: /^Workspace: Bakery books/ }).click();
+  await phone.getByRole("radio", { name: "Bakery website" }).click();
+  await phone.getByText("What should happen on Bakery website today?").waitFor();
+
   // Talk to the agent.
-  await phone.getByRole("button", { name: /^Bakery-agent/ }).click();
-  await phone.getByLabel("New task").fill("Say **hello** to the bakery");
-  await shot(phone, "phone-agent");
+  await phone.getByLabel("Message for a new thread").last().fill("Say **hello** to the bakery");
   await phone.getByRole("button", { name: "Send", exact: true }).last().click();
   // The first message starts the thread and opens it.
   const box = phone.getByLabel("Message", { exact: true });
@@ -146,7 +202,11 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await phone.getByRole("button", { name: "Send", exact: true }).last().click();
   await seen("Asks you").waitFor();
   await phone.goto(app);
-  await phone.getByRole("tab", { name: "Waiting on you, 1" }).waitFor();
+  // The first screen says it, and leads there.
+  await phone.getByRole("button", { name: "1 thing waits on you", exact: true }).waitFor();
+  await shot(phone, "phone-home-waiting");
+  await phone.getByRole("button", { name: "1 thing waits on you", exact: true }).click();
+  await phone.getByRole("radio", { name: "Blue" }).waitFor();
   await shot(phone, "phone-waiting");
   await phone.getByRole("radio", { name: "Blue" }).click();
   await phone.getByRole("button", { name: "Send answer" }).click();
@@ -160,13 +220,22 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await client.call("PUT", "/api/phones", { on: true });
   await seen(/ is away$/).waitFor({ state: "detached", timeout: 30_000 });
 
+  // A thread that the person settles is on Settled.
+  await place(/^Say hello to the bakery|^Say \*\*hello/);
+  await phone.getByRole("button", { name: "More for this thread" }).last().click();
+  await phone.getByRole("menuitem", { name: "Settle this thread" }).click();
+  await phone.getByText("Bakery-agent, settled").waitFor();
+  await place(/^Settled$/);
+  await phone.getByRole("button", { name: /^Say / }).last().waitFor();
+  await shot(phone, "phone-settled");
+
   // In the dark look too.
   await phone.emulateMedia({ colorScheme: "dark" });
-  await shot(phone, "phone-home-dark");
+  await shot(phone, "phone-settled-dark");
   await phone.emulateMedia({ colorScheme: "light" });
 
   // The account and its computer.
-  await place("Computers");
+  await place(/Computers and account$/);
   await phone.getByText("sam@example.com").last().waitFor();
   await shot(phone, "phone-computers");
 
@@ -195,7 +264,7 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await shot(phone, "phone-wrong-code");
   await phone.getByLabel("The code as text").fill(read!.data);
   await phone.getByRole("button", { name: "Add this computer" }).click();
-  await seen(/^Connected to /).waitFor();
+  await phone.getByText("What should happen on Bakery website today?").waitFor();
   await expect.poll(() => code.count()).toBe(0);
 
   expect(faults).toEqual([]);

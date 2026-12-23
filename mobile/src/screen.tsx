@@ -1,18 +1,22 @@
-import { useRouter } from "expo-router";
-import { useRef, type ComponentRef, type ReactNode } from "react";
+import { Redirect } from "expo-router";
+import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { channelKeyOf, keyCode } from "@catervas/remote";
 import { phone } from "./app";
 import { Cato, Icon } from "./drawings";
-import { usePhone } from "./phone";
+import { useNav } from "./nav";
+import { usePart, usePhone } from "./phone";
+import { useSidebar } from "./Shell";
+import { useSpaces } from "./space";
 import { FONT, useColours } from "./theme";
-import { Button, Calm, Dot, Note, Title, Words } from "./ui";
+import { thump } from "./touch";
+import { Button, Calm, Dot, IconButton, Note, Words } from "./ui";
 import { linkWords } from "./words";
 
 /** What the app itself could not do, until the person closes it. */
 export function Problem() {
-  const { problem } = usePhone(phone);
+  const problem = usePart(phone, (state) => state.problem);
   if (!problem) return null;
   return (
     <Note bad words={problem}>
@@ -23,27 +27,88 @@ export function Problem() {
   );
 }
 
-/** A place of the app: its large title, whether the computer is connected, and what the place holds. */
-export function Place({ title, connection = true, children }: { title: string; connection?: boolean; children: ReactNode }) {
-  const { link, computers, current } = usePhone(phone);
-  const insets = useSafeAreaInsets();
-  const name = computers.find((each) => each.id === current)?.name ?? "";
+/** Opens the sidebar. Its pink dot says that something waits on the person, in any workspace. */
+function MenuButton() {
+  const { show } = useSidebar();
+  const colours = useColours();
+  const { waiting } = useSpaces();
+  const count = Object.values(waiting).reduce((sum, each) => sum + each, 0);
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: 28 }}>
-      <View style={{ paddingHorizontal: 20, paddingBottom: 18 }}>
-        <Title>{title}</Title>
-        {connection && (
-          <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4 }}>
-            <Dot tone={link === "online" ? "ready" : link === "connecting" ? "working" : "quiet"} />
-            <Words size={14} tone="ink3" style={{ flex: 1 }}>
-              {link === "online" ? `Connected to ${name}` : link === "connecting" ? `Connecting to ${name}` : "Not connected"}
+    <IconButton icon="menu" size={24} label={count > 0 ? `Open the sidebar, ${count} ${count === 1 ? "thing waits" : "things wait"} on you` : "Open the sidebar"} onPress={show}>
+      {count > 0 && <View style={{ position: "absolute", top: 8, right: 7, width: 11, height: 11, borderRadius: 6, borderWidth: 2, borderColor: colours.canvas, backgroundColor: colours.waiting }} />}
+    </IconButton>
+  );
+}
+
+/** The bar at the top of every screen: the sidebar or Back at its left, and what the screen can do at its right. */
+export function Bar({ title, below, children, bare }: { title?: string; below?: ReactNode; children?: ReactNode; bare?: boolean }) {
+  const colours = useColours();
+  const insets = useSafeAreaInsets();
+  const { back } = useNav();
+  return (
+    <View style={{ paddingTop: insets.top, borderBottomWidth: bare ? 0 : 1, borderBottomColor: colours.line, backgroundColor: colours.canvas }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: 52, paddingHorizontal: 8, paddingBottom: 4 }}>
+        {back ? <IconButton icon="back" label="Back" onPress={back} /> : <MenuButton />}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {title !== undefined && (
+            <Words bold size={17} lines={1} style={{ lineHeight: 22, letterSpacing: -0.2 }}>
+              {title}
             </Words>
-          </View>
-        )}
+          )}
+          {below}
+        </View>
+        {children}
       </View>
-      <Problem />
-      {children}
-    </ScrollView>
+    </View>
+  );
+}
+
+/** While the phone is not connected, one quiet line says so. */
+export function Connection() {
+  const link = usePart(phone, (state) => state.link);
+  const name = usePart(phone, (state) => state.computers.find((each) => each.id === state.current)?.name ?? "");
+  if (link === "online") return null;
+  return (
+    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <Dot tone={link === "connecting" ? "working" : "quiet"} />
+      <Words size={14} tone="ink3" lines={1} style={{ flexShrink: 1 }}>
+        {link === "connecting" ? `Connecting to ${name}` : "Not connected"}
+      </Words>
+    </View>
+  );
+}
+
+/** Without a computer there is only the way in, which is the first screen. */
+export function NeedsComputer({ children }: { children: ReactNode }) {
+  const known = usePart(phone, (state) => state.computers.some((each) => each.id === state.current));
+  return known ? children : <Redirect href="/" />;
+}
+
+/** A place of the sidebar: its bar, and what it holds in one column. */
+export function Place({ title, below, actions, children }: { title: string; below?: string | undefined; actions?: ReactNode; children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const link = usePart(phone, (state) => state.link);
+  return (
+    <NeedsComputer>
+      <Bar
+        title={title}
+        below={
+          link !== "online" ? (
+            <Connection />
+          ) : below ? (
+            <Words size={13} tone="ink3" lines={1}>
+              {below}
+            </Words>
+          ) : undefined
+        }
+      >
+        {actions}
+      </Bar>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 16, paddingBottom: insets.bottom + 28 }}>
+        <Problem />
+        {children}
+      </ScrollView>
+    </NeedsComputer>
   );
 }
 
@@ -67,31 +132,6 @@ export function Away({ title, detail, retry }: { title: string; detail: string; 
   );
 }
 
-/** The bar at the top of a screen that was opened from another one. */
-export function Bar({ title, below, action, bare }: { title?: string; below?: ReactNode; action?: ReactNode; bare?: boolean }) {
-  const colours = useColours();
-  const router = useRouter();
-  const insets = useSafeAreaInsets();
-  return (
-    <View style={{ paddingTop: insets.top, borderBottomWidth: bare ? 0 : 1, borderBottomColor: colours.line, backgroundColor: colours.canvas }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, minHeight: 56, paddingLeft: 4, paddingRight: 8, paddingTop: 2, paddingBottom: 6 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} style={{ width: 44, height: 48, alignItems: "center", justifyContent: "center" }}>
-          <Icon name="back" tone="ink" />
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          {title && (
-            <Words bold lines={2} style={{ lineHeight: 21 }}>
-              {title}
-            </Words>
-          )}
-          {below}
-        </View>
-        {action}
-      </View>
-    </View>
-  );
-}
-
 /** A screen with a message box at its foot, which stays above the keyboard. */
 export function WithBox({ children, box }: { children: ReactNode; box: ReactNode }) {
   return (
@@ -102,16 +142,25 @@ export function WithBox({ children, box }: { children: ReactNode; box: ReactNode
   );
 }
 
-/** The message box. While the agent works and the box is empty, Stop takes the place of Send. */
-export function MessageBox({ label, placeholder, text, onText, onSend, sending, disabled, onStop }: { label: string; placeholder: string; text: string; onText: (text: string) => void; onSend: () => Promise<void>; sending: boolean; disabled: boolean; onStop?: (() => void) | undefined }) {
+/**
+ * The message box. While the agent works and the box is empty, Stop takes the place of Send. `below` stands under the
+ * box, such as the choice of the agent.
+ */
+export function MessageBox({ label, placeholder, text, onText, onSend, sending, disabled, onStop, below, tall }: { label: string; placeholder: string; text: string; onText: (text: string) => void; onSend: () => Promise<void>; sending: boolean; disabled: boolean; onStop?: (() => void) | undefined; below?: ReactNode; /** Two lines high while it is empty, on the first screen. */ tall?: boolean }) {
   const colours = useColours();
   const insets = useSafeAreaInsets();
   const box = useRef<ComponentRef<typeof TextInput>>(null);
+  const [focused, setFocused] = useState(false);
   const empty = text.trim() === "";
   const off = disabled || sending || empty;
+  const button = { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" } as const;
   return (
-    <View style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 12), backgroundColor: colours.canvas }}>
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 6, padding: 4, paddingLeft: 16, borderRadius: 26, borderWidth: 1, borderColor: colours.lineStrong, backgroundColor: colours.raised }}>
+    <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 12), backgroundColor: colours.canvas }}>
+      <Pressable
+        accessible={false}
+        onPress={() => box.current?.focus()}
+        style={{ flexDirection: "row", alignItems: "flex-end", gap: 6, padding: 6, paddingLeft: 18, borderRadius: 26, borderCurve: "continuous", backgroundColor: colours.raised, boxShadow: `0 0 0 1px ${focused ? colours.lineStrong : colours.line}, 0 4px 20px ${colours.boxShade}` }}
+      >
         <TextInput
           ref={box}
           accessibilityLabel={label}
@@ -121,14 +170,22 @@ export function MessageBox({ label, placeholder, text, onText, onSend, sending, 
           rows={1}
           value={text}
           onChangeText={onText}
-          style={{ flex: 1, minHeight: 42, maxHeight: 160, color: colours.ink, fontFamily: FONT.text, fontSize: 16, lineHeight: 22, paddingTop: 10, paddingBottom: 10, paddingHorizontal: 0 }}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          style={{ flex: 1, minHeight: tall ? 72 : 40, maxHeight: 180, color: colours.ink, fontFamily: FONT.text, fontSize: 17, lineHeight: 23, paddingTop: tall ? 12 : 8, paddingBottom: 8, paddingHorizontal: 0, textAlignVertical: "top", outlineWidth: 0 }}
         />
         {onStop && empty ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Stop the reply" onPress={onStop} style={({ pressed }) => ({ height: 44, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 15, borderRadius: 22, borderWidth: 1, borderColor: colours.lineStrong, backgroundColor: pressed ? colours.press : "transparent" })}>
-            <View style={{ width: 11, height: 11, borderRadius: 3, backgroundColor: colours.ink }} />
-            <Words size={15} medium>
-              Stop
-            </Words>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Stop the reply"
+            hitSlop={6}
+            onPress={() => {
+              thump();
+              onStop();
+            }}
+            style={({ pressed }) => ({ ...button, backgroundColor: colours.primary, opacity: pressed ? 0.8 : 1 })}
+          >
+            <View style={{ width: 13, height: 13, borderRadius: 3.5, backgroundColor: colours.primaryInk }} />
           </Pressable>
         ) : (
           <Pressable
@@ -136,13 +193,18 @@ export function MessageBox({ label, placeholder, text, onText, onSend, sending, 
             accessibilityLabel="Send"
             accessibilityState={{ disabled: off, busy: sending }}
             disabled={off}
-            onPress={() => void onSend().then(() => box.current?.focus())}
-            style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: off ? colours.active : colours.primary, opacity: pressed ? 0.85 : 1 })}
+            hitSlop={6}
+            onPress={() => {
+              thump();
+              void onSend();
+            }}
+            style={({ pressed }) => ({ ...button, backgroundColor: off ? colours.active : colours.primary, opacity: pressed ? 0.8 : 1 })}
           >
-            <Icon name="up" tone={off ? "ink3" : "primaryInk"} heavy />
+            <Icon name="up" size={20} tone={off ? "ink3" : "primaryInk"} heavy />
           </Pressable>
         )}
-      </View>
+      </Pressable>
+      {below}
     </View>
   );
 }

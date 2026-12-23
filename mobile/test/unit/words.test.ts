@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PhoneAgent, PhonePermission } from "@catervas/remote";
 import { readAccount, readComputers, underAnotherKey, withAccountComputers, withComputer } from "../../src/computers";
 import type { PhoneThread } from "../../src/phone";
-import { ago, agentState, answered, answeredWords, isPlan, linkWords, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, withSteps, type ToolItem } from "../../src/words";
+import { ago, agentState, answered, answeredWords, cameTo, isPlan, linkWords, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, withSteps, type ToolItem } from "../../src/words";
 
 const agent: PhoneAgent = { id: "ag_1", name: "Website-agent", program: "claude-code", groupId: "grp_1", state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [] };
 const permission: PhonePermission = {
@@ -131,5 +131,17 @@ describe("the computers in the keychain", () => {
   });
   it("replaces a computer that is paired anew", () => {
     expect(withComputer([computer], { ...computer, phone: "phn_2" })).toEqual([{ ...computer, phone: "phn_2" }]);
+  });
+});
+
+describe("what came of a settled thread", () => {
+  const request = (state: "settled" | "closed" | "open", result: string | null, endedAt: number | null) => ({ state, result, endedAt });
+  it("is the first line of its newest result, in plain words", () => {
+    expect(cameTo([request("settled", "Older.", 1), request("settled", "\nThe page is **ready**: [Launch plan](/x).\nMore.", 2)])).toBe("The page is ready: Launch plan.");
+  });
+  it("says when the person closed it, and nothing without a result", () => {
+    expect(cameTo([request("closed", null, 3), request("settled", "Older.", 1)])).toBe("Closed by you");
+    expect(cameTo([request("settled", null, 1)])).toBeNull();
+    expect(cameTo([])).toBeNull();
   });
 });

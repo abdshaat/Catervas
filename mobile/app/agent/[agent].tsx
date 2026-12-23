@@ -1,62 +1,41 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useRef, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { ActivityIndicator, SectionList, View } from "react-native";
 import { AgentCato } from "../../src/AgentCato";
 import { phone } from "../../src/app";
 import { Icon } from "../../src/drawings";
-import { usePhone, type PhoneThread } from "../../src/phone";
-import { Away, Bar, MessageBox, Problem, useAway, WithBox } from "../../src/screen";
-import { Button, Heading, Row, StateMark, Title, Words } from "../../src/ui";
-import { ago, agentState, threadState } from "../../src/words";
+import { useMenu } from "../../src/Menu";
+import { usePart } from "../../src/phone";
+import { byDay, threadsOfAgent } from "../../src/places";
+import { Away, Bar, Connection, MessageBox, NeedsComputer, Problem, useAway, WithBox } from "../../src/screen";
+import { ThreadRow } from "../../src/ThreadRow";
+import { Heading, IconButton, Words } from "../../src/ui";
+import { agentState } from "../../src/words";
 
-const SETTLED_SHOWN = 30;
-
-/** One agent: its threads, and a box whose first message starts a new one. */
+/** All threads of one agent, newest first, and a box whose first message starts a new one. */
 export default function Agent() {
   const { agent: id } = useLocalSearchParams<{ agent: string }>();
-  const { agents, groups, threads, link } = usePhone(phone);
-  const away = useAway();
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const agent = usePart(phone, (state) => state.agents.find((each) => each.id === id));
+  const list = usePart(phone, (state) => state.threads[agent?.groupId ?? ""]);
+  const link = usePart(phone, (state) => state.link);
+  const loaded = usePart(phone, (state) => state.loaded);
+  const away = useAway();
+  const { button, openMenu } = useMenu();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const [older, setOlder] = useState(false);
   // A thread that was made for words that then could not be sent. The next try uses it, so that none stays empty.
   const made = useRef<string | null>(null);
-  const agent = agents.find((each) => each.id === id);
+  const days = useMemo(() => byDay(threadsOfAgent(list ?? [], id), Date.now(), (each) => each.lastActiveAt).map(({ label, threads }) => ({ label, data: threads })), [list, id]);
+
   if (!agent) {
     return (
-      <View style={{ flex: 1 }}>
-        <Bar bare />
-        {away ? (
-          <Away {...away} />
-        ) : (
-          <Words tone="ink3" style={{ paddingHorizontal: 20 }}>
-            This agent is not here.
-          </Words>
-        )}
-      </View>
+      <NeedsComputer>
+        <Bar title="Agent" />
+        {away ? <Away {...away} /> : loaded ? <Words tone="ink3" style={{ padding: 20 }}>This agent is not here.</Words> : <ActivityIndicator accessibilityLabel="Loading" style={{ marginTop: 32 }} />}
+      </NeedsComputer>
     );
   }
-  const group = groups.find((each) => each.id === agent.groupId);
-  const own = (threads[agent.groupId ?? ""] ?? []).filter((each) => each.agentId === agent.id).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
-  const open = own.filter((each) => !each.state.settled);
-  const settled = own.filter((each) => each.state.settled).slice(0, SETTLED_SHOWN);
-  const rows = (list: PhoneThread[]) =>
-    list.map((each, index) => (
-      <Row
-        key={each.sessionId}
-        first={index === 0}
-        title={each.title?.trim() || "New thread"}
-        detail={each.state.settled ? undefined : <StateMark {...threadState(each.state)} />}
-        after={
-          <Words size={14} tone="ink3">
-            {ago(each.lastActiveAt, Date.now())}
-          </Words>
-        }
-        onPress={() => router.push(`/thread/${agent.id}/${each.sessionId}`)}
-      />
-    ));
   const runs = agent.state === "running" || agent.state === "starting";
   const state = agentState(agent);
   const trouble = agent.retired ?? agent.error;
@@ -69,64 +48,72 @@ export default function Agent() {
     if (session && (await phone.send(agent.id, session, words))) {
       made.current = null;
       setText("");
-      router.push(`/thread/${agent.id}/${session}`);
+      router.push({ pathname: "/thread/[agent]/[session]", params: { agent: agent.id, session, back: "1" } });
     }
     setSending(false);
   };
   return (
-    <WithBox box={agent.retired === null && <MessageBox label="New task" placeholder="Write a new task…" text={text} onText={setText} onSend={send} sending={sending} disabled={link !== "online"} />}>
-      <Bar bare />
-      <ScrollView style={{ flex: 1 }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 24 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 20, paddingTop: 4, paddingBottom: 14 }}>
-          <AgentCato id={agent.id} size={46} />
-          <View style={{ flex: 1 }}>
-            <Title size={22}>{agent.name}</Title>
-            <Words size={14} tone="ink3">
-              {[group ? `Works in ${group.name}` : "In no workspace", ...(link === "online" && state.tone !== "waiting" ? [state.words] : [])].join(". ")}
-            </Words>
-          </View>
-        </View>
-        <Problem />
-        {away && <Away {...away} />}
-        {trouble && (
-          <Words size={15} tone="ink2" style={{ paddingHorizontal: 20, paddingBottom: 6 }}>
-            {trouble}
-          </Words>
-        )}
-        {open.length > 0 && <Heading>Threads</Heading>}
-        {rows(open)}
-        {settled.length > 0 && (
-          <Row
-            first={open.length === 0}
-            title={older ? "Hide the settled threads" : "Settled threads"}
-            after={
-              <View style={{ transform: [{ rotate: older ? "180deg" : "0deg" }] }}>
-                <Icon name="down" size={18} />
+    <NeedsComputer>
+      <WithBox box={agent.retired === null && <MessageBox label="Message for a new thread" placeholder={`Ask ${agent.name}…`} text={text} onText={setText} onSend={send} sending={sending} disabled={link !== "online"} />}>
+        <Bar
+          title={agent.name}
+          below={
+            link !== "online" ? (
+              <Connection />
+            ) : (
+              <Words size={13} tone="ink3" lines={1}>
+                {state.words}
+              </Words>
+            )
+          }
+        >
+          {agent.retired === null && link === "online" && (
+            <IconButton
+              ref={button}
+              icon="dots"
+              label={`More for ${agent.name}`}
+              onPress={() => openMenu(agent.name, [{ key: "run", title: runs ? "Stop this agent" : "Start this agent", onPress: () => void phone.run(agent.id, runs ? "stop" : "start") }], { width: 240, end: true })}
+            />
+          )}
+        </Bar>
+        <SectionList
+          sections={days}
+          style={{ flex: 1 }}
+          keyExtractor={(thread) => thread.sessionId}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          stickySectionHeadersEnabled={false}
+          contentContainerStyle={{ paddingTop: 16, paddingBottom: 24 }}
+          renderSectionHeader={({ section }) => <Heading first={section === days[0]}>{section.label}</Heading>}
+          renderItem={({ item, index }) => <ThreadRow thread={item} first={index === 0} />}
+          ListHeaderComponent={
+            <View>
+              <Problem />
+              {away && <Away {...away} />}
+              {trouble && (
+                <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingBottom: 16 }}>
+                  <Icon name="alert" size={20} tone="problem" />
+                  <Words size={15} tone="ink2" style={{ flex: 1 }}>
+                    {trouble}
+                  </Words>
+                </View>
+              )}
+            </View>
+          }
+          ListEmptyComponent={
+            away ? undefined : list ? (
+              <View style={{ alignItems: "center", gap: 14, paddingTop: 80, paddingHorizontal: 32 }}>
+                <AgentCato id={agent.id} size={52} />
+                <Words tone="ink3" style={{ textAlign: "center" }}>
+                  No threads yet. Write the first message below.
+                </Words>
               </View>
-            }
-            onPress={() => setOlder(!older)}
-          />
-        )}
-        {older && rows(settled)}
-        {own.length === 0 && !away && (
-          <Words tone="ink3" style={{ paddingHorizontal: 20, paddingTop: 12 }}>
-            No threads yet. Write the first message below.
-          </Words>
-        )}
-        {agent.retired === null && link === "online" && (
-          <Button
-            kind="quiet"
-            busy={busy}
-            style={{ alignSelf: "flex-start", marginLeft: 4, marginTop: 14 }}
-            onPress={() => {
-              setBusy(true);
-              void phone.run(agent.id, runs ? "stop" : "start").finally(() => setBusy(false));
-            }}
-          >
-            {runs ? "Stop this agent" : "Start this agent"}
-          </Button>
-        )}
-      </ScrollView>
-    </WithBox>
+            ) : agent.groupId ? (
+              <ActivityIndicator accessibilityLabel="Loading" style={{ marginTop: 32 }} />
+            ) : undefined
+          }
+        />
+      </WithBox>
+    </NeedsComputer>
   );
 }

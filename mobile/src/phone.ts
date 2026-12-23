@@ -13,7 +13,21 @@ export interface PhoneThread {
   lastActiveAt: number;
   state: ThreadState;
   requests: ThreadRequest[];
+  /** When the person settled it by hand, until their next message. */
+  settledByPersonAt?: number;
 }
+
+/** What the person chose last on one computer: ids only, so nothing of a workspace is written to the phone. */
+export interface Choices {
+  space: string | null;
+  /** The agent of the message box on the first screen, for each workspace. */
+  agents: Record<string, string>;
+}
+export interface ChoiceStore {
+  read(computer: string): Promise<Choices | null>;
+  write(computer: string, choices: Choices): Promise<void>;
+}
+const NO_CHOICES: Choices = { space: null, agents: {} };
 
 export interface Chat {
   events: StoredEvent[];
@@ -39,12 +53,17 @@ export interface State {
   agents: PhoneAgent[];
   threads: Record<string, PhoneThread[]>;
   chats: Record<string, Chat>;
+  /** The person's words on their way to a thread, shown there at once. */
+  sending: { key: string; text: string; after: number } | null;
+  choices: Choices;
   /** What did not work, for the person, until they close it. */
   problem: string | null;
 }
 
-const EMPTY = { link: "connecting" as LinkState, loaded: false, groups: [], agents: [], threads: {}, chats: {} };
+const EMPTY = { link: "connecting" as LinkState, loaded: false, groups: [], agents: [], threads: {}, chats: {}, sending: null, choices: NO_CHOICES };
 const NEW_CHAT: Chat = { events: [], more: false, loading: true, read: false };
+/** How many threads stay ready in memory, so that going back to one shows it at once. */
+const KEPT_CHATS = 8;
 /** How long an agent may take to start. */
 const STARTS_MS = 30_000;
 const chatKey = (agentId: string, sessionId: string) => `${agentId}/${sessionId}`;
@@ -72,6 +91,7 @@ export class Phone {
     private readonly connect: Connect,
     /** Where this phone signs in, how it opens the browser for it, and how it asks the account service. */
     private readonly service: { accounts: string; returnTo: string; open: (url: string) => Promise<string | null>; ask: Ask },
+    private readonly choiceStore: ChoiceStore = { read: async () => null, write: async () => undefined },
   ) {}
 
   readonly get = (): State => this.state;
@@ -216,9 +236,15 @@ export class Phone {
     this.open = null;
     for (const timer of this.stale.values()) clearTimeout(timer);
     this.stale.clear();
+    this.kept.clear();
     this.set({ current: id, ...EMPTY });
     const computer = this.state.computers.find((each) => each.id === id);
     if (!computer) return;
+    void this.choiceStore.read(computer.id).then(
+      // A choice made meanwhile is newer than the one that was kept.
+      (choices) => choices && this.state.current === id && this.state.choices === NO_CHOICES && this.set({ choices }),
+      () => undefined,
+    );
     const link = new ComputerLink(computer, {
       connect: this.connect,
       onState: (state) => {
@@ -256,6 +282,21 @@ export class Phone {
 
   closeProblem(): void {
     this.set({ problem: null });
+  }
+
+  /** Show a workspace, and remember it for the next time. */
+  chooseSpace(space: string): void {
+    this.choose({ ...this.state.choices, space });
+  }
+
+  chooseAgent(space: string, agentId: string): void {
+    this.choose({ space, agents: { ...this.state.choices.agents, [space]: agentId } });
+  }
+
+  private choose(choices: Choices): void {
+    const { current } = this.state;
+    this.set({ choices });
+    if (current) void this.choiceStore.write(current, choices).catch(() => undefined);
   }
 
   /** Do something for the person, and tell them when it did not work. */
@@ -298,7 +339,10 @@ export class Phone {
         const key = chatKey(stored.agentId, stored.sessionId);
         const chat = this.state.chats[key];
         // A thread that is not on the screen is read afresh when it opens, so its events are not gathered.
-        if (chat && this.open?.sessionId === stored.sessionId) this.set({ chats: { ...this.state.chats, [key]: { ...chat, events: mergeEvents(chat.events, [{ seq: stored.seq, sessionId: stored.sessionId, ts: stored.ts, event: stored.event }]) } } });
+        if (chat && this.open?.sessionId === stored.sessionId) {
+          this.set({ chats: { ...this.state.chats, [key]: { ...chat, events: mergeEvents(chat.events, [{ seq: stored.seq, sessionId: stored.sessionId, ts: stored.ts, event: stored.event }]) } } });
+          this.arrived(key);
+        }
         return;
       }
       case "subscribed":
@@ -341,7 +385,9 @@ export class Phone {
   /** Show a thread: hear its agent first, then read its latest turns, so that nothing falls between the two. */
   async openChat(agentId: string, sessionId: string): Promise<void> {
     this.open = { agentId, sessionId };
-    this.set({ chats: { [chatKey(agentId, sessionId)]: { ...NEW_CHAT } } });
+    const key = chatKey(agentId, sessionId);
+    // A thread that was open before shows at once as it was, and its latest turns are read all the same.
+    this.set({ chats: { [key]: { ...NEW_CHAT, events: this.kept.get(key) ?? [] } } });
     if (this.state.link !== "online") {
       // It is read once the computer is connected (load).
       this.link?.follow(agentId);
@@ -372,7 +418,21 @@ export class Phone {
     if (this.open?.agentId !== agentId || this.open.sessionId !== sessionId) return;
     this.open = null;
     this.link?.leave(agentId);
+    const key = chatKey(agentId, sessionId);
+    const chat = this.state.chats[key];
+    this.kept.delete(key);
+    if (chat && chat.events.length > 0) this.kept.set(key, chat.events);
+    for (const oldest of [...this.kept.keys()].slice(0, Math.max(0, this.kept.size - KEPT_CHATS))) this.kept.delete(oldest);
     this.set({ chats: {} });
+  }
+  /** The events of the threads that were open last, the newest last. In memory only, as everything here. */
+  private readonly kept = new Map<string, StoredEvent[]>();
+
+  /** The person's words are in the thread now, so the copy that was shown meanwhile goes. */
+  private arrived(key: string): void {
+    const { sending, chats } = this.state;
+    if (sending?.key !== key) return;
+    if (chats[key]?.events.some(({ seq, event }) => seq > sending.after && event.type === "message.delta" && event.role === "user")) this.set({ sending: null });
   }
 
   older(agentId: string, sessionId: string): void {
@@ -391,8 +451,14 @@ export class Phone {
     update({ loading: true });
     const read = await this.attempt((link) => link.call<{ events: StoredEvent[]; more: boolean }>("GET", `/api/agents/${agentId}/sessions/${sessionId}/history${before === null ? "" : `?before=${before}`}`));
     this.reading.delete(key);
-    if (read) update({ events: mergeEvents(this.state.chats[key]?.events ?? [], read.events), more: read.more, loading: false, read: true });
-    else update({ loading: false });
+    if (read) {
+      const have = this.state.chats[key]?.events ?? [];
+      // The latest turns take the place of what was kept from before: events between the two would be missing unseen.
+      const first = read.events[0]?.seq;
+      const events = mergeEvents(before === null && first !== undefined ? have.filter((each) => each.seq >= first) : have, read.events);
+      update({ events, more: read.more, loading: false, read: true });
+      this.arrived(key);
+    } else update({ loading: false });
   }
 
   /** Send a message. True when the computer took it, so that the words stay in the box otherwise. */
@@ -400,8 +466,11 @@ export class Phone {
     // The same words sent again after a lost answer are the same message, which the computer takes once.
     const same = this.unsent?.sessionId === sessionId && this.unsent.text === text ? this.unsent : { sessionId, text, once: toBase64url(makeSecret()) };
     this.unsent = same;
+    const key = chatKey(agentId, sessionId);
+    this.set({ sending: { key, text, after: this.state.chats[key]?.events.at(-1)?.seq ?? 0 } });
     const sent = (await this.attempt((link) => link.call("POST", `/api/agents/${agentId}/sessions/${sessionId}/prompt`, { text }, same.once))) !== null;
     if (sent) this.unsent = null;
+    else if (this.state.sending?.key === key) this.set({ sending: null });
     return sent;
   }
   private unsent: { sessionId: string; text: string; once: string } | null = null;
@@ -450,4 +519,13 @@ export class Phone {
 
 export function usePhone(phone: Phone): State {
   return useSyncExternalStore(phone.listen, phone.get, phone.get);
+}
+
+/**
+ * One part of what the phone knows. A reply changes the thread on the screen many times a second, and what shows only
+ * this part, such as the sidebar, is not drawn again for it. `part` must give a part that is there, never a new object.
+ */
+export function usePart<T>(phone: Phone, part: (state: State) => T): T {
+  const read = () => part(phone.get());
+  return useSyncExternalStore(phone.listen, read, read);
 }

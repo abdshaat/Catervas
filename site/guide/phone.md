@@ -41,11 +41,19 @@ The code works once, for five minutes. Do not share it.
 - Answer a question, and approve or refuse an action.
 - Settle a thread, and start or stop an agent.
 
-The app has three places at the bottom of the screen:
+### The first screen
 
-- **Waiting on you** shows each question and each approval of every workspace. You answer there. The work that goes on is below.
-- **Agents** shows each workspace and its agents. Open an agent to see its threads. Write in the box at the bottom to start a new thread.
-- **Computers** shows the computer on the screen, your other computers and your account.
+The app opens with a new thread in one of your workspaces. Write what must happen and press the arrow. The name of the agent is below the message box. Press the name to choose another agent of the same workspace.
+
+### The sidebar
+
+Move your finger from left to right, on any screen, and the sidebar opens. The button at the top left does the same. The sidebar holds one workspace:
+
+- **The name of the workspace** at the top. Press it to change to another workspace. A number beside a workspace says how many things wait on you there.
+- **Waiting on you** shows each question and each approval. You answer there. The work that goes on is below.
+- **Settled** shows the finished threads and what came of them.
+- **Agents** shows each agent with its five newest threads. Press **View more**, or the name of the agent, to see all of its threads.
+- **Your computer** at the bottom. Press it to change the computer, add one, or manage your account.
 
 A phone cannot reach your keys, your connections, your settings, your exports or a command line. It also cannot delete an agent or add another phone.
 
