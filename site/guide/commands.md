@@ -4,7 +4,7 @@ You use Catervas from the dashboard. A few scripts in the `Catervas` folder star
 
 | Script | What it does |
 | --- | --- |
-| `scripts/start.sh` | Installs what Catervas needs, builds it, starts it and opens the dashboard. You can safely run it again. When Catervas runs already, it prints the link again. Add `--no-open` to print only the link. |
+| `scripts/start.sh` | Installs what Catervas needs, builds it, starts it and opens the dashboard. You can safely run it again. When Catervas runs already, it prints the link again. If the build brought new code, it also starts Catervas again, and agents that work continue to work. Add `--no-open` to print only the link. |
 | `scripts/stop.sh` | Stops every agent and Catervas, and removes the Docker containers and networks that Catervas created. |
 | `scripts/update.sh` | Installs the newest release of Catervas. It shows what is new, stops Catervas, installs the release and starts Catervas again. Agents that run at that time continue to run. The **Update** button in the dashboard does the same. See [Updating Catervas](/guide/getting-started#updating-catervas). |
 
