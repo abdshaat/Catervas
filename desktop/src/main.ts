@@ -221,8 +221,11 @@ async function main(): Promise<void> {
   /** Windows starts again after the installation of WSL, and the app opens by itself after that. */
   async function restartWindows(): Promise<void> {
     await openAfterRestart(process.execPath, STORE);
-    quitting = true;
-    windowsProgram("shutdown.exe", ["/r", "/t", "0"]);
+    if ((await windowsProgram("shutdown.exe", ["/r", "/t", "0"])) === 0) quitting = true;
+    else {
+      await asker.tell("Windows did not restart", "Restart it from the Start menu. Then open Catervas, and it goes on from here.");
+      showProgress();
+    }
   }
 
   // ---- the dashboard -------------------------------------------------------

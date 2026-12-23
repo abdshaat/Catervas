@@ -161,7 +161,8 @@ export class Catervas {
    */
   async remove(work: boolean): Promise<void> {
     const connection = this.connection;
-    if (!connection || connection.ready.kind !== "ready") throw new Error("The Catervas that runs does not belong to the app.");
+    if (!connection) throw new Error("Catervas did not answer.");
+    if (connection.ready.kind !== "ready") throw new Error("The Catervas that runs does not belong to the app.");
     const host = await this.host();
     this.closed = true;
     if (!(await connection.stop())) {
