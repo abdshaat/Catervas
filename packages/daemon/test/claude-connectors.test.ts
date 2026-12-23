@@ -196,7 +196,18 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
   const elsewhere = async (name: string) => client.createAgent({ harness: { id: "claudish" }, groupId: (await client.call<GroupView>("POST", "/api/groups", { name })).id });
   const connectors = (...lines: string[]) => fs.writeFileSync(path.join(account, "connectors"), lines.join("\n"));
   const make = () => client.createAgent({ harness: { id: "claudish" }, groupId: group.id });
+  /**
+   * A change of the account starts the agent again a moment later, once for several changes. A question asked just
+   * before that gets an empty answer, so each question waits until no restart is left.
+   */
+  const settled = (agent: AgentView) => {
+    const { accountRestarts, connectionRestarts, restartWhenIdle } = client.daemon.manager as unknown as Record<string, Map<string, unknown>>;
+    return vi.waitFor(() => {
+      if ([accountRestarts, connectionRestarts, restartWhenIdle].some((each) => each!.has(agent.id))) throw new Error("A restart is left.");
+    }, { timeout: 30_000, interval: 50 });
+  };
   const say = async (agent: AgentView, words: string) => {
+    await settled(agent);
     const session = await client.newSession(agent.id);
     return client.ask(agent.id, session.id, words);
   };
