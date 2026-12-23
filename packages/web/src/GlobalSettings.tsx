@@ -695,7 +695,7 @@ function SetupCheck({ loaded, onRun }: { loaded: Loaded<Finding[]> | null; onRun
       title="Setup check"
       icon={<Stethoscope size={15} aria-hidden />}
       hint="Catervas looks over this computer and says what works and what needs attention."
-      info="The check looks for the programs Catervas relies on (Node.js, git and npm), the agent programs installed on this computer, GitHub sign-in, Discord, and each agent's problems and missing sign-ins. It changes nothing. It is the same check as the catervas doctor command."
+      info="The check looks for the programs Catervas relies on (Node.js, git and npm), the agent programs installed on this computer, GitHub sign-in, Discord, and each agent's problems and missing sign-ins. It changes nothing."
     >
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="plain" icon={<RefreshCw size={14} aria-hidden className={running ? "animate-spin motion-reduce:animate-none" : ""} />} disabled={running} onClick={onRun}>

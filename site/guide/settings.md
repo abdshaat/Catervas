@@ -39,10 +39,10 @@ A backup does not include project folders or the downloads that programs keep fo
 A restore replaces what Catervas holds now. So you restore a backup from a terminal, while Catervas is stopped:
 
 1. Stop every agent.
-2. Stop Catervas with the command that the page shows, such as `catervas stop`.
+2. Stop Catervas with the command that the page shows.
 3. Press **Copy command** beside the backup that you want.
-4. Paste the command into the terminal and run it. The command looks like `catervas restore 20261114-1402`.
-5. Start Catervas again with the command that the page shows, such as `catervas start`.
+4. Paste the command into the terminal and run it. The command looks like `scripts/catervas.sh restore 20261114-1402`.
+5. Start Catervas again with the command that the page shows.
 
 **Data on this computer** shows how much Catervas keeps on your disk, and **Delete old data** deletes what is older than 30 or 60 days. [Your data and backups](/guide/data-and-backups#deleting-old-data) tells what goes and what always stays.
 
@@ -58,7 +58,7 @@ Catervas checks your computer and says what works and what needs attention. It c
 
 The check changes nothing.
 
-The check runs when you open the section. After you fix something, **Check again** runs the check once more. The list shows first each item that needs your attention. Catervas hides the items that are fine under **Show the things that are fine**. This check is the same as the `catervas doctor` command.
+The check runs when you open the section. After you fix something, **Check again** runs the check once more. The list shows first each item that needs your attention. Catervas hides the items that are fine under **Show the things that are fine**. This check is the same as the `scripts/catervas.sh doctor` command.
 
 ## An agent program's own settings file
 

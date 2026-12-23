@@ -45,7 +45,7 @@ You cannot move an agent into a workspace later, and only agents in a workspace 
 
 [Workspaces](/guide/workspaces#several-agents-in-one-workspace) explains what the agents of one workspace share.
 
-If the program that you want is not in the list, it is not installed or Catervas cannot find it. Run `catervas doctor` to see why.
+If the program that you want is not in the list, it is not installed or Catervas cannot find it. Run `scripts/catervas.sh doctor` to see why.
 
 ## 2. Choose where it runs
 
