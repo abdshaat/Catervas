@@ -530,7 +530,7 @@ async function main(): Promise<void> {
     if (busy.length > 0) {
       const { index } = await asker.ask({
         title: busy.length === 1 ? `${busy[0]} is still at work` : `${busy.length} agents are still at work`,
-        text: "Their work stops when you quit. To let them go on, close the window instead.",
+        text: busy.length === 1 ? "Its work stops when you quit. To let it go on, close the window instead." : "Their work stops when you quit. To let them go on, close the window instead.",
         buttons: [{ label: "Keep Catervas open", kind: "main" }, { label: "Quit" }],
         cancel: 0,
       });
