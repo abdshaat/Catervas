@@ -14,7 +14,7 @@ export const CLAUDE_CONNECTORS_PAGE = "https://claude.ai/customize/connectors";
 
 /** The popular connectors that this account does not list yet, in Claude's own order. */
 export function popularLeft(connectors: { name: string }[]): readonly PopularConnector[] {
-  const have = new Set(connectors.map((each) => serviceOf(each.name)));
+  const have = new Set(connectors.map((each) => connectorId(each.name)));
   return POPULAR_CONNECTORS.filter((each) => !have.has(connectorId(each.name)));
 }
 
@@ -27,9 +27,31 @@ export function connectPage(name: string): string {
 /** The services of which one Claude account holds several (Anthropic, 16 December 2026). */
 const SEVERAL = new Set(["gmail", "google-calendar", "google-drive"]);
 
-/** The service of a connection, without the number that tells two of them apart: "gmail" for "Gmail (2)". */
-export function serviceOf(name: string): string {
-  return connectorId(name.replace(/ \(\d+\)$/, ""));
+type Connection = ClaudeConnectorsView["connectors"][number];
+
+/** One service of the account, with every account of it that Claude holds. */
+export interface Service {
+  name: string;
+  accounts: Connection[];
+}
+
+/**
+ * The connections by their service, so that a second Google account shows inside Gmail and not as a connector of its
+ * own (owner, 22 December 2026). Services that can be switched come first, each part by name, so that a switch never
+ * moves a row. In a service, the accounts that this workspace can use come before those of others.
+ */
+export function servicesOf(connectors: Connection[]): Service[] {
+  const services = new Map<string, Service>();
+  for (const each of connectors) {
+    const service = services.get(each.service) ?? { name: each.service, accounts: [] };
+    service.accounts.push(each);
+    services.set(each.service, service);
+  }
+  const ready = ({ accounts }: Service) => accounts.some((each) => each.state === "ready");
+  for (const { accounts } of services.values()) {
+    accounts.sort((a, b) => Number(a.usedBy !== null) - Number(b.usedBy !== null) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+  return [...services.values()].sort((a, b) => Number(ready(b)) - Number(ready(a)) || a.name.localeCompare(b.name));
 }
 
 /** Who has a connection, as the person knows it. */
@@ -38,17 +60,13 @@ export function usedByWords(usedBy: { agent: string; workspace: string | null })
 }
 
 /**
- * How this workspace gets an account of its own, where another one has this connection: a second account in Claude, a
+ * How this workspace gets an account of its own, where others have every account of a service: a second account in Claude, a
  * connector of Catervas's own, or neither. Null where nothing is to be said, as when a second one is there already.
  */
-export function ownAccountWay(
-  row: Pick<ClaudeConnectorsView["connectors"][number], "name" | "usedBy">,
-  rows: Pick<ClaudeConnectorsView["connectors"][number], "name" | "usedBy" | "state">[],
-  catalog: { title: string }[],
-): "claude" | "catervas" | "none" | null {
-  if (row.usedBy === null) return null;
-  const service = serviceOf(row.name);
-  if (rows.some((each) => each.usedBy === null && each.state !== "problem" && serviceOf(each.name) === service)) return null;
+export function ownAccountWay({ name, accounts }: Service, catalog: { title: string }[]): "claude" | "catervas" | "none" | null {
+  const free = accounts.some((each) => each.usedBy === null && each.state !== "problem");
+  if (free || accounts.every((each) => each.usedBy === null)) return null;
+  const service = connectorId(name);
   if (SEVERAL.has(service)) return "claude";
   return catalog.some((each) => connectorId(each.title) === service) ? "catervas" : "none";
 }
@@ -73,11 +91,6 @@ export function restEndWords(until: number, now: number = Date.now()): string {
   const at = new Date(until);
   const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return at.toDateString() === new Date(now).toDateString() ? time : `${at.toLocaleDateString([], { weekday: "long" })} at ${time}`;
-}
-
-/** The connectors that can be switched come first, each part by name, so that a switch never moves a row. */
-export function inOrder(connectors: ClaudeConnectorsView["connectors"]): ClaudeConnectorsView["connectors"] {
-  return [...connectors].sort((a, b) => Number(b.state === "ready") - Number(a.state === "ready") || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
 /** "Gmail and Notion", "Gmail, Notion and Slack". */
