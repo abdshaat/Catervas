@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security problem
-    url: https://github.com/ashaat-catervas/Catervas/security/advisories/new
+    url: https://github.com/abdshaat/Catervas/security/advisories/new
     about: Report it privately, as SECURITY.md says. Never in a public issue.
   - name: User guide
     url: https://docs.catervas.com

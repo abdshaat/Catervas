@@ -37,6 +37,13 @@ if ! command -v pnpm >/dev/null 2>&1; then
   chmod +x "$shim/pnpm"
   export PATH="$shim:$PATH"
   echo "pnpm is not installed, so Catervas uses pnpm $version through Node.js. The first time, fetching it takes a minute."
+  if ! pnpm --version >/dev/null 2>&1; then
+    echo >&2
+    echo "Catervas could not download pnpm, the program that installs its parts." >&2
+    echo "Check your internet connection, then run scripts/start.sh again." >&2
+    echo "If the connection works, install pnpm yourself from https://pnpm.io/installation, then run scripts/start.sh again." >&2
+    exit 1
+  fi
 fi
 
 # Two parts of Catervas are built on this computer while they are installed, which takes three tools. A new Ubuntu,
@@ -142,16 +149,34 @@ need_tools() {
   exit 1
 }
 
+# The last words of a build that failed, under the output of the program that failed.
+not_finished() {
+  {
+    echo
+    echo "Catervas could not $1. The lines above say where it stopped."
+    if [ "$1" = "install its parts" ]; then
+      echo "Most often a download stopped. Check your internet connection, then run scripts/start.sh again."
+    else
+      echo "Most often the computer had too little free memory or disk space. Close other programs, then run scripts/start.sh again."
+    fi
+    echo "If it stops at the same place again, open an issue with those lines: https://github.com/abdshaat/Catervas/issues"
+  } >&2
+  exit 1
+}
+
 # A copy that is installed already seldom builds these parts again, so it is asked only when the installation fails.
 if [ ! -d node_modules ]; then need_tools; fi
 
 # Always install: after a pull the lockfile may name new packages, and a
 # check for node_modules alone would miss them. This is quick when nothing changed.
 if ! pnpm install; then
-  if [ -z "$(missing_tools)" ]; then exit 1; fi
-  need_tools
-  pnpm install
+  if [ -n "$(missing_tools)" ]; then
+    need_tools
+    pnpm install || not_finished "install its parts"
+  else
+    not_finished "install its parts"
+  fi
 fi
 pnpm clean
 rm -rf packages/web/dist
-pnpm build
+pnpm build || not_finished "build its parts"

@@ -56,7 +56,7 @@ Catervas is free under the MIT License. Bring your own model key or plan and pay
 
 ## Get started
 
-You need Node.js 22 or newer and Git, on macOS, Linux or Windows (through WSL).
+You need Node.js 22 or newer and Git, on macOS, Linux or Windows (through WSL). Catervas builds two of its parts on your computer. If the build tools for them are missing, `scripts/start.sh` names them and offers to install them.
 
 ```bash
 git clone --branch main https://github.com/abdshaat/Catervas.git
@@ -64,7 +64,7 @@ cd Catervas
 scripts/start.sh
 ```
 
-Catervas opens the dashboard in your browser. Keep its link private, because anyone with the link can use your dashboard. To stop Catervas, run `scripts/stop.sh`.
+Catervas opens the dashboard in your browser. Keep its link private, because anyone with the link can use your dashboard. To get the link again, run `scripts/catervas.sh open`. To stop Catervas, run `scripts/stop.sh`.
 
 ### Prepare a Mac
 

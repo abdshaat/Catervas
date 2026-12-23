@@ -26,7 +26,7 @@ When the key is in your keyring, start Catervas from your desktop session. If yo
 
 Catervas first counts the files. Then a bar shows how much of the backup is ready. You can leave the page and continue to work, because Catervas makes the backup on its own. To end a backup early, press **Stop**. Catervas then removes the unfinished copy.
 
-The same section lists every finished backup with its date and size. This command in a terminal does the same:
+The same section lists every finished backup with its date and size. This command in a terminal does the same. If you run Catervas from the repository, use `scripts/catervas.sh` in place of `catervas` in each command on this page:
 
 ```bash
 catervas backup

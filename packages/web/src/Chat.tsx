@@ -718,7 +718,7 @@ function Item({
             {item.signIn ? (
               <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ink-2">
                 {/* Said for a key that is missing and for one that no longer works alike: the program's refusal does not tell them apart. */}
-                {agent.name} could not sign in to an AI account, so it cannot answer. Check that the workspace&rsquo;s Model
+                {agent.name} could not sign in to an AI account, so it cannot answer. Check that its Model
                 center holds a key or subscription that still works, then send your message again.
                 <OpenModelCenter agent={agent} />
               </span>

@@ -58,7 +58,7 @@ export async function runChecks(
     else add("ok", `${harness.name} ${harness.version ?? ""} is installed and can be used.`.replace("  ", " "));
   }
   if (usable.length === 0) {
-    add("problem", "No harness that Catervas can run was found, so no agent can be started.");
+    add("problem", "No agent program was found, so no agent can start. Open the dashboard and press Install Claude Code or Install Codex.");
   }
 
   if (github.available) add("ok", "GitHub sign-in is set up.");

@@ -2,6 +2,8 @@
 
 You use Catervas from the dashboard. The `catervas` command exists to start and stop Catervas, and to manage its data.
 
+If you run Catervas from the repository, there is no `catervas` command. Use `scripts/catervas.sh` in the `Catervas` folder in its place. For example, `scripts/catervas.sh doctor` does the same as `catervas doctor`.
+
 | Command | What it does |
 | --- | --- |
 | `catervas start` | Starts Catervas in the background and opens the dashboard. Add `--no-open` to print only the link. If Catervas already runs but does not answer, the command says so instead. |
@@ -19,6 +21,7 @@ You use Catervas from the dashboard. The `catervas` command exists to start and 
 | Script | What it does |
 | --- | --- |
 | `scripts/start.sh` | Installs what Catervas needs, builds it and starts it. You can safely run it again. |
+| `scripts/catervas.sh <command>` | Runs each command of the table above, such as `scripts/catervas.sh open`. |
 | `scripts/update.sh` | Installs the newest release of Catervas into this folder, as `catervas update` does. See [Updating Catervas](/guide/getting-started#updating-catervas). |
 | `scripts/stop.sh` | Stops every agent and Catervas, and removes the Docker containers and networks that Catervas created. |
 

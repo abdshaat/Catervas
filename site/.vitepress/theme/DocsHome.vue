@@ -156,7 +156,7 @@ const sections = [
     <p class="dh-foot">
       Catervas is free and open source under the MIT License. It provides no AI model: you bring your own agent program and
       your own account or key, and you pay the model's maker directly.
-      <a href="https://github.com/ashaat-catervas/Catervas">Source code on GitHub</a>.
+      <a href="https://github.com/abdshaat/Catervas">Source code on GitHub</a>.
     </p>
   </div>
 </template>

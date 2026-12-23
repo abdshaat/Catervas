@@ -26,7 +26,7 @@ Docker is optional. You need it only to run an agent inside its own container.
 Open a terminal, then paste these three lines, one at a time:
 
 ```bash
-git clone https://github.com/ashaat-catervas/Catervas.git
+git clone https://github.com/abdshaat/Catervas.git
 cd Catervas
 scripts/start.sh
 ```

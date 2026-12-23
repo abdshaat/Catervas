@@ -7,7 +7,7 @@ import { icon } from "./icons";
 // It is a static site: plain pages, no sign-in, nothing running behind it.
 // How it is built and hosted is described in site/README.md.
 
-const repo = "https://github.com/ashaat-catervas/Catervas";
+const repo = "https://github.com/abdshaat/Catervas";
 const site = "https://docs.catervas.com";
 
 // The sidebar, grouped by what a reader wants to do, as Linear's docs are. It also gives the order of

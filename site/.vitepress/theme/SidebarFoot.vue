@@ -7,9 +7,9 @@ import { icon } from "../icons";
 const links = [
   { text: "Docs home", link: withBase("/"), icon: "home", outside: false },
   { text: "For AI agents", link: withBase("/guide/for-agents"), icon: "code", outside: false },
-  { text: "Source code on GitHub", link: "https://github.com/ashaat-catervas/Catervas", icon: "github", outside: true },
+  { text: "Source code on GitHub", link: "https://github.com/abdshaat/Catervas", icon: "github", outside: true },
   { text: "catervas.com", link: "https://catervas.com", icon: "globe", outside: true },
-  { text: "Report a problem", link: "https://github.com/ashaat-catervas/Catervas/issues", icon: "help", outside: true },
+  { text: "Report a problem", link: "https://github.com/abdshaat/Catervas/issues", icon: "help", outside: true },
 ];
 </script>
 

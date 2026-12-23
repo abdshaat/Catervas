@@ -36,6 +36,11 @@ describe("why Catervas did not start", () => {
     expect(said("SqliteError: database or disk is full\n  code: 'SQLITE_FULL'")).toContain("The disk is full");
   });
 
+  it("says that the disk is full when there was no room for the error either", () => {
+    expect(startProblem("", at, 0).join("\n")).toContain("The disk is full");
+    expect(startProblem("", at, 50_000_000_000).join("\n")).not.toContain("The disk is full");
+  });
+
   it("sends a person with a damaged data file to the backups", () => {
     const words = said("SqliteError: file is not a database\n  code: 'SQLITE_NOTADB'");
     expect(words).toContain("/home/sam/.catervas/catervas.db is damaged");
