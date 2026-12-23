@@ -54,7 +54,8 @@ import { CatalogPicker, ServiceLogo } from "./Catalog";
 import { Chooser } from "./Chooser";
 import { servicesToOffer } from "./connectors";
 import { Markdown } from "./Markdown";
-import { SkillLibrary } from "./Skills";
+import { skillLibrary } from "./skillLibrary";
+import { OpenedSkill, SkillLibrary } from "./Skills";
 import { parseSettings, preApproves, withSetting, type FormValue } from "./settingsForm";
 import { Terminal } from "./Terminal";
 import { addedFileName, addedFileProblem } from "./addedFiles";
@@ -1030,6 +1031,11 @@ export function Skills({
   onBrowse?: () => void;
 }) {
   const [browsing, setBrowsing] = useState(false);
+  const [opened, setOpened] = useState<string | null>(null);
+  const openedEntry =
+    opened === null
+      ? undefined
+      : skillLibrary({ catalog, shelf: library, own: agent.skills, inherited: agent.inheritedSkills }).find((entry) => entry.name === opened);
   const inherited = (agent.inheritedSkills ?? []).filter((name) => !agent.skills.includes(name));
   return (
     <div className="space-y-3">
@@ -1037,7 +1043,11 @@ export function Skills({
         <ul className="divide-y divide-line">
           {agent.skills.map((name) => (
             <li key={name} className="flex items-center gap-3 py-2">
-              <span className="min-w-0 flex-1 text-[13px] font-medium">{name}</span>
+              <span className="min-w-0 flex-1">
+                <button type="button" aria-haspopup="dialog" onClick={() => setOpened(name)} className="max-w-full truncate text-left text-[13px] font-medium hover:underline">
+                  {name}
+                </button>
+              </span>
               <ConfirmButton
                 aria-label={`Remove ${name}`}
                 confirmLabel={`Remove ${name}`}
@@ -1053,7 +1063,9 @@ export function Skills({
         <ul className="divide-y divide-line">
           {inherited.map((name) => (
             <li key={name} className="py-2 text-[13px]">
-              <span className="font-medium">{name}</span>
+              <button type="button" aria-haspopup="dialog" onClick={() => setOpened(name)} className="font-medium hover:underline">
+                {name}
+              </button>
               {agent.group && (
                 <span className="ml-2 text-[12px] text-ink-3">from the workspace “{agent.group.name}”</span>
               )}
@@ -1071,6 +1083,7 @@ export function Skills({
       >
         {onBrowse || !browsing ? "Open the skill library" : "Close the skill library"}
       </Button>
+      {openedEntry && <OpenedSkill key={openedEntry.name} entry={openedEntry} holderId={agent.id} shelf={library} onClose={() => setOpened(null)} />}
       {!onBrowse && browsing && <SkillLibrary holder={agent} shelf={library} catalog={catalog} />}
     </div>
   );

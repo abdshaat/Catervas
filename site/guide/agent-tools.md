@@ -60,6 +60,7 @@ Documents (the pages of the Artifacts place) and design systems are both artifac
 | `search_pages` | Finds the documents and design systems that hold given words, best first. |
 | `export_page` | Makes a Word file or a PDF file of one document, and gives it to the person with a download button in the chat. |
 | `show_in_chat` | Shows a document as a card in the open chat. |
+| `add_skill` | Puts a skill that the agent made in Catervas Skills & Connectors, with all its files. It gives the skill to no agent, and it never replaces a skill that is there already. |
 | `add_knowledge` | Writes down a fact about the workspace or its people, such as where something is, in a guide of the Context center. A lesson about a project's code goes to `propose_context_change` instead. |
 | `list_guides` | Lists the guides of the [Context center](./context-center.md#guides): the pages for agents, with the first line of each and whether it is append-only. |
 | `create_guide` | Makes a guide: a page for agents, such as rules, a code map, a runbook or a decision log. It can be append-only. |

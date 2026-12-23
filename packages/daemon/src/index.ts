@@ -48,6 +48,7 @@ export type {
   EcosystemAdded,
   GroupView,
   HarnessFileView,
+  HomeSkill,
   HarnessView,
   PendingPermission,
   SessionView,
@@ -122,6 +123,7 @@ export {
 export { bootId } from "./boot-id.js";
 export { readUpdateRun, updateLog, updateUnderWay, writeUpdateRun, type UpdatePhase, type UpdateRun } from "./update-run.js";
 export type { LibraryConnector, SkillInfo } from "./library.js";
+export type { SkillContents, SkillFile } from "./skill-files.js";
 export type { GitHubAccount, ListedRepository, SignInAttempt } from "./github.js";
 export type { AgentUsage } from "@catervas/runtimes";
 export type {

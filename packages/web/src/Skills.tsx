@@ -1,12 +1,14 @@
-import { useState } from "react";
-import type { AgentView, SkillCatalogEntry, SkillInfo } from "@catervas/daemon";
+import { Check } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import type { AgentView, HomeSkill, SkillCatalogEntry, SkillInfo } from "@catervas/daemon";
 import { CatalogPicker } from "./Catalog";
-import { CategoryMark, Directory, RowGrid, Shelf } from "./Directory";
+import { AgentMark, CategoryMark, Directory, RowGrid, Shelf } from "./Directory";
 import { DIRECTORY_CATEGORIES, directoryCategory } from "./directoryLogic";
 import { pageOf } from "./paging";
 import type { Holder } from "./Settings";
 import { skillLibrary, type LibrarySkill } from "./skillLibrary";
-import { store } from "./store";
+import { SkillCard } from "./SkillCard";
+import { store, useCatervas, type SkillSource } from "./store";
 import { Button, ConfirmButton, Pager, Switch } from "./ui";
 
 /**
@@ -30,6 +32,7 @@ export function SkillLibrary({
   const [busy, setBusy] = useState<string[]>([]);
   // A skill whose only copy is the holder's own asks before it is switched off.
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [opened, setOpened] = useState<LibrarySkill | null>(null);
   const entries = skillLibrary({
     catalog,
     shelf,
@@ -49,8 +52,11 @@ export function SkillLibrary({
   }
 
   return (
+    <>
+    {opened && <OpenedSkill key={opened.name} entry={opened} holderId={holder.id} shelf={shelf} onClose={() => setOpened(null)} />}
     <CatalogPicker<LibrarySkill & { note?: string }>
       alwaysOpen
+      onOpen={setOpened}
       logos={false}
       kind="skills"
       entries={entries.map((entry) => ({
@@ -95,7 +101,70 @@ export function SkillLibrary({
         )
       }
     />
+    </>
   );
+}
+
+/** A skill's category in the directory, and its name there. */
+function placeOf(entry: LibrarySkill) {
+  const category = directoryCategory({ kind: "skill", name: entry.name, heading: entry.category, yours: !entry.readyMade });
+  return { category, title: DIRECTORY_CATEGORIES.find((each) => each.id === category)!.title };
+}
+
+/** Where a skill's files are read from: whoever has it, or else the shelf or the ready-made ones. */
+export function sourceOf(entry: Pick<LibrarySkill, "name" | "state" | "readyMade">, holderId: string, shelf: SkillInfo[]): SkillSource {
+  if (entry.state !== "off") return { id: holderId };
+  return entry.readyMade && !shelf.some((skill) => skill.name === entry.name) ? "catalog" : "shelf";
+}
+
+/** A skill of a list with a switch beside each, opened to be read. It is switched on and off in the list. */
+export function OpenedSkill({ entry, holderId, shelf, onClose }: { entry: LibrarySkill; holderId: string; shelf: SkillInfo[]; onClose: () => void }) {
+  const place = placeOf(entry);
+  return (
+    <SkillCard
+      name={entry.name}
+      title={entry.title}
+      from={sourceOf(entry, holderId, shelf)}
+      mark={<CategoryMark category={place.category} />}
+      meta={["Skill", place.title]}
+      description={entry.description}
+      foot={entry.source && <SourceLink source={entry.source} />}
+      onClose={onClose}
+    />
+  );
+}
+
+function SourceLink({ source }: { source: string }) {
+  return (
+    <a href={source} target="_blank" rel="noreferrer" className="block underline">
+      Where it comes from
+    </a>
+  );
+}
+
+/**
+ * The skills in an agent's own home folder. The agent can make one at any time, so they are read again when the person
+ * comes back to the page, and when the agent starts, stops or gets another skill. An agent at work changes far more
+ * often than that, and reading them compares each with the shared one.
+ */
+function useHomeSkills(agent: AgentView): [HomeSkill[], () => Promise<void>] {
+  const [skills, setSkills] = useState<HomeSkill[]>([]);
+  const again = useCallback(async () => setSkills(await store.homeSkills(agent.id)), [agent.id]);
+  const given = agent.skills.join(" ");
+  useEffect(() => {
+    void again();
+  }, [again, agent.state, given]);
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      void again();
+      void store.refreshShelf();
+    };
+    void store.refreshShelf();
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [again]);
+  return [skills, again];
 }
 
 /**
@@ -114,7 +183,12 @@ export function SkillsPage({
   catalog: SkillCatalogEntry[];
   restartWaiting: boolean;
 }) {
-  const held = skillLibrary({ catalog, shelf, own: agent.skills, inherited: agent.inheritedSkills }).filter((entry) => entry.state !== "off");
+  const [homeSkills, readAgain] = useHomeSkills(agent);
+  const library = skillLibrary({ catalog, shelf, own: agent.skills, inherited: agent.inheritedSkills, made: homeSkills }).filter((entry) => entry.state !== "off");
+  const made = library.filter((entry) => entry.state === "made");
+  const held = library.filter((entry) => entry.state !== "made");
+  const [opened, setOpened] = useState<string | null>(null);
+  const openedEntry = library.find((entry) => entry.name === opened);
   const [pageNumber, setPageNumber] = useState(1);
   const [showAll, setShowAll] = useState(false);
   const page = pageOf(held, pageNumber, 6);
@@ -133,6 +207,22 @@ export function SkillsPage({
               </Button>
             </div>
           </div>
+        )}
+        {made.length > 0 && (
+          <Shelf title={`${agent.name}'s own skills`} note="In its home folder, where the agent or its program put them. They are always on.">
+            <RowGrid>
+              {made.map((entry) => (
+                <HeldSkill
+                  key={entry.name}
+                  agent={agent}
+                  entry={entry}
+                  home={homeSkills.find((skill) => skill.name === entry.name)}
+                  onOpen={() => setOpened(entry.name)}
+                  onChanged={readAgain}
+                />
+              ))}
+            </RowGrid>
+          </Shelf>
         )}
         <Shelf
           title={`Switched on for ${agent.name}`}
@@ -159,7 +249,7 @@ export function SkillsPage({
           {held.length > 0 && (
             <RowGrid>
               {(showAll ? held : page.items).map((entry) => (
-                <HeldSkill key={entry.name} agent={agent} entry={entry} />
+                <HeldSkill key={entry.name} agent={agent} entry={entry} onOpen={() => setOpened(entry.name)} onChanged={readAgain} />
               ))}
             </RowGrid>
           )}
@@ -167,33 +257,90 @@ export function SkillsPage({
         <Directory
           only="skill"
           forAgent={agent}
+          own={made.map((entry) => entry.name)}
           title="Add a skill"
           intro="A skill is a set of instructions the agent reads only when a task calls for it, so many skills do not slow it down."
         />
       </div>
+      {openedEntry && (
+        <HeldSkillCard
+          key={openedEntry.name}
+          agent={agent}
+          entry={openedEntry}
+          home={homeSkills.find((skill) => skill.name === openedEntry.name)}
+          onChanged={readAgain}
+          onClose={() => setOpened(null)}
+        />
+      )}
     </div>
   );
 }
 
-/** One skill the agent has: its mark, name and what it does, where it comes from, and a way to switch it off. */
-function HeldSkill({ agent, entry }: { agent: AgentView; entry: LibrarySkill }) {
+/** What the agent's own skill is to Catervas Skills & Connectors, in a few words. */
+export function shelfWords(home: HomeSkill): string {
+  if (home.changed) return "Newer than the shared one";
+  if (home.onShelf) return "Shared in Catervas Skills & Connectors";
+  return "Only this agent has it";
+}
+
+/** Take a skill away from the agent: switch off its copy, or delete its own. */
+function TakeAway({ agent, entry, onChanged, onDone }: { agent: AgentView; entry: LibrarySkill; onChanged: () => Promise<void>; onDone?: () => void }) {
   const [busy, setBusy] = useState(false);
-  const category = directoryCategory({ kind: "skill", name: entry.name, heading: entry.category, yours: !entry.readyMade });
-  const where = DIRECTORY_CATEGORIES.find((each) => each.id === category)!.title;
   const off = async () => {
     setBusy(true);
     try {
       await store.detachSkill(agent.id, entry.name);
+      await onChanged();
+      onDone?.();
     } finally {
       setBusy(false);
     }
   };
+  const words = entry.state === "made" ? "Delete" : "Switch off";
+  if (entry.state === "made" || entry.lastCopy) {
+    return (
+      <ConfirmButton
+        dense
+        aria-label={`${words} ${entry.title}`}
+        question={entry.lastCopy ? "This is its only copy. It goes for good." : "The shared copy stays."}
+        confirmLabel={entry.state === "made" ? "Delete" : "Switch off and delete"}
+        onConfirm={() => void off()}
+      >
+        {words}
+      </ConfirmButton>
+    );
+  }
   return (
-    <li className="px-2 pt-3">
-      <div className="rule flex items-start gap-3.5 border-b border-line pb-3">
-        <span className="pt-0.5">
-          <CategoryMark category={category} />
-        </span>
+    <Button dense variant="quiet" disabled={busy} aria-label={`Switch off ${entry.title}`} onClick={() => void off()}>
+      {busy ? "Switching off…" : "Switch off"}
+    </Button>
+  );
+}
+
+/**
+ * One skill the agent has: its mark, name and what it does, and where it comes from. Pressing it opens its card. At its
+ * end is the one thing to do with it: switch it off, or, for the agent's own, share it.
+ */
+function HeldSkill({
+  agent,
+  entry,
+  home,
+  onOpen,
+  onChanged,
+}: {
+  agent: AgentView;
+  entry: LibrarySkill;
+  home?: HomeSkill;
+  onOpen: () => void;
+  onChanged: () => Promise<void>;
+}) {
+  const place = placeOf(entry);
+  return (
+    <li className="relative rounded-xl px-2 transition-colors hover:bg-hover">
+      <div className="rule flex items-start gap-3 border-b border-line">
+      {/* The button covers the whole row, and what stands at the row's end lies above it. */}
+      <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3.5 py-3 text-left before:absolute before:inset-0 before:rounded-xl focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-[var(--color-focus)]">
+        <span className="pt-0.5">{home ? <AgentMark agent={agent} /> : <CategoryMark category={place.category} />}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] leading-5 font-medium" title={entry.title}>
             {entry.title}
@@ -202,31 +349,107 @@ function HeldSkill({ agent, entry }: { agent: AgentView; entry: LibrarySkill }) 
             {entry.description || "A skill you added."}
           </span>
           <span className="block truncate text-[12px] leading-5 text-ink-3">
-            {where}
-            {"  ·  "}
-            {entry.state === "workspace" && agent.group ? `From the workspace “${agent.group.name}”` : "On for this agent"}
+            {home ? shelfWords(home) : `${place.title}  ·  ${entry.state === "workspace" && agent.group ? `From the workspace “${agent.group.name}”` : "On for this agent"}`}
           </span>
         </span>
-        {entry.state === "on" && (
-          <span className="flex shrink-0 items-center">
-            {entry.lastCopy ? (
-              <ConfirmButton
-                dense
-                aria-label={`Switch off ${entry.title}`}
-                question="This is its only copy. It goes for good."
-                confirmLabel="Switch off and delete"
-                onConfirm={() => void off()}
-              >
-                Switch off
-              </ConfirmButton>
-            ) : (
-              <Button dense variant="quiet" disabled={busy} aria-label={`Switch off ${entry.title}`} onClick={() => void off()}>
-                {busy ? "Switching off…" : "Switch off"}
-              </Button>
-            )}
-          </span>
-        )}
+      </button>
+      {entry.state === "on" && (
+        <span className="relative flex shrink-0 items-center pt-3">
+          <TakeAway agent={agent} entry={entry} onChanged={onChanged} />
+        </span>
+      )}
+      {home && (!home.onShelf || home.changed) && home.cannot === null && (
+        <span className="relative flex shrink-0 items-center pt-3">
+          <ShareButton agent={agent} home={home} onChanged={onChanged} dense />
+        </span>
+      )}
       </div>
     </li>
+  );
+}
+
+/** Puts the agent's own skill in Catervas Skills & Connectors, or its newer one in place of its older. */
+function ShareButton({ agent, home, onChanged, onShared, dense }: { agent: AgentView; home: HomeSkill; onChanged: () => Promise<void>; onShared?: () => void; dense?: boolean }) {
+  const { offers } = useCatervas();
+  const [busy, setBusy] = useState(false);
+  if (!offers.shelf) return null;
+  const share = async () => {
+    setBusy(true);
+    try {
+      const shared = await store.shelveSkill(agent.id, home.name, home.changed);
+      await onChanged();
+      if (shared) onShared?.();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button
+      dense={dense}
+      variant={dense ? "plain" : "primary"}
+      disabled={busy}
+      aria-label={home.changed ? `Update the shared ${home.name}` : `Share ${home.name} with other agents`}
+      title={home.changed ? "Put this newer one in place of the shared one" : "Put it in Catervas Skills & Connectors, where you can give it to other agents"}
+      onClick={() => void share()}
+    >
+      {busy ? (home.changed ? "Updating…" : "Sharing…") : home.changed ? "Update" : dense ? "Share" : "Share with other agents"}
+    </Button>
+  );
+}
+
+/** A skill the agent has, opened from its row. */
+function HeldSkillCard({
+  agent,
+  entry,
+  home,
+  onChanged,
+  onClose,
+}: {
+  agent: AgentView;
+  entry: LibrarySkill;
+  home?: HomeSkill;
+  onChanged: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const place = placeOf(entry);
+  const [shared, setShared] = useState(false);
+  const canShare = home !== undefined && home.cannot === null && (!home.onShelf || home.changed);
+  return (
+    <SkillCard
+      name={entry.name}
+      title={entry.title}
+      from={{ id: agent.id }}
+      mark={home ? <AgentMark agent={agent} /> : <CategoryMark category={place.category} />}
+      meta={["Skill", home ? shelfWords(home) : entry.state === "workspace" && agent.group ? `From the workspace “${agent.group.name}”` : `On for ${agent.name}`]}
+      description={entry.description}
+      action={
+        canShare ? (
+          <ShareButton agent={agent} home={home} onChanged={onChanged} onShared={() => setShared(true)} />
+        ) : home?.onShelf ? (
+          <span className="flex h-8 items-center gap-1.5 px-2 text-[13px] text-ink-2">
+            <Check size={15} aria-hidden />
+            Shared
+          </span>
+        ) : undefined
+      }
+      notice={
+        home?.cannot ??
+        (shared ? (
+          <>
+            It is in Catervas Skills & Connectors now.{" "}
+            <button type="button" className="font-medium text-ink underline underline-offset-2" onClick={() => store.showPage("library")}>
+              Give it to other agents
+            </button>
+          </>
+        ) : undefined)
+      }
+      foot={
+        <>
+          {entry.source && <SourceLink source={entry.source} />}
+          {entry.state === "workspace" ? <p>It is switched off on the workspace's page.</p> : <TakeAway agent={agent} entry={entry} onChanged={onChanged} onDone={onClose} />}
+        </>
+      }
+      onClose={onClose}
+    />
   );
 }
