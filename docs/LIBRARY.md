@@ -246,6 +246,7 @@ From 2026-11-16 on, a connector is only added together with its service's logo, 
 | Hugging Face | Browser sign-in | Hosted service |
 | Replicate | Browser sign-in | Hosted service |
 | Braintrust | Browser sign-in | Hosted service |
+| ElevenLabs | Browser sign-in | Hosted service |
 
 ### Browser and local tools
 
@@ -258,14 +259,14 @@ From 2026-11-16 on, a connector is only added together with its service's logo, 
 | Git | Program on this machine | MIT |
 | Time | Program on this machine | MIT |
 | MarkItDown | Program on this machine | MIT |
-| ElevenLabs | Program on this machine | MIT |
 
 ### Looked at and left out
 
 | Service | Why it is not offered ready-made |
 | --- | --- |
 | GitHub, Asana, Box, HubSpot, PagerDuty, Render, Shopify, Front, Discord, Zoom | They offer a browser sign-in but do not let a program introduce itself; an app has to be registered with them by hand first. Catervas has no way to do that yet. GitHub has its own section in Catervas. Slack was in this row until 2026-11-25; it is now Catervas's own connector (see the Slack row below). |
-| MongoDB (hosted), Zendesk, ElevenLabs (hosted), Shopify (official server) | They accept only a newer way for a program to identify itself: a published description of the program, called a client ID metadata document. Catervas signs in that way since 2026-11-25, using its description at `https://catervas.com/oauth/client.json`, but none of them is listed yet. Tried on 2026-11-25 with a description on a temporary test address: Shopify's `https://setup.shopify.com/mcp` refused it as an unapproved program, while accepting Claude's, so Shopify must approve Catervas first. MongoDB's `https://mcp.mongodb.com/mcp` accepted it and went on to its sign-in page, but no sign-in was completed. Zendesk's works only through each company's own Zendesk address. ElevenLabs' answer was unclear. MongoDB and ElevenLabs are offered as programs on this machine. |
+| MongoDB (hosted), Zendesk, Shopify (official server) | They accept only a newer way for a program to identify itself: a published description of the program, called a client ID metadata document. Catervas signs in that way since 2026-11-25, using its description at `https://catervas.com/oauth/client.json`, but none of them is listed yet. Tried on 2026-11-25 with a description on a temporary test address: Shopify's `https://setup.shopify.com/mcp` refused it as an unapproved program, while accepting Claude's, so Shopify must approve Catervas first. MongoDB's `https://mcp.mongodb.com/mcp` accepted it and went on to its sign-in page, but no sign-in was completed. Zendesk's works only through each company's own Zendesk address. MongoDB is offered as a program on this machine. |
+| ElevenLabs' program `elevenlabs-mcp` (2026-12-22) | ElevenLabs archived it in August 2026 and names its hosted server, `https://api.elevenlabs.io/v1/mcp`, in its place. The library offers the hosted server since 2026-12-22. It takes Catervas's published description and needs no key. An agent that already uses the program with a key keeps it. A shelf that still holds the program gives the hosted server from then on (`shelfConnector` in `packages/daemon/src/catalog.ts`). |
 | Figma | It publishes sign-in details, but is known to accept only apps it has approved. Left out until that can be tried. |
 | Hugging Face, Convex | They answer with no sign-in at all, so a "Connect" button would have nothing to do. |
 | Salesforce, Datadog | Their addresses are marked as trial versions in the address itself and are likely to change. |

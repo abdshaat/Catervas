@@ -336,6 +336,8 @@ Each program comes from its publisher the first time that an agent uses it. Most
 
 Playwright brings its own browser. You do not need Google Chrome. The first time that an agent starts Playwright, Catervas downloads the browser in the background. The browser needs about 700 MB of disk space, and the download takes about a minute. If the agent tries to open a page during the download, Playwright says that the browser is not installed. A second try after the download works.
 
+ElevenLabs signs in through the browser since December 2026. Before that, it was a program with a key, and ElevenLabs no longer maintains that program. An agent that has the old program keeps it. To change to the new connector, remove ElevenLabs from the agent, then add it again and sign in. What the agent makes there uses the credits of your ElevenLabs account.
+
 ## Connectors that need a key
 
 Some services only give keys. For those services, Catervas asks for the key when you add the connector to an agent. Catervas keeps keys encrypted and never shows a key again after you save it. For a service on the internet, the agent never gets the key. Catervas adds the key to each call that the agent makes. For a program on your computer, Catervas gives the key only to the program of the agent that it belongs to.
