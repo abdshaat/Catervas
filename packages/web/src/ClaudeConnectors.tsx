@@ -217,7 +217,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
             While a connector is on, {agent.name} thinks with this Claude plan before the other keys in its Model center. At the plan's limit, {agent.name} moves to the next key without these connectors.
           </Note>
         )}
-        {services.some((each) => each.name === "Gmail") && <Note>To show the address of a Gmail account, Catervas looks at one sent email and keeps only the sender's address.</Note>}
+        {services.some((each) => each.name === "Gmail") && <Note>To show the address of a Gmail account, Catervas looks at one conversation with a sent email. It keeps only the address of the sender.</Note>}
         <Note>
           Catervas's levels of access do not cover these connectors. Claude Code asks you before it uses one, unless {agent.name}'s mode or approvals let it act alone.
         </Note>

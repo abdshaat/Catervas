@@ -122,7 +122,7 @@ describe("a connection that another workspace has", () => {
     expect(html).toContain("one@example.com");
     expect(html).toContain("Account of Client one, not available here");
     expect(html).toMatch(/aria-checked="true" aria-label="Gmail for Rosa, two@example.com"/);
-    expect(html).toContain("keeps only the sender&#x27;s address");
+    expect(html).toContain("keeps only the address of the sender");
     expect(draw({ account, connectors: [row("Gmail", { on: true, address: "two@example.com" })] })).toContain("two@example.com");
     expect(draw({ account, connectors: [row("Notion")] })).not.toContain("sent email");
   });
