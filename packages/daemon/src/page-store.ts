@@ -371,6 +371,32 @@ export class PageStore {
     return (this.db.prepare(`SELECT position FROM artifact_order WHERE id = ?`).get(pageId) as { position: number } | undefined)?.position ?? null;
   }
 
+  /** When an artifact was pinned, or null when it is not pinned. */
+  pinnedAt(id: string): number | null {
+    return (this.db.prepare(`SELECT pinned_at FROM artifact_pins WHERE id = ?`).get(id) as { pinned_at: number } | undefined)?.pinned_at ?? null;
+  }
+
+  /** The pinned artifacts of a workspace, each with when it was pinned. */
+  pinsIn(groupId: string): Map<string, number> {
+    const rows = this.db
+      .prepare(`SELECT p.id, p.pinned_at FROM artifact_pins p JOIN workspace_items i ON i.id = p.id WHERE i.group_id = ?`)
+      .all(groupId) as { id: string; pinned_at: number }[];
+    return new Map(rows.map((row) => [row.id, row.pinned_at]));
+  }
+
+  /**
+   * Pin an artifact, or take its pin away. Pins show in the order they were made, so each new one gets a later time
+   * than every other pin of its workspace, also within one millisecond. One pinned already keeps its place.
+   */
+  setPinned(id: string, groupId: string, on: boolean, now = Date.now()): void {
+    if (!on) {
+      this.db.prepare(`DELETE FROM artifact_pins WHERE id = ?`).run(id);
+      return;
+    }
+    const at = Math.max(now, ...[...this.pinsIn(groupId).values()].map((each) => each + 1));
+    this.db.prepare(`INSERT OR IGNORE INTO artifact_pins (id, pinned_at) VALUES (?, ?)`).run(id, at);
+  }
+
   private setPosition(pageId: string, position: number): void {
     this.db
       .prepare(`INSERT INTO artifact_order (id, position) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET position = excluded.position`)

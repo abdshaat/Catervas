@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionView, WorkspaceItemSummary } from "@catervas/daemon";
-import { hiddenCardsFrom, homeCardsFor } from "../src/HomeCards";
+import { hasNewPin, hiddenCardsFrom, homeCardsFor } from "../src/HomeCards";
 import { recentActivity } from "../src/overview";
 
 describe("the cards on a workspace's Home", () => {
@@ -40,5 +40,16 @@ describe("Home's Recent list", () => {
 
   it("is empty when nothing happened yet", () => {
     expect(recentActivity([], [], 5)).toEqual([]);
+  });
+});
+
+describe("the Pinned card and a pin made by an agent", () => {
+  it("goes back on Home for a pin newer than the newest one noted, and stays off otherwise", () => {
+    expect(hasNewPin(50, null)).toBe(true);
+    expect(hasNewPin(50, "40")).toBe(true);
+    expect(hasNewPin(50, "50")).toBe(false);
+    expect(hasNewPin(40, "50")).toBe(false);
+    expect(hasNewPin(null, null)).toBe(false);
+    expect(hasNewPin(50, "not a number")).toBe(true);
   });
 });

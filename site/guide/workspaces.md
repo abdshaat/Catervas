@@ -210,7 +210,7 @@ The **Customise** button (the sliders symbol), above the cards, removes a card f
 - **Coming up on the schedule** lists the workspace's jobs, soonest wake-up first, with how each last run went. Press one to open it in **Schedule**. The section "Schedule" below describes this place.
 - **Agents** lists every agent in the workspace with what it does now, and **See all** opens the full list of agents. A workspace can have more than four agents. Then a thin bar above the list shows how many agents are in each state: waiting for you, working, ready or stopped.
 - **Shared access** summarises the GitHub account, connectors and skills that the workspace shares. **Manage** opens the full controls.
-- **Pinned** keeps what you open often. To add a page, choose **Pin to Home** in its **⋯** menu. To add a link to any website, press **Pin a link**. To remove a pin, point at it and press its pin mark. This browser keeps the pins. If the **Pinned** card is off, Catervas puts it on Home when you pin a page.
+- **Pinned** keeps what you open often. To add an artifact, choose **Pin to Home** in its **⋯** menu, or ask an agent to pin it. To add a link to any website, press **Pin a link**. To remove a pin, point at it and press its pin mark. The workspace keeps the pinned artifacts, so every browser shows them. This browser keeps the links. If the **Pinned** card is off, Catervas puts it on Home when you or an agent pins an artifact.
 
 Your choice holds for every workspace and stays after Catervas restarts.
 
