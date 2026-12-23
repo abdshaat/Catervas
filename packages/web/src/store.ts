@@ -951,7 +951,8 @@ class Store {
       const before = this.state.agents.find((other) => other.id === agent.id);
       const exists = before !== undefined;
       // A sign-in to one of its services ended well in the browser.
-      if (before?.connectors.some((one) => one.signedIn === false && agent.connectors.some((now) => now.name === one.name && now.signedIn === true))) comeBackToApp();
+      const signedIn = (one: AgentView, name: string) => one.connectors?.find((each) => each.name === name)?.signedIn;
+      if (before?.connectors?.some((one) => one.signedIn === false && signedIn(agent, one.name) === true)) comeBackToApp();
       // A change waiting for the next start is over once the agent is no longer running.
       if (agent.state !== "running") this.clearRestart(agent.id);
       // An agent back from a restart, such as one Catervas made by itself to bring in
