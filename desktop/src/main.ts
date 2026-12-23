@@ -86,7 +86,13 @@ async function main(): Promise<void> {
   const pagesOfApp = session.fromPartition("setup");
   servePages(pagesOfApp, () => settings.dark);
   lock(pagesOfApp, () => null);
-  const asker = new Asker(pagesOfApp, () => settings.dark, () => (shellWindow?.isVisible() && !shellWindow.isMinimized() ? shellWindow : null));
+  const asker = new Asker(pagesOfApp, () => settings.dark, () => (shellWindow?.isVisible() && !shellWindow.isMinimized() ? shellWindow : null), () => {
+    // The window behind a question goes a little darker, so that the eye finds the question.
+    const covered = [shellWindow?.webContents, dashboard?.webContents].filter((each) => each !== undefined && !each.isDestroyed()).map((page) => ({ page: page!, key: page!.insertCSS(VEIL) }));
+    return () => {
+      for (const { page, key } of covered) void key.then((name) => (page.isDestroyed() ? undefined : page.removeInsertedCSS(name))).catch(() => undefined);
+    };
+  });
   const pages = session.fromPartition("persist:dashboard");
   lock(pages, () => origin);
 
@@ -582,6 +588,7 @@ async function main(): Promise<void> {
 const TITLE_BAR = 40;
 /** The address that the dashboard "opens" when a sign-in is done (packages/web/src/desktopApp.ts). It is never loaded. */
 const FRONT = "https://front.desktop.catervas.invalid/";
+const VEIL = 'html::after { content: ""; position: fixed; inset: 0; z-index: 2147483647; background: rgb(10 11 13 / 0.32); }';
 /** Ends when the dashboard has drawn its first screen. A window that nobody sees draws nothing, so there is a limit. */
 const PAINTED = `new Promise((done) => {
   const look = () => (document.getElementById("root")?.childElementCount ? requestAnimationFrame(() => requestAnimationFrame(done)) : setTimeout(look, 16));

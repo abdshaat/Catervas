@@ -22,6 +22,8 @@ export class Asker {
     private readonly dark: () => boolean,
     /** The window that the question belongs to, when it is on the screen. */
     private readonly parent: () => BrowserWindow | null,
+    /** Told when a question comes, and gives what to do when it is gone, such as to take a veil off the window. */
+    private readonly veil: () => () => void,
   ) {}
 
   ask(question: Question): Promise<Answer> {
@@ -54,6 +56,7 @@ export class Asker {
       webPreferences: { ...SAFE, session: this.session, preload: here("preload.cjs") },
     });
     window.removeMenu();
+    const unveil = parent ? this.veil() : () => undefined;
     const contents = window.webContents;
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
     contents.on("will-navigate", (event) => event.preventDefault());
@@ -78,6 +81,7 @@ export class Asker {
         ipcMain.off("ask:open", open);
         ipcMain.off("ask:height", height);
         ipcMain.off("ask:answer", answer);
+        unveil();
         resolve(value);
         if (!window.isDestroyed()) window.destroy();
       };

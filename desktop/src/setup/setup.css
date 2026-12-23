@@ -133,7 +133,7 @@ body.quiet #words { visibility: hidden; }
 .button.main:hover { background: color-mix(in srgb, var(--ink) 86%, var(--canvas)); }
 .button.danger { border-color: var(--fail); background: var(--fail); color: var(--on-fail); }
 .button.danger:hover { background: color-mix(in srgb, var(--fail) 88%, var(--ink)); }
-body.ask { background: var(--raised); -webkit-app-region: drag; }
+body.ask { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); -webkit-app-region: drag; }
 #question { padding: 26px 24px 20px; }
 #question h1 { font-size: 19px; line-height: 1.3; }
 #question > p { margin-top: 8px; color: var(--ink-2); user-select: text; overflow-wrap: anywhere; -webkit-app-region: no-drag; }
