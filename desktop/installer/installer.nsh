@@ -41,11 +41,24 @@
     InitPluginsDir
     File "/oname=$PLUGINSDIR\setup-window.exe" "${BUILD_RESOURCES_DIR}\setup-window.exe"
     System::Call 'kernel32::GetCurrentProcessId() i .r0'
+    StrCpy $1 "install"
+    ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      StrCpy $1 "update"
+    ${EndIf}
     ClearErrors
-    Exec '"$PLUGINSDIR\setup-window.exe" "$PLUGINSDIR" "$INSTDIR" ${ESTIMATED_SIZE} $0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+    Exec '"$PLUGINSDIR\setup-window.exe" "$PLUGINSDIR" "$INSTDIR" ${ESTIMATED_SIZE} $0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" $1'
     ${IfNot} ${Errors}
       StrCpy $catervasWindow "yes"
       SetSilent silent
+      # The copy of the files keeps the disk so busy that the window came 12 seconds late. So the window comes first.
+      StrCpy $R1 0
+      ${DoWhile} $R1 < 100
+        ${If} ${FileExists} "$PLUGINSDIR\shown"
+          ${ExitDo}
+        ${EndIf}
+        Sleep 100
+        IntOp $R1 $R1 + 1
+      ${Loop}
     ${EndIf}
   ${EndIf}
 !macroend

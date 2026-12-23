@@ -2,9 +2,9 @@
 // window of its own, and this small program shows how far it is. It uses only what Windows 10 and 11 bring, and it is
 // compiled by the compiler that Windows brings too (C# 5).
 //
-//   setup-window.exe <folder of the installer> <folder of the app> <size in KB> <number of the installer> <the app>
+//   setup-window.exe <folder of the installer> <folder of the app> <size in KB> <number of the installer> <the app> <install or update>
 //
-// In the folder of the installer, "done" says that the app is in its place. This program then opens the app, waits for
+// It writes "shown" into the folder of the installer when its window is there, and the work begins then. "done" says that the app is in its place. This program then opens the app, waits for
 // its window, and writes "closed" before it ends, so that the installer can clean up.
 using System;
 using System.Diagnostics;
@@ -41,7 +41,7 @@ static class Setup {
 
   [STAThread]
   static int Main(string[] given) {
-    if (given.Length < 5) return 2;
+    if (given.Length < 6) return 2;
     plugins = given[0];
     folder = given[1];
     total = Math.Max(1, double.Parse(given[2], System.Globalization.CultureInfo.InvariantCulture)) * 1024;
@@ -64,17 +64,18 @@ static class Setup {
       // Alt+F4 in the middle would leave half an app without a word.
       if (!leaving && Find<StackPanel>("Failed").Visibility != Visibility.Visible) asked.Cancel = true;
     };
-    old = Size(folder);
-    if (old > total * 0.2) {
+    if (given[5] == "update") {
+      old = Size(folder);
       Find<UIElement>("TitleInstall").Visibility = Visibility.Collapsed;
       Find<UIElement>("TitleUpdate").Visibility = Visibility.Visible;
-    } else old = 0;
+    }
     Say("Getting ready…");
     window.Loaded += delegate {
       ((Storyboard)window.FindResource("Arrive")).Begin(window);
       if (SystemParameters.ClientAreaAnimation) ((Storyboard)window.FindResource("Live")).Begin(window);
       window.Activate();
     };
+    window.ContentRendered += delegate { Mark("shown"); };
     var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
     clock.Tick += delegate { Look(); };
     clock.Start();
