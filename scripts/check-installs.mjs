@@ -14,7 +14,11 @@ async function install(id) {
   return { ok: response.ok, body: await response.json() };
 }
 
+const found = await (await fetch(`http://127.0.0.1:${port}/api/harnesses`, { headers: { authorization: `Bearer ${token}` } })).json();
+
 for (const id of ["claude-code", "codex"]) {
+  // A computer that has the program already proves nothing about its installation.
+  if (found.find((each) => each.id === id).installed) throw new Error(`${id} was on this computer before the check.`);
   let answer = await install(id);
   if (!answer.ok) {
     // The makers' download pages are on the internet, so one failure is not a fault of Catervas yet.

@@ -272,8 +272,10 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
       { id: "srv_two", name: "Gmail", service: "Gmail", state: "ready", on: false, usedBy: { agent: second.name, workspace: "Client two" } },
       row("Gmail", { state: "problem", on: true }),
     ]);
-    expect((await options(first)).mcpServers["claude-gmail"].id).toBe("srv_Gmail");
-    expect((await options(second)).mcpServers["claude-gmail"].id).toBe("srv_two");
+    // A connector that changed its name starts its agent again, so the answer can fall into that start.
+    const loads = (agent: AgentView, id: string) => vi.waitFor(async () => expect((await options(agent)).mcpServers["claude-gmail"].id).toBe(id), { timeout: 30_000, interval: 300 });
+    await loads(first, "srv_Gmail");
+    await loads(second, "srv_two");
     connectors(...ALL);
     // Once the workspace switches it off, another one can have it.
     await allow(first.id, "Gmail", false);

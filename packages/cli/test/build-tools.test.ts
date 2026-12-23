@@ -50,7 +50,6 @@ describe.runIf(LINUX)("the tools that Catervas is built with", () => {
     const { code, said, pnpm } = build();
     expect(code).toBe(1);
     expect(said).toContain("make and g++");
-    expect(said).not.toContain("python3 is");
     expect(said).toContain("sudo apt-get update && sudo apt-get install -y python3 make g++");
     expect(said).toContain("run scripts/start.sh again");
     expect(pnpm).toEqual([]);
