@@ -3,9 +3,10 @@
 //
 // With CATERVAS_SIGN_IDENTITY, the name of a Developer ID in the keychain, each gets that name and Apple's time stamp.
 // Without it, each gets a signature without a name, which is enough to try the app on one's own computer.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const MACH = new Set(["cffaedfe", "cafebabe", "cafebabf"]);
 
@@ -26,22 +27,15 @@ export function programs(folder) {
   return found;
 }
 
-/** Whether its makers signed it with a Developer ID of their own and it is as they made it, as the official Node.js is. */
-function signedByMakers(file) {
-  if (spawnSync("codesign", ["--verify", "--strict", file]).status !== 0) return false;
-  const about = spawnSync("codesign", ["-d", "--verbose=4", file], { encoding: "utf8" }).stderr;
-  return /^Authority=Developer ID Application: /m.test(about) && /^Timestamp=/m.test(about) && /flags=0x[0-9a-f]+\([^)]*runtime/.test(about);
-}
+/** What a program may do beside the usual, by its name. A library runs under the rules of the program that loads it. */
+const RIGHTS = { node: fileURLToPath(new URL("node.entitlements.plist", import.meta.url)) };
 
 export function signAll(folder, identity = process.env.CATERVAS_SIGN_IDENTITY ?? "-") {
   for (const file of programs(folder)) {
-    if (signedByMakers(file)) {
-      console.log(`Signed by its makers: ${path.relative(folder, file)}`);
-      continue;
-    }
     // Writable for the moment, as some libraries come without that.
     fs.chmodSync(file, fs.statSync(file).mode | 0o200);
-    execFileSync("codesign", ["--force", "--sign", identity, "--options", "runtime", identity === "-" ? "--timestamp=none" : "--timestamp", file], { stdio: "inherit" });
+    const rights = RIGHTS[path.basename(file)];
+    execFileSync("codesign", ["--force", "--sign", identity, "--options", "runtime", identity === "-" ? "--timestamp=none" : "--timestamp", ...(rights ? ["--entitlements", rights] : []), file], { stdio: "inherit" });
     console.log(`Signed: ${path.relative(folder, file)}`);
   }
 }

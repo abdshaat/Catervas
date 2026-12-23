@@ -80,14 +80,16 @@ jobs:
         working-directory: desktop
       - run: pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version") -c.mac.identity=- -c.mac.entitlements=mac/entitlements.unsigned.plist -c.mac.entitlementsInherit=mac/entitlements.unsigned.plist
         working-directory: desktop
-        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+        # Without the second one, the build leaves out every signature for a pull request, and nobody sees how it is.
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false", CSC_FOR_PULL_REQUEST: "true" }
       - uses: actions/upload-artifact@v4
         with: { name: Catervas-Mac, path: "release/desktop/*.dmg", retention-days: 14, compression-level: 0 }
       - name: Every program in the app, as Apple's check sees it
         run: node desktop/e2e/apple.mjs release/desktop/mac-arm64/Catervas.app
       - name: The next version of the app, for its update
         working-directory: desktop
-        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+        # Without the second one, the build leaves out every signature for a pull request, and nobody sees how it is.
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false", CSC_FOR_PULL_REQUEST: "true" }
         run: |
           node ../scripts/runtime/next.mjs 99.0.0 darwin-arm64
           node scripts/build.mjs

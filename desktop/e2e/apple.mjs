@@ -62,8 +62,9 @@ for (const [name, folder] of places) {
     if (whole.status !== 0) wrong.push(`no whole signature (${whole.text.trim().split("\n")[0].replace(`${file}: `, "")})`);
     const about = run("codesign", "-d", "--verbose=4", file).text;
     const flags = /flags=0x[0-9a-f]+\(([^)]*)\)/.exec(about)?.[1] ?? "";
-    // A library runs under the rules of the program that loads it, so Apple asks for this of programs only.
-    const starts = /\bexecute\b|EXECUTE/.test(run("otool", "-hv", file).text);
+    // A library runs under the rules of the program that loads it, so Apple asks for this of programs only. Without
+    // "m", otool takes a name that ends in "(GPU)" for a part of an archive.
+    const starts = /\bexecute\b|EXECUTE/.test(run("otool", "-hvm", file).text);
     if (starts && !flags.includes("runtime")) wrong.push("no hardened runtime");
     const rights = run("codesign", "-d", "--entitlements", "-", "--xml", file).text;
     if (rights.includes("get-task-allow")) wrong.push("other programs may look into it (get-task-allow)");
@@ -91,10 +92,11 @@ const known = ["com.apple.security.cs.allow-jit", "com.apple.security.device.aud
 if (!final) known.push("com.apple.security.cs.disable-library-validation");
 for (const key of asked) if (!known.includes(key)) problems.push(`The app asks for ${key}, which it does not need`);
 
-// Apple's own words about the app, where this macOS has its program for it. Without a Developer ID it always objects.
+// Apple's own words about the app. Without a Developer ID it always objects to the signature and to nothing else.
 const apple = run("syspolicy_check", "notary-submission", app);
 console.log(`\n---- Apple's syspolicy_check\n${apple.text.trim()}`);
 if (final && apple.status !== 0) problems.push("Apple's syspolicy_check refuses the app");
+if (/xprotect/i.test(apple.text)) problems.push("XProtect, the protection of macOS against harmful programs, objects to a file in the app");
 
 fs.rmSync(scratch, { recursive: true, force: true });
 if (problems.length > 0) {
