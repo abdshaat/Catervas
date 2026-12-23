@@ -5,7 +5,10 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
-  "author": { "name": "Catervas", "email": "hello@catervas.com" },
+  "author": {
+    "name": "Catervas",
+    "email": "hello@catervas.com"
+  },
   "homepage": "https://catervas.com/products/catervas",
   "main": "dist/main.cjs",
   "scripts": {
@@ -16,6 +19,8 @@
     "package": "node scripts/build.mjs && electron-builder --publish never"
   },
   "devDependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/schibsted-grotesk": "5.3.0",
     "@resvg/resvg-js": "2.6.2",
     "@types/node": "^22.20.5",
     "electron": "45.8.2",

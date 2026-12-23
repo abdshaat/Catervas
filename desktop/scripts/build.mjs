@@ -38,7 +38,11 @@ await build({
   define: { ARCHIVE: JSON.stringify({ version, target, sha256, name }) },
 });
 await build({ ...shared, entryPoints: ["src/setup/preload.ts"], outfile: "dist/preload.cjs", platform: "node", format: "cjs", external: ["electron"] });
-await build({ ...shared, entryPoints: ["src/setup/page.ts"], outfile: "dist/setup/setup.js", platform: "browser", format: "iife" });
-for (const file of ["index.html", "setup.css"]) fs.copyFileSync(path.join(top, "src", "setup", file), path.join(dist, "setup", file));
+for (const [from, to] of [["page", "setup"], ["ask", "ask"]]) await build({ ...shared, entryPoints: [`src/setup/${from}.ts`], outfile: `dist/setup/${to}.js`, platform: "browser", format: "iife" });
+for (const file of ["index.html", "ask.html", "setup.css"]) fs.copyFileSync(path.join(top, "src", "setup", file), path.join(dist, "setup", file));
+// The letters of the dashboard, so that the app's own pages and the dashboard look like one thing.
+const letters = (name) => path.join(top, "node_modules", "@fontsource-variable", name, "files", `${name}-latin-wght-normal.woff2`);
+fs.copyFileSync(letters("geist"), path.join(dist, "setup", "geist.woff2"));
+fs.copyFileSync(letters("schibsted-grotesk"), path.join(dist, "setup", "schibsted.woff2"));
 icons(path.join(top, "..", "docs", "brand"), dist, path.join(top, "build"));
 console.log(`Built the app with Catervas ${version} for ${target} (${sha256.slice(0, 12)}).`);

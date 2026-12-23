@@ -6,15 +6,31 @@
     <link rel="stylesheet" href="setup.css" />
   </head>
   <body>
-    <main>
-      <svg class="mark" viewBox="0 0 100 100" width="44" height="44" aria-hidden="true">
-        <path class="mark-a" fill="currentColor" d="M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78Z" />
-        <path class="mark-b" fill="#FFC23D" d="M54 64Q54 54 64 54L90 54Q100 54 100 64L100 90Q100 100 90 100L64 100Q54 100 54 90Z" />
+    <header id="frame">
+      <svg class="mark" viewBox="0 0 100 100" width="15" height="15" aria-hidden="true">
+        <path fill="currentColor" d="M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78Z" />
+        <path fill="#FFC23D" d="M54 64Q54 54 64 54L90 54Q100 54 100 64L100 90Q100 100 90 100L64 100Q54 100 54 90Z" />
       </svg>
-      <h1 id="title">Starting Catervas</h1>
-      <p id="text" role="status" aria-live="polite"></p>
-      <div id="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
-      <div id="buttons"></div>
+      <button id="menu" type="button" aria-label="Menu" title="Menu" aria-haspopup="menu"><svg viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" /></svg></button>
+      <button id="back" type="button" aria-label="Back" title="Back (Alt+Left)" disabled><svg viewBox="0 0 16 16"><path d="M13 8H3.5M7.5 4l-4 4 4 4" /></svg></button>
+      <button id="forward" type="button" aria-label="Forward" title="Forward (Alt+Right)" disabled><svg viewBox="0 0 16 16"><path d="M3 8h9.5M8.5 4l4 4-4 4" /></svg></button>
+    </header>
+    <main id="first">
+      <svg id="cato" viewBox="-54 -76 108 122" width="124" height="140" aria-hidden="true">
+        <ellipse class="shade" cx="0" cy="43" rx="30" ry="3" />
+        <g class="figure">
+          <path class="tuft" transform="translate(-40 -66) scale(.36)" d="M0 11Q0 0 11 0L83 0Q92 0 92 9L92 10Q92 14 89.17 16.83L23.24 82.76Q19 87 13 87L9 87Q0 87 0 78Z" />
+          <rect class="body" x="-40" y="-40" width="80" height="80" rx="22" />
+          <g class="eyes"><rect x="-15" y="-8" width="9" height="16" rx="4.5" /><rect x="6" y="-8" width="9" height="16" rx="4.5" /></g>
+          <g class="flat"><rect x="-15" y="0" width="10" height="4.5" rx="2.2" /><rect x="5" y="0" width="10" height="4.5" rx="2.2" /></g>
+        </g>
+      </svg>
+      <div id="words">
+        <h1 id="title"></h1>
+        <div id="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+        <div id="line"><p id="text" role="status" aria-live="polite"></p><p id="percent" aria-hidden="true"></p></div>
+        <div id="buttons"></div>
+      </div>
     </main>
     <script src="setup.js"></script>
   </body>
