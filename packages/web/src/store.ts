@@ -272,12 +272,24 @@ const STILL_WORKING = 423;
 /** How long such a message waits before the next try. */
 const TAKEN_WAIT_MS = 1_000;
 
+/** Why an agent program could not be installed. */
+export interface InstallProblem {
+  /** In plain words, with what to do. */
+  words: string;
+  /** What the installer itself said, or null when it said nothing. */
+  output: string | null;
+  /** False when Catervas itself did not answer. A command for the program does not help then. */
+  answered: boolean;
+}
+
 export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
     /** Catervas said that this browser is not signed in to it, rather than that something else is. */
     readonly signedOut = false,
+    /** What another program said, such as an installer, for a person who wants to know more. */
+    readonly output: string | null = null,
   ) {
     super(message);
   }
@@ -313,7 +325,7 @@ export async function call<T>(method: string, route: string, body?: unknown): Pr
   const text = await response.text();
   const data = text === "" ? undefined : JSON.parse(text);
   if (!response.ok) {
-    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true);
+    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, typeof data?.output === "string" ? data.output : null);
   }
   return data as T;
 }
@@ -3771,13 +3783,22 @@ class Store {
    * holds for it. Returns nothing when it worked, or what went wrong in words,
    * which the screen shows beside the harness rather than as a page notice.
    */
-  async installHarness(harnessId: string): Promise<string | null> {
-    try {
-      await call<HarnessView>("POST", `/api/harnesses/${harnessId}/install`);
-      await this.refreshHarnesses();
-      return null;
-    } catch (error) {
-      return error instanceof Error ? error.message : "The installer did not finish.";
+  async installHarness(harnessId: string): Promise<InstallProblem | null> {
+    for (let tries = 1; ; tries++) {
+      try {
+        await call<HarnessView>("POST", `/api/harnesses/${harnessId}/install`);
+        await this.refreshHarnesses();
+        return null;
+      } catch (error) {
+        // Some browsers give up on an answer that takes minutes. The installation goes on, and a second ask joins it.
+        if (error instanceof HttpError && error.status === 0 && tries < INSTALL_ASKS) {
+          await new Promise((resolve) => setTimeout(resolve, INSTALL_ASK_AGAIN_MS));
+          continue;
+        }
+        // It can have changed something all the same, for example when the program that came is too old for Catervas.
+        if (!(error instanceof HttpError && error.status === 0)) await this.refreshHarnesses();
+        return { words: error instanceof Error ? error.message : "The installer did not finish.", output: error instanceof HttpError ? error.output : null, answered: !(error instanceof HttpError && error.status === 0) };
+      }
     }
   }
 
@@ -3788,6 +3809,10 @@ class Store {
     if (harnesses) this.set({ harnesses });
   }
 }
+
+/** How often one installation is asked for when the answer does not come, and the time between two asks. */
+const INSTALL_ASKS = 10;
+const INSTALL_ASK_AGAIN_MS = 1000;
 
 /** The parts of the state that a move from one place to another changes, as `place.ts` reads them. */
 const MOVES: (keyof State)[] = [

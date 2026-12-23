@@ -17,7 +17,7 @@ This page takes you from nothing to Catervas on your computer, with the dashboar
 | Operating system | Linux or macOS. On Windows, use WSL2 (Windows Subsystem for Linux). |
 | Node.js | Version 22 or newer. |
 | pnpm | Needed to build Catervas from its repository. |
-| Build tools | Python 3, `make` and a C++ compiler, which two of Catervas's parts need while they are installed. On Debian or Ubuntu, `sudo apt install python3 make g++`. On macOS, `xcode-select --install`. |
+| Build tools | Python 3, `make` and a C++ compiler, which two of Catervas's parts need while they are installed. If one is missing, `scripts/start.sh` names it and offers to install it. |
 | An agent program | Claude Code or Codex. Catervas finds the programs that are already on your computer, and offers to install one that is not there. |
 | An AI account of your own | Catervas provides no AI model. For Claude Code, have an Anthropic API key or a Claude subscription ready. For Codex, have a ChatGPT plan ready. You pay the model's maker directly. Each agent keeps these in its own Model center. |
 | Docker | Optional. Needed only for agents that run in containers. |
@@ -29,7 +29,7 @@ Once Catervas is installed, `catervas doctor` checks your setup and says in plai
 
 ## New to the terminal? Prepare your computer first
 
-If you already have Node.js 22 and Git, skip to [the quickest way](#the-quickest-way-run-it-from-the-repository). Otherwise, these steps prepare your computer. You do not need to know how to program, and the first time takes about 20 minutes.
+If you already have Node.js 22, the build tools and Git, skip to [the quickest way](#the-quickest-way-run-it-from-the-repository). Otherwise, these steps prepare your computer. You do not need to know how to program, and the first time takes about 20 minutes.
 
 ### Open a terminal
 
@@ -66,6 +66,18 @@ Node.js is the engine that Catervas runs on. Catervas needs version 22 or newer.
   ```
 
 Then check it with `node --version`. Any number that starts with `v22` or higher is correct. If the terminal says `command not found`, open a new terminal and try again.
+
+### Install the build tools
+
+Catervas builds two of its parts on your computer. A new Ubuntu does not have the tools for that.
+
+- **Windows (in Ubuntu) and Linux (Ubuntu or Debian):** paste this line:
+
+  ```bash
+  sudo apt-get update && sudo apt-get install -y python3 make g++
+  ```
+
+- **macOS:** paste `xcode-select --install`, and choose **Install** in the window that opens. If the terminal says that the tools are already installed, go on.
 
 ### Check that Git is there
 
@@ -159,6 +171,7 @@ Find the last lines that the terminal printed in this table.
 | `Catervas needs Node.js 22 or newer, and Node.js is not installed on this computer.` | Do [Install Node.js](#install-node-js), open a new terminal, and run `scripts/start.sh` again. |
 | `Catervas needs Node.js 22 or newer, and this computer has Node.js 20…` | Do [Install Node.js](#install-node-js) again to get version 24. |
 | `Catervas needs pnpm, and could not fetch it…` | Install pnpm from [pnpm.io/installation](https://pnpm.io/installation), then run `scripts/start.sh` again. |
+| `One more step: Catervas needs make and g++.` | Press **Enter** to let Catervas install them, or do [Install the build tools](#install-the-build-tools). Then run `scripts/start.sh` again. |
 | `git: command not found` | Do [Check that Git is there](#check-that-git-is-there). |
 | `scripts/start.sh: No such file or directory` | The terminal is not in the `Catervas` folder. Run `cd Catervas` first. |
 | `Catervas is already running.` | Use the link that it prints after that line. |

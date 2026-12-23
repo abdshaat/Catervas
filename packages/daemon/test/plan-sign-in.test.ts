@@ -20,7 +20,7 @@ const fs = require("node:fs");
 const old = __dirname + "/old";
 if (process.argv[2] === "--version") { console.log((fs.existsSync(old) ? "2.0.1" : "2.1.354") + " (Claude Code)"); process.exit(0); }
 if (process.argv[2] === "auth") process.exit(0);
-if (process.argv[2] === "update") { fs.rmSync(old); process.exit(0); }
+if (process.argv[2] === "update") { if (!fs.existsSync(__dirname + "/stays-old")) fs.rmSync(old); process.exit(0); }
 `;
 const jwt = (body: object) => `x.${Buffer.from(JSON.stringify(body)).toString("base64url")}.x`;
 const CODEX = `#!${process.execPath}
@@ -109,8 +109,12 @@ describe("the programs on this computer", () => {
 
   it("brings one that is too old for Catervas up to date with its own command", async () => {
     fs.writeFileSync(path.join(home, "host-bin", "old"), "");
+    fs.writeFileSync(path.join(home, "host-bin", "stays-old"), "");
     const claude = (list: HarnessView[]) => list.find((each) => each.id === "claude-code")!;
     expect(claude(await client.call("GET", "/api/harnesses?refresh=true"))).toMatchObject({ installed: true, version: "2.0.1", update: "claude update" });
+    // An update that changes nothing says so, and not that an installer stopped.
+    await expect(client.call("POST", "/api/harnesses/claude-code/install")).rejects.toMatchObject({ status: 502, message: "Claude Code is still too old for Catervas." });
+    fs.rmSync(path.join(home, "host-bin", "stays-old"));
     expect(await client.call("POST", "/api/harnesses/claude-code/install")).toMatchObject({ version: "2.1.354" });
     expect(claude(await client.call("GET", "/api/harnesses"))).not.toHaveProperty("update");
   });

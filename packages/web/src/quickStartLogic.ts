@@ -19,6 +19,8 @@ export interface StartProgram {
   state: string;
   /** What must happen on the computer before an agent can run on it. */
   prepare: "install" | "update" | null;
+  /** The command behind `prepare`, for a person who runs it in a terminal. */
+  command: string | null;
   /** The plan the person signs in to. */
   plan: "claude" | "chatgpt";
 }
@@ -46,7 +48,8 @@ export function startPrograms(harnesses: HarnessView[], signedIn: Record<string,
             : signedIn[harness.id]
               ? `You use ${program} on this computer`
               : `${program} is on this computer`;
-      return { id: harness.id, ...PLANS[harness.id]!, program, state, prepare };
+      const command = prepare === "install" ? (harness.install?.command ?? null) : prepare === "update" ? harness.update! : null;
+      return { id: harness.id, ...PLANS[harness.id]!, program, state, prepare, command };
     });
 }
 
@@ -71,7 +74,8 @@ export const QUICK_WORDS = {
   after: (program: StartProgram) =>
     `${program.prepare === "install" ? `Catervas installs ${program.program} from ${program.maker}. Then your` : program.prepare === "update" ? `Catervas updates ${program.program}. Then your` : "Your"} browser opens, and you approve there. Your agent thinks with your own ${program.name} plan.`,
   steps: {
-    prepare: (program: StartProgram | null) => (program?.prepare === "install" ? "Install the program" : program?.prepare === "update" ? "Update the program" : "Prepare your agent"),
+    prepare: (program: Pick<StartProgram, "prepare" | "program">) =>
+      program.prepare === "install" ? `Install ${program.program}` : program.prepare === "update" ? `Update ${program.program}` : "Prepare your agent",
     approve: "Approve in your browser",
     start: "Start your agent",
   },

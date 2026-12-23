@@ -2,7 +2,8 @@ import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import type { HarnessView } from "@catervas/daemon";
 import { LOGOS } from "./logos";
-import { store, useCatervas } from "./store";
+import { InstallFailed, InstallWait } from "./Installing";
+import { store, useCatervas, type InstallProblem } from "./store";
 import { Button } from "./ui";
 
 /**
@@ -37,7 +38,7 @@ export function HarnessLogo({ harness, size = 36 }: { harness: Pick<HarnessView,
  */
 export function MissingHarness({ harness }: { harness: HarnessView }) {
   const [step, setStep] = useState<"idle" | "confirm" | "installing">("idle");
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<InstallProblem | null>(null);
   const canInstall = harness.install !== null && harness.supported;
   async function install() {
     setStep("installing");
@@ -65,7 +66,7 @@ export function MissingHarness({ harness }: { harness: HarnessView }) {
             <ExternalLink size={12} aria-hidden />
           </a>
         )}
-        {canInstall && step === "idle" && <Button onClick={() => setStep("confirm")}>Install</Button>}
+        {canInstall && step === "idle" && problem === null && <Button onClick={() => setStep("confirm")}>Install</Button>}
         {step === "installing" && (
           <span role="status" className="inline-flex items-center gap-2 text-[13px] text-ink-2">
             <LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />
@@ -77,8 +78,8 @@ export function MissingHarness({ harness }: { harness: HarnessView }) {
         <div className="pop-in border-t border-line bg-sunken px-4 py-3">
           <p className="text-[13px] font-medium">Install {harness.name} on this computer?</p>
           <p className="mt-0.5 text-[13px] text-pretty text-ink-2">
-            Catervas runs this command for you. It downloads {harness.name} from its makers on the internet and can take a few
-            minutes.
+            Catervas runs this command for you. It downloads {harness.name} from its makers into your own folder, and can take a
+            few minutes.
           </p>
           <pre className="mt-2 overflow-x-auto rounded-md border border-line bg-canvas px-3 py-2 font-mono text-[12px] text-ink">
             {harness.install.command}
@@ -94,19 +95,12 @@ export function MissingHarness({ harness }: { harness: HarnessView }) {
         </div>
       )}
       {step === "installing" && (
-        <p className="border-t border-line bg-sunken px-4 py-2.5 text-[12px] text-ink-2">
-          This can take a few minutes. You can keep using Catervas.
-        </p>
-      )}
-      {problem && (
-        <div role="alert" className="border-t border-line bg-fail-soft px-4 py-2.5 text-[12px] text-pretty text-fail-ink">
-          {problem}{" "}
-          {harness.install && (
-            <a href={harness.install.docs} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
-              Read {harness.name}&rsquo;s instructions
-            </a>
-          )}
+        <div className="border-t border-line bg-sunken px-4 py-2.5">
+          <InstallWait />
         </div>
+      )}
+      {problem && step === "idle" && (
+        <InstallFailed problem={problem} command={harness.install?.command ?? null} onRetry={() => void install()} className="border-t border-line bg-sunken" />
       )}
     </li>
   );

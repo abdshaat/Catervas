@@ -44,6 +44,18 @@ Since 27 November 2026, the browser keeps a sign-in of its own in place of Cater
 
 Catervas shows only the agent programs that it found on your computer. Check that the program is installed and works in a terminal. Then run `catervas doctor`.
 
+### "Claude Code is not installed yet"
+
+Catervas could not install the agent program. The words after this sentence say why, for example that the computer could not reach the download page. Correct that, then press **Try again**, or the button on the first page.
+
+You can also install the program yourself:
+
+1. Copy the command that the page shows.
+2. Open a terminal, paste the command and press Enter.
+3. When it finishes, press the button in Catervas again. Catervas finds the program and goes on.
+
+**What the installer said** shows the last lines of the installer. If you ask for help, copy these lines.
+
 ### "Claude Code … is too old for this version of Catervas"
 
 A Claude Code agent needs Claude Code 2.1.328 or newer on your computer. With an older version, the agent does not start.

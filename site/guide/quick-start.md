@@ -15,7 +15,7 @@ This page takes you from nothing to the first task done by your agent, in four s
 You need these things:
 
 - A computer with Linux or macOS, or Windows with WSL2 (Windows Subsystem for Linux).
-- Node.js 22 or newer, and Git. [Install Catervas](/guide/getting-started#new-to-the-terminal-prepare-your-computer-first) shows how to get them.
+- Node.js 22 or newer, Git and the build tools. [Install Catervas](/guide/getting-started#new-to-the-terminal-prepare-your-computer-first) shows how to get them.
 - An agent program: Claude Code or Codex. If neither is on your computer, Catervas offers to install one in step 2.
 - Your own AI account or key, such as a Claude or ChatGPT account. Catervas provides no AI model, and you pay the model's maker directly.
 
@@ -45,7 +45,7 @@ Catervas opens with one question: **What should your agent do first?**
 2. Beside **Project**, type the name of one product or one client. If you leave it empty, the project is called **My project**.
 3. Choose **Claude** or **ChatGPT**. Catervas offers first the one that you use on this computer.
 
-If Claude Code or Codex is not on your computer, the button says **Install Claude Code and connect** or **Install Codex and connect**. Catervas installs it when you press the button.
+If Claude Code or Codex is not on your computer, the button says **Install Claude Code and connect** or **Install Codex and connect**. Catervas downloads it from its makers into your own folder when you press the button. That can take a few minutes, and Catervas needs no administrator password for it. If the installation fails, the page says why and shows a command that you can paste in a terminal.
 
 ## 3. Connect your own AI plan
 
