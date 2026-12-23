@@ -21,11 +21,15 @@ import {
   ownInstall,
   DEFAULT_PORT,
   updateLine,
+  updateLog,
+  updateUnderWay,
+  writeUpdateRun,
   type BackupInfo,
   type ExportManifest,
   type DaemonInfo,
   type Finding,
   type UpdateNews,
+  type UpdateRun,
 } from "@catervas/daemon";
 import { desktop } from "./desktop.js";
 import { freeRoom, startProblem } from "./start-problem.js";
@@ -77,6 +81,8 @@ function openInBrowser(link: string): void {
 }
 
 function announce(port: number, open: boolean): void {
+  // The link holds the secret, and the update that the dashboard started prints into a log.
+  if (!process.stdout.isTTY && updateUnderWay(paths.home)) return;
   const link = dashboardLink(port);
   console.log(`Open the dashboard: ${link}`);
   if (open) openInBrowser(link);
@@ -94,7 +100,8 @@ async function sayUpdate(port: number): Promise<void> {
   }
 }
 
-async function start(foreground: boolean, open: boolean): Promise<void> {
+/** Start Catervas. `orStop` ends one that does not answer in time, so that an update can go back to the version before. */
+async function start(foreground: boolean, open: boolean, orStop = false): Promise<void> {
   const running = readInfo();
   if (running) {
     if (await healthy(running.port)) {
@@ -153,14 +160,19 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
     }
     await sleep(100);
   }
-  const updating = unprovenUpdate(paths.home);
-  // One that still hangs after all that time must not hold the data when the earlier version comes back.
-  if (updating && !ended) child.kill("SIGKILL");
+  if (orStop && !ended) {
+    child.kill("SIGTERM");
+    for (let attempt = 0; attempt < 100 && !ended; attempt++) await sleep(100);
+    if (!ended) child.kill("SIGKILL");
+    while (!ended) await sleep(100);
+  }
   failed(fs.readFileSync(logFile).subarray(before).toString("utf8"));
-  if (updating) {
+  const updating = unprovenUpdate(paths.home);
+  // The update command brings the data back itself. This is for a new version that came in another way, as with git.
+  if (updating && !orStop) {
     console.error(
       `\nThis was the first start of Catervas ${updating.to} with your data. The data from before it is kept. ` +
-        `To put it back, for example before you start the earlier version again, run:\n\n  ${own("restore before-update")}`,
+        `To put it back, before you start the earlier version again, run:\n\n  ${own("restore before-update")}`,
     );
   }
 }
@@ -168,32 +180,33 @@ async function start(foreground: boolean, open: boolean): Promise<void> {
 /** Wait until the Catervas that just started counts as good, which it says itself after it worked for a moment. */
 async function proven(): Promise<boolean> {
   for (let attempt = 0; attempt < 150; attempt++) {
-    if (!unprovenUpdate(paths.home)) return readInfo() !== null;
     if (!readInfo()) return false;
+    if (!unprovenUpdate(paths.home)) return true;
     await sleep(100);
   }
   return false;
 }
 
-/** End a Catervas that does not work, without the time it has to close in the usual way. */
-async function end(): Promise<void> {
+/** End a Catervas that does not work, without the time it has to close in the usual way, and put the data back. */
+async function returnData(): Promise<void> {
   const info = readInfo();
-  if (!info) return;
-  process.kill(info.pid, "SIGKILL");
+  if (info) process.kill(info.pid, "SIGKILL");
   for (let attempt = 0; attempt < 100 && readInfo(); attempt++) await sleep(50);
+  // False where the new version ended before it opened the data, which is then as it was.
+  bringBack(paths.home);
 }
 
 /** Stop Catervas, and say whether it is stopped at the end. */
-async function stop(): Promise<boolean> {
+async function stop(seconds = 10): Promise<boolean> {
   const info = readInfo();
   if (!info) {
     console.log("Catervas is not running.");
     return true;
   }
   process.kill(info.pid, "SIGTERM");
-  for (let attempt = 0; attempt < 100 && readInfo(); attempt++) await sleep(100);
+  for (let attempt = 0; attempt < seconds * 10 && readInfo(); attempt++) await sleep(100);
   if (readInfo()) {
-    console.error(`Catervas did not stop within 10 seconds. It is still running as process ${info.pid}.`);
+    console.error(`Catervas did not stop within ${seconds} seconds. It is still running as process ${info.pid}.`);
     process.exitCode = 1;
     return false;
   }
@@ -389,10 +402,59 @@ function unlock(folder: string | undefined): void {
   }
 }
 
+/** Install the newest release, one update at a time, and keep how far it is for the dashboard. */
+async function updateOnce(): Promise<boolean> {
+  const other = updateUnderWay(paths.home);
+  if (other && other.pid !== process.pid) {
+    console.log(`Catervas is updated to ${other.version} already. What it does is in ${updateLog(paths.home)}`);
+    return false;
+  }
+  const install = ownInstall();
+  let run: UpdateRun | null = other;
+  let last = "";
+  const keep = (next: Partial<UpdateRun>) => {
+    run = { version: install?.version ?? "", from: install?.version ?? "", pid: process.pid, startedAt: Date.now(), phase: "checking", ...run, ...next };
+    try {
+      writeUpdateRun(paths.home, run);
+    } catch {
+      // The folder is not there yet, or cannot be written to. The update goes on without the dashboard's line.
+    }
+  };
+  // The dashboard's program ends with a word in every case, or its line would say that the update runs.
+  try {
+    const fine = await update({
+      install,
+      latest: async () => {
+        const release = await fetchLatestRelease();
+        if (release) keep({ version: release.version });
+        return release;
+      },
+      running: () => readInfo() !== null,
+      // Catervas can need longer than usual to finish what it does. Once it was told to stop, it does stop.
+      stop: () => stop(60),
+      say: (line) => {
+        last = line.trim();
+        console.log(line);
+      },
+      onPhase: (phase) => keep({ phase }),
+      room: () => roomForUpdate(paths.home),
+      proven,
+      returnData,
+      self: process.argv[1]!,
+    });
+    if (fine) keep({ phase: "done" });
+    else keep({ phase: "failed", words: last });
+    return fine;
+  } catch (error) {
+    keep({ phase: "failed", words: `The update stopped before it was finished: ${(error as Error).message}` });
+    throw error;
+  }
+}
+
 const [command, ...flags] = process.argv.slice(2);
 switch (command) {
   case "start":
-    await start(flags.includes("--foreground"), !flags.includes("--no-open"));
+    await start(flags.includes("--foreground"), !flags.includes("--no-open"), flags.includes("--or-stop"));
     break;
   case "open": {
     const info = readInfo();
@@ -426,19 +488,7 @@ switch (command) {
     unlock(flags[0]);
     break;
   case "update": {
-    const fine = await update({
-      install: ownInstall(),
-      latest: () => fetchLatestRelease(),
-      running: () => readInfo() !== null,
-      stop,
-      room: () => roomForUpdate(paths.home),
-      proven,
-      end,
-      bringBack: () => bringBack(paths.home),
-      say: (line) => console.log(line),
-      self: process.argv[1]!,
-    });
-    if (!fine) process.exitCode = 1;
+    if (!(await updateOnce())) process.exitCode = 1;
     break;
   }
   default:
