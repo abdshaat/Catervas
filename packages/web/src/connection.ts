@@ -4,8 +4,26 @@
  * what the dashboard can do without when it starts.
  */
 
+import { START_WORDS } from "./startWords";
+
 /** What a person is told when a request could not reach Catervas at all. */
-export const NOT_ANSWERING = "Catervas is not answering. Is it still running?";
+export const NOT_ANSWERING = START_WORDS.noAnswer;
+
+/**
+ * What a person is told when what they sent got no answer. The connection can also break while Catervas runs, such as
+ * when it refuses a large file before the browser sent all of it, so Catervas is asked before it is called away.
+ */
+export async function whyNotReceived(
+  what: "file" | "picture" | "recording",
+  ask: () => Promise<{ ok: boolean }> = () => fetch("/api/health", { signal: AbortSignal.timeout(3000) }),
+): Promise<string> {
+  const answers = await ask().then(
+    (response) => response.ok,
+    () => false,
+  );
+  if (!answers) return NOT_ANSWERING;
+  return `Catervas did not receive the whole ${what}. ${START_WORDS.again}`;
+}
 
 /**
  * How long to wait before the next try to connect, in thousandths of a second.

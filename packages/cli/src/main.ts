@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { catervasHome, daemonPaths, setting } from "@catervas/core";
 import {
   bringBack,
+  codeMark,
   createBackup,
   listBackups,
   restoreBackup,
@@ -31,7 +32,8 @@ import {
   type UpdateNews,
   type UpdateRun,
 } from "@catervas/daemon";
-import { desktop } from "./desktop.js";
+import { commandLineOf, desktop } from "./desktop.js";
+import { runsOldCode } from "./outdated.js";
 import { freeRoom, startProblem } from "./start-problem.js";
 import { update } from "./update.js";
 
@@ -102,7 +104,13 @@ async function sayUpdate(port: number): Promise<void> {
 
 /** Start Catervas. `orStop` ends one that does not answer in time, so that an update can go back to the version before. */
 async function start(foreground: boolean, open: boolean, orStop = false): Promise<void> {
-  const running = readInfo();
+  let running = readInfo();
+  if (running && runsOldCode(running, commandLineOf(running.pid), daemonEntry, codeMark()) && (await healthy(running.port))) {
+    // scripts/start.sh built this folder again. The dashboard is new from that moment, so the service must be too.
+    console.log("Catervas runs with the code from before this build. It starts again now, to use the new code.");
+    if (!(await stop(60))) return;
+    running = null;
+  }
   if (running) {
     if (await healthy(running.port)) {
       console.log("Catervas is already running.");
