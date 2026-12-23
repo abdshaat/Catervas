@@ -154,6 +154,7 @@ Find the last lines that the terminal printed in this table.
 | `git: command not found` | Do [Check that Git is there](#check-that-git-is-there). |
 | `scripts/start.sh: No such file or directory` | The terminal is not in the `Catervas` folder. Run `cd Catervas` first. |
 | `Catervas is already running.` | Use the link that it prints after that line. |
+| `Catervas runs with the code from before this build.` | Do nothing. Catervas starts again by itself with the new code, then prints the link. |
 | `Catervas did not start, because another program on this computer already uses port 4777.` | Stop that program, or run the command that Catervas prints. It starts Catervas on another port. |
 | `Catervas did not start, because it may not write in its folder…` | Run the command that Catervas prints, then start Catervas again without `sudo`. |
 | `Catervas did not start, because its data file … is damaged.` | Put a backup back with the commands that Catervas prints. |

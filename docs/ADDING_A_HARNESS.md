@@ -77,7 +77,8 @@ Only `id`, `displayName`, `binaries` and `launch` are required. Everything else 
 | `launch` | How to start a conversation partner that speaks ACP. See the next section. |
 | `env` | Variables given to the harness. This is where the harness is told to keep its settings and state inside the agent's own folder. |
 | `directories` | Folders to create before the harness starts, for harnesses that do not create their own. |
-| `skillsDir` | Where the harness looks for skills. Catervas copies an agent's skills there. |
+| `skillsDir` | Where the harness looks for skills. Catervas copies an agent's skills there. A skill that the agent puts there itself shows in its **Skills** tab. |
+| `moreSkillsDirs` | Other folders where the harness looks for skills, as a list. Catervas puts nothing there. It only shows the agent's own skills from them. |
 | `extraFilesDir` | A folder where the harness reads every Markdown file as more instructions, such as Claude Code's `{{profile}}/.claude/rules`. People add files there, such as `RULES.md`, from the agent's Customize tab. Leave it out when the harness reads only its one instructions file. |
 | `signedInArgs` | Arguments that make the harness say whether the person is signed in to it, such as `["login", "status"]`, with exit code 0 for yes. The start page then offers that harness first. Catervas reads only the exit code. |
 | `files` | The harness's own instructions and settings files. The agent's Settings show each one as text that can be changed, so nobody has to go and find a file. Give `"format": "json"` for a JSON file, and Catervas refuses to save text the harness could not read. Each file must be inside `{{profile}}`. |

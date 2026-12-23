@@ -1,14 +1,17 @@
-import type { SkillCatalogEntry, SkillInfo } from "@catervas/daemon";
+import type { HomeSkill, SkillCatalogEntry, SkillInfo } from "@catervas/daemon";
 
 /** The heading for skills the owner wrote, or that Catervas has no ready-made entry for. */
 export const MADE_BY_YOU = "Made by you";
 
+/** The heading for skills in an agent's own home folder, which the agent or its program put there. */
+export const MADE_BY_AGENT = "Its own";
+
 /**
  * Whether one agent or workspace has a skill: its own copy ("on"), only
- * through its workspace ("workspace", which it cannot switch off itself), or
- * not at all ("off").
+ * through its workspace ("workspace", which it cannot switch off itself), one
+ * in its own home folder ("made", which is always on), or not at all ("off").
  */
-export type SkillState = "on" | "workspace" | "off";
+export type SkillState = "on" | "workspace" | "made" | "off";
 
 /** One card in an agent's skill library. */
 export interface LibrarySkill {
@@ -40,6 +43,7 @@ export function skillLibrary({
   shelf,
   own,
   inherited = [],
+  made = [],
 }: {
   catalog: SkillCatalogEntry[];
   shelf: SkillInfo[];
@@ -47,12 +51,27 @@ export function skillLibrary({
   own: string[];
   /** The skills it has through its workspace, by name. */
   inherited?: string[];
+  /** The skills in its own home folder. Its program uses these in place of any other of the same name. */
+  made?: HomeSkill[];
 }): LibrarySkill[] {
   const stateOf = (name: string): SkillState =>
     own.includes(name) ? "on" : inherited.includes(name) ? "workspace" : "off";
   const listed = new Set<string>();
   const library: LibrarySkill[] = [];
+  for (const skill of made) {
+    listed.add(skill.name);
+    library.push({
+      name: skill.name,
+      title: skill.name,
+      category: MADE_BY_AGENT,
+      description: skill.description,
+      state: "made",
+      readyMade: false,
+      lastCopy: !skill.onShelf || skill.changed,
+    });
+  }
   for (const entry of catalog) {
+    if (listed.has(entry.name)) continue;
     listed.add(entry.name);
     library.push({
       name: entry.name,

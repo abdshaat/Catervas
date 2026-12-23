@@ -54,10 +54,12 @@ import type {
   ListedRepository,
   HarnessFileView,
   HarnessView,
+  HomeSkill,
   LibraryConnector,
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
+  SkillContents,
   SkillInfo,
   SlackStatus,
   VoiceStatus,
@@ -70,7 +72,7 @@ import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./wai
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
 import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
-import { NOT_ANSWERING, readLink, retryDelay, startWith } from "./connection";
+import { NOT_ANSWERING, readLink, retryDelay, startWith, whyNotReceived } from "./connection";
 import { typesNow, updateRuns } from "./updateNoticeLogic";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
@@ -309,6 +311,9 @@ export class HttpError extends Error {
 function isSignedOut(error: unknown): boolean {
   return error instanceof HttpError && error.signedOut;
 }
+
+/** Where a skill's files are read from: the shelf, the ready-made ones, or an agent or a workspace that has it. */
+export type SkillSource = "shelf" | "catalog" | { id: string };
 
 /** Where an agent's or a group's own routes begin. A group's id starts with "grp_". */
 function base(id: string): string {
@@ -2182,7 +2187,7 @@ class Store {
       if (!response.ok) return { error: data.error ?? "The recording could not be turned into text." };
       return { text: data.text ?? "" };
     } catch {
-      return { error: NOT_ANSWERING };
+      return { error: await whyNotReceived("recording") };
     }
   }
 
@@ -3392,8 +3397,8 @@ class Store {
       method: "POST",
       headers: { "content-type": "application/octet-stream" },
       body: file,
-    }).catch(() => {
-      throw new HttpError(0, NOT_ANSWERING);
+    }).catch(async () => {
+      throw new HttpError(0, await whyNotReceived("file"));
     });
     const data = await response.json().catch(() => undefined);
     if (!response.ok) throw new HttpError(response.status, data?.error ?? "The file could not be attached.");
@@ -3406,8 +3411,8 @@ class Store {
       method: "POST",
       headers: { "content-type": file.type.startsWith("image/") ? file.type : "image/png" },
       body: file,
-    }).catch(() => {
-      throw new HttpError(0, NOT_ANSWERING);
+    }).catch(async () => {
+      throw new HttpError(0, await whyNotReceived("picture"));
     });
     const data = await response.json().catch(() => undefined);
     if (!response.ok) throw new HttpError(response.status, data?.error ?? "The picture could not be added.");
@@ -3627,6 +3632,30 @@ class Store {
   async addSkill(skill: { name: string; description: string; body: string }): Promise<boolean> {
     const added = await this.attempt(() => call("POST", "/api/skills", skill));
     if (added) await this.reloadLibrary();
+    return added !== undefined;
+  }
+
+  /** Read the shelf again, because an agent can put a skill on it while the dashboard is open. */
+  async refreshShelf(): Promise<void> {
+    if (!this.state.offers.shelf) return;
+    await this.reloadLibrary().catch(() => undefined);
+  }
+
+  /** The skills in an agent's own home folder, or nothing where they cannot be read. */
+  async homeSkills(agentId: string): Promise<HomeSkill[]> {
+    return call<HomeSkill[]>("GET", `${base(agentId)}/skills`).catch(() => []);
+  }
+
+  /** A skill's files, with one of them opened: its instructions, or the one named. Fails with the reason in words. */
+  readSkill(from: SkillSource, name: string, file?: string): Promise<SkillContents> {
+    const root = from === "shelf" ? "/api/skills" : from === "catalog" ? "/api/skill-catalog" : `${base(from.id)}/skills`;
+    return call<SkillContents>("GET", `${root}/${encodeURIComponent(name)}${file === undefined ? "" : `?file=${encodeURIComponent(file)}`}`);
+  }
+
+  /** Put a skill an agent made on the shelf. `replace` puts its newer one in place of its older one. */
+  async shelveSkill(agentId: string, name: string, replace: boolean): Promise<boolean> {
+    const added = await this.attempt(() => call("POST", "/api/skills/from-agent", { agentId, name, replace }));
+    await this.refreshShelf();
     return added !== undefined;
   }
 

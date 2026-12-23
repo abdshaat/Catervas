@@ -38,6 +38,7 @@ import { Vault } from "./vault.js";
 import { systemKeyStore, type KeyStore } from "./keychain.js";
 import { Voice } from "./voice.js";
 import { bootId } from "./boot-id.js";
+import { codeMark } from "./code-mark.js";
 import { ownInstall, UpdateCheck, type Install, type UpdateCheckOptions } from "./update-check.js";
 import { FirstUse } from "./first-use.js";
 
@@ -48,6 +49,7 @@ export type {
   EcosystemAdded,
   GroupView,
   HarnessFileView,
+  HomeSkill,
   HarnessView,
   PendingPermission,
   SessionView,
@@ -119,9 +121,11 @@ export {
   type UpdateCheckOptions,
   type UpdateNews,
 } from "./update-check.js";
+export { codeMark } from "./code-mark.js";
 export { bootId } from "./boot-id.js";
 export { readUpdateRun, updateLog, updateUnderWay, writeUpdateRun, type UpdatePhase, type UpdateRun } from "./update-run.js";
 export type { LibraryConnector, SkillInfo } from "./library.js";
+export type { SkillContents, SkillFile } from "./skill-files.js";
 export type { GitHubAccount, ListedRepository, SignInAttempt } from "./github.js";
 export type { AgentUsage } from "@catervas/runtimes";
 export type {
@@ -246,6 +250,8 @@ export interface DaemonInfo {
   kind?: Install["kind"];
   /** The start of the computer that Catervas runs in, by Linux's own name for it. Left out on a Mac. */
   boot?: string;
+  /** The mark of the code it runs (`codeMark`), so that a start after a build can tell that it is old. */
+  code?: string;
 }
 
 export interface Daemon {
@@ -277,8 +283,19 @@ function loadOrCreateToken(file: string): string {
   return token;
 }
 
+/** The mark of the code, or nothing when the files cannot be read, which is no reason not to start. */
+function markOrNothing(): string | undefined {
+  try {
+    return codeMark();
+  } catch {
+    return undefined;
+  }
+}
+
 export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> {
   const portBase = options.portBase ?? (Number(process.env.CATERVAS_PORT_BASE) || undefined);
+  // Read first, while the files on the disk are still the ones that this process loaded.
+  const code = markOrNothing();
   const home = options.home ?? catervasHome();
   const paths = daemonPaths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -537,7 +554,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
 
   const install = ownInstall();
   const boot = bootId();
-  const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now(), ...(install && { version: install.version, kind: install.kind }), ...(boot && { boot }) };
+  const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now(), ...(install && { version: install.version, kind: install.kind }), ...(boot && { boot }), ...(code && { code }) };
   fs.writeFileSync(paths.info, JSON.stringify(info));
 
   let closed = false;

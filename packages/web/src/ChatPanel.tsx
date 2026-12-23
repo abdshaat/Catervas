@@ -1,5 +1,5 @@
 import { ConnectorsSymbol, SkillsSymbol } from "./placeSymbols";
-import { Bot, Box, Check, ChevronDown, Circle, Download, FileText, Globe, LoaderCircle, Paperclip, Pencil, Sparkles, SquareTerminal, X } from "lucide-react";
+import { BookOpen, Bot, Box, Check, ChevronDown, Circle, Download, FileText, Globe, LoaderCircle, Paperclip, Pencil, Sparkles, SquareTerminal, X } from "lucide-react";
 import { attachmentKind, attachmentSize, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
 import type { AgentView, WorkspaceThread } from "@catervas/daemon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -9,12 +9,13 @@ import { Checkpoints, type Checkpoint } from "./Checkpoints";
 import { LOGOS } from "./logos";
 import { goneWords, itemCardLook, KIND_WORD, leftCatervas, useItemNow } from "./ChangedItemCard";
 import { ServiceLogo } from "./Catalog";
+import { SkillCard } from "./SkillCard";
 import { store } from "./store";
 import { SubagentRows } from "./SubagentThread";
 import type { Subagent } from "./subagents";
 import { DetailPill, RequestRow } from "./Threads";
 import { REASON_WORDS } from "./threadsLogic";
-import { Button } from "./ui";
+import { Button, SymbolTile } from "./ui";
 import { clampPanelWidth, KEY_STEP, PANEL_DEFAULT, PANEL_MIN, rememberedPanelWidth, roomForPanel, savePanelWidth } from "./chatPanelWidth";
 
 /** At this width and wider the panel sits beside the chat (`xl` in Chat.tsx); narrower, it covers the chat. */
@@ -228,6 +229,8 @@ export function ChatPanel({
     overview.pagesRead > 0 && `${overview.pagesRead} ${overview.pagesRead === 1 ? "page" : "pages"}`,
   ].filter(Boolean).join(", ");
   const used = overview.uploads.length > 0 || connectors.length > 0 || web !== "" || overview.skills.length > 0;
+  /** The skill of the conversation whose card is open. */
+  const [skill, setSkill] = useState<string | null>(null);
   const size = usePanelWidth();
   return (
     <aside
@@ -302,13 +305,46 @@ export function ChatPanel({
               />
             )}
             {web !== "" && <Used icon={<Globe size={15} aria-hidden />} label="Web" value={web} />}
-            {overview.skills.length > 0 && <Used icon={<SkillsSymbol size={17} />} label="Skills" value={more(overview.skills)} />}
+            {overview.skills.length > 0 && <Used icon={<SkillsSymbol size={17} />} label="Skills" value={<UsedSkills names={overview.skills} onOpen={setSkill} />} />}
           </dl>
+          {skill !== null && (
+            <SkillCard
+              key={skill}
+              name={skill}
+              from={{ id: agent.id }}
+              mark={<SymbolTile icon={BookOpen} />}
+              meta={["Skill", "Used in this conversation"]}
+              description=""
+              missing={`Catervas has no files of this skill. It comes with ${agent.name}'s program, or ${agent.name} no longer has it.`}
+              onClose={() => setSkill(null)}
+            />
+          )}
         </Section>
       )}
       </div>
       {(reply.steps.length > 0 || reply.running) && <ReplyCard reply={reply} />}
     </aside>
+  );
+}
+
+/** The skills the conversation used. Each opens on its card; more than one show when the count is pressed. */
+function UsedSkills({ names, onOpen }: { names: string[]; onOpen: (name: string) => void }) {
+  const [all, setAll] = useState(false);
+  return (
+    <span className="flex flex-col items-end gap-1">
+      {(all ? names : names.slice(0, 1)).map((name, at) => (
+        <span key={name} className="flex max-w-full items-center gap-1.5">
+          <button type="button" aria-haspopup="dialog" title={`Open ${name}`} onClick={() => onOpen(name)} className="min-w-0 truncate hover:text-ink hover:underline">
+            {name}
+          </button>
+          {at === 0 && names.length > 1 && (
+            <button type="button" aria-expanded={all} aria-label={all ? "Show one skill" : `Show all ${names.length} skills`} onClick={() => setAll(!all)} className="shrink-0 rounded px-1 hover:bg-hover hover:text-ink">
+              {all ? "Less" : `+${names.length - 1}`}
+            </button>
+          )}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -386,7 +422,7 @@ function StepMark({ state }: { state: Step["state"] }) {
 
 function Used({ icon, label, value }: { icon: ReactNode; label: string; value: ReactNode }) {
   return (
-    <div className="flex min-h-8 items-center gap-2">
+    <div className="flex min-h-8 items-start gap-2 py-1.5">
       <dt className="flex items-center gap-2 text-ink-2">
         <span className="text-ink-3">{icon}</span>
         {label}
