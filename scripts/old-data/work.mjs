@@ -5,10 +5,16 @@
 /** Calls to the Catervas in the folder `home`. */
 export function caller({ port, token }) {
   return async (method, route, body) => {
-    const answer = await fetch(`http://127.0.0.1:${port}${route}`, {
-      method,
-      headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { "content-type": "application/json" }) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+    const ask = () =>
+      fetch(`http://127.0.0.1:${port}${route}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { "content-type": "application/json" }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    // Node.js keeps connections for later calls. One to a Catervas that an update stopped is gone, so it asks once more.
+    const answer = await ask().catch((error) => {
+      if (!["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"].includes(error.cause?.code)) throw error;
+      return ask();
     });
     const text = await answer.text();
     if (!answer.ok) throw Object.assign(new Error(`${method} ${route} answered ${answer.status}: ${text}`), { status: answer.status });

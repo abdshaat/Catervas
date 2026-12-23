@@ -67,6 +67,8 @@ scripts/catervas.sh stop
 scripts/catervas.sh restore <name>
 ```
 
+Catervas also copies your data before an update, and goes back to that copy by itself when the new version does not work. To put the copy back yourself after a start that failed, run `scripts/catervas.sh restore before-update`. It works only until a version started well, so that it never replaces newer work.
+
 Stop Catervas and its agents before you restore a backup. The **Copy command** button beside each backup in Settings copies its `scripts/catervas.sh restore` command for you.
 
 ## Seeing how much data Catervas keeps

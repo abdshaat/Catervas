@@ -120,7 +120,11 @@ To install the release:
 
 The command is `scripts/update.sh` in the `Catervas` folder.
 
-The command shows what is new, then stops Catervas, installs the release and starts Catervas again. Agents that run at that time continue to run. When it finishes, reload the dashboard in your browser.
+The command shows what is new, then stops Catervas, installs the release and starts Catervas. Agents that run at that time continue to run. When it finishes, reload the dashboard in your browser.
+
+Before a new version opens your data, Catervas copies it. The copy holds your workspaces, conversations, saved keys and sign-ins. If the new version does not start, or ends right after its start, the command puts the old version and the copy back and starts them. Your work is then as it was before the update. The copy stays on your computer until the next update replaces it. You can also delete it when it is old, in **Settings**, **Backups**.
+
+The copy needs free space on your disk. If there is not enough, the command says so and changes nothing.
 
 The command does not change a copy of the repository that you changed yourself, or that follows a branch other than `main`. In that case it says so and changes nothing. Update such a copy with Git, as before.
 
