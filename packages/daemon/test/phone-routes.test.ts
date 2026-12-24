@@ -166,3 +166,15 @@ describe("the / menu of a phone", () => {
     expect(read.model).toBeNull();
   });
 });
+
+it("grants a browser only the conversation operations of the main computer", async () => {
+  const routes = await import("../src/phones/phone-routes.js");
+  expect(routes).toHaveProperty("dashboardRoute");
+  const allowed = routes.dashboardRoute;
+  expect(allowed("GET", "/api/groups")).toBeTruthy();
+  expect(allowed("POST", "/api/agents/a/sessions/b/prompt")).toBeTruthy();
+  expect(allowed("POST", "/api/groups/g/services/mail/sign-in")).toBeNull();
+  expect(allowed("GET", "/api/agents/a/plan")).toBeNull();
+  expect(allowed("GET", "/api/groups/g/jobs")).toBeNull();
+  expect(allowed("GET", "/api/account")).toBeNull();
+});
