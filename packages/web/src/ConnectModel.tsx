@@ -72,7 +72,7 @@ export function ConnectModel({
   const center = useCatervas().modelCenters[agent.id];
   const signingIn = center?.signingIn ?? null;
   const kinds = connectableKinds(center);
-  // An agent on this computer signs in to Claude itself. One in a container still takes a pasted token.
+  // An agent on Claude Code signs in to Claude itself, on this computer or in a container.
   const signsIn = center?.agent.claudeSignIn === true;
   const claudeWaits = useCatervas().claudeConnectors[agent.id]?.signingIn != null;
   const takesKey = kinds.includes("claude") || kinds.includes("anthropic");

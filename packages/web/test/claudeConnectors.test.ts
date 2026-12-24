@@ -52,6 +52,16 @@ describe("before the sign-in", () => {
     expect(html).toContain("Cancel");
   });
 
+  it("asks for the code at once for an agent in a container, whose program cannot take the answer of Claude's page", () => {
+    const page = "https://claude.ai/oauth/authorize?z-abc";
+    const html = draw({ signingIn: { page, codePage: page, byCode: true } });
+    expect(html).toContain(`href="${page}"`);
+    expect(html).toContain("The page then shows a code.");
+    expect(html).toContain("Paste the code from Claude&#x27;s page here.");
+    // Nothing there promises that the page changes by itself, or asks about another computer.
+    expect(html).not.toMatch(/changes by itself|not on the computer/);
+  });
+
   it("says what went wrong", () => {
     expect(draw({ problem: "That code wasn't accepted." })).toContain("That code wasn&#x27;t accepted.");
   });
@@ -262,7 +272,8 @@ describe("the sign-in in place of a pasted token", () => {
     expect(html).not.toContain(">Sign in to Claude<");
   });
 
-  it("leaves the token to an agent in a container, which cannot sign in", () => {
+  // An agent in a container signs in too since 24 December 2026, so this is only a program without the sign-in.
+  it("leaves the token to an agent whose program cannot sign in", () => {
     const html = panel(false);
     expect(html).not.toContain("Sign in to Claude");
     expect(html).toContain("sk-ant-oat");

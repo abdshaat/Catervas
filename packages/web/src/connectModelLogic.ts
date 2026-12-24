@@ -28,7 +28,7 @@ export const CONNECT_WORDS = {
   signInChatGpt: "Sign in with ChatGPT",
   chatgpt: "Use your ChatGPT plan. Your browser opens, and you approve on OpenAI's page.",
   claude: "Use your Claude plan. You sign in on Anthropic's page.",
-  /** The field beside the button Sign in to Claude, and the one of an agent in a container, which cannot sign in. */
+  /** The field beside the button Sign in to Claude, and the one of an agent whose program cannot sign in. */
   apiKeyLabel: "Or paste an Anthropic API key",
   keyLabel: "Paste a Claude token or an Anthropic key",
   /** Where the account goes. */

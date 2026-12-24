@@ -18,6 +18,8 @@ Local agents also share your computer's network. Two agents that each start a se
 
 The agent runs inside its own Docker container, a closed space with its own files and its own network. It cannot reach your personal files, Catervas's own files or your other agents. Catervas keeps its files outside the container, so the files stay safe when Catervas rebuilds the container.
 
+The agent's home folder is also outside the container. So its settings, its skills and its Claude sign-in stay when you stop the agent or when Catervas makes a new container for it. See [An agent in a container](/guide/signing-in#an-agent-in-a-container).
+
 An agent in a container has a **Container** section in its Settings. In that section, you can limit how much memory and processor time the agent can use. You can also see what it uses now.
 
 Containers still share your computer's operating system kernel. As a result, a container is a much stronger wall than local mode, but not a perfect one. Use this mode for agents that run code that you did not review.

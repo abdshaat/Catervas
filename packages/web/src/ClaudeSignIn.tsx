@@ -45,8 +45,25 @@ export function ClaudeSignInState({ agentId }: { agentId: string }) {
   );
 }
 
-/** A sign-in that waits for the person: its page again, and for a browser on another computer the page that shows a code. */
-export function ClaudeSignInWaiting({ agentId, page, codePage }: { agentId: string } & NonNullable<ClaudeConnectorsView["signingIn"]>) {
+/** The words of a sign-in that waits. An agent in a container cannot take the answer of Claude's page, so its page shows a code. */
+export const WAITING_WORDS = {
+  preparing: "Claude Code prepares the sign-in page…",
+  page: "Finish the sign-in on Claude's page. This page then changes by itself.",
+  code: "Sign in on Claude's page. The page then shows a code.",
+  pasteCode: "Paste the code from Claude's page here.",
+};
+
+/** What a waiting sign-in says first. */
+export function waitingWords({ page, byCode }: Pick<NonNullable<ClaudeConnectorsView["signingIn"]>, "page" | "byCode">): string {
+  if (!page) return WAITING_WORDS.preparing;
+  return byCode ? WAITING_WORDS.code : WAITING_WORDS.page;
+}
+
+/**
+ * A sign-in that waits for the person: its page again, and for a browser on another computer the page that shows a
+ * code. With `byCode` the code is the only way, so the box for it stands alone.
+ */
+export function ClaudeSignInWaiting({ agentId, page, codePage, byCode }: { agentId: string } & NonNullable<ClaudeConnectorsView["signingIn"]>) {
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const codeId = useId();
@@ -55,7 +72,7 @@ export function ClaudeSignInWaiting({ agentId, page, codePage }: { agentId: stri
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]">
         <span className="flex items-center gap-2 text-ink-2">
           <Spinner />
-          {page ? "Finish the sign-in on Claude's page. This page then changes by itself." : "Claude Code prepares the sign-in page…"}
+          {waitingWords({ page, byCode })}
         </span>
         {page && (
           <a href={page} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium underline underline-offset-2">
@@ -78,11 +95,17 @@ export function ClaudeSignInWaiting({ agentId, page, codePage }: { agentId: stri
           }}
         >
           <label htmlFor={codeId} className="block text-[12px] text-ink-2">
-            Is this browser not on the computer that runs Catervas?{" "}
-            <a href={codePage} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
-              Get a code from Claude
-            </a>
-            , then paste the code here.
+            {byCode ? (
+              WAITING_WORDS.pasteCode
+            ) : (
+              <>
+                Is this browser not on the computer that runs Catervas?{" "}
+                <a href={codePage} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
+                  Get a code from Claude
+                </a>
+                , then paste the code here.
+              </>
+            )}
           </label>
           <span className="flex max-w-md items-center gap-2">
             <input id={codeId} className={`${FIELD} min-w-0 flex-1`} autoComplete="off" spellCheck={false} value={code} disabled={sent} onChange={(event) => setCode(event.target.value)} />

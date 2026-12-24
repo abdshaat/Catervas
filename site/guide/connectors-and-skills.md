@@ -250,7 +250,7 @@ Caution: If you added a domain for email in Catervas, remove its alias rules in 
 
 An agent on Claude Code can also use the connectors of your own Claude account. These are the services that you connect at claude.ai, such as Gmail, Google Calendar and Microsoft 365. They need no second setup in Catervas.
 
-You need a Claude plan and an agent that runs on this computer. An agent in a container does not have this tab. An agent on Codex has [ChatGPT Connectors](#chatgpt-connectors) in its place.
+You need a Claude plan and an agent on Claude Code. The agent can run on this computer or in a container. An agent on Codex has [ChatGPT Connectors](#chatgpt-connectors) in its place.
 
 ### Give an agent your Claude connectors
 

@@ -192,8 +192,11 @@ export interface ClaudeConnectorsHost {
   setHostSetting(key: string, value: string): void;
   /** Run one of Claude Code's own commands in the agent's environment. `input` is what it reads. */
   run(agentId: string, args: string[], timeoutMs: number, more?: { env: Record<string, string>; input: string; reply?: (line: string) => string | null | undefined }): Promise<RunResult>;
-  /** Start its sign-in. `pages` is the file that the page to open is written into. */
-  signIn(agentId: string): Promise<{ terminal: AgentTerminal; pages: string }>;
+  /**
+   * Start its sign-in. `pages` is the file that the page to open is written into. It is null for a program that the
+   * person's browser cannot answer, such as one in a container: the page that shows a code is then the page to open.
+   */
+  signIn(agentId: string): Promise<{ terminal: AgentTerminal; pages: string | null }>;
   /** Keep the sign-in in the agent's Model center as one of its sources, at its former place when it had one. Nothing changes when it is there. */
   addSource(agentId: string, account: string | null, place: number | null): void;
   /** Take the sign-in out of the Model center. Answers the place it had in the order, or null. */
@@ -211,7 +214,7 @@ export interface ClaudeConnectorsHost {
 }
 
 interface Live {
-  signingIn: { terminal: AgentTerminal; page: string | null; codePage: string | null; end: (problem: string | null) => void } | null;
+  signingIn: { terminal: AgentTerminal; page: string | null; codePage: string | null; byCode: boolean; end: (problem: string | null) => void } | null;
   /** Counts the reads under way. */
   reading: number;
   problem: string | null;
@@ -264,7 +267,7 @@ export class ClaudeConnectors {
       connectors: saved.connectors.map(({ id, name, url, state }) => ({ id, name, service: serviceOf({ name, url }, saved.connectors), address: address(id), state, on: on.has(id), usedBy: usedBy(id) })),
       checkedAt: saved.checkedAt,
       checking: live.reading > 0,
-      signingIn: live.signingIn ? { page: live.signingIn.page, codePage: live.signingIn.codePage } : null,
+      signingIn: live.signingIn ? { page: live.signingIn.page, codePage: live.signingIn.codePage, ...(live.signingIn.byCode && { byCode: true as const }) } : null,
       problem: live.problem,
       justAdded: live.justAdded,
       nothingNew: live.nothingNew,
@@ -326,26 +329,30 @@ export class ClaudeConnectors {
     let printed = "";
     let known: () => void = () => undefined;
     const page = new Promise<void>((resolve) => (known = resolve));
-    const look = setInterval(() => {
-      const found = pageIn(pages);
-      if (found === null || !live.signingIn || live.signingIn.page !== null) return;
-      live.signingIn.page = found;
-      known();
-      this.host.changed(agentId);
-    }, 100);
+    const look =
+      pages === null
+        ? undefined
+        : setInterval(() => {
+            const found = pageIn(pages);
+            if (found === null || !live.signingIn || live.signingIn.page !== null) return;
+            live.signingIn.page = found;
+            known();
+            this.host.changed(agentId);
+          }, 100);
     const limit = setTimeout(() => state.end("The sign-in took longer than 10 minutes, so Catervas stopped it. Try again."), SIGN_IN_MS);
     limit.unref?.();
     const state = {
       terminal,
       page: null as string | null,
       codePage: null as string | null,
+      byCode: pages === null,
       end: (problem: string | null) => {
         if (live.signingIn !== state) return;
         live.signingIn = null;
         live.problem = problem;
         clearInterval(look);
         clearTimeout(limit);
-        fs.rmSync(pages, { force: true });
+        if (pages !== null) fs.rmSync(pages, { force: true });
         terminal.close();
         known();
         this.host.changed(agentId);
@@ -359,6 +366,10 @@ export class ClaudeConnectors {
       const found = /(https:\/\/\S+)\r?\n/.exec(stripVTControlCharacters(printed))?.[1];
       if (found === undefined || !isSignInPage(found)) return;
       state.codePage = found;
+      if (state.byCode) {
+        state.page = found;
+        known();
+      }
       this.host.changed(agentId);
     });
     terminal.onExit(() => void this.signInEnded(agentId, state, printed));

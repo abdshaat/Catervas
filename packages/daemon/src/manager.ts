@@ -2342,9 +2342,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   // ---- the connectors of a person's own Claude account ---------------------------
 
-  /** Whether an agent has the tab Claude Connectors: on this computer, on a program that can use a Claude account. */
+  /**
+   * Whether an agent has its own Claude sign-in and the tab Claude Connectors: one on a program that can use a Claude
+   * account, on this computer or in a container (owner, 24 December 2026). In a container the program keeps its
+   * sign-in in the agent's home folder, which is on this computer, so a new container finds it.
+   */
   offersClaudeConnectors(spec: AgentSpec): boolean {
-    return spec.runtime.type === "local" && getAdapter(spec.harness.id)?.claudeAccount === true;
+    const adapter = getAdapter(spec.harness.id);
+    return adapter?.claudeAccount === true && (spec.runtime.type === "local" || adapter.docker !== undefined);
   }
 
   /** The agents that are in another workspace than this one. An agent in no workspace stands alone. */
@@ -2361,7 +2366,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The same for a call that needs it, with the reason when it does not. Answers the agent's id. */
   claudeAgent(agentId: string): string {
     const { spec } = this.record(agentId);
-    if (!this.offersClaudeConnectors(spec)) throw new CatervasError(400, "Claude connectors work only for an agent on Claude Code on this computer.");
+    if (!this.offersClaudeConnectors(spec)) throw new CatervasError(400, "Claude connectors work only for an agent on Claude Code.");
     return agentId;
   }
 
@@ -2399,27 +2404,46 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** What Claude Code's own commands run with: the agent's profile, and none of its Model center keys. */
-  private async claudeProgram(agentId: string): Promise<{ spec: AgentSpec; command: string; cwd: string; env: Record<string, string> }> {
+  private async claudeProgram(agentId: string): Promise<{ spec: AgentSpec; command: string; cwd: string; env: Record<string, string>; install?: string[] }> {
     const { spec } = this.record(this.claudeAgent(agentId));
     const { adapter, detected } = await this.usable(spec.harness.id, spec.runtime.type);
-    await this.runtime(spec).prepare(spec);
+    const runtime = this.runtime(spec);
+    await runtime.prepare(spec);
     const paths = agentPaths(agentId, this.catervasHome);
-    return { spec, command: detected.path, cwd: paths.workspace, env: { ...adapter.profileEnv?.(paths, detected), ...this.agentEnv(spec) } };
+    const boxed = spec.runtime.type === "docker";
+    // In a container the program sees its folders elsewhere, as at a start. With the folders as this computer names
+    // them, Claude Code would keep its sign-in on the container's own disk, and lose it with the container.
+    const seen = boxed ? { ...paths, ...runtime.view(spec) } : paths;
+    return {
+      spec,
+      command: detected.path,
+      cwd: paths.workspace,
+      env: { ...adapter.profileEnv?.(seen, detected), ...this.agentEnv(spec) },
+      // An agent that never started has no image with the program yet.
+      ...(boxed && { install: adapter.docker?.install(detected.version) ?? [] }),
+    };
   }
 
   private async runClaude(agentId: string, args: string[], timeoutMs: number, more?: { env: Record<string, string>; input: string; reply?: (line: string) => string | null | undefined }): Promise<RunResult> {
-    const { spec, command, cwd, env } = await this.claudeProgram(agentId);
-    return this.runtime(spec).run(spec, command, args, { cwd, env: { ...env, ...more?.env }, ...(more && { input: more.input }), ...(more?.reply && { reply: more.reply }), timeoutMs, outputLimit: 400_000 });
+    const { spec, command, cwd, env, install } = await this.claudeProgram(agentId);
+    return this.runtime(spec).run(spec, command, args, { cwd, env: { ...env, ...more?.env }, ...(more && { input: more.input }), ...(more?.reply && { reply: more.reply }), ...(install && { install }), timeoutMs, outputLimit: 400_000 });
   }
 
-  /** Claude Code's sign-in, which hands the page to open to a program of Catervas's in place of a browser. */
-  private async openClaudeSignIn(agentId: string): Promise<{ terminal: AgentTerminal; pages: string }> {
-    const { spec, command, env } = await this.claudeProgram(agentId);
+  /**
+   * Claude Code's sign-in, which hands the page to open to a program of Catervas's in place of a browser. For an agent
+   * in a container there is no such page (`pages` is null): the answer of that page goes to the person's computer,
+   * where the program in the container does not listen. Claude Code then prints the page that shows a code.
+   */
+  private async openClaudeSignIn(agentId: string): Promise<{ terminal: AgentTerminal; pages: string | null }> {
+    const { spec, command, env, install } = await this.claudeProgram(agentId);
+    // Wide, so that no address or reason is broken over two lines.
+    const open = (browser: string) =>
+      this.runtime(spec).openTerminal(spec, { cols: 500, rows: 40, env: { ...env, BROWSER: browser }, run: { command, args: ["auth", "login"] }, ...(install && { install }) });
+    // A program that does nothing, so that Claude Code looks for no browser in the container.
+    if (spec.runtime.type === "docker") return { terminal: await open("true"), pages: null };
     const { program, pages } = this.browserProgram(agentId);
     fs.writeFileSync(pages, "");
-    // Wide, so that no address or reason is broken over two lines.
-    const terminal = await this.runtime(spec).openTerminal(spec, { cols: 500, rows: 40, env: { ...env, BROWSER: program }, run: { command, args: ["auth", "login"] } });
-    return { terminal, pages };
+    return { terminal: await open(program), pages };
   }
 
   /** Start a running agent again for a change of what it gets from the person's own account, a moment later, once for several changes. */
