@@ -120,17 +120,41 @@ describe("a connection that another workspace has", () => {
   it("names each Gmail account by its address where that is known, and says how it knows", () => {
     const html = draw({ account, connectors: [row("Gmail", { usedBy, address: "one@example.com" }), row("Gmail 1f2e3d4c", { service: "Gmail", on: true, address: "two@example.com" })] });
     expect(html).toContain("one@example.com");
-    expect(html).toContain("Account of Client one, not available here");
+    expect(html).toContain("Gmail account of Client one, not available here");
     expect(html).toMatch(/aria-checked="true" aria-label="Gmail for Rosa, two@example.com"/);
     expect(html).toContain("keeps only the address of the sender");
     expect(draw({ account, connectors: [row("Gmail", { on: true, address: "two@example.com" })] })).toContain("two@example.com");
     expect(draw({ account, connectors: [row("Notion")] })).not.toContain("sent email");
   });
 
+  it("says in each account's row which connector it belongs to, so that no account reads as a connector of its own", () => {
+    const html = draw({ account, connectors: [row("Gmail", { usedBy }), row("Gmail 1f2e3d4c", { service: "Gmail", on: true, address: "two@example.com" }), row("Notion")] });
+    expect(html).toContain('<ul aria-label="Gmail accounts"');
+    expect(html).toContain("Gmail account · On for Rosa");
+    expect(html).toContain("Gmail account · Not available here");
+    // The connector's own name still stands one time, at the top.
+    expect(html.match(/>Gmail</g)).toHaveLength(1);
+    // Google Calendar and Google Drive group in the same way, and show no address.
+    const drive = draw({ account, connectors: [row("Google Drive"), row("Google Drive 9a8b7c6d", { service: "Google Drive", state: "sign-in" })] });
+    expect(drive).toContain('<ul aria-label="Google Drive accounts"');
+    expect(drive).toContain("Google Drive account · Off");
+    expect(drive).toContain("Google Drive account · Not connected at claude.ai yet");
+  });
+
+  it("leaves a connector with one account as one row, with no second line that names the connector again", () => {
+    const html = draw({ account, connectors: [row("Gmail", { on: true, address: "two@example.com" }), row("Notion")] });
+    expect(html).not.toContain("accounts\"");
+    expect(html).not.toContain("account ·");
+  });
+
   it("tells free accounts apart by claude.ai's own names, and offers another one when every account is taken", () => {
     const free = draw({ account, connectors: [row("Gmail"), row("Gmail 1f2e3d4c", { service: "Gmail" })] });
     expect(free).toContain("Gmail 1f2e3d4c");
     expect(free.match(/role="switch"/g)).toHaveLength(2);
+    // claude.ai names the first account as the connector itself. A row with that name alone reads as a second connector.
+    expect(free.match(/>Gmail</g)).toHaveLength(1);
+    expect(free).toContain(">First account<");
+    expect(free).toContain('aria-label="Gmail for Rosa, the first account"');
     expect(free).not.toContain("Connect another");
     const taken = draw({ account, connectors: [row("Gmail", { usedBy }), row("Gmail 1f2e3d4c", { service: "Gmail", usedBy: { agent: "Mia", workspace: "Client two" } })] });
     expect(taken).toContain('aria-label="Connect another Gmail account at claude.ai"');

@@ -234,6 +234,7 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
   const { name, accounts } = service;
   const only = accounts.length === 1 ? accounts[0]! : null;
   const here = agent.group?.name ?? agent.name;
+  const logo = claudeLogo(name);
   return (
     <li className="px-4 py-3">
       <div className="flex items-center gap-3.5">
@@ -263,17 +264,27 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
         {only && <AccountSwitch agent={agent} account={only} label={`${name} for ${agent.name}`} />}
       </div>
       {!only && (
-        <ul className="mt-2 ml-[50px] divide-y divide-line border-t border-line">
+        // A well of its own, a small logo and the connector's name in each row: without them the accounts read as connectors.
+        <ul aria-label={`${name} accounts`} className="mt-2.5 divide-y divide-line rounded-lg border border-line bg-sunken px-3 sm:ml-[50px]">
           {accounts.map((each) => {
             const owner = each.usedBy ? `Account of ${each.usedBy.workspace ?? each.usedBy.agent}` : null;
-            const title = each.address ?? owner ?? (each.on ? `Account of ${here}` : each.name);
+            // claude.ai names the first account as the connector itself, which says nothing in a row inside that connector.
+            const first = each.name === name;
+            const title = each.address ?? owner ?? (each.on ? `Account of ${here}` : first ? "First account" : each.name);
             return (
-              <li key={each.id} className="flex items-center gap-3.5 py-2 last:pb-0">
+              <li key={each.id} className="flex items-center gap-3 py-2">
+                {logo && <img src={logo} alt="" width={16} height={16} className="mt-0.5 shrink-0 self-start" />}
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] leading-5 [overflow-wrap:anywhere]">{title}</span>
-                  {each.usedBy ? <span className="block text-[12px] leading-5 text-ink-3">{each.address ? `${owner}, not available here` : "Not available here"}</span> : <State agent={agent} account={each} />}
+                  {each.usedBy ? (
+                    <span className="block text-[12px] leading-5 text-pretty text-ink-3">
+                      {each.address ? `${name} account of ${each.usedBy.workspace ?? each.usedBy.agent}, not available here` : `${name} account · Not available here`}
+                    </span>
+                  ) : (
+                    <State agent={agent} account={each} of={name} />
+                  )}
                 </span>
-                <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${each.address ?? (each.on ? `the account of ${here}` : each.name)}`} />
+                <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${each.address ?? (each.on ? `the account of ${here}` : first ? "the first account" : each.name)}`} />
               </li>
             );
           })}
@@ -292,7 +303,8 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
   );
 }
 
-function State({ agent, account }: { agent: AgentView; account: Service["accounts"][number] }) {
+/** The state of an account in words. With `of`, the row of one account among several also names its connector. */
+function State({ agent, account, of }: { agent: AgentView; account: Service["accounts"][number]; of?: string }) {
   const words = account.usedBy
     ? usedByWords(account.usedBy)
     : account.state === "sign-in"
@@ -303,7 +315,8 @@ function State({ agent, account }: { agent: AgentView; account: Service["account
           ? `On for ${agent.name}`
           : "Off";
   // Who has it is what the person needs here, so on a phone it takes a second line.
-  return <span className={`block text-[12px] ${account.usedBy ? "leading-4" : "truncate leading-5"} ${account.state === "problem" ? "text-fail-ink" : "text-ink-3"}`}>{words}</span>;
+  const lines = account.usedBy ? "leading-4" : of ? "leading-5 text-pretty" : "truncate leading-5";
+  return <span className={`block text-[12px] ${lines} ${account.state === "problem" ? "text-fail-ink" : "text-ink-3"}`}>{of ? `${of} account · ${words}` : words}</span>;
 }
 
 /** None for an account of another workspace, or one that claude.ai has no authorization for. */
