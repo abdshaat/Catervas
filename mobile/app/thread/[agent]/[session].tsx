@@ -2,6 +2,7 @@ import { useLocalSearchParams } from "expo-router";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, FlatList, Pressable, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import { isCommandText } from "@catervas/core";
 import { buildTranscript, type ChatItem } from "../../../../packages/web/src/chatLogic";
 import { AgentCato } from "../../../src/AgentCato";
 import { phone } from "../../../src/app";
@@ -12,6 +13,7 @@ import { useMenu, type MenuItem } from "../../../src/Menu";
 import { useNav } from "../../../src/nav";
 import { usePart } from "../../../src/phone";
 import { Bar, MessageBox, NeedsComputer, Problem, useAway, WithBox } from "../../../src/screen";
+import { useSlash } from "../../../src/Slash";
 import { FONT, useColours } from "../../../src/theme";
 import { tick } from "../../../src/touch";
 import { Button, Done, Dot, IconButton, Note, Words } from "../../../src/ui";
@@ -52,9 +54,8 @@ export default function Thread() {
   /** The plan that an approval is about, from the thread itself. */
   const planOf = (id: string) => items.flatMap((item) => (item.kind === "permission" && item.id === id ? [item.detail ?? null] : []))[0] ?? null;
 
-  const send = async () => {
-    const words = text.trim();
-    if (words === "" || sending) return;
+  const send = async (words: string) => {
+    if (sending) return;
     setSending(true);
     setText("");
     page.current?.scrollToOffset({ offset: 0, animated: true });
@@ -62,6 +63,7 @@ export default function Thread() {
     if (!(await phone.send(agentId, session, words))) setText((now) => (now === "" ? words : now));
     setSending(false);
   };
+  const { submit, onCommands, above } = useSlash({ agent, session, text, setText, items, title: thread?.title?.trim() || "New thread", send });
   const more = (): MenuItem[] => [
     ...(thread && !thread.state.settled && !works && permissions.length + questions.length === 0 && link === "online" ? [{ key: "settle", title: "Settle this thread", mark: <Icon name="ok" tone="ink2" />, onPress: () => void phone.settle(agentId, session) }] : []),
     { key: "all", title: `All threads of ${agent?.name ?? "this agent"}`, mark: <Icon name="list" tone="ink2" />, onPress: () => open({ pathname: "/agent/[agent]", params: { agent: agentId } }) },
@@ -70,7 +72,7 @@ export default function Thread() {
   return (
     <NeedsComputer>
     <WithBox
-      box={<MessageBox label="Message" placeholder={`Reply to ${agent?.name ?? "the agent"}…`} text={text} onText={setText} onSend={send} sending={sending} disabled={link !== "online"} onStop={busy ? () => void phone.stopReply(agentId, session) : undefined} />}
+      box={<>{above}<MessageBox label="Message" placeholder={`Reply to ${agent?.name ?? "the agent"}…`} text={text} onText={setText} onSend={submit} onCommands={onCommands} sending={sending} disabled={link !== "online"} onStop={busy ? () => void phone.stopReply(agentId, session) : undefined} /></>}
     >
       <Bar
         title={thread?.title?.trim() || "New thread"}
@@ -126,7 +128,7 @@ export default function Thread() {
             ))}
             {sent !== null && (
               <View style={{ marginBottom: 18 }}>
-                <Mine>{sent}</Mine>
+                <Mine text={sent} />
               </View>
             )}
             {works && permissions.length + questions.length === 0 && (
@@ -241,11 +243,11 @@ function StepLine({ tools }: { tools: Extract<Shown, { kind: "steps" }>["tools"]
   );
 }
 
-/** The person's own message. */
-function Mine({ children }: { children: ReactNode }) {
+/** The person's own message. A command shows as one, in the letters of code. */
+function Mine({ text }: { text: string }) {
   return (
     <View style={{ alignSelf: "flex-end", maxWidth: "84%", marginHorizontal: 16, backgroundColor: useColours().bubble, borderRadius: 20, borderBottomRightRadius: 6, borderCurve: "continuous", paddingHorizontal: 15, paddingVertical: 10 }}>
-      <Words>{children}</Words>
+      <Words style={isCommandText(text) ? { fontFamily: FONT.mono, fontSize: 15 } : undefined}>{text}</Words>
     </View>
   );
 }
@@ -254,12 +256,7 @@ const Item = memo(function Item({ item }: { item: Shown }) {
   switch (item.kind) {
     case "user":
       if (item.fromCatervas || item.automatic) return <Line>Catervas sent a message.</Line>;
-      return (
-        <Mine>
-          {item.text}
-          {item.files?.map((file) => `\n${file.name}`).join("") ?? ""}
-        </Mine>
-      );
+      return <Mine text={`${item.text}${item.files?.map((file) => `\n${file.name}`).join("") ?? ""}`} />;
     case "assistant":
       return (
         <View style={{ paddingHorizontal: 20 }}>

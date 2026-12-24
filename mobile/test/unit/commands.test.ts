@@ -25,6 +25,12 @@ describe("the / menu of the phone", () => {
     for (const each of ["/permissions", "/plan", "/export", "/logout"]) expect(all, each).not.toContain(each);
   });
 
+  it("says of its own commands only what the phone does", () => {
+    const words = Object.fromEntries(menu().commands.map((each) => [each.name, each.description]));
+    expect(words.status).toBe("Show the agent, the model and the effort");
+    expect(words.help).toBe("Show the commands of Catervas");
+  });
+
   it("finds a command by the start of its name, and says when nothing fits", () => {
     expect(names("/mod")).toEqual(["/model"]);
     expect(rowsFor("/zzz", menu())).toEqual({ rows: [], line: "No command starts with /zzz" });

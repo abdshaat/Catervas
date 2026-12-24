@@ -266,9 +266,9 @@ describe("the threads of the app", () => {
     const read = await phone.readCommands(agentId, own.id);
     expect(read!.listed.map((each) => each.name)).toContain("hello");
     const wanted = read!.model!.value === "large" ? "small" : "large";
-    expect(await phone.choose(agentId, own.id, "model", wanted)).toBe(true);
+    expect(await phone.chooseOption(agentId, own.id, "model", wanted)).toBe(true);
     expect((await phone.readCommands(agentId, own.id))!.model!.value).toBe(wanted);
-    expect(await phone.choose(agentId, own.id, "model", "enormous")).toBe(false);
+    expect(await phone.chooseOption(agentId, own.id, "model", "enormous")).toBe(false);
     expect(phone.get().problem).toMatch(/not a model/);
   });
 
