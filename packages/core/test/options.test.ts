@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withoutRecommendedTwin, type HarnessOption } from "../src/index.js";
+import { withAutomaticModel, type HarnessOption } from "../src/index.js";
 
 // The model list as Claude Code reported it to Catervas on 2026-11-14.
 const claudeCode: HarnessOption = {
@@ -19,31 +19,31 @@ const claudeCode: HarnessOption = {
 
 describe("the recommended model", () => {
   it("stays automatic even when its description names an available model", () => {
-    const shown = withoutRecommendedTwin(claudeCode);
+    const shown = withAutomaticModel(claudeCode);
     expect(shown.choices.map((choice) => choice.value)).toEqual(["default", "sonnet", "fable", "opus", "haiku"]);
     expect(shown.value).toBe("default");
   });
 
   it("leaves another chosen model chosen", () => {
-    expect(withoutRecommendedTwin({ ...claudeCode, value: "opus" }).value).toBe("opus");
+    expect(withAutomaticModel({ ...claudeCode, value: "opus" }).value).toBe("opus");
   });
 
   it("does not select Opus from a full model name in its description", () => {
     const choices = claudeCode.choices.map((choice) =>
       choice.value === "default" ? { ...choice, description: "claude-opus-5-5" } : choice,
     );
-    expect(withoutRecommendedTwin({ ...claudeCode, choices }).value).toBe("default");
+    expect(withAutomaticModel({ ...claudeCode, choices }).value).toBe("default");
   });
 
   it("is kept when the model it stands for is not listed", () => {
     const choices = claudeCode.choices.map((choice) =>
       choice.value === "default" ? { ...choice, description: "Mystery 9" } : choice,
     );
-    expect(withoutRecommendedTwin({ ...claudeCode, choices })).toEqual({ ...claudeCode, choices });
+    expect(withAutomaticModel({ ...claudeCode, choices }).choices[0]?.value).toBe("default");
   });
 
   it("is only looked for among models", () => {
     const effort = { ...claudeCode, id: "effort", category: "thought_level" };
-    expect(withoutRecommendedTwin(effort)).toEqual(effort);
+    expect(withAutomaticModel(effort)).toEqual(effort);
   });
 });

@@ -662,7 +662,14 @@ function Item({
         </div>
       );
     case "assistant":
-      return <Markdown text={item.text} />;
+      return (
+        <div>
+          <Markdown text={item.text} />
+          <p className="mt-1 text-[12px] text-ink-2 [overflow-wrap:anywhere]">
+            {item.replyModel ? `Reply model · ${item.replyModel}` : "Model unverified"}
+          </p>
+        </div>
+      );
     case "thought":
       return (
         <details className="text-[13px] text-ink-2">
@@ -988,6 +995,37 @@ function SentFiles({ files }: { files?: NotedAttachment[] }) {
   );
 }
 
+function ModelPause({ agent, session, cancel }: { agent: AgentView; session: SessionView; cancel: () => void }) {
+  const [pending, setPending] = useState(false);
+  const pause = session.modelPause!;
+  const choices = (session.options ?? agent.options).find(option => option.id === pause.option)?.choices ?? [];
+  const choice = (value?: string) => choices.find(item => item.value === value);
+  const requested = choice(pause.wanted);
+  const reported = choice(pause.reported);
+  const disabled = pending || session.status === "working" || session.status === "waiting";
+  const choose = async (value: string) => {
+    setPending(true);
+    try { await store.setSessionOption(agent.id, session.id, pause.option, value); }
+    finally { setPending(false); }
+  };
+  const button = "rounded-lg bg-active px-3 py-1.5 hover:text-ink disabled:opacity-50";
+  return (
+    <aside role="alert" className="mb-2 rounded-xl border border-line p-3 text-[13px] text-ink-2 [overflow-wrap:anywhere]">
+      <strong className="text-ink">Message paused</strong>
+      <p className="my-1">{pause.legacy ? "Confirm the model for this older thread once." :
+        pause.reported ? `You chose ${requested?.name ?? pause.wanted}. The program reported ${reported?.name ?? pause.reported}.` :
+        "The program did not confirm the model. Choose a model to continue."}</p>
+      <div className="flex flex-wrap gap-2">
+        {requested && <button className={button} disabled={disabled} onClick={() => void choose(requested.value)}>
+          {pause.legacy ? "Confirm" : "Retry"} {requested.name}
+        </button>}
+        {reported && reported.value !== requested?.value && <button className={button} disabled={disabled} onClick={() => void choose(reported.value)}>Use {reported.name}</button>}
+        <button className={button} disabled={pending} onClick={cancel}>Cancel</button>
+      </div>
+    </aside>
+  );
+}
+
 function Composer({
   agent,
   session,
@@ -1061,7 +1099,7 @@ function Composer({
   // While the agent is busy, a message waits here and is sent once it is free.
   const later = busy && sessionId !== null && awake;
   // A message waits for its files to reach Catervas before it can go.
-  const canSend = writable && (text.trim() !== "" || attached.length > 0) && (allUploaded(attached) || isCommandText(text));
+  const canSend = !session?.modelPause && writable && (text.trim() !== "" || attached.length > 0) && (allUploaded(attached) || isCommandText(text));
   const waiting = useCatervas().waiting[`${agent.id} ${sessionId}`] ?? [];
   const box = useRef<HTMLTextAreaElement>(null);
   // Opening an agent puts the keyboard in its message box, when there is a mouse. On a touch
@@ -1101,7 +1139,7 @@ function Composer({
   function send(message: string) {
     // The words after a command are its own, so the files stay in the box for the next message.
     const files = slash.takesFiles(message) ? attached : [];
-    if (!writable || (message === "" && files.length === 0) || !allUploaded(files)) return;
+    if (session?.modelPause || !writable || (message === "" && files.length === 0) || !allUploaded(files)) return;
     setText("");
     if (files.length > 0) setAttached([]);
     else if (attached.length > 0) slash.say("The files stay in the box, because a command takes no files.");
@@ -1179,6 +1217,10 @@ function Composer({
 
   return (
     <div>
+      {session?.modelPause && <ModelPause agent={agent} session={session} cancel={() => {
+        for (const message of waiting) store.unwait(agent.id, session.id, message.id);
+        store.dismissProblem();
+      }} />}
       {/* Above the box, not below it: the box sits at the bottom of the window, so a
           line below it would push the microphone out from under the pointer. */}
       <VoiceLine

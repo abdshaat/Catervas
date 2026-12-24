@@ -21,7 +21,7 @@ export type ChatItem =
       /** A message that reached the agent in the middle of its work, which it read without stopping. */
       steered?: true;
     }
-  | { kind: "assistant"; key: number; text: string }
+  | { kind: "assistant"; key: number; text: string; replyModel?: string }
   | { kind: "thought"; key: number; text: string }
   | {
       kind: "tool";
@@ -188,11 +188,14 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           newBubble = true;
           break;
         }
-        if (latest && latest.kind === event.role && !newBubble) latest.text += event.text;
+        if (latest && latest.kind === event.role && !newBubble) {
+          latest.text += event.text;
+          if (latest.kind === "assistant" && event.replyModel) latest.replyModel = event.replyModel;
+        }
         else if (event.role === "user" && nextAuthor) {
           items.push({ kind: "user", key: seq, text: event.text, author: nextAuthor });
           nextAuthor = null;
-        } else items.push({ kind: event.role, key: seq, text: event.text });
+        } else items.push({ kind: event.role, key: seq, text: event.text, ...(event.replyModel && { replyModel: event.replyModel }) });
         newBubble = false;
         break;
       case "message.author":

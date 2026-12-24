@@ -74,6 +74,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("message.delta"),
     role: z.enum(["assistant", "user"]),
+    replyModel: z.string().optional(),
     automatic: AutomaticMessage.optional(),
     text: z.string(),
     /** A person's message that reached the agent in the middle of its work, which it read without stopping. */

@@ -3,7 +3,7 @@ import {
   CONVERSATION_PLACEHOLDER,
   isCommandText,
   onLines,
-  withoutRecommendedTwin,
+  withAutomaticModel,
   writeLine,
   type AutomaticMessage, type AgentEvent,
   type HarnessOption,
@@ -109,7 +109,7 @@ function readOptions(raw: unknown): HarnessOption[] {
         description: typeof item.description === "string" ? item.description : null,
       }));
     if (choices.length === 0) continue;
-    options.push(withoutRecommendedTwin({
+    options.push(withAutomaticModel({
       id: entry.id,
       name: String(entry.name ?? entry.id),
       description: typeof entry.description === "string" ? entry.description : null,
@@ -370,7 +370,8 @@ export class AcpConnection implements HarnessConnection {
       const option = options.find((each) => each.id === id);
       if (!option) continue;
       const wanted = settings[option.id];
-      if (wanted === undefined || wanted === option.value) continue;
+      const model = option.category === "model" || option.id === "model";
+      if (wanted === undefined || (!model && wanted === option.value)) continue;
       // An option in `force` is given even a value it does not list: a conversation moved to another service takes
       // that service's model, which the harness's own list may not hold.
       if (!option.choices.some((choice) => choice.value === wanted) && !force.includes(option.id)) continue;
@@ -395,7 +396,12 @@ export class AcpConnection implements HarnessConnection {
   /** Change one option in an open conversation, and report the options as they then are. */
   async setOption(sessionId: string, configId: string, value: string): Promise<HarnessOption[]> {
     const changed = await this.request("session/set_config_option", { sessionId, configId, value });
-    return this.remember(sessionId, readOptions(changed?.configOptions));
+    const options = readOptions(changed?.configOptions);
+    const opened = this.opened.get(sessionId);
+    if (opened && options.some(option => option.id === configId && option.value === value)) {
+      opened.settings = { ...opened.settings, [configId]: value };
+    }
+    return this.remember(sessionId, options);
   }
 
   /** Keep the options a conversation was last known to have, so a change the harness makes itself can be told apart. */
@@ -468,7 +474,12 @@ export class AcpConnection implements HarnessConnection {
       const opened = this.opened.get(sessionId);
       if (!this.canLoad || !opened || !FORGOTTEN.test((error as Error).message)) throw error;
       try {
-        await this.loadSession(sessionId, opened.cwd, opened.settings, opened.conversation, opened.extraServers);
+        const model = this.known.get(sessionId)?.find(option => option.category === "model" || option.id === "model");
+        const loaded = await this.loadSession(sessionId, opened.cwd, opened.settings, opened.conversation, opened.extraServers);
+        if (model && opened.settings[model.id] && !loaded.options.some(option =>
+          option.id === model.id && option.value === opened.settings[model.id])) {
+          throw new Error("The program did not confirm the selected model.");
+        }
       } catch (loadError) {
         throw new Error(`This conversation was cut off, because the program behind it stopped, and it could not be picked up again: ${(loadError as Error).message}. Start a new conversation.`);
       }
@@ -813,7 +824,10 @@ export class AcpConnection implements HarnessConnection {
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
         const text = contentText(update.content);
-        return text === null ? [] : [{ type: "message.delta", role: "assistant", text }];
+        // Only structured evidence on this reply counts. Never infer a model from text or a menu.
+        const id = update._meta?.modelId ?? update._meta?.claudeCode?.modelId ?? update._meta?.codex?.modelId;
+        const replyModel = typeof id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,199}$/.test(id) ? id : null;
+        return text === null ? [] : [{ type: "message.delta", role: "assistant", text, ...(replyModel && { replyModel }) }];
       }
       case "user_message_chunk": {
         const text = contentText(update.content);

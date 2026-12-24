@@ -269,6 +269,7 @@ export interface SessionView {
    * agent's own choices.
    */
   choices?: Record<string, string>;
+  modelPause?: { option: string; wanted?: string; reported?: string; legacy: boolean };
   /**
    * The harness's options as this thread last reported them, while it is open: its model, its effort and the effort
    * levels that model offers. Left out for a thread that is not open or reported none.

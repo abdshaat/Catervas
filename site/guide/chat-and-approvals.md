@@ -422,7 +422,11 @@ Every agent has the soul, for every agent program. An agent that already runs ta
 
 Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, after the agent opens its first conversation. The keys and plans come from each agent's Model center, so these options hold no key and no account. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
 
-The list shows Claude Code's recommended model one time, under its own name, and not also as "Default (recommended)".
+**Default (automatic)** lets the program choose a model. For a named model, Catervas asks the program to confirm your choice before each message. An older thread can ask you to confirm its model once.
+
+The reply shows the model identifier if the program supplies one. **Model unverified** means that Catervas has no such evidence. If the reply names a different model, Catervas pauses the next message. The previous reply can still count towards your usage.
+
+Choose **Retry** to keep your choice or **Use** to accept the reported model for this thread. You can also select another model from the menu. A choice releases queued messages. **Cancel** removes queued messages and leaves the thread paused. Your draft stays in the message box.
 
 Each conversation keeps its own model and effort. For example, one conversation can use Opus while a research conversation uses Sonnet. In an open conversation, a change of the model or the effort applies only to that conversation, from its next message. The other conversations do not change, and the agent does not start again. In a new chat, the model and the effort that you choose are what new conversations start on. A new conversation starts on the program's own default until you choose one. Two agents on the same program can also use two different models.
 
