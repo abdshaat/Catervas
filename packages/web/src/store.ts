@@ -1,7 +1,6 @@
 import { claudeOutcome, SIGN_IN_STOPPED } from "./quickStartLogic";
 import { localThread, recoverLocal, recoverWaiting, rememberLocal, rememberWaiting } from "./localThreads";
 import { request } from "./requestProgress";
-import type { ChoiceRoute } from "./threadChoices";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
@@ -72,7 +71,7 @@ import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
-import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
+import type { ChoiceRoute, ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
 import { NOT_ANSWERING, readLink, retryDelay, startWith, whyNotReceived } from "./connection";
 import { typesNow, updateRuns } from "./updateNoticeLogic";
 import { afterSuccess, nameOf, raised } from "./problems";

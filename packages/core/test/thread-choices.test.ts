@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { threadChoices } from "../src/threadChoices.js";
+import { threadChoices } from "../src/thread-choices.js";
 
 const option = (id: string, category: string, value: string, values: string[]) => ({ id, name: id, description: null, category, value, choices: values.map((each) => ({ value: each, name: each, description: null })) });
 const mode = option("mode", "mode", "default", ["default", "plan", "bypassPermissions"]);

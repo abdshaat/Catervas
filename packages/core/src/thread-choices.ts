@@ -1,5 +1,5 @@
-import type { AgentView, SessionView } from "@catervas/daemon";
-import { MODEL_PICK_SETTING, readModelPick, type HarnessOption } from "@catervas/core";
+import type { HarnessOption } from "./agent.js";
+import { MODEL_PICK_SETTING, readModelPick, type ModelPicks } from "./model-center.js";
 
 /** Where a choice is changed: in one thread, for the whole agent, or in the Model center's list of models. */
 export type ChoiceRoute = { kind: "thread"; option: string } | { kind: "agent"; option: string } | { kind: "pick" };
@@ -30,7 +30,10 @@ const find = (options: readonly HarnessOption[], category: string, id: string) =
  * the thread's own (owner, 19 December 2026); the mode is the whole agent's. With no thread open they are what new
  * threads open with.
  */
-export function threadChoices(agent: Pick<AgentView, "options" | "modelPicks">, session: SessionView | null): ThreadChoices {
+export function threadChoices(
+  agent: { options: readonly HarnessOption[]; modelPicks?: ModelPicks | undefined },
+  session: { choices?: Readonly<Record<string, string>> | undefined; options?: readonly HarnessOption[] | undefined } | null,
+): ThreadChoices {
   const own = session?.choices ?? {};
   const ofThread = (category: string, id: string): ThreadChoice | null => {
     const option = (session?.options && find(session.options, category, id)) || find(agent.options, category, id);

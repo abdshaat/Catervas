@@ -22,7 +22,7 @@ import {
 } from "./slashCommands";
 import { ago } from "./overview";
 import { store, useCatervas } from "./store";
-import { sameSource, threadChoices, type ThreadChoice } from "./threadChoices";
+import { sameSource, threadChoices, type ThreadChoice } from "@catervas/core";
 import { exportName, replyToCopy, threadMarkdown } from "./threadExport";
 import { Button } from "./ui";
 

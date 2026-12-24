@@ -261,6 +261,23 @@ describe("the threads of the app", () => {
     expect(phone.get().problem).toBeNull();
   });
 
+  it("reads the commands of a thread, and chooses its model", async () => {
+    const own = await client.newSession(agentId);
+    const read = await phone.readCommands(agentId, own.id);
+    expect(read!.listed.map((each) => each.name)).toContain("hello");
+    const wanted = read!.model!.value === "large" ? "small" : "large";
+    expect(await phone.choose(agentId, own.id, "model", wanted)).toBe(true);
+    expect((await phone.readCommands(agentId, own.id))!.model!.value).toBe(wanted);
+    expect(await phone.choose(agentId, own.id, "model", "enormous")).toBe(false);
+    expect(phone.get().problem).toMatch(/not a model/);
+  });
+
+  it("knows no commands when the Catervas on the computer is from before them, and calls that no problem", async () => {
+    // An older Catervas refuses the route, as this one refuses an agent that is not there.
+    expect(await phone.readCommands("ag_none", null)).toBeNull();
+    expect(phone.get().problem).toBeNull();
+  });
+
   it("sends the same words once when the answer was lost", async () => {
     const own = await client.newSession(agentId);
     const [first, second] = await Promise.all([phone.send(agentId, own.id, "echo one time"), phone.send(agentId, own.id, "echo one time")]);

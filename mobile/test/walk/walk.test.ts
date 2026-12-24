@@ -221,6 +221,30 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await seen(/^run mkdir -p reports/).waitFor();
   await shot(phone, "phone-approved");
 
+  // The / menu: the program's commands and Catervas's own, one press each.
+  await phone.getByRole("button", { name: "Commands" }).last().click();
+  await phone.getByRole("button", { name: /^\/hello/ }).waitFor();
+  await shot(phone, "phone-commands");
+  await box.fill("/hel");
+  await expect.poll(() => phone.getByRole("button", { name: /^\// }).count()).toBe(2);
+  await phone.getByRole("button", { name: /^\/hello/ }).click();
+  await seen("hello from a command").waitFor();
+  await expect.poll(() => box.inputValue()).toBe("");
+  await box.fill("/model ");
+  await phone.getByRole("button", { name: /^Large/ }).click();
+  await seen("Model: Large, in this thread.").waitFor();
+  await shot(phone, "phone-model-chosen");
+  // A name that is no command does not go to the model by accident.
+  await box.fill("/modle large");
+  await phone.getByRole("button", { name: "Send", exact: true }).last().click();
+  await seen("There is no command /modle.").waitFor();
+  await shot(phone, "phone-unknown-command");
+  expect(await box.inputValue()).toBe("/modle large");
+  await box.fill("/logout");
+  await phone.getByRole("button", { name: "Send", exact: true }).last().click();
+  await seen("Use /logout in Catervas on your computer.").waitFor();
+  await box.fill("");
+
   // A long reply is stopped from the phone.
   await box.fill("stream 400 100");
   await phone.getByRole("button", { name: "Send", exact: true }).last().click();
