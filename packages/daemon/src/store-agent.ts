@@ -1,7 +1,7 @@
 import {
   AgentSpec,
   isCommandText,
-  withoutRecommendedTwin,
+  withAutomaticModel,
   type AgentEvent,
   type AgentState,
   type HarnessOption,
@@ -36,7 +36,7 @@ function toAgent(row: AgentRow): AgentRecord {
     error: row.error,
     epoch: row.epoch,
     // Lists saved before the recommended twin was dropped are cleaned as they are read.
-    options: row.options ? (JSON.parse(row.options) as HarnessOption[]).map(withoutRecommendedTwin) : [],
+    options: row.options ? (JSON.parse(row.options) as HarnessOption[]).map(withAutomaticModel) : [],
     modeChosenAt: row.mode_chosen_at ?? null,
     stoppedBy: row.stopped_by === "person" || row.stopped_by === "catervas" ? row.stopped_by : null,
     jobsEpoch: row.jobs_epoch ?? null,

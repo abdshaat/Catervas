@@ -24,7 +24,7 @@ import {
   type HarnessOption,
   type StoredEvent,
   type GoalState,
-  withoutRecommendedTwin,
+  withAutomaticModel,
 } from "@catervas/core";
 
 /** A key or long-lived sign-in for a harness, saved once under a name. The key itself is in the vault. */

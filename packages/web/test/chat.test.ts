@@ -472,3 +472,13 @@ describe("a command to the agent's program", () => {
     expect(notices([...sent("/home/notes.md says no"), { type: "turn.end", reason: "done" }])).toEqual([]);
   });
 });
+
+it("keeps model evidence on the reply that reported it", () => {
+  const { items } = buildTranscript(history("s", [
+    { type: "message.delta", role: "assistant", text: "one", replyModel: "opus" },
+    { type: "message.delta", role: "user", text: "next" },
+    { type: "message.delta", role: "assistant", text: "two" },
+  ]), "s");
+  expect(items[0]).toMatchObject({ replyModel: "opus" });
+  expect(items[2]).not.toHaveProperty("replyModel");
+});

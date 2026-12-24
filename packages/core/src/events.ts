@@ -74,6 +74,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("message.delta"),
     role: z.enum(["assistant", "user"]),
+    replyModel: z.string().optional(),
     automatic: AutomaticMessage.optional(),
     text: z.string(),
     /** A person's message that reached the agent in the middle of its work, which it read without stopping. */
@@ -165,6 +166,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
    * a reply, as Claude Code's bridge does from Claude Code's own result. A running total for the
    * conversation, which starts again when the program does; Catervas works out each reply's part (card kcard_b5862c31bc).
    */
+  z.object({ type: z.literal("model.report"), model: z.string(), source: z.enum(["usage", "reroute"]) }),
   z.object({ type: z.literal("cost.total"), usd: z.number() }),
   z.object({
     type: z.literal("usage"),
