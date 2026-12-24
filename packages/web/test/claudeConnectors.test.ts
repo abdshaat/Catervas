@@ -151,6 +151,10 @@ describe("a connection that another workspace has", () => {
     const free = draw({ account, connectors: [row("Gmail"), row("Gmail 1f2e3d4c", { service: "Gmail" })] });
     expect(free).toContain("Gmail 1f2e3d4c");
     expect(free.match(/role="switch"/g)).toHaveLength(2);
+    // claude.ai names the first account as the connector itself. A row with that name alone reads as a second connector.
+    expect(free.match(/>Gmail</g)).toHaveLength(1);
+    expect(free).toContain(">First account<");
+    expect(free).toContain('aria-label="Gmail for Rosa, the first account"');
     expect(free).not.toContain("Connect another");
     const taken = draw({ account, connectors: [row("Gmail", { usedBy }), row("Gmail 1f2e3d4c", { service: "Gmail", usedBy: { agent: "Mia", workspace: "Client two" } })] });
     expect(taken).toContain('aria-label="Connect another Gmail account at claude.ai"');
