@@ -423,11 +423,11 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
   it("takes the code that Claude's page can show, tells a wrong one, and can be cancelled", async () => {
     const agent = await make();
     await post(agent.id, "sign-in");
-    await post(agent.id, "code", { code: "wrong-code" });
+    await post(agent.id, "code", { code: "wrong#code" });
     await vi.waitFor(async () => expect((await view(agent.id)).signingIn).toBeNull(), { timeout: 10_000, interval: 100 });
     expect((await view(agent.id)).problem).toContain("That code wasn't accepted");
     await post(agent.id, "sign-in");
-    await post(agent.id, "code", { code: "good-code" });
+    await post(agent.id, "code", { code: "good#code" });
     await vi.waitFor(async () => expect((await view(agent.id)).account?.email).toBe("ada@example.com"), { timeout: 20_000, interval: 100 });
     const second = await make();
     await post(second.id, "sign-in");
@@ -542,8 +542,49 @@ describe("a sign-in whose page cannot come back to the program", () => {
     await vi.waitFor(() => expect(claude.view("a").signingIn).not.toBeNull());
     print("Opening browser to sign in…\r\nIf the browser didn't open, visit:\r\nhttps://claude.ai/oauth/authorize?z-abc\r\nPaste code here if prompted > ");
     expect((await waits).signingIn).toEqual({ page: "https://claude.ai/oauth/authorize?z-abc", codePage: "https://claude.ai/oauth/authorize?z-abc", byCode: true });
-    claude.code("a", "good-code");
-    expect(wrote).toEqual(["good-code\r"]);
+    claude.code("a", "good#code");
+    expect(wrote).toEqual(["good#code\r"]);
+    claude.cancel("a");
+  });
+
+  it("opens the box again with Claude's words when Claude asks again for a code that is not whole", async () => {
+    const kept = new Map<string, string>();
+    let print: (data: string) => void = () => undefined;
+    const wrote: string[] = [];
+    let changes = 0;
+    const terminal: AgentTerminal = { write: (data) => void wrote.push(data), resize: () => undefined, close: () => undefined, onData: (listener) => void (print = listener), onExit: () => undefined };
+    const claude = new ClaudeConnectors({
+      hostSetting: (key: string) => kept.get(key) ?? null,
+      setHostSetting: (key: string, value: string) => void kept.set(key, value),
+      signIn: async () => ({ terminal, pages: null }),
+      source: () => ({ otherKey: false, limitedUntil: null }),
+      changed: () => void changes++,
+      elsewhere: () => [],
+    } as unknown as ConstructorParameters<typeof ClaudeConnectors>[0]);
+    const waits = claude.signIn("a");
+    await vi.waitFor(() => expect(claude.view("a").signingIn).not.toBeNull());
+    print("Opening browser to sign in…\r\nIf the browser didn't open, visit:\r\nhttps://claude.ai/oauth/authorize?z-abc\r\nPaste code here if prompted > ");
+    await waits;
+    // The first question for the code is no answer to a code.
+    expect(claude.view("a").signingIn?.codeProblem).toBeUndefined();
+    expect(claude.code("a", "half-of-the-code").signingIn?.codeProblem).toBeUndefined();
+    // These are the bytes of Claude Code 2.1.354 in a container, in two parts as a terminal can give them.
+    const before = changes;
+    print("half-of-the-code\r\r\nThat doesn't look like the full code. Copy all");
+    expect(claude.view("a").signingIn?.codeProblem).toBeUndefined();
+    print(" of it, including the # in the middle.\r\nPaste code here if prompted > ");
+    // The sign-in goes on, the same program takes the next code, and the person's code is in no words.
+    expect(claude.view("a").signingIn).toMatchObject({ byCode: true, codeProblem: "That doesn't look like the full code. Copy all of it, including the # in the middle." });
+    expect(changes).toBeGreaterThan(before);
+    // The next code waits for its own answer, so the same words two times open the box two times.
+    expect(claude.code("a", "second-half").signingIn?.codeProblem).toBeUndefined();
+    print("second-half\r\r\nPaste code here if prompted > ");
+    expect(claude.view("a").signingIn?.codeProblem).toBe("Claude did not take that code. Copy all of the code from Claude's page, then paste it again.");
+    // A whole code is on its way to Anthropic: nothing asks again.
+    expect(claude.code("a", "whole#code").signingIn?.codeProblem).toBeUndefined();
+    print("whole#code\r\r\nFinishing sign-in…\r\n");
+    expect(claude.view("a").signingIn?.codeProblem).toBeUndefined();
+    expect(wrote).toEqual(["half-of-the-code\r", "second-half\r", "whole#code\r"]);
     claude.cancel("a");
   });
 });
@@ -638,7 +679,7 @@ describe.skipIf(!hasDocker)("the Claude sign-in of an agent in a container", { t
 
     const started = await post(agent.id, "sign-in");
     expect(started.signingIn).toEqual({ page: PAGE, codePage: PAGE, byCode: true });
-    await post(agent.id, "code", { code: "good-code" });
+    await post(agent.id, "code", { code: "good#code" });
     await vi.waitFor(async () => expect((await view(agent.id)).account).toMatchObject({ email: "ada@example.com", plan: "max" }), { timeout: 60_000, interval: 200 });
     // The sign-in is in the agent's folder on this computer, not on the disk of the container.
     const kept = path.join(agentPaths(agent.id, home).home, ".claudish", ".claudish-sign-in");
@@ -674,7 +715,7 @@ describe.skipIf(!hasDocker)("the Claude sign-in of an agent in a container", { t
     const agent = await boxed(false);
     expect(containersOf(agent.id)).toEqual([]);
     expect((await post(agent.id, "sign-in")).signingIn).toMatchObject({ page: PAGE, byCode: true });
-    await post(agent.id, "code", { code: "good-code" });
+    await post(agent.id, "code", { code: "good#code" });
     await vi.waitFor(async () => expect((await view(agent.id)).account).not.toBeNull(), { timeout: 60_000, interval: 200 });
     expect(fs.existsSync(path.join(agentPaths(agent.id, home).home, ".claudish", ".claudish-sign-in"))).toBe(true);
   });
@@ -694,10 +735,19 @@ describe.skipIf(!hasDocker)("the Claude sign-in of an agent in a container", { t
     await vi.waitFor(() => expect(containersOf(agent.id)).toEqual([]), { timeout: 20_000, interval: 200 });
   });
 
+  it("takes a second code after one that was not whole", async () => {
+    const agent = await boxed();
+    await post(agent.id, "sign-in");
+    await post(agent.id, "code", { code: "half-of-the-code" });
+    await vi.waitFor(async () => expect((await view(agent.id)).signingIn).toMatchObject({ byCode: true, codeProblem: "That doesn't look like the full code. Copy all of it, including the # in the middle." }), { timeout: 20_000, interval: 200 });
+    await post(agent.id, "code", { code: "good#code" });
+    await vi.waitFor(async () => expect(await view(agent.id)).toMatchObject({ signingIn: null, account: { email: "ada@example.com" } }), { timeout: 30_000, interval: 200 });
+  });
+
   it("says what Claude's page answered when the code is refused", async () => {
     const agent = await boxed();
     await post(agent.id, "sign-in");
-    await post(agent.id, "code", { code: "bad-code" });
+    await post(agent.id, "code", { code: "bad#code" });
     await vi.waitFor(async () => expect(await view(agent.id)).toMatchObject({ signingIn: null, account: null, problem: "That code wasn't accepted. Sign in again to get a new code." }), { timeout: 20_000, interval: 200 });
   });
 });
@@ -727,7 +777,9 @@ if (first === "auth" && second === "login") {
   setInterval(() => { if (has("approved")) done(); }, 50);
   process.stdin.on("data", (data) => {
     if (String(data).trim() === "") return;
-    if (String(data).includes("good-code")) done();
+    // As Claude Code 2.1.354 does: a code without the # is not sent to Anthropic, and the program asks again.
+    if (!String(data).includes("#")) return void process.stdout.write("That doesn't look like the full code. Copy all of it, including the # in the middle.\\nPaste code here if prompted > ");
+    if (String(data).includes("good#code")) done();
     console.log("\\nCouldn't log in: That code wasn't accepted. Sign in again to get a new code.");
     process.exit(1);
   });

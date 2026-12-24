@@ -62,6 +62,13 @@ describe("before the sign-in", () => {
     expect(html).not.toMatch(/changes by itself|not on the computer/);
   });
 
+  it("shows Claude's words about a code that is not whole beside the box, while the sign-in goes on", () => {
+    const page = "https://claude.ai/oauth/authorize?z-abc";
+    const html = draw({ signingIn: { page, codePage: page, byCode: true, codeProblem: "That doesn't look like the full code." } });
+    expect(html).toMatch(/role="alert"[^>]*>[^<]*That doesn&#x27;t look like the full code\./);
+    expect(html).toContain("Paste the code from Claude&#x27;s page here.");
+  });
+
   it("says what went wrong", () => {
     expect(draw({ problem: "That code wasn't accepted." })).toContain("That code wasn&#x27;t accepted.");
   });

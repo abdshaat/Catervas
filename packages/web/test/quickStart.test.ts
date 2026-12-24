@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessView } from "@catervas/daemon";
-import { QUICK_WORDS, SIGN_IN_STOPPED, START_IDEAS, claudeOutcome, pageToOpen, showsCodeBox, startPrograms, waitingWords } from "../src/quickStartLogic";
+import { QUICK_WORDS, SIGN_IN_STOPPED, START_IDEAS, awaitsAnswer, claudeOutcome, pageToOpen, showsCodeBox, startPrograms, waitingWords } from "../src/quickStartLogic";
 
 const harness = (id: string, change: Partial<HarnessView> = {}) =>
   ({ id, name: id === "codex" ? "Codex" : "Claude Code", installed: true, supported: true, install: { command: "x", docs: "https://example.com" }, context: [], ...change }) as unknown as HarnessView;
@@ -60,6 +60,17 @@ it("shows the box for the code at once where the page cannot come back, as for a
   // No words tell the person to wait for a page that never comes back.
   expect(waitingWords("Claude", { page, codePage: page, byCode: true }, false)).toBe("Sign in on the page of Claude in your browser. The page then shows a code.");
   expect(waitingWords("Claude", { page, codePage: page, byCode: true }, true)).toBe("Your browser did not open the page of Claude by itself. Press the button and sign in there. The page then shows a code.");
+});
+
+it("opens the code box again when Claude asks again for the code", () => {
+  const page = "https://claude.ai/oauth/authorize?x";
+  expect(awaitsAnswer(false, { page, codePage: page })).toBe(false);
+  // A sent code waits for Claude's answer.
+  expect(awaitsAnswer(true, { page, codePage: page })).toBe(true);
+  // Claude asked again, for example for a code that is not whole: the person can paste once more.
+  expect(awaitsAnswer(true, { page, codePage: page, codeProblem: "That doesn't look like the full code." })).toBe(false);
+  // Catervas takes the words away when the next code goes, so the same words two times open the box two times.
+  expect(awaitsAnswer(true, { page, codePage: page })).toBe(true);
 });
 
 it("goes on as soon as the agent has the Claude account, and tells what went wrong", () => {
