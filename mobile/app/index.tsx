@@ -11,6 +11,7 @@ import { useOlder } from "../src/Older";
 import { usePart } from "../src/phone";
 import { greeting } from "../src/places";
 import { Away, Bar, Connection, MessageBox, Problem, useAway, WithBox } from "../src/screen";
+import { useSlash } from "../src/Slash";
 import { useAgentsOf, useSpaces } from "../src/space";
 import { useColours } from "../src/theme";
 import { Button, Dot, Title, Words } from "../src/ui";
@@ -47,9 +48,8 @@ function NewThread() {
   const made = useRef<{ agent: string; session: string } | null>(null);
   const count = waiting[space?.id ?? ""] ?? 0;
 
-  const send = async () => {
-    const words = text.trim();
-    if (words === "" || sent !== null || !chosen) return;
+  const send = async (words: string) => {
+    if (sent !== null || !chosen) return;
     setSent(words);
     setText("");
     if (made.current?.agent !== chosen.id) {
@@ -57,7 +57,8 @@ function NewThread() {
       made.current = session ? { agent: chosen.id, session } : null;
     }
     const session = made.current?.session;
-    if (session && (await phone.send(chosen.id, session, words))) {
+    // The model and the effort that were chosen for it hold from its first message.
+    if (session && (await apply(session)) && (await phone.send(chosen.id, session, words))) {
       made.current = null;
       router.push({ pathname: "/thread/[agent]/[session]", params: { agent: chosen.id, session } });
       // The thread covers this page a moment later.
@@ -69,11 +70,14 @@ function NewThread() {
     }
   };
 
+  const { submit, onCommands, apply, above } = useSlash({ agent: chosen ?? undefined, session: null, text, setText, send });
+
   return (
     <WithBox
       box={
         chosen ? (
           <>
+          {above}
           {needsPlan && plan.kind && (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginHorizontal: 12, marginBottom: 6, paddingLeft: 12, paddingRight: 6, paddingVertical: 6, borderRadius: 18, borderCurve: "continuous", backgroundColor: colours.panel }}>
               <PlanMark kind={plan.kind} size={30} />
@@ -85,7 +89,7 @@ function NewThread() {
               </Button>
             </View>
           )}
-          <MessageBox tall label="Message for a new thread" placeholder={`Ask ${chosen.name}…`} text={text} onText={setText} onSend={send} sending={sent !== null} disabled={!online} below={<AgentChoice />} />
+          <MessageBox tall label="Message for a new thread" placeholder={`Ask ${chosen.name}…`} text={text} onText={setText} onSend={submit} onCommands={onCommands} sending={sent !== null} disabled={!online} below={<AgentChoice />} />
           </>
         ) : (
           loaded && (

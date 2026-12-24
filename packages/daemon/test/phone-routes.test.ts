@@ -1,7 +1,9 @@
+import { modelPickValue } from "@catervas/core";
 import { describe, expect, it } from "vitest";
 import { ROUTE_ACCESS } from "../src/access.js";
 import { PHONE_ROUTES, phoneRoute } from "../src/phones/phone-routes.js";
 import { boot, tempHome } from "./helpers.js";
+import { phoneCommands } from "../src/phones/phone-commands.js";
 import { TOOL_TEXT_LIMIT, phoneEvent, phoneLive } from "../src/phones/phone-views.js";
 
 /* A phone controls agents from far away, so what it may ask is a short list, and everything else is refused. */
@@ -10,8 +12,10 @@ describe("what a phone may ask", () => {
     expect([...PHONE_ROUTES].sort()).toEqual([
       "GET /api/agents",
       "GET /api/agents/:id",
+      "GET /api/agents/:id/commands",
       "GET /api/agents/:id/plan",
       "GET /api/agents/:id/sessions",
+      "GET /api/agents/:id/sessions/:session/commands",
       "GET /api/agents/:id/sessions/:session/history",
       "GET /api/groups",
       "GET /api/groups/:id/artifacts",
@@ -36,6 +40,7 @@ describe("what a phone may ask", () => {
       "POST /api/jobs/:id/run",
       "POST /api/new-workspace",
       "POST /api/services/signed-in",
+      "PUT /api/agents/:id/sessions/:session/choice",
       "PUT /api/jobs/:id/switch",
     ]);
   });
@@ -62,6 +67,10 @@ describe("what a phone may ask", () => {
     ["POST", "/api/agents"],
     ["GET", "/api/agents/ag_1/export"],
     ["GET", "/api/agents/ag_1/model-center"],
+    // The model and the effort of one thread have a route of their own. The mode, and the whole agent, are for the computer.
+    ["PUT", "/api/agents/ag_1/options/mode"],
+    ["PUT", "/api/agents/ag_1/model-pick"],
+    ["PUT", "/api/agents/ag_1/sessions/ses_2/options/mode"],
     // Keys, and what a sign-in left behind, are for the computer only. So is everything that takes something away.
     ["POST", "/api/agents/ag_1/model-center/keys"],
     ["DELETE", "/api/agents/ag_1/claude-connectors/account"],
@@ -134,5 +143,26 @@ describe("what a phone is shown", () => {
     expect(phoneLive({ type: "claudeConnectors", agentId: "ag_1", account: "x" })).toEqual({ type: "plan", agentId: "ag_1" });
     expect(phoneLive({ type: "itemChanged", groupId: "grp_1", id: "page_1", entry: { name: "x" } })).toEqual({ type: "artifacts", groupId: "grp_1" });
     expect(phoneLive({ type: "jobs", jobs: [{ name: "x" }] })).toEqual({ type: "jobs" });
+  });
+});
+
+describe("the / menu of a phone", () => {
+  const option = (id: string, category: string, value: string, values: string[]) => ({ id, name: id, description: null, category, value, choices: values.map((each) => ({ value: each, name: each, description: null })) });
+  const agent = (extra: object = {}) => ({ commands: [{ name: "compact", description: "x".repeat(900), hint: null, secret: "no" }], options: [option("mode", "mode", "auto", ["auto", "ask"]), option("effort", "thought_level", "low", ["low", "high"])], ...extra }) as never;
+
+  const PICKS = [["one", "opus", "Opus"], ["one", "haiku", "Haiku"], ["two", "opus", "Opus of another key"]].map(([source, model, name]) => ({ value: modelPickValue(source!, model!), name: name!, description: null }));
+
+  it("offers the models of the key in use only, because another key starts the whole agent again", () => {
+    const picks = { value: PICKS[0]!.value, choices: PICKS };
+    expect(phoneCommands(agent({ modelPicks: picks }), null).model!.choices.map((each) => each.name)).toEqual(["Opus", "Haiku"]);
+  });
+
+  it("holds the names, a short description and the choices, and nothing of the agent's mode", () => {
+    const read = phoneCommands(agent(), null);
+    expect(Object.keys(read.listed[0]!).sort()).toEqual(["description", "hint", "name"]);
+    expect(read.listed[0]!.description.length).toBeLessThanOrEqual(201);
+    expect(read.effort!.choices.map((each) => each.value)).toEqual(["low", "high"]);
+    expect(JSON.stringify(read)).not.toContain("ask");
+    expect(read.model).toBeNull();
   });
 });

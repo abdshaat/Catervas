@@ -43,6 +43,7 @@ import { RouteTable, answerError, type RouteReply, type RouteRequest } from "./r
 import { accessOf } from "./access.js";
 import { fileSafe } from "./workspace-export.js";
 import { Presence } from "./presence.js";
+import { registerPhoneCommands } from "./phones/phone-commands.js";
 import { registerPhoneSetup } from "./phones/phone-setup.js";
 import { serveOnFastify } from "./routes-fastify.js";
 import { DEFAULT_BODY_LIMIT, answerFetch } from "./routes-fetch.js";
@@ -1727,6 +1728,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   );
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
   registerPhoneSetup(routes, manager, library, personOf);
+  registerPhoneCommands(routes, manager);
   // Who changed a connection is kept, once the change has been made. The connector is named in the path, or
   // for a new one by its id on the shelf in the body.
   const CONNECTION_CHANGES: Record<string, ConnectionChangeKind> = {

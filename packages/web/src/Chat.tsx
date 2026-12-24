@@ -7,7 +7,7 @@ import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING } from "@catervas/core";
+import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, sameSource } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
 import { FileChip, GivenFileCard } from "./FileChip";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
@@ -27,7 +27,6 @@ import {
 import { Chooser } from "./Chooser";
 import { Markdown } from "./Markdown";
 import { useSlashMenu } from "./SlashMenu";
-import { sameSource } from "./threadChoices";
 import { useVoiceInput, type VoiceInput } from "./speech";
 import { historyKey } from "./history";
 import { takeSuggestion } from "./firstUseLogic";

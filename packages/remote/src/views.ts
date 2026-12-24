@@ -36,6 +36,21 @@ export interface PhoneAgent {
   chatQuestions: { id: string; sessionId: string; questions: PhoneQuestion[]; askedAt: number }[];
 }
 
+/** The model or the effort of a thread, and what can be chosen instead. */
+export interface PhoneChoice {
+  value: string;
+  choices: { value: string; name: string; description: string | null }[];
+}
+
+/** What the "/" menu of a phone needs of an agent, or of one of its threads (`phones/phone-commands.ts` of the daemon). */
+export interface PhoneCommands {
+  /** The commands that the agent's program lists. */
+  listed: { name: string; description: string; hint: string | null }[];
+  /** Null when there is nothing to choose. */
+  model: PhoneChoice | null;
+  effort: PhoneChoice | null;
+}
+
 /** An agent's sign-in to its Claude or ChatGPT plan, as a phone shows it (`phones/phone-setup.ts` of the daemon). */
 export interface PhonePlan {
   /** The plan that the agent's program uses, or null when it signs in on the computer only. */

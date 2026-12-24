@@ -448,6 +448,51 @@ describe("the Model center of an agent", () => {
     expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-small");
   });
 
+  it.each([["the dashboard", "model-pick", {}], ["a phone", "choice", { what: "model" }]])("keeps a model that %s chose for one thread of a stopped agent with that thread alone", async (_, route, extra) => {
+    const agent = await idle(await newGroup("Stopped choice"));
+    await addKey(agent.id, "sk-ant-api03-stopped-choice-STOP", undefined, "Claude key");
+    const { order } = await center(agent.id);
+    await wake(agent);
+    const first = await client.newSession(agent.id);
+    const second = await client.newSession(agent.id);
+    for (const each of [first, second]) expect(await client.ask(agent.id, each.id, "model")).toBe("fake-claude-large");
+    await client.call("POST", `/api/agents/${agent.id}/stop`);
+
+    await client.call("PUT", `/api/agents/${agent.id}/sessions/${first.id}/${route}`, { ...extra, value: `${order[0]} fake-claude-small` });
+    const view = await client.call<AgentView>("GET", `/api/agents/${agent.id}`);
+    expect(view.state).toBe("stopped");
+    expect(view.modelPicks?.value).toBe(`${order[0]} fake-claude-large`);
+    await wake(agent);
+    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-small");
+    expect(await client.ask(agent.id, second.id, "model")).toBe("fake-claude-large");
+    expect(await ask(agent.id, "model")).toBe("fake-claude-large");
+  });
+
+  it("lets a phone choose for one thread of a running agent, and never start the whole agent again", async () => {
+    const agent = await idle(await newGroup("Phone choice"));
+    await addKey(agent.id, "sk-ant-api03-phone-choice-PHON", undefined, "Claude key");
+    await addKey(agent.id, "sk-proj-phone-choice-openai-PHOP", undefined, "OpenAI key");
+    const { order } = await center(agent.id);
+    await wake(agent);
+    const own = await client.newSession(agent.id);
+    const choice = `/api/agents/${agent.id}/sessions/${own.id}/choice`;
+    await client.call("PUT", choice, { what: "model", value: `${order[0]} fake-claude-small` });
+    expect(await client.ask(agent.id, own.id, "model")).toBe("fake-claude-small");
+    expect((await client.call<AgentView>("GET", `/api/agents/${agent.id}`)).modelPicks?.value).toBe(`${order[0]} fake-claude-large`);
+    // Another key would move the whole agent.
+    await expect(client.call("PUT", choice, { what: "model", value: `${order[1]} fake-gpt` })).rejects.toMatchObject({ status: 400 });
+
+    // An agent that runs on its program's own sign-in uses a key only after a new start, which is for the computer.
+    const bare = await idle(await newGroup("Phone choice without a key"));
+    await wake(bare);
+    const open = await client.newSession(bare.id);
+    await addKey(bare.id, "sk-ant-api03-phone-choice-later-LATE");
+    const later = await center(bare.id);
+    await expect(client.call("PUT", `/api/agents/${bare.id}/sessions/${open.id}/choice`, { what: "model", value: `${later.order[0]} fake-claude-small` })).rejects.toMatchObject({ status: 409 });
+    const threads = await client.call<SessionView[]>("GET", `/api/agents/${bare.id}/sessions`);
+    expect(threads.find((each) => each.id === open.id)?.live).toBe(true);
+  });
+
   it("moves from the model chosen in the chat to the next key in the order at its limit, on that key's first model", async () => {
     const group = await newGroup("Picked fallback");
     const agent = await idle(group);
