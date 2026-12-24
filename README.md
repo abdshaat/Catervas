@@ -148,3 +148,19 @@ No. Catervas runs on your computer and keeps your projects, conversations and si
 Your agents send their work to the company that makes the model, such as Anthropic or OpenAI, and to the services that you connect. Some sign-ins, such as Google and Slack, go through catervas.com, which does not keep them. [What passes through catervas.com](https://docs.catervas.com/guide/own-apps#what-passes-through-catervas-com) gives the details.
 
 </details>
+
+## Thanks
+
+Catervas stands on the work of many open-source projects. Thank you to the people who make them:
+
+- [BlockNote](https://www.blocknotejs.org): the editor for documents
+- [Lucide](https://lucide.dev): the symbols in the dashboard
+- [xterm.js](https://xtermjs.org) and [node-pty](https://github.com/microsoft/node-pty): the terminal of an agent
+- [Fastify](https://fastify.dev): the local server
+- [SQLite](https://www.sqlite.org) and [better-sqlite3](https://github.com/WiseLibs/better-sqlite3): the storage on your computer
+- [Zod](https://zod.dev): the checks of incoming data
+- [discord.js](https://discord.js.org): the connection to Discord
+- [docx](https://docx.js.org) and [pdfmake](https://pdfmake.github.io/docs/): documents as Word and PDF files
+- [VitePress](https://vitepress.dev): the documentation website
+
+The [`package.json`](package.json) files in this repository name every package that we use.
