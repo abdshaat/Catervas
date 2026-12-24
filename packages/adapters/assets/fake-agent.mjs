@@ -826,13 +826,13 @@ async function runPrompt(sessionId, text) {
     case "/echo":
       say(sessionId, rest.join(" "));
       return "end_turn";
-    // Claude Code's bridge (claude-agent-acp 0.116.0) sends the whole answer of such a command two times. The word
-    // without the slash sends the same as an ordinary reply.
+    // Claude Code's bridge (claude-agent-acp 0.116.0) sends the whole answer of such a command two times, the second
+    // with two empty lines at its end. The word without the slash sends the same as an ordinary reply.
     case "/context":
     case "context": {
-      const answer = "## Context Usage\n\n| Category | Tokens |\n| --- | --- |\n| System prompt | 3.1k |\n| Messages | 1.2k |\n| Free space | 195k |\n";
+      const answer = "## Context Usage\n\n| Category | Tokens |\n| --- | --- |\n| System prompt | 3.1k |\n| Messages | 1.2k |\n| Free space | 195k |";
       say(sessionId, answer);
-      say(sessionId, answer);
+      say(sessionId, `${answer}\n\n`);
       return "end_turn";
     }
     // A reply that comes in short pieces, one for each word, as a skill's reply does.

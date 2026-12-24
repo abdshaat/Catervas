@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { AgentEvent } from "@catervas/core";
 import { AcpConnection } from "../src/acp.js";
 
-// claude-agent-acp 0.116.0 sends the answer of a command such as /context two times, as two equal whole messages
-// (checked 24 December 2026 with Claude Code 2.1.354). The stand-in does the same.
+// claude-agent-acp 0.116.0 sends the answer of a command such as /context two times, as two whole messages
+// that differ only in the empty lines at the end (checked 24 December 2026 with Claude Code 2.1.354). The stand-in does the same.
 
 const FAKE = fileURLToPath(new URL("../assets/fake-agent.mjs", import.meta.url));
 const started: { child: ChildProcess; home: string }[] = [];

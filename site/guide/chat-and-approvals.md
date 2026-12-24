@@ -183,20 +183,48 @@ If you disable **Continue after reset**, paused threads wait for your next messa
 
 Claude Code can shorten a conversation after a reply ends. This automatic step leaves the chat idle. If Claude Code prints a notice after this step, the notice shows in the chat, and the chat stays idle. If you send `/compact` yourself, the chat shows the step.
 
-Agent programs understand short commands at the start of a message. Examples are `/compact`, which shortens a long conversation, and `/model`, which switches models. Type `/` in the message box. A list of the commands that the agent's program understands then shows above the box. Type more letters to make the list shorter.
+Agent programs understand short commands at the start of a message. An example is `/compact`, which shortens a long conversation. Type `/` in the message box, or press the button with the slash. A list of commands and skills then shows. The box on Home has the same list, and so does the chat of a stopped agent. A command wakes a stopped agent, as a message does.
+
+Type more letters to find a command by the start of its name, or by the start of a word in its name. For example, `/rev` finds `/code-review`. The commands that you use most come first.
 
 | Key | What it does |
 | --- | --- |
 | Up and down arrows | Move through the list |
-| Tab or Enter | Put the chosen command in the box, ready for anything you want to add after it |
-| Enter, when the box holds the command and anything after it | Send it |
+| Enter | Run the chosen command. If the command needs words after it, Enter puts it in the box, ready for the words |
+| Tab | Put the chosen command in the box, ready for the words |
 | Escape | Close the list |
 
-Catervas sends a command like any other message, and the agent program does what the command says. The program's answer shows in the chat.
+Some commands show a second list. For example, `/model` shows the models, and the one in use has a check mark.
 
-Each program has its own commands, so the list is different for each agent. The list also includes the skills and plugins that the agent has. The list shows after the agent opens its first conversation. Codex writes its skills with a `$` in front of the name, such as `$imagegen`. The list puts them in the box in that form.
+### Commands that Catervas runs
 
-Some commands are useful only in the program's own terminal window, for example commands that change its colours. They are in the list because the program lists them. In the chat, possibly they do nothing useful.
+A few commands belong to the window of a terminal. Catervas does their work in the chat. If the program of the agent lists a command itself, the program runs it. Only `/model` and `/effort` are different: Catervas runs these for each program.
+
+| Command | What it does |
+| --- | --- |
+| `/new`, `/clear` | Open a new thread. The old thread stays in the list |
+| `/resume` | Go back to an earlier thread |
+| `/model`, `/effort` | Change the model or the effort of this thread. On Home, the change is for new threads |
+| `/permissions` | Choose what the agent can do without a question to you. The choice is for all threads of the agent |
+| `/plan` | Make the agent plan first and change nothing. The choice is for all threads of the agent. Words after the command go to the agent as your message |
+| `/status` | Show the model, the mode, the GitHub account and the folder |
+| `/copy` | Copy the last reply. `/copy 2` copies the reply before it |
+| `/export` | Save the thread as a text file |
+| `/help` | Show the keys and these commands |
+
+If you change the model or the effort while the agent writes a reply, the change waits for the end of that reply. A Member of a workspace does not see the commands that change the agent, because only an Owner can change it.
+
+### Commands that the program runs
+
+Catervas sends every other command to the program as you typed it. The answer shows in the chat. If a command does its work without an answer, the chat shows "Done."
+
+Each program has its own commands, so the list is different for each agent. The list also holds the skills and plugins that the agent has. It is empty until the agent opened its first conversation. Codex writes its skills with a `$` in front of the name, such as `$imagegen`. You can also type `$` to see only these.
+
+- **A name that is no command.** Catervas does not send it. The text stays in the box, and a button lets you send it as a message.
+- **A message that starts with a folder**, such as `/home/notes.md is wrong`. Catervas sends it as a message.
+- **`/logout`.** Catervas asks you first, because the agent cannot answer after it.
+- **Attached files.** A built-in command takes no files, so the files stay in the box for your next message. A skill gets the files.
+- **A command while the agent works.** It waits for the end of the reply.
 
 ## The state of an agent
 

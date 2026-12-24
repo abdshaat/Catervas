@@ -174,7 +174,8 @@ export class AcpConnection implements HarnessConnection {
   /**
    * The conversations whose turn began with a command and has said nothing yet but, at most, one whole answer. Claude
    * Code's bridge (claude-agent-acp 0.116.0) sends the answer of a command such as /context two times, one after the
-   * other, and the second must not show. Any other step of the turn ends the watch.
+   * other, and the second, which differs only in the empty lines at its end, must not show. Any other step of the turn
+   * ends the watch.
    */
   private readonly commandAnswers = new Map<string, string | null>();
   /** What each conversation still waits on once its reply has ended. */
@@ -681,11 +682,11 @@ export class AcpConnection implements HarnessConnection {
       return false;
     }
     if (answer === null && said.length >= WHOLE_ANSWER) {
-      this.commandAnswers.set(sessionId, said);
+      this.commandAnswers.set(sessionId, said.trim());
       return false;
     }
     this.commandAnswers.delete(sessionId);
-    return answer === said;
+    return answer === said.trim();
   }
 
   /** The subagent that made each tool call, by the call's id, for the most recent calls. */

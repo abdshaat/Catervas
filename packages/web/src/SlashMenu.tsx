@@ -21,7 +21,7 @@ import {
 } from "./slashCommands";
 import { ago } from "./overview";
 import { store, useCatervas } from "./store";
-import { threadChoices, type ThreadChoice } from "./threadChoices";
+import { sameSource, threadChoices, type ThreadChoice } from "./threadChoices";
 import { exportName, replyToCopy, threadMarkdown } from "./threadExport";
 import { Button } from "./ui";
 
@@ -116,7 +116,11 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
   function valuesOf(own: OwnCommand | null): Value[] | null {
     const from = (choice: ThreadChoice | null): Value[] =>
       (choice?.choices ?? []).map((each) => ({ ...each, id: each.value, current: each.value === choice!.value, ...(each.neverAsks && { warning: NEVER_ASKS }) }));
-    if (own === "model") return from(choices.model);
+    if (own === "model") {
+      // Several keys can offer the same model. The one of the key in use comes first, so that Enter keeps the key.
+      const here = (each: Value) => (choices.model?.route.kind === "pick" && !sameSource(each.id, choices.model.value) ? 1 : 0);
+      return from(choices.model).sort((a, b) => here(a) - here(b));
+    }
     if (own === "effort") return from(choices.effort);
     if (own === "permissions") return from(choices.mode);
     if (own === "resume") {
@@ -213,6 +217,7 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
     switch (own) {
       case "new":
       case "clear":
+        if (opening || session?.status === null) return say({ kind: "words", text: "This thread is new and empty already." });
         // After the box has kept its empty draft, so that a second /new in an empty thread opens no other one.
         setTimeout(() => void store.newChat(agent.id), 0);
         return;
@@ -513,7 +518,7 @@ function CommandAnswer({ answer, program, onClose, onSend }: { answer: Answer; p
 
 function Pairs({ rows, mono = false }: { rows: [string, string][]; mono?: boolean }) {
   return (
-    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+    <dl className="grid grid-cols-[minmax(6.5rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1">
       {rows.map(([name, words]) => (
         <div key={name} className="contents">
           <dt className={mono ? "font-mono text-[12.5px] text-ink" : "text-ink-3"}>{name}</dt>
