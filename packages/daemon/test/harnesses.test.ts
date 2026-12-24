@@ -89,7 +89,7 @@ describe("the list of harnesses", () => {
     expect(harnesses.find((harness) => harness.id === "claude-code")?.effort?.map((level) => level.label)).toEqual(["Low", "Medium", "High", "Extra high"]);
     // The programs that come with Catervas (owner, 21 December 2026), then those of this computer's manifests.
     expect(harnesses.map((harness) => harness.id).slice(0, 2)).toEqual(["claude-code", "codex"]);
-    expect(harnesses.map((harness) => harness.id).sort()).toEqual(["absent", "claude-code", "codex", "toy", "waiting"]);
+    expect(harnesses.map((harness) => harness.id).sort()).toEqual(["absent", "claude-code", "codex", "gemini", "toy", "waiting"]);
   });
 
   it("says which harnesses can run in a container", async () => {
