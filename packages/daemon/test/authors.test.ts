@@ -72,6 +72,23 @@ describe("a message in a workspace several people share", () => {
     // The conversation is named after the words typed, not the line.
     expect((await owner.call<{ id: string; title: string }[]>("GET", `/api/agents/${builder.id}/sessions`)).find((each) => each.id === session.id)?.title).toBe("who");
   });
+
+  it("gives a command to the program as it was typed, and keeps the note on the people for the first real message", async () => {
+    const session = await omar.newSession(builder.id);
+    // With a line above it, the program would read the command as ordinary words.
+    expect(await omar.ask(builder.id, session.id, "/echo two words")).toBe("two words");
+    expect(await omar.ask(builder.id, session.id, "who")).toBe("from Omar Haddad (Member)");
+    const events = await owner.events(builder.id);
+    const texts = userText(events, session.id);
+    expect(texts[0]).toBe("/echo two words");
+    expect(texts[1]).toContain('(The people of the workspace "Launch team"');
+    // The chat still shows who sent the command.
+    const users = buildTranscript(events, session.id).items.filter((item) => item.kind === "user");
+    expect(users.map((item) => (item.kind === "user" ? [item.text, item.author?.name] : null))).toEqual([
+      ["/echo two words", "Omar Haddad"],
+      ["who", "Omar Haddad"],
+    ]);
+  });
 });
 
 describe("a message in a workspace of one person", () => {
