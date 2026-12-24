@@ -704,7 +704,11 @@ export class AcpConnection implements HarnessConnection {
     if (kind === "tool_call_update" && claudeCode?.toolResponse !== undefined && typeof claudeCode.parentToolUseId !== "string") {
       this.waiting.toolResult(sessionId, typeof claudeCode.toolName === "string" ? claudeCode.toolName : null, claudeCode.toolResponse, update.rawInput ?? null);
     }
-    if (kind === "agent_message_chunk" || kind === "agent_thought_chunk" || kind === "tool_call") {
+    // A notice that the bridge writes itself (`_meta.claudeCode.kind`: "informational" for a warning of Claude Code,
+    // "mcpServerStatus" for a connector) is chat text with no model turn. It can come after the bridge compacted an idle
+    // conversation, and no usage update with a cost follows it, so nothing would end a turn that it opened.
+    const notice = kind === "agent_message_chunk" && typeof claudeCode?.kind === "string";
+    if ((kind === "agent_message_chunk" && !notice) || kind === "agent_thought_chunk" || kind === "tool_call") {
       this.waiting.activity(sessionId, this.prompting.has(sessionId));
     }
     if (kind === "usage_update" && update.cost !== undefined) {

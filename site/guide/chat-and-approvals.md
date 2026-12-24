@@ -181,7 +181,7 @@ If you disable **Continue after reset**, paused threads wait for your next messa
 
 ## The agent program's own commands
 
-Claude Code can shorten a conversation after a reply ends. This automatic step leaves the chat idle. If you send `/compact` yourself, the chat shows the step.
+Claude Code can shorten a conversation after a reply ends. This automatic step leaves the chat idle. If Claude Code prints a notice after this step, the notice shows in the chat, and the chat stays idle. If you send `/compact` yourself, the chat shows the step.
 
 Agent programs understand short commands at the start of a message. Examples are `/compact`, which shortens a long conversation, and `/model`, which switches models. Type `/` in the message box. A list of the commands that the agent's program understands then shows above the box. Type more letters to make the list shorter.
 
