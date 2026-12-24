@@ -104,6 +104,16 @@ export interface WaitingSignIn extends Pick<ModelSignIn, "page" | "code"> {
   codePage?: string | null;
   /** The code is the only way: the page cannot come back to the program, as for an agent in a container. */
   byCode?: true;
+  /** Claude's words when it asked again for the code, for example for one that is not whole. */
+  codeProblem?: string;
+}
+
+/**
+ * Whether a sent code still waits for Claude's answer, so that the box stays closed. Claude asks again for a code
+ * that is not whole, and the person then pastes once more. Catervas takes the words away when the next code goes.
+ */
+export function awaitsAnswer(sent: boolean, signingIn: WaitingSignIn | null | undefined): boolean {
+  return sent && !signingIn?.codeProblem;
 }
 
 /** Whether the box for a pasted code shows: after the person asked for it, or at once where the code is the only way. */

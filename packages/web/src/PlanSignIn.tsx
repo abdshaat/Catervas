@@ -2,7 +2,7 @@ import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { CopyButton } from "./CopyButton";
 import { inDesktopApp } from "./desktopApp";
-import { QUICK_WORDS as WORDS, pageToOpen, showsCodeBox, waitingWords, type WaitingSignIn } from "./quickStartLogic";
+import { QUICK_WORDS as WORDS, awaitsAnswer, pageToOpen, showsCodeBox, waitingWords, type WaitingSignIn } from "./quickStartLogic";
 import { store } from "./store";
 import { Button, buttonClass, FIELD } from "./ui";
 
@@ -25,7 +25,11 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const codeId = useId();
+  const problemId = useId();
   const page = signingIn?.page ?? null;
+  // Claude asks again for a code that is not whole. The box then opens again, with Claude's words under it.
+  const waits = awaitsAnswer(sent, signingIn);
+  const codeProblem = signingIn?.codeProblem;
 
   useEffect(() => {
     const next = pageToOpen(signingIn, opened.current);
@@ -101,11 +105,28 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
             )}
           </label>
           <span className="mt-1 flex gap-2">
-            <input id={codeId} type="password" autoComplete="off" spellCheck={false} autoFocus value={code} disabled={sent} onChange={(event) => setCode(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />
-            <Button type="submit" disabled={code.trim().length < 4 || sent} aria-busy={sent}>
+            <input
+              id={codeId}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              value={code}
+              disabled={waits}
+              aria-invalid={codeProblem ? true : undefined}
+              aria-describedby={codeProblem ? problemId : undefined}
+              onChange={(event) => setCode(event.target.value)}
+              className={`${FIELD} min-w-0 flex-1`}
+            />
+            <Button type="submit" disabled={code.trim().length < 4 || waits} aria-busy={waits}>
               Continue
             </Button>
           </span>
+          {codeProblem && (
+            <p id={problemId} role="alert" className="mt-1.5 text-[12px] text-pretty text-fail-ink">
+              {codeProblem}
+            </p>
+          )}
         </form>
       )}
     </div>

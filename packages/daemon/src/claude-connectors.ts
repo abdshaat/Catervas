@@ -214,7 +214,17 @@ export interface ClaudeConnectorsHost {
 }
 
 interface Live {
-  signingIn: { terminal: AgentTerminal; page: string | null; codePage: string | null; byCode: boolean; end: (problem: string | null) => void } | null;
+  signingIn: {
+    terminal: AgentTerminal;
+    page: string | null;
+    codePage: string | null;
+    byCode: boolean;
+    /** The code that waits for the program's answer, with what the program printed since it went. */
+    sent: { code: string; printed: string } | null;
+    /** The program's words when it asked again for the code. */
+    codeProblem: string | null;
+    end: (problem: string | null) => void;
+  } | null;
   /** Counts the reads under way. */
   reading: number;
   problem: string | null;
@@ -267,7 +277,14 @@ export class ClaudeConnectors {
       connectors: saved.connectors.map(({ id, name, url, state }) => ({ id, name, service: serviceOf({ name, url }, saved.connectors), address: address(id), state, on: on.has(id), usedBy: usedBy(id) })),
       checkedAt: saved.checkedAt,
       checking: live.reading > 0,
-      signingIn: live.signingIn ? { page: live.signingIn.page, codePage: live.signingIn.codePage, ...(live.signingIn.byCode && { byCode: true as const }) } : null,
+      signingIn: live.signingIn
+        ? {
+            page: live.signingIn.page,
+            codePage: live.signingIn.codePage,
+            ...(live.signingIn.byCode && { byCode: true as const }),
+            ...(live.signingIn.codeProblem !== null && { codeProblem: live.signingIn.codeProblem }),
+          }
+        : null,
       problem: live.problem,
       justAdded: live.justAdded,
       nothingNew: live.nothingNew,
@@ -346,6 +363,8 @@ export class ClaudeConnectors {
       page: null as string | null,
       codePage: null as string | null,
       byCode: pages === null,
+      sent: null as { code: string; printed: string } | null,
+      codeProblem: null as string | null,
       end: (problem: string | null) => {
         if (live.signingIn !== state) return;
         live.signingIn = null;
@@ -361,6 +380,17 @@ export class ClaudeConnectors {
     live.signingIn = state;
     terminal.onData((data) => {
       printed = (printed + data).slice(-8192);
+      if (state.sent !== null) {
+        // Claude Code does not end its sign-in for a code that is not whole. It says so and asks again (seen on
+        // 24 December 2026), and without this the person's box would wait for an answer that never comes.
+        state.sent.printed = (state.sent.printed + data).slice(-4096);
+        const refused = askedAgain(state.sent.printed, state.sent.code);
+        if (refused !== null) {
+          state.sent = null;
+          state.codeProblem = refused;
+          this.host.changed(agentId);
+        }
+      }
       if (state.codePage !== null) return;
       // The page is printed on a line of its own, so it is whole once the next line began.
       const found = /(https:\/\/\S+)\r?\n/.exec(stripVTControlCharacters(printed))?.[1];
@@ -394,6 +424,9 @@ export class ClaudeConnectors {
     const { signingIn } = this.of(agentId);
     if (!signingIn) throw new CatervasError(409, "No sign-in waits for a code. Press Sign in to Claude first.");
     if (/[\s\p{Cc}]/u.test(code)) throw new CatervasError(400, "That is not a code from Claude's page.");
+    // This code waits for its own answer, so the words about the code before it go.
+    signingIn.sent = { code, printed: "" };
+    signingIn.codeProblem = null;
     signingIn.terminal.write(`${code}\r`);
     return this.view(agentId);
   }
@@ -621,6 +654,24 @@ function pageIn(file: string): string | null {
     return null;
   }
   return lines.find(isSignInPage) ?? null;
+}
+
+/** The words with which Claude Code asks for the code that its page shows. */
+const CODE_QUESTION = "Paste code here";
+const NOT_TAKEN = "Claude did not take that code. Copy all of the code from Claude's page, then paste it again.";
+
+/**
+ * What Claude Code said about a code when it asks for the code again, from what it printed since the code went. Null
+ * while it did not ask again: then the code is on its way to Anthropic, and the program ends with the answer. The
+ * terminal repeats the code that it got, and that line is never part of the words.
+ */
+export function askedAgain(printedSince: string, code: string): string | null {
+  const text = stripVTControlCharacters(printedSince);
+  const at = text.lastIndexOf(CODE_QUESTION);
+  // The question on a line of its own, after the line that the code ended.
+  if (at === -1 || !text.slice(0, at).includes("\n")) return null;
+  const lines = text.slice(0, text.lastIndexOf("\n", at)).split(/\r?\n/).map((line) => line.trim());
+  return lines.filter((line) => line !== "" && !line.includes(code)).join(" ") || NOT_TAKEN;
 }
 
 function isSignInPage(address: string): boolean {

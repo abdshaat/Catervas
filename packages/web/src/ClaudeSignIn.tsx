@@ -1,6 +1,7 @@
 import type { ClaudeConnectorsView } from "@catervas/core";
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useId, useState } from "react";
+import { awaitsAnswer } from "./quickStartLogic";
 import { store, useCatervas } from "./store";
 import { Button, FIELD } from "./ui";
 
@@ -63,10 +64,13 @@ export function waitingWords({ page, byCode }: Pick<NonNullable<ClaudeConnectors
  * A sign-in that waits for the person: its page again, and for a browser on another computer the page that shows a
  * code. With `byCode` the code is the only way, so the box for it stands alone.
  */
-export function ClaudeSignInWaiting({ agentId, page, codePage, byCode }: { agentId: string } & NonNullable<ClaudeConnectorsView["signingIn"]>) {
+export function ClaudeSignInWaiting({ agentId, page, codePage, byCode, codeProblem }: { agentId: string } & NonNullable<ClaudeConnectorsView["signingIn"]>) {
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const codeId = useId();
+  const problemId = useId();
+  // Claude asks again for a code that is not whole. The box then opens again, with Claude's words under it.
+  const waits = awaitsAnswer(sent, { page, codePage, ...(codeProblem !== undefined && { codeProblem }) });
   return (
     <div className="space-y-3" aria-live="polite">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]">
@@ -108,11 +112,26 @@ export function ClaudeSignInWaiting({ agentId, page, codePage, byCode }: { agent
             )}
           </label>
           <span className="flex max-w-md items-center gap-2">
-            <input id={codeId} className={`${FIELD} min-w-0 flex-1`} autoComplete="off" spellCheck={false} value={code} disabled={sent} onChange={(event) => setCode(event.target.value)} />
-            <Button type="submit" disabled={code.trim().length < 4 || sent} aria-busy={sent}>
+            <input
+              id={codeId}
+              className={`${FIELD} min-w-0 flex-1`}
+              autoComplete="off"
+              spellCheck={false}
+              value={code}
+              disabled={waits}
+              aria-invalid={codeProblem ? true : undefined}
+              aria-describedby={codeProblem ? problemId : undefined}
+              onChange={(event) => setCode(event.target.value)}
+            />
+            <Button type="submit" disabled={code.trim().length < 4 || waits} aria-busy={waits}>
               Continue
             </Button>
           </span>
+          {codeProblem && (
+            <p id={problemId} role="alert" className="text-[12px] text-pretty text-fail-ink [overflow-wrap:anywhere]">
+              {codeProblem}
+            </p>
+          )}
         </form>
       )}
     </div>
