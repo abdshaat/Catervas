@@ -156,34 +156,14 @@ export interface HarnessOption {
   }[];
 }
 
-/**
- * Claude Code lists its recommended model twice: once as "Default
- * (recommended)", whose description names the model it stands for, and once
- * under that model's own name. The first entry is dropped, and when it is the
- * choice in effect, the model it stands for is shown as chosen instead, since
- * it is the same model. An entry whose model cannot be found among the other
- * choices is kept, so no choice is ever lost.
- */
-export function withoutRecommendedTwin(option: HarnessOption): HarnessOption {
-  if (option.category !== "model") return option;
-  const standIn = option.choices.find((choice) => choice.value === "default");
-  const named = standIn?.description?.trim().toLowerCase();
-  if (!standIn || !named) return option;
-  const others = option.choices.filter((choice) => choice !== standIn);
-  const exact = others.filter((choice) => {
-    const value = choice.value.toLowerCase();
-    const name = choice.name.toLowerCase();
-    return value === named || name === named || name.startsWith(`${named} `);
-  });
-  // The description may also be a full model name, such as "claude-sonnet-5-5".
-  const words = named.split(/[^a-z0-9]+/);
-  const loose = others.filter((choice) => words.includes(choice.value.toLowerCase()));
-  const twins = exact.length > 0 ? exact : loose;
-  if (twins.length !== 1) return option;
+/** A recommendation describes the default. It is never evidence of a named selection. */
+export function withAutomaticModel(option: HarnessOption): HarnessOption {
+  if (option.category !== "model" && option.id !== "model") return option;
   return {
     ...option,
-    value: option.value === standIn.value ? twins[0]!.value : option.value,
-    choices: others,
+    choices: option.choices.map(choice => choice.value === "default"
+      ? { ...choice, name: "Default (automatic)", description: null }
+      : choice),
   };
 }
 

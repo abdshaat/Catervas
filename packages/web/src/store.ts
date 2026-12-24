@@ -1285,6 +1285,8 @@ class Store {
       const list = this.state.sessions[agentId];
       if (list) this.set({ sessions: { ...this.state.sessions, [agentId]: list.map((each) => (each.id === sessionId ? view : each)) } });
     }
+    if (view && !view.modelPause) this.sendWaiting(agentId, sessionId);
+    if (!view) await this.loadSessions(agentId);
     return view !== undefined;
   }
 
@@ -1621,6 +1623,7 @@ class Store {
     const sessions = this.state.sessions[agentId] ?? [];
     const selected = sessions.find((session) => session.id === sessionId);
     // A conversation from before a restart is carried on where the harness can pick it up again.
+    if (selected?.modelPause) return null;
     const target =
       selected?.live || selected?.resumable ? selected.id : await this.newSession(agentId);
     if (!target) return null;
@@ -1823,6 +1826,7 @@ class Store {
   private sendWaiting(agentId: string, sessionId: string): void {
     const key = `${agentId} ${sessionId}`;
     if (this.isLocal(sessionId) || this.deleting.has(sessionId)) return;
+    if (this.state.sessions[agentId]?.find(row => row.id === sessionId)?.modelPause) return;
     const first = this.state.waiting[key]?.[0];
     const held = this.heldChoices.get(key);
     if ((!first && !held) || this.sending.has(key) || this.state.submitting[key]) return;
