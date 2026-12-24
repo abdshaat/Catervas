@@ -222,6 +222,14 @@ export class AcpConnection implements HarnessConnection {
     this.supportsSystemPrompt =
       typeof sessionCapabilities === "object" && sessionCapabilities !== null && "systemPrompt" in sessionCapabilities;
     const methods = Array.isArray(result?.authMethods) ? result.authMethods : [];
+    if (this.harnessId === "gemini") {
+      if (!methods.some((method: any) => method?.id === "gemini-api-key")) {
+        throw new Error("Update Antigravity CLI to a version that supports Gemini API keys over ACP.");
+      }
+      // Never offer a personal account or let the daemon retry a rejected key with another method.
+      await this.request("authenticate", { methodId: "gemini-api-key" });
+      return;
+    }
     this.methods = methods
       .filter((method: any) => method && typeof method.id === "string")
       .map((method: any) => ({
@@ -242,6 +250,7 @@ export class AcpConnection implements HarnessConnection {
   }
 
   async signIn(methodId: string, request?: { method: string; params: Record<string, unknown> }): Promise<void> {
+    if (this.harnessId === "gemini") throw new Error("Use the Gemini API key in the Model center.");
     if (!request) {
       await this.request("authenticate", { methodId });
       return;
@@ -355,6 +364,27 @@ export class AcpConnection implements HarnessConnection {
     };
   }
 
+  /** Apply the same Gemini restriction to new, restored and asynchronously updated model lists. */
+  private options(raw: unknown): HarnessOption[] {
+    const options = readOptions(raw);
+    if (this.harnessId !== "gemini") return options;
+    for (const option of options) {
+      if (option.id === "thought_level") option.category = "thought_level";
+      if (option.id !== "model" && option.category !== "model") continue;
+      option.category = "model";
+      option.choices = option.choices.filter(({ value }) => /^(?:models\/)?gemini[-.\d]/i.test(value));
+    }
+    return options;
+  }
+
+  private checkModel(options: HarnessOption[], wanted?: string): void {
+    if (this.harnessId !== "gemini") return;
+    const model = options.find(option => option.id === "model");
+    if (!model || !model.choices.some(choice => choice.value === (wanted ?? model.value))) {
+      throw new Error("This Gemini model is unavailable. Choose another Gemini model in the thread.");
+    }
+  }
+
   /** Apply the agent's chosen options to a conversation, and report the options as they then are. */
   private async applySettings(
     sessionId: string,
@@ -362,7 +392,8 @@ export class AcpConnection implements HarnessConnection {
     settings: Record<string, string>,
     force: readonly string[] = [],
   ): Promise<HarnessOption[]> {
-    let options = readOptions(reported);
+    let options = this.options(reported);
+    this.checkModel(options, settings.model);
     // Apply the agent's chosen options where the harness offers that choice. Each option is read again from the
     // latest list, because one choice can change another's: model choices can follow a service, so a
     // conversation moved to another service is given a model of that service.
@@ -380,7 +411,7 @@ export class AcpConnection implements HarnessConnection {
           configId: option.id,
           value: wanted,
         });
-        const updated = readOptions(changed?.configOptions);
+        const updated = this.options(changed?.configOptions);
         if (updated.length > 0) options = updated;
       } catch (error) {
         this.emit(sessionId, {
@@ -389,13 +420,29 @@ export class AcpConnection implements HarnessConnection {
         });
       }
     }
+    this.checkModel(options);
+    if (this.harnessId === "gemini" && settings.model && !options.some(o => o.id === "model" && o.value === settings.model)) {
+      throw new Error("Antigravity CLI did not confirm the selected Gemini model.");
+    }
     return options;
   }
 
   /** Change one option in an open conversation, and report the options as they then are. */
   async setOption(sessionId: string, configId: string, value: string): Promise<HarnessOption[]> {
+    if (this.harnessId === "gemini") {
+      const option = this.known.get(sessionId)?.find(each => each.id === configId);
+      if (!option?.choices.some(choice => choice.value === value)) throw new Error("Choose an available Gemini option.");
+    }
     const changed = await this.request("session/set_config_option", { sessionId, configId, value });
-    return this.remember(sessionId, readOptions(changed?.configOptions));
+    const options = this.options(changed?.configOptions);
+    if (this.harnessId === "gemini") {
+      this.known.set(sessionId, options);
+      this.checkModel(options);
+      if (configId === "model" && !options.some(o => o.id === "model" && o.value === value)) {
+        throw new Error("Antigravity CLI did not confirm the selected Gemini model.");
+      }
+    }
+    return this.remember(sessionId, options);
   }
 
   /** Keep the options a conversation was last known to have, so a change the harness makes itself can be told apart. */
@@ -414,7 +461,7 @@ export class AcpConnection implements HarnessConnection {
     const before = this.known.get(sessionId) ?? [];
     let after: HarnessOption[];
     if (update.sessionUpdate === "config_option_update") {
-      after = readOptions(update.configOptions);
+      after = this.options(update.configOptions);
     } else {
       const mode = typeof update.currentModeId === "string" ? update.currentModeId : null;
       if (mode === null) return;
@@ -424,7 +471,7 @@ export class AcpConnection implements HarnessConnection {
           : option,
       );
     }
-    if (after.length === 0 || JSON.stringify(after) === JSON.stringify(before)) return;
+    if ((after.length === 0 && this.harnessId !== "gemini") || JSON.stringify(after) === JSON.stringify(before)) return;
     this.known.set(sessionId, after);
     this.emit(sessionId, { type: "options.update", options: after });
   }
@@ -435,6 +482,7 @@ export class AcpConnection implements HarnessConnection {
     this.prompting.add(sessionId);
     if (isCommandText(text)) this.commandAnswers.set(sessionId, null);
     try {
+      this.checkModel(this.known.get(sessionId) ?? []);
       const result = await this.promptOrPickUp(sessionId, text);
       this.prompting.delete(sessionId);
       this.waiting.cycleEnded(sessionId);
@@ -466,7 +514,7 @@ export class AcpConnection implements HarnessConnection {
       return await send();
     } catch (error) {
       const opened = this.opened.get(sessionId);
-      if (!this.canLoad || !opened || !FORGOTTEN.test((error as Error).message)) throw error;
+      if (this.harnessId === "gemini" || !this.canLoad || !opened || !FORGOTTEN.test((error as Error).message)) throw error;
       try {
         await this.loadSession(sessionId, opened.cwd, opened.settings, opened.conversation, opened.extraServers);
       } catch (loadError) {

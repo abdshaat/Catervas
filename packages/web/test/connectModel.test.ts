@@ -30,6 +30,11 @@ describe("the key field of the panel Connect to a model", () => {
 });
 
 describe("when the chat shows the panel", () => {
+  it("offers Google keys for Gemini", () => {
+    const gemini = center(null, "agt_1", ["google"]);
+    expect(needsModel(agent({ harness: { id: "gemini" } }), gemini)).toBe(true);
+    expect(connectableKinds(gemini)).toEqual(["google"]);
+  });
   it("shows it for an agent with no model, with what its program can use", () => {
     expect(needsModel(agent(), center(null))).toBe(true);
     expect(connectableKinds(center(null))).toEqual(["anthropic", "claude"]);

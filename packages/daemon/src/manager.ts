@@ -27,6 +27,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   bridgeDir,
+  answersYes,
   ensureBridge,
   builtinAdapters,
   getAdapter,
@@ -1312,7 +1313,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       throw error;
     }
     // An agent that only runs jobs waits, stopped, for its first run.
-    if (input.start && !spec.jobsOnly) await this.start(spec.id);
+    if (input.start && !spec.jobsOnly && spec.harness.id !== "gemini") await this.start(spec.id);
     return this.get(spec.id);
   }
 
@@ -1563,7 +1564,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // An agent in no workspace has jobs of its own, and the copy gets a copy of each, switched off. A copy in a
     // workspace already sees the workspace's jobs.
     if (!spec.group) this.copyOwnJobs(copy.id, spec.ownerId, this.ownJobs(id));
-    return this.start(copy.id);
+    return spec.harness.id === "gemini" ? this.get(copy.id) : this.start(copy.id);
   }
 
   // ---- connectors and skills --------------------------------------------
@@ -1839,7 +1840,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The agent works without it, and the person can give it from the Ecosystems tab.
       console.error(`Could not give ${made.name} the ecosystem "${space.ecosystem}": ${(error as Error).message}`);
     }
-    if (start) await this.start(made.id);
+    if (start && plan.harness !== "gemini") await this.start(made.id);
     return this.get(made.id);
   }
 
@@ -5057,7 +5058,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const onCenter = this.modelInUse.has(record.spec.id) || this.modelPicks(record.spec) !== undefined;
     for (const option of options) {
       if (!isThreadOption(option) || typeof option.value !== "string" || option.value === "") continue;
-      if (onCenter && isModelOption(option)) {
+      if (onCenter && record.spec.harness.id !== "gemini" && isModelOption(option)) {
         const inUse = this.modelInUse.get(record.spec.id);
         // A thread that chose a model of another key keeps that choice while it runs on this key, so that it goes
         // back to its model when the agent goes back to that key.
@@ -5127,6 +5128,24 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
 
       const { adapter, detected } = await this.usable(spec.harness.id, spec.runtime.type);
+      if (adapter.id === "gemini") {
+        if (!this.modelCenterSource(spec, adapter, true, preferSource)) {
+          throw new CatervasError(409, "Add a Gemini API key in this agent’s Model center before you start Gemini.");
+        }
+        const settings = this.harnessFiles(id).find(file => file.id === "settings")?.content;
+        let provider: unknown;
+        try {
+          provider = JSON.parse(settings || "{}").modelProvider;
+        } catch {
+          throw new CatervasError(409, "Check the JSON in Gemini settings.");
+        }
+        if (settings == null || (provider !== undefined && provider !== "gemini")) {
+          throw new CatervasError(409, "Set modelProvider to gemini in the agent’s settings.");
+        }
+        if (!await answersYes(detected.path, ["acp", "--help"], { home: agentPaths(id, this.catervasHome).home, env: this.host.env })) {
+          throw new CatervasError(409, "Update Antigravity CLI to a version that supports ACP.");
+        }
+      }
       this.setState(id, "starting");
       try {
         await runtime.prepare(spec);
@@ -5160,6 +5179,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // When every source it can use rests at its limit, it starts on the one whose rest ends first rather than
         // with no key at all (owner's fault of 19 December 2026).
         const fromCenter = this.modelCenterSource(spec, adapter, true, preferSource);
+        if (adapter.id === "gemini" && !fromCenter) {
+          throw new CatervasError(409, "Add a Gemini API key in this agent’s Model center before you start Gemini.");
+        }
         if (fromCenter) await this.launchWithModelSource(spec, adapter, launch, view, fromCenter);
         else {
           this.modelInUse.delete(id);

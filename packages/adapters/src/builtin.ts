@@ -16,7 +16,7 @@ const CLAUDE_EFFORT = [
 ];
 
 // Claude Code comes first: the first installed program in this list is the one a new workspace's agent runs on when
-// the person has no agent yet (owner, 21 December 2026: Catervas supports Claude Code and Codex only, for now).
+// the person has no agent yet (owner, 21 December 2026: Catervas supports Claude Code and Codex were the first two programs).
 const MANIFESTS: HarnessManifestInput[] = [
   {
     id: "claude-code",
@@ -217,6 +217,33 @@ const MANIFESTS: HarnessManifestInput[] = [
         { path: "prompts", label: "prompt" },
       ],
     },
+  },
+  {
+    id: "gemini",
+    displayName: "Gemini",
+    description: "Gemini models through Google’s Antigravity CLI. Add a Gemini API key in the Model center.",
+    binaries: ["agy"],
+    install: { command: "curl -fsSL https://antigravity.google/cli/install.sh | bash", docs: "https://antigravity.google/docs/cli/" },
+    launch: { kind: "binary", args: ["acp"] },
+    env: { HOME: "{{profile}}" },
+    skillsDir: "{{profile}}/.gemini/antigravity-cli/skills",
+    files: [
+      { path: "{{profile}}/.gemini/GEMINI.md", label: "Instructions", description: "Instructions for every Gemini thread." },
+      {
+        path: "{{profile}}/.gemini/antigravity-cli/settings.json",
+        label: "Settings",
+        description: "Antigravity CLI settings for this agent. Keep modelProvider set to gemini.",
+        format: "json",
+        defaults: { modelProvider: "gemini" },
+      },
+    ],
+    modelKinds: {
+      google: {
+        env: "GEMINI_API_KEY",
+        proxy: { hostEnv: "GOOGLE_GEMINI_BASE_URL", upstream: "https://generativelanguage.googleapis.com", auth: "x-goog-api-key", keyStart: "AIza" },
+      },
+    },
+    askMode: { option: "mode", value: "default", neverAsks: [] },
   },
 ];
 

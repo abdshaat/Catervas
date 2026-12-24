@@ -13,7 +13,7 @@ describe("the agent programs that come with Catervas", () => {
   it("take only the Model center kinds they can think with", () => {
     expect(Object.keys(getAdapter("claude-code")!.modelKinds!).sort()).toEqual(["anthropic", "claude"]);
     expect(Object.keys(getAdapter("codex")!.modelKinds!)).toEqual(["chatgpt"]);
-    expect(getAdapter("gemini")?.modelKinds).toEqual({ google: { env: "GEMINI_API_KEY" } });
+    expect(getAdapter("gemini")?.modelKinds).toEqual({ google: { env: "GEMINI_API_KEY", proxy: { hostEnv: "GOOGLE_GEMINI_BASE_URL", upstream: "https://generativelanguage.googleapis.com", auth: "x-goog-api-key", keyStart: "AIza" } } });
   });
 });
 
