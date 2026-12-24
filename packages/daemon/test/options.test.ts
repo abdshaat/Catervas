@@ -66,10 +66,14 @@ describe("a harness's own options", () => {
     expect((await client.agent(agent.id)).options[0]!.value).toBe("large");
   });
 
-  it("ignore a choice the harness does not offer", async () => {
+  it("never send an unavailable model or silently use the default", async () => {
     const agent = await client.createAgent();
     await choose(agent.id, { model: "enormous", unknown: "x" });
-    expect(await modelOf(agent.id)).toBe("small");
+    const thread = await client.newSession(agent.id);
+    expect(thread.modelPause).toMatchObject({ wanted: "enormous" });
+    await expect(client.prompt(agent.id, thread.id, "model")).rejects.toMatchObject({ status: 412 });
+    await setThreadOption(agent.id, thread.id, "model", "default");
+    expect(await client.ask(agent.id, thread.id, "model")).toBe("small");
   });
 
   it("carry over to a duplicate", async () => {

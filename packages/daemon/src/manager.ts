@@ -5029,6 +5029,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (record.epoch !== session.epoch || this.record(agentId).epoch !== session.epoch) {
       throw new CatervasError(412, "The thread changed. Send the message again.");
     }
+    const offered = this.live.get(agentId)?.threadOptions.get(id)?.find(isModelOption);
+    if (offered && !offered.choices.some(item => item.value === choice.value)) {
+      this.holdModel(agentId, id, offered.value);
+      throw new CatervasError(412, "The program no longer offers this model. Choose a model to continue.");
+    }
     this.checkingModel.add(id);
     try {
       await this.giveThreadOption(record, session, choice.configId, choice.value, true);
@@ -5827,7 +5832,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const wanted = choices.model ?? settings[key] ?? model?.value;
       if (wanted) {
         this.store.setSessionChoice(agentId, id, key, wanted);
-        this.store.setSessionChoice(agentId, id, MODEL_CHECK, READY);
+        const current = options?.find(isModelOption);
+        const confirmed = current?.value === wanted && current.choices.some(item => item.value === wanted);
+        const status = confirmed ? READY : current?.value ? "reported:" + current.value : UNKNOWN;
+        this.store.setSessionChoice(agentId, id, MODEL_CHECK, status);
       }
     }
     this.noteThreadChoices(record, session.id, options);
