@@ -10,6 +10,7 @@ import {
   type LiveMessage,
   type PhoneQuestion,
 } from "@catervas/remote";
+import { buildTranscript } from "../chatLogic";
 import { Logo, Cato } from "../ui";
 import { setThemeChoice } from "../theme";
 import type { Session, BrowserAccess } from "./browser";
@@ -19,16 +20,6 @@ type History = { events: StoredEvent[]; more: boolean };
 type Place = { agentId: string; sessionId: string };
 const merge = (before: StoredEvent[], after: StoredEvent[]) =>
   Array.from(new Map([...before, ...after].map((e) => [e.seq, e])).values()).sort((a, b) => a.seq - b.seq);
-function paragraphs(events: StoredEvent[]) {
-  const rows: { key: number; role: string; text: string }[] = [];
-  for (const { seq, event } of events) {
-    if (event.type !== "message.delta" || event.parent) continue;
-    const last = rows.at(-1);
-    if (last && last.role === event.role && event.role === "assistant") last.text += event.text;
-    else rows.push({ key: seq, role: event.role, text: event.text });
-  }
-  return rows;
-}
 const label = (state: LinkState) =>
   ({
     connecting: "Connecting",
@@ -267,7 +258,9 @@ export function Workspace({ session, access, problem }: { session: Session; acce
       atEnd.current = true;
     });
   }
-  const rows = paragraphs(events);
+  const rows = buildTranscript(events,place?.sessionId??"").items.flatMap(item =>
+    item.kind === "assistant" || item.kind === "user" ? [{key:item.key,role:item.kind,text:item.text}] : []
+  );
   const locked = busy || !online;
   return (
     <div className="desk" data-sidebar={sidebar}>
@@ -356,7 +349,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                   : !navigator.onLine
                     ? "This device is offline."
                     : "We cannot reach " + computer + ". Check that it is awake and Catervas is open.")}{" "}
-            {state === "removed" ? <a href="/dashboard">Sign in</a> : <button onClick={() => link?.wake()}>Try again</button>}
+            {state === "removed" ? <a href="/dashboard/login">Sign in</a> : <button onClick={() => link?.wake()}>Try again</button>}
           </div>
         )}
         {error && (

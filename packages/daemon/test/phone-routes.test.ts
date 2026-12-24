@@ -184,3 +184,13 @@ it("keeps the private workspace briefing out of remote messages and history", ()
   expect(phoneEvent(stored).event).toMatchObject({text:"Check links"});
   expect(phoneLive({...stored,type:"event",agentId:"a"})?.event).toMatchObject({text:"Check links"});
 });
+
+it("restricts dashboard messages to text and decisions to their exact action", async () => {
+  const { dashboardBody } = await import("../src/phones/phone-routes.js");
+  const prompt = "POST /api/agents/:id/sessions/:session/prompt";
+  expect(dashboardBody(prompt, {text:"Hello"})).toBe(true);
+  expect(dashboardBody(prompt, {text:"Hello", files:["file"]})).toBe(false);
+  expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no"})).toBe(true);
+  expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no", remember:true})).toBe(false);
+  expect(dashboardBody("POST /api/agents/:id/sessions", {mode:"auto"})).toBe(false);
+});

@@ -67,7 +67,7 @@ function Dashboard() {
       window.removeEventListener("focus", focus);
     };
   }, [attempt]);
-  if (ready?.session.main?.key) return <Workspace key={ready.session.id + ready.session.main.key} {...ready} problem={error} />;
+  if (ready?.session.main?.key) return <Workspace key={ready.session.id + ready.session.main.id} {...ready} problem={error} />;
   const main = ready?.session.main;
   return (
     <main className="desk-wait">
@@ -100,7 +100,7 @@ function Dashboard() {
             Get Catervas
           </a>
         )}
-        {expired ? <a href="/dashboard">Sign in</a> : <button onClick={() => retry((n) => n + 1)}>Try again</button>}
+        {expired ? <a href="/dashboard/login">Sign in</a> : <button onClick={() => retry((n) => n + 1)}>Try again</button>}
         {ready && (
           <button onClick={() => void ready.access.remove(ready.session.id).catch(() => setError("Sign-out failed. Try again."))}>Sign out</button>
         )}

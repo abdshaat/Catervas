@@ -224,6 +224,7 @@ export class CatervasAccount {
     this.attempt++;
     this.pending = { privateJwk: privateKey.export({ format: "jwk" }), verifier, state, name };
     const ask = new URLSearchParams({
+      access: "dashboard",
       installation: this.installation,
       key: b64(JSON.stringify({ kty, crv, x, y })),
       name,

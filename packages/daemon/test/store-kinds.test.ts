@@ -82,3 +82,22 @@ describe("the store's three kinds of data", () => {
     store.close();
   });
 });
+
+it("retains the result of a browser action across restarts without repeating unfinished work", () => {
+  home = tempHome();
+  const file = path.join(home, "catervas.db");
+  const store = new Store(file);
+  try {
+    expect(store.account.claimBrowserAction("device", "send", "identity")).toBe(true);
+    expect(store.account.claimBrowserAction("device", "send", "different")).toBe(false);
+    expect(store.account.claimBrowserAction("device", "second", "another")).toBe(true);
+    store.account.finishBrowserAction("device", "send", 200, "thread");
+  } finally { store.close(); }
+  const again = new Store(file);
+  try {
+    expect(again.account.browserReceipt("device", "send")).toMatchObject({status:200, thread:"thread"});
+    expect(again.account.browserReceipt("other", "send")).toBeUndefined();
+    expect(again.account.claimBrowserAction("device", "second", "another")).toBe(false);
+    expect(again.account.browserReceipt("device", "second")?.status).toBeNull();
+  } finally { again.close(); }
+});

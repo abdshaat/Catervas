@@ -105,6 +105,8 @@ async function walk(of, { scheme = "light", width = 1280, height = 840, plan = "
   const name = (what) => path.join(shots, `start-${of.name}-${what}-${scheme}-${width}.png`);
   if (scheme === "dark") await page.addInitScript(() => localStorage.setItem("catervas-theme", "dark"));
   await page.goto(of.address);
+  await page.getByRole("heading", { name: "Welcome to Catervas" }).waitFor({ timeout: 90_000 });
+  await page.getByRole("button", { name: "Continue without an account" }).click();
   await page.getByRole("heading", { name: "What should your agent do first?" }).waitFor();
   await page.waitForTimeout(900);
   await page.screenshot({ path: name("1-open") });
