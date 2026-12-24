@@ -5004,7 +5004,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!option || !isThreadOption(option) || !option.choices.some((choice) => choice.value === value)) {
       throw new CatervasError(400, "That choice is not a model or an effort this agent's program offers.");
     }
-    if (this.usesModelCenter(record.spec, getAdapter(record.spec.harness.id)) && isModelOption(option)) {
+    if (this.modelPicks(record.spec) !== undefined && isModelOption(option)) {
       throw new CatervasError(400, "This agent chooses its model from the workspace's Model center list.");
     }
     this.refuseWhileWriting(record, sessionId);
@@ -5046,7 +5046,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private noteThreadChoices(record: AgentRecord, sessionId: string, options: readonly HarnessOption[] | undefined): void {
     if (!Array.isArray(options) || options.length === 0) return;
     this.liveState(record.spec.id).threadOptions.set(sessionId, [...options]);
-    const onCenter = this.usesModelCenter(record.spec, getAdapter(record.spec.harness.id));
+    // With no source in use and none to choose, the agent runs on its program's own sign-in and the program's own models.
+    const onCenter = this.modelInUse.has(record.spec.id) || this.modelPicks(record.spec) !== undefined;
     for (const option of options) {
       if (!isThreadOption(option) || typeof option.value !== "string" || option.value === "") continue;
       if (onCenter && isModelOption(option)) {
@@ -5071,7 +5072,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const choices = this.store.sessionChoices(record.spec.id, sessionId);
     const settings: Record<string, string> = {};
     const adapter = getAdapter(record.spec.harness.id);
+    // A model chosen while the agent ran on its program's own sign-in means nothing on a source of the Model center.
+    const passedOver = this.modelPicks(record.spec) === undefined ? undefined : modelOptionOf(adapter);
     for (const [optionId, value] of Object.entries(choices)) {
+      if (optionId === passedOver) continue;
       if (optionId === MODEL_PICK_SETTING) {
         const picked = readModelPick(value);
         const inUse = this.modelInUse.get(record.spec.id);

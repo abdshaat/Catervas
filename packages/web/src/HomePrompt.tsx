@@ -192,6 +192,12 @@ function HomeBox({ agent, candidates, onChosen }: { agent: AgentView; candidates
 
   async function send(message: string) {
     if (!canSend) return;
+    if (mode === "ask" && attached.length > 0 && !slash.takesFiles(message)) {
+      // Home closes when a message goes, so files that a command cannot take would be lost with it.
+      setRefusal("A command takes no files. Remove the files, or write a message.");
+      setText(message);
+      return;
+    }
     if (needsModel) {
       setProblem(CONNECT_WORDS.home(agent.name));
       return;

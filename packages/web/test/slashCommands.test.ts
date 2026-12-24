@@ -16,7 +16,7 @@ const claude = [
   command("mcp:notes:summary", "A prompt of the connector notes"),
 ];
 const codex = [command("plan", "Turn plan mode on."), command("status", "Display session configuration"), command("review-branch", "Review", "branch name"), command("logout", "Sign out of Codex."), command("$imagegen", "Make a picture")];
-const everything = { model: true, effort: true, mode: true, plan: true, thread: true };
+const everything = { may: true,  model: true, effort: true, mode: true, plan: true, thread: true };
 const names = (commands: MenuCommand[]) => commands.map((each) => each.name);
 const one = (commands: MenuCommand[], name: string) => commands.find((each) => each.name === name)!;
 
@@ -44,11 +44,20 @@ describe("the commands on offer", () => {
     expect(one(offered, "model").listed).toBe(true);
   });
 
-  it("offers a person no change that Catervas would refuse them", () => {
-    const offered = menuCommands(claude, { ...everything, model: false, effort: false, mode: false, plan: false });
+  it("leaves the model to the program where Catervas has no list of models", () => {
+    const offered = menuCommands(claude, { ...everything, model: false, mode: false, plan: false });
     expect(one(offered, "model").own).toBeNull();
     expect(names(offered)).not.toContain("permissions");
     expect(names(offered)).not.toContain("plan");
+  });
+
+  it("offers a Member no command that changes the agent, because only an Owner can change it", () => {
+    for (const listed of [claude, codex]) {
+      const offered = names(menuCommands(listed, { ...everything, may: false }));
+      for (const name of ["model", "effort", "permissions", "plan", "logout"]) expect(offered, name).not.toContain(name);
+      expect(offered).toContain("resume");
+    }
+    expect(names(menuCommands(claude, { ...everything, may: false }))).toContain("compact");
   });
 
   it("leaves out what needs a thread where there is none, as on Home", () => {

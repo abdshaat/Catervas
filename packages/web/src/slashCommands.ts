@@ -24,6 +24,8 @@ export interface MenuCommand extends SlashCommand {
 
 /** What can be done from where the box is, by this person. */
 export interface CommandReach {
+  /** Whether the person can change the agent, as an Owner of its workspace can. */
+  may: boolean;
   model: boolean;
   effort: boolean;
   /** Whether the agent's mode can be changed. */
@@ -47,6 +49,9 @@ const OWN: { name: OwnCommand; description: string; hint: string | null; when: (
   { name: "copy", description: "Copy the last reply. /copy 2 copies the one before it", hint: "[number]", when: (reach) => reach.thread },
   { name: "export", description: "Save the whole thread as a text file", hint: null, when: (reach) => reach.thread },
 ];
+
+/** The commands that change the agent for everyone, which a Member of the workspace is not offered. */
+export const OWNERS_COMMANDS: ReadonlySet<string> = new Set(["model", "effort", "permissions", "plan", "logout"]);
 
 /** Those that Catervas runs even where the program lists a command of the same name. */
 const ALWAYS_OWN = new Set<string>(["model", "effort"]);
@@ -77,9 +82,11 @@ function groupOf(name: string): CommandGroup {
 }
 
 /** Every command on offer, each name once: Catervas's own first, then the program's in its own order. */
-export function menuCommands(listed: readonly SlashCommand[], reach: CommandReach): MenuCommand[] {
+export function menuCommands(program: readonly SlashCommand[], reach: CommandReach): MenuCommand[] {
+  const offered = (each: { name: string }) => reach.may || !OWNERS_COMMANDS.has(each.name);
+  const listed = program.filter(offered);
   const names = new Set(listed.map((each) => each.name));
-  const own = OWN.filter((each) => each.when(reach) && (ALWAYS_OWN.has(each.name) || !names.has(each.name)));
+  const own = OWN.filter((each) => offered(each) && each.when(reach) && (ALWAYS_OWN.has(each.name) || !names.has(each.name)));
   const taken = new Set<string>(own.map((each) => each.name));
   return [
     ...own.map(({ name, description, hint }) => ({ name, description, hint, text: `/${name}`, group: "Commands" as const, own: name, listed: names.has(name) })),

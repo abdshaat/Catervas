@@ -11,6 +11,7 @@ import {
   matchCommands,
   menuCommands,
   needsWords,
+  OWNERS_COMMANDS,
   readCommand,
   startMenu,
   takesFiles,
@@ -82,7 +83,7 @@ export interface SlashMenu {
 
 /** The "/" menu of a message box, with the commands that Catervas runs itself. The rules are in slashCommands.ts. */
 export function useSlashMenu({ agent, session, sessionId, items, place, on, text, setText, box, send }: SlashBox): SlashMenu {
-  const { sessions, people, harnesses } = useCatervas();
+  const { sessions, people, me, harnesses } = useCatervas();
   const id = useId();
   const key = `${agent.id} ${sessionId ?? ""} ${place}`;
   // Each holds for the words or the thread it was made for, so nothing has to be cleared when those change.
@@ -99,14 +100,16 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
   const opening = store.isLocal(sessionId);
   const choices = useMemo(() => threadChoices(agent, opening ? null : session), [agent, session, opening]);
   // Only an Owner can change the agent, as the service says too.
-  const may = !(agent.group && people[agent.group.id]?.you.role === "member");
+  const groupId = agent.group?.id;
+  const may = groupId === undefined || (me?.workspaces.find((each) => each.groupId === groupId)?.role ?? people[groupId]?.you.role) !== "member";
   const commands = useMemo(
     () =>
       menuCommands(listed, {
-        model: may && (choices.model?.choices.length ?? 0) > 0,
-        effort: may && (choices.effort?.choices.length ?? 0) > 0,
-        mode: may && place !== "embedded" && (choices.mode?.choices.length ?? 0) > 0,
-        plan: may && place !== "embedded" && (choices.mode?.choices.some((choice) => choice.value === "plan") ?? false),
+        may,
+        model: (choices.model?.choices.length ?? 0) > 0,
+        effort: (choices.effort?.choices.length ?? 0) > 0,
+        mode: place !== "embedded" && (choices.mode?.choices.length ?? 0) > 0,
+        plan: place !== "embedded" && (choices.mode?.choices.some((choice) => choice.value === "plan") ?? false),
         thread: place === "chat",
       }).filter((command) => !(place === "embedded" && command.own === "resume")),
     [listed, may, choices, place],
@@ -180,16 +183,17 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
     });
   }
 
-  async function change(what: "Model" | "Effort" | "Mode", choice: ThreadChoice, value: { value: string; name: string; warning?: string }) {
+  async function change(what: "Model" | "Effort" | "Mode", choice: ThreadChoice, value: { value: string; name: string; warning?: string }): Promise<boolean> {
     const result = await store.makeChoice(agent.id, opening ? null : sessionId, choice.route, value.value);
     // A change that was refused is said by the page's own notice of a problem.
-    if (result === "failed") return;
+    if (result === "failed") return false;
     const where = choice.route.kind === "agent" && what === "Mode" ? `in all threads of ${agent.name}` : sessionId === null ? `for new threads of ${agent.name}` : "in this thread";
     say({
       kind: "words",
       text: result === "held" ? `${what}: ${value.name}. It changes when this reply has ended.` : `${what}: ${value.name}, ${where}.`,
       ...(value.warning && { warning: value.warning }),
     });
+    return true;
   }
 
   /** Run a command of Catervas. */
@@ -233,7 +237,12 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
         return void change("Mode", choices.mode!, { ...chosen!, value: chosen!.id });
       case "plan": {
         const plan = choices.mode!.choices.find((choice) => choice.value === "plan")!;
-        void change("Mode", choices.mode!, plan).then(() => words !== "" && send(words));
+        void change("Mode", choices.mode!, plan).then((planning) => {
+          if (words === "") return;
+          // In another mode the agent possibly acts at once, so the words go back in the box when the change failed.
+          if (planning) send(words);
+          else write(`${command.text} ${words}`);
+        });
         return;
       }
       case "status": {
@@ -308,6 +317,8 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
     const read = on ? readCommand(message, commands) : null;
     // Codex reads "$name" anywhere in a message, so such a message goes as it was typed.
     if (read && !message.startsWith("$")) return run(read.command, read.words);
+    const name = on && !may && message.startsWith("/") ? message.slice(1).split(/\s/)[0]!.toLowerCase() : "";
+    if (OWNERS_COMMANDS.has(name)) return say({ kind: "words", text: `Only an Owner of this workspace can use /${name}.` });
     const unknown = on ? unknownCommand(message, commands, listed, agent.harness.id) : null;
     if (unknown !== null) return say({ kind: "unknown", name: unknown, message });
     say(null);
