@@ -113,26 +113,38 @@ The names and logos of other services in the video belong to their owners. These
 
 ## FAQ
 
-### Can I use a different GitHub account for each project?
+<details>
+<summary><b>Can I use a different GitHub account for each project?</b></summary>
 
 Yes. Each workspace connects its own GitHub account, so your client work, your own products and your open source work stay separate. Commits and pull requests carry the name of the account that belongs to that workspace. You do not sign out of one account to work in another.
 
 Before you connect a second account, switch to it on github.com, because the approval goes to the account that your browser uses. [Connect GitHub](https://docs.catervas.com/guide/github) has the steps.
 
-### Why not run Claude Code or Codex in a separate folder for each project?
+</details>
+
+<details>
+<summary><b>Why not run Claude Code or Codex in a separate folder for each project?</b></summary>
 
 A folder separates the code, but not the accounts. Claude Code and Codex normally keep one sign-in for your whole computer, and `gh` uses one active GitHub account at a time. When you change clients, you must change these accounts too.
 
 In Catervas, each agent has its own settings, sign-ins, skills and history. Agents for different clients can work at the same time, each in the accounts of its own project. You see all of them in one dashboard.
 
-### Can I use the Claude or ChatGPT plan that I already pay for?
+</details>
+
+<details>
+<summary><b>Can I use the Claude or ChatGPT plan that I already pay for?</b></summary>
 
 Yes. Claude Code takes a Claude plan or an Anthropic API key, and Codex takes a ChatGPT plan. Catervas is free and adds no charge for model use. The limits of your plan still apply.
 
 Each agent has its own sign-in. Use one ChatGPT plan in one agent only, because two agents on the same plan sign each other out. [Give agents a model](https://docs.catervas.com/guide/signing-in) explains the choices.
 
-### Do my code and conversations go to Catervas?
+</details>
+
+<details>
+<summary><b>Do my code and conversations go to Catervas?</b></summary>
 
 No. Catervas runs on your computer and keeps your projects, conversations and sign-ins there. The sign-ins are encrypted, and you do not need a Catervas account.
 
 Your agents send their work to the company that makes the model, such as Anthropic or OpenAI, and to the services that you connect. Some sign-ins, such as Google and Slack, go through catervas.com, which does not keep them. [What passes through catervas.com](https://docs.catervas.com/guide/own-apps#what-passes-through-catervas-com) gives the details.
+
+</details>
