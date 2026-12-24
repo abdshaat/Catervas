@@ -646,7 +646,8 @@ export class DockerRuntime implements RuntimeDriver {
       args = [
         "exec", "-it", "-w", WORKSPACE,
         ...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
-        container, "sh", "-c", 'echo $$ > "$0" && exec "$@"', pidFile, ...program,
+        // The program starts also when its number cannot be written down.
+        container, "sh", "-c", 'echo $$ > "$0"; exec "$@"', pidFile, ...program,
       ];
       stop = () => void docker(["exec", container, "sh", "-c", 'kill -HUP "$(cat "$0")" 2>/dev/null; rm -f "$0"', pidFile], 30_000);
     } else {
