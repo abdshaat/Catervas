@@ -178,3 +178,9 @@ it("grants a browser only the conversation operations of the main computer", asy
   expect(allowed("GET", "/api/groups/g/jobs")).toBeNull();
   expect(allowed("GET", "/api/account")).toBeNull();
 });
+
+it("keeps the private workspace briefing out of remote messages and history", () => {
+  const stored = { seq: 1, ts: 1, sessionId: "s", event: { type: "message.delta" as const, role: "user" as const, text: "Check links\n\n<catervas-workspace>\nOnly the agent needs this\n</catervas-workspace>" } };
+  expect(phoneEvent(stored).event).toMatchObject({text:"Check links"});
+  expect(phoneLive({...stored,type:"event",agentId:"a"})?.event).toMatchObject({text:"Check links"});
+});

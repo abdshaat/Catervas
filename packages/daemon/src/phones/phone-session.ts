@@ -16,7 +16,7 @@ import {
   type PairAnswer,
 } from "@catervas/remote";
 import type { PairedPhone } from "./phone-book.js";
-import { phoneRoute } from "./phone-routes.js";
+import { dashboardRoute, phoneRoute } from "./phone-routes.js";
 import { phoneAnswer, phoneLive } from "./phone-views.js";
 
 /** The live stream of this computer, as the dashboard hears it. */
@@ -28,6 +28,7 @@ export interface LiveStream {
 /** What a phone's connection needs of the rest of Catervas. */
 export interface SessionHost {
   identity: KeyPair;
+  browser?: boolean;
   /** The name of this computer, and the version of Catervas on it. */
   about(): { computer: string; version: string };
   /** The secret of the QR code on the screen, or null when none is shown or it is too old. */
@@ -184,7 +185,8 @@ export class PhoneSession {
 
   private async run(call: Extract<PhoneMessage, { t: "call" }>): Promise<void> {
     const refuse = (status: number, error: string) => this.say({ t: "answer", id: call.id, status, body: { error } });
-    const route = phoneRoute(call.method, call.path);
+    const route = (this.host.browser ? dashboardRoute : phoneRoute)(call.method, call.path);
+    if(this.host.browser && (!route || (call.method==="POST" && !call.once)))return refuse(403,"This action needs the main computer.");
     if (route === null) return refuse(403, "A phone cannot do this. Use Catervas on your computer.");
     if (this.running >= CALLS_AT_ONCE) return refuse(429, "The computer is still busy with your earlier requests.");
     this.running += 1;
@@ -204,6 +206,7 @@ export class PhoneSession {
   /** Live changes are sent a few times a second, not one by one: a reply is written in many small pieces. */
   private hear(message: Record<string, unknown>): void {
     if (message.type === "event" && !this.followed.has(String(message.agentId))) return;
+    if(this.host.browser && !["event","agent","groups","removed","threads","subscribed"].includes(String(message.type)))return;
     const live = phoneLive(message);
     if (!live) return;
     this.gathered.push(live);

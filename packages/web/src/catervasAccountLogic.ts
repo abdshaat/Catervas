@@ -8,6 +8,7 @@ import type { Me } from "./people";
 
 /** What the daemon says about this copy's account, as `GET /api/account` gives it. */
 export interface AccountView {
+  skipped?: boolean;
   /** False where no account is offered: Settings then shows nothing about accounts. */
   offered: boolean;
   linked: boolean;
@@ -89,7 +90,7 @@ export function accountPerson(me: Me | null, account: AccountView | null, here =
 
 /** Whether the first start asks for an account, before the first project. The person may always continue without one. */
 export function asksForAccount(me: Me | null, account: AccountView | null, later: boolean, here = true): boolean {
-  return here && me?.ownsThisCatervas === true && account !== null && account.offered && !account.linked && !later;
+  return here && me?.ownsThisCatervas === true && account !== null && account.offered && !account.linked && !account.skipped && !later;
 }
 
 const LATER_KEY = "catervas-account-later";

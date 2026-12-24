@@ -42,6 +42,7 @@ function isAccountPhone(value: unknown): value is AccountPhone {
 
 /** What the dashboard is told about this copy's account. */
 export interface AccountView {
+  skipped?: boolean;
   /** False where the account service is switched off: the dashboard then shows nothing about accounts. */
   offered: boolean;
   linked: boolean;
@@ -113,8 +114,27 @@ function proofBy(privateJwk: JsonWebKey, iss: string, method: string, address: s
 }
 
 export class CatervasAccount {
+  private attempt = 0;
   private pending: Pending | null = null;
   private problem: string | null = null;
+  private readonly dashboardListeners: ((address:string|null) => void)[] = [];
+
+  onDashboard(listener:(address:string|null)=>void): void {
+    this.dashboardListeners.push(listener);
+  }
+
+  async publishDashboard(channel:string):Promise<boolean>{
+    return (await this.signed("POST","/dashboard/key",JSON.stringify({channel})).catch(()=>null))?.ok===true;
+  }
+
+  async dashboardDevices(){
+    const computer=this.computer;
+    const response=await this.signed("GET","/me").catch(()=>null);
+    if(!response?.ok||!computer||computer!==this.computer)return null;
+    const data=await response.json() as {devices?:{id:string;name:string;channel:string}[];dashboardRelay?:string};
+    return computer===this.computer&&data.dashboardRelay&&Array.isArray(data.devices)? data.devices:null;
+  }
+
   private readonly linkListeners: (() => void)[] = [];
   private readonly relayListeners: (() => void)[] = [];
   private readonly phoneListeners: ((phones: AccountPhone[], askedAt: number) => void)[] = [];
@@ -158,6 +178,7 @@ export class CatervasAccount {
   }
 
   private linkChanged(): void {
+    for (const listener of this.dashboardListeners) listener(null);
     for (const listener of this.linkListeners) listener();
   }
 
@@ -166,6 +187,7 @@ export class CatervasAccount {
     const link = this.link();
     return {
       offered: this.url !== null,
+      ...(this.vault.has("catervas-account/skipped") && { skipped: true }),
       linked: link !== null,
       email: link?.email ?? null,
       name: link?.person || null,
@@ -174,6 +196,13 @@ export class CatervasAccount {
       page: this.url,
       problem: this.problem,
     };
+  }
+
+  skipWelcome(): AccountView {
+    this.attempt++;
+    this.pending = null;
+    this.vault.set("catervas-account/skipped", "yes");
+    return this.view();
   }
 
   /** The id this computer has at the account service, or null when it is not linked. */
@@ -192,6 +221,7 @@ export class CatervasAccount {
     const verifier = randomBytes(32).toString("base64url");
     const state = randomBytes(24).toString("base64url");
     const name = computerName.trim().slice(0, 80) || "This computer";
+    this.attempt++;
     this.pending = { privateJwk: privateKey.export({ format: "jwk" }), verifier, state, name };
     const ask = new URLSearchParams({
       installation: this.installation,
@@ -206,6 +236,7 @@ export class CatervasAccount {
 
   /** The browser came back from the account service: collect the link, once, with the one-time secret and the key. */
   async finish(code: string, state: string): Promise<AccountView> {
+    const attempt = this.attempt;
     const pending = this.pending;
     if (this.url === null || !pending || pending.state !== state) throw new CatervasError(400, START_AGAIN);
     this.pending = null;
@@ -230,6 +261,7 @@ export class CatervasAccount {
     if (!response.ok || !answer?.computer || !answer.account?.email) {
       throw new CatervasError(response.ok ? 502 : response.status, answer?.words ?? "catervas.com could not finish the link. Select Sign in again.");
     }
+    if (this.attempt !== attempt) throw new CatervasError(400, START_AGAIN);
     const link: Link = { computer: answer.computer, account: answer.account.id ?? "", email: answer.account.email, person: answer.account.name || null, name: pending.name, privateJwk: pending.privateJwk, tester: false };
     this.vault.set(LINK_KEY, JSON.stringify(link));
     this.problem = null;
@@ -289,7 +321,7 @@ export class CatervasAccount {
         return this.view();
       }
       if (!response) return this.view();
-      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean; phoneRelay?: unknown; phones?: unknown[] } | null;
+      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean; dashboardRelay?:unknown; phoneRelay?: unknown; phones?: unknown[] } | null;
       // The person signed out, or linked again, while the service answered: the answer is about a link that is gone.
       const link = this.link();
       if (!link || link.computer !== asked) return this.view();
@@ -299,6 +331,7 @@ export class CatervasAccount {
         // The whole vault is written anew for each change, so an answer with no news writes nothing.
         if (next !== JSON.stringify(link)) this.vault.set(LINK_KEY, next);
         this.problem = null;
+        for(const listener of this.dashboardListeners) listener(typeof answer.dashboardRelay==="string"&&isRelayAddress(answer.dashboardRelay)?answer.dashboardRelay:null);
         if (phoneRelay !== (link.phoneRelay ?? null)) for (const listener of this.relayListeners) listener();
         if (Array.isArray(answer.phones)) for (const listener of this.phoneListeners) listener(answer.phones.filter(isAccountPhone), askedAt);
         return this.view();
@@ -353,6 +386,7 @@ export class CatervasAccount {
 
   /** Sign out on this computer: tell the account service when it can be reached, and forget the key either way. */
   async signOut(): Promise<AccountView> {
+    this.attempt++;
     await this.signed("POST", "/unlink", "{}").catch(() => null);
     this.vault.removePrefix(LINK_KEY);
     this.pending = null;

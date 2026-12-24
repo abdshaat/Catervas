@@ -30,7 +30,7 @@ export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }
   const words = {
     ask: {
       title: "Welcome to Catervas",
-      lead: "An account puts your computers in one place. Email connections with one press come next.",
+      lead: "Sign in to reach your agents from another device. For a new account, this computer becomes your main computer.",
     },
     waiting: { title: "Finish in your browser", lead: "Catervas opened the sign-in page in a new tab. This screen continues by itself after you link this computer." },
     linked: { title: account?.name ? `Hello, ${account.name.split(" ")[0]}` : "You are signed in", lead: "This computer is linked to your account. Next, set up your first project." },
@@ -75,7 +75,7 @@ export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }
           </div>
           {step === "ask" && (
             <p className="mt-4 text-[13px] leading-relaxed text-ink-3">
-              An account is optional. Everything else in Catervas works without one, and you can sign in later in Settings.
+              Without an account, your agents run here. You can sign in later in Settings.
             </p>
           )}
         </div>
@@ -83,8 +83,8 @@ export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }
       <aside className="account-stage m-3 flex flex-col items-center justify-center gap-10 rounded-[28px] px-5 py-10 lg:my-4 lg:mr-4 lg:ml-0">
         <AccountPicture linked={linked} name={account?.name ?? account?.email ?? null} email={account?.email ?? null} computer={account?.computer ?? "This computer"} />
         <div className="max-w-[400px] text-center">
-          <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.015em] text-balance text-ink md:text-[25px]">Your agents stay on this computer.</h2>
-          <p className="mt-2 text-[15px] leading-relaxed text-balance text-ink-2">The account keeps your name, your email address and the names of your computers. It does not keep your files or conversations.</p>
+          <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.015em] text-balance text-ink md:text-[25px]">Your agents stay on your main computer.</h2>
+          <p className="mt-2 text-[15px] leading-relaxed text-balance text-ink-2">Keep your main computer awake and Catervas open. Your files and model sign-ins stay there.</p>
         </div>
       </aside>
     </main>

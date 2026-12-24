@@ -63,6 +63,8 @@ import { PagePath } from "./PagePath";
 import { DeletedList, DeletedPageView } from "./DeletedPages";
 import { artifactsOf, itemsOf } from "./workspaceItems";
 import { FirstUseQuestion, useFirstUseTicks } from "./FirstUse";
+import { AccountStart } from "./AccountStart";
+import { asksForAccount, keepAccountLater, readAccountLater } from "./catervasAccountLogic";
 import { QuickStart } from "./QuickStart";
 import { OwnAppSetup } from "./OwnAppSetup";
 
@@ -858,12 +860,24 @@ function CustomizePage({
  * and GitHub account when they choose it. Decided once when it opens, because making the workspace must not change it.
  */
 function StartPage({ empty, onQuick }: { empty: boolean; onQuick: (quick: boolean) => void }) {
-  const { firstUse, askingFirstUse, offers } = useCatervas();
+  const { firstUse, askingFirstUse, offers, accountRead, account, me } = useCatervas();
+  const [first] = useState(empty && !firstUse?.asked);
+  const [later, setLater] = useState(readAccountLater);
   const [quick, setQuick] = useState(empty && offers.agents && offers.workspaceStarter);
   useEffect(() => {
     onQuick(quick);
     return () => onQuick(false);
   }, [quick, onQuick]);
+  if (first && !accountRead) return <main className="h-full" aria-busy />;
+  if (first && asksForAccount(me, account, later)) {
+    return <AccountStart onDone={(signedIn) => {
+      if (!signedIn) {
+        keepAccountLater();
+        void store.skipWelcome();
+      }
+      setLater(true);
+    }} />;
+  }
   if (quick) return <QuickStart onSteps={() => setQuick(false)} />;
   return <FirstUseQuestion again={askingFirstUse && firstUse?.asked === true && !empty} />;
 }

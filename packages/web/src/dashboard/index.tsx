@@ -1,0 +1,116 @@
+import { createRoot } from "react-dom/client";
+import { useState, useEffect } from "react";
+import { RemoteError } from "@catervas/remote";
+import { Logo, Cato } from "../ui";
+import { savedChoice } from "../theme";
+import { connectBrowser, sessionInfo, type BrowserAccess, type Session } from "./browser";
+import { Workspace } from "./workspace";
+import "../styles.css";
+import "./remote.css";
+
+const theme = savedChoice();
+document.documentElement.dataset.theme = theme === "system" ? (matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light") : theme;
+function Dashboard() {
+  const [ready, setReady] = useState<{ session: Session; access: BrowserAccess } | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, retry] = useState(0);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    let done = false,
+      busy = false;
+    const channel = new BroadcastChannel("catervas-session");
+    let current: Session | null = null;
+    const end = () => {
+      if (done) return;
+      done = true;
+      setReady(null);
+      setExpired(true);
+      setError("This browser no longer has access. Sign in again.");
+    };
+    channel.onmessage = (event) => {
+      if (event.data === current?.id) end();
+    };
+    async function check() {
+      if (done || busy) return;
+      busy = true;
+      try {
+        const session = await sessionInfo();
+        if (done) return;
+        if (current && current.id !== session.id) return end();
+        if (
+          !current ||
+          JSON.stringify(current.main) !== JSON.stringify(session.main) ||
+          JSON.stringify(current.devices) !== JSON.stringify(session.devices)
+        ) {
+          const access = await connectBrowser(session);
+          if (done) return;
+          current = session;
+          setReady({ access, session });
+        }
+        setError("");
+      } catch (e) {
+        if (done) return;
+        if (e instanceof RemoteError && e.status === 401) return end();
+        setError(e instanceof RemoteError ? e.message : "Catervas cannot check your account. Check your connection and browser storage.");
+      } finally {
+        busy = false;
+      }
+    }
+    void check();
+    const timer = setInterval(() => void check(), 12000);
+    const focus = () => void check();
+    window.addEventListener("focus", focus);
+    return () => {
+      done = true;
+      channel.close();
+      clearInterval(timer);
+      window.removeEventListener("focus", focus);
+    };
+  }, [attempt]);
+  if (ready?.session.main?.key) return <Workspace key={ready.session.id + ready.session.main.key} {...ready} problem={error} />;
+  const main = ready?.session.main;
+  return (
+    <main className="desk-wait">
+      <Logo size={24} />
+      <section>
+        <Cato program="brand" size={68} alive />
+        <h1>
+          {expired
+            ? "Sign in again"
+            : error
+              ? "Connection interrupted"
+              : !ready
+                ? "Opening your dashboard…"
+                : main
+                  ? "Waiting for your main computer"
+                  : "Connect your main computer"}
+        </h1>
+        <p role="status">
+          {error ||
+            (!ready
+              ? "Checking your account…"
+              : main?.legacy
+                ? "Choose the main computer in Settings on your installation."
+                : main
+                  ? "Open Catervas on your main computer. If it needs an update, update it there. We will reconnect automatically."
+                  : "Install Catervas once on the computer that will run your agents. If you already use Catervas, sign in there under Settings.")}
+        </p>
+        {ready && !main && (
+          <a className="primary" href="https://catervas.com/products/catervas">
+            Get Catervas
+          </a>
+        )}
+        {expired ? <a href="/dashboard">Sign in</a> : <button onClick={() => retry((n) => n + 1)}>Try again</button>}
+        {ready && (
+          <button onClick={() => void ready.access.remove(ready.session.id).catch(() => setError("Sign-out failed. Try again."))}>Sign out</button>
+        )}
+      </section>
+    </main>
+  );
+}
+const root = createRoot(document.getElementById("root")!);
+root.render(<Dashboard />);
+window.addEventListener("pagehide", () => root.unmount());
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) location.reload();
+});

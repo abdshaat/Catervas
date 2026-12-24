@@ -548,6 +548,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     if (!options.account || !options.accountReturn) throw new CatervasError(404, "A Catervas account is not available in this copy of Catervas.");
     return options.account.begin(options.accountReturn(), options.computerName?.() ?? "This computer");
   });
+  routes.post("/api/account/skip", async () => options.account?.skipWelcome() ?? NO_ACCOUNT);
   routes.post("/api/account/refresh", async () => (await options.account?.refresh()) ?? NO_ACCOUNT);
   routes.post("/api/account/sign-out", async () => (await options.account?.signOut()) ?? NO_ACCOUNT);
   // The phones that control this computer from elsewhere (phones/phones.ts).

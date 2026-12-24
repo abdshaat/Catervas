@@ -117,6 +117,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   // The optional Catervas account belongs to the person whose computer this is.
   "GET /api/account": machine,
   "POST /api/account/sign-in": machine,
+  "POST /api/account/skip": machine,
   "POST /api/account/refresh": machine,
   "POST /api/account/sign-out": machine,
   // Phones that control this computer: only its owner, and never a phone itself (phones/phone-routes.ts).

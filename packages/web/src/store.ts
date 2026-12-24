@@ -2493,6 +2493,12 @@ class Store {
     this.accountWatch = null;
   }
 
+  async skipWelcome(): Promise<void> {
+    this.stopAccountWatch();
+    const account = await this.attempt(() => call<AccountView>("POST", "/api/account/skip"));
+    if (account) this.set({ account });
+  }
+
   /** Sign out of the Catervas account on this computer. */
   async signOutAccount(): Promise<void> {
     const view = await this.attempt(() => call<AccountView>("POST", "/api/account/sign-out"), "signOutAccount");

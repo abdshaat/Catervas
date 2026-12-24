@@ -58,3 +58,23 @@ const PATTERNS = PHONE_ROUTES.map((route) => {
 export function phoneRoute(method: string, path: string): string | null {
   return PATTERNS.find((each) => each.method === method && each.pattern.test(path))?.route ?? null;
 }
+
+// Keep this list independent of the mobile app. A new phone feature grants no browser rights.
+const CHAT = new Set([
+  "GET /api/groups",
+  "GET /api/agents",
+  "GET /api/groups/:id/threads",
+  "GET /api/agents/:id/sessions/:session/history",
+  "POST /api/agents/:id/start",
+  "POST /api/agents/:id/sessions",
+  "POST /api/agents/:id/sessions/:session/prompt",
+  "POST /api/agents/:id/sessions/:session/steer",
+  "POST /api/agents/:id/sessions/:session/cancel",
+  "POST /api/agents/:id/sessions/:session/questions/:question",
+  "POST /api/agents/:id/permissions/:permission",
+]);
+
+export function dashboardRoute(method: string, path: string): string | null {
+  const route = phoneRoute(method, path);
+  return route && CHAT.has(route) ? route : null;
+}

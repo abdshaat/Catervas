@@ -1,3 +1,4 @@
+import { DashboardHost } from "./dashboard-host.js";
 import WebSocket from "ws";
 import { CLOSED, keyCode, makeSecret, pairingKeyOf, pairingText, ticketHashOf, ticketOf, toBase64url, type PairAnswer, type PairAsk } from "@catervas/remote";
 import type { AccountPhone, AccountView, CatervasAccount } from "../catervas-account.js";
@@ -93,6 +94,7 @@ export interface PhonesOptions {
 
 export class Phones {
   private readonly book: PhoneBook;
+  private readonly dashboard: DashboardHost;
   private readonly link: RelayLink;
   private readonly now: () => number;
   private pairing: { secret: Uint8Array; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -118,6 +120,11 @@ export class Phones {
 
   constructor(private readonly options: PhonesOptions) {
     this.book = new PhoneBook(options.vault);
+    this.dashboard = new DashboardHost(options,{
+      answer:(method,path,body)=>this.answer(method,path,body),
+      answerOnce:(id,once,method,path,body)=>this.answerOnce(id,once,method,path,body),
+      live:(message,end)=>this.live(message,end),
+    });
     this.now = options.now ?? Date.now;
     this.link = new RelayLink(
       {
@@ -294,6 +301,7 @@ export class Phones {
 
   close(): void {
     this.closed = true;
+    this.dashboard.close();
     if (this.looks) clearInterval(this.looks);
     if (this.askLater) clearTimeout(this.askLater);
     if (this.pairing) clearTimeout(this.pairing.timer);
