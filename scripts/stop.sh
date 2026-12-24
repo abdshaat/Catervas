@@ -9,6 +9,7 @@
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
+source scripts/use-node.sh
 home="${CATERVAS_HOME:-$HOME/.catervas}"
 
 if [ -f "$home/daemon.json" ] && [ -f "$home/auth.json" ] && [ -f packages/cli/dist/main.js ]; then

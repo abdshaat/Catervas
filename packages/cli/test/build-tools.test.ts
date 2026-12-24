@@ -32,7 +32,9 @@ beforeEach(() => {
   bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
   fs.mkdirSync(path.join(dir, "scripts"));
-  fs.copyFileSync(path.join(REPOSITORY, "scripts", "build.sh"), path.join(dir, "scripts", "build.sh"));
+  for (const script of ["build.sh", "build-tools.sh"]) {
+    fs.copyFileSync(path.join(REPOSITORY, "scripts", script), path.join(dir, "scripts", script));
+  }
   for (const name of ["dirname", "uname", "rm", "id", "cat"]) {
     const real = ["/usr/bin", "/bin"].map((each) => path.join(each, name)).find((each) => fs.existsSync(each))!;
     fs.symlinkSync(real, path.join(bin, name));
