@@ -5017,6 +5017,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const configId = option?.id ?? "model";
     const value = choices[configId];
     if (value) return { configId, value };
+    if (choices[MODEL_CHECK]) throw new CatervasError(412, "Confirm the model for this thread.");
   }
 
   /** Ask the program again. Its earlier menu is not proof of the selection for this message. */
@@ -5024,7 +5025,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const { id, agentId } = session;
     const choice = this.requireModel(record, id);
     if (!choice) return;
-    if (this.checkingModel.has(id)) throw new CatervasError(412, "Wait for the model check to finish.");
+    if (this.checkingModel.has(id)) throw new CatervasError(STILL_WORKING_STATUS, "Wait for the model check to finish.");
+    if (record.epoch !== session.epoch || this.record(agentId).epoch !== session.epoch) {
+      throw new CatervasError(412, "The thread changed. Send the message again.");
+    }
     this.checkingModel.add(id);
     try {
       await this.giveThreadOption(record, session, choice.configId, choice.value, true);
@@ -5065,8 +5069,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     } finally {
       if (model) this.checkingModel.delete(sessionId);
     }
-    if (model) this.store.setSessionChoice(agentId, sessionId, MODEL_CHECK, READY);
     this.store.setSessionChoice(agentId, sessionId, optionId, value);
+    if (model) this.store.setSessionChoice(agentId, sessionId, MODEL_CHECK, READY);
     this.changed(agentId);
     return this.views.sessionView(this.record(agentId), session);
   }
@@ -5112,9 +5116,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.liveState(record.spec.id).threadOptions.set(sessionId, [...options]);
     // With no source in use and none to choose, the agent runs on its program's own sign-in and the program's own models.
     const onCenter = this.modelInUse.has(record.spec.id) || this.modelPicks(record.spec) !== undefined;
+    const saved = this.store.sessionChoices(record.spec.id, sessionId);
     for (const option of options) {
       if (!isThreadOption(option) || typeof option.value !== "string" || option.value === "") continue;
-      if (isModelOption(option) && (this.store.sessionChoices(record.spec.id, sessionId)[MODEL_CHECK] ||
+      if (isModelOption(option) && (saved[MODEL_CHECK] ||
         ["claude-code", "codex"].includes(record.spec.harness.id))) continue;
       if (onCenter && isModelOption(option)) {
         const inUse = this.modelInUse.get(record.spec.id);
@@ -5780,7 +5785,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     let options = opened.options;
     if (choices.model !== undefined && !modelKnown && Array.isArray(options)) {
       const model = options.find((each) => each.category === "model" && each.choices.some((choice) => choice.value === choices.model));
-      if (model && model.value !== choices.model) {
+      if (model) {
         const reply = (await client
           .request("session.setOption", { sessionId: harnessSessionId, configId: model.id, value: choices.model })
           .catch(() => null)) as { options?: HarnessOption[] } | null;
@@ -5916,7 +5921,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.requireModel(record, sessionId);
     // Writing in a conversation from before a restart picks it up again, where the harness can.
     const session = stored.epoch === record.epoch ? stored : await this.resume(record, stored);
-    await this.checkModel(record, session);
+    if (this.live.get(agentId)?.busy.has(sessionId)) {
+      throw new CatervasError(STILL_WORKING_STATUS, `${record.spec.name} still works on the last message of this thread.`);
+    }
     let sent = text;
     // Files the person attached are saved in the agent's project folder, and the message says where they are.
     const files = this.uploads.claim(agentId, uploads);
@@ -5958,7 +5965,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
     }
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
-    this.requireModel(record, sessionId);
+    await this.checkModel(record, session);
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }) });
     await this.client(agentId)
       .request("session.prompt", {
@@ -6002,7 +6009,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       await this.prompt(agentId, sessionId, text, author);
       return "sent";
     }
-    await this.checkModel(record, stored);
     if (!live.canSteer) {
       throw new CatervasError(409, `${record.spec.name}'s agent program cannot read a message in the middle of its work. The message waits until it has finished.`);
     }
@@ -6013,6 +6019,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!isCommandText(text)) sent = personLine(shared.name, shared.role) + text;
       this.append(agentId, sessionId, { type: "message.author", personId: author.personId, name: shared.name });
     }
+    await this.checkModel(record, stored);
     let answer: { outcome?: SteerOutcome } | undefined;
     try {
       answer = await this.client(agentId).request("session.steer", { sessionId: stored.harnessSessionId, text: sent });
@@ -6834,13 +6841,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (this.store.getSession(agentId, stored.sessionId)) this.noteThreadChoices(record, stored.sessionId, stored.event.options);
       }
     }
-    if (stored.sessionId && stored.event.type === "message.delta" && stored.event.role === "assistant"
-      && !stored.event.parent && stored.event.replyModel) {
+    const report = stored.event.type === "model.report" ? stored.event.model :
+      stored.event.type === "message.delta" && stored.event.role === "assistant" && !stored.event.parent
+        ? stored.event.replyModel : undefined;
+    if (stored.sessionId && report) {
       const choices = this.store.sessionChoices(agentId, stored.sessionId);
       const key = live.threadOptions.get(stored.sessionId)?.find(isModelOption)?.id ?? "model";
       const wanted = choices[key];
-      if (wanted && choices[MODEL_CHECK] === READY && !matchesReply(wanted, stored.event.replyModel)) {
-        this.holdModel(agentId, stored.sessionId, stored.event.replyModel);
+      if (wanted && choices[MODEL_CHECK] === READY && !matchesReply(wanted, report)) {
+        this.holdModel(agentId, stored.sessionId, report);
       }
     }
     if (stored.event.type === "cost.total" && stored.sessionId !== null) this.noteSpending(agentId, stored.sessionId, stored.event.usd);

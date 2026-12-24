@@ -161,6 +161,7 @@ let nextRequest = 1;
 const cancelled = new Set();
 const connectors = new Map();
 const models = new Map();
+const denyNextChoice = new Set();
 const efforts = new Map();
 // Like a real harness, this one decides by itself whether to use a tool unless it is told to ask.
 const modes = new Map();
@@ -171,7 +172,7 @@ let signedInWith = null;
  * else the "default" entry.
  */
 function startModel() {
-  return process.env.FAKE_MODEL || "default";
+  return process.env.FAKE_MODEL || (process.env.FAKE_NAMED_ONLY ? "small" : "default");
 }
 
 /** The model a conversation runs on; the "default" entry stands for the small one. */
@@ -226,7 +227,7 @@ function configOptions(sessionId) {
       // models listed after it, and whose description names that model loosely.
       currentValue: models.get(sessionId) ?? startModel(),
       options: [
-        { value: "default", name: "Default (recommended)", description: "small" },
+        ...(process.env.FAKE_NAMED_ONLY ? [] : [{ value: "default", name: "Default (recommended)", description: "small" }]),
         { value: "small", name: "Small", description: "Quick and cheap." },
         { value: "large", name: "Large", description: "Slower and more capable." },
       ],
@@ -1289,8 +1290,20 @@ async function runPrompt(sessionId, text) {
     case "whoami":
       say(sessionId, signedInWith ? `signed in with ${signedInWith}` : "not signed in");
       return "end_turn";
+    case "deny-next-choice":
+      denyNextChoice.add(sessionId);
+      say(sessionId, "ready");
+      return "end_turn";
     case "raw-model":
       say(sessionId, models.get(sessionId) ?? startModel());
+      return "end_turn";
+    case "usage-model":
+      say(sessionId, "Reply with usage");
+      update(sessionId, { sessionUpdate: "usage_update", used: 1, size: 100, cost: { amount: 0, currency: "USD" }, _meta: { "_claude/model": "small" } });
+      return "end_turn";
+    case "reroute-model":
+      update(sessionId, { sessionUpdate: "notice", title: "Model rerouted", description: "Switched from large to small (capacity)." });
+      say(sessionId, "Reply after a switch");
       return "end_turn";
     case "other-model":
       update(sessionId, { sessionUpdate: "agent_message_chunk", _meta: { modelId: "small" }, content: { type: "text", text: "Reply from small" } });
@@ -1658,6 +1671,10 @@ async function handle(message) {
       send({ id, result: {} });
       return;
     case "session/set_config_option":
+      if (params.configId === "model" && denyNextChoice.delete(params.sessionId)) {
+        send({ id, result: { configOptions: [] } });
+        return;
+      }
       if (params.configId === "model") models.set(params.sessionId, params.value);
       if (params.configId === "provider") keepService(params.sessionId, params.value);
       if (params.configId === "mode") modes.set(params.sessionId, params.value);

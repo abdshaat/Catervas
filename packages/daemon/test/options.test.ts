@@ -225,3 +225,28 @@ it("holds a thread after a different reply model until an explicit choice, even 
   await setThreadOption(agent.id, thread.id, "model", "small");
   expect(await client.ask(agent.id, thread.id, "model")).toBe("small");
 });
+
+for (const message of ["usage-model", "reroute-model"]) {
+  it(`pauses on a different model from ${message} without changing the selection`, async () => {
+    const agent = await client.createAgent();
+    const thread = await client.newSession(agent.id);
+    await setThreadOption(agent.id, thread.id, "model", "large");
+    await client.ask(agent.id, thread.id, message);
+    expect((await threadOf(agent.id, thread.id)).modelPause).toMatchObject({ wanted: "large", reported: "small" });
+    await setThreadOption(agent.id, thread.id, "model", "large");
+    expect(await client.ask(agent.id, thread.id, "raw-model")).toBe("large");
+  });
+}
+
+it("withholds the next prompt if the program no longer confirms the model", async () => {
+  const agent = await client.createAgent();
+  const thread = await client.newSession(agent.id);
+  await setThreadOption(agent.id, thread.id, "model", "large");
+  await client.ask(agent.id, thread.id, "deny-next-choice");
+  await expect(client.prompt(agent.id, thread.id, "do not send")).rejects.toThrow(/confirm/);
+  expect((await threadOf(agent.id, thread.id)).modelPause).toMatchObject({ wanted: "large" });
+  expect((await client.events(agent.id)).some(({ event }) =>
+    event.type === "message.delta" && event.text === "do not send")).toBe(false);
+  await setThreadOption(agent.id, thread.id, "model", "large");
+  expect(await client.ask(agent.id, thread.id, "raw-model")).toBe("large");
+});

@@ -14,9 +14,9 @@ import { AcpConnection } from "../src/acp.js";
 const FAKE = fileURLToPath(new URL("../assets/fake-agent.mjs", import.meta.url));
 const started: { child: ChildProcess; home: string }[] = [];
 
-async function open(harnessId: string) {
+async function open(harnessId: string, namedOnly = false) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-subagents-"));
-  const child = spawn(process.execPath, [FAKE], { env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude") }, stdio: ["pipe", "pipe", "ignore"] });
+  const child = spawn(process.execPath, [FAKE], { env: { ...process.env, ...(namedOnly && { FAKE_NAMED_ONLY: "1" }), HOME: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude") }, stdio: ["pipe", "pipe", "ignore"] });
   started.push({ child, home });
   const events: AgentEvent[] = [];
   const connection = new AcpConnection(child.stdout!, child.stdin!, (_session, event) => events.push(event), harnessId);
@@ -104,4 +104,13 @@ describe("Claude Code compaction", () => {
     await connection.prompt(sessionId, "/compact");
     expect(events.filter((event) => event.type === "tool.update").map((event) => event.status)).toEqual(["running", "ok", "ok"]);
   });
+});
+
+it("restores Codex's opening model for Default without sending a fictitious model ID", async () => {
+  const { connection, sessionId, events } = await open("codex", true);
+  const options = await connection.setOption(sessionId, "model", "large");
+  expect(options.find(option => option.id === "model")?.choices.map(choice => choice.value)).toContain("default");
+  await connection.setOption(sessionId, "model", "default");
+  await connection.prompt(sessionId, "raw-model");
+  expect(events).toContainEqual({ type: "message.delta", role: "assistant", text: "small" });
 });

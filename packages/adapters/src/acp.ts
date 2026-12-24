@@ -212,6 +212,7 @@ export class AcpConnection implements HarnessConnection {
       clientCapabilities: {
         fs: { readTextFile: false, writeTextFile: false },
         terminal: false,
+        ...(this.harnessId === "codex" && { session: { notices: {} } }),
       },
       clientInfo: { name: "catervas", version: "0.0.0" },
     });
@@ -355,6 +356,27 @@ export class AcpConnection implements HarnessConnection {
     };
   }
 
+  // Codex offers only named models. Automatic means the model Codex supplied at open or resume.
+  // Keep this per session and translate only at the protocol boundary.
+  private readonly openingModel = new Map<string, string>();
+
+  private modelValue(sessionId: string, id: string, value: string): string {
+    return id === "model" && value === "default" ? this.openingModel.get(sessionId) ?? value : value;
+  }
+
+  private withOpeningChoice(sessionId: string, options: HarnessOption[], wanted?: string): HarnessOption[] {
+    const opening = this.openingModel.get(sessionId);
+    if (!opening) return options;
+    return options.map(option => option.id !== "model" ? option : {
+      ...option,
+      value: wanted === "default" && option.value === opening ? "default" : option.value,
+      choices: [
+        { value: "default", name: "Default (automatic)", description: "Use the model that Codex chose when this thread opened." },
+        ...option.choices.filter(choice => choice.value !== "default"),
+      ],
+    });
+  }
+
   /** Apply the agent's chosen options to a conversation, and report the options as they then are. */
   private async applySettings(
     sessionId: string,
@@ -363,13 +385,21 @@ export class AcpConnection implements HarnessConnection {
     force: readonly string[] = [],
   ): Promise<HarnessOption[]> {
     let options = readOptions(reported);
+    if (this.harnessId === "codex") {
+      const model = options.find(option => option.id === "model");
+      this.openingModel.delete(sessionId);
+      if (model?.value && !model.choices.some(choice => choice.value === "default")) {
+        this.openingModel.set(sessionId, model.value);
+      }
+    }
     // Apply the agent's chosen options where the harness offers that choice. Each option is read again from the
     // latest list, because one choice can change another's: model choices can follow a service, so a
     // conversation moved to another service is given a model of that service.
     for (const id of options.map((each) => each.id)) {
       const option = options.find((each) => each.id === id);
       if (!option) continue;
-      const wanted = settings[option.id];
+      const saved = settings[option.id];
+      const wanted = saved === undefined ? undefined : this.modelValue(sessionId, option.id, saved);
       const model = option.category === "model" || option.id === "model";
       if (wanted === undefined || (!model && wanted === option.value)) continue;
       // An option in `force` is given even a value it does not list: a conversation moved to another service takes
@@ -390,14 +420,17 @@ export class AcpConnection implements HarnessConnection {
         });
       }
     }
-    return options;
+    return this.withOpeningChoice(sessionId, options, settings.model ?? "default");
   }
 
   /** Change one option in an open conversation, and report the options as they then are. */
   async setOption(sessionId: string, configId: string, value: string): Promise<HarnessOption[]> {
-    const changed = await this.request("session/set_config_option", { sessionId, configId, value });
-    const options = readOptions(changed?.configOptions);
     const opened = this.opened.get(sessionId);
+    const changed = await this.request("session/set_config_option", {
+      sessionId, configId, value: this.modelValue(sessionId, configId, value),
+    });
+    const wanted = configId === "model" ? value : opened?.settings.model ?? "default";
+    const options = this.withOpeningChoice(sessionId, readOptions(changed?.configOptions), wanted);
     if (opened && options.some(option => option.id === configId && option.value === value)) {
       opened.settings = { ...opened.settings, [configId]: value };
     }
@@ -420,7 +453,7 @@ export class AcpConnection implements HarnessConnection {
     const before = this.known.get(sessionId) ?? [];
     let after: HarnessOption[];
     if (update.sessionUpdate === "config_option_update") {
-      after = readOptions(update.configOptions);
+      after = this.withOpeningChoice(sessionId, readOptions(update.configOptions), this.opened.get(sessionId)?.settings.model ?? "default");
     } else {
       const mode = typeof update.currentModeId === "string" ? update.currentModeId : null;
       if (mode === null) return;
@@ -673,6 +706,25 @@ export class AcpConnection implements HarnessConnection {
     if (sessionId !== null && update._meta?.claudeCode?.toolName === "compact") {
       if (update.sessionUpdate === "tool_call" && !this.prompting.has(sessionId)) return;
       if (update.sessionUpdate === "tool_call_update" && !this.statusKnown.has(String(update.toolCallId))) return;
+    }
+    // Claude Code 0.116.0 identifies the main reply in the final usage report. The quota
+    // breakdown also counts subagents and cannot identify the model that answered.
+    if (sessionId && this.prompting.has(sessionId) && !update._meta?.claudeCode?.parentToolUseId) {
+      const model = update._meta?.["_claude/model"];
+      if (update.sessionUpdate === "usage_update" && update.cost && typeof model === "string" && model.length > 0 && model.length <= 200) {
+        this.emit(sessionId, { type: "model.report", model, source: "usage" });
+      }
+    }
+    if (sessionId && update.sessionUpdate === "notice") {
+      // codex-acp 2.6.0 sends this structured notice only to clients that request notices.
+      // Never parse the assistant's words as evidence of a switch.
+      const description = typeof update.description === "string" ? update.description : "";
+      const switched = update.title === "Model rerouted" && /^Switched from [^ ]+ to ([^ ]+) \(/.exec(description);
+      if (switched && switched[1] && this.prompting.has(sessionId)) {
+        this.emit(sessionId, { type: "model.report", model: switched[1], source: "reroute" });
+      }
+      this.emit(sessionId, { type: "thought.delta", text: [update.title, description].filter(Boolean).join(" · ") });
+      return;
     }
     if (sessionId !== null && this.repeatsAnswer(sessionId, update)) return;
     if (sessionId !== null) this.noteWaiting(sessionId, update);

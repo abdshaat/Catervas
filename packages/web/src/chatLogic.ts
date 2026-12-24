@@ -138,6 +138,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   const permissions = new Map<string, Extract<ChatItem, { kind: "permission" }>>();
   const modeRequests: { permission: Extract<ChatItem, { kind: "permission" }>; toolCallId: string }[] = [];
   let busy = false;
+  let turnStart = 0;
   // A turn beginning or ending starts a new bubble, so that two messages from
   // the person, with an agent turn between them that said nothing, are not
   // shown glued together as one.
@@ -314,7 +315,20 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         }
         break;
       }
+      case "model.report":
+        // A routing notice alone cannot verify who answered. Usage belongs to this turn only.
+        if (event.source === "usage" && busy) {
+          for (let index = items.length - 1; index >= turnStart; index--) {
+            const reply = items[index]!;
+            if (reply.kind === "assistant") {
+              reply.replyModel ??= event.model;
+              break;
+            }
+          }
+        }
+        break;
       case "turn.start":
+        turnStart = items.length;
         busy = true;
         newBubble = true;
         break;
