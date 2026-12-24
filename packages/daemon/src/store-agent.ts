@@ -1,11 +1,13 @@
 import {
   AgentSpec,
+  isCommandText,
   withoutRecommendedTwin,
   type AgentEvent,
   type AgentState,
   type HarnessOption,
   type LinkedPullRequest,
   type RequestState,
+  type SlashCommand,
   type StoredEvent,
   type ThreadRequest,
 } from "@catervas/core";
@@ -881,16 +883,27 @@ export class AgentData {
     return typeof text === "string" ? text : null;
   }
 
-  /** Whether anything has yet been said to the agent in a conversation. */
+  /**
+   * Whether anything has yet been said to the agent in a conversation. A command to its program, such as /model, does
+   * not count, because it carries none of the notes that Catervas adds to the first message.
+   */
   hasUserMessage(agentId: string, sessionId: string): boolean {
-    return (
+    const said = (slash: "LIKE" | "NOT LIKE", limit: string) =>
       this.db
         .prepare(
-          `SELECT 1 FROM events INDEXED BY events_session_type
-            WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND json_extract(payload, '$.role') = 'user' LIMIT 1`,
+          `SELECT json_extract(payload, '$.text') AS text FROM events INDEXED BY events_session_type
+            WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND json_extract(payload, '$.role') = 'user'
+              AND ltrim(json_extract(payload, '$.text')) ${slash} '/%' ${limit}`,
         )
-        .get(agentId, sessionId) !== undefined
-    );
+        .all(agentId, sessionId) as { text: string }[];
+    // Nearly every conversation has a message that starts with no slash, so the few that do are read only without one.
+    return said("NOT LIKE", "LIMIT 1").length > 0 || said("LIKE", "").some((each) => !isCommandText(each.text));
+  }
+
+  /** The commands that the agent's program last listed, or none when it never listed any. */
+  lastCommands(agentId: string): SlashCommand[] {
+    const event = this.recentEventsOfType(agentId, "commands.update", 1)[0]?.event;
+    return event?.type === "commands.update" ? event.commands : [];
   }
 
   ownerOfAgent(agentId: string): string | undefined {

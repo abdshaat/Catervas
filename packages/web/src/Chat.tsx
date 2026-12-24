@@ -2,12 +2,12 @@ import { AutomaticNotice } from "./AutomaticMessages";
 import { MailApproval } from "./MailApproval";
 import { MailDrafts } from "./MailDrafts";
 import { conversationNote } from "./agentWords";
-import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
+import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, SquareSlash, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, type NotedAttachment, type SlashCommand, type StoredEvent, MODEL_PICK_SETTING } from "@catervas/core";
+import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
 import { FileChip, GivenFileCard } from "./FileChip";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
@@ -26,7 +26,8 @@ import {
 } from "./chatLogic";
 import { Chooser } from "./Chooser";
 import { Markdown } from "./Markdown";
-import { commandQuery, commandText, isComplete, matchCommands } from "./slashCommands";
+import { useSlashMenu } from "./SlashMenu";
+import { sameSource } from "./threadChoices";
 import { useVoiceInput, type VoiceInput } from "./speech";
 import { historyKey } from "./history";
 import { takeSuggestion } from "./firstUseLogic";
@@ -386,7 +387,9 @@ export function Chat({
           )}
           {!needsModel && agent.retired === undefined && !(agent.jobsOnly && sessionId === null) && <Composer
             agent={agent}
+            session={session ?? null}
             sessionId={sessionId}
+            embedded={embedded}
             busy={transcript.busy}
             items={transcript.items}
             attached={attached}
@@ -617,7 +620,7 @@ function Item({
               </span>
             </p>
             {item.text !== "" && (
-              <div className="rounded-lg bg-active px-3 py-2 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{item.text}</div>
+              <div className="rounded-lg bg-active px-3 py-2 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"><TypedWords text={item.text} /></div>
             )}
             <SentFiles files={item.files} />
             {item.steered && <SteeredNote />}
@@ -628,7 +631,7 @@ function Item({
         return (
           <div className="ml-auto flex max-w-[85%] flex-col items-end gap-1.5">
             {item.text !== "" && (
-              <div className="rounded-lg bg-active px-3 py-2 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{item.text}</div>
+              <div className="rounded-lg bg-active px-3 py-2 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"><TypedWords text={item.text} /></div>
             )}
             <SentFiles files={item.files} />
           </div>
@@ -649,14 +652,14 @@ function Item({
       if (item.steered) {
         return (
           <div className="ml-auto flex max-w-[85%] flex-col items-end gap-1">
-            <div className="rounded-lg bg-active px-3 py-2 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">{item.text}</div>
+            <div className="rounded-lg bg-active px-3 py-2 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"><TypedWords text={item.text} /></div>
             <SteeredNote />
           </div>
         );
       }
       return (
         <div className="ml-auto max-w-[85%] rounded-lg bg-active px-3 py-2 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
-          {item.text}
+          <TypedWords text={item.text} />
         </div>
       );
     case "assistant":
@@ -894,10 +897,6 @@ function Permission({
   );
 }
 
-/** The Model center list's key part of an entry, "<source> <model>". */
-function sameSource(one: string, other: string): boolean {
-  return one.slice(0, one.indexOf(" ")) === other.slice(0, other.indexOf(" "));
-}
 
 /**
  * The mode, the model and the effort, chosen from the chat. They are the
@@ -973,6 +972,11 @@ function ConversationChoices({ agent, session }: { agent: AgentView; session: Se
   );
 }
 
+/** What the person wrote. A command to the agent's program is in the font of code, as in the list it came from. */
+function TypedWords({ text }: { text: string }) {
+  return isCommandText(text) ? <span className="font-mono text-[12.5px]">{text}</span> : text;
+}
+
 /** The files a sent message carried, as chips under it. */
 function SentFiles({ files }: { files?: NotedAttachment[] }) {
   if (!files || files.length === 0) return null;
@@ -987,7 +991,9 @@ function SentFiles({ files }: { files?: NotedAttachment[] }) {
 
 function Composer({
   agent,
+  session,
   sessionId,
+  embedded,
   busy,
   items,
   attached,
@@ -998,7 +1004,10 @@ function Composer({
   onGiveBack,
 }: {
   agent: AgentView;
+  session: SessionView | null;
   sessionId: string | null;
+  /** Whether the chat is shown inside another page, where the commands about threads have no place. */
+  embedded: boolean;
   busy: boolean;
   items: ChatItem[];
   attached: Attached[];
@@ -1046,14 +1055,14 @@ function Composer({
     pendingFiles.current = [];
   }, [items]);
   // A stopped agent can be written to as well: sending wakes it up (owner, 21 December 2026), so there is no Start
-  // to press first. Only its slash commands and the Stop button wait for it to run.
+  // to press first. Only the Stop button waits for it to run.
   const awake = canWrite(agent);
   // An agent that only runs jobs is not woken by a message, because nothing would stop it again after the reply.
   const writable = awake || store.isLocal(sessionId) || !agent.jobsOnly;
   // While the agent is busy, a message waits here and is sent once it is free.
   const later = busy && sessionId !== null && awake;
   // A message waits for its files to reach Catervas before it can go.
-  const canSend = writable && (text.trim() !== "" || attached.length > 0) && allUploaded(attached);
+  const canSend = writable && (text.trim() !== "" || attached.length > 0) && (allUploaded(attached) || isCommandText(text));
   const waiting = useCatervas().waiting[`${agent.id} ${sessionId}`] ?? [];
   const box = useRef<HTMLTextAreaElement>(null);
   // Opening an agent puts the keyboard in its message box, when there is a mouse. On a touch
@@ -1064,30 +1073,23 @@ function Composer({
   // Where the cursor was, so spoken words land there even if the box lost focus.
   const selection = useRef<[number, number] | null>(null);
 
-  // The harness's slash commands, offered while a slash and the start of a name are typed.
-  const [picked, setPicked] = useState(0);
-  const [dismissed, setDismissed] = useState<string | null>(null);
-  const query = awake || store.isLocal(sessionId) ? commandQuery(text) : null;
-  const matches = useMemo(
-    () => (query === null ? [] : matchCommands(agent.commands ?? [], query)),
-    [agent.commands, query],
-  );
-  const menuOpen = query !== null && dismissed !== text && matches.length > 0;
-  const pick = Math.min(picked, Math.max(0, matches.length - 1));
-
-  function choose(command: SlashCommand) {
-    const next = `${commandText(command)} `;
-    setText(next);
-    selection.current = [next.length, next.length];
-    requestAnimationFrame(() => {
-      box.current?.focus();
-      box.current?.setSelectionRange(next.length, next.length);
-    });
-  }
+  const slash = useSlashMenu({
+    agent,
+    session,
+    sessionId,
+    items,
+    place: embedded ? "embedded" : "chat",
+    on: writable,
+    text,
+    setText,
+    box,
+    send,
+  });
 
   // While the agent works, a message can also go into its work now, where its program reads one at its next pause.
-  // A message with files always waits for the end, because only an ordinary message carries files.
-  const canSteerNow = later && agent.canSteer === true && canSend && attached.length === 0 && text.trim() !== "";
+  // A message with files always waits for the end, because only an ordinary message carries files. So does a command,
+  // which the program reads only at the start of a reply.
+  const canSteerNow = later && agent.canSteer === true && canSend && attached.length === 0 && text.trim() !== "" && !isCommandText(text);
 
   function steerNow() {
     if (!canSteerNow || sessionId === null) return;
@@ -1097,12 +1099,13 @@ function Composer({
     void store.steer(agent.id, sessionId, message);
   }
 
-  function send() {
-    if (!canSend) return;
-    const message = text.trim();
-    const files = attached;
+  function send(message: string) {
+    // The words after a command are its own, so the files stay in the box for the next message.
+    const files = slash.takesFiles(message) ? attached : [];
+    if (!writable || (message === "" && files.length === 0) || !allUploaded(files)) return;
     setText("");
-    setAttached([]);
+    if (files.length > 0) setAttached([]);
+    else if (attached.length > 0) slash.say("The files stay in the box, because a command takes no files.");
     onRefusal(null);
     if (!canWrite(agent)) {
       void store.wakeAndSend(agent.id, sessionId, message, files);
@@ -1204,16 +1207,9 @@ function Composer({
           }}
         />
       )}
+      {slash.answer}
       <div className="relative">
-      {menuOpen && (
-        <CommandMenu
-          agentId={agent.id}
-          commands={matches}
-          pick={pick}
-          onHover={setPicked}
-          onChoose={choose}
-        />
-      )}
+      {slash.list}
       {refusal && (
         <p role="alert" className="mb-1.5 px-1.5 text-[13px] text-wait-ink">
           {refusal}
@@ -1270,6 +1266,18 @@ function Composer({
         >
           <Plus size={16} aria-hidden />
         </Button>
+        <Button
+          iconOnly
+          variant="quiet"
+          aria-label="Commands"
+          title="Show the commands and skills. You can also type /."
+          aria-pressed={slash.button.pressed}
+          disabled={slash.button.disabled}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={slash.button.press}
+        >
+          <SquareSlash size={16} aria-hidden />
+        </Button>
         <label htmlFor="message" className="sr-only">
           Message to {agent.name}
         </label>
@@ -1287,49 +1295,23 @@ function Composer({
                 ? agent.canSteer === true
                   ? `Message ${agent.name}. Send now, or it waits for the end…`
                   : `Write your next message. It is sent when ${agent.name} has finished…`
-                : (agent.commands ?? []).length > 0
-                ? `Message ${agent.name}, or type / for commands…`
                 : `Message ${agent.name}…`
               : `Message ${agent.name}. It wakes up when you send…`
           }
-          role={menuOpen ? "combobox" : undefined}
-          aria-expanded={menuOpen ? true : undefined}
-          aria-controls={menuOpen ? `commands-${agent.id}` : undefined}
-          aria-activedescendant={menuOpen ? `command-${agent.id}-${pick}` : undefined}
-          aria-autocomplete={menuOpen ? "list" : undefined}
+          {...slash.aria}
           className="bare my-1 max-h-48 min-h-6 flex-1 resize-none bg-transparent text-[14px] outline-none placeholder:text-ink-3 [field-sizing:content]"
           onChange={(event) => {
             setText(event.target.value);
-            setPicked(0);
             selection.current = [event.target.selectionStart, event.target.selectionEnd];
           }}
           onSelect={remember}
           onKeyDown={(event) => {
-            if (menuOpen && !event.nativeEvent.isComposing) {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                const step = event.key === "ArrowDown" ? 1 : -1;
-                setPicked((pick + step + matches.length) % matches.length);
-                return;
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                setDismissed(text);
-                return;
-              }
-              // Enter sends a command that is already typed in full and takes nothing after it.
-              const typedInFull = matches.find((each) => isComplete(text, each));
-              if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && !typedInFull)) {
-                event.preventDefault();
-                choose(matches[pick]!);
-                return;
-              }
-            }
+            if (slash.onKeyDown(event)) return;
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               // Ctrl+Enter, or Cmd+Enter on a Mac, sends into the agent's work now; Enter alone waits for its end.
               if ((event.ctrlKey || event.metaKey) && canSteerNow) steerNow();
-              else send();
+              else if (canSend) slash.submit();
             }
           }}
         />
@@ -1367,7 +1349,7 @@ function Composer({
           aria-label={later ? "Send when free" : "Send"}
           title={later ? `Send the message when ${agent.name} has finished` : "Send the message"}
           disabled={!canSend}
-          onClick={send}
+          onClick={slash.submit}
         >
           <ArrowUp size={16} aria-hidden />
         </Button>
@@ -1419,8 +1401,8 @@ function WaitingList({
             className="panel flex items-start gap-2 px-3 py-1.5 text-[13px] text-ink-2"
           >
             <span className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap break-words">{message.text}</span>
-            {/* A message with files waits for the end: only an ordinary message carries files. */}
-            {canSteer && (message.attachments?.length ?? 0) === 0 && message.text.trim() !== "" && (
+            {/* A message with files waits for the end, and so does a command: the program reads neither during its work. */}
+            {canSteer && (message.attachments?.length ?? 0) === 0 && message.text.trim() !== "" && !isCommandText(message.text) && (
               <button
                 type="button"
                 className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
@@ -1459,65 +1441,6 @@ function WaitingList({
 /** The line under a message that reached the agent in the middle of its work. */
 function SteeredNote() {
   return <p className="px-1 text-[12px] text-ink-3">Sent during the work</p>;
-}
-
-/**
- * The harness's slash commands that match what is typed, shown above the
- * message box. Choosing one writes it into the box; it is sent like any other
- * message, and the harness reads it.
- */
-function CommandMenu({
-  agentId,
-  commands,
-  pick,
-  onHover,
-  onChoose,
-}: {
-  agentId: string;
-  commands: SlashCommand[];
-  pick: number;
-  onHover: (index: number) => void;
-  onChoose: (command: SlashCommand) => void;
-}) {
-  const list = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    list.current
-      ?.querySelector(`#command-${CSS.escape(agentId)}-${pick}`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [agentId, pick]);
-  return (
-    <ul
-      ref={list}
-      id={`commands-${agentId}`}
-      role="listbox"
-      aria-label="Commands"
-      className="pop absolute right-0 bottom-full left-0 z-20 mb-1.5 max-h-[min(320px,45vh)] overflow-x-hidden overflow-y-auto p-1.5"
-    >
-      {commands.map((command, index) => (
-        <li
-          key={`${index}-${command.name}`}
-          id={`command-${agentId}-${index}`}
-          role="option"
-          aria-selected={index === pick}
-          className={`flex cursor-pointer items-baseline gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] ${
-            index === pick ? "bg-active text-ink" : "text-ink-2"
-          }`}
-          // Keeps the cursor in the message box.
-          onMouseDown={(event) => event.preventDefault()}
-          onMouseMove={() => index !== pick && onHover(index)}
-          onClick={() => onChoose(command)}
-        >
-          <span className="shrink-0 font-mono text-[12.5px] font-medium text-ink">{commandText(command)}</span>
-          {command.hint && (
-            <span title={command.hint} className="max-w-[40%] shrink-0 truncate font-mono text-[12px] text-ink-3">
-              {command.hint}
-            </span>
-          )}
-          <span className="min-w-0 truncate text-[12px] text-ink-3">{command.description}</span>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 type Recorder = VoiceInput;

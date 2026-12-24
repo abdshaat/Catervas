@@ -308,6 +308,9 @@ function listCommands(sessionId) {
     availableCommands: [
       { name: "hello", description: "Say hello without asking the model", input: null },
       { name: "echo", description: "Repeat what follows", input: { hint: "text to repeat" } },
+      { name: "context", description: "Show what fills the context", input: null },
+      { name: "quiet", description: "Do something and say nothing", input: null },
+      { name: "logout", description: "Sign out of the program", input: null },
       { name: "$tidy", description: "A skill, named the way Codex names skills", input: null },
     ],
   });
@@ -822,6 +825,25 @@ async function runPrompt(sessionId, text) {
       return "end_turn";
     case "/echo":
       say(sessionId, rest.join(" "));
+      return "end_turn";
+    // Claude Code's bridge (claude-agent-acp 0.116.0) sends the whole answer of such a command two times, the second
+    // with two empty lines at its end. The word without the slash sends the same as an ordinary reply.
+    case "/context":
+    case "context": {
+      const answer = "## Context Usage\n\n| Category | Tokens |\n| --- | --- |\n| System prompt | 3.1k |\n| Messages | 1.2k |\n| Free space | 195k |";
+      say(sessionId, answer);
+      say(sessionId, `${answer}\n\n`);
+      return "end_turn";
+    }
+    // A reply that comes in short pieces, one for each word, as a skill's reply does.
+    case "/pieces":
+      for (const word of rest) say(sessionId, word);
+      return "end_turn";
+    // Like Codex's /rename, which does its work and answers with no words.
+    case "/quiet":
+      return "end_turn";
+    case "/logout":
+      say(sessionId, "Signed out.");
       return "end_turn";
     case "background": {
       // Like Claude Code's Bash with run_in_background: the reply ends at once, the command goes on, and when it

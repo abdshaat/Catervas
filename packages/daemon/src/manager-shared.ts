@@ -168,7 +168,7 @@ export interface AgentView {
   modelPicks?: ModelPicks;
   /**
    * The commands the harness understands when typed at the start of a message,
-   * as it last listed them. Empty while the agent is stopped.
+   * as it last listed them, also while the agent is stopped. Empty until it first listed them.
    */
   commands: SlashCommand[];
   /**

@@ -55,6 +55,7 @@ import {
   DEFAULT_PR_TEMPLATE,
   peopleNote,
   personLine,
+  isCommandText,
   takesWorkspaceNote,
   withWorkspaceNote,
   type FirstReader,
@@ -5003,7 +5004,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!option || !isThreadOption(option) || !option.choices.some((choice) => choice.value === value)) {
       throw new CatervasError(400, "That choice is not a model or an effort this agent's program offers.");
     }
-    if (this.usesModelCenter(record.spec, getAdapter(record.spec.harness.id)) && isModelOption(option)) {
+    if (this.modelPicks(record.spec) !== undefined && isModelOption(option)) {
       throw new CatervasError(400, "This agent chooses its model from the workspace's Model center list.");
     }
     this.refuseWhileWriting(record, sessionId);
@@ -5045,7 +5046,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private noteThreadChoices(record: AgentRecord, sessionId: string, options: readonly HarnessOption[] | undefined): void {
     if (!Array.isArray(options) || options.length === 0) return;
     this.liveState(record.spec.id).threadOptions.set(sessionId, [...options]);
-    const onCenter = this.usesModelCenter(record.spec, getAdapter(record.spec.harness.id));
+    // With no source in use and none to choose, the agent runs on its program's own sign-in and the program's own models.
+    const onCenter = this.modelInUse.has(record.spec.id) || this.modelPicks(record.spec) !== undefined;
     for (const option of options) {
       if (!isThreadOption(option) || typeof option.value !== "string" || option.value === "") continue;
       if (onCenter && isModelOption(option)) {
@@ -5070,7 +5072,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const choices = this.store.sessionChoices(record.spec.id, sessionId);
     const settings: Record<string, string> = {};
     const adapter = getAdapter(record.spec.harness.id);
+    // A model chosen while the agent ran on its program's own sign-in means nothing on a source of the Model center.
+    const passedOver = this.modelPicks(record.spec) === undefined ? undefined : modelOptionOf(adapter);
     for (const [optionId, value] of Object.entries(choices)) {
+      if (optionId === passedOver) continue;
       if (optionId === MODEL_PICK_SETTING) {
         const picked = readModelPick(value);
         const inUse = this.modelInUse.get(record.spec.id);
@@ -5845,14 +5850,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       sent = `${text.trim()}${text.trim() === "" ? "" : "\n\n"}${attachmentNote(saved, seen, Boolean(record.spec.group))}`;
     }
     const typed = sent;
+    // A command to the agent's program goes as it was typed: with a line above it, the program reads it as words.
+    const command = isCommandText(text);
     const first = !this.store.hasUserMessage(agentId, sessionId);
     // In a workspace of one person, or for an agent in none, the message goes as it was typed and nothing is
     // added to the history, as before people could share a workspace.
     const shared = author ? this.sharedWith(record, author.personId) : null;
     if (author && shared) {
-      sent = personLine(shared.name, shared.role) + typed;
-      // The first message of a conversation also says who the workspace's people are.
-      if (first) sent += `\n\n${peopleNote(shared.workspace, shared.people)}`;
+      if (!command) {
+        sent = personLine(shared.name, shared.role) + typed;
+        // The first message of a conversation also says who the workspace's people are.
+        if (first) sent += `\n\n${peopleNote(shared.workspace, shared.people)}`;
+      }
       this.append(agentId, sessionId, { type: "message.author", personId: author.personId, name: shared.name });
     }
     // The first message of a conversation in a workspace also says what is going on there now, and which pages hold
@@ -5922,7 +5931,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     let sent = text;
     const shared = author ? this.sharedWith(record, author.personId) : null;
     if (author && shared) {
-      sent = personLine(shared.name, shared.role) + text;
+      if (!isCommandText(text)) sent = personLine(shared.name, shared.role) + text;
       this.append(agentId, sessionId, { type: "message.author", personId: author.personId, name: shared.name });
     }
     let answer: { outcome?: SteerOutcome } | undefined;

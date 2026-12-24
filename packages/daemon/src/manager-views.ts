@@ -167,7 +167,8 @@ export class ManagerViews {
           ? { ...marked, value: chosen }
           : marked;
       }),
-      commands: running ? this.host.liveState(spec.id).commands : [],
+      // A stopped agent offers the last list too: a message wakes it, and a command is a message.
+      commands: running ? this.host.liveState(spec.id).commands : this.store.lastCommands(spec.id),
       canSteer: running && this.host.live.get(spec.id)?.canSteer === true,
       state: record.state,
       activity,
