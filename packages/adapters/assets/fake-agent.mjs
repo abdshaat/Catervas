@@ -950,6 +950,13 @@ async function runPrompt(sessionId, text) {
           update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, rawOutput: { trigger: "idle", preTokens: 500, postTokens: 50 }, _meta });
         }
         update(sessionId, { sessionUpdate: "usage_update", used: 50, size: 100 });
+        // "notice": Claude Code then prints a notice of its own, which the bridge passes on as chat text with a mark
+        // and no model turn, so no usage update with a cost follows it (the owner's conversation of 24 December 2026).
+        if (rest[1] === "notice") {
+          const kind = rest[2] ?? "informational";
+          const mark = kind === "informational" ? { kind, level: "warning" } : { kind, server: "notes" };
+          update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\n\n> **Warning:** A tool of this conversation turns off soon.\n\n" }, _meta: { claudeCode: mark } });
+        }
       }, delay);
       return "end_turn";
     }
