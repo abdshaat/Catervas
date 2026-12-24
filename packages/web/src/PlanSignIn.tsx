@@ -2,7 +2,7 @@ import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { CopyButton } from "./CopyButton";
 import { inDesktopApp } from "./desktopApp";
-import { QUICK_WORDS as WORDS, pageToOpen, type WaitingSignIn } from "./quickStartLogic";
+import { QUICK_WORDS as WORDS, pageToOpen, showsCodeBox, waitingWords, type WaitingSignIn } from "./quickStartLogic";
 import { store } from "./store";
 import { Button, buttonClass, FIELD } from "./ui";
 
@@ -60,7 +60,7 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
           <CopyButton text={signingIn.code} label="Copy code" words="Copy code" />
         </p>
       ) : (
-        <p className="text-pretty text-ink-2">{WORDS.waiting(name, refused)}</p>
+        <p className="text-pretty text-ink-2">{waitingWords(name, signingIn, refused)}</p>
       )}
       <div className="mt-2.5 flex flex-wrap items-center gap-x-1 gap-y-1.5">
         <a
@@ -72,7 +72,7 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
           {refused ? "Open the sign-in page" : WORDS.again}
           <ExternalLink size={12} aria-hidden />
         </a>
-        {signingIn?.codePage && !pasting && (
+        {signingIn?.codePage && !showsCodeBox(signingIn, pasting) && (
           <Button variant="quiet" onClick={() => setPasting(true)}>
             {WORDS.noReturn}
           </Button>
@@ -83,7 +83,7 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
           </Button>
         )}
       </div>
-      {pasting && signingIn?.codePage && (
+      {signingIn?.codePage && showsCodeBox(signingIn, pasting) && (
         <form
           className="pop-in mt-2.5"
           onSubmit={(event) => {
@@ -93,9 +93,12 @@ export function PlanSignIn({ agentId, name, signingIn, onUseCode }: {
         >
           <label htmlFor={codeId} className="block text-[12px] font-medium">
             {WORDS.paste}.{" "}
-            <a href={signingIn.codePage} target="_blank" rel="noreferrer" className="font-normal text-ink-2 underline underline-offset-2">
-              Open the page that shows a code
-            </a>
+            {/* Where the code is the only way, the page above is already the one that shows it. */}
+            {!signingIn.byCode && (
+              <a href={signingIn.codePage} target="_blank" rel="noreferrer" className="font-normal text-ink-2 underline underline-offset-2">
+                Open the page that shows a code
+              </a>
+            )}
           </label>
           <span className="mt-1 flex gap-2">
             <input id={codeId} type="password" autoComplete="off" spellCheck={false} autoFocus value={code} disabled={sent} onChange={(event) => setCode(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />

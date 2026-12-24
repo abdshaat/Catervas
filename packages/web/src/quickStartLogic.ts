@@ -84,6 +84,11 @@ export const QUICK_WORDS = {
     refused
       ? `Your browser did not open the page of ${name} by itself. Press the button, approve on that page, then come back here.`
       : `${name} asks in your browser if your agent can use your plan. Approve there, then come back.`,
+  /** The same where the page cannot come back, so that it shows a code to paste. */
+  waitingForCode: (name: string, refused = false) =>
+    refused
+      ? `Your browser did not open the page of ${name} by itself. Press the button and sign in there. The page then shows a code.`
+      : `Sign in on the page of ${name} in your browser. The page then shows a code.`,
   again: "Open the page again",
   noReturn: "The page shows a code",
   paste: "Paste the code here",
@@ -97,6 +102,18 @@ export const QUICK_WORDS = {
 export interface WaitingSignIn extends Pick<ModelSignIn, "page" | "code"> {
   /** Claude's page that shows a code to paste here, for a browser that cannot come back to this computer. */
   codePage?: string | null;
+  /** The code is the only way: the page cannot come back to the program, as for an agent in a container. */
+  byCode?: true;
+}
+
+/** Whether the box for a pasted code shows: after the person asked for it, or at once where the code is the only way. */
+export function showsCodeBox(signingIn: WaitingSignIn | null | undefined, asked: boolean): boolean {
+  return !!signingIn?.codePage && (asked || signingIn.byCode === true);
+}
+
+/** What a waiting sign-in tells the person to do. With `refused`, the browser did not open the page by itself. */
+export function waitingWords(name: string, signingIn: WaitingSignIn | null | undefined, refused: boolean): string {
+  return signingIn?.byCode ? QUICK_WORDS.waitingForCode(name, refused) : QUICK_WORDS.waiting(name, refused);
 }
 
 /**
