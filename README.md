@@ -67,7 +67,7 @@ Catervas is free under the MIT License. Bring your own model key or plan and pay
 
 ## Get started
 
-You need Node.js 22 or newer and Git, on macOS, Linux or Windows (through WSL). Catervas builds two of its parts on your computer. If the build tools for them are missing, `scripts/start.sh` names them and offers to install them.
+Use Git on macOS, Linux or Windows (through WSL). If Catervas needs Node.js or other tools, it lists them first. Type `y` and press **Enter** to approve the installation.
 
 ```bash
 git clone --branch main https://github.com/abdshaat/Catervas.git
@@ -79,7 +79,7 @@ Catervas opens the dashboard in your browser. Keep its link private, because any
 
 ### Prepare a Mac
 
-Do these steps first if your Mac does not have Node.js and Git yet. To open a terminal, press **Command (⌘) and Space**, type `Terminal`, and press **Enter**.
+Do these steps first if your Mac does not have Git yet. To open a terminal, press **Command (⌘) and Space**, type `Terminal`, and press **Enter**.
 
 1. Paste this command, press **Enter**, and choose **Install** in the window that opens. It installs Git and the build tools that Catervas needs. If the terminal says that the tools are already installed, go to step 2.
 
@@ -87,9 +87,7 @@ Do these steps first if your Mac does not have Node.js and Git yet. To open a te
    xcode-select --install
    ```
 
-2. Open [nodejs.org/en/download](https://nodejs.org/en/download), choose version **24** and **macOS Installer**, and open the downloaded file.
-3. When both installations are finished, open a new Terminal window and run `node --version`. A number that starts with `v22` or higher is correct.
-4. Run the three commands under [Get started](#get-started).
+2. Run the three commands under [Get started](#get-started).
 
 To start Catervas again later, run `cd ~/Catervas`, then `scripts/start.sh`. If a step fails, read [When setup goes wrong](https://docs.catervas.com/guide/getting-started#when-setup-goes-wrong).
 
