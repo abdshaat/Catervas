@@ -268,7 +268,9 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
         <ul aria-label={`${name} accounts`} className="mt-2.5 divide-y divide-line rounded-lg border border-line bg-sunken px-3 sm:ml-[50px]">
           {accounts.map((each) => {
             const owner = each.usedBy ? `Account of ${each.usedBy.workspace ?? each.usedBy.agent}` : null;
-            const title = each.address ?? owner ?? (each.on ? `Account of ${here}` : each.name);
+            // claude.ai names the first account as the connector itself, which says nothing in a row inside that connector.
+            const first = each.name === name;
+            const title = each.address ?? owner ?? (each.on ? `Account of ${here}` : first ? "First account" : each.name);
             return (
               <li key={each.id} className="flex items-center gap-3 py-2">
                 {logo && <img src={logo} alt="" width={16} height={16} className="mt-0.5 shrink-0 self-start" />}
@@ -282,7 +284,7 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
                     <State agent={agent} account={each} of={name} />
                   )}
                 </span>
-                <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${each.address ?? (each.on ? `the account of ${here}` : each.name)}`} />
+                <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${each.address ?? (each.on ? `the account of ${here}` : first ? "the first account" : each.name)}`} />
               </li>
             );
           })}
