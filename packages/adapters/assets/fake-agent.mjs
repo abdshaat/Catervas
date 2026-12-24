@@ -1289,6 +1289,12 @@ async function runPrompt(sessionId, text) {
     case "whoami":
       say(sessionId, signedInWith ? `signed in with ${signedInWith}` : "not signed in");
       return "end_turn";
+    case "raw-model":
+      say(sessionId, models.get(sessionId) ?? startModel());
+      return "end_turn";
+    case "other-model":
+      update(sessionId, { sessionUpdate: "agent_message_chunk", _meta: { modelId: "small" }, content: { type: "text", text: "Reply from small" } });
+      return "end_turn";
     case "model":
       say(sessionId, model(sessionId));
       return "end_turn";

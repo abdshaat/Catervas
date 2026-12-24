@@ -33,8 +33,9 @@ describe("a harness's own options", () => {
         name: "Model",
         description: "Which model answers.",
         category: "model",
-        value: "small",
+        value: "default",
         choices: [
+          { value: "default", name: "Default (automatic)", description: null },
           { value: "small", name: "Small", description: "Quick and cheap." },
           { value: "large", name: "Large", description: "Slower and more capable." },
         ],
@@ -153,9 +154,9 @@ describe("a model and an effort for each thread", () => {
     expect(await client.ask(agent.id, first.id, "model")).toBe("large");
     expect(await client.ask(agent.id, second.id, "model")).toBe("small");
     // The agent's own choice for new threads does not move.
-    expect((await client.agent(agent.id)).options.find((option) => option.id === "model")!.value).toBe("small");
+    expect((await client.agent(agent.id)).options.find((option) => option.id === "model")!.value).toBe("default");
     expect(await modelOf(agent.id)).toBe("small");
-    expect((await threadOf(agent.id, second.id)).choices?.model).toBe("small");
+    expect((await threadOf(agent.id, second.id)).choices?.model).toBe("default");
   });
 
   it("opens each thread again on its own model after a restart", async () => {
@@ -182,7 +183,7 @@ describe("a model and an effort for each thread", () => {
     await setThreadOption(agent.id, session.id, "model", "large");
     await client.call("POST", `/api/agents/${agent.id}/restart`);
     expect(await client.ask(agent.id, session.id, "model")).toBe("large");
-    expect((await client.agent(agent.id)).options.find((option) => option.id === "model")!.value).toBe("small");
+    expect((await client.agent(agent.id)).options.find((option) => option.id === "model")!.value).toBe("default");
     expect(await modelOf(agent.id)).toBe("small");
   });
 
@@ -203,4 +204,24 @@ describe("a model and an effort for each thread", () => {
     await expect(setThreadOption(agent.id, session.id, "model", "enormous")).rejects.toThrow();
     await expect(setThreadOption(agent.id, "ses_unknown", "model", "large")).rejects.toThrow();
   });
+});
+
+it("sends a named choice even when Default describes the same model", async () => {
+  const agent = await client.createAgent();
+  await choose(agent.id, { model: "small" });
+  const thread = await client.newSession(agent.id);
+  expect(await client.ask(agent.id, thread.id, "raw-model")).toBe("small");
+});
+
+it("holds a thread after a different reply model until an explicit choice, even across restart", async () => {
+  const agent = await client.createAgent();
+  const thread = await client.newSession(agent.id);
+  await setThreadOption(agent.id, thread.id, "model", "large");
+  await client.ask(agent.id, thread.id, "other-model");
+  expect((await threadOf(agent.id, thread.id)).choices?.model).toBe("large");
+  await expect(client.prompt(agent.id, thread.id, "model")).rejects.toThrow(/small/);
+  await client.call("POST", `/api/agents/${agent.id}/restart`);
+  await expect(client.prompt(agent.id, thread.id, "model")).rejects.toThrow(/small/);
+  await setThreadOption(agent.id, thread.id, "model", "small");
+  expect(await client.ask(agent.id, thread.id, "model")).toBe("small");
 });

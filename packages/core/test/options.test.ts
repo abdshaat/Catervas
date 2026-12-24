@@ -18,21 +18,21 @@ const claudeCode: HarnessOption = {
 };
 
 describe("the recommended model", () => {
-  it("is listed once, under its own name, and shown as chosen", () => {
+  it("stays automatic even when its description names an available model", () => {
     const shown = withoutRecommendedTwin(claudeCode);
-    expect(shown.choices.map((choice) => choice.value)).toEqual(["sonnet", "fable", "opus", "haiku"]);
-    expect(shown.value).toBe("sonnet");
+    expect(shown.choices.map((choice) => choice.value)).toEqual(["default", "sonnet", "fable", "opus", "haiku"]);
+    expect(shown.value).toBe("default");
   });
 
   it("leaves another chosen model chosen", () => {
     expect(withoutRecommendedTwin({ ...claudeCode, value: "opus" }).value).toBe("opus");
   });
 
-  it("is found when its description is a full model name", () => {
+  it("does not select Opus from a full model name in its description", () => {
     const choices = claudeCode.choices.map((choice) =>
       choice.value === "default" ? { ...choice, description: "claude-opus-5-5" } : choice,
     );
-    expect(withoutRecommendedTwin({ ...claudeCode, choices }).value).toBe("opus");
+    expect(withoutRecommendedTwin({ ...claudeCode, choices }).value).toBe("default");
   });
 
   it("is kept when the model it stands for is not listed", () => {
