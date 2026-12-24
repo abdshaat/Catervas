@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
-import type { ClaudeConnectorsView, ModelCenterView } from "@catervas/core";
+import { agentPaths, type ClaudeConnectorsView, type ModelCenterView } from "@catervas/core";
+import { DockerRuntime, type AgentTerminal } from "@catervas/runtimes";
 import type { AgentView, GroupView } from "../src/index.js";
 import { ClaudeConnectors, readAuthStatus, readConnectors, serviceOf } from "../src/claude-connectors.js";
 import { Client, boot, tempHome } from "./helpers.js";
@@ -521,6 +523,185 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
   });
 });
 
+describe("a sign-in whose page cannot come back to the program", () => {
+  // The browser's answer goes to the computer of the person, and a program in a container does not listen there.
+  it("shows the page that gives a code as the page to open, and asks for the code", async () => {
+    const kept = new Map<string, string>();
+    let print: (data: string) => void = () => undefined;
+    const wrote: string[] = [];
+    const terminal: AgentTerminal = { write: (data) => void wrote.push(data), resize: () => undefined, close: () => undefined, onData: (listener) => void (print = listener), onExit: () => undefined };
+    const claude = new ClaudeConnectors({
+      hostSetting: (key: string) => kept.get(key) ?? null,
+      setHostSetting: (key: string, value: string) => void kept.set(key, value),
+      signIn: async () => ({ terminal, pages: null }),
+      source: () => ({ otherKey: false, limitedUntil: null }),
+      changed: () => undefined,
+      elsewhere: () => [],
+    } as unknown as ConstructorParameters<typeof ClaudeConnectors>[0]);
+    const waits = claude.signIn("a");
+    await vi.waitFor(() => expect(claude.view("a").signingIn).not.toBeNull());
+    print("Opening browser to sign in…\r\nIf the browser didn't open, visit:\r\nhttps://claude.ai/oauth/authorize?z-abc\r\nPaste code here if prompted > ");
+    expect((await waits).signingIn).toEqual({ page: "https://claude.ai/oauth/authorize?z-abc", codePage: "https://claude.ai/oauth/authorize?z-abc", byCode: true });
+    claude.code("a", "good-code");
+    expect(wrote).toEqual(["good-code\r"]);
+    claude.cancel("a");
+  });
+});
+
+// These tests run real containers, as `docker.test.ts` does. They are left out where Docker is not installed, and the
+// automatic run on GitHub refuses to leave them out (CATERVAS_REQUIRE_DOCKER, checked in `docker.test.ts`).
+const hasDocker = await DockerRuntime.available();
+
+/**
+ * An agent in a container signs in to Claude too (owner, 24 December 2026: the sign-in must not be lost with the
+ * container). The stand-in for Claude Code runs inside a real container, from the agent's own folder.
+ */
+describe.skipIf(!hasDocker)("the Claude sign-in of an agent in a container", { timeout: 600_000 }, () => {
+  let home: string;
+  let client: Client;
+  let group: GroupView;
+  const originalPath = process.env.PATH;
+  const INSIDE = "/home/agent/standin";
+  const PAGE = "https://claude.ai/oauth/authorize?z-abc";
+
+  const view = (id: string) => client.call<ClaudeConnectorsView>("GET", `/api/agents/${id}/claude-connectors`);
+  const post = (id: string, what: string, body: unknown = {}) => client.call<ClaudeConnectorsView>("POST", `/api/agents/${id}/claude-connectors/${what}`, body);
+  const containerOf = (id: string) => execFileSync("docker", ["ps", "-q", "--no-trunc", "--filter", `name=^catervas-${id}$`]).toString().trim();
+  /** Every container that Catervas made for this agent: its own, and each short-lived one. */
+  const containersOf = (id: string) => execFileSync("docker", ["ps", "-a", "--format", "{{.Names}}"]).toString().split("\n").filter((name) => name.toLowerCase().includes(id.toLowerCase()));
+  /** The sign-in programs that run in the agent's container. */
+  const signInsIn = (id: string) => execFileSync("docker", ["exec", `catervas-${id}`, "ps", "-eo", "args"]).toString().split("\n").filter((line) => line.includes("auth login"));
+  const say = async (agent: AgentView, words: string) => client.ask(agent.id, (await client.newSession(agent.id)).id, words);
+  /** A change of the account starts the agent again a moment later. Each check waits until no restart is left. */
+  const settled = (agent: AgentView) => {
+    const { accountRestarts, connectionRestarts, restartWhenIdle } = client.daemon.manager as unknown as Record<string, Map<string, unknown>>;
+    return vi.waitFor(async () => {
+      if ([accountRestarts, connectionRestarts, restartWhenIdle].some((each) => each!.has(agent.id))) throw new Error("A restart is left.");
+      expect((await client.agent(agent.id)).state).toBe("running");
+    }, { timeout: 60_000, interval: 100 });
+  };
+
+  /** An agent in a container whose folder holds the stand-in, as its image holds Claude Code. */
+  async function boxed(start = true): Promise<AgentView> {
+    const agent = await client.createAgent({ harness: { id: "claudish-box" }, runtime: { type: "docker" }, groupId: group.id, start: false });
+    const standin = path.join(agentPaths(agent.id, home).home, "standin");
+    fs.mkdirSync(path.join(standin, "account"), { recursive: true });
+    fs.writeFileSync(path.join(standin, "account", "connectors"), "Gmail Connected\nNotion Connected");
+    fs.copyFileSync(fakeAgentPath, path.join(standin, "fake-agent.mjs"));
+    fs.writeFileSync(path.join(standin, "standin.mjs"), STAND_IN.replaceAll("ACCOUNT", JSON.stringify(`${INSIDE}/account`)).replaceAll("FAKE_AGENT", JSON.stringify(`${INSIDE}/fake-agent.mjs`)));
+    fs.writeFileSync(path.join(standin, "claudish"), `#!/bin/sh\nexec node ${INSIDE}/standin.mjs "$@"\n`, { mode: 0o755 });
+    return start ? client.call<AgentView>("POST", `/api/agents/${agent.id}/start`) : agent;
+  }
+
+  beforeAll(async () => {
+    home = tempHome();
+    const bin = path.join(home, "host-bin");
+    for (const dir of [bin, path.join(home, "manifests")]) fs.mkdirSync(dir, { recursive: true });
+    // Catervas looks for the program on this computer first, also for an agent in a container.
+    fs.writeFileSync(path.join(bin, "claudish"), `#!/bin/sh\necho "1.0.0 (Claudish)"\n`, { mode: 0o755 });
+    process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
+    fs.writeFileSync(
+      path.join(home, "manifests", "claudish-box.json"),
+      JSON.stringify({
+        id: "claudish-box",
+        displayName: "Claudish in a box",
+        binaries: ["claudish"],
+        launch: { kind: "binary", args: ["acp"] },
+        claudeAccount: true,
+        // A folder of the agent, named as the program in the container sees it.
+        env: { CLAUDISH_DIR: "{{profile}}/.claudish" },
+        docker: { install: [], bin: `${INSIDE}/claudish` },
+        modelKinds: { anthropic: { env: "ANTHROPIC_API_KEY" }, claude: { env: "CLAUDE_CODE_OAUTH_TOKEN" } },
+      }),
+    );
+    client = await boot(home);
+    group = await client.call<GroupView>("POST", "/api/groups", { name: "Claude in a container" });
+  });
+
+  afterEach(async () => {
+    await client.destroyAll();
+  });
+
+  afterAll(async () => {
+    await client.destroyAll();
+    await client.daemon.close();
+    process.env.PATH = originalPath;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it("is made on Claude's page with the code that the page shows, and stays when the container is replaced", async () => {
+    const agent = await boxed();
+    expect(agent.claudeConnectors).toBe(true);
+    expect((await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`)).agent.claudeSignIn).toBe(true);
+    const first = containerOf(agent.id);
+    expect(first).not.toBe("");
+
+    const started = await post(agent.id, "sign-in");
+    expect(started.signingIn).toEqual({ page: PAGE, codePage: PAGE, byCode: true });
+    await post(agent.id, "code", { code: "good-code" });
+    await vi.waitFor(async () => expect((await view(agent.id)).account).toMatchObject({ email: "ada@example.com", plan: "max" }), { timeout: 60_000, interval: 200 });
+    // The sign-in is in the agent's folder on this computer, not on the disk of the container.
+    const kept = path.join(agentPaths(agent.id, home).home, ".claudish", ".claudish-sign-in");
+    expect(fs.readFileSync(kept, "utf8")).toBe("in");
+    // The list of the account's connectors is read in a short-lived container, which is given the question to read.
+    await vi.waitFor(async () => expect((await view(agent.id)).connectors.map((each) => each.name)).toEqual(["Gmail", "Notion"]), { timeout: 60_000, interval: 200 });
+    const center = await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`);
+    expect(center.sources.map((each) => [each.kind, each.label, each.signIn ?? false])).toEqual([["claude", "ada@example.com", true]]);
+
+    // The agent takes the plan at once, which starts it again in a new container. Then the person stops and starts it.
+    await settled(agent);
+    await client.call("POST", `/api/agents/${agent.id}/stop`);
+    expect(containersOf(agent.id)).toEqual([]);
+    await client.call("POST", `/api/agents/${agent.id}/start`);
+    const second = containerOf(agent.id);
+    expect(second).not.toBe("");
+    expect(second).not.toBe(first);
+
+    // The program in the new container finds the sign-in, and Catervas still shows the account.
+    expect(await say(agent, "read .claudish/.claudish-sign-in")).toBe("in");
+    expect(await say(agent, "env CLAUDISH_DIR")).toBe("/home/agent/.claudish");
+    expect((await post(agent.id, "refresh")).account).toMatchObject({ email: "ada@example.com" });
+    expect((await client.call<ModelCenterView>("GET", `/api/agents/${agent.id}/model-center`)).sources.map((each) => each.signIn ?? false)).toEqual([true]);
+    // A connector of the account that the person switches on reaches the agent in its container.
+    await client.call<ClaudeConnectorsView>("PUT", `/api/agents/${agent.id}/claude-connectors/allowed`, { id: "srv_Gmail", on: true });
+    await vi.waitFor(async () => {
+      await settled(agent);
+      expect(JSON.parse(await say(agent, "session-meta")).claudeCode.options.mcpServers["claude-gmail"].id).toBe("srv_Gmail");
+    }, { timeout: 60_000, interval: 500 });
+  });
+
+  it("can be made before the agent's first start, in a short-lived container", async () => {
+    const agent = await boxed(false);
+    expect(containersOf(agent.id)).toEqual([]);
+    expect((await post(agent.id, "sign-in")).signingIn).toMatchObject({ page: PAGE, byCode: true });
+    await post(agent.id, "code", { code: "good-code" });
+    await vi.waitFor(async () => expect((await view(agent.id)).account).not.toBeNull(), { timeout: 60_000, interval: 200 });
+    expect(fs.existsSync(path.join(agentPaths(agent.id, home).home, ".claudish", ".claudish-sign-in"))).toBe(true);
+  });
+
+  it("leaves no sign-in program behind when the person cancels", async () => {
+    const agent = await boxed();
+    expect((await post(agent.id, "sign-in")).signingIn).toMatchObject({ page: PAGE });
+    expect(signInsIn(agent.id)).toHaveLength(1);
+    await client.call("DELETE", `/api/agents/${agent.id}/claude-connectors/sign-in`);
+    await vi.waitFor(() => expect(signInsIn(agent.id)).toEqual([]), { timeout: 20_000, interval: 200 });
+
+    // The same for an agent that does not run, whose sign-in has a container of its own.
+    await client.call("POST", `/api/agents/${agent.id}/stop`);
+    expect((await post(agent.id, "sign-in")).signingIn).toMatchObject({ page: PAGE });
+    expect(containersOf(agent.id)).toHaveLength(1);
+    await client.call("DELETE", `/api/agents/${agent.id}/claude-connectors/sign-in`);
+    await vi.waitFor(() => expect(containersOf(agent.id)).toEqual([]), { timeout: 20_000, interval: 200 });
+  });
+
+  it("says what Claude's page answered when the code is refused", async () => {
+    const agent = await boxed();
+    await post(agent.id, "sign-in");
+    await post(agent.id, "code", { code: "bad-code" });
+    await vi.waitFor(async () => expect(await view(agent.id)).toMatchObject({ signingIn: null, account: null, problem: "That code wasn't accepted. Sign in again to get a new code." }), { timeout: 20_000, interval: 200 });
+  });
+});
+
 /** Plays Claude Code: its account commands for one Claude account, and otherwise the stand-in agent. */
 const STAND_IN = `
 import fs from "node:fs";
@@ -528,7 +709,8 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 const [first, second] = process.argv.slice(2);
 const account = ACCOUNT;
-const mine = path.join(process.env.HOME, ".claudish-sign-in");
+// As Claude Code keeps its sign-in in CLAUDE_CONFIG_DIR, where that is set.
+const mine = path.join(process.env.CLAUDISH_DIR ?? process.env.HOME, ".claudish-sign-in");
 const has = (name) => fs.existsSync(path.join(account, name));
 if (first === "--version") { console.log("1.0.0 (Claudish)"); process.exit(0); }
 if (first === "auth" && second === "status") {
@@ -541,7 +723,7 @@ if (first === "auth" && second === "login") {
   execFileSync(process.env.BROWSER, ["https://claude.com/cai/oauth/authorize?code=true"]);
   console.log("Opening browser to sign in…\\nIf the browser didn't open, visit:\\nhttps://claude.ai/oauth/authorize?z-abc");
   process.stdout.write("Paste code here if prompted > ");
-  const done = () => { fs.writeFileSync(mine, "in"); console.log("Login successful."); process.exit(0); };
+  const done = () => { fs.mkdirSync(path.dirname(mine), { recursive: true }); fs.writeFileSync(mine, "in"); console.log("Login successful."); process.exit(0); };
   setInterval(() => { if (has("approved")) done(); }, 50);
   process.stdin.on("data", (data) => {
     if (String(data).trim() === "") return;
