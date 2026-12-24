@@ -1,6 +1,7 @@
 import type { Readable, Writable } from "node:stream";
 import {
   CONVERSATION_PLACEHOLDER,
+  isCommandText,
   onLines,
   withoutRecommendedTwin,
   writeLine,
@@ -36,6 +37,9 @@ interface PendingPermission {
   rpcId: RpcId;
   sessionId: string | null;
 }
+
+/** A piece of text at least this long is a whole answer, and not one of the short pieces a reply is written in. */
+const WHOLE_ANSWER = 80;
 
 const TOOL_KINDS = new Set<string>([
   "read",
@@ -167,6 +171,12 @@ export class AcpConnection implements HarnessConnection {
   private readonly permissions = new Map<string, PendingPermission>();
   /** Conversations in which a message from Catervas is being answered now. */
   private readonly prompting = new Set<string>();
+  /**
+   * The conversations whose turn began with a command and has said nothing yet but, at most, one whole answer. Claude
+   * Code's bridge (claude-agent-acp 0.116.0) sends the answer of a command such as /context two times, one after the
+   * other, and the second must not show. Any other step of the turn ends the watch.
+   */
+  private readonly commandAnswers = new Map<string, string | null>();
   /** What each conversation still waits on once its reply has ended. */
   private readonly waiting: WaitingTracker;
   /**
@@ -422,6 +432,7 @@ export class AcpConnection implements HarnessConnection {
     this.emit(sessionId, { type: "message.delta", role: "user", text, ...(automatic && { automatic }) });
     this.emit(sessionId, { type: "turn.start" });
     this.prompting.add(sessionId);
+    if (isCommandText(text)) this.commandAnswers.set(sessionId, null);
     try {
       const result = await this.promptOrPickUp(sessionId, text);
       this.prompting.delete(sessionId);
@@ -436,6 +447,8 @@ export class AcpConnection implements HarnessConnection {
       this.waiting.cycleEnded(sessionId);
       if (!limited) this.emit(sessionId, { type: "error", message: (error as Error).message });
       this.emit(sessionId, { type: "turn.end", reason: "error" });
+    } finally {
+      this.commandAnswers.delete(sessionId);
     }
   }
 
@@ -649,11 +662,30 @@ export class AcpConnection implements HarnessConnection {
       if (update.sessionUpdate === "tool_call" && !this.prompting.has(sessionId)) return;
       if (update.sessionUpdate === "tool_call_update" && !this.statusKnown.has(String(update.toolCallId))) return;
     }
+    if (sessionId !== null && this.repeatsAnswer(sessionId, update)) return;
     if (sessionId !== null) this.noteWaiting(sessionId, update);
     if (sessionId !== null) this.noteRateLimit(sessionId, update);
     const events = this.withParent(update, this.translate(update, sessionId));
     if (events.length === 0) this.raw(sessionId, update);
     for (const event of events) this.emit(sessionId, event);
+  }
+
+  /** Whether an update is a command's whole answer, sent a second time. */
+  private repeatsAnswer(sessionId: string, update: any): boolean {
+    const answer = this.commandAnswers.get(sessionId);
+    if (answer === undefined) return false;
+    const said = update.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string" ? (update.content.text as string) : null;
+    if (said === null) {
+      // The cost of a turn is no step of it.
+      if (update.sessionUpdate !== "usage_update") this.commandAnswers.delete(sessionId);
+      return false;
+    }
+    if (answer === null && said.length >= WHOLE_ANSWER) {
+      this.commandAnswers.set(sessionId, said);
+      return false;
+    }
+    this.commandAnswers.delete(sessionId);
+    return answer === said;
   }
 
   /** The subagent that made each tool call, by the call's id, for the most recent calls. */

@@ -55,6 +55,7 @@ import {
   DEFAULT_PR_TEMPLATE,
   peopleNote,
   personLine,
+  isCommandText,
   takesWorkspaceNote,
   withWorkspaceNote,
   type FirstReader,
@@ -5845,14 +5846,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       sent = `${text.trim()}${text.trim() === "" ? "" : "\n\n"}${attachmentNote(saved, seen, Boolean(record.spec.group))}`;
     }
     const typed = sent;
+    // A command to the agent's program goes as it was typed: with a line above it, the program reads it as words.
+    const command = isCommandText(text);
     const first = !this.store.hasUserMessage(agentId, sessionId);
     // In a workspace of one person, or for an agent in none, the message goes as it was typed and nothing is
     // added to the history, as before people could share a workspace.
     const shared = author ? this.sharedWith(record, author.personId) : null;
     if (author && shared) {
-      sent = personLine(shared.name, shared.role) + typed;
-      // The first message of a conversation also says who the workspace's people are.
-      if (first) sent += `\n\n${peopleNote(shared.workspace, shared.people)}`;
+      if (!command) {
+        sent = personLine(shared.name, shared.role) + typed;
+        // The first message of a conversation also says who the workspace's people are.
+        if (first) sent += `\n\n${peopleNote(shared.workspace, shared.people)}`;
+      }
       this.append(agentId, sessionId, { type: "message.author", personId: author.personId, name: shared.name });
     }
     // The first message of a conversation in a workspace also says what is going on there now, and which pages hold
@@ -5922,7 +5927,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     let sent = text;
     const shared = author ? this.sharedWith(record, author.personId) : null;
     if (author && shared) {
-      sent = personLine(shared.name, shared.role) + text;
+      if (!isCommandText(text)) sent = personLine(shared.name, shared.role) + text;
       this.append(agentId, sessionId, { type: "message.author", personId: author.personId, name: shared.name });
     }
     let answer: { outcome?: SteerOutcome } | undefined;

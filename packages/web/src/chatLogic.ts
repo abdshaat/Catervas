@@ -1,4 +1,4 @@
-import { catervasOpening, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, personOpening, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
+import { catervasOpening, isCommandText, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, personOpening, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
 import { readNewJobMessage } from "./newJobChatLogic";
 
 /** One thing shown in a conversation. Built from the stream of events for one session. */
@@ -345,6 +345,10 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
             key: seq,
             text: "The agent reached its limit for one turn. Send another message to continue.",
           });
+        } else if (event.reason === "done") {
+          // Some commands, such as /rename in Codex, do their work with no words. Without a line they look lost.
+          const asked = items[items.length - 1];
+          if (asked?.kind === "user" && !asked.automatic && isCommandText(asked.text)) items.push({ kind: "notice", key: seq, text: "Done." });
         }
         break;
       case "error":
