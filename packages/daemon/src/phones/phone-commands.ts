@@ -52,7 +52,7 @@ export function registerPhoneCommands(routes: RouteTable, manager: AgentManager)
       throw new CatervasError(400, "That choice is not a model or an effort this agent's program offers.");
     }
     const route = threadChoices(manager.get(id), threadOf(manager, id, session))[what]!.route;
-    if (route.kind === "pick") await manager.pickModel(id, value, session);
+    if (route.kind === "pick") await manager.pickModel(id, value, session, true);
     else await manager.setSessionOption(id, session, route.option, value);
     return read(id, session);
   });

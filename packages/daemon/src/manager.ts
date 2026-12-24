@@ -10,7 +10,7 @@ import { HistoryTrim } from "./history-trim.js";
 import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
 import type { AutomaticMessage, HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
-import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, modelPickValue, readModelPick, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
+import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, modelPickValue, readModelPick, sameSource, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
@@ -2681,9 +2681,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /**
    * A person chose a model from the chat's model list. The choice is saved for the agent. A running agent starts
    * again on the chosen source and model, and its open conversations go on after the restart; one whose reply is
-   * still being written is refused, so that the reply is not cut.
+   * still being written is refused, so that the reply is not cut. `threadOnly` refuses a choice that would move the
+   * whole agent, for a phone.
    */
-  async pickModel(id: string, value: string, sessionId?: string): Promise<AgentView> {
+  async pickModel(id: string, value: string, sessionId?: string, threadOnly = false): Promise<AgentView> {
     const record = this.record(id);
     const picks = this.modelPicks(record.spec);
     const chosen = readModelPick(value);
@@ -2704,7 +2705,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         return this.changed(id);
       }
       this.refuseWhileWriting(record, sessionId);
+      // A stopped agent starts again on the same key, and the thread takes its choice when it is picked up.
+      const stays = record.state !== "running" && sameSource(picks.value, value);
+      if (threadOnly && !stays) {
+        throw new CatervasError(409, `${record.spec.name} must start again for this model. Choose it in Catervas on your computer.`);
+      }
       this.store.setSessionChoice(id, sessionId, MODEL_PICK_SETTING, value);
+      if (stays) return this.changed(id);
     }
     if (picks.value === value && record.state === "running") return this.get(id);
     const settings: Record<string, unknown> = { ...record.spec.settings, [MODEL_PICK_SETTING]: value };
