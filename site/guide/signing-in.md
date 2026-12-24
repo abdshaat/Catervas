@@ -128,6 +128,8 @@ An agent in a container signs in to Claude in the same way, with one more step. 
 3. Copy the code.
 4. Paste the code in the box in Catervas, and press **Continue**.
 
+Copy the whole code. If a part is missing, Catervas shows what Claude says about the code, and you paste the code again in the same box.
+
 The first sign-in of a new agent can wait a minute, while Catervas builds the agent's container image.
 
 Catervas keeps the sign-in in the agent's home folder, which is on your computer and not in the container. As a result, the agent stays signed in when you stop and start it, when Catervas rebuilds its container, and when you restart Catervas. Only a deleted agent loses its sign-in.
