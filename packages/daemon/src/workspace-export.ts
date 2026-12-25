@@ -147,9 +147,10 @@ const text = (value: string) => encoder.encode(value);
 const json = (value: unknown) => text(`${JSON.stringify(value, null, 2)}\n`);
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-/** A name fit for a file in any computer's folders. */
+/** A name fit for a file in any computer's folders. A name of only dots, such as "..", would lead to another folder. */
 export function fileSafe(name: string, fallback: string): string {
-  return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 100) || fallback;
+  const safe = name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 100).trim();
+  return (/^[. ]+$/.test(safe) ? safe.replace(/[. ]/g, "_") : safe) || fallback;
 }
 
 /** Give each name once: a second "Notes" becomes "Notes (2)". */

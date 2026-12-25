@@ -232,29 +232,33 @@ export function discordSurface(token: string, handlers: SurfaceHandlers): Surfac
       // The agents' channels are closed to everyone, because what an agent
       // writes may not be meant for others. Discord still shows them to the
       // server's owner and administrators, which no setting of a channel stops.
+      // Each channel is closed itself too, because the server possibly had an open category of this name already.
+      const closed = [
+        { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+        {
+          id: client.user!.id,
+          allow: [
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.AttachFiles,
+            PermissionFlagsBits.ReadMessageHistory,
+            PermissionFlagsBits.CreatePublicThreads,
+            PermissionFlagsBits.SendMessagesInThreads,
+            // Discord refuses a rule that gives the bot a right it does not have, such as one invited before threads.
+          ].filter((right) => guild!.members.me?.permissions.has(right) !== false),
+        },
+      ];
       category ??= await guild.channels.create({
         name: CATEGORY,
         type: ChannelType.GuildCategory,
-        permissionOverwrites: [
-          { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-          {
-            id: client.user!.id,
-            allow: [
-              PermissionFlagsBits.ViewChannel,
-              PermissionFlagsBits.SendMessages,
-              PermissionFlagsBits.AttachFiles,
-              PermissionFlagsBits.ReadMessageHistory,
-              PermissionFlagsBits.CreatePublicThreads,
-              PermissionFlagsBits.SendMessagesInThreads,
-            ],
-          },
-        ],
+        permissionOverwrites: closed,
       });
       const created = await guild.channels.create({
         name,
         type: ChannelType.GuildText,
         parent: category.id,
         topic,
+        permissionOverwrites: closed,
       });
       return created.id;
     },

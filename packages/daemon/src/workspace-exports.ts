@@ -221,7 +221,9 @@ export class WorkspaceExports {
     const source = this.source(groupId);
     const built = await buildExport(source, new Date(at));
     const ready = record.settings.lock ? lockExport(built, record.settings.lock) : built;
-    const base = [record.settings.prefix, `${fileSafe(source.workspace.name, "workspace").replace(/\s+/g, "-")}-${groupId}`].filter(Boolean).join("/");
+    const named = [record.settings.prefix, `${fileSafe(source.workspace.name, "workspace").replace(/\s+/g, "-")}-${groupId}`].filter(Boolean).join("/");
+    // The workspace's name can say who a client is, so a locked export does not show it to whoever keeps the storage.
+    const base = record.settings.lock ? [record.settings.prefix, groupId].filter(Boolean).join("/") : named;
     const folder = `${base}/${new Date(at).toISOString().replace(/[:.]/g, "-")}`;
     for (const [path, bytes] of ready.files) await bucket.put(`${folder}/${path}`, bytes);
     const manifest = new TextEncoder().encode(`${JSON.stringify(ready.manifest, null, 2)}\n`);
@@ -232,17 +234,23 @@ export class WorkspaceExports {
     if (missing.length > 0 || found.get(`${folder}/manifest.json`) !== manifest.length) {
       throw new CatervasError(502, `The storage did not keep ${missing.length === 1 ? "one file" : `${missing.length} files`} of the export whole, such as ${missing[0]?.[0] ?? "manifest.json"}.`);
     }
-    await this.prune(bucket, base, record.settings.keep);
+    // Both folders, because the workspace possibly got its lock, or lost it, after its first exports.
+    await this.prune(bucket, [...new Set([base, named, [record.settings.prefix, groupId].filter(Boolean).join("/")])], record.settings.keep);
     return { folder, files: ready.files.size + 1 };
   }
 
   /** Remove the oldest exports beyond the number to keep. Folders are named by the moment, so their names sort in time. */
-  private async prune(bucket: S3Bucket, base: string, keep: number): Promise<void> {
-    const objects = await bucket.list(`${base}/`);
-    const folders = [...new Set(objects.map((object) => object.key.slice(base.length + 1).split("/")[0]!))].sort();
-    for (const old of folders.slice(0, Math.max(0, folders.length - keep))) {
-      for (const object of objects.filter((each) => each.key.startsWith(`${base}/${old}/`))) await bucket.delete(object.key);
+  private async prune(bucket: S3Bucket, bases: string[], keep: number): Promise<void> {
+    const objects: { key: string; folder: string; moment: string }[] = [];
+    for (const base of bases) {
+      for (const { key } of await bucket.list(`${base}/`)) {
+        const moment = key.slice(base.length + 1).split("/")[0]!;
+        objects.push({ key, folder: `${base}/${moment}`, moment });
+      }
     }
+    const folders = [...new Map(objects.map(({ folder, moment }) => [folder, moment]))].sort(([, a], [, b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([folder]) => folder);
+    const old = new Set(folders.slice(0, Math.max(0, folders.length - keep)));
+    for (const { key, folder } of objects) if (old.has(folder)) await bucket.delete(key);
   }
 
 }

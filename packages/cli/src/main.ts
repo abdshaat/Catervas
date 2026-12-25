@@ -421,13 +421,22 @@ function unlock(folder: string | undefined): void {
     for (const entry of manifest.files) files.set(entry.path, fs.readFileSync(path.join(folder, entry.path)));
     const opened = unlockExport(files, manifest, passphrase);
     const out = `${folder.replace(/[\\/]+$/, "")}-opened`;
+    const renamed: string[] = [];
     for (const [name, bytes] of opened) {
-      const target = path.join(out, name);
+      // Exports from before 25 December 2026 can hold a page named "..", which leads to another folder. It gets another
+      // name, so that the rest of the export still opens.
+      let inside = name.split(/[\\/]/).map((part) => (/^\.*$/.test(part) ? "_".repeat(Math.max(1, part.length)) : part)).join("/");
+      if (inside !== name) {
+        for (let count = 2; opened.has(inside) || renamed.includes(inside); count++) inside = inside.replace(/( \(\d+\))?(\.[^./]*)?$/, (_all, _count, ending) => ` (${count})${ending ?? ""}`);
+        renamed.push(inside);
+      }
+      const target = path.join(out, inside);
       if (!path.resolve(target).startsWith(path.resolve(out) + path.sep)) throw new Error(`The export names a file outside its folder: ${name}`);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, bytes);
     }
     console.log(`Opened ${opened.size} files into ${out}`);
+    if (renamed.length > 0) console.log(`These files got another name, because their own led out of the folder: ${renamed.join(", ")}`);
   } catch (error) {
     console.log((error as Error).message);
     process.exitCode = 1;
