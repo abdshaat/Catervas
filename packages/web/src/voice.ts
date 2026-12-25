@@ -53,6 +53,30 @@ export function clock(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+const TOLD_KEY = "catervas-voice-told";
+
+/** Whether this browser already said, once, where the voice goes with the browser's own speech recognition. */
+export function toldWhereVoiceGoes(): boolean {
+  try {
+    return localStorage.getItem(TOLD_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Keep that it was said, so that it is never said again in this browser. */
+export function keepToldWhereVoiceGoes(): void {
+  try {
+    localStorage.setItem(TOLD_KEY, "1");
+  } catch {
+    // Without storage it is said once each time the page opens.
+  }
+}
+
+/** Said beside the microphone before its first use, while the browser's own speech recognition is chosen. */
+export const WHERE_VOICE_GOES =
+  "Your browser turns your voice into text. To do that, it sends your voice to its maker, such as Google, Microsoft or Apple.";
+
 /** What to tell the person when the browser would not give Catervas the microphone. */
 export function microphoneProblem(name: string): string {
   switch (name) {

@@ -97,6 +97,26 @@ describe("the ways to connect Outlook", () => {
     expect(mail.status(outlook, true).ways).toEqual({ account: "ready" });
   });
 
+  it("asks the relay only when the person opens the screen that connects a mailbox, and never holds that screen for long", async () => {
+    let asked = 0;
+    const counted = new SignInRelay(relay.origin, (url, init) => {
+      asked++;
+      return fetch(url, init);
+    }, undefined, INSTALLATION);
+    const fresh = new PersonalMail(vault, graph, { relay: () => counted, account, limits: NO_LIMITS });
+    expect(fresh.status(outlook, true).ways).toEqual({ account: "unavailable" });
+    // Only the owner can use Catervas's own app, so nothing is asked for anybody else.
+    await fresh.askWays(false);
+    expect(asked).toBe(0);
+    await fresh.askWays(true);
+    expect(asked).toBe(1);
+    expect(fresh.status(outlook, true).ways).toEqual({ account: "sign-in" });
+    const silent = new PersonalMail(vault, graph, { relay: () => new SignInRelay(relay.origin, () => new Promise(() => undefined)), account, limits: NO_LIMITS });
+    const before = Date.now();
+    await silent.askWays(true);
+    expect(Date.now() - before).toBeLessThan(6000);
+  });
+
   it("offers nothing where the relay offers no mail, or where Catervas has no relay", async () => {
     await linkAccount();
     expect(mail.status({ ...outlook, provider: "gmail" }, true).ways).toEqual({ account: "unavailable" });

@@ -12,8 +12,11 @@ Open the **Discord** page in the dashboard. Then do these steps:
 4. Copy the bot's token.
 5. Paste the token into Catervas.
 6. Invite the bot to a Discord server that you own.
+7. The **Discord** page shows the server and the name of the Discord account that owns it. If that account is yours, press **Yes, this is my account**.
 
-Catervas gives each workspace a private channel in that server, under the heading **Catervas**. Only you and the bot can see it. An agent that is in no workspace gets a private channel of its own.
+The bot obeys nobody and makes no channels until you confirm the account. If the account is not yours, press **No, disconnect the bot**.
+
+Catervas gives each workspace a private channel in that server, under the heading **Catervas**. Three kinds of account can see it: you, the bot, and each member with the **Administrator** permission in the server. Discord shows an administrator every channel, and Catervas cannot change that. An agent that is in no workspace gets a private channel of its own.
 
 ## Chats in a workspace's channel
 
@@ -36,7 +39,13 @@ If you used Discord with Catervas before, each agent of a workspace had a channe
 
 ## Who the bot listens to
 
-The bot obeys only the owner of the server. If somebody invites the bot to another server, Catervas ignores that server until you disconnect the bot in the dashboard.
+The bot obeys only the owner of the server, after you confirmed that the account is yours. The **Discord** page shows the name of the account that the bot obeys now.
+
+If the server gets a new owner, the bot stops at once. It obeys nobody, not the old owner and not the new one. The **Discord** page then asks you again.
+
+If you connected Discord before Catervas asked this question, the bot continues without a question. Open the **Discord** page once and check the name. If it is not your account, disconnect the bot.
+
+If somebody invites the bot to another server, Catervas ignores that server until you disconnect the bot in the dashboard.
 
 ## Writing while the agent works
 

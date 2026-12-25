@@ -149,6 +149,7 @@ const AddEcosystemBody = z.object({
 });
 const CloneBody = z.object({ fullName: z.string() });
 const DiscordBody = z.object({ token: z.string().min(1) });
+const DiscordOwnerBody = z.object({ ownerId: z.string().min(1).max(100) });
 /** Only the page route takes a kind. Sheets have their own route. */
 const NewItemBody = z.object({
   kind: z.literal("page", { error: "This route makes pages only. Use the sheets route for a sheet." }),
@@ -535,6 +536,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.put("/api/discord", async (request) =>
     options.discord.connect(DiscordBody.parse(request.body).token),
   );
+  routes.post("/api/discord/owner", async (request) => options.discord.confirmOwner(DiscordOwnerBody.parse(request.body).ownerId));
   routes.delete("/api/discord", async () => options.discord.disconnect());
 
   // Voice typing: the dashboard sends a recording, as raw bytes with its own
@@ -1242,6 +1244,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const { appToken, botToken } = SlackBody.parse(request.body);
     return options.slack.connect(request.params.id, appToken, botToken);
   });
+  routes.post<{ Params: Params }>("/api/agents/:id/slack/code", async (request) => options.slack.newCode(request.params.id));
   routes.delete<{ Params: Params }>("/api/agents/:id/slack", async (request) => {
     manager.get(request.params.id);
     return options.slack.disconnect(request.params.id);
@@ -1645,8 +1648,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     });
   });
 
-  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", (request, reply) => {
+  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
     reply.header("cache-control", "no-store");
+    // Read without a thread by the screen that connects a mailbox, which offers what the relay offers now. The cards in
+    // a chat read it again and again, and ask the relay nothing.
+    if ((request.query as { thread?: string }).thread === undefined) await manager.mail.askWays(manager.rights.mayReachMachine(personOf(request).id));
     const status = (provider: "gmail" | "outlook") => {
       const person = personOf(request).id;
       const s = manager.mailScope(request.params.id, person, provider);
