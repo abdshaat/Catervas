@@ -2,6 +2,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * Some harnesses do not speak ACP themselves and need a small helper program
@@ -49,21 +50,37 @@ function entryPoint(dir: string, spec: BridgeSpec): string | null {
   }
 }
 
+/** The lock files of the helpers that Catervas names itself: every package below them, with its version and checksum. */
+const LOCKED = fileURLToPath(new URL("../assets/helpers/", import.meta.url));
+
+/** The folder with the lock file of this helper at this version, or null for a helper that somebody else described. */
+export function lockOf(spec: Pick<BridgeSpec, "package" | "version">, top = LOCKED): string | null {
+  for (const name of fs.existsSync(top) ? fs.readdirSync(top) : []) {
+    const dir = path.join(top, name);
+    const { dependencies } = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as { dependencies: Record<string, string> };
+    if (dependencies[spec.package] === spec.version) return dir;
+  }
+  return null;
+}
+
+/**
+ * How npm fetches a helper. No package may run a script of its own while it is installed. With a lock file, npm takes
+ * exactly the packages that Catervas was tested with, and refuses one whose checksum differs.
+ */
+export function npmArguments(dir: string, spec: BridgeSpec, locked: boolean): string[] {
+  const common = ["--prefix", dir, ...(spec.optional ? [] : ["--omit=optional"]), "--ignore-scripts", "--no-audit", "--no-fund"];
+  return locked ? ["ci", ...common] : ["install", ...common, `${spec.package}@${spec.version}`];
+}
+
 function install(dir: string, spec: BridgeSpec): Promise<void> {
   fs.mkdirSync(dir, { recursive: true });
+  const lock = lockOf(spec);
+  if (lock !== null) for (const file of ["package.json", "package-lock.json"]) fs.copyFileSync(path.join(lock, file), path.join(dir, file));
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
   return new Promise<void>((resolve, reject) => {
     execFile(
       npm,
-      [
-        "install",
-        "--prefix",
-        dir,
-        ...(spec.optional ? [] : ["--omit=optional"]),
-        "--no-audit",
-        "--no-fund",
-        `${spec.package}@${spec.version}`,
-      ],
+      npmArguments(dir, spec, lock !== null),
       { timeout: INSTALL_TIMEOUT_MS },
       (error, _stdout, stderr) => {
         if (error) {

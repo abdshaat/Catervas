@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { GripVertical, Play, Plus, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { shownAddress } from "./pageKey";
 import { Button } from "./ui";
 import { Chooser } from "./Chooser";
 import { examplesOf, groundOf, previewScale, type DesignEntry, type DesignSystemView } from "./designSystemApi";
@@ -27,7 +28,7 @@ export const canvasOf = (entry: DesignEntry): Canvas | null => (entry.data.canva
  * animation at one picture.
  */
 export function frameAddress(base: string, entry: DesignEntry, theme: PreviewTheme, run = 0, { still = false, example, bare = false, version = null }: { still?: boolean; example?: string | null; bare?: boolean; version?: number | null } = {}): string {
-  return `${base}/frame/${encodeURIComponent(entry.id)}?theme=${theme}&v=${entry.shownAt ?? entry.changedAt}${run > 0 ? `&run=${run}` : ""}${still ? "&still=1" : ""}${example ? `&example=${encodeURIComponent(example)}` : ""}${bare ? "&bare=1" : ""}${version ? `&version=${version}` : ""}`;
+  return shownAddress(`${base}/frame/${encodeURIComponent(entry.id)}?theme=${theme}&v=${entry.shownAt ?? entry.changedAt}${run > 0 ? `&run=${run}` : ""}${still ? "&still=1" : ""}${example ? `&example=${encodeURIComponent(example)}` : ""}${bare ? "&bare=1" : ""}${version ? `&version=${version}` : ""}`);
 }
 
 /** The look of the stage behind a preview, so a component is seen on the page colour it is made for. */

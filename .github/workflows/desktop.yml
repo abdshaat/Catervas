@@ -29,7 +29,7 @@ jobs:
     outputs:
       desktop: ${{ steps.look.outputs.desktop }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         # The merge of the pull request and the commit before it, which is all that the comparison needs.
         with: { fetch-depth: 2 }
       - id: look
@@ -54,9 +54,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24, cache: pnpm, cache-dependency-path: "**/pnpm-lock.yaml" }
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
@@ -75,7 +76,7 @@ jobs:
         if: always()
         run: node e2e/pages.mjs
         working-directory: desktop
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: pages, path: desktop/e2e/shots/pages, if-no-files-found: warn }
 
@@ -86,19 +87,20 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24.24.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       # The Mac needs only these, so they go out before the rest is made.
       - run: node scripts/pack.mjs && tar -czf built.tgz packages/*/dist release/catervas-*.tgz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: built, path: built.tgz, retention-days: 1, compression-level: 0, overwrite: true }
       - run: node scripts/runtime/build.mjs
         env: { CATERVAS_PACKED: "yes" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: runtime-linux-x64, path: "release/catervas-runtime-*", retention-days: 3, compression-level: 0, overwrite: true }
 
   # The ready-made Catervas on a bare computer, and its updates, good ones and broken ones. The Mac's is made by "mac".
@@ -114,16 +116,17 @@ jobs:
     runs-on: ${{ matrix.system }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24.24.0, cache: pnpm, cache-dependency-path: "**/pnpm-lock.yaml" }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: built }
       - run: tar -xzf built.tgz && pnpm install --frozen-lockfile
       - run: node scripts/wait-for-artifact.mjs ${{ matrix.archive }} ${{ matrix.maker }}
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: "${{ matrix.archive }}", path: release }
       - run: node scripts/together.mjs "node scripts/runtime/check.mjs" "node scripts/runtime/update.mjs"
 
@@ -141,24 +144,25 @@ jobs:
       # A signature without a name, and the rights that go with it.
       UNSIGNED: -c.mac.identity=- -c.mac.entitlements=mac/entitlements.unsigned.plist -c.mac.entitlementsInherit=mac/entitlements.unsigned.plist
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24.24.0, cache: pnpm, cache-dependency-path: "**/pnpm-lock.yaml" }
       - run: pnpm install --frozen-lockfile && pnpm -C desktop install --frozen-lockfile && bash desktop/e2e/mac.sh
       # Only this step gets the token. With one in sight, electron-builder prepares a publication and fails.
       - run: node scripts/wait-for-artifact.mjs built runtime
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: built }
       - run: tar -xzf built.tgz
       - run: node scripts/runtime/build.mjs
         env: { CATERVAS_PACKED: "yes" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: runtime-darwin-arm64, path: "release/catervas-runtime-*", retention-days: 1, compression-level: 0, overwrite: true }
       - run: node scripts/build.mjs && pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version") $UNSIGNED
         working-directory: desktop
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: Catervas-Mac, path: "release/desktop/*.dmg", retention-days: 14, compression-level: 0, overwrite: true }
       - name: Every program in the app, as Apple's check sees it, and the next version of the app for its update
         run: >
@@ -172,7 +176,7 @@ jobs:
         run: node e2e/walk.mjs ../release/desktop/mac-arm64/Catervas.app/Contents/MacOS/Catervas
       - run: tail -n 40 /opt/walk/model.log
         if: always()
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: walk-mac, path: desktop/e2e/shots, if-no-files-found: warn, overwrite: true }
 
@@ -184,15 +188,16 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
       - run: pnpm install --frozen-lockfile
         working-directory: desktop
       - run: node scripts/wait-for-artifact.mjs runtime-linux-x64 runtime
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: runtime-linux-x64, path: release }
       - run: node scripts/build.mjs
         working-directory: desktop
@@ -203,14 +208,14 @@ jobs:
         run: pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version")
         working-directory: desktop
         shell: bash
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: Catervas-Setup, path: "release/desktop/Catervas-Setup-*.exe", retention-days: 14, compression-level: 0, overwrite: true }
       - name: The first day, from the installer to the removal
         working-directory: desktop
         shell: bash
         timeout-minutes: 15
         run: node e2e/first-day.mjs ../release/desktop/Catervas-Setup-*.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: first-day, path: desktop/e2e/shots, if-no-files-found: warn, overwrite: true }
 
@@ -222,15 +227,16 @@ jobs:
     timeout-minutes: 15
     env: { ELECTRON_BUILDER_COMPRESSION_LEVEL: "1" }
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
       - run: pnpm install --frozen-lockfile
         working-directory: desktop
       - run: node scripts/wait-for-artifact.mjs runtime-linux-x64 runtime
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: runtime-linux-x64, path: release }
       - working-directory: desktop
         shell: bash
@@ -238,7 +244,7 @@ jobs:
           node ../scripts/runtime/next.mjs 99.0.0 linux-x64
           node scripts/build.mjs
           pnpm exec electron-builder --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=../release/next
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         # Its name keeps it out of the files of a release (release.yml).
         with: { name: next-installer, path: "release/next/Catervas-Setup-99.0.0.exe", retention-days: 1, compression-level: 0, overwrite: true }
 
@@ -251,15 +257,16 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
       - run: pnpm install --frozen-lockfile
         working-directory: desktop
       - run: node scripts/wait-for-artifact.mjs runtime-linux-x64 runtime
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: runtime-linux-x64, path: release }
       - run: node scripts/build.mjs
         working-directory: desktop
@@ -271,12 +278,12 @@ jobs:
           STORE_IDENTITY: ${{ vars.STORE_IDENTITY }}
           STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
           STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         # Its name keeps it out of the files of a release (release.yml), where nobody can open it without a signature.
         with: { name: Store-package, path: "release/desktop/Catervas-Store-*.appx", retention-days: 14, compression-level: 0, overwrite: true }
       - shell: pwsh
         run: ./desktop/e2e/certify.ps1 (Get-ChildItem release/desktop/Catervas-Store-*.appx).FullName -part ${{ inputs.always && 'all' || 'slow' }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: "store-check-${{ inputs.always && 'all' || 'slow' }}", path: store-check.*, if-no-files-found: warn, overwrite: true }
 
@@ -286,14 +293,15 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
       - run: node scripts/wait-for-artifact.mjs Store-package store
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: Store-package, path: package }
       - shell: pwsh
         run: ./desktop/e2e/certify.ps1 (Get-ChildItem package/*.appx).FullName -part rest
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: store-check-rest, path: store-check.*, if-no-files-found: warn, overwrite: true }
 
@@ -317,8 +325,9 @@ jobs:
     # a step ends that, only the limit of the job, about 5 minutes late. Run the failed job again then.
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24 }
       # Nothing else runs beside it, because two of those freezes came when it shared the computer with an installation.
       - name: Prepare a Linux system
@@ -330,13 +339,13 @@ jobs:
         run: npm install --global "$(node -p "require('./package.json').packageManager")" && cd desktop && pnpm install --frozen-lockfile --ignore-scripts
       - run: node scripts/wait-for-artifact.mjs ${{ matrix.app == 'store' && 'Store-package store' || 'Catervas-Setup installer' }}
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: "${{ matrix.app == 'store' && 'Store-package' || 'Catervas-Setup' }}", path: app }
       - if: matrix.only == 'update'
         run: node scripts/wait-for-artifact.mjs next-installer next-installer
         env: { GH_TOKEN: "${{ github.token }}" }
       - if: matrix.only == 'update'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: next-installer, path: next }
       - name: Walk through the installed app
         # A walk takes about 2 minutes. One that hangs must end before the job does, so that its pictures are kept.
@@ -352,6 +361,6 @@ jobs:
         if: always()
         shell: bash
         run: MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u root --exec tail -n 40 /opt/walk/model.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: "walk-windows-${{ matrix.app }}-${{ matrix.forwarding }}${{ matrix.only && '-update' }}", path: desktop/e2e/shots, if-no-files-found: warn, overwrite: true }

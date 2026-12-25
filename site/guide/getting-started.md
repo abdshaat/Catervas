@@ -146,13 +146,15 @@ If your `Catervas` folder has no `scripts/update.sh`, your copy is older than th
 
 ## Keep the dashboard link private
 
-The link Catervas opens contains a secret that lets your browser in. Anyone who has the link can use your dashboard, so do not share it or paste it anywhere public. If you close the tab or lose the link, open a terminal in the `Catervas` folder and run:
+The link that Catervas prints lets one browser in. It works once, and only in the next 10 minutes. Do not share a link that you did not use yet, because the first browser that opens it can use your dashboard.
+
+Your browser then stays signed in for a year, so you can open `http://127.0.0.1:4777` directly. To sign in another browser, open a terminal in the `Catervas` folder and run:
 
 ```bash
 scripts/start.sh
 ```
 
-When Catervas runs already, this prints the link again and opens the dashboard. It does not stop your agents.
+When Catervas runs already, this prints a new link and opens the dashboard. It does not stop your agents.
 
 ## When setup goes wrong
 

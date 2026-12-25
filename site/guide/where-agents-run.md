@@ -47,6 +47,8 @@ Containers still share your computer's operating system kernel. As a result, a c
 
 The dashboard only listens to your own computer, so other devices cannot open it. It also checks where each request comes from, so a web page open in your browser cannot control your agents.
 
-Warning: Keep the dashboard link private. Anyone who has the link can use the dashboard.
+On Linux and in WSL, Catervas also refuses the other users of the same computer. Its data folder is closed to them on each system.
+
+Warning: Do not share a new dashboard link. It works once, and the first browser that opens it can use the dashboard.
 
 Catervas keeps your saved keys and sign-ins encrypted. It decrypts them only at the moment that one agent needs them.

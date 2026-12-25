@@ -4,6 +4,7 @@ import { Terminal as Xterm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import type { AgentView } from "@catervas/daemon";
+import { liveProtocols } from "./pageKey";
 import { Button } from "./ui";
 
 /** A colour from the dashboard's own palette, as the terminal library wants it. */
@@ -61,6 +62,7 @@ export function Terminal({
       `${protocol}://${window.location.host}/api/agents/${agent.id}/terminal?cols=${terminal.cols}&rows=${terminal.rows}${
         signIn ? `&signIn=${encodeURIComponent(signIn)}` : ""
       }`,
+      liveProtocols(),
     );
     const send = (message: unknown) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));

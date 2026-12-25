@@ -337,6 +337,8 @@ If the card holds one question with one answer, a press on a choice sends it at 
 
 Your answers go to the agent as your next message in the same conversation, so you see them in the chat. The card then says that you answered it. If the agent still replies when you answer, your answers wait until the agent finishes. If you write in the chat instead of on the card, the card closes. As a result, an old answer cannot reach a conversation that continued without it.
 
+An agent can show several cards at the same time. Your answer to one card leaves the other cards open, so you can answer them one after the other.
+
 Until you answer, **Waiting on you** also shows the same questions on the card of their thread, under **Needs you**. A question that no thread card shows is under **Asked in a chat**. So you can answer them there, and you do not need to open the conversation. An answer in either place closes the card in both places. Discord and Slack show no cards, so there the questions show as text, and you answer in words.
 
 ## Modes

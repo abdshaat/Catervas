@@ -1008,13 +1008,17 @@ export class AgentData {
     );
   }
 
-  /** Whether the person, or anyone, wrote to the agent in a conversation after the event with this number. */
+  /**
+   * Whether the person wrote in a conversation after the event with this number, which closes the cards of questions
+   * asked before. A message that keeps them open, such as the answers from another card, does not count.
+   */
   userMessageAfter(agentId: string, sessionId: string, seq: number): boolean {
     return (
       this.db
         .prepare(
           `SELECT 1 FROM events INDEXED BY events_session_type
-            WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND seq > ? AND json_extract(payload, '$.role') = 'user' LIMIT 1`,
+            WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND seq > ? AND json_extract(payload, '$.role') = 'user'
+              AND json_extract(payload, '$.keepsQuestions') IS NULL LIMIT 1`,
         )
         .get(agentId, sessionId, seq) !== undefined
     );

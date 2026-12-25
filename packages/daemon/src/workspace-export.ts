@@ -224,8 +224,10 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
     for (const file of source.files) put(`files/${fileName(fileSafe(file.name, file.id))}`, await file.bytes());
   }
 
-  const csv = (value: string) => (/[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
-  put("people.csv", text(["name,email,role", ...source.people.map((person) => [person.name, person.email ?? "", person.role].map(csv).join(","))].join("\n") + "\n"));
+  // Excel reads a value that starts with one of these marks as a formula, so such a name or address gets a mark before it.
+  const plain = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
+  const csv = (value: string) => (/[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
+  put("people.csv", text(["name,email,role", ...source.people.map((person) => [person.name, person.email ?? "", person.role].map(plain).map(csv).join(","))].join("\n") + "\n"));
 
   put(
     "catervas.json",
