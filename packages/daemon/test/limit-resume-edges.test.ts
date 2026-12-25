@@ -264,8 +264,10 @@ describe("something stands in the way of the continuation", () => {
     manager().modelCenter.setAtLimit(a.id, "stop");
     await t.ask(LIMITED);
     manager().modelCenter.remove(a.id, a.main.id);
-    manager().modelCenter.addKey(a.id, { key: "xai-in-place-of-the-old" });
+    // Another key of the same maker, as after a new sign-in: the thread itself belongs to that maker.
+    const fresh = manager().modelCenter.addKey(a.id, { key: "sk-ant-api03-Replaced-fresh" });
     await continueOnce([t]);
+    expect(manager().modelCenterView(a.id).agent.sourceId).toBe(fresh.id);
   });
 });
 
