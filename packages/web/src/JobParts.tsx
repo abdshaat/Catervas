@@ -2,8 +2,7 @@ import { Bot, CircleHelp, HeartPulse, StickyNote, UserRound, ArrowLeft, SquareTe
 import { useState, type ReactNode } from "react";
 import type { JobDetail, JobSummary } from "@catervas/daemon";
 import { Switch } from "./ui";
-import { DAY_CHOICES, dayChoice, KIND_WORDS, SHORT_DAYS, type EditKind } from "./jobEdit";
-import { pullRequestCommentWords } from "./board";
+import { DAY_CHOICES, dayChoice, KIND_WORDS, pullRequestCommentWords, SHORT_DAYS, type EditKind } from "./jobEdit";
 import { store } from "./store";
 
 /** Small parts shared by the Schedule page's screens: the list and one job (JobsView.tsx), and New job (NewJobChat.tsx). */
@@ -50,7 +49,7 @@ export function wakesWords(
   card?: { column: string } | null,
   pullRequestComment?: { repository: string | null } | null,
 ): string {
-  // A job that wakes each time a card lands in a column, or each time someone comments on a pull request (card kcard_716c18fa97).
+  // A job that wakes each time a card lands in a column, or each time someone comments on a pull request.
   if (card) return `When a card lands in ${card.column}`;
   if (pullRequestComment) return pullRequestCommentWords(pullRequestComment);
   if (!schedule) return "No schedule";

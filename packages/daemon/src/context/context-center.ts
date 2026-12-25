@@ -316,7 +316,7 @@ export class ContextCenter {
    * The items a person saved, each checked, with what an item already had kept where the save leaves it out. An item
    * keeps its id only when this file holds it: item ids are unique across every file and workspace.
    */
-  private itemsOf(groupId: string, row: ContextFileRow, given: z.infer<typeof ItemInput>[], by: string): ContextItem[] {
+  private itemsOf(groupId: string, row: ContextFileRow, given: z.infer<typeof ItemInput>[]): ContextItem[] {
     const current = new Map(this.data.items(groupId, row.id).map((item) => [item.id, item]));
     const seen = new Set<string>();
     const fallbackKind: ContextItemKind = row.kind === "memory" ? "person-rule" : "codemap";
@@ -356,7 +356,7 @@ export class ContextCenter {
     let items: ContextItem[] | null = null;
     if (ITEM_LIST_KINDS.includes(row.kind)) {
       if (!given.items) throw bad(`${row.kind === "memory" ? "The memory" : "A code map note"} is saved as its list of items.`);
-      items = this.itemsOf(groupId, row, given.items, by);
+      items = this.itemsOf(groupId, row, given.items);
       structure = row.kind === "codemap-note" ? (given.structure ?? row.structure ?? "") : null;
       text = listFileText(row.kind, structure, items);
     } else {

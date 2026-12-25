@@ -3,7 +3,7 @@ import { startDaemon, type AgentView, type GroupView } from "../src/index.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
- * Card kcard_81607cadb1: when the work for a client ends, the person downloads the whole workspace as one file for the
+ * When the work for a client ends, the person downloads the whole workspace as one file for the
  * client, then closes the workspace with its agents and sign-ins.
  */
 let client: Client;

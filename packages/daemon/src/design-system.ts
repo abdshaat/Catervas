@@ -6,12 +6,13 @@ import type { WorkspaceItems } from "./items.js";
 import type { Store } from "./store.js";
 
 /*
- * The Design System app under Apps (owner, 7 December 2026; card kcard_25bc602712; design on the page
- * "Design System app (design)"). Each workspace holds a library of design systems (owner, 7 December 2026, card
- * kcard_9687894a43), each the look and the voice of a project or a part of it, in twelve sections. People change it on its screen, and agents with the tools read_design_system,
- * write_design_system and comment_on_design_system. An agent can write a component, an animation or a whole screen as
- * HTML, CSS and a script; the screen shows it running inside a closed frame (`frameHtml`, served with a policy of its
- * own by the route in design-system-routes.ts), which reaches nothing outside itself.
+ * The Design System app under Apps (owner, 7 December 2026; design on the page
+ * "Design System app (design)"). Each workspace holds a library of design systems (owner, 7 December 2026), each the
+ * look and the voice of a project or a part of it, in twelve sections. People change it on its screen, and agents
+ * with the tools read_design_system, write_design_system and comment_on_design_system. An agent can write a
+ * component, an animation or a whole screen as HTML, CSS and a script; the screen shows it running inside a closed
+ * frame (`frameHtml`, served with a policy of its own by the route in design-system-routes.ts), which reaches nothing
+ * outside itself.
  */
 
 /** The sections, in the order the app lists them. */
@@ -223,7 +224,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
   }),
   animations: z.object({
     /**
-     * What the item is (card kcard_2ba4a8ff5f, 8 December 2026): an animation to show (the default, code that runs in
+     * What the item is (8 December 2026): an animation to show (the default, code that runs in
      * the frame), or a speed or an easing for small movements, such as hover and press, kept as a CSS variable.
      */
     kind: z.enum(["animation", "speed", "easing"]).optional().nullable(),
@@ -1507,13 +1508,6 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
     if (!made && !closed) throw new CatervasError(400, "Give text for a comment, or reply_to with close true.");
     const name = this.systemRow(groupId, systemId).name;
     return compact({ comment: made?.id, closed: closed ? replyTo : undefined, open: openLink(groupId, systemId, name).link });
-  }
-
-  /** The design system that holds an entry, for the frame's route. */
-  systemOfEntry(groupId: string, entryId: string): string {
-    const systemId = this.store.designSystemOfEntry(groupId, entryId);
-    if (systemId === null) throw new CatervasError(404, "That preview is no longer in the design system.");
-    return systemId;
   }
 }
 

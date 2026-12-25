@@ -4,7 +4,6 @@ import {
   JobInput,
   Workflow,
   buildWorkflow,
-  canLink,
   checkWorkflow,
   describeWorkflow,
   isCodeOnly,
@@ -316,31 +315,6 @@ describe("which arrows can be drawn", () => {
     ticket.steps.push({ ...ticket.steps[1]!, id: "note", kind: "note" });
     return ticket;
   };
-
-  it("takes a Check's ways out in order, and refuses a third arrow", () => {
-    const fresh = build(
-      [
-        ["c", "check"],
-        ["a", "task"],
-        ["b", "task"],
-        ["d", "task"],
-      ],
-      [],
-    );
-    expect(canLink(fresh, "c", "a")).toEqual({ ok: true, exit: "yes" });
-    fresh.links.push({ id: "1", from: "c", to: "a", exit: "yes", repeat: false });
-    expect(canLink(fresh, "c", "b")).toEqual({ ok: true, exit: "no" });
-    fresh.links.push({ id: "2", from: "c", to: "b", exit: "no", repeat: false });
-    expect(canLink(fresh, "c", "d")).toMatchObject({ ok: false });
-  });
-
-  it("refuses arrows into Wake up, out of End, to a note, to itself, or out of the workflow", () => {
-    expect(canLink(flow(), "find", "wake")).toMatchObject({ ok: false });
-    expect(canLink(flow(), "none", "find")).toMatchObject({ ok: false });
-    expect(canLink(flow(), "find", "note")).toMatchObject({ ok: false });
-    expect(canLink(flow(), "find", "find")).toMatchObject({ ok: false });
-    expect(canLink(flow(), "find", "somewhere-else")).toMatchObject({ ok: false });
-  });
 
   it("refuses, on a board, an arrow between a note and a step, and a workflow arrow that leaves its workflow", () => {
     const note = { id: "n", kind: "note", x: 0, y: 0, width: 100, height: 100 };

@@ -3,7 +3,7 @@ import { startDaemon, type GroupView, type WorkspaceSpending } from "../src/inde
 import { Client, tempHome } from "./helpers.js";
 
 /*
- * Card kcard_b5862c31bc: each workspace shows what its agents spent on model use this month, as the agent programs
+ * Each workspace shows what its agents spent on model use this month, as the agent programs
  * report it, so that a freelancer can put the sum on the client's invoice. Catervas only shows it and never charges it.
  */
 let client: Client;

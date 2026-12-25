@@ -7,7 +7,7 @@ import { compareLists, ownerOf, whyOld, type CodemapBuild, type CodemapCheckResu
 import { FakeGitHub } from "./fakes.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
-// The job context-codemap-check (task kcard_5fc0024c93): after a merge to the base branch of a mapped repository,
+// The job context-codemap-check: after a merge to the base branch of a mapped repository,
 // Catervas builds the map again and marks as old only the notes that fell behind, with no model.
 
 /** Two TypeScript packages, Python tools, and files that are in no area (docs, the top-level files). */

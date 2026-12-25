@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { placeAt } from "../src/address";
 import { mockupPageAddress, mockupPageAt } from "../src/mockupAddress";
 
-// Card kcard_e6f2d04364: a mockup of the Design System opens alone in a tab of its own.
+// A mockup of the Design System opens alone in a tab of its own.
 describe("the address of a mockup's own tab", () => {
   it("names the workspace, the design system, the mockup and the look, and reads them back", () => {
     const place = { groupId: "grp_1", systemId: "dsy_1", entryId: "dse_1", theme: "dark" as const };

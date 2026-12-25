@@ -7,7 +7,7 @@ import { ABOUT_PAGE_NAME, WELCOME_PAGE_NAME } from "../src/welcome-page.js";
 import { Client, tempHome } from "./helpers.js";
 
 /**
- * A ready-made space starts a new workspace set up for one kind of work (card kcard_f85a081cd1; the owner chose the
+ * A ready-made space starts a new workspace set up for one kind of work (the owner chose the
  * four kinds on 8 December 2026): starter pages, an ecosystem for its first agent and a job saved switched off. Since
  * threads (19 December 2026) a space has no board columns.
  */
