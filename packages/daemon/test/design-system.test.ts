@@ -284,6 +284,12 @@ describe("the Design System's tools", () => {
     const read = await tool("read_design_system", {});
     const items = (read.data!.sections as Record<string, { items: Record<string, unknown>[] }>).mockups.items;
     expect(items.find((item) => item.name === "Sign in")).toMatchObject({ state: "approved" });
+    // An agent that builds the screen says so, and that ends no approval.
+    for (const args of [{ section: "mockups" }, { item: "Sign in" }]) expect((await tool("read_design_system", args)).data!.nextStep).toMatch(/write the mockup again with state "built"/);
+    const built = await tool("write_design_system", { section: "mockups", items: [{ name: "Sign in", html: "<h1>Hello, you</h1>", state: "built" }] });
+    expect(built.data).not.toHaveProperty("approvalEnded");
+    expect((await find()).data.state).toBe("built");
+    expect((await tool("read_design_system", { item: "Sign in" })).data).not.toHaveProperty("nextStep");
     await tool("write_design_system", { section: "mockups", remove: ["Sign in"] });
   });
 

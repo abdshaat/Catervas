@@ -1611,7 +1611,7 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
       const { id } = this.findEntry(groupId, systemId, args.item, section);
       // From the view, which has only the places of the files that came with the item.
       const entry = view.entries.find((each) => each.id === id)!;
-      return { system, open: link, section: SECTION_TITLES[entry.section], item: full(entry), ...others };
+      return { system, open: link, section: SECTION_TITLES[entry.section], item: full(entry), ...(agreed([entry]) && { nextStep: BUILD_STEP }), ...others };
     }
     if (args.section !== undefined && args.section !== null && args.section !== "") {
       const section = sectionOf(args.section);
@@ -1626,7 +1626,7 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
         notes: kept.notes,
         ...(FORM_SECTIONS.includes(section) ? { fields: kept.data } : { items: long ? listed.map((entry) => (isCodeEntry(entry) ? inShort(entry) : full(entry))) : listed.map(full) }),
         comments: commentsOn(`section:${section}`),
-        ...(long && { nextStep: "The code of this section is too long for one answer, so each item comes with its size in characters. Read the code one item at a time with item." }),
+        ...((long || agreed(listed)) && { nextStep: [long && LONG_STEP, agreed(listed) && BUILD_STEP].filter(Boolean).join(" ") }),
         ...others,
       };
     }
@@ -1709,7 +1709,7 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
           try {
             const approved = section === "mockups" ? new Set(this.entries(groupId, systemId).filter((each) => each.data.state === "approved").map((each) => each.id)) : null;
             const entry = this.saveEntry(groupId, systemId, section, { id, name, rename, data: dataFromAgent(section, rest, groupId, systemId, this) }, by);
-            if (approved?.has(entry.id) && entry.data.state !== "approved") approvalEnded.push(entry.name);
+            if (approved?.has(entry.id) && entry.data.state === "proposal") approvalEnded.push(entry.name);
             saved.push(entry.name);
             savedIds.push(entry.id);
           } catch (error) {
@@ -1909,6 +1909,12 @@ function emptySections(view: DesignSystemView): string[] {
   ).map((section) => SECTION_TITLES[section]);
 }
 
+const LONG_STEP = "The code of this section is too long for one answer, so each item comes with its size in characters. Read the code one item at a time with item.";
+/** Whether a person approved a mockup that nobody built yet. */
+const agreed = (entries: DesignEntry[]): boolean => entries.some((entry) => entry.section === "mockups" && entry.data.state === "approved");
+/** Without it, a real agent built an approved screen and left it "approved", so nobody saw that the product has it. */
+const BUILD_STEP =
+  'When you build an approved mockup, copy its code into the project and add only what the screen needs to work. Then write the mockup again with state "built" and files that name the screen in the project, such as {"react": "src/screens/Orders.tsx"}, so that the design system shows what the product has.';
 const MOTION_OUTSIDE_STEP =
   "The movements in motionOutside use a time or an easing that is not a speed or an easing of this design system. Change them to var(--ds-motion-NAME) and var(--ds-ease-NAME), or add the value to Animations as a speed or an easing first and use its variable, then write the item again.";
 const TAKEN_STEP =
