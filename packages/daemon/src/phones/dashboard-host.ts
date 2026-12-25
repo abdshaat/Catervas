@@ -93,7 +93,9 @@ export class DashboardHost {
         pair: async () => ({ ok: false, words: "Sign in with your email." }),
         findPhone: async (key) => {
           const devices = await account.dashboardDevices();
-          const known = devices?.find((d) => d.channel === key);
+          // With no answer the browser is told to try again. A refusal would end its session for good.
+          if (!devices) throw new Error("The account service gave no list.");
+          const known = devices.find((d) => d.channel === key);
           if (!known || !access || computer !== account.computer) return null;
           commands = dashboardCalls(access, known.id, this.calls.answer);
           active = { id: known.id, key, name: known.name, way: "account", platform: "web", allowed: true, addedAt: Date.now(), lastSeenAt: null };
