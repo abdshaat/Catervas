@@ -57,7 +57,7 @@ it("can use another compatible key once it becomes available in fallback mode", 
   expect(manager.modelCenterView(t.agentId).agent.sourceId).toBe(fallback.id);
 });
 
-it("forgets a wait when the person writes or stops the agent", async () => {
+it("forgets a wait when the person writes, and starts no agent that the person stopped", async () => {
   const t = await thread("Cancel");
   const manager = client.daemon.manager;
   await t.refuse();

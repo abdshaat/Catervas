@@ -449,6 +449,29 @@ export interface AnsweredApproval {
   at: number;
 }
 
+/** The Model center source a running agent was started with. */
+interface ModelInUse {
+  centerId: string;
+  sourceId: string;
+  kind: ModelSourceKind;
+  label: string;
+  model?: string;
+  reopen?: Record<string, string>;
+}
+
+/** A model maker's refusal of a reply. */
+interface ModelRefusal {
+  sessionId: string | null;
+  message: string;
+  /** The words that can give the reset time, the most certain first. */
+  timeWords: string[];
+  /** When the maker refused, and the number of that event in the agent's history. */
+  at: number;
+  seq: number;
+  /** The source that refused. The agent can be on another one by the time the refusal is looked at. */
+  inUse: ModelInUse;
+}
+
 /** Owns every agent's lifecycle. Each agent moves through it independently of the others. */
 /**
  * When a rest at a limit ends, in words on this computer's clock, where the person reads it: "4:05 PM", with the day
@@ -551,10 +574,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The Model center source each running agent was started with, by agent. */
   /** The look every few minutes at the shared ChatGPT plans in use. */
   private readonly planRenewal: ReturnType<typeof setInterval>;
-  private readonly modelInUse = new Map<
-    string,
-    { centerId: string; sourceId: string; kind: ModelSourceKind; label: string; model?: string; reopen?: Record<string, string> }
-  >();
+  private readonly modelInUse = new Map<string, ModelInUse>();
   /** Agents that are being moved to the next source, so that one refusal moves them once. */
   private readonly modelMoving = new Set<string>();
   /** The last message a person sent in each conversation, by "agent conversation", to send again after a move. */
@@ -2399,7 +2419,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     } catch (error) {
       console.error(`The move of agent ${agentId} to a ready model source failed: ${(error as Error).message}`);
     } finally {
-      this.modelMoving.delete(agentId);
+      this.modelMoved(agentId);
     }
   }
 
@@ -2982,17 +3002,33 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     };
   }
 
+  /** Refusals that arrived while their agent moved to another source, which are looked at once it has moved. */
+  private readonly lateRefusals = new Map<string, ModelRefusal[]>();
+
+  /** Whether Catervas continues this agent's threads by itself after a limit. */
+  private continuesAfterLimit(agentId: string): boolean {
+    return this.modelCenter.read(agentId).continueAfterLimit && this.automaticEnabled(agentId, "limitReset") && this.store.getAgent(agentId)?.stoppedBy !== "person";
+  }
+
   /**
    * A reply ended with the maker's refusal. When it refused because of a limit and the agent runs on a Model center
    * source, rest that source. An immediate fallback repeats the message. When there is no fallback, save the
    * conversation, not the message: after the reset the agent only needs a cue to continue its existing work.
    */
-  private async onModelRefusal(agentId: string, sessionId: string | null, message: string, timeWords: string[] = [message]): Promise<void> {
-    const inUse = this.modelInUse.get(agentId);
-    if (!inUse || !isLimitRefusal(message) || this.modelMoving.has(agentId)) return;
+  private async onModelRefusal(agentId: string, refusal: ModelRefusal): Promise<void> {
+    const { sessionId, message, timeWords, at, inUse } = refusal;
+    if (!isLimitRefusal(message)) return;
+    if (this.modelMoving.has(agentId)) {
+      // The source it moves to can be at its limit too, and a thread it refuses must not be lost.
+      this.lateRefusals.set(agentId, [...(this.lateRefusals.get(agentId) ?? []), refusal]);
+      return;
+    }
     this.modelMoving.add(agentId);
+    const say = (text: string) => {
+      if (sessionId !== null) this.append(agentId, sessionId, { type: "message.delta", role: "assistant", text });
+    };
     try {
-      this.modelCenter.markLimited(inUse.centerId, inUse.sourceId, message, timeWords);
+      this.modelCenter.markLimited(inUse.centerId, inUse.sourceId, message, timeWords, at);
       this.emitModelCenter(agentId);
       const record = this.record(agentId);
       const adapter = getAdapter(record.spec.harness.id);
@@ -3000,72 +3036,142 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const next = adapter ? this.modelCenterSource(record.spec, adapter) : null;
       const until = saved.sources.find((each) => each.id === inUse.sourceId)?.limitedUntil ?? null;
       const back = until === null ? "" : ` Catervas tries it again from ${restEndWords(until, Date.now())}.`;
-      const say = (text: string) => {
-        if (sessionId !== null) this.append(agentId, sessionId, { type: "message.delta", role: "assistant", text });
-      };
       if (sessionId === null || this.store.runSessions(agentId).has(sessionId)) return;
-      if (saved.atLimit === "stop" || !next) {
-        const waiting = saved.continueAfterLimit && this.automaticEnabled(agentId, "limitReset") && record.stoppedBy !== "person"
-          && !this.store.interruptedTurns(agentId, "person").some((turn) => turn.sessionId === sessionId);
-        const resume = waiting ? this.limitResumes.wait(sessionId, agentId, inUse.centerId, inUse.sourceId) : false;
+      const waiting = this.continuesAfterLimit(agentId) && !this.store.interruptedTurns(agentId, "person").some((turn) => turn.sessionId === sessionId);
+      const wait = () => waiting && this.limitResumes.wait(sessionId, agentId, inUse.centerId, inUse.sourceId, this.store.usedToolInLastTurn(agentId, sessionId));
+      const waitWords = (resume: boolean) =>
+        resume ? " Catervas will continue this thread when a suitable key is ready." : " Catervas stopped automatic attempts after three limits in a row. Send a message to continue.";
+      // A refusal from while Catervas was down is read before the agent is back, or once its limit has already ended.
+      // The check on the timer then moves or starts the agent.
+      const attached = this.live.get(agentId)?.client?.isClosed === false;
+      if (waiting && saved.atLimit !== "stop" && next && (!attached || next.source.id === inUse.sourceId)) {
+        const resume = wait();
+        say(`\n\n${inUse.label} reached its limit.${back}${waitWords(resume)}`);
+        return;
+      }
+      if (saved.atLimit === "stop" || !next || !attached) {
+        const resume = wait();
         say(
           saved.atLimit === "stop"
             ? `\n\n${inUse.label} reached its limit.${back} ${record.spec.name}'s Model center is set to stop, so it waits until the limit resets, or until you choose another key in its Model center.`
-            : `\n\n${inUse.label} reached its limit.${back} ${record.spec.name}'s Model center has no other key or subscription that ${adapter?.displayName ?? "this agent program"} can use. To go on before then, add one there, in the workspace's Settings.`,
+            : `\n\n${inUse.label} reached its limit.${back}${next ? "" : ` ${record.spec.name}'s Model center has no other key or subscription that ${adapter?.displayName ?? "this agent program"} can use. To go on before then, add one there, in the workspace's Settings.`}`,
         );
-        if (waiting) say(resume ? " Catervas will continue this thread when a suitable key is ready." : " Catervas stopped automatic attempts after three limits in a row. Send a message to continue.");
+        if (waiting) say(waitWords(resume));
         return;
       }
+      // The message is held in memory only. After a restart of Catervas the agent gets the cue to continue instead.
       const last = this.lastPrompts.get(`${agentId} ${sessionId}`);
-      const lastText = last?.text.trim() ? last.text : null;
-      say(`\n\n${inUse.label} reached its limit.${back} ${record.spec.name} moves to ${next.source.label}${lastText ? " and sends your message again" : ""}.`);
-      // The refused reply has ended. Left marked as being written, the restart would note it as cut short and send
-      // the general note that the agent was restarted in place of the person's own message, which goes next.
-      if (lastText) this.liveState(agentId).busy.delete(sessionId);
-      await this.moveModel(agentId);
-      if (last && lastText) await this.deliverPrompt(agentId, sessionId, last.text, last.author, [], last.automatic);
+      const again = last?.text.trim() ? last : waiting ? { text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" as const, author: undefined } : null;
+      say(`\n\n${inUse.label} reached its limit.${back} ${record.spec.name} moves to ${next.source.label}${again === null ? "" : again === last ? " and sends your message again" : " and continues this thread"}.`);
+      try {
+        // The refused reply has ended. Left marked as being written, the restart would note it as cut short and send
+        // the general note that the agent was restarted in place of the person's own message, which goes next.
+        if (again) this.liveState(agentId).busy.delete(sessionId);
+        // A late refusal of the source before this one finds the agent moved already.
+        if (this.modelInUse.get(agentId)?.sourceId !== next.source.id) await this.moveModel(agentId);
+        if (again) await this.deliverPrompt(agentId, sessionId, again.text, again.author, [], again.automatic);
+      } catch (error) {
+        console.error(`The move of agent ${agentId} to its next model source failed: ${(error as Error).message}`);
+        // The thread would stop here without a word. The check on the timer starts the agent and continues it.
+        if (this.detaching || !this.store.getSession(agentId, sessionId) || this.liveState(agentId).busy.has(sessionId)) return;
+        if (this.continuesAfterLimit(agentId) && wait()) say(` The move did not succeed.${waitWords(true)}`);
+      }
     } catch (error) {
-      console.error(`The move of agent ${agentId} to its next model source failed: ${(error as Error).message}`);
+      console.error(`The limit of agent ${agentId} could not be handled: ${(error as Error).message}`);
     } finally {
-      this.modelMoving.delete(agentId);
+      this.modelMoved(agentId);
+    }
+  }
+
+  /** The agent's move to another source is over: look at the refusals that arrived in the meantime. */
+  private modelMoved(agentId: string): void {
+    this.modelMoving.delete(agentId);
+    const late = this.lateRefusals.get(agentId) ?? [];
+    this.lateRefusals.delete(agentId);
+    for (const refusal of late) {
+      const { sessionId, seq } = refusal;
+      if (this.detaching || !this.store.getAgent(agentId)) return;
+      if (sessionId !== null) {
+        // The restart of the move already carried this thread on, or is about to.
+        const goesOn =
+          !this.store.getSession(agentId, sessionId) ||
+          this.store.lastTurnStart(agentId, sessionId) > seq ||
+          this.store.interruptedTurns(agentId, "catervas").some((turn) => turn.sessionId === sessionId);
+        if (goesOn) continue;
+      }
+      void this.onModelRefusal(agentId, refusal);
+    }
+  }
+
+  /** The threads whose continuation this Catervas sends now. */
+  private readonly continuingAfterLimit = new Set<string>();
+
+  /**
+   * Put back the continuations that an earlier Catervas took up and never sent, because it went down in between. The
+   * thread's history tells: a reply that started since then means that the message arrived.
+   */
+  private recoverLimitResumes(): void {
+    for (const { agentId, sessionId, claimedAt } of this.limitResumes.claimed()) {
+      if (this.continuingAfterLimit.has(sessionId)) continue;
+      const state = this.store.getAgent(agentId)?.state;
+      // Its last events are in the history once it runs, or once its journal was read at its end.
+      if (state === "starting" || state === "stopping") continue;
+      if (this.store.lastTurnStart(agentId, sessionId) > claimedAt) this.limitResumes.delivered(sessionId);
+      else this.limitResumes.again(sessionId);
     }
   }
 
   /** Check durable waits after boot and on the daemon's timer. Concurrent checks share no deliveries. */
-  async tickLimitResumes(): Promise<void> {
+  async tickLimitResumes(now = Date.now()): Promise<void> {
     if (this.checkingLimitResumes || this.detaching) return;
     this.checkingLimitResumes = true;
     try {
+      this.recoverLimitResumes();
       for (const wait of this.limitResumes.pending()) {
         if (this.detaching) return;
         const { agentId, sessionId, centerId, sourceId } = wait;
         const record = this.store.getAgent(agentId);
-        const saved = this.modelCenter.read(centerId);
-        if (!record || centerId !== agentId || record.stoppedBy === "person" || !saved.continueAfterLimit ||
+        if (!record || centerId !== agentId || !this.modelCenter.read(centerId).continueAfterLimit ||
             !this.store.getSession(agentId, sessionId) || this.store.runSessions(agentId).has(sessionId)) {
           this.limitResumes.clear(sessionId);
           continue;
         }
+        // An agent that the person stopped stays stopped. Its threads still wait, and continue once the person starts
+        // it: until 25 December 2026 a stop forgot them, although each one said that Catervas will continue it.
+        if (record.stoppedBy === "person") continue;
+        if (wait.retryAt !== undefined && wait.retryAt > now) continue;
         const adapter = getAdapter(record.spec.harness.id);
         if (!adapter || this.modelMoving.has(agentId) || this.locks.has(agentId)) continue;
-        const ready = () => {
+        /** Whether the agent can go on with this source now, by its Model center. */
+        const canUse = (id: string | undefined): id is string => {
           const policy = this.modelCenter.read(centerId);
-          if (!policy.continueAfterLimit || !this.automaticEnabled(agentId, "limitReset")) return null;
-          const stop = policy.atLimit === "stop";
-          const id = this.modelCenterSource(record.spec, adapter, false, stop ? sourceId : undefined)?.source.id;
-          return id && (!stop || id === sourceId) ? id : null;
+          if (id === undefined || !policy.order.includes(id) || !policy.continueAfterLimit || !this.automaticEnabled(agentId, "limitReset")) return false;
+          // Set to stop, only the source that reached its limit continues the thread, unless the person replaced it.
+          if (policy.atLimit === "stop" && id !== sourceId && policy.order.includes(sourceId)) return false;
+          const rests = policy.sources.find((each) => each.id === id)?.limitedUntil ?? null;
+          return rests === null || rests <= Date.now();
         };
-        const target = ready();
-        if (!target || (record.state !== "running" && record.state !== "stopped")) continue;
+        const prefer = this.modelCenter.read(centerId).atLimit === "stop" ? sourceId : undefined;
+        const best = this.modelCenterSource(record.spec, adapter, false, prefer)?.source.id;
+        const using = record.state === "running" ? this.modelInUse.get(agentId)?.sourceId : undefined;
         const live = this.liveState(agentId);
-        if (live.busy.has(sessionId) || this.waitingAfterReply(agentId).includes(sessionId)) continue;
-        const current = () => !this.detaching && this.limitResumes.pending().some((each) => each.sessionId === sessionId && each.sourceId === sourceId);
+        // A move would cut the work of the other threads short, so with a source that works they all stay on it.
+        const quiet = live.busy.size === 0 && this.waitingAfterReply(agentId).length === 0;
+        const target = !quiet && canUse(using) ? using : best;
+        // An agent whose program ended by itself is started again for its waiting threads.
+        if (!canUse(target) || !["running", "stopped", "error"].includes(record.state)) continue;
+        if (live.busy.has(sessionId)) continue;
+        const current = () => !this.detaching && this.limitResumes.isPending(sessionId);
         try {
-          if (record.state === "stopped") {
+          if (record.state !== "running") {
             await this.startOnSource(agentId, target);
-          } else if (this.modelInUse.get(agentId)?.sourceId !== target) {
-            // A restart would interrupt other threads. Wait until the entire agent is idle.
-            if (live.busy.size || this.waitingAfterReply(agentId).length) continue;
+          } else if (using !== target) {
+            // A restart would interrupt the replies of other threads. Wait until they end.
+            if (live.busy.size) continue;
+            // A command left in the background can run for days, on a source that takes no calls. Its thread is told.
+            const waits = this.waitingAfterReply(agentId);
+            if (waits.length && !live.canResume) continue;
+            this.interruptedByCatervas(agentId, waits.filter((id) => id !== sessionId), carryOnWaitingMessage("asked"));
             const move = (async () => {
               await this.stopAgent(agentId, "catervas");
               if (!this.detaching) await this.startOnSource(agentId, target);
@@ -3073,23 +3179,43 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             this.modelMoves.set(agentId, move);
             try { await move; } finally { this.modelMoves.delete(agentId); }
           }
-          if (!current() || ready() !== target || this.modelInUse.get(agentId)?.sourceId !== target) continue;
-          const now = this.record(agentId);
+          if (!current() || !canUse(target) || this.modelInUse.get(agentId)?.sourceId !== target) continue;
+          const started = this.record(agentId);
           const stored = this.store.getSession(agentId, sessionId);
-          if (now.state !== "running" || !stored) continue;
-          const session = stored.epoch === now.epoch ? stored : await this.resume(now, stored);
-          await this.checkModel(now, session);
+          if (started.state !== "running" || !stored) continue;
+          const session = stored.epoch === started.epoch ? stored : await this.resume(started, stored);
+          await this.checkModel(started, session);
           // The person can cancel, write, disable the switch or stop the agent during any await above.
           // Claim only immediately before delivery. A daemon restart must never send the same continuation twice.
-          if (!current() || ready() !== target || this.liveState(agentId).busy.has(sessionId) || !this.limitResumes.claim(sessionId)) continue;
+          if (!current() || !canUse(target) || this.record(agentId).stoppedBy === "person" || this.liveState(agentId).busy.has(sessionId)) continue;
+          this.continuingAfterLimit.add(sessionId);
+          if (!this.limitResumes.claim(sessionId, this.store.maxSeq(agentId))) continue;
           this.lastPrompts.set(`${agentId} ${sessionId}`, { text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" });
           await this.client(agentId).request("session.prompt", { sessionId: session.harnessSessionId, text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" });
+          this.limitResumes.delivered(sessionId);
         } catch (error) {
           if (this.detaching) return;
-          if (this.store.getSession(agentId, sessionId) && this.record(agentId).stoppedBy !== "person") {
-            this.limitResumes.clear(sessionId);
-            this.append(agentId, sessionId, { type: "error", message: `Catervas could not continue this thread after the limit: ${(error as Error).message}` });
+          // The person wrote, settled or deleted the thread in the meantime, or its reply started after all.
+          const claimed = this.limitResumes.claimed().find((each) => each.sessionId === sessionId);
+          if (!claimed && !this.limitResumes.isPending(sessionId)) continue;
+          if (this.liveState(agentId).busy.has(sessionId) || (claimed && this.store.lastTurnStart(agentId, sessionId) > claimed.claimedAt)) {
+            this.limitResumes.delivered(sessionId);
+            continue;
           }
+          if (this.store.getAgent(agentId)?.stoppedBy === "person") {
+            this.limitResumes.again(sessionId);
+            continue;
+          }
+          // A model that the person must choose first does not come by itself. Anything else can pass, such as a
+          // network that is not back yet when the computer wakes.
+          if (!this.modelMustBeChosen(agentId, sessionId) && this.limitResumes.failed(sessionId, now)) {
+            console.error(`Catervas tries again to continue thread ${sessionId} after the limit: ${(error as Error).message}`);
+            continue;
+          }
+          this.limitResumes.clear(sessionId);
+          this.append(agentId, sessionId, { type: "error", message: `Catervas could not continue this thread after the limit: ${(error as Error).message}` });
+        } finally {
+          this.continuingAfterLimit.delete(sessionId);
         }
       }
     } finally {
@@ -4369,6 +4495,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (choices[MODEL_CHECK]) throw new CatervasError(412, "Confirm the model for this thread.");
   }
 
+  /** Whether a thread goes on only after the person chooses its model. */
+  private modelMustBeChosen(agentId: string, sessionId: string): boolean {
+    try {
+      this.requireModel(this.record(agentId), sessionId);
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
   /** Ask the program again. Its earlier menu is not proof of the selection for this message. */
   private async checkModel(record: AgentRecord, session: SessionRecord): Promise<void> {
     const { id, agentId } = session;
@@ -4676,9 +4812,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     });
   }
 
-  /** Stop an agent because the person asked. It stays stopped, and no task of its is carried on. */
+  /**
+   * Stop an agent because the person asked. It stays stopped, and no task of its is carried on. Threads that wait for
+   * the end of a usage limit still wait, and continue once the person starts the agent again.
+   */
   stop(id: string): Promise<AgentView> {
-    this.limitResumes.clearAgent(id);
     return this.stopAgent(id, "person");
   }
 
@@ -4691,7 +4829,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.locked(id, async () => {
       const record = this.record(id);
       if (by === "person") {
-        this.limitResumes.clearAgent(id);
         this.store.setStoppedBy(id, "person");
         this.store.clearInterrupted(id);
       }
@@ -4771,7 +4908,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The note is removed when the new turn starts, so a message is written once.
       this.prompt(id, sessionId, message ?? carryOnAfterStopMessage(false)).catch((error: Error) => {
         this.store.clearInterrupted(id, { sessionId });
-        if (!this.store.getSession(id, sessionId)) return;
+        // It goes on already, such as with the message that is sent again after a limit.
+        if (!this.store.getSession(id, sessionId) || this.live.get(id)?.busy.has(sessionId)) return;
         this.append(id, sessionId, {
           type: "error",
           message: `The task could not be carried on after the restart: ${error.message}`,
@@ -4938,6 +5076,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.store.setStoppedBy(spec.id, "person");
         continue;
       }
+      // The key it was started with, which a Catervas that went down meanwhile no longer held in memory. It is read
+      // first: what the agent did meanwhile comes in next, and can hold a refusal of that key.
+      this.recallModelInUse(spec.id);
       if (await runtime.isRunning(spec)) {
         try {
           const client = await this.attach(record);
@@ -4947,8 +5088,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             : [];
           this.liveState(spec.id).canResume = status.canResume === true;
           this.liveState(spec.id).canSteer = status.canSteer === true;
-          // The key it was started with, which a Catervas that went down meanwhile no longer held in memory.
-          this.recallModelInUse(spec.id);
           this.setState(spec.id, "running");
           // A message Catervas still owed when it went down, in the middle of a restart.
           this.carryOn(spec.id);
@@ -4986,7 +5125,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.store.setStoppedBy(spec.id, "catervas");
         this.interruptedByCatervas(
           spec.id,
-          cutShort.filter((sessionId) => !stoppedByPerson.has(sessionId)),
+          // A reply that a usage limit ended continues after the limit, not at once.
+          cutShort.filter((sessionId) => !stoppedByPerson.has(sessionId) && !this.limitResumes.isPending(sessionId)),
           carryOnAfterStopMessage(false),
         );
         this.interruptedByCatervas(
@@ -5262,8 +5402,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     automatic?: AutomaticMessage,
   ): Promise<void> {
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
-    this.limitResumes.clear(sessionId);
-    await this.deliverPrompt(agentId, sessionId, text, author, uploads, automatic);
+    // This message goes on with the thread in place of the continuation after a limit, if it arrives.
+    const waited = this.limitResumes.take(sessionId);
+    try {
+      await this.deliverPrompt(agentId, sessionId, text, author, uploads, automatic);
+    } catch (error) {
+      if (waited && this.store.getSession(agentId, sessionId) && !this.live.get(agentId)?.busy.has(sessionId)) this.limitResumes.restore(waited);
+      throw error;
+    }
   }
 
   private async deliverPrompt(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = [], automatic?: AutomaticMessage): Promise<void> {
@@ -6145,7 +6291,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         .map((stored) => (stored.event.type === "message.delta" ? stored.event.text : ""));
       // The reset time is read from the error itself first, then from the newest words back: the words before may
       // hold an earlier refusal of the same conversation, with an older reset time.
-      void this.onModelRefusal(agentId, sessionId, `${said.join("")} ${raw.event.message}`, [raw.event.message, ...said.reverse()]);
+      void this.onModelRefusal(agentId, {
+        sessionId,
+        message: `${said.join("")} ${raw.event.message}`,
+        timeWords: [raw.event.message, ...said.reverse()],
+        at: raw.ts,
+        seq: raw.seq + this.store.seqOffset(agentId),
+        inUse: this.modelInUse.get(agentId)!,
+      });
     }
   }
 
