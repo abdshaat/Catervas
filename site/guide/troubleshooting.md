@@ -76,11 +76,19 @@ A Claude Code agent needs Claude Code 2.1.328 or newer on your computer. With an
 
 Your conversations stay as they were.
 
+### A thread pauses after a model change
+
+If a reply names a different model, Catervas pauses the next message. Choose **Retry** to keep your choice or **Use** to accept the other model for this thread. **Cancel** removes the messages in the queue. See [Model choices](/guide/chat-and-approvals#the-agent-program-s-own-options).
+
+### Gemini does not start
+
+Choose **On this computer**. Gemini cannot run in a Docker container. Check that the agent has a [Gemini API key](/guide/quick-start#gemini) in its **Model center**. If Antigravity CLI does not accept API keys, update it.
+
 ### An agent says that it has no model
 
 Add a key or a plan in the agent's Model center, in the workspace's **Settings**. Each agent takes its model only from its own Model center, so a sign-in to the program on your own computer does not give an agent a model. See [Giving agents a model](/guide/signing-in).
 
-Catervas puts the message that you sent back in the message box. When the workspace has a model, you can send the message again without typing it.
+Catervas puts the message that you sent back in the message box. When the agent has a model, you can send the message again without typing it.
 
 ### "This conversation was cut off, because the program behind it stopped"
 

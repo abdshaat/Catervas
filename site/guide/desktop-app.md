@@ -1,5 +1,5 @@
 ---
-description: Install Catervas as an app on Windows or a Mac, connect your Claude or ChatGPT plan with one press, and give your agent its first task. You need no terminal.
+description: The desktop app is not available yet. Learn what you will need to use Claude, ChatGPT or Gemini on Windows or a Mac.
 ---
 
 # The desktop app
@@ -16,7 +16,7 @@ The desktop app is the quickest way to start. It brings everything that Catervas
 | --- | --- |
 | Computer | Windows 10 or 11 with WSL 2 (a free part of Windows that runs Linux), or a Mac with an Apple chip. |
 | Linux inside Windows | Ubuntu 22.04, Debian 12 or newer. The app finds it by itself. |
-| An AI plan of your own | A Claude or ChatGPT plan, or an API key from Anthropic. Catervas provides no AI model. |
+| An AI plan or key | A Claude or ChatGPT plan, an Anthropic API key or a Gemini API key. Catervas provides no AI model. |
 | Git | For work on code. Most Linux systems have it. A Mac offers to install it at the first use. |
 
 If Windows has no Linux system yet, the app installs one for you. You type no command and choose no password:

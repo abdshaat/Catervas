@@ -14,7 +14,7 @@ Their job: keep each product's work moving in its own workspace, with its own ac
 
 ## Product Purpose
 
-Catervas keeps each product's work in its own workspace on one machine: its own GitHub account, service sign-ins, skills, credentials, files and history, and nothing crosses between workspaces. A workspace holds one agent the person talks to, and beside it any number of agents that only run jobs. An agent can be any harness (Claude Code, Codex, or one described by a manifest) and can run as a local process or in a Docker container.
+Catervas keeps each product's work in its own workspace on one machine: its own GitHub account, service sign-ins, skills, credentials, files and history, and nothing crosses between workspaces. A workspace can hold several agents. Claude Code and Codex can run on this computer or in Docker. Gemini uses Antigravity CLI on this computer only.
 
 The dashboard is where the person creates agents, talks to them in one chat view that looks the same whichever harness is behind it, answers their approval questions, and manages skills. Success means the person can keep ten workspaces going without ten tabs to watch, and never has to edit a file, type a path, paste a credential or open a terminal for ordinary use.
 
@@ -24,9 +24,9 @@ Separation is the product: every product in its own workspace, with its own GitH
 
 ## Operating Context
 
-- Catervas is a daemon on `127.0.0.1` serving the dashboard; the browser opens on first run. It is not exposed to other devices.
-- Main workflow: Home (agents grouped by state) → an agent (Chat, Settings, Terminal tabs, with its conversations in a menu above the chat) → answer approvals in the chat or under Waiting on you.
-- A workspace holds one product's accounts, skills and files, and one agent the person talks to (plus any agents that only run jobs). An agent's workspace is chosen when it is made and never changes. The person can hand the workspace's agent a goal and read its report on the workspace's page.
+- Catervas serves the dashboard on `127.0.0.1`. The browser opens on first start. See [Catervas account](../../site/guide/catervas-account.md) for optional access from other devices.
+- Start a thread from Home or the sidebar. Answer requests in the chat or under **Waiting on you**. Find completed work under **Settled**.
+- Each agent belongs to one workspace. The person can give an agent a goal or add an agent that only runs jobs.
 - Away from the machine, the person reaches agents through their own Discord bot or a per-agent Slack app; the dashboard remains where setup happens.
 - The person often leaves agents working and comes back later, so "what needs me now" must be findable at a glance.
 
@@ -36,7 +36,7 @@ Separation is the product: every product in its own workspace, with its own GitH
 - Stack: React and Vite, Tailwind, a small store of its own, xterm.js for the terminal. No new dependency, service or credential requirement without the owner's agreement.
 - Terminology: **workspace** means one product's place, with its accounts, skills, files and agent (called "group" in the code and API); the folder an agent works in is its **project folder** ("Files" as a short label). Sentence case everywhere.
 - The interface direction, set by the owner on 2026-11-11 and confirmed on 2026-11-12: a calm work tool with a sidebar tree, a command bar, a "⋯" menu on every item and settings in side panels, in Catervas's own brand.
-- Not built yet (known gaps, not to be claimed): page addresses in the URL, keyboard shortcuts, a command bar or global search.
+- Each place has its own address. Open the command bar from Search or press Ctrl+K (Command+K on a Mac).
 
 ## Brand Commitments
 
