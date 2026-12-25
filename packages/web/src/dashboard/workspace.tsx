@@ -101,6 +101,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
   const drafts = useRef(new Map<string, string>());
   const messages = useRef<HTMLDivElement>(null);
   const online = state === "online" && !problem;
+  const connectionLabel = problem ? "Unavailable" : label(state);
   const agent = agents.find((a) => a.id === place?.agentId);
   const group = groups.find((g) => g.id === agent?.groupId);
   const current = threads.find((t) => t.sessionId === place?.sessionId && t.agentId === place.agentId);
@@ -352,11 +353,11 @@ export function Workspace({ session, access, problem }: { session: Session; acce
             <PanelLeft size={19} />
           </button>
           <strong>{devices ? "Devices" : current?.title || agent?.name || "Catervas"}</strong>
-          <button onClick={() => settings(!devices)} aria-label="Device status">
+          <button onClick={() => settings(!devices)} aria-label={`${computer} ${connectionLabel}. Device status`} aria-expanded={devices}>
             <Monitor size={16} />
             <span>{computer}</span>
             <small role="status" data-online={online}>
-              {problem ? "Unavailable" : label(state)}
+              {connectionLabel}
             </small>
             <ChevronDown size={14} />
           </button>

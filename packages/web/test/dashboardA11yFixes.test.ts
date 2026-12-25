@@ -3,6 +3,13 @@ import { describe, expect, it } from "vitest";
 
 const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
 
+it("starts the device button's spoken name with the computer and its visible status", () => {
+  const view = read("dashboard/workspace.tsx");
+  expect(view).toContain('aria-label={`${computer} ${connectionLabel}. Device status`}');
+  expect(view).toContain('aria-expanded={devices}');
+  expect(view).toMatch(/role="status" data-online=\{online\}>\s*\{connectionLabel\}/);
+});
+
 // Fixes from the dashboard audit of 18 December 2026.
 describe("small accessibility fixes from the audit of 18 December 2026", () => {
   it("starts the workspace switcher's spoken name with the words on it, so that voice control finds it", () => {
