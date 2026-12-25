@@ -313,17 +313,21 @@ jobs:
           - { app: store, forwarding: "true" }
           - { app: installer, forwarding: "true", only: update }
     runs-on: windows-2025
-    timeout-minutes: 40
+    # Now and then this computer freezes while it installs Linux (3 times in about 240 until 25 December 2026). No limit of
+    # a step ends that, only the limit of the job, about 5 minutes late. Run the failed job again then.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - name: Prepare a Linux system, and beside it what the walk needs
-        timeout-minutes: 12
-        shell: bash
+      # Nothing else runs beside it, because two of those freezes came when it shared the computer with an installation.
+      - name: Prepare a Linux system
         run: |
-          printf '[wsl2]\nlocalhostForwarding=${{ matrix.forwarding }}\n' > "$USERPROFILE/.wslconfig"
-          node scripts/together.mjs "pwsh -NoProfile -File desktop/e2e/linux.ps1" "npm install --global $(node -p "require('./package.json').packageManager") && cd desktop && pnpm install --frozen-lockfile --ignore-scripts"
+          "[wsl2]`nlocalhostForwarding=${{ matrix.forwarding }}" | Set-Content "$env:USERPROFILE\.wslconfig"
+          ./desktop/e2e/linux.ps1
+      - name: What the walk needs
+        shell: bash
+        run: npm install --global "$(node -p "require('./package.json').packageManager")" && cd desktop && pnpm install --frozen-lockfile --ignore-scripts
       - run: node scripts/wait-for-artifact.mjs ${{ matrix.app == 'store' && 'Store-package store' || 'Catervas-Setup installer' }}
         env: { GH_TOKEN: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
@@ -335,8 +339,8 @@ jobs:
         uses: actions/download-artifact@v4
         with: { name: next-installer, path: next }
       - name: Walk through the installed app
-        # A walk takes about 2 minutes. One that hangs must not hold a change or a release for the whole job's time.
-        timeout-minutes: 15
+        # A walk takes about 2 minutes. One that hangs must end before the job does, so that its pictures are kept.
+        timeout-minutes: 8
         working-directory: desktop
         shell: bash
         env:
