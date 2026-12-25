@@ -15,6 +15,7 @@ import {
   tooManySentence,
   type AttachmentGroup,
 } from "@catervas/core";
+import { UnsafePlace, inAgentFolder } from "@catervas/core/agent-files";
 import { CatervasError } from "./errors.js";
 
 /** Where in an agent's project folder the files a person attaches are kept. */
@@ -60,24 +61,22 @@ export class FolderAttachments implements AttachmentDrop {
 /**
  * Copy each file into a folder of its own inside the agent's project folder. Each was checked when it was
  * uploaded, and has waited outside every agent's folder since. The name a person's computer gave is never used as
- * a path: it is cut to its last part and cleaned, and the folder around it is made by Catervas. A project folder that has been replaced by a link elsewhere is refused.
+ * a path: it is cut to its last part and cleaned, and the folder around it is made by Catervas. An attachments folder
+ * that leads outside the project folder, such as one the agent replaced with a link, is not written to.
  */
 export async function saveAttachments(workspace: string, files: AttachmentFile[]): Promise<SavedAttachment[]> {
   if (files.length > MAX_ATTACHMENTS) throw new CatervasError(400, tooManySentence());
   fs.mkdirSync(workspace, { recursive: true });
-  const root = fs.realpathSync(workspace);
   const saved: SavedAttachment[] = [];
   for (const file of files) {
     const folder = randomBytes(4).toString("hex");
-    const directory = path.join(root, ATTACHMENTS_FOLDER, folder);
-    fs.mkdirSync(directory, { recursive: true });
-    // A folder that leads outside the project folder, such as one the agent replaced with a link, is not written to.
-    const real = fs.realpathSync(directory);
-    if (real !== path.join(root, ATTACHMENTS_FOLDER, folder)) {
-      throw new CatervasError(400, "The agent's attachments folder leads outside its project folder, so nothing was saved.");
-    }
     const name = safeAttachmentName(file.name);
-    await fs.promises.copyFile(file.path, path.join(real, name), fs.constants.COPYFILE_EXCL).catch(diskFull);
+    try {
+      await inAgentFolder(workspace, path.join(ATTACHMENTS_FOLDER, folder), (at) => fs.promises.copyFile(file.path, at(name), fs.constants.COPYFILE_EXCL));
+    } catch (error) {
+      if (error instanceof UnsafePlace) throw new CatervasError(400, "The agent's attachments folder leads outside its project folder, so nothing was saved.");
+      diskFull(error);
+    }
     saved.push({ name: file.name, relative: path.posix.join(ATTACHMENTS_FOLDER, folder, name), bytes: file.bytes });
   }
   return saved;

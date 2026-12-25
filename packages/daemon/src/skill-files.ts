@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { agentPlace, listAgentFolder, openAgentFile } from "@catervas/core/agent-files";
 import { CatervasError } from "./errors.js";
 
 /**
@@ -8,6 +9,12 @@ import { CatervasError } from "./errors.js";
  * this computer through them (audit of 26 November 2026, finding 10). So nothing here follows a link, and only
  * ordinary files are opened.
  */
+
+/**
+ * The folder of a skill. One that an agent can change, in its home or project folder, comes with that folder, `within`:
+ * the agent can put a link in its place at any moment, and nothing outside `within` is read then.
+ */
+export type SkillFolder = string | { dir: string; within: string };
 
 /** One file of a skill, by its path inside the skill's folder, always with "/" between its parts. */
 export interface SkillFile {
@@ -49,11 +56,13 @@ export function isInside(outer: string, inner: string): boolean {
 }
 
 /** Open an ordinary file for reading, and nothing else: no link, and no pipe, which never ends. Null when it is none. */
-function openFile(file: string): { descriptor: number; stat: fs.Stats } | null {
+function openFile(file: string, within: string | null): { descriptor: number; stat: fs.Stats } | null {
   const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
   let descriptor: number;
   try {
-    descriptor = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    const opened = within === null ? fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) : openAgentFile(within, file);
+    if (opened === null) return null;
+    descriptor = opened;
   } catch {
     return null;
   }
@@ -63,14 +72,24 @@ function openFile(file: string): { descriptor: number; stat: fs.Stats } | null {
   return null;
 }
 
+/** What is at a place in an agent's folder, or null too when the place is not in it any more. */
+function placeOrNull(within: string, place: string): fs.Stats | null {
+  try {
+    return agentPlace(within, place);
+  } catch {
+    return null;
+  }
+}
+
 /** The files of a skill's folder, without links, downloads and Catervas's own marks. */
-export function listSkillFiles(root: string): { files: SkillFile[]; more: boolean } {
+export function listSkillFiles(folder: SkillFolder): { files: SkillFile[]; more: boolean } {
+  const { dir: root, within } = typeof folder === "string" ? { dir: folder, within: null } : folder;
   const files: SkillFile[] = [];
   let more = false;
   const walk = (dir: string, prefix: string, depth: number) => {
     let entries: fs.Dirent[];
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = within === null ? fs.readdirSync(dir, { withFileTypes: true }) : listAgentFolder(within, dir);
     } catch {
       return;
     }
@@ -85,7 +104,8 @@ export function listSkillFiles(root: string): { files: SkillFile[]; more: boolea
           more = true;
           return;
         }
-        const stat = fs.lstatSync(path.join(dir, entry.name), { throwIfNoEntry: false });
+        const full = path.join(dir, entry.name);
+        const stat = within === null ? fs.lstatSync(full, { throwIfNoEntry: false }) : placeOrNull(within, full);
         if (stat?.isFile()) files.push({ path: relative, bytes: stat.size });
       }
     }
@@ -97,7 +117,8 @@ export function listSkillFiles(root: string): { files: SkillFile[]; more: boolea
 }
 
 /** The first bytes of one file of a skill, up to `most`, or null when there is no such file. */
-function readInside(root: string, file: string, most: number): { bytes: Buffer; size: number; mode: number } | null {
+function readInside(folder: SkillFolder, file: string, most: number): { bytes: Buffer; size: number; mode: number } | null {
+  const { dir: root, within } = typeof folder === "string" ? { dir: folder, within: null } : folder;
   const full = path.join(root, file);
   try {
     // A folder on the way that became a link since the list was made leads elsewhere.
@@ -105,7 +126,7 @@ function readInside(root: string, file: string, most: number): { bytes: Buffer; 
   } catch {
     return null;
   }
-  const opened = openFile(full);
+  const opened = openFile(full, within);
   if (!opened) return null;
   try {
     const bytes = Buffer.alloc(Math.min(opened.stat.size, most));
@@ -122,7 +143,7 @@ function readInside(root: string, file: string, most: number): { bytes: Buffer; 
 }
 
 /** The start of a skill's instructions, which hold its name and description, or null when the folder is no skill. */
-export function skillInstructions(root: string): string | null {
+export function skillInstructions(root: SkillFolder): string | null {
   return readInside(root, SKILL_TEXT, MOST_TEXT)?.bytes.toString("utf8") ?? null;
 }
 
@@ -136,7 +157,7 @@ function textOf(bytes: Buffer): string | null {
 }
 
 /** What a skill's card shows, with `file` opened, or its instructions. */
-export function readSkill(root: string, about: { name: string; description: string }, file: string = SKILL_TEXT): SkillContents {
+export function readSkill(root: SkillFolder, about: { name: string; description: string }, file: string = SKILL_TEXT): SkillContents {
   const { files, more } = listSkillFiles(root);
   // Only a file of the list is opened, so a path that leads anywhere else is simply not there.
   const found = files.find((each) => each.path === file);
@@ -156,7 +177,7 @@ export function readSkill(root: string, about: { name: string; description: stri
 }
 
 /** Whether two folders hold the same skill, file for file. */
-export function sameSkill(one: string, other: string): boolean {
+export function sameSkill(one: SkillFolder, other: SkillFolder): boolean {
   const mine = listSkillFiles(one);
   const theirs = listSkillFiles(other);
   return (
@@ -177,7 +198,7 @@ export function sameSkill(one: string, other: string): boolean {
  * a folder that is too large, and one with a file of keys, because what is on the shelf is kept as plain text and can
  * be given to any agent.
  */
-export function copySkill(from: string, to: string): void {
+export function copySkill(from: SkillFolder, to: string): void {
   const { files, more } = listSkillFiles(from);
   if (more || files.reduce((sum, file) => sum + file.bytes, 0) > MOST_BYTES) {
     throw new CatervasError(413, `This skill is too large. A skill can hold ${MOST_FILES} files and ${MOST_BYTES / 1024 / 1024} MB. Take out what the skill does not need, such as finished work or downloads.`);

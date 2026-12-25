@@ -311,15 +311,16 @@ export class Usage {
 
   private async readFile(agentId: string, { file, from }: { file: RecordFile; from: number }): Promise<boolean> {
     const { signal } = this.control;
-    const name = path.relative(agentPaths(agentId, this.home).home, file.file);
+    const { home } = agentPaths(agentId, this.home);
+    const name = path.relative(home, file.file);
     try {
       if (file.subAgentId !== "") {
-        const { name: title, model } = await subAgentOf(file.file);
+        const { name: title, model } = await subAgentOf(file.file, home);
         if (!this.store.getAgent(agentId)) return true;
         this.store.setUsageSubAgent(agentId, file.recordId, file.subAgentId, title, model);
       }
       for (let start = from; ; ) {
-        const part = await readRecord(file.file, file.kind, start, { signal });
+        const part = await readRecord(file.file, file.kind, start, { signal, home });
         // The person can delete an agent at any moment.
         if (!this.store.getAgent(agentId)) return true;
         const last = file.kind === "thread" ? part.requests.at(-1) : undefined;

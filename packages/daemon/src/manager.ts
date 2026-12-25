@@ -27,6 +27,16 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  UnsafePlace,
+  agentPlace,
+  listAgentFolder,
+  readAgentFile,
+  readAgentText,
+  readAgentTextIfSafe,
+  removeAgentPlace,
+  writeAgentFile,
+} from "@catervas/core/agent-files";
+import {
   bridgeDir,
   answersYes,
   ensureBridge,
@@ -116,7 +126,8 @@ import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type AfterLimi
 import { Notices, chatAgentOf, turnNews, type NoticeLimits } from "./notices.js";
 import { JobBook, parseJobSave, type JobOwner } from "./job-book.js";
 import { MARKER, skillDescription, skillName, syncSkills, type Library, type SkillInfo } from "./library.js";
-import { SKILL_TEXT, isInside, readSkill, skillInstructions, type SkillContents } from "./skill-files.js";
+import type { HandedOver } from "./thread-tools.js";
+import { SKILL_TEXT, isInside, readSkill, skillInstructions, type SkillContents, type SkillFolder } from "./skill-files.js";
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
@@ -752,6 +763,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         effortLevels: (agentId) => this.effortLevels(agentId),
         modelChoices: (agentId) => this.modelChoices(agentId),
         jobShelf: () => this.jobShelf(),
+        jobShelfFor: (groupId) => this.library.shownTo(this.workspaces.members(groupId).map((member) => member.id)),
         lendJobSkills: (agentId, runId, names) => this.lendJobSkills(agentId, runId, names),
         takeBackJobSkills: (agentId, runId) => this.takeBackJobSkills(agentId, runId),
         runJobCode: (agentId, code, options) => this.runJobCode(agentId, code, options),
@@ -1961,11 +1973,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * of their folder, each with the real folder it is in. What Catervas put there carries a mark and is left out. A
    * folder that is a link counts only while it leads to a place inside the agent's own folders.
    */
-  private homeSkillDirs(agentId: string): Map<string, { dir: string; entry: string }> {
+  private homeSkillDirs(agentId: string): Map<string, { dir: string; within: string; entry: string }> {
     const { spec } = this.record(agentId);
     const paths = agentPaths(spec.id, this.catervasHome);
     const adapter = getAdapter(spec.harness.id);
-    const found = new Map<string, { dir: string; entry: string }>();
+    const found = new Map<string, { dir: string; within: string; entry: string }>();
     for (const root of [...(adapter?.skillsDir ? [adapter.skillsDir(paths)] : []), ...(adapter?.moreSkillsDirs?.(paths) ?? [])]) {
       let folder: string;
       let own: string[];
@@ -1974,7 +1986,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         folder = fs.realpathSync(root);
         own = [paths.home, paths.workspace].filter((each) => fs.existsSync(each)).map((each) => fs.realpathSync(each));
         if (!isInside(fs.realpathSync(paths.home), folder)) continue;
-        names = fs.readdirSync(folder).sort();
+        names = listAgentFolder(paths.home, folder).map((each) => each.name).sort();
       } catch {
         continue;
       }
@@ -1984,8 +1996,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         const entry = path.join(folder, name);
         try {
           const dir = fs.realpathSync(entry);
-          if (!own.some((each) => isInside(each, dir)) || fs.existsSync(path.join(dir, MARKER)) || skillInstructions(dir) === null) continue;
-          found.set(name, { dir, entry });
+          // Which of the agent's folders it is in goes with it, because the agent can still change it for a link.
+          const within = own.find((each) => isInside(each, dir));
+          if (within === undefined || agentPlace(within, path.join(dir, MARKER)) !== null || skillInstructions({ dir, within }) === null) continue;
+          found.set(name, { dir, within, entry });
         } catch {
           // A link that leads nowhere, such as one that only means something inside a container.
         }
@@ -1996,16 +2010,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** The skills an agent has in its own home folder, and how each stands to the shelf. */
   homeSkills(agentId: string): HomeSkill[] {
-    return [...this.homeSkillDirs(agentId)].map(([name, { dir }]) => ({
+    return [...this.homeSkillDirs(agentId)].map(([name, folder]) => ({
       name,
-      description: skillDescription(skillInstructions(dir) ?? ""),
-      ...this.library.standing(name, dir, agentId),
+      description: skillDescription(skillInstructions(folder) ?? ""),
+      ...this.library.standing(name, folder, agentId),
     }));
   }
 
   /** The folder of a skill an agent can use: its own in its home folder first, as its program finds it, then a copy it was given. */
-  private skillDirOf(agentId: string, name: string): string {
-    const own = this.homeSkillDirs(agentId).get(name)?.dir;
+  private skillDirOf(agentId: string, name: string): SkillFolder {
+    const own = this.homeSkillDirs(agentId).get(name);
     if (own) return own;
     const { spec } = this.record(agentId);
     const given = this.uses(spec).skills.find((skill) => skill.name === name);
@@ -2029,7 +2043,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Put a skill an agent has on the shelf, for the person. `replace` puts the agent's newer one in place of its older. */
   shelveSkill(agentId: string, name: string, replace: boolean): SkillInfo {
-    return this.library.addSkillFrom(this.skillDirOf(agentId, name), name, { id: agentId, name: this.record(agentId).spec.name }, replace);
+    return this.library.addSkillFrom(this.skillDirOf(agentId, name), name, { id: agentId, name: this.record(agentId).spec.name }, replace, true);
   }
 
   /**
@@ -2041,7 +2055,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return (skill) => {
       const { spec } = this.record(agentId);
       const by = { id: agentId, name: spec.name };
-      const own = this.homeSkillDirs(agentId).get(skill)?.dir;
+      const own = this.homeSkillDirs(agentId).get(skill);
       if (own) return this.library.addSkillFrom(own, skill, by);
       const paths = agentPaths(agentId, this.catervasHome);
       const seen = this.runtime(spec).view(spec);
@@ -2061,11 +2075,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         throw new CatervasError(404, `You have no skill named "${skill}", and there is no folder of that name in your project folder. Give the name of a skill in your home folder, or the path of the skill's folder.`);
       }
       const roots = [paths.workspace, paths.home].map((each) => fs.realpathSync(each));
-      if (!roots.some((root) => isInside(root, dir))) throw new CatervasError(403, `"${skill}" is not inside your project folder or your home folder.`);
-      const text = skillInstructions(dir);
+      const within = roots.find((root) => isInside(root, dir));
+      if (within === undefined) throw new CatervasError(403, `"${skill}" is not inside your project folder or your home folder.`);
+      const folder = { dir, within };
+      const text = skillInstructions(folder);
       if (text === null) throw new CatervasError(400, `"${skill}" is not a skill: a skill is a folder with a file ${SKILL_TEXT} in it.`);
-      if (fs.existsSync(path.join(dir, MARKER))) throw new CatervasError(409, `"${skill}" came from Catervas, which has it already.`);
-      return this.library.addSkillFrom(dir, skillName(text) ?? path.basename(dir), by);
+      if (agentPlace(within, path.join(dir, MARKER)) !== null) throw new CatervasError(409, `"${skill}" came from Catervas, which has it already.`);
+      return this.library.addSkillFrom(folder, skillName(text) ?? path.basename(dir), by);
     };
   }
 
@@ -2073,7 +2089,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A skill of the agent's own is its folder in the agent's home folder, or only the link where it is a link.
     const own = this.homeSkillDirs(agentId).get(name);
     if (own && !this.record(agentId).spec.skills.includes(name)) {
-      fs.rmSync(own.entry, { recursive: true, force: true });
+      removeAgentPlace(agentPaths(agentId, this.catervasHome).home, own.entry);
       return this.changed(agentId);
     }
     this.detachSkillFrom(this.own(agentId), name);
@@ -2146,8 +2162,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     for (const signIn of adapter.signIns ?? []) {
       if (signIn.via !== "harness") continue;
       const file = this.signedInFile(agentId, signIn);
+      const { home } = agentPaths(agentId, this.catervasHome);
       // A file the Model center wrote in for this run is the workspace's, not a sign-in of the agent's own.
-      if (fs.existsSync(file) && !fs.existsSync(`${file}.catervas-model-center`)) return signIn;
+      if (readAgentTextIfSafe(home, file) !== null && readAgentTextIfSafe(home, `${file}.catervas-model-center`) === null) return signIn;
     }
     return null;
   }
@@ -2508,29 +2525,56 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * Note the Model center source an agent starts with, in memory and in its run folder. The runner keeps going when
-   * Catervas stops, so a Catervas started again reads the file for the agents it picks up again. Without it, the
-   * Model center said such an agent had no key, and the chat asked for a model again (found on 13 December 2026).
+   * Note the Model center source an agent starts with, in memory and in a file that no container sees. The runner
+   * keeps going when Catervas stops, so a Catervas started again reads the file for the agents it picks up again.
+   * Without it, the Model center said such an agent had no key, and the chat asked for a model again (found on
+   * 13 December 2026).
    */
   private rememberModelInUse(agentId: string, inUse: NonNullable<ReturnType<AgentManager["modelInUse"]["get"]>>): void {
     this.modelInUse.set(agentId, inUse);
+    this.keepModelInUse(agentId, inUse);
+  }
+
+  /** The agent starts with no source. This is written down too, so that no older file is asked. */
+  private forgetModelInUse(agentId: string): void {
+    this.modelInUse.delete(agentId);
+    this.keepModelInUse(agentId, null);
+  }
+
+  private keepModelInUse(agentId: string, inUse: object | null): void {
+    const paths = agentPaths(agentId, this.catervasHome);
     try {
-      fs.writeFileSync(path.join(agentPaths(agentId, this.catervasHome).run, "model-in-use.json"), JSON.stringify(inUse), { mode: 0o600 });
+      fs.mkdirSync(paths.kept, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(paths.kept, "model-in-use.json"), JSON.stringify(inUse), { mode: 0o600 });
+      removeAgentPlace(paths.run, "model-in-use.json");
     } catch {
       // Only what is shown after a restart of Catervas depends on it.
     }
   }
 
+  /**
+   * The source an agent was started with, as it was written down. Until 25 December 2026 the file was in the run
+   * folder, which an agent in a container can change. It is read there only while there is none in the new place.
+   */
+  private keptModelInUse(agentId: string): (NonNullable<ReturnType<AgentManager["modelInUse"]["get"]>>) | null {
+    const paths = agentPaths(agentId, this.catervasHome);
+    try {
+      const file = path.join(paths.kept, "model-in-use.json");
+      const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : readAgentText(paths.run, "model-in-use.json", 64 * 1024);
+      const kept = JSON.parse(text ?? "null");
+      return kept && typeof kept.sourceId === "string" ? kept : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Read back the source a running agent was started with, when Catervas picks the agent up again. */
   private recallModelInUse(agentId: string): void {
-    try {
-      const kept = JSON.parse(fs.readFileSync(path.join(agentPaths(agentId, this.catervasHome).run, "model-in-use.json"), "utf8"));
-      // A file from before 20 December 2026 named the workspace's shared Model center. Its sources are now in the
-      // agent's own, under the same ids.
-      if (kept && typeof kept.sourceId === "string") this.modelInUse.set(agentId, { ...kept, centerId: agentId });
-    } catch {
-      // Started before this file was written, or without a key from the Model center.
-    }
+    // None when it was started before this file was written, or without a key from the Model center.
+    const kept = this.keptModelInUse(agentId);
+    // A file from before 20 December 2026 named the workspace's shared Model center. Its sources are now in the
+    // agent's own, under the same ids.
+    if (kept) this.modelInUse.set(agentId, { ...kept, centerId: agentId });
   }
 
   /** Whether an agent chooses its model from its workspace's Model center: it is in a workspace and its harness takes some kind. */
@@ -2646,13 +2690,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const signIn = adapter.signIns?.find((each) => each.id === way.signIn);
       if (signIn?.via !== "harness") return;
       const file = this.signedInFile(spec.id, signIn);
-      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const { home } = agentPaths(spec.id, this.catervasHome);
       // A ChatGPT plan is shared: the agent gets the current access token with an expiry far off, and Catervas alone
       // renews the plan's sign-in (`chatgpt-pass.ts`), so that no agent signs another out.
       const tokens = chosen.source.kind === "chatgpt" ? await this.freshChatGpt(spec.id, chosen.source.id, chosen.secret) : null;
-      fs.writeFileSync(file, tokens ? agentChatGptFile(tokens) : chosen.secret, { mode: 0o600 });
+      writeAgentFile(home, file, tokens ? agentChatGptFile(tokens) : chosen.secret, 0o600);
       // Marks the file as the Model center's, so that the next start gives it back instead of keeping it.
-      fs.writeFileSync(`${file}.catervas-model-center`, chosen.source.id, { mode: 0o600 });
+      writeAgentFile(home, `${file}.catervas-model-center`, chosen.source.id, 0o600);
       Object.assign(launch.env, signIn.env ?? {});
     } else if (!chosen.source.signIn) {
       // The agent's own Claude sign-in needs nothing here: Claude Code finds it in the agent's folder, and any key in
@@ -2779,14 +2823,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (signIn.via !== "harness") continue;
       const file = this.signedInFile(spec.id, signIn);
       const mark = `${file}.catervas-model-center`;
-      if (!fs.existsSync(mark)) continue;
-      const sourceId = fs.readFileSync(mark, "utf8").trim();
+      const { home } = agentPaths(spec.id, this.catervasHome);
+      const sourceId = readAgentTextIfSafe(home, mark)?.trim();
+      if (sourceId === undefined) continue;
       // A copy Catervas gave holds nothing new. A file from before the plan was shared may hold tokens the program renewed.
-      const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+      const text = readAgentTextIfSafe(home, file);
       const read = text === null ? null : parseChatGptTokens(text);
       if (text !== null && !(read && isAgentCopy(read))) this.modelCenter.updateSecret(spec.id, sourceId, text);
-      fs.rmSync(file, { force: true });
-      fs.rmSync(mark, { force: true });
+      removeAgentPlace(home, file);
+      removeAgentPlace(home, mark);
     }
   }
 
@@ -2829,9 +2874,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     for (const [agentId, inUse] of this.modelInUse) {
       if (inUse.sourceId !== sourceId || inUse.centerId !== centerId) continue;
       const record = this.store.getAgent(agentId);
-      const adapter = record ? getAdapter(record.spec.harness.id) : undefined;
+      // Only an agent on this computer runs on a plan, so none is written into a folder that a container shares.
+      if (record?.spec.runtime.type !== "local") continue;
+      const adapter = getAdapter(record.spec.harness.id);
       if (adapter?.id === "codex") {
-        if (record?.state !== "running" || inUse.centerId !== agentId) continue;
+        if (record.state !== "running" || inUse.centerId !== agentId) continue;
         if (!this.modelCenter.read(inUse.centerId).sources.some((source) => source.id === sourceId)) continue;
         try {
           codexPlan(agentPaths(agentId, this.catervasHome).home, tokens);
@@ -2844,7 +2891,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const signIn = way && "signIn" in way ? adapter?.signIns?.find((each) => each.id === way.signIn) : undefined;
       if (signIn?.via !== "harness") continue;
       const file = this.signedInFile(agentId, signIn);
-      if (fs.existsSync(`${file}.catervas-model-center`)) fs.writeFileSync(file, agentChatGptFile(tokens), { mode: 0o600 });
+      const { home } = agentPaths(agentId, this.catervasHome);
+      if (readAgentTextIfSafe(home, `${file}.catervas-model-center`) !== null) writeAgentFile(home, file, agentChatGptFile(tokens), 0o600);
     }
   }
 
@@ -2877,9 +2925,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (use?.centerId !== agentId || use.sourceId !== sourceId) return;
     const record = this.store.getAgent(agentId);
     if (record?.spec.harness.id !== "codex") return;
-    codexPlan(agentPaths(agentId, this.catervasHome).home, null);
-    this.modelInUse.delete(agentId);
-    fs.rmSync(path.join(agentPaths(agentId, this.catervasHome).run, "model-in-use.json"), { force: true });
+    if (record.spec.runtime.type === "local") codexPlan(agentPaths(agentId, this.catervasHome).home, null);
+    this.forgetModelInUse(agentId);
   }
 
   /** Model center ChatGPT sign-ins under way, by the agent whose Model center gets the plan: the agent whose harness runs it. */
@@ -3355,14 +3402,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           if (record.spec.runtime.type !== "local") kinds.delete("chatgpt");
           return kinds;
         };
-        const usedBy = (record: AgentRecord): string | null => {
-          try {
-            const kept = JSON.parse(fs.readFileSync(path.join(agentPaths(record.spec.id, this.catervasHome).run, "model-in-use.json"), "utf8"));
-            return typeof kept?.sourceId === "string" ? kept.sourceId : null;
-          } catch {
-            return null;
-          }
-        };
+        const usedBy = (record: AgentRecord): string | null => this.keptModelInUse(record.spec.id)?.sourceId ?? null;
         const planOwner = new Map<string, string>();
         for (const source of shared.sources) {
           if (source.kind !== "chatgpt") continue;
@@ -3440,11 +3480,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const signedIn = adapter ? this.harnessSignedIn(spec.id, adapter) : null;
       if (signedIn) {
         const file = this.signedInFile(spec.id, signedIn);
-        const text = fs.readFileSync(file, "utf8");
+        const { home } = agentPaths(spec.id, this.catervasHome);
+        const text = readAgentTextIfSafe(home, file) ?? "";
         const kinds = this.modelKindsOf(adapter!);
         if (kinds.has("chatgpt") && signedIn.id === "chatgpt") {
           this.modelCenter.addChatGptPlan(spec.id, text, chatGptAccountName(text) || undefined);
-          fs.rmSync(file, { force: true });
+          removeAgentPlace(home, file);
         }
       }
     }
@@ -3559,12 +3600,26 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!inside(fs.realpathSync(folder), fs.realpathSync(home))) {
       return "This file's folder leads outside the agent's own folder.";
     }
-    const found = fs.lstatSync(file, { throwIfNoEntry: false });
+    let found: fs.Stats | null;
+    try {
+      found = agentPlace(home, file);
+    } catch {
+      return "This file's folder leads outside the agent's own folder.";
+    }
     if (found && !found.isFile()) return "This is not an ordinary file, so it is not shown here.";
     if (found && found.size > HARNESS_FILE_LIMIT) {
       return "This file is too large to edit here. Use the Terminal tab.";
     }
     return null;
+  }
+
+  /** The text of a harness file, `none` when there is none, and null when the agent changed it into something else since the check. */
+  private harnessFileText(home: string, file: string, none: string | null): string | null {
+    try {
+      return readAgentText(home, file, HARNESS_FILE_LIMIT) ?? none;
+    } catch {
+      return null;
+    }
   }
 
   /** The harness's own instructions and settings files for an agent, with their text. */
@@ -3574,16 +3629,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const files = getAdapter(spec.harness.id)?.files?.(paths) ?? [];
     const own = files.map((file) => {
       const problem = this.harnessFileProblem(paths.home, file.path);
-      let content: string | null = null;
-      if (problem === null) {
-        content = fs.existsSync(file.path) ? fs.readFileSync(file.path, "utf8") : "";
-      }
+      const content = problem === null ? this.harnessFileText(paths.home, file.path, "") : null;
       const { id, label, description, format, form } = file;
       return { id, label, description, format, ...(form && { form }), content, problem };
     });
     const added = this.extraFiles(agentId).map((file) => {
       const problem = this.harnessFileProblem(paths.home, file.path);
-      const content = problem === null && fs.existsSync(file.path) ? fs.readFileSync(file.path, "utf8") : null;
+      const content = problem === null ? this.harnessFileText(paths.home, file.path, null) : null;
       const { id, label, description, format } = file;
       return { id, label, description, format, extra: true as const, content, problem };
     });
@@ -3604,8 +3656,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.harnessFileProblem(paths.home, path.join(folder, "x.md")) !== null) return [];
     let names: string[];
     try {
-      names = fs
-        .readdirSync(folder, { withFileTypes: true })
+      names = listAgentFolder(paths.home, folder)
         .filter((entry) => !entry.isDirectory() && EXTRA_FILE_NAME.test(entry.name))
         .map((entry) => entry.name);
     } catch {
@@ -3695,7 +3746,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       throw new CatervasError(400, "That is too much text for this file.");
     }
     if (content.trim() === "") {
-      fs.rmSync(file.path, { force: true });
+      removeAgentPlace(paths.home, file.path);
       return this.harnessFiles(agentId);
     }
     if (file.format === "json") {
@@ -3719,13 +3770,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const problem = file.format === "toml" ? tomlProblem(content) : yamlProblem(content);
       if (problem !== null) throw new CatervasError(400, `${file.label} was not saved, because ${problem}`);
     }
-    fs.mkdirSync(path.dirname(file.path), { recursive: true });
     // Written beside the file and then moved into place, so the harness never
     // reads half a file and a link put there in the meantime is not followed.
-    const temporary = `${file.path}.catervas-tmp`;
-    fs.rmSync(temporary, { force: true });
-    fs.writeFileSync(temporary, content, { flag: "wx", mode: 0o600 });
-    fs.renameSync(temporary, file.path);
+    try {
+      writeAgentFile(paths.home, file.path, content, 0o600);
+    } catch (error) {
+      if (!(error instanceof UnsafePlace)) throw error;
+      throw new CatervasError(400, "This file's folder leads outside the agent's own folder.");
+    }
     return this.harnessFiles(agentId);
   }
 
@@ -3764,10 +3816,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Mac. An agent with no account is left with no helper at all.
    */
   private writeGitIdentity(spec: AgentSpec): void {
-    const file = path.join(agentPaths(spec.id, this.catervasHome).home, ".gitconfig");
+    try {
+      this.writeGitFiles(spec);
+    } catch (error) {
+      // The agent put something else in the place of one of its files. That is this agent's loss alone, and stops
+      // neither its start nor the same work for the other agents.
+      if (!(error instanceof UnsafePlace)) throw error;
+      console.warn(`catervas: ${spec.name} did not get its Git settings: ${error.message}`);
+    }
+  }
+
+  private writeGitFiles(spec: AgentSpec): void {
+    const { home } = agentPaths(spec.id, this.catervasHome);
+    const file = path.join(home, ".gitconfig");
     const marker = WRITTEN_MARK;
     const end = "# Anything below this line is the agent's own, and is kept.";
-    const existing = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    const existing = readAgentText(home, file);
     // A file that someone other than Catervas wrote is left as it is.
     if (existing !== null && !existing.startsWith(marker)) return;
     // What the agent added itself, for example with `git config --global`, is carried over.
@@ -3775,8 +3839,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const { github } = this.uses(spec);
     const account = github ? this.github.accounts().find((a) => a.id === github.accountId) : undefined;
     const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(
+    writeAgentFile(
+      home,
       file,
       [
         marker,
@@ -3825,13 +3889,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * removed, so that its own `gh auth login`, if it made one, is used.
    */
   private writeGhProgram(spec: AgentSpec, signedIn: boolean): void {
-    const file = path.join(agentPaths(spec.id, this.catervasHome).home, ".catervas", "bin", "gh");
+    const { home } = agentPaths(spec.id, this.catervasHome);
+    const file = path.join(home, ".catervas", "bin", "gh");
     const marker = WRITTEN_MARK;
-    const existing = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    const existing = readAgentText(home, file);
     // A program that someone other than Catervas put there is left as it is.
     if (existing !== null && !existing.includes(marker)) return;
     if (!signedIn) {
-      fs.rmSync(file, { force: true });
+      removeAgentPlace(home, file);
       return;
     }
     const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
@@ -3842,8 +3907,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       host === "github.com"
         ? ['  export GH_TOKEN="$token"']
         : [`  export GH_HOST=${quote(host)}`, '  export GH_ENTERPRISE_TOKEN="$token"'];
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(
+    writeAgentFile(
+      home,
       file,
       [
         "#!/bin/sh",
@@ -3910,7 +3975,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         'exec "$real" "$@"',
         "",
       ].join("\n"),
-      { mode: 0o755 },
+      0o755,
     );
   }
 
@@ -4440,6 +4505,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * computer or in a container, and say where each is, relative to that folder. They are taken back when the run ends.
    */
   lendJobSkills(agentId: string, runId: string, names: string[]): { name: string; path: string; description: string }[] {
+    const { workspace } = agentPaths(agentId, this.catervasHome);
     const dir = this.lentSkillsDir(agentId, runId);
     const shelf = this.library.listSkills();
     const lent: { name: string; path: string; description: string }[] = [];
@@ -4447,7 +4513,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const found = shelf.find((each) => each.name === name);
       if (!found) continue;
       try {
-        this.library.copySkill(name, path.join(dir, path.basename(name)));
+        this.library.lendSkill(name, workspace, path.join(dir, path.basename(name)));
       } catch {
         continue;
       }
@@ -4458,7 +4524,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Take back the skills lent to a run. */
   takeBackJobSkills(agentId: string, runId: string): void {
-    fs.rmSync(this.lentSkillsDir(agentId, runId), { recursive: true, force: true });
+    try {
+      removeAgentPlace(agentPaths(agentId, this.catervasHome).workspace, this.lentSkillsDir(agentId, runId));
+    } catch (error) {
+      // The agent changed the folder for something else, so there is nothing of Catervas's to take back.
+      if (!(error instanceof UnsafePlace)) throw error;
+    }
   }
 
   update(id: string, input: UpdateAgentInput): AgentView {
@@ -4849,7 +4920,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             target: { ...view, bin: adapter.docker?.bin ?? detected.path },
           }),
         });
-        if (adapter.skillsDir) syncSkills(this.uses(spec).skills, adapter.skillsDir(paths));
+        if (adapter.skillsDir) syncSkills(this.uses(spec).skills, adapter.skillsDir(paths), paths.home);
         this.writeGitIdentity(spec);
         const note = this.briefingFor(spec, view);
         if (adapter.briefing !== "session") this.writeBriefing(spec.id, note);
@@ -4868,10 +4939,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           throw new CatervasError(409, "Add a Gemini API key in this agent’s Model center before you start Gemini.");
         }
         if (fromCenter) await this.launchWithModelSource(spec, adapter, launch, view, fromCenter);
-        else {
-          this.modelInUse.delete(id);
-          fs.rmSync(path.join(agentPaths(id, this.catervasHome).run, "model-in-use.json"), { force: true });
-        }
+        else this.forgetModelInUse(id);
         // A harness that only picks a key up when its "key" way of signing in is chosen is told so below.
         const keyGiven = fromCenter !== null && fromCenter.source.kind !== "chatgpt";
         // A harness that runs a sign-in itself opens its page through this program, which hands it to the dashboard.
@@ -6242,8 +6310,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * work to another agent of its workspace. Catervas opens a new thread in that agent with the request recorded, and
    * tells the sender's thread the result once the new thread settles. A handed thread cannot hand work on again, and at
    * most five of them may be open in a workspace at once. Gives the new thread's id and the other agent's name.
+   *
+   * An agent in a container that hands work to one on this computer would reach the person's files through it. So the
+   * person is asked first, whatever the approval setting, and the call answers at once with `asked`: the thread opens
+   * when they say yes.
    */
-  async handToAgent(fromAgentId: string, conversation: string | undefined, to: string, words: string): Promise<{ sessionId: string; agentName: string }> {
+  async handToAgent(fromAgentId: string, conversation: string | undefined, to: string, words: string): Promise<HandedOver> {
     const fromSession = this.currentConversation(fromAgentId, conversation);
     if (fromSession === null) throw new CatervasError(409, "Catervas cannot tell which thread this call came from, so it cannot hand work over.");
     const from = this.record(fromAgentId).spec;
@@ -6261,17 +6333,64 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.store.threadMarks(fromAgentId, fromSession).from) {
       throw new CatervasError(409, "This thread came from hand_to_agent, so it cannot hand work on again. Do the work here, or tell the agent that handed it to you what you need.");
     }
+    this.checkHandedOpen(groupId);
+    if (from.runtime.type === "docker" && target.runtime.type !== "docker") {
+      this.handOversAsked.set(groupId, (this.handOversAsked.get(groupId) ?? 0) + 1);
+      void this.askToHandOver(from, fromSession, target, trimmed)
+        .catch((error: Error) => this.tellThread(fromAgentId, fromSession, `From Catervas: the work was not handed to ${target.name}. ${error.message}`))
+        .finally(() => this.handOversAsked.set(groupId, (this.handOversAsked.get(groupId) ?? 1) - 1));
+      return { asked: true, agentName: target.name };
+    }
+    return this.openHandedThread(from, fromSession, target, trimmed);
+  }
+
+  /** Hand-overs that wait for the person's yes, by workspace. They count among the most that may be open. */
+  private readonly handOversAsked = new Map<string, number>();
+
+  /** Refuse one more hand-over in a workspace that has as many open as it may have. `mine` of them is the one that is checked. */
+  private checkHandedOpen(groupId: string, mine = 0): void {
     const open = this.store
-      .handedThreads(members.map((member) => member.id))
+      .handedThreads(this.workspaces.members(groupId).map((member) => member.id))
       .filter((thread) => !thread.reported && this.store.getSession(thread.agentId, thread.sessionId) && !this.threads.stateOf(thread.agentId, thread.sessionId).settled);
-    if (open.length >= AgentManager.MAX_HANDED_OPEN) {
+    if (open.length + (this.handOversAsked.get(groupId) ?? 0) - mine >= AgentManager.MAX_HANDED_OPEN) {
       throw new CatervasError(409, `${AgentManager.MAX_HANDED_OPEN} threads handed between agents are open in this workspace already. Wait for one of them to settle, or do the work here.`);
     }
+  }
+
+  /** Ask the person whether work may go from a container to an agent on this computer, and do what they say. */
+  private async askToHandOver(from: AgentSpec, fromSession: string, target: AgentSpec, words: string): Promise<void> {
+    const choice = await this.askOwnerChoice(
+      from.id,
+      fromSession,
+      `hand work to ${target.name}, which runs on this computer and not in a container. The work: ${words}`,
+      "other",
+      [
+        { id: "allow", label: "Yes", kind: "allow_once" },
+        { id: "reject", label: "No", kind: "reject_once" },
+      ],
+    );
+    // Withdrawn, because the agent stopped or the thread is gone: nobody waits for it any more.
+    if (choice === null) return;
+    if (choice !== "allow") {
+      this.tellThread(from.id, fromSession, `From Catervas: the person said no, so ${target.name} did not get the work you wanted to hand over with hand_to_agent. Do not ask for it again. Go on without it, or tell the person what is missing.`);
+      return;
+    }
+    // The person can answer much later, when one of the two agents is in the workspace no more.
+    const groupId = from.group!.groupId;
+    const now = this.workspaces.members(groupId);
+    const receiver = now.find((member) => member.id === target.id);
+    if (!receiver || !now.some((member) => member.id === from.id)) throw new CatervasError(409, `${target.name} is not in this workspace any more.`);
+    this.checkHandedOpen(groupId, 1);
+    await this.openHandedThread(from, fromSession, receiver, words);
+  }
+
+  /** Open the thread that takes the work, with its request recorded. */
+  private async openHandedThread(from: AgentSpec, fromSession: string, target: AgentSpec, trimmed: string): Promise<{ sessionId: string; agentName: string }> {
     if (this.store.getAgent(target.id)?.state !== "running") await this.start(target.id);
     const session = await this.newSession(target.id, {});
     this.store.setSessionTitle(target.id, session.id, shortTitle(`From ${from.name}: ${trimmed}`));
     this.threads.add(target.id, session.id, trimmed.split("\n")[0]!.slice(0, 300), false);
-    this.store.setThreadMarks(target.id, session.id, { from: { agentId: fromAgentId, sessionId: fromSession } });
+    this.store.setThreadMarks(target.id, session.id, { from: { agentId: from.id, sessionId: fromSession } });
     await this.prompt(
       target.id,
       session.id,
@@ -6300,6 +6419,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       .map((request) => `- ${request.words}: ${request.state === "closed" ? "closed by the person" : (request.result ?? "settled")}`)
       .join("\n");
     const text = `From Catervas: ${name} finished the work you handed over with hand_to_agent.\n${results}\nGo on with your own request, and settle it when it is finished.`;
+    this.tellThread(toAgent, toSession, text);
+  }
+
+  /** Give a thread news of the work it handed over, after its reply when the agent is busy in it. */
+  private tellThread(toAgent: string, toSession: string, text: string): void {
     void (async () => {
       if (this.store.getAgent(toAgent)?.state !== "running") await this.start(toAgent);
       if (this.busyIn(toAgent, toSession)) {
@@ -6308,7 +6432,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         return;
       }
       await this.whenMemory(() => this.promptBeside(toAgent, toSession, text), () => this.store.getSession(toAgent, toSession) !== null);
-    })().catch((error: Error) => console.error(`The result of a handed thread could not be given back: ${error.message}`));
+    })().catch((error: Error) => console.error(`News of a handed thread could not be given back: ${error.message}`));
   }
 
   /** The person sent a message in a conversation, in the chat or through Discord or Slack. */
@@ -6791,22 +6915,33 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const runtime = this.runtimes[record.spec.runtime.type];
     if (runtime) {
       const journal = runtime.journalPath(record.spec);
-      if (fs.existsSync(journal)) {
-        for (const line of fs.readFileSync(journal, "utf8").split("\n")) {
-          if (line.trim() === "") continue;
-          let stored: StoredEvent;
-          try {
-            stored = JSON.parse(line) as StoredEvent;
-          } catch {
-            // A half-written last line: the runner died while writing it.
-            continue;
-          }
-          // What the runner had already sent is in the history, perhaps under a
-          // number further on than the one it would be given now.
-          if (stored.seq <= this.runnerSeq(agentId)) continue;
+      // An agent in a container can put anything in the journal's place, and this runs when Catervas starts. So nothing
+      // here waits, and nothing in it stops Catervas: what is no journal is put away.
+      const { run } = agentPaths(agentId, this.catervasHome);
+      let bytes: Buffer | null = null;
+      try {
+        bytes = readAgentFile(run, journal, JOURNAL_LIMIT);
+      } catch (error) {
+        console.warn(`catervas: the last events of ${record.spec.name} could not be read: ${(error as Error).message}`);
+      }
+      for (const line of linesOf(bytes)) {
+        const stored = eventOfLine(line);
+        // What the runner had already sent is in the history, perhaps under a
+        // number further on than the one it would be given now.
+        if (!stored || stored.seq <= this.runnerSeq(agentId) || stored.seq > this.runnerSeq(agentId) + JOURNAL_EVENTS) continue;
+        try {
           this.ingest(record, stored);
+        } catch (error) {
+          console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
         }
-        fs.writeFileSync(journal, "");
+      }
+      try {
+        if (agentPlace(run, journal) !== null) {
+          removeAgentPlace(run, journal);
+          writeAgentFile(run, journal, "", 0o600);
+        }
+      } catch (error) {
+        console.warn(`catervas: the journal of ${record.spec.name} could not be emptied: ${(error as Error).message}`);
       }
     }
     const live = this.liveState(agentId);
@@ -6869,6 +7004,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         connected.on("close", () => this.onRunnerGone(agentId, connected));
       },
       (work) => this.store.saveTogether(work),
+      agentId,
     );
     live.client = client;
     return client;
@@ -6889,6 +7025,38 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.collectLeftovers(current);
       this.setState(agentId, "error", "The agent program stopped unexpectedly.");
     });
+  }
+}
+
+/** The most that is read of a journal, and the most events that a runner can be ahead of the history by. */
+const JOURNAL_LIMIT = 500 * 1024 * 1024;
+const JOURNAL_EVENTS = 10_000_000;
+
+/** The lines of a file that hold something, one at a time, so that a file of nothing but line ends costs no memory. */
+function* linesOf(bytes: Buffer | null): Generator<string> {
+  for (let from = 0; bytes !== null && from < bytes.length; ) {
+    if (bytes[from] === 10) {
+      from += 1;
+      continue;
+    }
+    const next = bytes.indexOf(10, from);
+    const end = next === -1 ? bytes.length : next;
+    yield bytes.toString("utf8", from, end);
+    from = end + 1;
+  }
+}
+
+/** An event of a runner's journal, or null for a line that is none, such as a last one the runner died while writing. */
+function eventOfLine(line: string): StoredEvent | null {
+  if (line.trim() === "") return null;
+  try {
+    const stored = JSON.parse(line) as Partial<StoredEvent> | null;
+    if (typeof stored !== "object" || stored === null || !Number.isSafeInteger(stored.seq)) return null;
+    if (typeof stored.event !== "object" || stored.event === null || typeof stored.event.type !== "string") return null;
+    if (stored.sessionId !== null && typeof stored.sessionId !== "string") return null;
+    return stored as StoredEvent;
+  } catch {
+    return null;
   }
 }
 

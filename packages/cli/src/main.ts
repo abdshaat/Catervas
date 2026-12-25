@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { catervasHome, daemonPaths, setting } from "@catervas/core";
+import { readAgentTextIfSafe } from "@catervas/core/agent-files";
 import {
   bringBack,
   codeMark,
@@ -336,7 +337,8 @@ function agentsRunning(): number {
     for (const agentId of fs.readdirSync(agents)) {
       try {
         const pids = JSON.parse(
-          fs.readFileSync(path.join(agents, agentId, "run", "runner.pid"), "utf8"),
+          // An agent in a container can put anything in this folder.
+          readAgentTextIfSafe(path.join(agents, agentId, "run"), "runner.pid") ?? "",
         ) as { runnerPid: number };
         process.kill(pids.runnerPid, 0);
         running++;

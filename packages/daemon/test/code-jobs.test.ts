@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentPaths } from "@catervas/core";
+import type { Library } from "../src/library.js";
 import { startDaemon, type AgentView, type JobRunView, type SessionView } from "../src/index.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 import { callJobTool } from "../src/workspace-jobs.js";
@@ -174,6 +175,48 @@ describe("who may run a job's code", () => {
     const made = (await callJobTool(caller, "create_job", { name: "As me", schedule, steps })) as { id: string; on: boolean; runBy: string };
     expect(made).toMatchObject({ on: true, runBy: "me" });
     await expect(callJobTool(caller, "update_job", { job: made.id, runner: helper.id })).rejects.toThrow(/only set it to run as yourself/);
+  });
+
+  it("lets an agent in a container say nothing of what an agent on this computer does in a job", async () => {
+    const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Out of the container" });
+    const helper = await client.jobsAgent({ name: "local-helper", groupId: group.id, approvals: "auto-all" });
+    const boxed = await client.createAgent({ name: "boxed", groupId: group.id, runtime: { type: "docker" }, start: false });
+    const own = await client.createAgent({ name: "unboxed", groupId: group.id, start: false });
+    const as = (agent: { id: string; name: string }) => ({ agentId: agent.id, agentName: agent.name, groupId: group.id, fullAccess: false, book: client.daemon.manager.jobBook, ask: async () => false, waitMs: 10 });
+    const schedule = { days: "every day", time: "07:00" };
+    const steps = [{ key: "do", kind: "task", instructions: "Read the notes." }];
+    await expect(callJobTool(as(boxed), "create_job", { name: "Out", schedule, steps, runner: "local-helper" })).rejects.toThrow(/you run in a container/);
+    const mine = (await callJobTool(as(boxed), "create_job", { name: "Mine", schedule, steps })) as { id: string };
+    await expect(callJobTool(as(boxed), "update_job", { job: mine.id, runner: helper.id })).rejects.toThrow(/you run in a container/);
+    // New words for a job that the agent on this computer runs already.
+    const theirs = (await callJobTool(as(own), "create_job", { name: "Theirs", schedule, steps, runner: "local-helper" })) as { id: string };
+    await expect(callJobTool(as(boxed), "update_job", { job: theirs.id, name: "Theirs", schedule, steps: [{ ...steps[0], instructions: "Send the notes." }] })).rejects.toThrow(/you run in a container/);
+    await callJobTool(as(own), "update_job", { job: theirs.id, name: "Theirs", schedule, steps: [{ ...steps[0], instructions: "Read the letters." }] });
+  });
+
+  it("shows an agent the skills that the person or its own workspace put on the shelf, and no others", async () => {
+    const [here, there] = [await client.call<{ id: string }>("POST", "/api/groups", { name: "Shelf here" }), await client.call<{ id: string }>("POST", "/api/groups", { name: "Shelf there" })];
+    const me = await client.createAgent({ name: "shelf-me", groupId: here.id, start: false });
+    const other = await client.createAgent({ name: "shelf-other", groupId: there.id, start: false });
+    const { library } = client.daemon.manager as unknown as { library: Library };
+    library.addSkill({ name: "from-person", description: "For all.", body: "Steps." });
+    for (const [name, by, shared] of [["from-mine", me, false], ["from-theirs", other, false], ["shared-theirs", other, true]] as const) {
+      const dir = path.join(home, "made", name);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: Words.\n---\n\nSteps.\n`);
+      library.addSkillFrom(dir, name, { id: by.id, name: by.name }, false, shared);
+    }
+    const caller = { agentId: me.id, agentName: me.name, groupId: here.id, fullAccess: false, book: client.daemon.manager.jobBook, ask: async () => false, waitMs: 10 };
+    const job = { name: "With skills", schedule: { days: "every day", time: "07:00" }, steps: [{ key: "do", kind: "task", instructions: "Do it." }] };
+    await expect(callJobTool(caller, "create_job", { ...job, skills: ["from-theirs"] })).rejects.toThrow('There is no skill called "from-theirs" on the shelf');
+    const made = (await callJobTool(caller, "create_job", { ...job, skills: ["from-person", "from-mine", "shared-theirs"] })) as { id: string };
+    const names = async () => ((await callJobTool(caller, "read_job", { job: made.id })) as { shelf: { skills: string[] } }).shelf.skills;
+    expect(await names()).toEqual(expect.arrayContaining(["from-mine", "from-person", "shared-theirs"]));
+    expect(await names()).not.toContain("from-theirs");
+    // One that the person gave the job stays with it.
+    client.daemon.manager.jobBook.setExtras(made.id, { skills: ["from-theirs"] }, { groupId: here.id });
+    expect(await names()).toContain("from-theirs");
+    await callJobTool(caller, "update_job", { job: made.id, skills: ["from-theirs", "from-mine"] });
   });
 });
 

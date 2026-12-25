@@ -13,6 +13,7 @@ import {
   type RunnerAddress,
   type RunnerLaunch,
 } from "@catervas/core";
+import { readAgentText, removeAgentPlace, writeAgentFile } from "@catervas/core/agent-files";
 import { runnerBundlePath } from "@catervas/runner";
 import { keepTail, type AgentTerminal, type AgentUsage, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
 
@@ -29,6 +30,13 @@ const BASE_IMAGE = "node:22-slim";
 const BASE_PACKAGES = ["git", "ca-certificates", "curl", "lsof", "procps", "openssh-client"];
 const BUILD_TIMEOUT_MS = 20 * 60_000;
 const START_TIMEOUT_MS = 30_000;
+/** The most programs and threads at once in one container, so that one agent cannot use up those of the whole computer. */
+const MOST_PROCESSES = 4096;
+/**
+ * What every container of an agent is started with. The agent's program is never the container's administrator, so
+ * it needs none of the special rights that Docker gives by itself, and nothing it starts can gain any.
+ */
+const WALLS = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", String(MOST_PROCESSES)];
 const PROXY_VARIABLES = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
 
 interface Result {
@@ -45,9 +53,32 @@ function unitBytes(unit: string): number {
   return scale < 0 ? 1 : 1024 ** (scale + 1);
 }
 
-function docker(args: string[], timeout = 60_000): Promise<Result> {
+/** Settings that the docker command itself reads. Its own must stay as they are. */
+const READ_BY_DOCKER = /^(HOME|PATH|USER|SHELL|LANG|LC_.*|TERM|TMPDIR|XDG_.*|DOCKER_.*|SSH_.*|SSL_.*|LD_.*|.*_proxy)$/i;
+
+/**
+ * Settings for a program in a container. The docker command is given only their names and takes the values from its
+ * own environment, because every user of this computer can read the words of a command while it runs, and a value
+ * can be a secret. Only what the docker command reads itself is written out; none of it is a secret of an agent.
+ */
+export function settingsFor(settings: Record<string, string>, own: NodeJS.ProcessEnv = process.env): { args: string[]; env: Record<string, string> } {
+  const args: string[] = [];
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(settings)) {
+    if (own[name] === value) args.push("-e", name);
+    else if (READ_BY_DOCKER.test(name)) args.push("-e", `${name}=${value}`);
+    else {
+      args.push("-e", name);
+      env[name] = value;
+    }
+  }
+  return { args, env };
+}
+
+/** Run the docker command. `env` is added to its own environment. */
+function docker(args: string[], timeout = 60_000, env: Record<string, string> = {}): Promise<Result> {
   return new Promise((resolve) => {
-    execFile("docker", args, { timeout, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile("docker", args, { timeout, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...env } }, (error, stdout, stderr) => {
       const code = error ? ((error as { code?: number | string }).code ?? null) : 0;
       const timedOut = error !== null && (error as { killed?: boolean }).killed === true;
       resolve({ code: typeof code === "number" ? code : null, stdout, stderr, ...(timedOut && { timedOut }) });
@@ -59,9 +90,9 @@ function docker(args: string[], timeout = 60_000): Promise<Result> {
  * The same with something for the command to read, as LocalRuntime.run gives it: `input` whole, and with `reply` the
  * input stays open, and each line that the command prints is answered until `reply` gives null.
  */
-function dockerWithInput(args: string[], timeout: number, input: string, reply?: (line: string) => string | null | undefined): Promise<Result> {
+function dockerWithInput(args: string[], timeout: number, env: Record<string, string>, input: string, reply?: (line: string) => string | null | undefined): Promise<Result> {
   return new Promise((resolve) => {
-    const child = spawn("docker", args, { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn("docker", args, { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
     // A command that ends before it read everything is no fault of its own.
     child.stdin.on("error", () => undefined);
     let stdout = "";
@@ -122,6 +153,23 @@ function runnerAnswers(port: number, token: string): Promise<boolean> {
     socket.once("error", () => done(false));
     socket.once("close", () => done(false));
   });
+}
+
+/**
+ * The address of a runner as an older Catervas wrote it into the run folder, which the agent can change. Only an
+ * address of the kind that Catervas gives a container counts, so that a changed one leads to no other program's socket.
+ */
+export function addressFrom(text: string | null): RunnerAddress {
+  let found: Partial<Extract<RunnerAddress, { kind: "tcp" }>> | null = null;
+  try {
+    found = JSON.parse(text ?? "null");
+  } catch {
+    // Not an address.
+  }
+  if (found?.kind !== "tcp" || found.host !== "127.0.0.1" || !Number.isInteger(found.port) || found.port! < 1 || found.port! > 65_535 || typeof found.token !== "string") {
+    throw new Error("Catervas cannot find the address of the agent's container.");
+  }
+  return { kind: "tcp", host: found.host, port: found.port!, token: found.token };
 }
 
 /** Every port on this machine that one line of `docker ps --format {{.Ports}}` says is published. */
@@ -247,11 +295,17 @@ export class DockerRuntime implements RuntimeDriver {
   }
 
   private addressFile(agent: AgentSpec): string {
-    return path.join(this.paths(agent).run, "address.json");
+    return path.join(this.paths(agent).kept, "address.json");
   }
 
   private imageFile(agent: AgentSpec): string {
-    return path.join(this.paths(agent).run, "image");
+    return path.join(this.paths(agent).kept, "image");
+  }
+
+  /** Write down something about a running agent, where its container does not reach. */
+  private keep(file: string, text: string): void {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, text, { mode: 0o600 });
   }
 
   view(): { home: string; workspace: string } {
@@ -259,7 +313,9 @@ export class DockerRuntime implements RuntimeDriver {
   }
 
   address(agent: AgentSpec): RunnerAddress {
-    return JSON.parse(fs.readFileSync(this.addressFile(agent), "utf8")) as RunnerAddress;
+    const file = this.addressFile(agent);
+    // A container that an older Catervas started still runs: its address is in the run folder.
+    return addressFrom(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : readAgentText(this.paths(agent).run, "address.json"));
   }
 
   journalPath(agent: AgentSpec): string {
@@ -348,8 +404,10 @@ export class DockerRuntime implements RuntimeDriver {
   /** The image an agent last ran on, or a plain one if it has never run. */
   private async imageFor(agent: AgentSpec): Promise<string> {
     try {
-      const tag = fs.readFileSync(this.imageFile(agent), "utf8").trim();
-      if (tag && (await docker(["image", "inspect", tag])).code === 0) return tag;
+      const file = this.imageFile(agent);
+      const tag = (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : (readAgentText(this.paths(agent).run, "image") ?? "")).trim();
+      // An older Catervas wrote it into the run folder, which the agent can change, so only an image of Catervas counts.
+      if (/^catervas-agent:[0-9a-f]{16}$/.test(tag) && (await docker(["image", "inspect", tag])).code === 0) return tag;
     } catch {
       // Never started.
     }
@@ -437,8 +495,10 @@ export class DockerRuntime implements RuntimeDriver {
     await this.prepare(agent);
     const paths = this.paths(agent);
     const image = await this.ensureImage(agent, options.install ?? []);
-    fs.writeFileSync(this.imageFile(agent), image);
-    fs.writeFileSync(paths.journal, "");
+    this.keep(this.imageFile(agent), image);
+    // An older Catervas kept these two in the run folder.
+    for (const old of ["address.json", "image"]) removeAgentPlace(paths.run, old);
+    writeAgentFile(paths.run, paths.journal, "");
 
     const token = randomBytes(24).toString("hex");
     const hostPort = await freePort();
@@ -461,15 +521,17 @@ export class DockerRuntime implements RuntimeDriver {
       ...(options.programSettings !== undefined && { programSettings: options.programSettings }),
       ...(options.programServers !== undefined && { programServers: options.programServers }),
     };
-    fs.writeFileSync(paths.launch, JSON.stringify(runnerLaunch), { mode: 0o600 });
+    // The runner reads it and deletes it before it starts the agent's program.
+    writeAgentFile(paths.run, paths.launch, JSON.stringify(runnerLaunch), 0o600);
     const address: RunnerAddress = { kind: "tcp", host: "127.0.0.1", port: hostPort, token };
-    fs.writeFileSync(this.addressFile(agent), JSON.stringify(address), { mode: 0o600 });
+    this.keep(this.addressFile(agent), JSON.stringify(address));
 
     const name = this.container(agent);
     await docker(["rm", "-f", name]);
     const network = await this.ensureNetwork(agent);
     const args = [
       "run", "-d", "--name", name, "--init",
+      ...WALLS,
       ...this.user(),
       "--network", network,
       "--label", `catervas.agent=${agent.id}`,
@@ -494,6 +556,7 @@ export class DockerRuntime implements RuntimeDriver {
 
     const started = await docker(args);
     if (started.code !== 0) {
+      removeAgentPlace(paths.run, paths.launch);
       // Docker ends its message with general advice; the reason is the line that names the error.
       const lines = started.stderr.trim().split("\n");
       const reason = lines.find((line) => /error/i.test(line)) ?? lines[0] ?? "";
@@ -573,21 +636,24 @@ export class DockerRuntime implements RuntimeDriver {
 
   /**
    * Arguments for a short-lived container with the agent's folders, for one command or a terminal. With `install`
-   * its image holds the harness, also for an agent that never started.
+   * its image holds the harness, also for an agent that never started. `env` is for the docker command's own environment.
    */
-  private async oneOff(agent: AgentSpec, env: Record<string, string>, cwd: string, install?: string[]): Promise<string[]> {
+  private async oneOff(agent: AgentSpec, env: Record<string, string>, cwd: string, install?: string[], own?: NodeJS.ProcessEnv): Promise<{ args: string[]; env: Record<string, string> }> {
     await this.prepare(agent);
     const image = install ? await this.ensureImage(agent, install) : await this.imageFor(agent);
     const network = await this.ensureNetwork(agent);
-    return [
+    const settings = settingsFor({ ...this.containerEnv(agent), ...env }, own);
+    const args = [
       "run", "--rm", "--init",
+      ...WALLS,
       ...this.user(),
       "--network", network,
       "-w", cwd,
-      ...Object.entries({ ...this.containerEnv(agent), ...env }).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
+      ...settings.args,
       ...this.volumes(agent),
       image,
     ];
+    return { args, env: settings.env };
   }
 
   /** Turn a place on this machine into the same place as the container sees it. */
@@ -599,7 +665,7 @@ export class DockerRuntime implements RuntimeDriver {
   }
 
   async run(agent: AgentSpec, command: string, args: string[], options: RunOptions): Promise<RunResult> {
-    const base = await this.oneOff(agent, options.env ?? {}, this.inside(agent, options.cwd), options.install);
+    const { args: base, env } = await this.oneOff(agent, options.env ?? {}, this.inside(agent, options.cwd), options.install);
     // Named, so that a command that runs too long can be stopped: stopping the docker command alone leaves the
     // container running.
     const name = `catervas-run-${agent.id.toLowerCase().replace(/[^a-z0-9_.-]/g, "")}-${randomBytes(4).toString("hex")}`;
@@ -608,9 +674,9 @@ export class DockerRuntime implements RuntimeDriver {
     options.signal?.addEventListener("abort", remove, { once: true });
     const result =
       options.input === undefined
-        ? await docker([base[0]!, "--name", name, ...base.slice(1), command, ...args], limit)
+        ? await docker([base[0]!, "--name", name, ...base.slice(1), command, ...args], limit, env)
         : // Docker hands the command what it reads only when it is asked to keep the input open.
-          await dockerWithInput([base[0]!, "--name", name, "-i", ...base.slice(1), command, ...args], limit, options.input, options.reply);
+          await dockerWithInput([base[0]!, "--name", name, "-i", ...base.slice(1), command, ...args], limit, env, options.input, options.reply);
     options.signal?.removeEventListener("abort", remove);
     // Docker passes the stop on to the container, so the command may end with the signal's own code (143) rather
     // than none; the time limit decides either way.
@@ -628,7 +694,6 @@ export class DockerRuntime implements RuntimeDriver {
    * short-lived one with the same folders if it is not.
    */
   async openTerminal(agent: AgentSpec, options: TerminalOptions): Promise<AgentTerminal> {
-    const env = { ...this.containerEnv(agent), ...options.env };
     const program = options.run
       ? [options.run.command === NODE_COMMAND ? "node" : options.run.command, ...options.run.args]
       : ["bash"];
@@ -639,18 +704,23 @@ export class DockerRuntime implements RuntimeDriver {
     // the agent's container by the number that the program wrote down, and a short-lived container as a whole.
     let stop: () => void;
     let args: string[];
+    let env: Record<string, string>;
     if (await this.isRunning(agent)) {
       const pidFile = `/tmp/catervas-terminal-${mark}.pid`;
+      const settings = settingsFor({ ...this.containerEnv(agent), ...options.env }, this.hostEnv);
+      env = settings.env;
       args = [
         "exec", "-it", "-w", WORKSPACE,
-        ...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
+        ...settings.args,
         // The program starts also when its number cannot be written down.
         container, "sh", "-c", 'echo $$ > "$0"; exec "$@"', pidFile, ...program,
       ];
       stop = () => void docker(["exec", container, "sh", "-c", 'kill -HUP "$(cat "$0")" 2>/dev/null; rm -f "$0"', pidFile], 30_000);
     } else {
       const name = `catervas-term-${agent.id.toLowerCase().replace(/[^a-z0-9_.-]/g, "")}-${mark}`;
-      const [run, ...rest] = await this.oneOff(agent, options.env, WORKSPACE, options.install);
+      const once = await this.oneOff(agent, options.env, WORKSPACE, options.install, this.hostEnv);
+      const [run, ...rest] = once.args;
+      env = once.env;
       args = [run!, "-it", "--name", name, ...rest, ...program];
       stop = () => void docker(["rm", "-f", name], 30_000);
     }
@@ -658,7 +728,7 @@ export class DockerRuntime implements RuntimeDriver {
       name: "xterm-256color",
       cols: options.cols,
       rows: options.rows,
-      env: this.hostEnv as Record<string, string>,
+      env: { ...(this.hostEnv as Record<string, string>), ...env },
     });
     let ended = false;
     const exits: (() => void)[] = [];

@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
+import { agentPlace, listAgentFolder, openAgentFile, readAgentText } from "@catervas/core/agent-files";
 import { programRecords } from "./storage.js";
 
 /*
@@ -85,9 +87,15 @@ export function shareOf(request: UsageRequest, kind: RecordKind): Map<UsageKind,
 export async function recordFiles(agentHome: string, only?: string): Promise<RecordFile[]> {
   const found: RecordFile[] = [];
   const add = async (each: Omit<RecordFile, "size">) => {
-    const stat = await fs.promises.stat(each.file).catch(() => null);
+    const stat = agentPlace(agentHome, each.file);
     if (stat?.isFile()) found.push({ ...each, size: stat.size });
   };
+  // The agent can change these folders, so a link in them is not followed.
+  const filesUnder = (folder: string): string[] =>
+    listAgentFolder(agentHome, folder).flatMap((entry) => {
+      const place = path.join(folder, entry.name);
+      return entry.isDirectory() ? filesUnder(place) : [place];
+    });
   const claude = path.join(agentHome, ".claude", "projects") + path.sep;
   for (const [recordId, places] of await programRecords(agentHome)) {
     if (only !== undefined && recordId !== only) continue;
@@ -97,12 +105,16 @@ export async function recordFiles(agentHome: string, only?: string): Promise<Rec
         await add({ file: place, recordId, subAgentId: "", kind: "thread" });
         continue;
       }
-      const inside = await fs.promises.readdir(path.join(place, "subagents"), { recursive: true }).catch(() => []);
-      for (const entry of inside) {
-        const file = path.join(place, "subagents", entry);
-        const subAgentId = /^agent-(.+)\.jsonl$/.exec(path.basename(entry))?.[1];
+      let inside: string[] = [];
+      try {
+        inside = filesUnder(path.join(place, "subagents"));
+      } catch {
+        // Gone meanwhile, or a link that leads out of the agent's home.
+      }
+      for (const file of inside) {
+        const subAgentId = /^agent-(.+)\.jsonl$/.exec(path.basename(file))?.[1];
         if (subAgentId) await add({ file, recordId, subAgentId, kind: "subagent" });
-        else if (path.basename(entry) === "calls.jsonl.record") await add({ file, recordId, subAgentId: "", kind: "calls" });
+        else if (path.basename(file) === "calls.jsonl.record") await add({ file, recordId, subAgentId: "", kind: "calls" });
       }
     }
   }
@@ -110,9 +122,9 @@ export async function recordFiles(agentHome: string, only?: string): Promise<Rec
 }
 
 /** What Claude Code called a sub-agent, and its model. */
-export async function subAgentOf(file: string): Promise<{ name: string | null; model: string | null }> {
+export async function subAgentOf(file: string, home: string): Promise<{ name: string | null; model: string | null }> {
   try {
-    const meta = JSON.parse(await fs.promises.readFile(file.replace(/\.jsonl$/, ".meta.json"), "utf8")) as Record<string, unknown>;
+    const meta = fieldsOf(JSON.parse(readAgentText(home, file.replace(/\.jsonl$/, ".meta.json")) ?? "null"));
     return { name: textOf(meta.description) ?? textOf(meta.agentType), model: textOf(meta.model) };
   } catch {
     return { name: null, model: null };
@@ -133,16 +145,17 @@ function tokensOf(usage: Record<string, unknown>): UsageTokens & { thinking: num
   };
 }
 
+const read = promisify(fs.read);
 const PIECE = 1024 * 1024;
 const PART = 8 * PIECE;
 
 /**
  * Read a part of a record, from a place that an earlier part gave. A record can hold hundreds of megabytes, so it is
  * read in pieces and everybody else's work goes on between them. A line that is damaged, or that has no token counts,
- * is passed over.
+ * is passed over. `home` is the agent's home folder: a file that is not really in it any more is not read.
  */
-export async function readRecord(file: string, kind: RecordKind, from: number, options: { signal?: AbortSignal; piece?: number; part?: number } = {}): Promise<RecordPart> {
-  const { signal, piece = PIECE, part = PART } = options;
+export async function readRecord(file: string, kind: RecordKind, from: number, options: { signal?: AbortSignal; piece?: number; part?: number; home?: string } = {}): Promise<RecordPart> {
+  const { signal, piece = PIECE, part = PART, home = path.dirname(file) } = options;
   const requests = new Map<string, UsageRequest>();
   let last: { id: string; at: number } | null = null;
   let sent: string | null = null;
@@ -177,14 +190,15 @@ export async function readRecord(file: string, kind: RecordKind, from: number, o
     requests.set(id, { id, at: before?.at ?? when, model: textOf(message.model), tools: [...(before?.tools ?? []), ...tools], ...tokens });
   };
 
-  const handle = await fs.promises.open(file, "r");
+  const opened = openAgentFile(home, file);
+  if (opened === null) throw new Error(`${file} is gone.`);
   try {
     let position = from;
     let lineAt = from;
     let rest: Buffer[] = [];
     for (;;) {
       signal?.throwIfAborted();
-      const { bytesRead, buffer } = await handle.read(Buffer.allocUnsafe(piece), 0, piece, position);
+      const { bytesRead, buffer } = await read(opened, Buffer.allocUnsafe(piece), 0, piece, position);
       position += bytesRead;
       let start = 0;
       for (let end = buffer.subarray(0, bytesRead).indexOf(10); end !== -1; end = buffer.subarray(0, bytesRead).indexOf(10, start)) {
@@ -202,6 +216,6 @@ export async function readRecord(file: string, kind: RecordKind, from: number, o
       if (end || (position - from >= part && next > from)) return { requests: [...requests.values()], next, open: open?.id ?? null, end, size: position };
     }
   } finally {
-    await handle.close();
+    fs.closeSync(opened);
   }
 }

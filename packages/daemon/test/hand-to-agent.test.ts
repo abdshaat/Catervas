@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { StoredEvent } from "@catervas/core";
 import { startDaemon, type AgentView, type GroupView } from "../src/index.js";
-import { Client, tempHome } from "./helpers.js";
+import type { Store } from "../src/store.js";
+import { Client, sleep, tempHome } from "./helpers.js";
 
 /**
  * hand_to_agent (owner, 19 December 2026; gap 1 of "Threads: plan for the four gaps before the merge"): an agent gives
@@ -62,6 +64,39 @@ describe("hand_to_agent", () => {
     const handed = (await threadsOf(bob.id)).find((thread) => thread.requests.some((each) => each.words === "Draft the reply"));
     expect(await tool(bob.id, handed!.sessionId, "hand_to_agent", { agent: "ada", request: "Pass it back" })).toMatch(/cannot hand work on again/);
   });
+
+  it("asks the person before work goes from a container to an agent on this computer", async () => {
+    // Ada counts as an agent in a container here, while her program goes on, because these tests have no Docker.
+    const { store } = client.daemon.manager as unknown as { store: Store };
+    const spec = store.getAgent(ada.id)!.spec;
+    const places = async () => (await threadsOf(bob.id)).filter((thread) => thread.requests.some((each) => each.words === "Read the letters")).length;
+    const question = async () => {
+      const view = await client.waitForAgent(ada.id, (each) => each.pendingPermissions.length > 0);
+      expect(view.pendingPermissions).toHaveLength(1);
+      expect(view.pendingPermissions[0]!.tool).toContain("hand work to bob, which runs on this computer and not in a container. The work: Read the letters");
+      return view.pendingPermissions[0]!.id;
+    };
+    const told = (text: string) => (events: StoredEvent[]) =>
+      events.some((stored) => stored.event.type === "message.delta" && stored.event.role === "user" && stored.event.text.includes(text));
+    store.updateSpec({ ...spec, runtime: { ...spec.runtime, type: "docker" } });
+    try {
+      const mine = await client.newSession(ada.id);
+      expect(await tool(ada.id, mine.id, "hand_to_agent", { agent: "bob", request: "Read the letters" })).toMatch(/the person is asked first/);
+      expect(await places()).toBe(0);
+      await client.call("POST", `/api/agents/${ada.id}/permissions/${encodeURIComponent(await question())}`, { optionId: "reject" });
+      await client.waitForEvents(ada.id, told("the person said no, so bob did not get the work"));
+      expect(await places()).toBe(0);
+
+      await client.waitForAgent(ada.id, (view) => view.activity === "idle");
+      expect(await tool(ada.id, mine.id, "hand_to_agent", { agent: "bob", request: "Read the letters" })).toMatch(/the person is asked first/);
+      await client.call("POST", `/api/agents/${ada.id}/permissions/${encodeURIComponent(await question())}`, { optionId: "allow" });
+      const deadline = Date.now() + 10_000;
+      while ((await places()) === 0 && Date.now() < deadline) await sleep(50);
+      expect(await places()).toBe(1);
+    } finally {
+      store.updateSpec({ ...store.getAgent(ada.id)!.spec, runtime: spec.runtime });
+    }
+  }, 30_000);
 
   it("keeps at most five handed threads open in a workspace", async () => {
     const mine = await client.newSession(ada.id);
