@@ -1,13 +1,15 @@
-import { createHmac } from "node:crypto";
+/** The cookie that the app gave its window until 25 December 2026. */
+export const SESSION_COOKIE = "catervas_session";
 
 /**
- * The value of the dashboard's sign-in cookie, worked out from Catervas's secret as Catervas does it
- * (`sessionValueFor` in packages/daemon/src/sockets.ts). The app sets the cookie itself, so the secret never reaches
- * the window, an address or the browser's history.
+ * The headers of one request of the window. The app adds Catervas's secret itself, and only to requests that go to
+ * Catervas's own address, so the secret never reaches the page, an address or the browser's history. A cookie did this
+ * before, but the browser also gives a cookie to every other port of this computer.
  */
-export const SESSION_COOKIE = "catervas_session";
-export function sessionValue(token: string): string {
-  return createHmac("sha256", token).update("catervas dashboard session").digest("hex");
+export function signedHeaders(url: string, headers: Record<string, string>, own: { origin: string; token: string } | null): Record<string, string> {
+  if (own === null || !URL.canParse(url)) return headers;
+  const { origin } = new URL(url.replace(/^ws/, "http"));
+  return origin === own.origin ? { ...headers, Authorization: `Bearer ${own.token}` } : headers;
 }
 
 /** What the dashboard may ask of the window. The microphone is for voice typing. */

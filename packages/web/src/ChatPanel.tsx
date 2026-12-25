@@ -443,7 +443,7 @@ function Output({ output, large }: { output: ConversationOutput; large: boolean 
   }
   const label = attachmentKind(output.name)?.label;
   return (
-    <a href={`${store.fileUrl(output.groupId, output.fileId)}?download`} download={output.name} className={rowClass(large)} title={`Download ${output.name}`}>
+    <a href={store.fileUrl(output.groupId, output.fileId, true)} download={output.name} className={rowClass(large)} title={`Download ${output.name}`}>
       <span className={`flex shrink-0 items-center justify-center rounded-md bg-sunken text-ink-3 ${large ? "size-8" : "size-5"}`} aria-hidden>
         <Download size={large ? 16 : 13} />
       </span>

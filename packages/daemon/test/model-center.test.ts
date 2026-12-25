@@ -568,6 +568,12 @@ describe("the Model center of an agent", () => {
         expect(refused.status).toBe(401);
       }
       expect(seen.length).toBe(before);
+      // The secret is checked before the body: this body never ends, and the refusal comes all the same.
+      const early = await new Promise<number>((done, fail) => {
+        const endless = http.request(`${address}/v1/messages`, { method: "POST" }, (refusal) => (done(refusal.statusCode!), endless.destroy()));
+        endless.on("error", fail).write("{");
+      });
+      expect(early).toBe(401);
 
       // A source taken out of the Model center can no longer be called, even by an agent that started on it.
       const real = (await center(agent.id)).sources.find((each) => each.label === "Real key")!;

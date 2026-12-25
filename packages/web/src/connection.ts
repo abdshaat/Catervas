@@ -38,16 +38,18 @@ export function retryDelay(failedTries: number): number {
 
 /**
  * What the part of the address after "#" holds. Catervas opens the dashboard
- * with its secret there. `token` is the secret when it is well formed. `clear`
- * says that the address holds something that looks like a secret and must be
- * taken out of the address bar, whether or not it could be used: a secret that
- * was cut short or mistyped is still most of a secret.
+ * with a code there that works once, and links from before 25 December 2026 hold
+ * its secret as `token`. `given` is what Catervas takes at the sign-in, when it is
+ * well formed. `clear` says that the address holds something that looks like a
+ * code or a secret and must be taken out of the address bar, whether or not it
+ * could be used: a secret that was cut short or mistyped is still most of a secret.
  */
-export function readLink(hash: string): { token: string | null; clear: boolean } {
-  const given = /(?:^|[#&])token=([^&]*)/.exec(hash);
-  if (!given) return { token: null, clear: false };
-  const value = given[1] ?? "";
-  return { token: /^[a-f0-9]+$/.test(value) ? value : null, clear: true };
+export function readLink(hash: string): { given: { code: string } | { token: string } | null; clear: boolean } {
+  const found = /(?:^|[#&])(code|token)=([^&]*)/.exec(hash);
+  if (!found) return { given: null, clear: false };
+  const value = found[2] ?? "";
+  if (!/^[a-f0-9]+$/.test(value)) return { given: null, clear: true };
+  return { given: found[1] === "code" ? { code: value } : { token: value }, clear: true };
 }
 
 /**

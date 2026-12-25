@@ -44,11 +44,11 @@ The dashboard opened, but it failed to read one of its lists. So possibly that l
 
 ### I lost the dashboard link
 
-Run `scripts/start.sh`. The dashboard opens only from Catervas's own link, because the link carries the secret that lets your browser in.
+Run `scripts/start.sh`. It prints a new link and opens the dashboard. A link works once, and only for 10 minutes, so an old link does not let a browser in.
 
 ### The dashboard asks for its link again after an update
 
-Since 27 November 2026, the browser keeps a sign-in of its own in place of Catervas's secret. As a result, the dashboard asks a browser that signed in before that date to open Catervas's link again, one time. Run `scripts/start.sh`.
+Catervas changed how a browser signs in on 25 December 2026. Before, a page that an agent showed on this computer was able to use the sign-in of the dashboard. As a result, each browser that signed in before that change must open a new link, one time. Run `scripts/start.sh`. The desktop app signs in by itself.
 
 ### An agent program is missing from the list
 

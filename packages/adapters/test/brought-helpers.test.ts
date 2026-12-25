@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { bridgeName, builtinAdapters, completeHelper, ensureBridge, helpersFolder } from "../src/index.js";
+import { bridgeName, builtinAdapters, completeHelper, ensureBridge, helpersFolder, lockOf, npmArguments } from "../src/index.js";
 
 /** The ready-made Catervas brings the helper programs, but for the packages that only their makers may hand out. */
 let top: string;
@@ -68,9 +68,22 @@ describe("the helpers of the ready-made Catervas", () => {
   });
 
   it("are locked at the versions that the agent programs ask for", () => {
-    const helpers = new URL("../../../scripts/runtime/helpers/", import.meta.url);
+    const helpers = new URL("../assets/helpers/", import.meta.url);
     const locked = fs.readdirSync(helpers).map((name) => Object.entries(JSON.parse(fs.readFileSync(new URL(`${name}/package.json`, helpers), "utf8")).dependencies)[0]!.join("@"));
     const wanted = builtinAdapters.flatMap((adapter) => (adapter.helper ? [`${adapter.helper.package}@${adapter.helper.version}`] : []));
     expect(locked.sort()).toEqual(wanted.sort());
+  });
+
+  it("are fetched with their lock file and run no script of their own", () => {
+    for (const { helper } of builtinAdapters) {
+      if (!helper) continue;
+      const lock = lockOf(helper)!;
+      expect(npmArguments("/data/x", helper, true)).toEqual(expect.arrayContaining(["ci", "--ignore-scripts"]));
+      const { packages } = JSON.parse(fs.readFileSync(path.join(lock, "package-lock.json"), "utf8")) as { packages: Record<string, { integrity?: string; resolved?: string }> };
+      for (const [place, each] of Object.entries(packages)) if (place) expect(each).toMatchObject({ integrity: expect.stringMatching(/^sha512-/), resolved: expect.stringMatching(/^https:\/\/registry\.npmjs\.org\//) });
+    }
+    // A helper that somebody else described has no lock file, and runs no script either.
+    expect(lockOf({ package: "@maker/helper", version: "1.0.0" })).toBeNull();
+    expect(npmArguments("/data/x", { package: "@maker/helper", version: "1.0.0" }, false)).toEqual(expect.arrayContaining(["install", "--ignore-scripts", "@maker/helper@1.0.0"]));
   });
 });

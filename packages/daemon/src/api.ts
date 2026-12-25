@@ -1,4 +1,5 @@
 import { readDraftEdit, provider as mailProvider } from "./mail-provider.js";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -46,6 +47,8 @@ import { registerPhoneCommands } from "./phones/phone-commands.js";
 import { registerPhoneSetup } from "./phones/phone-setup.js";
 import { serveOnFastify } from "./routes-fastify.js";
 import { DEFAULT_BODY_LIMIT, answerFetch } from "./routes-fetch.js";
+import { fromAnotherUser } from "./connection-owner.js";
+import { LOOK_ROUTES, OpenCodes, PAGE_HEADER, lookIn, lookProof, pageKeyFor, pageProof, proofIn } from "./page-key.js";
 import { OwnerToken, StandInPeople, sameToken, sessionValueFor, type Call, type Identity, type Person } from "./sockets.js";
 import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
@@ -134,7 +137,9 @@ const PermissionBody = z.object({
   note: z.string().max(4000).optional(),
 });
 const JobSwitchBody = z.object({ on: z.boolean() });
-const AuthBody = z.object({ token: z.string() });
+/** A browser stays signed in for a year. The link that opens the dashboard works only once, so it is no way back in. */
+const SIGNED_IN_SECONDS = 365 * 24 * 60 * 60;
+const AuthBody = z.union([z.object({ token: z.string() }), z.object({ code: z.string() })]);
 const InviteBody = z.object({ email: z.string().min(3).max(320), role: Role.default("member") });
 const RoleBody = z.object({ role: Role });
 const AttachSkillBody = z.object({ name: z.string() });
@@ -305,7 +310,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // Who has which page open, as each dashboard says through the live stream.
   const presence = new Presence();
   // Who is making each call. The built-in piece knows the one owner by the daemon's secret.
-  const owner = new OwnerToken(token, [SESSION_COOKIE]);
+  // The page's proof is over a number of this start, so that a proof given to another program is worth nothing later.
+  const startNumber = randomBytes(24).toString("hex");
+  const expectedProof = pageProof(pageKeyFor(token), startNumber);
+  const expectedLook = lookProof(pageKeyFor(token), startNumber);
+  const openCodes = new OpenCodes();
+  const owner = new OwnerToken(token, [SESSION_COOKIE], (call) => sameToken(call.headers[PAGE_HEADER], expectedProof));
   // A test's stand-in people are asked first; a call that names none is the owner's, by the secret.
   const severalPeople = options.identity !== undefined;
   const identity = options.identity instanceof StandInPeople ? options.identity.withOwner(owner) : (options.identity ?? owner);
@@ -368,12 +378,17 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   const SIGNED_OUT = { error: "Not signed in to this Catervas daemon.", signedOut: true };
 
   app.addHook("onRequest", async (request, reply) => {
-    const path = request.url.split("?")[0] ?? "";
-    // Requests an agent makes carry that agent's own secret, which no web page
-    // can know, so they need no check of where they came from. An agent in a
-    // container reaches these under another host name.
-    if (path.startsWith("/mcp/") || path.startsWith("/agent/")) return;
+    // The route that the address leads to, because an address can be written in more than one way ("/%61pi/").
+    const path = request.routeOptions.url ?? request.url.split("?")[0] ?? "";
     const hosts = allowedHosts();
+    // Requests an agent makes carry that agent's own secret. An agent in a container reaches these under another host
+    // name. No agent is a web page, so a page of another site is refused before anything of it is read.
+    if (path.startsWith("/mcp/") || path.startsWith("/agent/")) {
+      const from = request.headers.origin;
+      if (from !== undefined && !hosts.has(from.replace(/^https?:\/\//, ""))) return reply.code(403).send({ error: "Requests from other sites are not allowed." });
+      return;
+    }
+    if (fromAnotherUser(request.raw.socket)) return reply.code(403).send({ error: "This Catervas belongs to another user of this computer." });
     if (!hosts.has(request.headers.host ?? "")) {
       return reply.code(403).send({ error: "This address is not allowed." });
     }
@@ -381,7 +396,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     if (origin !== undefined && !hosts.has(origin.replace(/^https?:\/\//, ""))) {
       return reply.code(403).send({ error: "Requests from other sites are not allowed." });
     }
-    if (!needsSignIn(path)) return;
+    if (!needsSignIn(path) && !needsSignIn(request.url.split("?")[0] ?? "")) return;
+    const looks = request.method === "GET" && LOOK_ROUTES.has(path) && sameToken(lookIn(request.url), expectedLook);
+    const proof = looks ? expectedProof : proofIn(request.headers);
+    if (proof !== undefined) request.headers[PAGE_HEADER] = proof;
     const person = await caller(request.headers);
     // The two live WebSockets, which are not in the route table, read the person from here.
     if (person) (request as FastifyRequest & { person?: Person }).person = person;
@@ -396,18 +414,24 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   routes.get("/api/health", async () => ({ ok: true }));
 
-  // The browser trades the secret it was opened with for a cookie, so the secret does not have to stay in the address
-  // bar. The cookie holds a session value worked out from the secret, never the secret itself.
+  routes.get("/api/auth", async (_request, reply) => reply.header("cache-control", "no-store").send({ start: startNumber }));
+
+  // A new link for the dashboard: the start command shows it or opens it. It holds a code that works once.
+  routes.post("/api/auth/code", async (_request, reply) => reply.header("cache-control", "no-store").send({ code: openCodes.make() }));
+
+  // The browser trades what it was opened with, a code or the secret, for a cookie and the page's own key (page-key.ts).
+  // Neither holds the secret, and neither opens anything alone.
   routes.post("/api/auth", async (request, reply) => {
     const body = AuthBody.parse(request.body);
-    if (!sameToken(body.token, token)) {
-      return reply.code(401).send({ error: "That is not this daemon's secret.", signedOut: true });
+    if (!("code" in body ? openCodes.take(body.code) : sameToken(body.token, token))) {
+      return reply.code(401).send({ error: "This link is used or too old.", signedOut: true });
     }
+    reply.header("cache-control", "no-store");
     reply.header(
       "set-cookie",
-      `${SESSION_COOKIE}=${sessionValueFor(token)}; HttpOnly; SameSite=Strict; Path=/`,
+      `${SESSION_COOKIE}=${sessionValueFor(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SIGNED_IN_SECONDS}`,
     );
-    return { ok: true };
+    return { ok: true, page: pageKeyFor(token) };
   });
 
   routes.get<{ Querystring: { refresh?: string } }>("/api/harnesses", async (request) =>
