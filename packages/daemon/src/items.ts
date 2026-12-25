@@ -1196,9 +1196,14 @@ export class WorkspaceItems extends EventEmitter<{
     );
   }
 
+  /** The Markdown of a page of this workspace by its id, its text alone, for a caller that just listed the page. */
+  textOf(pageId: string): string {
+    return this.store.pages.markdown(pageId);
+  }
+
   /** A page's Markdown as it is now: its text alone. */
   private markdownOf(record: ItemRecord): string {
-    return blocksToMarkdown(this.store.pages.blocks(record.id));
+    return this.store.pages.markdown(record.id);
   }
 
   /** A page's Markdown as read_page gives it: its text, and under it a line for each page inside. */
@@ -1373,9 +1378,9 @@ export class WorkspaceItems extends EventEmitter<{
   /** When to use each knowledge page, how long it is and whether it holds anything yet, as read for one revision of it. */
   private readonly knowledgeSizes = new Map<string, { stamp: string; useWhen: string; characters: number; empty: boolean }>();
 
-  private markdownIfAny(id: string, blocks?: PageBlock[]): string | null {
+  private markdownIfAny(id: string, write = () => this.store.pages.markdown(id)): string | null {
     try {
-      return blocksToMarkdown(blocks ?? this.store.pages.blocks(id));
+      return write();
     } catch (error) {
       console.error(`The page ${id} cannot be written as Markdown:`, error);
       return null;
@@ -1400,7 +1405,7 @@ export class WorkspaceItems extends EventEmitter<{
       if (measured?.stamp !== stamp) {
         first ??= this.store.pages.firstBlocksIn(groupId, 2);
         const blocks = first.get(record.id) ?? [];
-        const useWhen = (/use[\s*_]*when/i.test(JSON.stringify(blocks)) ? useWhenOf(this.markdownIfAny(record.id, blocks) ?? "") : null) ?? "";
+        const useWhen = (/use[\s*_]*when/i.test(JSON.stringify(blocks)) ? useWhenOf(this.markdownIfAny(record.id, () => blocksToMarkdown(blocks)) ?? "") : null) ?? "";
         const markdown = this.markdownIfAny(record.id);
         measured = { stamp, useWhen, characters: markdown?.length ?? 0, empty: markdown !== null && holdsNothing(markdown) };
         this.knowledgeSizes.set(record.id, measured);
@@ -1422,8 +1427,8 @@ export class WorkspaceItems extends EventEmitter<{
 
   /**
    * The artifacts of a workspace that hold some words, best first, as search_pages gives them. Those in
-   * the Deleted list are left out. Every page's Markdown is read for it, which is quick for the hundreds of pages a
-   * workspace holds. A design system is read as the words of its sections (`designSystemSearchText`): its name, its
+   * the Deleted list are left out. Every page's Markdown is read for it, and kept, so that only the first search after a
+   * start or a change writes it. A design system is read as the words of its sections (`designSystemSearchText`): its name, its
    * Overview, the notes of each section and the names, descriptions and uses of its items; it is found with its kind
    * and the address that opens it.
    */
@@ -1439,7 +1444,11 @@ export class WorkspaceItems extends EventEmitter<{
     const words = searchWords(query);
     if (!words.length) return { words, found: [] };
     const holds = (text: string) => words.some((word) => text.toLowerCase().includes(word));
-    const stored = this.store.pages.storedTextIn(groupId);
+    // A page whose Markdown is kept is looked through as it is, which costs less than reading its stored text.
+    const keys = this.store.pages.blockKeys({ groupId });
+    const isKept = (id: string) => this.store.pages.keepsMarkdown(id, keys.get(id) ?? "");
+    const kept = new Set(records.filter((record) => record.kind === "page" && isKept(record.id)).map((record) => record.id));
+    const stored = this.store.pages.storedTextIn(groupId, records.filter((record) => record.kind === "page" && !kept.has(record.id)).map((record) => record.id));
     const pages: SearchablePage[] = [];
     const sheets = new Set<string>();
     for (const record of records) {
@@ -1453,10 +1462,10 @@ export class WorkspaceItems extends EventEmitter<{
         continue;
       }
       if (record.kind !== "page") continue;
-      if (!holds(path) && !holds(stored.get(record.id) ?? "")) continue;
+      if (!kept.has(record.id) && !holds(path) && !holds(stored.get(record.id) ?? "")) continue;
       yield;
       // A page can go away between two steps, or hold something that cannot be written. The others are still found.
-      const markdown = this.markdownIfAny(record.id);
+      const markdown = this.markdownIfAny(record.id, () => this.store.pages.markdown(record.id, keys.get(record.id) ?? ""));
       if (markdown !== null) pages.push({ id: record.id, name: record.name, path, markdown });
     }
     const systems = new Set<string>();

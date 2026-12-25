@@ -1,4 +1,5 @@
 import { CatervasError } from "./errors.js";
+import { READS } from "./mcp-server.js";
 import { type JobBook, parseJobSave, scheduleWords, type JobDetail, type JobSummary } from "./job-book.js";
 
 /**
@@ -111,12 +112,14 @@ const jobSchema = {
 export const JOB_TOOLS = [
   {
     name: "list_jobs",
+    annotations: READS,
     description:
       "List the jobs of the workspace, with their ids, schedules, the agent that runs each, its effort, whether each is switched on, and whether each is ready to run.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "read_job",
+    annotations: READS,
     description:
       "Read one job in the form create_job takes, with each step's key being its id, and its effort with the levels its agent offers. Give it back to update_job to change the job.",
     inputSchema: { type: "object", properties: { job }, required: ["job"] },

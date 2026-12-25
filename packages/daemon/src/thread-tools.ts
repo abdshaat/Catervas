@@ -1,5 +1,6 @@
 import { readPersonQuestion, type ChatQuestion } from "@catervas/core";
 import { CatervasError } from "./errors.js";
+import { READS } from "./mcp-server.js";
 import { requestLine, stateLine, type Threads } from "./threads.js";
 
 /**
@@ -83,6 +84,7 @@ export const THREAD_TOOLS = [
   },
   {
     name: "read_requests",
+    annotations: READS,
     description: "Read this thread's requests with their states and results, and whether the thread is settled. Read it again after a long pause in the work.",
     inputSchema: { type: "object", properties: {} },
   },

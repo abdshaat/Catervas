@@ -8,7 +8,7 @@ A workspace can hold several agents that you talk to. For example, on your own c
 
 The agents of a workspace share its pages, threads, guides and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connections to services, conversations and folder. The skills that you give to the whole workspace go to every agent in it.
 
-The agents work independently. Catervas does not make them a team, and they do not send messages to each other. Each agent sees which threads of the workspace are not settled, so that it does not ask you the same question again.
+The agents work independently. An agent can give another agent in the workspace a task. Catervas opens a separate thread for the task and returns the result to the first thread. Each agent sees which threads of the workspace are not settled, so that it does not ask you the same question again.
 
 To change the agent program of a workspace, add a new agent on the program that you want. Then delete the old agent. You can talk to the new agent the whole time.
 
@@ -19,7 +19,7 @@ The workspace switcher is at the top of the sidebar, and it shows the name of th
 1. **Name**: the name of the workspace.
 2. **Colour**: the colour of the workspace's tile and of its agents' tufts. The card first offers the colour that the fewest workspaces have. Two workspaces can have the same colour. You can change the colour later in the workspace's **Settings**, under **General**.
 3. **What it is for**: Software product, Financial management, Content generation, Marketing, Client work or Something else. The first four start the workspace as a ready-made space. Client work and Something else start an empty workspace. The section "Ready-made spaces" below describes the spaces.
-4. **Its agent**: Claude Code, Codex or **No agent for now**. If neither program is on your computer, the card offers to install one.
+4. **Its agent**: **Claude Code**, **Codex**, **Gemini** or **No agent for now**. If you need the program, choose **Install**.
 
 Press **Make workspace**. If Catervas refuses the name, the card says why. On your own computer, two workspaces cannot have the same name. Press **Cancel** or Escape to close the card.
 
@@ -434,7 +434,7 @@ Only agents in a workspace can make jobs this way.
 
 ## Artifacts
 
-A workspace can also hold artifacts that you and its agents share: pages and design systems. Artifacts can sit inside each other, as in Notion. Catervas keeps every change to a page as a version. To add an artifact, press **Artifacts** in the sidebar, then **New artifact**. [Artifacts](/guide/artifacts) explains how they work.
+A workspace can also hold artifacts that you and its agents share: pages, sheets and design systems. Artifacts can sit inside each other, as in Notion. Catervas keeps every change to a page as a version. To add an artifact, press **Artifacts** in the sidebar, then **New artifact**. [Artifacts](/guide/artifacts) explains how they work.
 
 ## When a change takes effect
 

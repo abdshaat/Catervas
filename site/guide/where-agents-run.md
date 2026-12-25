@@ -1,6 +1,6 @@
 # Where agents run
 
-Each agent runs in one of two places, which you choose when you make it: directly on your computer, or inside its own Docker container. The choice decides how strong the wall around the agent is.
+Claude Code and Codex can run directly on your computer or in a Docker container. [Gemini](/guide/signing-in#gemini-on-this-computer) runs only **On this computer**.
 
 **Catervas recommends a container.** When you make an agent, **In a container** comes first and has the mark **Recommended**. Catervas shows it this way wherever Docker runs and the agent program can run in a container. You can still choose **On this computer**, and Catervas remembers if you chose it last time.
 

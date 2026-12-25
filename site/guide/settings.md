@@ -14,7 +14,7 @@ Catervas opens in Light until you choose. Catervas remembers your choice only in
 
 These Settings hold no AI model. Each agent keeps its keys and plans in its own Model center, in the workspace's **Settings**. See [Giving agents a model](/guide/signing-in).
 
-**Catervas account** is optional. It links this computer to an account at catervas.com, so that you can connect an email account with Catervas's own app. **Sign in** opens a page of catervas.com in a new tab. After you sign in, the section shows your email address, the name of this computer, a link to your **Account page** and **Sign out…**. See [Catervas account](/guide/catervas-account).
+**Catervas account** is optional. It links this computer to an account at catervas.com, so that you can see your computers in one place. **Sign in** opens a page of catervas.com in a new tab. After you sign in, the section shows your email address, the name of this computer, a link to your **Account page** and **Sign out…**. See [Catervas account](/guide/catervas-account).
 
 **Phones** lets you talk to your agents from your phone. It is on for a computer that is signed in to a Catervas account. See [Control your agents from your phone](/guide/phone).
 
@@ -22,7 +22,7 @@ These Settings hold no AI model. Each agent keeps its keys and plans in its own 
 
 When you connect an account here, Catervas only knows about it. To let an agent use the account, choose it in that agent's Settings, under Access. Or choose it in **Shared access**, in the workspace's **Settings**.
 
-Under **Your own app**, Catervas signs you in to GitHub through catervas.com. In this section, you can use a free app of your own instead. **Set up…** shows the numbered steps to register an app. **Change…** replaces its ID, and **Forget…** removes it. See [Signing in to GitHub and email](/guide/own-apps).
+Under **Your own app**, Catervas signs you in to GitHub through catervas.com. In this section, you can use a free app of your own instead. **Set up…** shows the numbered steps to register an app. **Change…** replaces its ID, and **Forget…** removes it. See [Your own GitHub app](/guide/own-apps).
 
 **Forget…** removes an account from Catervas. **Forget…** asks first, and says how many agents and workspaces use the account, because each of them loses the account at once. Catervas also asks GitHub to end that sign-in, and GitHub can send you an email about it. If GitHub does not answer, the sign-in is still forgotten here. To be sure, remove the app in your GitHub settings, under **Applications**. An agent that loses its model account has no saved sign-in until you choose one. An agent or workspace that loses its GitHub account stops acting as it until you connect one.
 
@@ -37,7 +37,7 @@ Under **Your own app**, Catervas signs you in to GitHub through catervas.com. In
 
 Catervas reads the session records that Claude Code keeps on this computer. The first time takes a while, and the page says how far it is. The numbers stay when you delete a thread or its records. The line **Deleted threads and terminal use** holds them, together with the use of Claude Code in an agent's terminal.
 
-Catervas does not measure other agent programs, such as Codex, yet. Their threads show **Not measured yet** and are not in the totals.
+Catervas measures Claude Code only. It does not count Codex or Gemini tokens. Their threads show **Not measured yet** and are not in the totals.
 
 ## Loops
 
