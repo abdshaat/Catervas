@@ -61,7 +61,7 @@ Ask “What needs to happen before release?” in either workspace. All agents i
 - **Private project context.** Save a decision or a guide in the workspace’s Context center. Another agent in the same workspace can use it without access to the original conversation.
 - **Threads and documents.** Track a change through review and merge in its thread. Keep editable release notes beside the work.
 - **Schedules and approvals.** Schedule a weekly issue review for one project. Answer an agent’s approval request in the dashboard, on Slack or on Discord.
-- **Agent choice.** Use Claude Code or Codex. Each agent has its own settings, and you can restart it independently.
+- **Agent choice.** Choose Claude Code, Codex or Gemini through Antigravity CLI. Each agent has its own settings, and you can restart it independently.
 
 Catervas is free under the MIT License. Bring your own model key or plan and pay the model provider directly. Run agents as local programs or choose Docker for stronger isolation.
 
@@ -132,7 +132,7 @@ In Catervas, each agent has its own settings, sign-ins, skills and history. Agen
 <details>
 <summary><b>Can I use the Claude or ChatGPT plan that I already pay for?</b></summary>
 
-Yes. Claude Code takes a Claude plan or an Anthropic API key, and Codex takes a ChatGPT plan. Catervas is free and adds no charge for model use. The limits of your plan still apply.
+Yes. Claude Code takes a Claude plan or an Anthropic API key, and Codex takes a ChatGPT plan. Gemini uses a Gemini API key from Google AI Studio. Catervas is free and adds no charge for model use. The limits of your plan still apply.
 
 Each agent has its own sign-in. Use one ChatGPT plan in one agent only, because two agents on the same plan sign each other out. [Give agents a model](https://docs.catervas.com/guide/signing-in) explains the choices.
 
