@@ -14,7 +14,7 @@ import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
 import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./knowledge-base.js";
 import { requiredGuide, workspaceOverview, type ProjectContext, type OverviewSources, type OverviewThread } from "./workspace-context.js";
-import { fieldsFromFiles, itemsFromFiles, type ImportsOf } from "./design-system-files.js";
+import { changedFiles, fieldsFromFiles, itemsFromFiles, type FromFiles, type ImportsOf } from "./design-system-files.js";
 import type { ProjectFolder } from "./project-folder.js";
 import { callJobTool, JOB_TOOL_NAMES, JOB_TOOLS } from "./workspace-jobs.js";
 import type { JobBook } from "./job-book.js";
@@ -419,6 +419,8 @@ const GOAL_TOOLS = [
 /**
  * The Design System's tools (design-system.ts), which only a host with the Design System answers.
  */
+const CHANGED_STEP =
+  "The files in changedInProject are not as this design system has them. When the project is what people use now, bring the design system up to date: write each item again with the same files.";
 const DESIGN_SYSTEM_TOOLS = [
   {
     name: "read_design_system",
@@ -490,6 +492,7 @@ export interface WorkspaceDesignSystem extends ArtifactDesignSystem {
   ready(groupId: string, systemId: string | null, entryId: string | null, given?: unknown): Promise<void>;
   checkStyles(groupId: string, named: unknown, fields: unknown): Promise<void>;
   importsOf(groupId: string, named: unknown, section: unknown, item: unknown): ImportsOf;
+  fromFiles(groupId: string, systemId: string, args: { section?: unknown; item?: unknown }): FromFiles[];
   commentForAgent(groupId: string, agentName: string, args: Record<string, unknown>): unknown;
 }
 
@@ -1381,6 +1384,14 @@ export async function registerWorkspaceMcp(
         if (typeof read.id === "string" && typeof read.version === "number" && typeof read.markdown === "string" &&
             !read.section && !read.currentVersion && items.isGuide(read.id)) {
           caller.guideReads.set(read.id, read.version);
+        }
+      }
+      if (designSystem && (name === "read_design_system" || name === "read_artifact")) {
+        const read = result as Args;
+        const system = read.system as { id?: unknown } | undefined;
+        if (typeof system?.id === "string") {
+          const changed = await changedFiles(designSystem.fromFiles(caller.groupId, system.id, args), caller.folder);
+          if (changed.length > 0) Object.assign(read, { changedInProject: changed, nextStep: [CHANGED_STEP, read.nextStep].filter(Boolean).join(" ") });
         }
       }
       // An agent that changed a guide it had read knows its text, so it need not read its own change.

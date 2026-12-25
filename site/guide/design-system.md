@@ -164,7 +164,7 @@ When your project uses React, your agent writes the components, animations and m
 
 The code can import React and the other components of the same design system by their names, such as `import { Button } from "./Button"`. The icons of `lucide-react` work too, and so do the small packages that many projects use: `clsx`, `tailwind-merge`, `class-variance-authority`, Radix `Slot`, and the links and pictures of Next.js and React Router. It cannot load other packages, because the preview loads nothing from the internet. When the code is wrong, the message says which line to correct.
 
-Your agent can write a component as a file of your project, then name that file in the design system. So it writes the code one time. The files that the component imports, such as small helpers and pictures, come with it. **About** shows all these files. After a change of a file, ask the agent to bring the design system up to date.
+Your agent can write a component as a file of your project, then name that file in the design system. So it writes the code one time. The files that the component imports, such as small helpers and pictures, come with it. **About** shows all these files. When a file changes later, Catervas tells the agent the next time that it reads the design system. The agent then brings the design system up to date. You can also ask for it.
 
 ### The style sheet of your project
 
