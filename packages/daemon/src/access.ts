@@ -54,14 +54,12 @@ const at = (where: Where, right: Right, refused?: string): Access => ({ right, w
 export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/health": open,
   "POST /api/auth": open,
-  "GET /api/oauth/callback": open,
   // The browser's return from the account service, protected by its one-time state.
   "GET /api/account/callback": open,
 
   // What any signed-in person may read: what Catervas offers, and the lists cut to what they may see.
   "GET /api/harnesses": signedIn,
   "GET /api/toolchains": signedIn,
-  "GET /api/catalog": signedIn,
   "GET /api/skill-catalog": signedIn,
   "GET /api/skill-catalog/:name": signedIn,
   "GET /api/ecosystems": signedIn,
@@ -85,9 +83,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   // This machine's own settings.
   "POST /api/harnesses/:id/install": machine,
   "GET /api/harnesses/signed-in": machine,
-  "GET /api/connectors": machine,
-  "POST /api/connectors": machine,
-  "DELETE /api/connectors/:id": machine,
   "GET /api/skills": machine,
   "POST /api/skills": machine,
   "DELETE /api/skills/:name": machine,
@@ -158,7 +153,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/agents/:id/sessions/:session/usage": at("agent", "converse"),
   "GET /api/agents/:id/events": at("agent", "converse"),
   "GET /api/agents/:id/slack": at("agent", "converse"),
-  "GET /api/agents/:id/connection-changes": at("agent", "converse"),
   "POST /api/agents/:id/permissions/:permission": at("agent", "answer"),
   "POST /api/agents/:id/sessions/:session/questions/:question": at("agent", "converse"),
   "POST /api/agents/:id/sessions/:session/requests/:request/close": at("agent", "converse"),
@@ -180,14 +174,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/repositories": at("agent", "manage-agents"),
   "GET /api/agents/:id/personal-mail": at("agent", "manage-connections"),
   "POST /api/agents/:id/personal-mail": at("agent", "manage-connections"),
-  "POST /api/agents/:id/connectors": at("agent", "manage-connections"),
   "POST /api/agents/:id/ecosystems": at("agent", "manage-connections"),
-  "DELETE /api/agents/:id/connectors/:name": at("agent", "manage-connections"),
-  "GET /api/agents/:id/access": at("agent", "manage-connections"),
-  "PUT /api/agents/:id/access/:name": at("agent", "manage-connections"),
-  "PUT /api/agents/:id/connectors/:name/keys": at("agent", "manage-connections"),
-  "POST /api/agents/:id/connectors/:name/sign-in": at("agent", "manage-connections"),
-  "DELETE /api/agents/:id/connectors/:name/sign-in": at("agent", "manage-connections"),
   "PUT /api/agents/:id/slack": at("agent", "manage-connections"),
   "DELETE /api/agents/:id/slack": at("agent", "manage-connections"),
   "GET /api/agents/:id/jobs": at("agent", "write"),
@@ -230,14 +217,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/agents/:id/commands": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/commands": at("agent", "converse"),
   "PUT /api/agents/:id/sessions/:session/choice": at("agent", "manage-agents"),
-  // The same sign-ins and the workspace's connectors in the few steps that a phone may take (phones/phone-setup.ts).
+  // The same sign-ins in the few steps that a phone may take (phones/phone-setup.ts).
   "GET /api/agents/:id/plan": at("agent", "manage-agents"),
   "POST /api/agents/:id/plan/sign-in": at("agent", "manage-agents"),
   "POST /api/agents/:id/plan/code": at("agent", "manage-agents"),
   "POST /api/agents/:id/plan/stop": at("agent", "manage-agents"),
-  "GET /api/groups/:id/services": at("group", "manage-connections"),
-  "POST /api/groups/:id/services/:name/sign-in": at("group", "manage-connections"),
-  "POST /api/services/signed-in": signedIn,
   "GET /api/groups/:id/artifacts": at("group", "write"),
   "GET /api/groups/:id/artifacts/:artifact": at("group", "write"),
   // As POST /api/groups: a new workspace makes its maker its first Owner.
@@ -258,19 +242,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/chatgpt-connectors/refresh": at("agent", "manage-agents"),
   "PUT /api/agents/:id/chatgpt-connectors/allowed": at("agent", "manage-agents"),
   "GET /api/groups/:id/members": at("group", "converse"),
-  "GET /api/groups/:id/connection-changes": at("group", "converse"),
   "GET /api/groups/:id/skills/:name": at("group", "converse"),
   "POST /api/groups/:id/invitations": at("group", "manage-people"),
   "DELETE /api/groups/:id/invitations/:invitation": at("group", "manage-people"),
   "PUT /api/groups/:id/members/:person": at("group", "manage-people"),
   "DELETE /api/groups/:id/members/:person": at("group", "manage-people"),
-  "POST /api/groups/:id/connectors": at("group", "manage-connections"),
-  "DELETE /api/groups/:id/connectors/:name": at("group", "manage-connections"),
-  "GET /api/groups/:id/access": at("group", "manage-connections"),
-  "PUT /api/groups/:id/access/:name": at("group", "manage-connections"),
-  "PUT /api/groups/:id/connectors/:name/keys": at("group", "manage-connections"),
-  "POST /api/groups/:id/connectors/:name/sign-in": at("group", "manage-connections"),
-  "DELETE /api/groups/:id/connectors/:name/sign-in": at("group", "manage-connections"),
   "POST /api/groups/:id/skills": at("group", "manage-agents"),
   "DELETE /api/groups/:id/skills/:name": at("group", "manage-agents"),
   "GET /api/groups/:id/goal": at("group", "converse"),
@@ -285,7 +261,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/jobs/:id/run": at("job", "write"),
   "GET /api/jobs/:id/runs": at("job", "write"),
   "DELETE /api/jobs/:id": at("job", "write"),
-  "PUT /api/jobs/:id/connectors/:name/keys": at("job", "write"),
   "POST /api/job-runs/:id/stop": at("run", "write"),
   "POST /api/groups/:id/files": at("group", "write"),
   "GET /api/groups/:id/files": at("group", "write"),
@@ -364,11 +339,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
 };
 
 /**
- * Who may call a route. What an agent calls, under `/agent/` (its git sign-in and Catervas's own connections),
- * and `/mcp/` (its connectors), proves itself with the agent's own secret, which each route checks.
+ * Who may call a route. What an agent calls, under `/agent/` (its git sign-in and Catervas's own tools), proves
+ * itself with the agent's own secret, which each route checks.
  */
 export function accessOf(method: string, path: string): Access | undefined {
-  if (path.startsWith("/agent/") || path.startsWith("/mcp/")) return secret;
+  if (path.startsWith("/agent/")) return secret;
   return ROUTE_ACCESS[`${method} ${path}`];
 }
 

@@ -122,7 +122,7 @@ describe("a reload opens Home, without an error, when the place is gone", () => 
     const neither = { ...EVERYTHING_OFFERED, settings: false, shelf: false, ecosystems: false } as HostOffers;
     expect(placeToOpen({ page: "settings" }, { ...known, offers: neither })).toBeNull();
     expect(placeToOpen({ page: "library" }, { ...known, offers: neither })).toBeNull();
-    // The cloud has no shelf but offers the Ecosystems section, so the page "Connectors and skills" opens again.
+    // The cloud has no shelf but offers the Ecosystems section, so the page Catervas Skills opens again.
     const cloud = { ...neither, ecosystems: true } as HostOffers;
     expect(placeToOpen({ page: "library" }, { ...known, offers: cloud })).toEqual({ page: "library" });
   });

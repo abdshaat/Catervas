@@ -162,59 +162,12 @@ describe("ask_in_chat", () => {
 });
 
 describe("ask_to_sign_in", () => {
-  it("is offered and explained to an agent in a workspace, and asks nobody first", () => {
-    expect(WORKSPACE_TEXT.tools().some((tool) => tool.name === "ask_to_sign_in")).toBe(true);
-    expect(WORKSPACE_TEXT.instructions()).toMatch(/ask_to_sign_in/);
-    expect(isAskInChatToolName("mcp__catervas-workspace__ask_to_sign_in")).toBe(true);
-    expect(isAskInChatToolName("mcp__other__ask_to_sign_in")).toBe(false);
-  });
-
-  it("shows a Sign in card for a connector the agent holds, and sends the answer back in the conversation", async () => {
-    const notes = await client.call<{ id: string }>("POST", "/api/connectors", { kind: "http", name: "notes", url: "https://notes.example.com/mcp", signIn: true });
-    await client.call("POST", `/api/agents/${agent.id}/connectors`, { connectorId: notes.id });
+  it("left with Catervas's connectors: it is not offered, and an agent that still calls it learns what to do instead", async () => {
+    expect(WORKSPACE_TEXT.tools().some((tool) => tool.name === "ask_to_sign_in")).toBe(false);
+    expect(WORKSPACE_TEXT.instructions()).not.toMatch(/ask_to_sign_in/);
     const session = await client.newSession(agent.id);
-    const reply = await client.ask(agent.id, session.id, `workspace-tool ask_to_sign_in ${JSON.stringify({ connector: "notes", reason: "Sign in so that I can read your notes." })}`);
-    expect(reply).toMatch(/button to sign in to notes/);
-    const card = ofType(await client.events(agent.id), session.id, "question.asked").at(-1)!;
-    expect(card.questions).toEqual([
-      { question: "Sign in so that I can read your notes.", kind: "sign-in", choices: ["I signed in", "Not now"], multiple: false, connector: { name: "notes", title: "notes", workspace: false } },
-    ]);
-    expect(await answer(session.id, card.id, [{ picked: ["I signed in"] }])).toEqual({ status: 200, error: undefined });
-    const events = await client.events(agent.id);
-    expect(userWords(events, session.id).at(-1)).toBe("Sign in to notes (connector notes): I signed in");
-    expect(ofType(events, session.id, "question.answered").at(-1)?.id).toBe(card.id);
-  });
-
-  it("refuses a connector the agent does not hold and the library cannot add from the chat, naming those it has", async () => {
-    // Unknown, a program on this computer with a key, a service with no sign-in, and Slack, which needs Catervas's own app.
-    for (const name of ["nosuch", "mongodb", "excalidraw", "slack"]) {
-      const session = await client.newSession(agent.id);
-      const reply = await client.ask(agent.id, session.id, `workspace-tool ask_to_sign_in ${JSON.stringify({ connector: name })}`);
-      expect(reply).toMatch(new RegExp(`no connector named "${name}"; yours are notes.*Connectors tab`));
-      expect(ofType(await client.events(agent.id), session.id, "question.asked")).toEqual([]);
-    }
-  });
-
-  // A library service that signs in through the browser and needs no key can be added from the card.
-  it("shows an Add and sign in card for a library service the agent does not hold yet, and tells the agent when its tools come", async () => {
-    const session = await client.newSession(agent.id);
-    const reply = await client.ask(agent.id, session.id, `workspace-tool ask_to_sign_in ${JSON.stringify({ connector: "notion", reason: "Add Notion so that I can read your notes." })}`);
-    expect(reply).toMatch(/button to sign in to Notion/);
-    const card = ofType(await client.events(agent.id), session.id, "question.asked").at(-1)!;
-    expect(card.questions[0]).toMatchObject({ kind: "sign-in", connector: { name: "notion", title: "Notion", workspace: false, add: true } });
-    // Nothing is given to the agent until the person presses the button.
-    const view = await client.call<{ connectors: { name: string }[] }>("GET", `/api/agents/${agent.id}`);
-    expect(view.connectors.some((each) => each.name === "notion")).toBe(false);
-    expect(await answer(session.id, card.id, [{ picked: ["I signed in"] }])).toEqual({ status: 200, error: undefined });
-    const words = userWords(await client.events(agent.id), session.id).at(-1)!;
-    expect(words).toMatch(/^Sign in to Notion \(connector notion\): I signed in\nNotion is a new connector for you\. Its tools reach you after your next start\./);
-  });
-
-  it("refuses a connector with no sign-in page", async () => {
-    const keyed = await client.call<{ id: string }>("POST", "/api/connectors", { kind: "http", name: "keyed", url: "https://keyed.example.com/mcp", signIn: false });
-    await client.call("POST", `/api/agents/${agent.id}/connectors`, { connectorId: keyed.id });
-    const session = await client.newSession(agent.id);
-    const reply = await client.ask(agent.id, session.id, `workspace-tool ask_to_sign_in ${JSON.stringify({ connector: "keyed" })}`);
-    expect(reply).toMatch(/has no sign-in page/);
+    const reply = await client.ask(agent.id, session.id, `workspace-tool ask_to_sign_in ${JSON.stringify({ connector: "notion" })}`);
+    expect(reply).toMatch(/Catervas's own connectors left.*Connect the service with your own program instead/);
+    expect(ofType(await client.events(agent.id), session.id, "question.asked")).toEqual([]);
   });
 });

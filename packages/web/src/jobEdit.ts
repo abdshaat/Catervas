@@ -60,8 +60,7 @@ export interface Draft {
   effort: string;
   /** The job's own model, or null for the agent's. */
   model: string | null;
-  /** Connectors and skills from the shelf, by name, given to its runs alone. */
-  connectors: string[];
+  /** Skills from the shelf, by name, given to its runs alone. */
   skills: string[];
   steps: DraftStep[];
 }
@@ -78,7 +77,6 @@ export interface DraftSource {
   effort: string;
   /** Left out by a job read before jobs had them. */
   model?: string | null;
-  connectors?: string[];
   skills?: string[];
   steps: JobStepInput[];
 }
@@ -173,7 +171,6 @@ export function draftOf(source: DraftSource): Draft {
     runner: source.agent?.id ?? null,
     effort: source.effort,
     model: source.model ?? null,
-    connectors: source.connectors ?? [],
     skills: source.skills ?? [],
     steps,
   };
@@ -181,7 +178,7 @@ export function draftOf(source: DraftSource): Draft {
 
 /** A new job's draft: one empty task. */
 export function emptyDraft(runner: string | null): Draft {
-  return { name: "", days: [1, 2, 3, 4, 5], time: "09:00", runner, effort: "low", model: null, connectors: [], skills: [], steps: [newStep("task")] };
+  return { name: "", days: [1, 2, 3, 4, 5], time: "09:00", runner, effort: "low", model: null, skills: [], steps: [newStep("task")] };
 }
 
 /** The steps of a draft in the form the daemon saves. */
@@ -528,7 +525,6 @@ export function sameDraft(a: Draft, b: Draft): boolean {
     runner: draft.runner,
     effort: draft.effort,
     model: draft.model,
-    connectors: draft.connectors,
     skills: draft.skills,
     steps: stepsToSave(draft),
   });

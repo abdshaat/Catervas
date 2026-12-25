@@ -82,14 +82,6 @@ export async function runChecks(
     if (agent.state === "error") {
       add("problem", `${agent.name} stopped with a problem: ${agent.error ?? "no reason was recorded"}`);
     }
-    for (const connector of agent.connectors) {
-      if (connector.missing.length > 0) {
-        add("note", `${agent.name}'s connector "${connector.name}" still needs a key.`);
-      }
-      if (connector.signedIn === false) {
-        add("note", `${agent.name} is not signed in to "${connector.name}".`);
-      }
-    }
   }
   return findings;
 }

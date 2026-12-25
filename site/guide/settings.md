@@ -22,7 +22,7 @@ These Settings hold no AI model. Each agent keeps its keys and plans in its own 
 
 When you connect an account here, Catervas only knows about it. To let an agent use the account, choose it in that agent's Settings, under Access. Or choose it in **Shared access**, in the workspace's **Settings**.
 
-**Your own apps** lists Microsoft, Google, Slack and GitHub. Catervas signs you in to them through catervas.com. In this section, you can use a free app of your own instead. Each service says what it is for and how it signs in now. **Set up…** shows the numbered steps to register an app. **Change…** replaces its ID, and **Forget…** removes it. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
+Under **Your own app**, Catervas signs you in to GitHub through catervas.com. In this section, you can use a free app of your own instead. **Set up…** shows the numbered steps to register an app. **Change…** replaces its ID, and **Forget…** removes it. See [Signing in to GitHub and email](/guide/own-apps).
 
 **Forget…** removes an account from Catervas. **Forget…** asks first, and says how many agents and workspaces use the account, because each of them loses the account at once. An agent that loses its model account has no saved sign-in until you choose one. An agent or workspace that loses its GitHub account stops acting as it until you connect one.
 
@@ -45,7 +45,7 @@ This section sets how long a loop can continue before it stops and asks you whet
 
 ## Backups
 
-**Make a backup now** copies your agents, conversations, keys, sign-ins, connectors and skills into Catervas's own folder. You can safely make a backup while agents work. A bar shows how much of the backup is ready, and **Stop** ends it early. The list below shows every backup, newest first, with its date and size.
+**Make a backup now** copies your agents, conversations, keys, sign-ins and skills into Catervas's own folder. You can safely make a backup while agents work. A bar shows how much of the backup is ready, and **Stop** ends it early. The list below shows every backup, newest first, with its date and size.
 
 A backup does not include project folders or the downloads that programs keep for themselves. So push your agents' work before you rely on a backup. [Your data and backups](/guide/data-and-backups) tells more about what a backup holds.
 

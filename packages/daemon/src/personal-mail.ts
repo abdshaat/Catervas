@@ -66,7 +66,7 @@ function operationOf(review: Review): Asked {
   return review.action === "search" ? { action: "search", query: review.query } : { action: "read", id: review.id };
 }
 const opaque = () => randomBytes(32).toString("base64url");
-const fail = () => new CatervasError(403, "Check your account and reconnect in Catervas Skills & Connectors.");
+const fail = () => new CatervasError(403, "Check your account and reconnect in Catervas Skills.");
 function registration(service: Provider, input: unknown) {
   const parsed =
     service === "gmail"
@@ -564,7 +564,7 @@ export class PersonalMail {
   }
   private async save(s: MailScope, email: Email, valid: () => boolean): Promise<Delivery> {
     const account = this.account(s);
-    if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Catervas Skills & Connectors." };
+    if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Catervas Skills." };
     if (this.outlived(account)) return { sent: false, problem: CONNECT_AGAIN };
     const current = () => valid() && this.account(s)?.identity === account.identity;
     try {
@@ -603,7 +603,7 @@ export class PersonalMail {
   /** Send one draft, after the person chose Send on its card. */
   async deliver(s: MailScope, draft: MailDraft, valid: () => boolean): Promise<Delivery> {
     const account = this.account(s);
-    if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Catervas Skills & Connectors, then send the email." };
+    if (!valid() || !account) return { sent: false, problem: "This mailbox is not connected. Connect it under Catervas Skills, then send the email." };
     if (this.outlived(account)) return { sent: false, problem: CONNECT_AGAIN };
     if (!account.send) return { sent: false, problem: "This mailbox does not allow sending yet." };
     if (draft.to.length === 0) return { sent: false, problem: "Add an address first." };
@@ -672,7 +672,7 @@ export class PersonalMail {
       const { action: _, ...email } = op;
       return this.file(s, thread, account, email, valid);
     }
-    if (this.outlived(account)) throw new CatervasError(403, `${CONNECT_AGAIN} Ask the person to do this in Catervas Skills & Connectors, under Personal email.`);
+    if (this.outlived(account)) throw new CatervasError(403, `${CONNECT_AGAIN} Ask the person to do this in Catervas Skills, under Personal email.`);
     const place = `${key} ${thread}`;
     const same = `${place} ${JSON.stringify(op)}`;
     const current = () => valid() && this.account(s)?.identity === account.identity;

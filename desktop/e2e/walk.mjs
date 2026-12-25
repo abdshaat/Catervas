@@ -39,8 +39,8 @@ const model =
   process.env.WALK_MODEL !== "yes"
     ? null
     : WINDOWS
-      ? spawn("wsl.exe", ["-d", system, "-u", "root", "--exec", "sh", "-c", "python3 /opt/walk/service.py & exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" })
-      : spawn("sh", ["-c", "python3 /opt/walk/service.py & exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" });
+      ? spawn("wsl.exe", ["-d", system, "-u", "root", "--exec", "sh", "-c", "exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" })
+      : spawn("sh", ["-c", "exec python3 /opt/walk/model.py 2>/opt/walk/model.log"], { stdio: "ignore" });
 if (model) await sleep(3000);
 
 // ---- install ----------------------------------------------------------------
@@ -226,33 +226,6 @@ try {
 
   // With WALK_ONLY=update, the walk goes from the first answer to the update, and other walks try what lies between.
   if (process.env.WALK_ONLY !== "update") {
-    // ---- a sign-in to a service ----------------------------------------------------
-    // Its page would open in the person's browser. The walk takes the address that the dashboard hands over, and comes
-    // back from there as the browser does.
-    const call = (method, address, body) => page.evaluate(async ([method, address, body]) => (await fetch(address, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json(), [method, address, body]);
-    const [{ id: agentId }] = await page.evaluate(async () => (await fetch("/api/agents")).json());
-    const connector = await call("POST", "/api/connectors", { kind: "http", name: "linear", url: "http://127.0.0.1:28977/mcp", signIn: true });
-    await call("POST", `/api/agents/${agentId}/connectors`, { connectorId: connector.id, secrets: {} });
-    await page.goto(`${new URL(page.url()).origin}/agents/${agentId}/connectors`);
-    await page.evaluate(() => {
-      window.handed = [];
-      const open = window.open.bind(window);
-      window.open = (...words) => (window.handed.push(words[0]), open(...words));
-    });
-    const before = handed().length;
-    await page.getByRole("button", { name: "Connect", exact: true }).first().click();
-    await page.waitForFunction(() => window.handed.length > 0, null, { timeout: 20_000 });
-    const asked = new URL(await page.evaluate(() => window.handed[0]));
-    const answer = new URL(asked.searchParams.get("redirect_uri"));
-    answer.searchParams.set("code", `walk-code-${asked.searchParams.get("code_challenge")}`);
-    answer.searchParams.set("state", asked.searchParams.get("state"));
-    check("the browser reaches Catervas after the sign-in to a service", await fetch(answer).then(async (said) => (await said.text()).includes("Connected"), () => false));
-    await page.getByRole("button", { name: "Sign out" }).first().waitFor({ timeout: 15_000 });
-    await sleep(500);
-    check(`its page opened one time, and then the app came back (${handed().slice(before)})`, handed().slice(before).join() === "service.example,back");
-    await shoot(page, "07b-service");
-    await page.goBack().catch(() => undefined);
-
     console.log(`the page's own errors: ${JSON.stringify([...new Set(problems)].slice(0, 6))}`);
 
     // ---- a second start -----------------------------------------------------------
@@ -277,7 +250,7 @@ try {
     if (WINDOWS) {
       const wsl = (...args) => spawnSync("wsl.exe", args, { encoding: "utf8", env: { ...process.env, WSL_UTF8: "1" } }).stdout;
       // Nothing but the app holds Linux now. Without a connection, Windows stops it after 15 seconds.
-      if (model) inside("pkill -f /opt/walk/model.py; pkill -f /opt/walk/service.py", "root");
+      if (model) inside("pkill -f /opt/walk/model.py", "root");
       model?.kill();
       await sleep(40_000);
       check("the app keeps Linux awake", wsl("--list", "--running").includes(system));

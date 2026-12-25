@@ -131,7 +131,7 @@ function toRun(row: JobRunRow): JobRunRecord {
 const JOB_COLUMNS = `SELECT jobs.id, jobs.owner_id, jobs.group_id, jobs.agent_id, jobs.spec, jobs.effort, jobs.enabled,
           jobs.checked_at, jobs.version, jobs.created_at, jobs.updated_at,
           job_drawings.board_id AS board_id, boards.name AS board_name, boards.agent_id AS board_agent,
-          job_extras.model AS extra_model, job_extras.connectors AS extra_connectors, job_extras.skills AS extra_skills,
+          job_extras.model AS extra_model, job_extras.skills AS extra_skills,
           job_loops.agent_id AS loop_agent, job_loops.rounds AS loop_rounds, job_loops.minutes AS loop_minutes, job_loop_choices.conversations AS loop_conversations
    FROM jobs LEFT JOIN job_drawings ON job_drawings.job_id = jobs.id
    LEFT JOIN boards ON boards.id = job_drawings.board_id
@@ -162,7 +162,6 @@ function toJob(row: JobSqlRow): JobRow {
           },
     extras: {
       model: row.extra_model ?? null,
-      connectors: row.extra_connectors ? (JSON.parse(row.extra_connectors) as string[]) : [],
       skills: row.extra_skills ? (JSON.parse(row.extra_skills) as string[]) : [],
     },
     loop: row.loop_agent === null ? null : { agentId: row.loop_agent, rounds: row.loop_rounds, minutes: row.loop_minutes, conversations: row.loop_conversations === "each" ? "each" : "one" },
@@ -742,22 +741,21 @@ export class WorkspaceData {
     });
   }
 
-  /** Keep a job's own model, connectors and skills. Says whether they changed. A job with none keeps no row. */
+  /** Keep a job's own model and skills. Says whether they changed. A job with none keeps no row. */
   writeJobExtras(id: string, extras: JobExtras): boolean {
-    const row = this.db.prepare(`SELECT model, connectors, skills FROM job_extras WHERE job_id = ?`).get(id) as
-      | { model: string | null; connectors: string; skills: string }
+    const row = this.db.prepare(`SELECT model, skills FROM job_extras WHERE job_id = ?`).get(id) as
+      | { model: string | null; skills: string }
       | undefined;
-    const connectors = JSON.stringify(extras.connectors);
     const skills = JSON.stringify(extras.skills);
-    const empty = extras.model === null && extras.connectors.length === 0 && extras.skills.length === 0;
+    const empty = extras.model === null && extras.skills.length === 0;
     if (!row) {
       if (empty) return false;
-      this.db.prepare(`INSERT INTO job_extras (job_id, model, connectors, skills) VALUES (?, ?, ?, ?)`).run(id, extras.model, connectors, skills);
+      this.db.prepare(`INSERT INTO job_extras (job_id, model, skills) VALUES (?, ?, ?)`).run(id, extras.model, skills);
       return true;
     }
-    if (row.model === extras.model && row.connectors === connectors && row.skills === skills) return false;
+    if (row.model === extras.model && row.skills === skills) return false;
     if (empty) this.db.prepare(`DELETE FROM job_extras WHERE job_id = ?`).run(id);
-    else this.db.prepare(`UPDATE job_extras SET model = ?, connectors = ?, skills = ? WHERE job_id = ?`).run(extras.model, connectors, skills, id);
+    else this.db.prepare(`UPDATE job_extras SET model = ?, skills = ? WHERE job_id = ?`).run(extras.model, skills, id);
     return true;
   }
 
@@ -936,20 +934,6 @@ export class WorkspaceData {
     return { spreadsheets, whiteboards, folders, copy };
   }
 
-  /** Note that a run of a job had to ask the person about a category of a connector. Only the first time is kept. */
-  noteJobAccessAsk(jobId: string, connector: string, category: string, at: number): void {
-    this.db
-      .prepare(`INSERT INTO job_access_asks (job_id, connector, category, first_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`)
-      .run(jobId, connector, category, at);
-  }
-
-  /** The categories of connectors that runs of a job had to ask about, oldest first. */
-  jobAccessAsks(jobId: string): { connector: string; category: string }[] {
-    return this.db
-      .prepare(`SELECT connector, category FROM job_access_asks WHERE job_id = ? ORDER BY first_at, connector, category`)
-      .all(jobId) as { connector: string; category: string }[];
-  }
-
   insertRun(run: JobRunRecord): void {
     this.db
       .prepare(
@@ -1019,23 +1003,6 @@ export class WorkspaceData {
   /** Note that a conversation was opened by a run. */
   addRunSession(agentId: string, sessionId: string, runId: string): void {
     this.db.prepare(`INSERT OR REPLACE INTO job_run_sessions (agent_id, session_id, run_id) VALUES (?, ?, ?)`).run(agentId, sessionId, runId);
-  }
-
-  /**
-   * The connectors a run gave one of its conversations, as the run keeps them, or null for a conversation no run
-   * opened or a run given none. They are read again when the conversation is picked up after Catervas restarted.
-   */
-  runSessionConnectors(agentId: string, sessionId: string): { jobId: string; names: string[] } | null {
-    const row = this.db
-      .prepare(
-        `SELECT job_runs.workflow_id AS job_id, json_extract(job_runs.progress, '$.connectors') AS connectors FROM job_run_sessions
-         JOIN job_runs ON job_runs.id = job_run_sessions.run_id WHERE job_run_sessions.agent_id = ? AND job_run_sessions.session_id = ?`,
-      )
-      .get(agentId, sessionId) as { job_id: string; connectors: string | null } | undefined;
-    if (!row || row.connectors === null) return null;
-    const names = JSON.parse(row.connectors) as unknown;
-    if (!Array.isArray(names) || names.length === 0) return null;
-    return { jobId: row.job_id, names: names.filter((name): name is string => typeof name === "string") };
   }
 
   /**

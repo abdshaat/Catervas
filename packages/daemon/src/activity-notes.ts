@@ -3,11 +3,10 @@ import { pullRequestIn, readCommand } from "./remote.js";
 
 /**
  * One entry for a workspace's record of its agents' actions, as read from one of an agent's events, before the
- * workspace adds who did it and when. `connector` names the outside service's connector whose account the entry
- * needs, which only the host can look up.
+ * workspace adds who did it and when.
  */
 export type ActivityDraft = Partial<Omit<WorkspaceActivity, "id" | "agent" | "at" | "sessionId">> &
-  Pick<WorkspaceActivity, "kind" | "what"> & { connector?: string };
+  Pick<WorkspaceActivity, "kind" | "what">;
 
 /**
  * Reads an agent's events for the workspace's record: a page, spreadsheet or design it made or
@@ -76,7 +75,6 @@ export class ActivityNotes {
       kind: "service",
       what: `Used ${tool.connector}: ${tool.tool.replaceAll(/[_-]+/g, " ")}`,
       service: tool.connector,
-      connector: tool.connector,
     };
   }
 }

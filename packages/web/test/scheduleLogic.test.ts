@@ -33,7 +33,6 @@ function job(more: Partial<JobSummary> = {}): JobSummary {
     stepCount: 3,
     effort: "low",
     model: null,
-    connectors: [],
     skills: [],
     ready: true,
     version: 1,

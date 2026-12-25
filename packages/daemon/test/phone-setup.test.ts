@@ -1,18 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fakeAgentPath } from "@catervas/adapters";
-import { ComputerLink, pairWith, type Connect, type PhoneArtifact, type PhoneGroup, type PhoneJob, type PhonePage, type PhonePlan, type PhoneProgram, type PhoneService, type PhoneSheet } from "@catervas/remote";
+import { ComputerLink, pairWith, type Connect, type PhoneArtifact, type PhoneGroup, type PhoneJob, type PhonePage, type PhonePlan, type PhoneProgram, type PhoneSheet } from "@catervas/remote";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { GroupView } from "../src/index.js";
 import { FakeAccounts } from "./fake-accounts.js";
 import { FakePhoneRelay } from "./fake-phone-relay.js";
-import { FakeService } from "./fakes.js";
 import { boot, sleep, tempHome, type Client } from "./helpers.js";
 
 /*
- * What a person sets up from their phone (owner, 22 December 2026): a workspace, the sign-in of its agent, and its
- * connectors. Each call goes the whole way through the encrypted channel, as the app makes it. Stand-ins play Claude
- * Code, Codex and the service.
+ * What a person sets up from their phone (owner, 22 December 2026): a workspace and the sign-in of its agent.
+ * Each call goes the whole way through the encrypted channel, as the app makes it. Stand-ins play Claude Code and Codex.
  */
 const jwt = (body: object) => `x.${Buffer.from(JSON.stringify(body)).toString("base64url")}.x`;
 const CLAUDE = `
@@ -45,7 +43,6 @@ echo '${JSON.stringify({ tokens: { access_token: jwt({ exp: 4_000_000_000 }), re
 let home: string;
 let accounts: FakeAccounts;
 let relay: FakePhoneRelay;
-let service: FakeService;
 let client: Client;
 let phone: ComputerLink;
 let go: string;
@@ -67,8 +64,6 @@ beforeAll(async () => {
   process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
   accounts = await new FakeAccounts().start();
   relay = await new FakePhoneRelay(accounts).start();
-  service = new FakeService();
-  await service.start();
   client = await boot(home, undefined, { accounts: accounts.origin, phoneRelay: relay.origin, phoneTimes: { waits: [50], pingMs: 500 } });
   const { url } = await client.call<{ url: string }>("POST", "/api/account/sign-in");
   await fetch(accounts.confirm(url, "sam@example.com"));
@@ -86,7 +81,6 @@ afterAll(async () => {
   await client.daemon.close();
   await relay.stop();
   await accounts.stop();
-  await service.stop();
   process.env.PATH = originalPath;
   fs.rmSync(home, { recursive: true, force: true });
 });
@@ -170,53 +164,6 @@ describe("an agent's sign-in to its plan", { timeout: 60_000 }, () => {
     const agent = await client.createAgent({ start: false });
     expect(await get(`/api/agents/${agent.id}/plan`)).toMatchObject({ kind: null, needed: false });
     await expect(post(`/api/agents/${agent.id}/plan/sign-in`)).rejects.toMatchObject({ status: 400 });
-  });
-});
-
-describe("the services of a workspace", () => {
-  it("are those that sign in through the browser and need no key", async () => {
-    const services = await get<PhoneService[]>(`/api/groups/${(await workspace("codex")).id}/services`);
-    expect(services.length).toBeGreaterThan(20);
-    expect(services.every((each) => each.state === "offered" && each.title !== "")).toBe(true);
-    expect(services.map((each) => each.name)).toContain("notion");
-  });
-
-  it("are signed in to from the phone, which passes on what the service gave its browser", async () => {
-    const group = await workspace("codex");
-    const own = await client.call<{ id: string }>("POST", "/api/connectors", { kind: "http", name: "notes", url: `${service.origin}/mcp`, signIn: true });
-    await client.call<GroupView>("POST", `/api/groups/${group.id}/connectors`, { connectorId: own.id });
-    const state = async () => (await get<PhoneService[]>(`/api/groups/${group.id}/services`)).find((each) => each.name === "notes")?.state;
-    expect(await state()).toBe("sign-in");
-    const { url } = await post<{ url: string }>(`/api/groups/${group.id}/services/notes/sign-in`);
-    // The person approves in the phone's browser. The way back leads to the computer's own address, where the phone stops.
-    const back = new URL((await fetch(`${url}&login=ada`, { redirect: "manual" })).headers.get("location")!);
-    expect(back.pathname).toBe("/api/oauth/callback");
-    const said = { state: back.searchParams.get("state"), code: back.searchParams.get("code") };
-    await expect(post("/api/services/signed-in", { ...said, state: "another-state" })).rejects.toMatchObject({ status: 400 });
-    expect(await post("/api/services/signed-in", said)).toEqual({ name: group.name });
-    expect(await state()).toBe("connected");
-    // What was used once is worth nothing.
-    await expect(post("/api/services/signed-in", said)).rejects.toMatchObject({ status: 400 });
-  });
-
-  it("are refused where only the computer can add one", async () => {
-    const group = await workspace("codex");
-    await expect(post(`/api/groups/${group.id}/services/no-such-service/sign-in`)).rejects.toMatchObject({ status: 404 });
-    // The computer has another connector under the name of a service in the library. The phone does not put it in the workspace.
-    await client.call("POST", "/api/connectors", { kind: "http", name: "notion", url: `${service.origin}/mcp`, signIn: true });
-    await expect(post(`/api/groups/${group.id}/services/notion/sign-in`)).rejects.toMatchObject({ status: 409 });
-  });
-
-  it("leave nothing of a sign-in whose connector was removed while its page was open", async () => {
-    const group = await workspace("codex");
-    const own = await client.call<{ id: string }>("POST", "/api/connectors", { kind: "http", name: "late", url: `${service.origin}/mcp`, signIn: true });
-    const attach = () => client.call<GroupView>("POST", `/api/groups/${group.id}/connectors`, { connectorId: own.id });
-    await attach();
-    const { url } = await post<{ url: string }>(`/api/groups/${group.id}/services/late/sign-in`);
-    const back = new URL((await fetch(`${url}&login=ada`, { redirect: "manual" })).headers.get("location")!);
-    await client.call("DELETE", `/api/groups/${group.id}/connectors/late`);
-    await expect(post("/api/services/signed-in", { state: back.searchParams.get("state"), code: back.searchParams.get("code") })).rejects.toBeInstanceOf(Error);
-    expect((await attach()).connectors.find((each) => each.name === "late")).toMatchObject({ signedIn: false });
   });
 });
 
