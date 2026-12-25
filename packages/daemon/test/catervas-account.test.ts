@@ -286,3 +286,15 @@ it("remembers a skip across browsers and restarts and refuses a late sign-in", a
   expect(accounts.requests).toEqual([]);
   expect(await link()).toMatchObject({ linked: true });
 });
+
+it("remembers the dashboard choice without a local account or a reusable sign-in", () => {
+  const start = new URL(account.begin(RETURN, "Travel laptop").url);
+  expect(start.searchParams.get("return_remote")).toBe("yes");
+  const state = start.searchParams.get("state")!;
+  expect(() => account.openRemote("wrong")).toThrow();
+  expect(account.openRemote(state)).toBe(accounts.origin + "/dashboard");
+  expect(() => account.openRemote(state)).toThrow();
+  expect(new CatervasAccount(vault, accounts.origin, INSTALLATION).view()).toMatchObject({remote:true, linked:false});
+  expect(account.skipWelcome().remote).toBeFalsy();
+  expect(accounts.requests).toEqual([]);
+});
