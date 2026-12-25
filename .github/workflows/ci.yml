@@ -56,7 +56,7 @@ jobs:
       - run: pnpm build
       # The container tests leave themselves out where Docker is missing. Here they must run,
       # because they prove on every change that agents in containers are kept apart.
-      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/8 ${{ inputs.coverage && '--coverage' || '' }}
+      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/8 ${{ inputs.coverage && '--coverage --testTimeout=90000' || '' }}
         env:
           CATERVAS_REQUIRE_DOCKER: "1"
           CATERVAS_TEST_WORKERS: "2"
