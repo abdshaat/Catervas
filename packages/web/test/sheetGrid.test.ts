@@ -2,7 +2,7 @@ import type { SheetData } from "@catervas/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SheetGrid } from "../src/SheetGrid";
+import { CellEditor, SheetGrid } from "../src/SheetGrid";
 import { changeColumn, copyCells, pasteCells, valueFor, visibleRows } from "../src/sheetCells";
 
 const sheet: SheetData = {
@@ -20,6 +20,15 @@ const sheet: SheetData = {
 };
 
 describe("sheet grid", () => {
+  it("opens multiline text in an editor that keeps line breaks on Enter", () => {
+    const html = renderToStaticMarkup(createElement(CellEditor, {
+      column: sheet.columns[0]!,
+      initial: "First line\nSecond line",
+      onFinish: () => true,
+    }));
+    expect(html).toMatch(/<textarea[^>]*>First line\nSecond line<\/textarea>/);
+  });
+
   it("renders a small window of rows and no edit actions in a version preview", () => {
     const rows = Array.from({ length: 10000 }, (_, i) => ({ id: String(i), cells: { a: `Entry ${i}` } }));
     const render = (readOnly: boolean) =>

@@ -53,7 +53,7 @@ A new sheet shows 25 rows and 25 columns. Unused space at the edges does not cou
 
 1. Select any cell from **A1** to **Y25** and type a value.
 2. Paste a block to fill several cells. The grid expands past Y25 if necessary.
-3. Double-click a cell or press **Enter** to edit it. Press **Escape** to cancel.
+3. Double-click a cell or press **Enter** to edit it. Press **Escape** to cancel. If the cell contains several lines, **Enter** keeps the line breaks.
 4. Use **Tab** or the arrow keys to move. Hold **Shift** and press an arrow key to extend the selection.
 
 Use the menu beside a column name to rename it or choose text, number, date, checkbox or choice. Click a column name to sort. Click again to reverse the order and once more to clear the sort. Drag the edge of a column to change its width. Use **Filter rows** to show only rows that contain a word or value. These views do not change the stored row order.

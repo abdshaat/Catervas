@@ -443,7 +443,7 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
   );
 }
 
-function CellEditor({
+export function CellEditor({
   column,
   initial,
   onFinish,
@@ -457,21 +457,24 @@ function CellEditor({
   function finish(input?: string, key = "", shift = false) {
     if (done.current) return;
     done.current = true;
-    if (!onFinish(input, key, shift)) done.current = false;
+    // A textarea normalises CRLF to LF. Accepting the original text must not rewrite the cell.
+    const unchanged = input === initial.replace(/\r\n?/g, "\n");
+    if (!onFinish(unchanged ? initial : input, key, shift)) done.current = false;
   }
   const props = {
     autoFocus: true,
     defaultValue: initial,
     "aria-label": column.name,
     autoComplete: "off",
-    onBlur: (event: React.FocusEvent<HTMLInputElement>) => finish(event.currentTarget.value),
-    onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    onBlur: (event: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => finish(event.currentTarget.value),
+    onKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
       event.stopPropagation();
       if (event.nativeEvent.isComposing || !["Enter", "Escape", "Tab"].includes(event.key)) return;
       event.preventDefault();
       finish(event.key === "Escape" ? undefined : event.currentTarget.value, event.key, event.shiftKey);
     },
   };
+  if (column.type === "text" && /[\r\n]/.test(initial)) return <textarea {...props} rows={1} />;
   return column.type === "choice" ? (
     <Chooser
       look="field"
