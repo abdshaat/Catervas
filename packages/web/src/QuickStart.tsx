@@ -6,25 +6,8 @@ import { PlanSignIn } from "./PlanSignIn";
 import { QUICK_WORDS as WORDS, START_IDEAS, START_NAME, startPrograms, type StartProgram, type StartStep } from "./quickStartLogic";
 import { chatDraftKey, keepChatDraft } from "./chatDrafts";
 import { store, useCatervas, type InstallProblem } from "./store";
-import { Button, LogoMark } from "./ui";
-
-/** What the person typed, kept in this browser until the agent has it, so that a reload loses nothing. */
-const DRAFT = "catervas.start-message";
-const readDraft = () => {
-  try {
-    return sessionStorage.getItem(DRAFT) ?? "";
-  } catch {
-    return "";
-  }
-};
-const keepDraft = (text: string) => {
-  try {
-    if (text === "") sessionStorage.removeItem(DRAFT);
-    else sessionStorage.setItem(DRAFT, text);
-  } catch {
-    // A browser that keeps nothing only loses the text at a reload.
-  }
-};
+import { clearStartDraft, type StartDraft } from "./startDraft";
+import { Button, LogoMark, onSinglePress } from "./ui";
 
 /**
  * The start page of a new Catervas (owner, 22 December 2026: the time between the install and the first message must
@@ -33,13 +16,11 @@ const keepDraft = (text: string) => {
  *
  * `onSteps` opens the longer start page, which asks for the project's name, its kind and its GitHub account.
  */
-export function QuickStart({ onSteps }: { onSteps: () => void }) {
+export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; onSteps: () => void; onAccount?: () => void }) {
   const state = useCatervas();
   const { harnesses } = state;
   const [signedIn, setSignedIn] = useState<Record<string, boolean>>({});
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [text, setText] = useState(readDraft);
-  const [name, setName] = useState("");
+  const { chosen, setChosen, text, setText, name, setName } = draft;
   const [step, setStep] = useState<StartStep | null>(null);
   const [problem, setProblem] = useState<string | InstallProblem | null>(null);
   // What this try began with. The program counts as installed as soon as it is there, and the first step keeps its name.
@@ -123,7 +104,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
   /** Leave the page for the agent's chat. The first message waits there until the agent runs. */
   async function open(agentId: string) {
     const message = text.trim();
-    keepDraft("");
+    clearStartDraft();
     keepChatDraft(chatDraftKey(agentId, null), "");
     if (message !== "") void store.promptFromHome(agentId, message);
     else {
@@ -159,7 +140,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
     if (typeof ready === "string" || "words" in ready) return setProblem(ready);
     // The message waits in the chat's box, under the panel that takes the key.
     keepChatDraft(chatDraftKey(ready.agentId, null), text);
-    keepDraft("");
+    clearStartDraft();
     void store.selectAgent(ready.agentId, "chat");
     store.askFirstUse(false);
   }
@@ -204,7 +185,6 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
               className="bare block max-h-60 min-h-18 w-full resize-none bg-transparent text-[16px] leading-6 outline-none placeholder:text-ink-3 [field-sizing:content]"
               onChange={(event) => {
                 setText(event.target.value);
-                keepDraft(event.target.value);
               }}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -239,7 +219,6 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
                   className="inline-flex h-8 items-center rounded-full border border-line px-3 text-[13px] text-ink-2 transition-colors hover:bg-hover hover:text-ink pointer-coarse:h-11"
                   onClick={() => {
                     setText(idea.text);
-                    keepDraft(idea.text);
                     box.current?.focus();
                   }}
                 >
@@ -348,9 +327,20 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
                 {WORDS.key(program)}
               </Button>
             )}
-            <Button variant="quiet" dense onClick={onSteps}>
-              Set up step by step
-            </Button>
+            {made ? (
+              <Button variant="quiet" dense onClick={() => {
+                keepChatDraft(chatDraftKey(made.agentId, null), text);
+                clearStartDraft();
+                store.askFirstUse(false);
+              }}>
+                Open project
+              </Button>
+            ) : (
+              <>
+                <Button variant="quiet" dense onClick={onSteps}>Set up step by step</Button>
+                {onAccount && <Button variant="quiet" dense onClick={onSinglePress(onAccount)}>Sign in to Catervas</Button>}
+              </>
+            )}
           </div>
         )}
       </div>

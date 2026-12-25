@@ -1,3 +1,4 @@
+import { ArrowUpRight } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { useState, useEffect } from "react";
 import { RemoteError } from "@catervas/remote";
@@ -108,14 +109,19 @@ function Dashboard() {
                   ? "Update Catervas on " + (main.name ?? "your main computer") + " before you reconnect."
                   : main
                     ? "Open Catervas on your main computer. If it needs an update, update it there. We will reconnect automatically."
-                    : "Install Catervas once on the computer that will run your agents. If you already use Catervas, sign in there under Settings.")}
+                    : (
+                      <>
+                        Open Catervas on the computer that will run your agents. Sign in as <strong>{ready.session.email}</strong>.
+                        {" "}This page will connect automatically.
+                      </>
+                    ))}
         </p>
         {ready && !main && (
-          <a className="primary" href="https://catervas.com/products/catervas">
-            Get Catervas
+          <a className="primary" href="https://docs.catervas.com/guide/getting-started" target="_blank" rel="noopener noreferrer">
+            Installation guide <ArrowUpRight size={16} aria-hidden />
           </a>
         )}
-        {expired ? <a href="/dashboard/login">Sign in</a> : <button onClick={() => retry((n) => n + 1)}>Try again</button>}
+        {expired ? <a href="/dashboard/login">Sign in</a> : (main || error) && <button onClick={() => retry((n) => n + 1)}>Try again</button>}
         {ready && (
           <button onClick={() => void ready.access.remove(ready.session.id).catch(() => setError("Sign-out failed. Try again."))}>Sign out</button>
         )}

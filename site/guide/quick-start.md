@@ -39,7 +39,9 @@ Read more in [Install Catervas](/guide/getting-started).
 
 ## 2. Say what your agent must do first
 
-Catervas opens with one question: **What should your agent do first?**
+On **Welcome to Catervas**, choose **Sign in or create an account** or **Continue without an account**. Your [Catervas account](/guide/catervas-account) lets you reach this computer from another device. Your agent needs a separate AI plan or key.
+
+On **What should your agent do first?**, give your agent a task.
 
 1. Type a task, such as "Write a page that lists the tasks of this project". Or press one of the ideas under the box.
 2. Beside **Project**, type the name of one product or one client. If you leave it empty, the project is called **My project**.
@@ -63,7 +65,7 @@ To use an API key from Anthropic, choose **Claude** and press **Use an API key i
 
 Read more in [Chat, approvals and previews](/guide/chat-and-approvals).
 
-To name the project, choose its kind and connect GitHub before the first task, press **Set up step by step** on the first page.
+To name the project, choose its kind and connect GitHub before the first task, press **Set up step by step** on Quick Start.
 
 ## What next
 

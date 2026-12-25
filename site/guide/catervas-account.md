@@ -8,7 +8,7 @@ Your agents, files and chats stay on your computer in both cases.
 
 ## First use
 
-Catervas offers an account before project setup. To work only on this computer, select **Continue without an account**. Catervas remembers the choice on this installation, even in a new browser. You can sign in later under **Settings**, **Accounts**, **Catervas account**.
+Catervas offers an account before project setup. To work only on this computer, select **Continue without an account**. Catervas remembers the choice on this installation, even in a new browser. Before you create a project, select **Sign in to Catervas** on Quick Start. Your project name and first message stay in the tab. After you create a project, you can sign in under **Settings**, **Accounts**, **Catervas account**.
 
 ## Your main computer
 
@@ -30,7 +30,9 @@ If the tab does not open, allow new tabs for Catervas and try again.
 2. Select **Open dashboard**.
 3. Use the same email address and enter the new code.
 
-You do not need an installation on that device. If you installed Catervas there, its sign-in opens the same dashboard in a browser. Your local projects on that device stay separate.
+If you see **Connect your main computer**, open Catervas on the computer that will run your agents. Sign in there with the email address on this page. The **Installation guide** opens in a new tab. The dashboard connects automatically.
+
+You do not need an installation on the device that you use for remote access. If you installed Catervas there, its sign-in opens the same dashboard in a browser. Your local projects on that device stay separate.
 
 The dashboard shows your main computer by name. You can open a thread, send messages and answer questions there. A change to a file affects the copy on your main computer. The browser can display private messages. Select **Sign out** when you finish on a shared device.
 

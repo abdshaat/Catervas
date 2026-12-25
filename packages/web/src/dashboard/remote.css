@@ -61,6 +61,7 @@
 }
 .desk-wait {
   flex-direction: column;
+  overflow-wrap: anywhere;
   padding: 32px;
   overflow: auto;
 }
@@ -73,6 +74,7 @@
   margin-bottom: 20px;
 }
 .desk-wait h1 {
+  text-wrap: balance;
   font-size: 34px;
 }
 .desk-side {

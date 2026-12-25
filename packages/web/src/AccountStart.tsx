@@ -11,9 +11,9 @@ import { Button, onSinglePress, Cato, Logo } from "./ui";
  * The account is optional, and nothing is asked of catervas.com until the person presses Sign in. The sign-in itself
  * happens on the account pages, in the browser. The same screen suits a phone and a desktop window.
  */
-export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }) {
+export function AccountStart({ onDone, resume = false }: { resume?: boolean; onDone: (signedIn: boolean) => void }) {
   const { account } = useCatervas();
-  const [waiting, setWaiting] = useState(false);
+  const [waiting, setWaiting] = useState(resume);
   const heading = useRef<HTMLHeadingElement>(null);
   const linked = account?.linked === true;
   const step = account?.remote ? "remote" : linked ? "linked" : waiting ? "waiting" : "ask";
