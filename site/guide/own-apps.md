@@ -32,7 +32,7 @@ If you prefer that nothing passes through catervas.com, register a free app of y
 
 1. Open **Settings**.
 2. Open **Accounts**.
-3. Find **Your own apps**.
+3. Find **Your own app**.
 4. Press **Set up…** beside GitHub.
 5. Follow the numbered steps that Catervas shows. A button copies each item that you paste on GitHub's page.
 6. At the end, paste the app's ID.
@@ -59,4 +59,4 @@ If you belong to a GitHub organisation, possibly the organisation must approve t
 
 The `CATERVAS_SIGN_IN_RELAY` setting changes the address of the sign-in service, for example to a test copy. The value `off` switches the sign-in service off, so that Catervas uses only your own apps.
 
-Your app with GitHub can also come from the setting `CATERVAS_GITHUB_CLIENT_ID`, or from `githubClientId` in `~/.catervas/config.json`. It takes the place of an app saved in the dashboard. **Your own apps** shows this app, but you cannot change it there. See [Configuration](/guide/configuration).
+Your app with GitHub can also come from the setting `CATERVAS_GITHUB_CLIENT_ID`, or from `githubClientId` in `~/.catervas/config.json`. It takes the place of an app saved in the dashboard. **Your own app** shows this app, but you cannot change it there. See [Configuration](/guide/configuration).

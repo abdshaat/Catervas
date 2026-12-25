@@ -270,11 +270,11 @@ Caution: If you added a domain for email in Catervas, remove its alias rules in 
 
 ## Finding skills in Catervas Skills
 
-Every skill is on the **Catervas Skills** page. Open it from **Catervas Skills** at the foot of the sidebar. At the top are a search box and an **Add** button to add your own. Below them come these parts:
+Every skill is on the **Catervas Skills** page. Open it from **Catervas Skills** at the foot of the sidebar. At the top are a search box and a **Write a skill** button to add your own. Below them come these parts:
 
+- **Personal email**
 - **Yours**, with what you added yourself
 - the **Ready-made sets**
-- **Personal email**
 - four rows, laid out in two columns.
 
 The four rows are:
@@ -392,7 +392,7 @@ Catervas does not install LibreOffice for you. When a task needs LibreOffice and
 
 ## Writing your own skill
 
-On the **Catervas Skills** page, press **Add**, or **Write a skill** at the end of the page. Then give the skill these parts:
+On the **Catervas Skills** page, press **Write a skill**. Then give the skill these parts:
 
 - a name
 - one sentence that says when to use it
