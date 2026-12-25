@@ -61,7 +61,7 @@ export function runInstall(command: string, options: { timeoutMs?: number; env?:
 const REASONS: [RegExp, string][] = [
   [new RegExp(TOO_SLOW), "The download took too long. Check your internet connection, then try again."],
   [/ENOSPC|no space left|disk (is )?full/i, "The disk of this computer is full. Make some room, then try again."],
-  [/(curl|wget)\S*:? (command )?not found|either curl or wget is required/i, "This computer has no curl, the tool that downloads it. Install curl, then try again."],
+  [/(curl|wget)\S{0,40} (command )?not found|either curl or wget is required/i, "This computer has no curl, the tool that downloads it. Install curl, then try again."],
   [/supported-countries|not available in your region/i, "Its maker does not offer it over this internet connection or in this country."],
   [
     /curl: \((5|6|7|18|28|35|52|55|56|60|92)\)|could ?n.t resolve|could not resolve|failed to connect|connection (refused|reset|timed out)|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN/i,

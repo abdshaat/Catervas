@@ -173,7 +173,7 @@ A project often has one style sheet with its basic rules, such as `src/index.css
 When the style sheet uses Tailwind, the Tailwind classes in your components work in the previews. The colours, spaces, corners and shadows of the design system are Tailwind names too. For example, the class `bg-leaf` gives the colour "Leaf". When your style sheet has the same name, your style sheet wins.
 
 ::: tip Note
-A preview cannot run the plugins of Tailwind, or load a style sheet from another package or address. Catervas tells your agent which ones it left out.
+A preview cannot run the plugins of Tailwind, or load a style sheet from another package or address. Catervas tells your agent which ones it left out. A preview also refuses the Tailwind rule `@source`, and a style sheet that needs more than ten seconds.
 :::
 
 ### A project without React

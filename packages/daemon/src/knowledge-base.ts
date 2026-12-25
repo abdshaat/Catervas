@@ -111,7 +111,7 @@ export function withDecision(markdown: string, line: string, at: Date): string {
   const heading = `${MONTHS[at.getMonth()]} ${at.getFullYear()}`;
   const sections = sectionsOf(markdown).filter((section) => section.level === 2);
   const last = sections.at(-1);
-  const body = markdown.replace(/\s+$/, "");
+  const body = markdown.trimEnd();
   if (last && last.heading === heading && last.end >= body.length) return `${body}\n${line}\n`;
   return `${body}\n\n## ${heading}\n\n${line}\n`;
 }
@@ -221,7 +221,7 @@ const PLACEHOLDER = /^\s*(\*[^*\n]+\*|_[^_\n]+_)\s*$/;
  * italics if that is all the part holds; or at the end of the page, before the lines of the pages inside it.
  */
 export function withLesson(markdown: string, bullet: string, section?: string): { markdown: string; section: string | null } {
-  const lines = markdown.replace(/\s+$/, "").split("\n");
+  const lines = markdown.trimEnd().split("\n");
   const inner = (line: string) => /^\s*↳\s*\S/.test(line);
   // Where the page's own text ends: before its lines for the pages inside it.
   let end = lines.length;
@@ -231,16 +231,16 @@ export function withLesson(markdown: string, bullet: string, section?: string): 
   const tail = rest.length > 0 ? `\n\n${rest.join("\n\n")}\n` : "\n";
 
   const placed = (body: string, line: string) => {
-    const parts = body.replace(/\s+$/, "").split("\n");
+    const parts = body.trimEnd().split("\n");
     const filled = parts.filter((each) => each.trim() !== "");
     // A part holding only its heading and a placeholder gets the lesson in the placeholder's place.
     const only = filled.length > 0 && filled.every((each, index) => (index === 0 && /^#/.test(each)) || PLACEHOLDER.test(each));
     if (only && filled.some((each) => PLACEHOLDER.test(each))) {
       const kept = parts.filter((each) => !PLACEHOLDER.test(each));
-      return `${kept.join("\n").replace(/\s+$/, "")}\n\n${line}`;
+      return `${kept.join("\n").trimEnd()}\n\n${line}`;
     }
     const last = filled.at(-1) ?? "";
-    return `${body.replace(/\s+$/, "")}${/^\s*[-*] /.test(last) ? "\n" : "\n\n"}${line}`;
+    return `${body.trimEnd()}${/^\s*[-*] /.test(last) ? "\n" : "\n\n"}${line}`;
   };
 
   if (section !== undefined && section.trim() !== "") {
@@ -254,7 +254,7 @@ export function withLesson(markdown: string, bullet: string, section?: string): 
       const own = text.slice(found.start, stop);
       const after = text.slice(stop);
       const updated = `${before}${placed(own, bullet)}${after === "" ? "" : `\n\n${after.replace(/^\s+/, "")}`}`;
-      return { markdown: `${updated.replace(/\s+$/, "")}${tail}`, section: found.heading };
+      return { markdown: `${updated.trimEnd()}${tail}`, section: found.heading };
     }
     return { markdown: `${text}\n\n## ${wanted}\n\n${bullet}${tail}`, section: wanted };
   }
@@ -264,7 +264,7 @@ export function withLesson(markdown: string, bullet: string, section?: string): 
   if (lastSection === undefined) {
     const parts = text.split("\n");
     const hasPlaceholder = parts.some((each) => PLACEHOLDER.test(each));
-    const kept = hasPlaceholder ? parts.filter((each) => !PLACEHOLDER.test(each)).join("\n").replace(/\s+$/, "") : text;
+    const kept = hasPlaceholder ? parts.filter((each) => !PLACEHOLDER.test(each)).join("\n").trimEnd() : text;
     const last = kept.split("\n").filter((each) => each.trim() !== "").at(-1) ?? "";
     return { markdown: `${kept}${/^\s*[-*] /.test(last) ? "\n" : "\n\n"}${bullet}${tail}`, section: null };
   }

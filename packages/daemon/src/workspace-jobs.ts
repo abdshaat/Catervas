@@ -307,8 +307,9 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
       // A job keeps the agent it had when only its steps change, so code given to another agent's job is refused too.
       const runsAs = runner ?? book.detail(found.id, mine).agent?.id ?? caller.agentId;
       if (hasCode(args.steps ?? book.detail(found.id, mine).steps)) book.refuseCodeHandOver(caller.groupId, runsAs, caller.agentId);
-      // The same for new steps in a job that an agent on this computer runs already.
-      if (replacing || runner !== undefined) book.refuseOutOfContainer(caller.groupId, runsAs, caller.agentId);
+      // The same for any change of a job that an agent on this computer runs: a skill tells that agent what to do as
+      // well as a step does.
+      book.refuseOutOfContainer(caller.groupId, runsAs, caller.agentId);
       book.refuseHiddenSkills(caller.groupId, extrasArgs(args).skills ?? [], found.skills);
       const effortWanted = text(args, "effort", true);
       if (replacing) {

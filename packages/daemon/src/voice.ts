@@ -204,7 +204,7 @@ export class Voice {
       this.vault.removePrefix(KEY_KEY);
       return this.status();
     }
-    const url = (input.url?.trim() || service.url).replace(/\/+$/, "");
+    const url = (input.url?.trim() || service.url).replace(/(?<!\/)\/+$/, "");
     if (!/^https?:\/\//.test(url)) {
       throw new CatervasError(400, "The service's address must begin with http:// or https://.");
     }

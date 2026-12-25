@@ -20,7 +20,7 @@ function colour(value: string): Record<string, unknown> | null {
 
 function dimension(value: string): { value: number; unit: string } | null {
   if (/^0+(\.0+)?$/.test(value)) return { value: 0, unit: "px" };
-  const match = /^(-?\d*\.?\d+)(px|rem)$/i.exec(value);
+  const match = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(px|rem)$/i.exec(value);
   return match ? { value: Number(match[1]), unit: match[2]!.toLowerCase() } : null;
 }
 
@@ -60,9 +60,9 @@ function typography(data: Record<string, unknown>): Record<string, unknown> | nu
   const height = str(data.lineHeight);
   const px = dimension(height);
   // The format takes the line height as a number of times the size.
-  const lineHeight = height === "" ? 1.2 : /^\d*\.?\d+$/.test(height) ? Number(height) : /%$/.test(height) ? Number.parseFloat(height) / 100 : px && px.unit === size.unit ? round(px.value / size.value) : null;
+  const lineHeight = height === "" ? 1.2 : /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(height) ? Number(height) : /%$/.test(height) ? Number.parseFloat(height) / 100 : px && px.unit === size.unit ? round(px.value / size.value) : null;
   const spacing = str(data.letterSpacing);
-  const em = /^(-?\d*\.?\d+)em$/.exec(spacing);
+  const em = /^(-?(?:\d+(?:\.\d+)?|\.\d+))em$/.exec(spacing);
   const letterSpacing = spacing === "" || spacing === "normal" ? { value: 0, unit: "px" } : em ? { value: round(Number(em[1]) * size.value), unit: size.unit } : dimension(spacing);
   if (lineHeight === null || !letterSpacing) return null;
   return { fontFamily: listOf(str(data.family)).map((each) => each.replace(/^["']|["']$/g, "")), fontSize: size, fontWeight: weight === "" ? 400 : /^\d+$/.test(weight) ? Number(weight) : weight, letterSpacing, lineHeight };
@@ -89,7 +89,7 @@ function tokenOf(entry: DesignEntry): { group: string; type: string; value: unkn
     case "animations": {
       const kind = motionKindOf(entry);
       if (kind === "speed") {
-        const time = /^(\d*\.?\d+)(ms|s)$/.exec(str(d.value));
+        const time = /^((?:\d+(?:\.\d+)?|\.\d+))(ms|s)$/.exec(str(d.value));
         return { group: "motion", type: "duration", value: time ? { value: Number(time[1]), unit: time[2] } : null };
       }
       return kind === "easing" ? { group: "ease", type: "cubicBezier", value: easingCurve(str(d.value)) } : undefined;

@@ -88,7 +88,7 @@ export async function recordFiles(agentHome: string, only?: string): Promise<Rec
   const found: RecordFile[] = [];
   const add = async (each: Omit<RecordFile, "size">) => {
     const stat = agentPlace(agentHome, each.file);
-    if (stat?.isFile()) found.push({ ...each, size: stat.size });
+    if (stat?.isFile() && stat.size <= MOST_RECORD) found.push({ ...each, size: stat.size });
   };
   // The agent can change these folders, so a link in them is not followed.
   const filesUnder = (folder: string): string[] =>
@@ -124,7 +124,7 @@ export async function recordFiles(agentHome: string, only?: string): Promise<Rec
 /** What Claude Code called a sub-agent, and its model. */
 export async function subAgentOf(file: string, home: string): Promise<{ name: string | null; model: string | null }> {
   try {
-    const meta = fieldsOf(JSON.parse(readAgentText(home, file.replace(/\.jsonl$/, ".meta.json")) ?? "null"));
+    const meta = fieldsOf(JSON.parse(readAgentText(home, file.replace(/\.jsonl$/, ".meta.json"), 1024 * 1024) ?? "null"));
     return { name: textOf(meta.description) ?? textOf(meta.agentType), model: textOf(meta.model) };
   } catch {
     return { name: null, model: null };
@@ -145,6 +145,12 @@ function tokensOf(usage: Record<string, unknown>): UsageTokens & { thinking: num
   };
 }
 
+/** A record is some hundreds of megabytes at most. The agent can write a larger file, which takes no room when it is empty. */
+const MOST_RECORD = 4 * 1024 * 1024 * 1024;
+/** The longest line that is kept while its end is looked for. */
+const MOST_LINE = 8 * 1024 * 1024;
+/** The most tools that are counted for one request. */
+const MOST_TOOLS = 1_000;
 const read = promisify(fs.read);
 const PIECE = 1024 * 1024;
 const PART = 8 * PIECE;
@@ -152,10 +158,10 @@ const PART = 8 * PIECE;
 /**
  * Read a part of a record, from a place that an earlier part gave. A record can hold hundreds of megabytes, so it is
  * read in pieces and everybody else's work goes on between them. A line that is damaged, or that has no token counts,
- * is passed over. `home` is the agent's home folder: a file that is not really in it any more is not read.
+ * is passed over, and so is one that is longer than `line`. `home` is the agent's home folder: a file that is not really in it any more is not read.
  */
-export async function readRecord(file: string, kind: RecordKind, from: number, options: { signal?: AbortSignal; piece?: number; part?: number; home?: string } = {}): Promise<RecordPart> {
-  const { signal, piece = PIECE, part = PART, home = path.dirname(file) } = options;
+export async function readRecord(file: string, kind: RecordKind, from: number, options: { signal?: AbortSignal; piece?: number; part?: number; line?: number; home?: string } = {}): Promise<RecordPart> {
+  const { signal, piece = PIECE, part = PART, line: mostLine = MOST_LINE, home = path.dirname(file) } = options;
   const requests = new Map<string, UsageRequest>();
   let last: { id: string; at: number } | null = null;
   let sent: string | null = null;
@@ -187,7 +193,7 @@ export async function readRecord(file: string, kind: RecordKind, from: number, o
     const before = requests.get(id);
     if (!before) last = { id, at };
     const tools = (Array.isArray(message.content) ? message.content : []).map(fieldsOf).flatMap((block) => (block.type === "tool_use" ? [textOf(block.name) ?? ""] : []));
-    requests.set(id, { id, at: before?.at ?? when, model: textOf(message.model), tools: [...(before?.tools ?? []), ...tools], ...tokens });
+    requests.set(id, { id, at: before?.at ?? when, model: textOf(message.model), tools: before && before.tools.length >= MOST_TOOLS ? before.tools : [...(before?.tools ?? []), ...tools].slice(0, MOST_TOOLS), ...tokens });
   };
 
   const opened = openAgentFile(home, file);
@@ -196,19 +202,34 @@ export async function readRecord(file: string, kind: RecordKind, from: number, o
     let position = from;
     let lineAt = from;
     let rest: Buffer[] = [];
+    let kept = 0;
+    let tooLong = false;
     for (;;) {
       signal?.throwIfAborted();
       const { bytesRead, buffer } = await read(opened, Buffer.allocUnsafe(piece), 0, piece, position);
       position += bytesRead;
       let start = 0;
       for (let end = buffer.subarray(0, bytesRead).indexOf(10); end !== -1; end = buffer.subarray(0, bytesRead).indexOf(10, start)) {
-        const line = Buffer.concat([...rest, buffer.subarray(start, end)]);
+        if (!tooLong) take(Buffer.concat([...rest, buffer.subarray(start, end)]), lineAt);
         rest = [];
-        take(line, lineAt);
-        lineAt += line.length + 1;
+        kept = 0;
+        tooLong = false;
         start = end + 1;
+        lineAt = position - bytesRead + start;
       }
-      if (start < bytesRead) rest.push(buffer.subarray(start, bytesRead));
+      if (start < bytesRead && !tooLong) {
+        rest.push(buffer.subarray(start, bytesRead));
+        kept += bytesRead - start;
+        tooLong = kept > mostLine;
+      }
+      if (tooLong) {
+        // Nothing of this line is kept. The reading can go on from here, also in a later part, where what is left of
+        // the line counts as a damaged one.
+        rest = [];
+        kept = 0;
+        last = null;
+        lineAt = position;
+      }
       const open = last as { id: string; at: number } | null;
       const next = open?.at ?? lineAt;
       const end = bytesRead === 0;

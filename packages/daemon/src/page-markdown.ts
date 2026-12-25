@@ -153,7 +153,7 @@ function withFormulas(value: string): ({ text: string } | { latex: string })[] {
  * any dollar sign inside written as `\$`.
  */
 export function cleanLatex(latex: string): string {
-  return latex.replace(/\s*\n\s*/g, " ").trim().replace(/(?<!\\)\$/g, "\\$");
+  return latex.replace(/\s+/g, (space) => (space.includes("\n") ? " " : space)).trim().replace(/(?<!\\)\$/g, "\\$");
 }
 
 // ---- Markdown into blocks --------------------------------------------------------------------------------
@@ -364,7 +364,7 @@ function textOf(content: PageBlock["content"]): InlineContent[] {
 function withoutEndSpaces(content: InlineContent[]): InlineContent[] {
   const last = content[content.length - 1];
   if (last?.type !== "text" || last.styles.code === true || !/[ \t]$/.test(last.text)) return content;
-  const text = last.text.replace(/[ \t]+$/, "");
+  const text = last.text.replace(/(?<![ \t])[ \t]+$/, "");
   return text === "" ? withoutEndSpaces(content.slice(0, -1)) : [...content.slice(0, -1), { ...last, text }];
 }
 
@@ -519,7 +519,7 @@ export function blocksToMarkdown(blocks: PageBlock[]): string {
   const root: Root = { type: "root", children: toNodes(blocks) };
   if (root.children.length === 0) return "";
   // Without the line break the writer puts at the end, as a document's Markdown was kept before.
-  return toMarkdown(root, { extensions: [gfmToMarkdown()], bullet: "-", listItemIndent: "one", fences: true, rule: "-" }).replace(/\n+$/, "");
+  return toMarkdown(root, { extensions: [gfmToMarkdown()], bullet: "-", listItemIndent: "one", fences: true, rule: "-" }).replace(/(?<!\n)\n+$/, "");
 }
 
 // ---- Keeping what an agent did not change ----------------------------------------------------------------

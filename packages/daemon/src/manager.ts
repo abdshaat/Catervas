@@ -3758,8 +3758,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     } catch (error) {
       // The agent put something else in the place of one of its files. That is this agent's loss alone, and stops
       // neither its start nor the same work for the other agents.
-      if (!(error instanceof UnsafePlace)) throw error;
-      console.warn(`catervas: ${spec.name} did not get its Git settings: ${error.message}`);
+      // An agent can also make its home folder read-only.
+      const refused = (error as NodeJS.ErrnoException).code;
+      if (!(error instanceof UnsafePlace) && refused !== "EACCES" && refused !== "EPERM") throw error;
+      console.warn(`catervas: ${spec.name} did not get its Git settings: ${(error as Error).message}`);
     }
   }
 
@@ -6613,9 +6615,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Store one event from a runner, under Catervas's own session id. */
+  /**
+   * Whether an event is one that only Catervas makes, such as the answer of a person or one of its own questions. A
+   * runner sends none. An agent in a container that writes one tries to show something that did not happen.
+   */
+  private onlyFromCatervas(event: AgentEvent): boolean {
+    if (MADE_BY_CATERVAS.has(event.type)) return true;
+    if (event.type !== "permission.request" && event.type !== "permission.resolved") return false;
+    if (typeof event.id !== "string" || [JOB_QUESTION, OWNER_QUESTION, MAIL_DRAFTS].some((start) => event.id.startsWith(start))) return true;
+    return event.type === "permission.request" && event.review !== undefined;
+  }
+
   private ingest(record: AgentRecord, raw: StoredEvent): void {
     const agentId = record.spec.id;
     const live = this.liveState(agentId);
+    if (this.onlyFromCatervas(raw.event)) return;
     let sessionId: string | null = null;
     if (raw.sessionId !== null) {
       if (live.deleted.has(raw.sessionId)) return;
@@ -6834,17 +6848,26 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       } catch (error) {
         console.warn(`catervas: the last events of ${record.spec.name} could not be read: ${(error as Error).message}`);
       }
-      for (const line of linesOf(bytes)) {
-        const stored = eventOfLine(line);
-        // What the runner had already sent is in the history, perhaps under a
-        // number further on than the one it would be given now.
-        if (!stored || stored.seq <= this.runnerSeq(agentId) || stored.seq > this.runnerSeq(agentId) + JOURNAL_EVENTS) continue;
-        try {
-          this.ingest(record, stored);
-        } catch (error) {
-          console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
+      // Written together, because one write for each event is slow. An agent in a container can also write a journal
+      // of millions of events, so this ends after a time that no real journal needs.
+      const until = Date.now() + JOURNAL_MS;
+      this.store.saveTogether(() => {
+        for (const line of linesOf(bytes)) {
+          if (Date.now() > until) {
+            console.warn(`catervas: the last events of ${record.spec.name} are too many, so the rest is left out.`);
+            break;
+          }
+          const stored = eventOfLine(line);
+          // What the runner had already sent is in the history, perhaps under a
+          // number further on than the one it would be given now.
+          if (!stored || stored.seq <= this.runnerSeq(agentId) || stored.seq > this.runnerSeq(agentId) + JOURNAL_EVENTS) continue;
+          try {
+            this.ingest(record, stored);
+          } catch (error) {
+            console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
+          }
         }
-      }
+      });
       try {
         if (agentPlace(run, journal) !== null) {
           removeAgentPlace(run, journal);
@@ -6901,8 +6924,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       runtime.address(record.spec),
       this.runnerSeq(agentId),
       (connected) => {
-        connected.on("event", (stored) => {
-          this.ingest(record, stored);
+        connected.on("event", (sent) => {
+          // An agent in a container is not trusted, and an event that cannot be read must not stop Catervas.
+          const stored = storedEvent(sent);
+          if (stored === null) return;
+          try {
+            this.ingest(record, stored);
+          } catch (error) {
+            console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
+          }
           if (!live.ackPending) {
             live.ackPending = true;
             setImmediate(() => {
@@ -6941,6 +6971,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 /** The most that is read of a journal, and the most events that a runner can be ahead of the history by. */
 const JOURNAL_LIMIT = 500 * 1024 * 1024;
 const JOURNAL_EVENTS = 10_000_000;
+/** The most time that the events of one journal take when an agent has stopped. */
+const JOURNAL_MS = 5_000;
 
 /** The lines of a file that hold something, one at a time, so that a file of nothing but line ends costs no memory. */
 function* linesOf(bytes: Buffer | null): Generator<string> {
@@ -6960,15 +6992,23 @@ function* linesOf(bytes: Buffer | null): Generator<string> {
 function eventOfLine(line: string): StoredEvent | null {
   if (line.trim() === "") return null;
   try {
-    const stored = JSON.parse(line) as Partial<StoredEvent> | null;
-    if (typeof stored !== "object" || stored === null || !Number.isSafeInteger(stored.seq)) return null;
-    if (typeof stored.event !== "object" || stored.event === null || typeof stored.event.type !== "string") return null;
-    if (stored.sessionId !== null && typeof stored.sessionId !== "string") return null;
-    return stored as StoredEvent;
+    return storedEvent(JSON.parse(line));
   } catch {
     return null;
   }
 }
+
+/** What a runner sent or wrote as an event, or null when it does not have the shape of one. */
+function storedEvent(sent: unknown): StoredEvent | null {
+  const stored = sent as Partial<StoredEvent> | null;
+  if (typeof stored !== "object" || stored === null || !Number.isSafeInteger(stored.seq)) return null;
+  if (typeof stored.event !== "object" || stored.event === null || typeof stored.event.type !== "string") return null;
+  if (stored.sessionId !== null && typeof stored.sessionId !== "string") return null;
+  return stored as StoredEvent;
+}
+
+/** The events that only Catervas makes. */
+const MADE_BY_CATERVAS: ReadonlySet<string> = new Set(["message.author", "permission.answered", "question.asked", "question.answered", "file.given", "card.asked"]);
 
 /** Whether any port of a block is in use on this machine, found by trying to listen on each one for a moment. */
 async function anyInUse(start: number, count: number): Promise<boolean> {

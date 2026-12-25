@@ -368,7 +368,7 @@ export class ChatGptConnectors {
 
 /** Whether this Codex reads `plugins._default`, which 0.163 brought. A version that cannot be read counts as new. */
 function knowsPluginDefault(version: string | null): boolean {
-  const found = /(\d+)\.(\d+)\.\d+/.exec(version ?? "");
+  const found = /(?<!\d)(\d+)\.(\d+)\.\d+/.exec(version ?? "");
   return !found || Number(found[1]) > 0 || Number(found[2]) >= 163;
 }
 

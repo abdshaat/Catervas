@@ -242,7 +242,7 @@ const BAR_MAX = 240;
 
 /** A space as the width of a bar. A length in pixels that is longer than the row is cut, and the row says so. */
 export function barOf(value: string): { width: string; cut: boolean } {
-  const pixels = /^(\d*\.?\d+)px$/.exec(value.trim());
+  const pixels = /^((?:\d+(?:\.\d+)?|\.\d+))px$/.exec(value.trim());
   return pixels && Number(pixels[1]) > BAR_MAX ? { width: `${BAR_MAX}px`, cut: true } : { width: value, cut: false };
 }
 

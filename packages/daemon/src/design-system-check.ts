@@ -51,7 +51,7 @@ const TAILWIND_THEME = /^--(?:color|text|font|font-weight|spacing|radius|shadow|
 function ownVariables(entries: DesignEntry[], styles: string): { has: (name: string) => boolean } {
   const names = new Set<string>();
   const add = (text: string) => {
-    for (const match of text.matchAll(/(--[\w-]+)["'`]?\]?\s*[:,]/g)) if (!/var\(\s*$/.test(text.slice(Math.max(0, match.index - 12), match.index))) names.add(match[1]!);
+    for (const match of text.matchAll(/(?<![\w-])(--[\w-]+)["'`]?\]?\s*[:,]/g)) if (!/var\(\s*$/.test(text.slice(Math.max(0, match.index - 12), match.index))) names.add(match[1]!);
     for (const match of text.matchAll(/@property\s+(--[\w-]+)/g)) names.add(match[1]!);
   };
   add(withoutComments(styles));
@@ -118,7 +118,7 @@ export function namesOutside(entry: DesignEntry, entries: DesignEntry[]): { colo
     words(entry.data.css),
     // The styles of React code, such as style={{ color: "#f00" }}.
     words(entry.data.react),
-    ...[...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]!),
+    ...[...html.matchAll(/<style[^>]*(?:>([\s\S]*?)(?:<\/style>|$)|$)/gi)].map((match) => match[1] ?? ""),
     ...[...html.matchAll(/\bstyle\s*=\s*(["'])([\s\S]*?)\1/gi)].map((match) => match[2]!),
     // A drawing's own fields, such as fill="#f00".
     ...[...html.matchAll(/\b(fill|stroke|color|stop-color)\s*=\s*(["'])([^"']*)\2/gi)].map((match) => `${match[1]!}: ${match[3]!}`),
@@ -127,7 +127,7 @@ export function namesOutside(entry: DesignEntry, entries: DesignEntry[]): { colo
   const other = new Map<string, string>();
   for (const [, field, given] of withoutComments(rules.join(";\n"))
     .replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, " ")
-    .matchAll(/([\w-]+)\s*:\s*([^;{}]+)/g)) {
+    .matchAll(/(?<![\w-])([\w-]+)\s*:\s*([^;{}]+)/g)) {
     const value = given!.trim();
     if (!/shadow|filter/i.test(field!)) {
       for (const [colour] of value.matchAll(COLOUR)) {
@@ -138,7 +138,7 @@ export function namesOutside(entry: DesignEntry, entries: DesignEntry[]): { colo
         else colours.set(key, { value: colour.toLowerCase().length === 4 && colour.startsWith("#") ? `#${[...colour.slice(1).toLowerCase()].map((digit) => digit + digit).join("")}` : colour.toLowerCase(), count: 1 });
       }
     }
-    const list = /^font-?family$/i.test(field!) ? value : /^font$/i.test(field!) ? (/[\d.]+(?:px|rem|em|%)(?:\s*\/\s*[\w.%]+)?\s+(.+)$/i.exec(value)?.[1] ?? "") : "";
+    const list = /^font-?family$/i.test(field!) ? value : /^font$/i.test(field!) ? (/(?<![\d.])[\d.]+(?:px|rem|em|%)(?:\s*\/\s*[\w.%]+)?\s+([\s\S]+)$/i.exec(value)?.[1] ?? "") : "";
     const family = list.startsWith("var(") ? null : fontFamilyName(list);
     if (family && !COMMON_FONTS.has(family.toLowerCase()) && !fonts.has(family.toLowerCase())) other.set(family.toLowerCase(), family);
   }

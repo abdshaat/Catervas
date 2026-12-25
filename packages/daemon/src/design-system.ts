@@ -1958,7 +1958,7 @@ export function motionOutside(entry: DesignEntry, entries: DesignEntry[]): strin
   const html = typeof entry.data.html === "string" ? entry.data.html : "";
   const code = withoutComments([
     typeof entry.data.css === "string" ? entry.data.css : "",
-    ...[...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]),
+    ...[...html.matchAll(/<style[^>]*(?:>([\s\S]*?)(?:<\/style>|$)|$)/gi)].map((match) => match[1] ?? ""),
     ...[...html.matchAll(/style\s*=\s*(["'])([\s\S]*?)\1/gi)].map((match) => match[2]),
   ]
     .join(";\n"));
@@ -1967,7 +1967,7 @@ export function motionOutside(entry: DesignEntry, entries: DesignEntry[]): strin
     const value = match[3]!.trim();
     if (value === "none") continue;
     const rest = value.replace(/var\(\s*--[\w-]+\s*(?:,[^)]*)?\)/g, " ");
-    const times = (rest.match(/(?<![\w.-])\d*\.?\d+m?s\b/g) ?? []).filter((time) => !/^0?\.?0*m?s$/.test(time) && !speeds.has(time.toLowerCase()));
+    const times = (rest.match(/(?<![\w.-])(?:\d+(?:\.\d+)?|\.\d+)m?s\b/g) ?? []).filter((time) => !/^0?\.?0*m?s$/.test(time) && !speeds.has(time.toLowerCase()));
     const curves = [...(rest.match(/(?:cubic-bezier|steps|linear)\([^)]*\)/gi) ?? []), ...rest.split(/[\s,]+/).filter((word) => EASE_WORDS.has(word.toLowerCase()))].filter(
       (curve) => !easings.has(curve.replace(/\s+/g, "").toLowerCase()),
     );

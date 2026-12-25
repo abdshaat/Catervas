@@ -1187,8 +1187,8 @@ export class WorkspaceItems extends EventEmitter<{
    */
   private refuseUnlessAppended(record: ItemRecord, next: string): void {
     if (this.store.workspaces.guideMark(record.id)?.appendOnly !== true) return;
-    const before = this.markdownOf(record).replace(/\s+$/, "");
-    if (next.replace(/\s+$/, "").startsWith(before)) return;
+    const before = this.markdownOf(record).trimEnd();
+    if (next.trimEnd().startsWith(before)) return;
     throw new CatervasError(
       409,
       `"${record.name}" is an append-only guide of the Context center: only text added at its end is kept. Add your text at its end with edit_artifact and \"append\", or with append_to_page.`,
@@ -1494,7 +1494,7 @@ export class WorkspaceItems extends EventEmitter<{
   appendToPage(groupId: string, idOrName: string, text: string, by: string): WorkspaceItem {
     const record = this.resolve(groupId, idOrName, "page");
     const markdown = this.markdownOf(record);
-    const joined = markdown.trim() === "" ? text : `${markdown.replace(/\s+$/, "")}\n\n${text}`;
+    const joined = markdown.trim() === "" ? text : `${markdown.trimEnd()}\n\n${text}`;
     return this.saveMarkdown(record, joined, by, record.revision);
   }
 

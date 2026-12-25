@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { headingOf, markdownHeading } from "@catervas/core";
+import { checksOf, namesOutside } from "../src/design-system-check.js";
+import { modulesOf } from "../src/design-system-modules.js";
+import { motionOutside, type DesignEntry } from "../src/design-system.js";
+import { blocksToMarkdown, markdownToBlocks } from "../src/page-markdown.js";
+import { findSection, outlineOf, searchPages, useWhenOf } from "../src/page-search.js";
+import { tomlProblem } from "../src/settings-text.js";
+import { toSlack } from "../src/slack-format.js";
+import { CatervasError } from "../src/errors.js";
+import { withLesson } from "../src/knowledge-base.js";
+
+/*
+ * Agents, and the repositories that they read, write the texts that Catervas looks through. Some patterns took hours for
+ * one hostile text, and nobody got an answer in that time (25 December 2026). Each text here has 200,000 characters,
+ * and with those patterns one of these tests did not end.
+ */
+const LONG = 200_000;
+const many = (piece: string) => piece.repeat(Math.ceil(LONG / piece.length));
+
+/** The work's answer, which must come soon. A pattern that is slow takes from a minute to days. */
+async function soon<T>(work: () => T | Promise<T>): Promise<T> {
+  const start = performance.now();
+  const answer = await work();
+  expect(performance.now() - start).toBeLessThan(5_000);
+  return answer;
+}
+
+const item = (data: Record<string, unknown>) => ({ id: "dse_1", section: "components", name: "Card", slug: "card", data }) as unknown as DesignEntry;
+
+describe("a hostile text does not stop Catervas", () => {
+  it("in the headings of a page", async () => {
+    const page = `# a${many(" ")}b\n\nwords here\n`;
+    expect(await soon(() => outlineOf(page))).toHaveLength(1);
+    expect(await soon(() => findSection(page, 1))).toHaveProperty("section");
+    const pages = [{ id: "page_1", name: "Notes", path: "Notes", markdown: page }];
+    expect((await soon(() => searchPages(pages, "words"))).found).toHaveLength(1);
+    expect(await soon(() => headingOf(`# a${many(" ")}b`))).toMatch(/^a +b$/);
+    expect(await soon(() => toSlack(`# a${many(" ")}b\n${many("[")}`))).toContain("*a ");
+  });
+
+  it("in a page of very many headings that hold the words", async () => {
+    const page = many("# words\n");
+    const { found } = await soon(() => searchPages([{ id: "page_1", name: "Notes", path: "Notes", markdown: `${page}words\n` }], "words"));
+    expect(found[0]!.lines).toEqual([{ section: "words", text: "words" }]);
+  });
+
+  it("in the first line of a guide", async () => {
+    expect(await soon(() => useWhenOf(`Use when: a${many("*")}b`))).toMatch(/^a\*+b$/);
+    expect(await soon(() => useWhenOf(`Use when: a${many(" ")}b`))).toMatch(/^a +b$/);
+    expect(useWhenOf("> **Use when:** __changing it__")).toBe("changing it");
+  });
+
+  it("in the empty lines of a page", async () => {
+    const blocks = await soon(() => markdownToBlocks(`\`\`\`\n${many("\n")}a\n\`\`\``));
+    expect(await soon(() => blocksToMarkdown(blocks))).toContain("\na\n");
+    expect((await soon(() => withLesson(`Use when: a.\n\n${many(" ")}b`, "- A lesson."))).markdown).toContain("- A lesson.");
+  });
+
+  it("in the code of a design system", async () => {
+    for (const css of [many("-"), many("a"), many("1"), `font: ${many("1px ")}\n1`, many("/*")]) {
+      const entry = item({ css, html: "" });
+      await soon(() => checksOf([entry]));
+      await soon(() => namesOutside(entry, [entry]));
+      await soon(() => motionOutside(entry, [entry]));
+    }
+    for (const html of [many("<style"), many("<style>")]) {
+      const entry = item({ css: "", html });
+      await soon(() => namesOutside(entry, [entry]));
+      await soon(() => motionOutside(entry, [entry]));
+    }
+    expect(motionOutside(item({ css: "a { transition: color .15s }", html: "<style>b { transition: color 2s }</style>" }), [])).toHaveLength(2);
+  });
+
+  it("in the settings of a project", async () => {
+    const folder = {
+      read: async (file: string) => {
+        if (file !== "tsconfig.json") throw new CatervasError(404, "not there");
+        return { name: file, bytes: new TextEncoder().encode(many("/* ")) };
+      },
+      names: async () => [],
+    };
+    await soon(() => modulesOf("Card.tsx", "export default () => <b>Card</b>;", folder, () => false, null));
+    expect(await soon(() => tomlProblem(many("a.")))).toContain("line 1");
+    expect(tomlProblem('a.b.c = 1\na . b = 2\na. b .c = 3\n"x y" = 4')).toBeNull();
+  });
+});
+
+describe("the words of a heading", () => {
+  it("leave out the marks at both ends", () => {
+    for (const [line, text] of [["# One", "One"], ["## Two ##", "Two"], ["### C# and F# ###  ", "C# and F#"], ["# #", "#"]]) {
+      expect(markdownHeading(line!)?.text).toBe(text);
+    }
+    for (const line of ["#", "# ", "#one", "####### seven", "one"]) expect(markdownHeading(line)).toBeNull();
+  });
+});

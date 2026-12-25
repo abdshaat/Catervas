@@ -35,8 +35,22 @@ export interface RemoteCommand {
   changes: boolean;
 }
 
-// "git push", also with options between the two words, but not "git stash push".
-const PUSH = /\bgit\b(?![^|;&\n]*\bstash\b)[^|;&\n]*?\spush\b/;
+/**
+ * Whether a text holds "git push", also with options between the two words, but not "git stash push". Each command of
+ * the text is looked at one time. One pattern for the whole tried each "git" with all that follows it, and a long
+ * command stopped Catervas for minutes.
+ */
+function hasPush(text: string): boolean {
+  // A line that ends in a backslash goes on in the next one.
+  return text.replace(/\\\r?\n/g, " ").split(/[|;&\n]/).some((command) => {
+    let after = 0;
+    for (const stash of command.matchAll(/\bstash\b/g)) after = stash.index + stash[0].length;
+    const rest = command.slice(after);
+    const git = /\bgit\b/.exec(rest);
+    return git !== null && /\spush\b/.test(rest.slice(git.index + 3));
+  });
+}
+
 const OPEN = /\bgh\s+pr\s+(?:create|new)\b/;
 const DRAFT = /\s(?:--draft|-d)\b/;
 const CHANGE = /\bgh\s+pr\s+(?:ready|merge|close|reopen)\b/;
@@ -62,7 +76,7 @@ export function readCommand(event: Extract<AgentEvent, { type: "tool.call" }>): 
   const text = `${event.name}\n${textOf(event.input)}`;
   const opens = OPEN.test(text);
   const command: RemoteCommand = {
-    pushes: PUSH.test(text) || opens,
+    pushes: hasPush(text) || opens,
     opens,
     draft: opens && DRAFT.test(text),
     changes: CHANGE.test(text),

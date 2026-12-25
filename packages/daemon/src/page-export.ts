@@ -195,7 +195,7 @@ async function partsOf(blocks: PageBlock[], readers: Readers): Promise<Part[]> {
         parts.push({ kind: "picture", picture: await readers.picture(pictured[2]!), caption: pictured[1]!.trim(), address: pictured[2]!, depth });
       } else if (kept !== null) {
         // Raw HTML or a line with pictures among words: its words, with each picture as its caption.
-        const text = kept.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+        const text = kept.replace(/!\[((?:(?!!\[)[^\]])*)\]\((?:(?!\]\()[^)])*\)/g, "$1");
         if (text.trim() !== "") parts.push({ kind: "paragraph", runs: [{ text }], depth });
       } else {
         switch (block.type) {

@@ -50,7 +50,7 @@ async function aliasesOf(folder: ProjectFolder): Promise<Aliases> {
     const text = await textIn(file, folder);
     if (text === null) continue;
     try {
-      const plain = text.replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, words?: string) => words ?? "").replace(/,(\s*[}\]])/g, "$1");
+      const plain = text.replace(/("(?:[^"\\]|\\.)*(?:"|$))|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (_, words?: string) => words ?? "").replace(/,(\s*[}\]])/g, "$1");
       const { compilerOptions } = JSON.parse(plain) as { compilerOptions?: { baseUrl?: unknown; paths?: unknown } };
       const base = typeof compilerOptions?.baseUrl === "string" ? compilerOptions.baseUrl : null;
       const paths = Object.entries((compilerOptions?.paths ?? {}) as Record<string, unknown>).filter((each): each is [string, string[]] => Array.isArray(each[1]) && each[1].every((to) => typeof to === "string"));

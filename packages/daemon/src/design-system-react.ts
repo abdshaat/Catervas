@@ -69,7 +69,7 @@ function read(source: string): ReactCode {
 
 /** An example as code of its own. One that is only JSX, such as <Button>Save</Button>, gets a component around it. */
 function exampleSource(code: string): string {
-  return /^\s*(import|export)\b/m.test(code) ? code : `export default () => (<>${code}</>);`;
+  return /^[^\S\r\n\u2028\u2029]*(import|export)\b/m.test(code) ? code : `export default () => (<>${code}</>);`;
 }
 
 const PICTURE = /\.(svg|png|jpe?g|webp|gif)$/i;

@@ -44,7 +44,7 @@ export class DiskProjectFolder implements ProjectFolder {
   async read(file: string, { most, tooLarge, what }: { most: number; tooLarge: () => Error; what: string }): Promise<ReadFile> {
     let asked = file;
     // An agent in a container names the file as it sees it; the same file is in its project folder on this computer.
-    const seen = this.seen.replace(/\/+$/, "");
+    const seen = this.seen.replace(/(?<!\/)\/+$/, "");
     if (seen !== "" && seen !== this.root && (asked === seen || asked.startsWith(`${seen}/`))) {
       asked = path.join(this.root, asked.slice(seen.length));
     }

@@ -281,7 +281,7 @@ export function briefing(facts: BriefingFacts): string {
     if (!facts.pages.styleInInstructions) {
       // Its own headings sit under this note's, one level down.
       const style = facts.pages.style
-        .replace(/<!--[^>]*-->\s*/g, "")
+        .replace(/<!--(?:(?!<!--)[^>])*-->\s*/g, "")
         .replace(/^(#+) /gm, (_, marks: string) => `${marks}## `)
         .trim();
       add("", style);

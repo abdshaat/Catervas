@@ -29,7 +29,7 @@ Containers still share your computer's operating system kernel. As a result, a c
 - **The network.** The agent can use the internet. It can also reach devices on your home or office network, and services on your computer that listen to other devices.
 - **Work inside the container.** An approval is a question about what the agent program wants to do. A program that already runs in the container, such as a script that you allowed, can change the agent's own files and use the network without another question.
 - **The agent's own sign-ins.** The agent can use each account that you connect to it, so a program in its container can use the account too.
-- **The other agents of its workspace.** They share pages and other artifacts, and they can give each other work. When an agent in a container gives work to an agent on your computer, Catervas asks you first, whatever the approval setting is. An agent in a container also cannot say what an agent on your computer does in a job.
+- **The other agents of its workspace.** They share pages and other artifacts, and they can give each other work. When an agent in a container gives work to an agent on your computer, Catervas asks you first, whatever the approval setting is. An agent in a container also cannot say what an agent on your computer does in a job. An agent on your computer also reads the pages and guides that an agent in a container wrote. So put an agent that works with untrusted code in a workspace of its own.
 - **Helper programs.** Some agent programs need a small helper program. Catervas downloads a fixed version and compares it with a known checksum. When that download is not available, `npm` installs the same version, and then Catervas does not compare the checksum itself.
 
 ## Side by side

@@ -420,7 +420,7 @@ function unlock(folder: string | undefined): void {
     const files = new Map<string, Uint8Array>();
     for (const entry of manifest.files) files.set(entry.path, fs.readFileSync(path.join(folder, entry.path)));
     const opened = unlockExport(files, manifest, passphrase);
-    const out = `${folder.replace(/[\\/]+$/, "")}-opened`;
+    const out = `${folder.replace(/(?<![\\/])[\\/]+$/, "")}-opened`;
     const renamed: string[] = [];
     for (const [name, bytes] of opened) {
       // Exports from before 25 December 2026 can hold a page named "..", which leads to another folder. It gets another

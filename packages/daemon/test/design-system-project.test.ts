@@ -4,7 +4,7 @@ import { agentPaths } from "@catervas/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { DesignEntry, DesignSystemView } from "../src/design-system.js";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
-import { classWords, sheetOf } from "../src/design-system-styles.js";
+import { checkStyles, classWords, sheetOf, stylesFor } from "../src/design-system-styles.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
@@ -96,6 +96,14 @@ describe("the project's style sheet", () => {
     expect(performance.now() - start).toBeLessThan(500);
     expect(sheetOf('/* a */@import url("x.css") screen;.a{}@source not inline("b");@plugin "p" { c: d }@import "tailwindcss/theme";@import {{}').css).toBe('.a{}@import "tailwindcss/theme";@import {{}');
     expect(sheetOf('@import url("x.css") screen;@plugin "p" { c: d }').notLoaded).toEqual(["x.css", "p"]);
+  });
+
+  it("cannot make very many rules with one line, in the style sheet or in the CSS of an item", async () => {
+    const many = '@source inline("{{a,b},{1..300000000}}");';
+    await expect(checkStyles({ styles: `@import "tailwindcss";\n${many}` }, [])).rejects.toThrow(/@source/);
+    await expect(stylesFor('@import "tailwindcss";', [], "", `.a{@apply flex} ${many}`)).rejects.toThrow(/@source/);
+    // The words in a comment are no rule.
+    await expect(stylesFor('@import "tailwindcss";', [], "", ".a{@apply flex} /* @source */")).resolves.toContain("display: flex");
   });
 
   it("goes into every preview as it is when it has no Tailwind", async () => {
