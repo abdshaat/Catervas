@@ -14,6 +14,10 @@
     "./tunnel": {
       "types": "./dist/tunnel.d.ts",
       "default": "./dist/tunnel.js"
+    },
+    "./agent-files": {
+      "types": "./dist/agent-files.d.ts",
+      "default": "./dist/agent-files.js"
     }
   },
   "dependencies": {
