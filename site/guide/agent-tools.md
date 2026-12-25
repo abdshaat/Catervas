@@ -51,7 +51,7 @@ Documents (the pages of the Artifacts place) and design systems are both artifac
 | `rename_artifact` | Gives a document or a design system a new name. |
 | `move_artifact` | Puts an artifact inside another artifact, or at the top level. A document can sit inside a design system, and a design system inside a document. |
 | `delete_artifact` | Puts a document or a design system in the Deleted list, with everything inside it. With `restore`, it brings one back. |
-| `artifact_versions` | Lists, reads or brings back the earlier versions of a document. Design systems have no versions yet. |
+| `artifact_versions` | Lists, reads or brings back the earlier versions of a document, or of one item of a design system. It also brings back an item that someone deleted. |
 
 ### Other tools for documents
 

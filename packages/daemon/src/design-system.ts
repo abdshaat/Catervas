@@ -6,6 +6,7 @@ import type { WorkspaceItems } from "./items.js";
 import type { Store } from "./store.js";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { changedFields, DesignVersions, type DesignContent, type DesignDeleted, type DesignVersion } from "./design-system-versions.js";
 import { examplesOf, isReact, planReact, readReact } from "./design-system-react.js";
 import { readyForReact } from "./react-code.js";
 
@@ -395,6 +396,8 @@ export interface DesignSystemView {
   agentId: string | null;
   /** What is missing or broken in the design system, found by Catervas (design-system-check.ts). */
   checks: DesignChecks;
+  /** The items that were deleted and can come back, the newest deletion first (design-system-versions.ts). */
+  deleted: DesignDeleted[];
 }
 
 /** Who changes something: a person by name, or an agent. */
@@ -661,6 +664,7 @@ const STILL_AFTER =
 export class DesignSystem {
   /** A number that changes with each change, per workspace, so the screen knows when to read again. */
   private readonly stamps = new Map<string, number>();
+  private readonly kept: DesignVersions;
 
   constructor(
     private readonly store: Store,
@@ -677,6 +681,7 @@ export class DesignSystem {
   ) {
     // A design system moved, deleted or brought back as an artifact changes what the Design System shows.
     items.on("designSystem", (groupId) => this.changed(groupId));
+    this.kept = new DesignVersions(store, now);
   }
 
   stamp(groupId: string): number {
@@ -923,6 +928,7 @@ export class DesignSystem {
       agent: agent?.name ?? null,
       agentId: agent?.id ?? null,
       checks: checksOf(entries),
+      deleted: this.kept.deleted(groupId, systemId),
     };
   }
 
@@ -956,19 +962,36 @@ export class DesignSystem {
     const { name: _name, ...kept } = data;
     if (section === "overview") data = kept;
     if (rename !== null) this.store.putDesignSystem(groupId, { ...this.systemRow(groupId, systemId), name: rename });
-    const at = this.now();
-    this.store.putDesignSystemSection(groupId, systemId, { section, notes, data: JSON.stringify(data), changed_at: at, changed_by: by.name });
-    this.changed(groupId);
-    this.items.designSystemSaved(groupId, systemId);
+    this.putSection(groupId, systemId, section, { notes, data }, by);
     if (rename !== null) this.items.listChanged(groupId);
     return this.sections(groupId, systemId)[section];
   }
 
+  /** Write a section's notes and fields, and keep what they were as an earlier version. */
+  private putSection(groupId: string, systemId: string, section: DesignSection, now: { notes: string; data: Record<string, unknown> }, by: DesignAuthor): void {
+    const was = this.sectionContent(groupId, systemId, section);
+    const next = sectionData(now.notes, now.data);
+    this.store.inTransaction(() => {
+      if (was && JSON.stringify(was.data) !== JSON.stringify(next)) this.kept.keep(groupId, systemId, `section:${section}`, was, by.name);
+      this.store.putDesignSystemSection(groupId, systemId, { section, notes: now.notes, data: JSON.stringify(now.data), changed_at: this.now(), changed_by: by.name });
+    });
+    this.changed(groupId);
+    this.items.designSystemSaved(groupId, systemId);
+  }
+
+  /** A section as its versions hold it: its notes beside its fields. Null while nobody wrote anything in it. */
+  private sectionContent(groupId: string, systemId: string, section: DesignSection): DesignContent | null {
+    const { notes, data, changedAt, changedBy } = this.sections(groupId, systemId)[section];
+    // The Overview's name is the design system's own, which its versions do not hold.
+    const { name: _name, ...fields } = data;
+    return changedAt === null ? null : { section, name: SECTION_TITLES[section], position: 0, data: sectionData(notes, section === "overview" ? fields : data), changedAt, changedBy };
+  }
+
   /** Wait for the reader of React code, where a call is about to give or show some. Everything else starts without it. */
-  async ready(groupId: string, systemId: string | null, entryId: string | null, given?: unknown): Promise<void> {
+  async ready(groupId: string, systemId: string | null, entryId: string | null, given?: unknown, version?: number): Promise<void> {
     const gives = Array.isArray(given) && given.some((item: unknown) => item !== null && typeof item === "object" && ("react" in item || "examples" in item));
     const shows = systemId !== null && entryId !== null && this.entries(groupId, systemId).some((entry) => entry.id === entryId && isReact(entry));
-    if (gives || shows) await readyForReact();
+    if (gives || shows || version !== undefined) await readyForReact();
   }
 
   /**
@@ -1041,7 +1064,73 @@ export class DesignSystem {
       changedAt: at,
       changedBy: by.name,
     };
-    this.store.putDesignSystemEntry(groupId, systemId, { id: entry.id, section, name: entry.name, position: entry.position, data: JSON.stringify(data), changed_at: at, changed_by: by.name });
+    this.putEntry(groupId, systemId, entry, was ?? null, by);
+    this.changed(groupId);
+    this.items.designSystemSaved(groupId, systemId);
+    return entry;
+  }
+
+  /** Write an item, and keep what it was as an earlier version when its name or its data changed. */
+  private putEntry(groupId: string, systemId: string, entry: DesignEntry, was: DesignEntry | null, by: DesignAuthor): void {
+    this.store.inTransaction(() => {
+      if (was && changedFields(was, entry).length > 0) this.kept.keep(groupId, systemId, was.id, was, by.name);
+      this.store.putDesignSystemEntry(groupId, systemId, { id: entry.id, section: entry.section, name: entry.name, position: entry.position, data: JSON.stringify(entry.data), changed_at: entry.changedAt, changed_by: entry.changedBy });
+    });
+  }
+
+  /** What a version belongs to: an item, there or deleted, or a section named as "section:<name>". */
+  private versionTarget(groupId: string, systemId: string, target: string): { section: DesignSection; now: DesignContent | null } {
+    this.systemRow(groupId, systemId);
+    if (target.startsWith("section:")) {
+      const section = sectionOf(target.slice("section:".length));
+      return { section, now: this.sectionContent(groupId, systemId, section) };
+    }
+    const now = this.entries(groupId, systemId).find((each) => each.id === target);
+    if (now) return { section: now.section, now };
+    const gone = this.kept.deleted(groupId, systemId).find((each) => each.id === target);
+    if (!gone) throw new CatervasError(404, "That item is no longer in the design system.");
+    return { section: sectionOf(gone.section), now: null };
+  }
+
+  /** The versions of an item or a section, newest first. Values come whole; code and files are too long for a list. */
+  versions(groupId: string, systemId: string, target: string): DesignVersion[] {
+    const { now } = this.versionTarget(groupId, systemId, target);
+    return this.kept.list(groupId, systemId, target, now, (each) => {
+      // The start of the notes is enough to know them again.
+      if (target.startsWith("section:")) return typeof each.data.notes === "string" ? { notes: each.data.notes.slice(0, 300) } : undefined;
+      if (!isLong(each)) return each.data;
+      // The size and the layout of a screen are short, and the preview of an earlier version needs them.
+      const { width, height, canvas } = each.data;
+      const seen = each.section === "assets" ? {} : compact({ width, height, canvas });
+      return Object.keys(seen).length > 0 ? seen : undefined;
+    });
+  }
+
+  /**
+   * Bring back a version of an item or a section, also of a deleted item, which gets its id again. It becomes the newest
+   * version, and those after it stay. An agent's call never approves a screen, as in saveEntry.
+   */
+  restoreVersion(groupId: string, systemId: string, target: string, number: number, by: DesignAuthor): DesignEntry | null {
+    const { section, now } = this.versionTarget(groupId, systemId, target);
+    const old = this.kept.at(groupId, systemId, target, number);
+    if (target.startsWith("section:")) {
+      const { notes, ...data } = old.data;
+      this.putSection(groupId, systemId, section, { notes: typeof notes === "string" ? notes : "", data }, by);
+      return null;
+    }
+    const all = this.entries(groupId, systemId);
+    const was = all.find((each) => each.id === target) ?? null;
+    const others = all.filter((each) => each.section === section && each.id !== target);
+    if (!was && others.length >= ENTRIES_MAX) throw new CatervasError(400, `${SECTION_TITLES[section]} holds at most ${ENTRIES_MAX} items.`);
+    const taken = new Set(others.map((each) => each.name.toLowerCase()));
+    let name = old.name;
+    for (let count = 2; taken.has(name.toLowerCase()); count += 1) name = `${old.name.slice(0, NAME_MAX - 4)} ${count}`;
+    const data = { ...old.data };
+    if (section === "mockups" && by.agent && data.state === "approved") data.state = "proposal";
+    const canvas = data.canvas as z.infer<typeof CANVAS> | undefined;
+    if (canvas) data.canvas = { ...canvas, placed: canvas.placed.filter((placed) => all.some((each) => each.id === placed.entry)) };
+    const entry: DesignEntry = { id: target, section, name, slug: slugOf(name), position: now?.position ?? old.position, data, changedAt: this.now(), changedBy: by.name };
+    this.putEntry(groupId, systemId, entry, was, by);
     this.changed(groupId);
     this.items.designSystemSaved(groupId, systemId);
     return entry;
@@ -1074,7 +1163,8 @@ export class DesignSystem {
     return this.entries(groupId, systemId).filter((each) => each.section === entry.section);
   }
 
-  deleteEntry(groupId: string, systemId: string, id: string): void {
+  /** Delete an item with its comments. The item itself can come back (restoreVersion). */
+  deleteEntry(groupId: string, systemId: string, id: string, by: DesignAuthor): void {
     const all = this.entries(groupId, systemId);
     const entry = all.find((each) => each.id === id);
     if (!entry) throw new CatervasError(404, "That item is no longer in the design system.");
@@ -1082,18 +1172,12 @@ export class DesignSystem {
     for (const mockup of all.filter((each) => each.section === "mockups" && each.data.canvas)) {
       const canvas = mockup.data.canvas as z.infer<typeof CANVAS>;
       if (!canvas.placed.some((placed) => placed.entry === id)) continue;
-      const data = { ...mockup.data, canvas: { ...canvas, placed: canvas.placed.filter((placed) => placed.entry !== id) } };
-      this.store.putDesignSystemEntry(groupId, systemId, {
-        id: mockup.id,
-        section: mockup.section,
-        name: mockup.name,
-        position: mockup.position,
-        data: JSON.stringify(data),
-        changed_at: mockup.changedAt,
-        changed_by: mockup.changedBy,
-      });
+      this.putEntry(groupId, systemId, { ...mockup, changedAt: this.now(), changedBy: by.name, data: { ...mockup.data, canvas: { ...canvas, placed: canvas.placed.filter((placed) => placed.entry !== id) } } }, mockup, by);
     }
-    this.store.deleteDesignSystemEntry(groupId, systemId, id);
+    this.store.inTransaction(() => {
+      this.kept.keep(groupId, systemId, id, entry, by.name, true);
+      this.store.deleteDesignSystemEntry(groupId, systemId, id);
+    });
     this.changed(groupId);
     this.items.designSystemSaved(groupId, systemId);
   }
@@ -1251,10 +1335,17 @@ export class DesignSystem {
   /**
    * The page the closed frame shows: one component, animation or mockup, with the values of its own design system. With
    * `still`, for an animation's card, nothing moves: the item is drawn once and held part of the way through. `example`
-   * draws one example of a component, and `bare` puts no room around it, as on a canvas.
+   * draws one example of a component, and `bare` puts no room around it, as on a canvas. `version` shows an earlier one.
    */
-  frameHtml(groupId: string, systemId: string, entryId: string, theme: string | undefined, { still = false, example, bare = false }: { still?: boolean; example?: string; bare?: boolean } = {}): string {
-    const entries = this.entries(groupId, systemId);
+  frameHtml(groupId: string, systemId: string, entryId: string, theme: string | undefined, { still = false, example, bare = false, version }: { still?: boolean; example?: string; bare?: boolean; version?: number } = {}): string {
+    let entries = this.entries(groupId, systemId);
+    // An earlier version shows with the values and the components of now, as it does when it comes back.
+    if (version !== undefined) {
+      const { section, now } = this.versionTarget(groupId, systemId, entryId);
+      const old = this.kept.at(groupId, systemId, entryId, version);
+      const shown: DesignEntry = { ...old, id: entryId, section, slug: slugOf(old.name) };
+      entries = now ? entries.map((each) => (each.id === entryId ? shown : each)) : [...entries, shown];
+    }
     const entry = entries.find((each) => each.id === entryId);
     if (!entry || !isCodeEntry(entry)) throw new CatervasError(404, "That preview is no longer in the design system.");
     const dark = theme === "dark";
@@ -1506,7 +1597,7 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
       for (const name of Array.isArray(args.remove) ? (args.remove as unknown[]) : [args.remove]) {
         try {
           const entry = this.findEntry(groupId, systemId, String(name), section);
-          this.deleteEntry(groupId, systemId, entry.id);
+          this.deleteEntry(groupId, systemId, entry.id, by);
           removed.push(entry.name);
         } catch (error) {
           problems.push((error as Error).message);
@@ -1550,6 +1641,56 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
     });
   }
 
+  /** artifact_versions on a design system: the versions of an item or a section, one of them, or its return. */
+  versionsForAgent(groupId: string, agentName: string, args: { system: string; item?: unknown; section?: unknown; version?: number; restore?: number }): Record<string, unknown> {
+    const { system: systemId, version, restore } = args;
+    const system = this.systemRow(groupId, systemId);
+    const section = given(args.section) ? sectionOf(args.section) : undefined;
+    const open = openLink(groupId, systemId, system.name).link;
+    const gone = this.kept.deleted(groupId, systemId);
+    if (!given(args.item) && section === undefined) {
+      if (version !== undefined || restore !== undefined) throw new CatervasError(400, 'Each item of a design system has versions of its own. Give "item", its name, or "section" for the notes and fields of a section.');
+      return {
+        deletedItems: gone.map((each) => ({ id: each.id, name: each.name, section: SECTION_TITLES[sectionOf(each.section)], by: each.deletedBy, at: new Date(each.deletedAt).toISOString(), version: each.version })),
+        message: 'Each item of a design system has versions of its own: give "item", its name, or "section" for the notes and fields of a section. To bring a deleted item back, give "item" and "restore" with its version.',
+        open,
+      };
+    }
+    let target: string;
+    let name: string;
+    if (given(args.item)) {
+      const wanted = String(args.item).trim().toLowerCase();
+      // An item that is there comes before a deleted one of the same name.
+      const back = gone.find((each) => each.id === String(args.item).trim() || (each.name.toLowerCase() === wanted && (section === undefined || each.section === section)));
+      let found: { id: string; name: string } | undefined;
+      try {
+        found = this.findEntry(groupId, systemId, String(args.item), section);
+      } catch (error) {
+        if (!back || !(error instanceof CatervasError) || error.status !== 404) throw error;
+        found = back;
+      }
+      ({ id: target, name } = found);
+    } else {
+      target = `section:${section}`;
+      name = SECTION_TITLES[section!];
+    }
+    if (restore !== undefined) {
+      const back = this.restoreVersion(groupId, systemId, target, restore, { name: agentName, agent: true });
+      const [now] = this.versions(groupId, systemId, target);
+      return { item: back?.name ?? name, version: now?.number, message: `Version ${restore} is back, as a new version. The versions after it stay.`, open };
+    }
+    if (version !== undefined) {
+      const { parts: _parts, ...content } = this.kept.at(groupId, systemId, target, version).data;
+      if (typeof content.dataUrl === "string") content.dataUrl = "(a file)";
+      return { item: name, version, content, message: 'This is an earlier version. "restore" brings it back.' };
+    }
+    return {
+      item: name,
+      versions: this.versions(groupId, systemId, target).map((each) => compact({ version: each.number, current: each.current ? true : undefined, by: each.changedBy, at: new Date(each.changedAt).toISOString(), changed: each.changed, value: each.data })),
+      open,
+    };
+  }
+
   /** comment_on_design_system: a comment, a reply, or a reply that closes what it answers. */
   commentForAgent(groupId: string, agentName: string, args: Record<string, unknown>): Record<string, unknown> {
     const by: DesignAuthor = { name: agentName, agent: true };
@@ -1582,6 +1723,14 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
     return compact({ comment: made?.id, closed: closed ? replyTo : undefined, open: openLink(groupId, systemId, name).link });
   }
 }
+
+const given = (value: unknown): boolean => typeof value === "string" && value.trim() !== "";
+
+/** A section's notes beside its fields, as its versions hold them. */
+const sectionData = (notes: string, data: Record<string, unknown>): Record<string, unknown> => (notes === "" ? { ...data } : { ...data, notes });
+
+/** Whether what an item holds is too long for a list of versions: code, or a file. */
+const isLong = (each: DesignContent): boolean => each.section === "assets" || isCodeEntry({ section: sectionOf(each.section), data: each.data });
 
 /** The address of the library's cards in the dashboard. */
 function libraryAddress(groupId: string): string {

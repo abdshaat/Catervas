@@ -11,6 +11,7 @@ import {
 import type { SqlDatabase } from "./sql.js";
 import type { ExportRecord, ExportSettings } from "./workspace-exports.js";
 import type { DesignCommentRow, DesignEntryRow, DesignSectionRow, DesignSystemRow } from "./design-system.js";
+import type { DesignVersionRow } from "./design-system-versions.js";
 import type {
   BoardEntry,
   BoardRecord,
@@ -502,6 +503,54 @@ export class WorkspaceData {
   deleteDesignSystemEntry(groupId: string, systemId: string, id: string): void {
     this.db.prepare(`DELETE FROM design_systems_comments WHERE group_id = ? AND system_id = ? AND target = ?`).run(groupId, systemId, id);
     this.db.prepare(`DELETE FROM design_systems_entries WHERE group_id = ? AND system_id = ? AND id = ?`).run(groupId, systemId, id);
+  }
+
+  /** The earlier versions of one item or section, newest first. */
+  designVersions(groupId: string, systemId: string, target: string): DesignVersionRow[] {
+    return this.db
+      .prepare(
+        `SELECT target, number, section, name, position, data, made_at, made_by, ended_at, ended_by, deleted FROM design_systems_versions WHERE group_id = ? AND system_id = ? AND target = ? ORDER BY number DESC`,
+      )
+      .all(groupId, systemId, target) as DesignVersionRow[];
+  }
+
+  designVersion(groupId: string, systemId: string, target: string, number: number): DesignVersionRow | undefined {
+    return this.db
+      .prepare(
+        `SELECT target, number, section, name, position, data, made_at, made_by, ended_at, ended_by, deleted FROM design_systems_versions WHERE group_id = ? AND system_id = ? AND target = ? AND number = ?`,
+      )
+      .get(groupId, systemId, target, number) as DesignVersionRow | undefined;
+  }
+
+  /** The numbers of an item's versions and how long each one is, newest first, without their data. */
+  designVersionSizes(groupId: string, systemId: string, target: string): { number: number; size: number }[] {
+    return this.db
+      .prepare(`SELECT number, length(data) AS size FROM design_systems_versions WHERE group_id = ? AND system_id = ? AND target = ? ORDER BY number DESC`)
+      .all(groupId, systemId, target) as { number: number; size: number }[];
+  }
+
+  putDesignVersion(groupId: string, systemId: string, row: DesignVersionRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO design_systems_versions (system_id, group_id, target, number, section, name, position, data, made_at, made_by, ended_at, ended_by, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(systemId, groupId, row.target, row.number, row.section, row.name, row.position, row.data, row.made_at, row.made_by, row.ended_at, row.ended_by, row.deleted);
+  }
+
+  /** Forget a version of an item, and those before it. */
+  dropDesignVersions(groupId: string, systemId: string, target: string, upTo: number): void {
+    this.db.prepare(`DELETE FROM design_systems_versions WHERE group_id = ? AND system_id = ? AND target = ? AND number <= ?`).run(groupId, systemId, target, upTo);
+  }
+
+  /** The last version of each item that was deleted and is not back, the newest deletion first, without its data. */
+  deletedDesignEntries(groupId: string, systemId: string): Omit<DesignVersionRow, "data">[] {
+    return this.db
+      .prepare(
+        `SELECT target, MAX(number) AS number, section, name, position, made_at, made_by, ended_at, ended_by, deleted FROM design_systems_versions
+         WHERE group_id = ? AND system_id = ? AND target NOT LIKE 'section:%' AND target NOT IN (SELECT id FROM design_systems_entries WHERE system_id = ?)
+         GROUP BY target ORDER BY ended_at DESC, target`,
+      )
+      .all(groupId, systemId, systemId) as Omit<DesignVersionRow, "data">[];
   }
 
   designSystemComments(groupId: string, systemId: string): DesignCommentRow[] {

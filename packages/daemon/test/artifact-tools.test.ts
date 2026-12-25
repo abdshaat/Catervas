@@ -1,6 +1,6 @@
 import { catervasToolSentence, DEFAULT_OWNER } from "@catervas/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ARTIFACT_TOOLS, artifactCallIsForDesignSystem, NO_DESIGN_SYSTEM_VERSIONS } from "../src/artifact-tools.js";
+import { ARTIFACT_TOOLS, artifactCallIsForDesignSystem } from "../src/artifact-tools.js";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import { artifactToolOf } from "../src/manager.js";
 import { markdownToBlocks } from "../src/page-markdown.js";
@@ -368,9 +368,10 @@ describe("the nine artifact tools", () => {
     expect((await changes(agent.id)).slice(before)).toEqual([expect.objectContaining({ itemId: docId, made: false, versionBefore: 2 })]);
     expect((await call("artifact_versions", { artifact: docId, version: 1, restore: 1 })).error).toMatch(/not both/);
 
-    expect(await call("artifact_versions", { artifact: dsyId })).toEqual({ kind: "design system", id: dsyId, name: "Brand", versions: [], message: NO_DESIGN_SYSTEM_VERSIONS });
-    expect(NO_DESIGN_SYSTEM_VERSIONS).toMatch(/no versions yet, and no date is set for them/);
-    expect((await call("artifact_versions", { artifact: "Brand", restore: 1 })).error).toContain(NO_DESIGN_SYSTEM_VERSIONS);
+    // Each item of a design system has versions of its own (design-system-versions.test.ts).
+    expect(await call("artifact_versions", { artifact: dsyId })).toMatchObject({ kind: "design system", id: dsyId, name: "Brand", deletedItems: [], message: expect.stringMatching(/versions of its own/) });
+    expect((await call("artifact_versions", { artifact: "Brand", restore: 1 })).error).toMatch(/versions of its own/);
+    expect((await call("artifact_versions", { artifact: docId, item: "Button" })).error).toMatch(/for a design system/);
   });
 
   it("leave the older page and Design System tools working beside them, on the same artifacts", async () => {

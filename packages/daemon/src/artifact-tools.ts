@@ -30,10 +30,6 @@ export const DESIGN_ITEMS_HELP = [
 export const DESIGN_CODE_HELP =
   'Components, animations and mockups are code that runs in a closed frame. When the project is in React, or has no code yet, write them in React, so that the same code goes into the product: react is a TSX or JSX module with its imports and exports, as the project keeps it, and css holds its rules. Example: {"name": "Button", "react": "export function Button({ kind = \\"main\\", children }: { kind?: \\"main\\" | \\"plain\\"; children: React.ReactNode }) { return <button className={`btn ${kind}`}>{children}</button>; }", "css": ".btn { … }", "examples": [{"name": "Main", "code": "<Button>Save</Button>"}, {"name": "Plain", "code": "<Button kind=\\"plain\\">Cancel</Button>"}]}. Examples are the states and kinds people see, each with its name under it. Make each part once, then build mockups from them: import { Button } from "./Button" finds the component of this design system by its name or export, wherever the project keeps it. react, react-dom and clsx can be imported, and no other package: write icons as SVG. For a project that is not in React, write html, css and js. The frame loads nothing from the internet, so use no outside files, fonts or pictures. Use the design\'s values as CSS variables: var(--ds-color-NAME), var(--ds-space-NAME), var(--ds-radius-NAME), var(--ds-shadow-NAME), var(--ds-stroke-NAME), var(--ds-asset-NAME), var(--ds-motion-NAME) and var(--ds-ease-NAME) for the time and easing of every transition and animation, and the class ds-text-NAME, where NAME is the item\'s name in small letters with dashes. Show an asset as a picture with <img src="asset:NAME">. The frame\'s <html> has data-theme light or dark. In HTML too, give a component\'s states as examples, with code in HTML. An animation plays when the person presses Play, so start it when the frame loads, and loop it when that helps to see it.';
 
-/** What a call says when it asks about a design system's versions. The plan gives no date for them, so none is given. */
-export const NO_DESIGN_SYSTEM_VERSIONS =
-  "Design systems have no versions yet, and no date is set for them: an earlier state of a design system cannot be read or brought back. Read it as it is now with read_artifact.";
-
 const artifact = {
   type: "string",
   description: 'The artifact: its id, its exact name when only one artifact has it, or its path through the artifacts it sits inside, such as "Plan/Brand".',
@@ -156,7 +152,7 @@ export const ARTIFACT_TOOLS = [
         },
         fields: { type: "object", description: `A design system only. ${DESIGN_FIELDS_HELP}` },
         notes: { type: "string", description: "A design system only: the section's notes in Markdown, such as rules to follow and mistakes to avoid. Replaces its notes." },
-        remove: { type: "array", items: { type: "string" }, description: "A design system only: names of items of the section to delete." },
+        remove: { type: "array", items: { type: "string" }, description: "A design system only: names of items of the section to delete. artifact_versions brings one back." },
         pinned: pinnedArg('Any kind: true to pin it to the top of Artifacts and to the workspace\'s Home, alone or beside another change. To take the pin away, give false with "artifact" and nothing else. Only when the person asks for it. A sheet needs no "revision" for this.'),
       },
       required: ["artifact"],
@@ -212,13 +208,15 @@ export const ARTIFACT_TOOLS = [
   {
     name: "artifact_versions",
     description:
-      'The versions of a document or sheet. For a sheet, read rows with "offset" and "limit". To restore a sheet, include its current "revision". Without more, it lists them, newest first, each with its number, when it was made and who made it (an agent\'s name, or the owner). With "version", it reads that version: its name and content as they were then. With "restore", it brings that version back as a new version; the versions after it are kept, and the documents inside stay where they are, so nothing is lost and nobody is asked. Design systems have no versions yet. Example: {"artifact": "Launch plan", "restore": 3}.',
+      'The versions of a document, a sheet or an item of a design system. For a sheet, read rows with "offset" and "limit". To restore a sheet, include its current "revision". Without more, it lists them, newest first, each with its number, when it was made and who made it (an agent\'s name, or the owner). With "version", it reads that version: its name and content as they were then. With "restore", it brings that version back as a new version; the versions after it are kept, and the documents inside stay where they are, so nothing is lost and nobody is asked. In a design system each item has versions of its own: give "item", or "section" for the notes and fields of a section. Without either, it lists the deleted items that can come back with "item" and "restore". Examples: {"artifact": "Launch plan", "restore": 3}; {"artifact": "Brand", "item": "Button"}.',
     inputSchema: {
       type: "object",
       properties: {
         artifact,
         ...sheetRange,
         revision: sheetRevision,
+        item: { type: "string", description: "A design system only: the item, by its name or id. A deleted one too." },
+        section: { type: "string", enum: [...DESIGN_SECTIONS], description: "A design system only: the section whose notes and fields to look at, or the section of the item when two items have one name." },
         version: { type: "integer", description: "The number of a version to read." },
         restore: { type: "integer", description: "The number of a version to bring back." },
       },
@@ -236,6 +234,7 @@ export interface ArtifactDesignSystem {
   writeForAgent(groupId: string, agentName: string, args: Record<string, unknown>): unknown;
   createSystem(groupId: string, input: { name?: unknown }, by: { name: string; agent: boolean }): { id: string; name: string };
   renameSystem(groupId: string, systemId: string, name: unknown): { id: string; name: string };
+  versionsForAgent(groupId: string, agentName: string, args: { system: string; item?: unknown; section?: unknown; version?: number; restore?: number }): Record<string, unknown>;
 }
 
 /** What a call of an artifact tool works with. */
@@ -608,6 +607,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
     }
     case "artifact_versions": {
       const record = named();
+      if (record.kind !== "design_system" && (given(args, "item") || given(args, "section"))) throw new CatervasError(400, `"item" and "section" are for a design system, and "${record.name}" is a ${artifactKindWord(record.kind)}.`);
       const version = wholeNumber(args, "version");
       const restore = wholeNumber(args, "restore");
       if (version !== undefined && restore !== undefined) throw new CatervasError(400, 'Give "version" to read one, or "restore" to bring one back, not both.');
@@ -617,8 +617,8 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
         return { kind: "sheet", id: record.id, name: record.name, versions: items.sheetVersions(record.id, groupId) };
       }
       if (record.kind !== "page") {
-        if (version !== undefined || restore !== undefined) throw new CatervasError(400, `"${record.name}" is a design system. ${NO_DESIGN_SYSTEM_VERSIONS}`);
-        return { kind: "design system", id: record.id, name: record.name, versions: [], message: NO_DESIGN_SYSTEM_VERSIONS };
+        const answer = designSystem().versionsForAgent(groupId, agentName, { system: record.id, item: args.item, section: args.section, version, restore });
+        return { kind: "design system", id: record.id, name: record.name, ...answer };
       }
       if (restore !== undefined) return { kind: "document", ...(inArtifactWords(await host.pageTool("restore_page_version", { page: record.id, version: restore })) as object) };
       if (version !== undefined) return { kind: "document", ...(inArtifactWords(await host.pageTool("read_page", { page: record.id, version })) as object) };
