@@ -1,7 +1,7 @@
 import type { RouteTable } from "./routes.js";
 import { JOBS_CONNECTOR, type JobRunner } from "./job-runs.js";
 import { parseLoopSave, type LoopBook, type LoopView } from "./loop-book.js";
-import { registerMcpServer, type McpTool } from "./mcp-server.js";
+import { READS, registerMcpServer, type McpTool } from "./mcp-server.js";
 
 /**
  * The connection through which an agent tells Catervas that a step of a job is
@@ -57,6 +57,7 @@ const TOOLS: readonly McpTool[] = [
   },
   {
     name: "list_loops",
+    annotations: READS,
     description: "List the loops on your own Loops tab, with their ids, words, limits and how each stands.",
     inputSchema: { type: "object", properties: {} },
   },

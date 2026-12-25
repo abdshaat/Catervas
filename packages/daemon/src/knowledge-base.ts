@@ -348,7 +348,7 @@ export function addKnowledge(items: WorkspaceItems, caller: LessonCaller, input:
   // contradiction. Only the knowledge pages are read, and only when a lesson is written.
   const others = items
     .knowledgePages(groupId)
-    .map((page) => ({ id: page.id, path: page.path, markdown: page.id === target.id ? next.markdown : items.readPage(groupId, page.id).markdown }));
+    .map((page) => ({ id: page.id, path: page.path, markdown: page.id === target.id ? next.markdown : items.textOf(page.id) }));
   const similar = similarLines(others, lesson, bullet);
   const size = next.markdown.length;
   const mention = caller.inRun

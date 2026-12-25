@@ -184,6 +184,26 @@ describe("the workspace connector", () => {
     expect(tools.map((t: { name: string }) => t.name)).toContain("delete_item");
   });
 
+  it("marks the tools that only read, and no other, so that Claude Code runs them at the same time", async () => {
+    const { tools } = await (await Mcp.of(alice)).rpc("tools/list");
+    const marked = (tools as { name: string; annotations?: { readOnlyHint?: boolean } }[]).filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name);
+    expect(marked.sort()).toEqual([
+      "list_artifacts",
+      "list_guides",
+      "list_items",
+      "list_jobs",
+      "list_page_versions",
+      "read_artifact",
+      "read_design_system",
+      "read_goal",
+      "read_job",
+      "read_page",
+      "read_requests",
+      "read_workspace_overview",
+      "search_pages",
+    ]);
+  });
+
   it("lets agents in one workspace share a document, and keeps it from everyone else", async () => {
     const a = await Mcp.of(alice);
     const b = await Mcp.of(bob);
