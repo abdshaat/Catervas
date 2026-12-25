@@ -331,7 +331,7 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
           if (!text) return;
           event.preventDefault();
           try {
-            change(pasteCells(rows, columns, { r: top, c: left }, text));
+            change(pasteCells(rows, columns, { r: top, c: left }, text, !!filter.trim()));
           } catch (reason) {
             setError((reason as Error).message);
           }

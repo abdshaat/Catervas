@@ -56,7 +56,7 @@ A new sheet shows 25 rows and 25 columns. Unused space at the edges does not cou
 3. Double-click a cell or press **Enter** to edit it. Press **Escape** to cancel. If the cell contains several lines, **Enter** keeps the line breaks.
 4. Use **Tab** or the arrow keys to move. Hold **Shift** and press an arrow key to extend the selection.
 
-Use the menu beside a column name to rename it or choose text, number, date, checkbox or choice. Click a column name to sort. Click again to reverse the order and once more to clear the sort. Drag the edge of a column to change its width. Use **Filter rows** to show only rows that contain a word or value. These views do not change the stored row order.
+Use the menu beside a column name to rename it or choose text, number, date, checkbox or choice. Click a column name to sort. Click again to reverse the order and once more to clear the sort. Drag the edge of a column to change its width. Use **Filter rows** to show only rows that contain a word or value. These views do not change the stored row order. If a paste needs more rows than the filter shows, clear the filter first.
 
 An agent can fill or clear a range, change column settings and move rows or columns. Cell addresses follow the saved order, even after you sort or filter the view. For example, ask the agent to update one price without a change to the other quotes. Catervas saves each edit. **Versions** lets you restore an earlier copy without loss of later versions.
 

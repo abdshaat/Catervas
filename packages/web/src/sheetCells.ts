@@ -127,8 +127,11 @@ function parseTable(text: string) {
 }
 
 /** Validate the entire paste before the parent receives a single change. */
-export function pasteCells(rows: Row[], columns: SheetColumn[], point: Point, text: string): SheetChanges {
+export function pasteCells(rows: Row[], columns: SheetColumn[], point: Point, text: string, filtered = false): SheetChanges {
   const lines = parseTable(text);
+  if (filtered && point.r + lines.length > rows.length) {
+    throw new Error("The paste needs more visible rows. Clear the filter or paste fewer rows.");
+  }
   const width = lines.reduce((max, line) => Math.max(max, point.c + line.length), columns.length);
   if (width > 100) throw new Error("A sheet can hold 100 columns.");
   const fields = sheetGrid({ columns, rows: [] }, 0, width).columns;

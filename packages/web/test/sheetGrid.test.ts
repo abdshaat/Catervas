@@ -82,6 +82,15 @@ describe("sheet grid", () => {
     expect(sheet.columns).toHaveLength(4);
   });
 
+  it("does not append hidden rows when a paste exceeds the filtered results", () => {
+    const none = visibleRows(sheet, "missing");
+    const one = visibleRows(sheet, "Call C");
+    const start = { r: 0, c: 0 };
+    expect(() => pasteCells(none, sheet.columns, start, "Hidden", true)).toThrow(/filter/);
+    expect(() => pasteCells(one, sheet.columns, start, "First\nHidden", true)).toThrow(/filter/);
+    expect(pasteCells(one, sheet.columns, start, "First", true).rows).toEqual([{ id: "two", cells: { a: "First" } }]);
+  });
+
   it("rejects partial pastes and impossible dates", () => {
     expect(() => pasteCells(sheet.rows, sheet.columns, { r: 0, c: 1 }, "1\tyes\n2\tno\tEast")).toThrow("Team");
     expect(() => valueFor(sheet.columns[1]!, "1e400")).toThrow("Cost");
