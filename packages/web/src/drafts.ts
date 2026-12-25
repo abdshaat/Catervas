@@ -22,13 +22,6 @@ export function keepDraft(key: string, text: string | null): void {
   else kept.set(key, text);
 }
 
-/** Whether anything unsaved is kept, for one agent or for any. */
-export function hasDrafts(agentId?: string): boolean {
-  if (agentId === undefined) return kept.size > 0;
-  for (const key of kept.keys()) if (key.startsWith(`${agentId} `)) return true;
-  return false;
-}
-
 if (typeof window !== "undefined") {
   window.addEventListener("beforeunload", (event) => {
     if (kept.size > 0) event.preventDefault();

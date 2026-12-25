@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import Svg, { G, Path, Rect } from "react-native-svg";
 import { programOf, TUFT_PATH } from "../../packages/web/src/cato";
-import { FONT, useColours, YELLOW, type Colours } from "./theme";
+import { useColours, YELLOW, type Colours } from "./theme";
 
 /** The line symbols of the design system, drawn in the colour of the words beside them. */
 const CIRCLE = "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0";

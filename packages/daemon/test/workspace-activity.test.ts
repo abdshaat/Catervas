@@ -4,7 +4,7 @@ import { startDaemon, type GroupView } from "../src/index.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
- * Card kcard_0ccf1ad774: each workspace keeps a record of what its agents did, and as which account, so that a person
+ * Each workspace keeps a record of what its agents did, and as which account, so that a person
  * can see, and show a client, that the workspace's agent worked only with this workspace's own things.
  */
 let client: Client;
@@ -54,7 +54,7 @@ describe("the record of what a workspace's agents did", () => {
 });
 
 /*
- * Card kcard_401b4c21ac: the record links each page change to the page's version just before it. An agent signs in to
+ * The record links each page change to the page's version just before it. An agent signs in to
  * other services with its own program (25 December 2026), so Catervas does not know those accounts and names none.
  */
 describe("the earlier versions the record names", () => {

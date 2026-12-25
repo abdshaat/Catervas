@@ -294,8 +294,8 @@ export class AcpConnection implements HarnessConnection {
 
   /**
    * Claude Code's helper passes on what a subagent says only when asked to, with the session option
-   * `forwardSubagentText` (claude-agent-acp 0.102.0). Without it the person sees a subagent's steps and never its words
-   * (card kcard_e92066c12f). Each piece comes marked with the subagent's Agent call, so it is kept out of the main reply.
+   * `forwardSubagentText` (claude-agent-acp 0.102.0). Without it the person sees a subagent's steps and never its words.
+   * Each piece comes marked with the subagent's Agent call, so it is kept out of the main reply.
    * The session option `settings` carries what Catervas sets for this agent, so that nothing is written into the
    * program's own settings file, and `mcpServers` the connections of the person's Claude account that are on for it.
    */
@@ -769,7 +769,7 @@ export class AcpConnection implements HarnessConnection {
     if (sessionId !== null && this.repeatsAnswer(sessionId, update)) return;
     if (sessionId !== null) this.noteWaiting(sessionId, update);
     if (sessionId !== null) this.noteRateLimit(sessionId, update);
-    const events = this.withParent(update, this.translate(update, sessionId));
+    const events = this.withParent(update, this.translate(update));
     if (events.length === 0) this.raw(sessionId, update);
     for (const event of events) this.emit(sessionId, event);
   }
@@ -862,7 +862,7 @@ export class AcpConnection implements HarnessConnection {
   /**
    * Claude Code's bridge says in a usage update when the person's usage limit refuses the model's calls
    * (`_meta["_claude/rateLimit"].status` "rejected"). The bridge keeps the turn open while a helper still works
-   * in the background, so the chat showed "working" when no model call could succeed (card kcard_713cfb9efa).
+   * in the background, so the chat showed "working" when no model call could succeed.
    * Catervas says that the limit was reached, with when it resets, and cancels the turn, which then ends as a failure.
    */
   private noteRateLimit(sessionId: string, update: any): void {
@@ -912,7 +912,7 @@ export class AcpConnection implements HarnessConnection {
     return now === undefined || now === known ? undefined : input;
   }
 
-  private translate(update: any, sessionId: string | null = null): AgentEvent[] {
+  private translate(update: any): AgentEvent[] {
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
         const text = contentText(update.content);
@@ -984,7 +984,7 @@ export class AcpConnection implements HarnessConnection {
           },
         ];
       }
-      // What the conversation has cost so far, where the program says so in dollars (card kcard_b5862c31bc).
+      // What the conversation has cost so far, where the program says so in dollars.
       case "usage_update": {
         const amount = update.cost?.amount;
         const currency = typeof update.cost?.currency === "string" ? update.cost.currency.toUpperCase() : "USD";

@@ -56,7 +56,7 @@ export const CHOICES: Choice[] = [
   },
 ];
 
-/** The ready-made space a kind of project starts as, or null for a kind that starts empty (card kcard_f85a081cd1). */
+/** The ready-made space a kind of project starts as, or null for a kind that starts empty. */
 export function spaceOf(id: FirstUseChoice | null): ReadyMadeSpaceId | null {
   return id === "software" || id === "finance" || id === "content" || id === "marketing" ? id : null;
 }

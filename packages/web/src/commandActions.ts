@@ -3,7 +3,7 @@ import { queryRank } from "./itemSearch";
 import { LOOSE_SPACE, spaceOn } from "./space";
 
 /**
- * What the command bar acts in, and the name it gives a new card or page (card kcard_39c9d2e84a). Kept apart from the
+ * What the command bar acts in, and the name it gives a new card or page. Kept apart from the
  * bar so that the rules are tested on their own.
  */
 
@@ -32,12 +32,6 @@ export function commandScope(state: {
   return space === null ? { kind: "all" } : { kind: "workspace", groupId: space };
 }
 
-/** The workspace the command bar acts in, for its threads, its page text and its New page, or null. */
-export function commandWorkspace(state: Parameters<typeof commandScope>[0]): string | null {
-  const scope = commandScope(state);
-  return scope.kind === "workspace" ? scope.groupId : null;
-}
-
 /** The name a new card or page gets from what was typed: the words, tidied, or null when too little was typed. */
 export function newThingTitle(typed: string): string | null {
   const words = typed.replace(/\s+/g, " ").trim().replace(/^(new|make|add)\s+(card|page|sheet)\b\s*:?\s*/i, "");
@@ -48,7 +42,7 @@ export function newThingTitle(typed: string): string | null {
 export const PAGE_TEXT_MIN_LETTERS = 3;
 
 /**
- * The pages to list in the command bar as found by the words inside them (card kcard_c288074ce2): those Catervas
+ * The pages to list in the command bar as found by the words inside them: those Catervas
  * found by a line of their text, leaving out the pages the bar already lists because their name matches. Each comes
  * with the line to show beside its name.
  */

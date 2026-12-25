@@ -44,14 +44,14 @@ export interface Draft {
   /** Instead of a time: wake every this many minutes on the days, for a job made only of Run code steps. Null for a time. */
   everyMinutes?: number | null;
   /**
-   * For a job that wakes each time a card lands in a column instead of on a schedule (card kcard_716c18fa97), that
+   * For a job that wakes each time a card lands in a column instead of on a schedule, that
    * column's name; null for a job on a schedule.
    */
   cardColumn?: string | null;
   /** Its limit of runs in an hour, kept as the job had it. */
   cardPerHour?: number;
   /**
-   * For a job that wakes each time someone comments on a pull request (card kcard_716c18fa97): the repository, or null
+   * For a job that wakes each time someone comments on a pull request: the repository, or null
    * for every one connected to the workspace, and its limit of runs in an hour. Null or left out for other jobs.
    */
   pullRequestComment?: { repository: string | null; perHour: number } | null;
@@ -559,7 +559,7 @@ export function jobLine(
 
 /**
  * When the draft wakes, in the form the daemon saves: its days and time, the column a card lands in, the pull request
- * comments (card kcard_716c18fa97).
+ * comments.
  */
 export function wakeToSave(
   draft: Pick<Draft, "days" | "time" | "everyMinutes" | "cardColumn" | "cardPerHour" | "pullRequestComment">,
@@ -574,4 +574,9 @@ export function wakeToSave(
   if (draft.cardColumn != null) return { card: { column: draft.cardColumn.trim(), perHour: draft.cardPerHour ?? 20 } };
   if (draft.everyMinutes) return { schedule: { days: draft.days, everyMinutes: draft.everyMinutes } };
   return { schedule: { days: draft.days, time: draft.time } };
+}
+
+/** How a job that wakes for pull request comments reads: "When someone comments on a pull request in catervas/website". */
+export function pullRequestCommentWords(wake: { repository?: string | null }): string {
+  return `When someone comments on a pull request${wake.repository ? ` in ${wake.repository}` : ""}`;
 }

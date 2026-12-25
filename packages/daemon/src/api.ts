@@ -858,7 +858,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.deleteGroup(request.params.id);
     return reply.code(204).send();
   });
-  // The whole workspace as one zip file for its client, and closing it once it is handed over (card kcard_81607cadb1).
+  // The whole workspace as one zip file for its client, and closing it once it is handed over.
   routes.get<{ Params: Params }>("/api/groups/:id/export/download", async (request, reply) => {
     manager.group(request.params.id);
     const { name, body } = await manager.exports.forClient(request.params.id);
@@ -1113,7 +1113,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const before = Number(request.query?.before);
     return manager.activity(request.params.id, Number.isInteger(before) && before > 0 ? before : null);
   });
-  // The pages whose name or text holds the words, for the command bar's search (card kcard_c288074ce2).
+  // The pages whose name or text holds the words, for the command bar's search.
   routes.get<{ Params: Params; Querystring: { words?: string } }>("/api/groups/:id/pages/search", async (request) => {
     manager.group(request.params.id);
     return pageTextAnswer(manager.items.searchPages(request.params.id, String(request.query?.words ?? "").slice(0, 200)));

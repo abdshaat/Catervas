@@ -24,7 +24,6 @@ import {
   Power,
   Settings2,
   ShieldCheck,
-  SlidersHorizontal,
   Tag,
   Eye,
   EyeOff,
@@ -32,7 +31,6 @@ import {
   Wrench,
   Hash,
   ExternalLink,
-  LoaderCircle,
   Plus,
   X,
 } from "lucide-react";
@@ -108,10 +106,8 @@ export function Settings({
   agent,
   startSection = "general",
   toolchains,
-  skills,
   github,
   restartWaiting,
-  skillCatalog,
   onOpenSkills,
   askedAt = 0,
   confirmDelete = false,
@@ -119,13 +115,10 @@ export function Settings({
   agent: AgentView;
   /** The section to open on, such as Harness when the chat sent the person to sign in. */
   startSection?: SectionId;
+  toolchains: Toolchain[];
   /** True when a change was made that takes effect only when the agent next starts. */
   restartWaiting: boolean;
   github: State["github"];
-  toolchains: Toolchain[];
-  skills: SkillInfo[];
-  /** The ready-made skills that ship with Catervas. */
-  skillCatalog: SkillCatalogEntry[];
   /** Opens the agent's Skills tab. */
   onOpenSkills: () => void;
   /** Changes each time a section is asked for, so that the same section can be asked for again. */

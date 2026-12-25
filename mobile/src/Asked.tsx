@@ -4,7 +4,6 @@ import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { phone } from "./app";
 import { Markdown } from "./MarkdownText";
-import { usePart } from "./phone";
 import { FONT, useColours } from "./theme";
 import { Button, Dot, Words } from "./ui";
 import { answered, answeredWords, isPlan, orderedOptions, saidWords } from "./words";

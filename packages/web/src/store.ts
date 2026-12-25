@@ -24,14 +24,12 @@ import type {
   LoopSymbol,
   LoopTemplateView,
   LoopView,
-  JobRunView,
   JobStatus,
   PageTextHit,
   PageChange,
   PageVersion,
   GoalView,
   VersionInfo,
-  WorkspaceFileSummary,
   WorkspaceItem,
   WorkspaceSpending,
   WorkspaceThread,
@@ -317,8 +315,6 @@ export type SkillSource = "shelf" | "catalog" | { id: string };
 function base(id: string): string {
   return id.startsWith("grp_") ? `/api/groups/${id}` : `/api/agents/${id}`;
 }
-
-
 
 export async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
   let response: Response;
@@ -2372,7 +2368,7 @@ class Store {
 
   /**
    * The pages of a workspace whose name or text holds the words, best first, each with the line that holds them, for
-   * the command bar (card kcard_c288074ce2).
+   * the command bar.
    */
   async searchPageText(groupId: string, words: string): Promise<PageTextHit[]> {
     try {
@@ -2412,8 +2408,6 @@ class Store {
     setArtifactKind(kind ?? previous?.kind ?? "all");
     this.showGroup(groupId, "artifacts");
   }
-
-
 
   /* ---------- The optional Catervas account ---------- */
 
@@ -3052,11 +3046,6 @@ class Store {
     return this.attempt(() => call<ActivityPage>("GET", `/api/groups/${groupId}/activity${before !== null ? `?before=${before}` : ""}`));
   }
 
-  /** A page's revision now, which an approval of a spec binds. Null when it cannot be read. */
-  async pageRevision(pageId: string): Promise<number | null> {
-    return call<{ revision: number }>("GET", `/api/items/${encodeURIComponent(pageId)}`).then((item) => item.revision, () => null);
-  }
-
   /**
    * Open an agent's settings on one section. Since 19 December 2026 (owner) an agent's settings live in one place, its
    * Customize tab: the menu's Details and Settings, the state pill and every "open Settings" button open that tab, which
@@ -3452,20 +3441,6 @@ class Store {
     const data = await response.json().catch(() => undefined);
     if (!response.ok) throw new HttpError(response.status, data?.error ?? "The file could not be attached.");
     return data as UploadAnswer;
-  }
-
-  /** Send a picture to a workspace's files. */
-  async uploadPicture(groupId: string, file: File): Promise<WorkspaceFileSummary> {
-    const response = await request(`/api/groups/${groupId}/files?name=${encodeURIComponent(file.name)}`, {
-      method: "POST",
-      headers: { "content-type": file.type.startsWith("image/") ? file.type : "image/png" },
-      body: file,
-    }).catch(async () => {
-      throw new HttpError(0, await whyNotReceived("picture"));
-    });
-    const data = await response.json().catch(() => undefined);
-    if (!response.ok) throw new HttpError(response.status, data?.error ?? "The picture could not be added.");
-    return data as WorkspaceFileSummary;
   }
 
   /** Delete a page for good. If it was open, its workspace's page opens instead. */
@@ -3872,4 +3847,3 @@ export function useCatervas(): State {
   // The third argument lets a part be drawn outside a browser too, as the tests do.
   return useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
 }
-

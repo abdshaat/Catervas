@@ -46,13 +46,13 @@ export interface JobBookHost {
   /** Forget the keys a deleted job still holds, from when jobs had connectors of their own. */
   forgetKeys?(jobId: string): void;
   /**
-   * For a host that watches GitHub for pull request comments, so that a job can wake for them (card kcard_716c18fa97):
+   * For a host that watches GitHub for pull request comments, so that a job can wake for them:
    * the repositories the person chose for a workspace, or null when it has no GitHub account or no choice yet. A host
    * that does not watch, such as the cloud for now, leaves this out, and such jobs are refused.
    */
   pullRequestRepositories?(groupId: string): string[] | null;
   /**
-   * True where Catervas can run a job's Run code steps (card kcard_00634ff13a). A host that cannot yet, such as the
+   * True where Catervas can run a job's Run code steps. A host that cannot yet, such as the
    * cloud, leaves this out, and a job with such a step is refused.
    */
   runsCode?: boolean;
@@ -111,7 +111,7 @@ export interface JobSummary {
   /** The agent that runs it, or null when none is chosen. */
   agent: { id: string; name: string } | null;
   schedule: { days: number[]; time: string; everyMinutes?: number } | null;
-  /** For a job that wakes each time a card lands in a column, that column and its limit of runs in an hour (card kcard_716c18fa97). */
+  /** For a job that wakes each time a card lands in a column, that column and its limit of runs in an hour. */
   card: { column: string; perHour: number } | null;
   /** For a job that wakes each time someone comments on a pull request, the repository (null for every connected one) and its limit of runs in an hour. */
   pullRequestComment: { repository: string | null; perHour: number } | null;
@@ -254,8 +254,8 @@ export function parseJobSave(body: unknown): z.output<typeof JobSave> {
   }
   try {
     const save = JobSave.parse(body);
-    // A job wakes on a schedule or each time a card lands in a column: one of the two (card kcard_716c18fa97).
-    // Or each time someone comments on a pull request (card kcard_716c18fa97).
+    // A job wakes on a schedule or each time a card lands in a column: one of the two.
+    // Or each time someone comments on a pull request.
     const given = [save.schedule, save.card, save.pullRequestComment].filter((each) => each !== undefined).length;
     if (given > 1) throw new CatervasError(400, `A job wakes up in one way only. ${WAKE_CHOICES}`);
     if (given === 0) throw new CatervasError(400, `Say when the job wakes up. ${WAKE_CHOICES}`);

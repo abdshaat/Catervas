@@ -61,32 +61,7 @@ export const BoardShape = z.enum([
   /** A technology's logo on its own, such as Kubernetes, with the words under it. The logo is the box's `logo`. */
   "logo",
 ]);
-/** The plain shapes, shown first where a shape is chosen. */
-export const PLAIN_SHAPES: readonly BoardShape[] = ["rectangle", "rounded", "ellipse", "diamond"];
 export type BoardShape = z.infer<typeof BoardShape>;
-
-/**
- * Every shape that is not a plain one is drawn as a picture, such as a bucket
- * or a shipping container, with the words under it, as people draw systems.
- * The picture sits at the top of the box, centred, at one size; arrows join
- * the picture itself, not the corners of the box around it.
- */
-export function isPictureShape(shape: BoardShape | string | undefined): boolean {
-  return shape !== undefined && shape !== "note" && !PLAIN_SHAPES.includes(shape as BoardShape);
-}
-
-/** How large a symbol's picture is, how far below the box's top it starts, and the space between it and the words. */
-export const PICTURE = { size: 56, top: 4, gap: 6 } as const;
-
-/**
- * Where the picture sits inside a box of a picture shape, from the box's
- * top-left corner. A box made smaller than usual gets a smaller picture, so
- * the words still have room; the words of a box made too small run on below it.
- */
-export function pictureFrame(box: { width: number; height: number }): { x: number; y: number; size: number } {
-  const size = Math.round(Math.max(24, Math.min(PICTURE.size, box.width - 8, box.height - 24)));
-  return { x: (box.width - size) / 2, y: PICTURE.top, size };
-}
 
 /** The id of a technology's logo, such as "nodejs"; `logos.ts` lists those Catervas has. */
 const LogoId = z.string().regex(/^[a-z0-9-]{1,40}$/, "A logo's id holds only small letters, digits and -, such as \"nodejs\".");
@@ -205,8 +180,6 @@ export const BoardDoc = z
     }
   });
 export type BoardDoc = z.infer<typeof BoardDoc>;
-
-export const EMPTY_BOARD: BoardDoc = { items: [], arrows: [], workflows: [] };
 
 /**
  * Which board it is. A workspace (a group, in the code) can have any number of

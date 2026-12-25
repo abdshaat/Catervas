@@ -7,7 +7,7 @@ import { HarnessLogo, MissingHarness } from "./InstallPrograms";
 import { store, useCatervas } from "./store";
 import { choiceOf } from "./firstUseLogic";
 import { FirstUseInvite } from "./FirstUse";
-import { Button, Cato, FIELD, LogoLockup, ThemeChoiceControl } from "./ui";
+import { Button, Cato, LogoLockup, ThemeChoiceControl } from "./ui";
 import type { Where } from "./where";
 export type { Where } from "./where";
 
@@ -79,7 +79,6 @@ function listWords(items: string[]): string {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
-
 
 /**
  * The first question asked when an agent is created: where it should run. The container comes first and is marked

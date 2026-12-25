@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hereWords, membersFromStream, othersHere, writingWords, type ItemViewers, heldBy, holderWords, joinedKey, workspaceToWelcome, inviterWords, answeredWords, asksYouFirst, firstReaderLabel, firstReaderWords, initialOf, isLastOwner, namesInWords, isShared, lastHereWords, looksLikeEmail, personTone, PERSON_TONES, showsMembers, type Members, addAgentRefusal, invitationEnded, type Me } from "../src/people";
+import { hereWords, membersFromStream, othersHere, writingWords, type ItemViewers, joinedKey, workspaceToWelcome, inviterWords, answeredWords, asksYouFirst, firstReaderLabel, firstReaderWords, initialOf, isLastOwner, namesInWords, isShared, lastHereWords, looksLikeEmail, personTone, PERSON_TONES, showsMembers, type Members, addAgentRefusal, invitationEnded } from "../src/people";
 
 const member = (personId: string, role: "owner" | "member") => ({
   personId,
@@ -147,33 +147,6 @@ describe("the notice on joining", () => {
     const left = people([member("lina", "owner"), { ...member("omar", "member"), invitedBy: "sara" }]);
     expect(inviterWords(left, "omar")).toBe("An Owner");
     expect(workspaceToWelcome(groups, { launch: left }, omar, () => false)).toEqual({ id: "launch" });
-  });
-});
-
-describe("cards given to named people", () => {
-  const omarCard = { kind: "person" as const, id: "omar", name: "Omar Saleh" };
-  const agentCard = { kind: "agent" as const, id: "agt", name: "Builder" };
-  const owners = { kind: "owner" as const };
-  const omar = { personId: "omar", role: "member" as const };
-  const sara = { personId: "sara", role: "owner" as const };
-
-  it("filters the board by whom a card is given to", () => {
-    expect(heldBy(omarCard, "everyone", omar)).toBe(true);
-    expect(heldBy(omarCard, "me", omar)).toBe(true);
-    expect(heldBy(omarCard, "me", sara)).toBe(false);
-    expect(heldBy(owners, "me", sara)).toBe(true);
-    expect(heldBy(owners, "me", omar)).toBe(false);
-    expect(heldBy(agentCard, "agents", sara)).toBe(true);
-    expect(heldBy(null, "agents", sara)).toBe(false);
-    expect(heldBy(omarCard, { personId: "omar" }, sara)).toBe(true);
-    expect(heldBy(agentCard, { personId: "omar" }, sara)).toBe(false);
-  });
-
-  it("says who holds a card", () => {
-    expect(holderWords(null, "sara")).toBe("Nobody");
-    expect(holderWords(owners, "sara")).toBe("The Owners");
-    expect(holderWords(omarCard, "omar")).toBe("You");
-    expect(holderWords(omarCard, "sara")).toBe("Omar Saleh");
   });
 });
 

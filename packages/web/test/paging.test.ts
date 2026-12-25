@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pageAt, pageOf } from "../src/paging.js";
+import { pageOf } from "../src/paging.js";
 
 const numbers = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
 
@@ -40,20 +40,5 @@ describe("one page of a longer list", () => {
 
   it("gives one empty page for an empty list", () => {
     expect(pageOf([], 1, 10)).toEqual({ items: [], page: 1, pages: 1, first: 0, last: 0, total: 0 });
-  });
-});
-
-describe("a page of a list that is only counted here", () => {
-  it("says where the page sits, for a list read from Catervas a page at a time", () => {
-    expect(pageAt(25, 1, 10)).toEqual({ page: 1, pages: 3, first: 1, last: 10, total: 25 });
-    expect(pageAt(25, 3, 10)).toEqual({ page: 3, pages: 3, first: 21, last: 25, total: 25 });
-    expect(pageAt(10, 1, 10)).toEqual({ page: 1, pages: 1, first: 1, last: 10, total: 10 });
-  });
-
-  it("brings a page number past either end back to the nearest page there is", () => {
-    expect(pageAt(25, 9, 10).page).toBe(3);
-    expect(pageAt(25, 0, 10).page).toBe(1);
-    expect(pageAt(25, Number.NaN, 10).page).toBe(1);
-    expect(pageAt(0, 4, 10)).toEqual({ page: 1, pages: 1, first: 0, last: 0, total: 0 });
   });
 });

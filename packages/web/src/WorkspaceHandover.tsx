@@ -4,7 +4,7 @@ import { store } from "./store";
 import { Button, FIELD } from "./ui";
 
 /**
- * Hand the workspace over to its client when the work ends (card kcard_81607cadb1): first download the whole workspace
+ * Hand the workspace over to its client when the work ends: first download the whole workspace
  * as one zip file of ordinary files for the client, then close the workspace with its agents and sign-ins. Closing
  * asks for the workspace's name, because nothing of it is kept after.
  */

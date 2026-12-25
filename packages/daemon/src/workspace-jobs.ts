@@ -108,9 +108,6 @@ const jobSchema = {
   },
 } as const;
 
-/** The steps of a job, as create_job takes them. */
-export const JOB_STEPS_SCHEMA = jobSchema.steps;
-
 export const JOB_TOOLS = [
   {
     name: "list_jobs",
@@ -183,7 +180,6 @@ export interface JobCaller {
 }
 
 type Args = Record<string, unknown>;
-
 
 function text(args: Args, name: string, optional = false): string | undefined {
   const value = args[name];
