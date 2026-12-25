@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { DEFAULT_OWNER } from "@catervas/core";
 import { CatervasError } from "./errors.js";
-import { holdsNothing, nearestPassage, searchPages, searchWords, useWhenOf, type KnowledgePage, type PageFound, type SearchablePage } from "./page-search.js";
+import { holdsNothing, nearestPassage, placeOfPassage, searchPages, searchWords, useWhenOf, withPassage, type KnowledgePage, type PageFound, type SearchablePage } from "./page-search.js";
 import { newId } from "./names.js";
 import type { ItemRecord, Store } from "./store.js";
 import type { PageChange, VersionInfo } from "./page-store.js";
@@ -1466,14 +1466,15 @@ export class WorkspaceItems extends EventEmitter<{
 
   /**
    * Replace one exact passage with another, on the newest version, as read_page gives it, so that a passage copied
-   * with the lines of the pages inside is found too; those lines are left out again when it is saved.
+   * with the lines of the pages inside is found too; those lines are left out again when it is saved. A passage that
+   * differs only in the spaces inside its lines, as a row of a table does, is found as well.
    */
   editPage(groupId: string, idOrName: string, find: string, replace: string, by: string): WorkspaceItem {
     const record = this.resolve(groupId, idOrName, "page");
     const markdown = this.readMarkdownOf(record);
     if (find === "") throw new CatervasError(400, "Say which passage to replace.");
-    const first = markdown.indexOf(find);
-    if (first < 0) {
+    const place = placeOfPassage(markdown, find);
+    if (place === null) {
       const near = nearestPassage(markdown, find);
       const hint =
         near === null
@@ -1483,11 +1484,10 @@ export class WorkspaceItems extends EventEmitter<{
             : ` The nearest line is: "${near.passage}". Read the page again and copy the passage exactly.`;
       throw new CatervasError(404, `That passage is not in "${record.name}".${hint}`);
     }
-    if (markdown.indexOf(find, first + 1) >= 0) {
+    if (place === "many") {
       throw new CatervasError(409, `That passage appears more than once in "${record.name}". Include more of the text around it so it appears only once.`);
     }
-    const next = markdown.slice(0, first) + replace + markdown.slice(first + find.length);
-    return this.saveMarkdown(record, next, by, record.revision);
+    return this.saveMarkdown(record, withPassage(markdown, place, find, replace), by, record.revision);
   }
 
   /** Add Markdown at the end of a page's text. */

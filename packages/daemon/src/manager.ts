@@ -120,6 +120,7 @@ import { SKILL_TEXT, isInside, readSkill, skillInstructions, type SkillContents 
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
+import { GuideReads } from "./guide-reads.js";
 import { changedGuideLines, guidesTold, projectContextLines, runNote, workspaceNote, type GuidesTold, type ProjectContext, type OverviewThread } from "./workspace-context.js";
 import { generateName, newId } from "./names.js";
 import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
@@ -1339,12 +1340,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /** Keep delivery receipts in the live agent, never in shared project memory. */
+  /** Keep delivery receipts with the thread, never in shared project memory. */
   private contextSession(agentId: string, sessionId: string) {
     const sessions = this.liveState(agentId).contextSessions;
     let session = sessions.get(sessionId);
     if (!session) {
-      session = { guides: new Map() };
+      session = { guides: sessionId === "" ? new Map() : new GuideReads(this.store, agentId, sessionId) };
       sessions.set(sessionId, session);
     }
     return session;
@@ -3802,7 +3803,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         "fi",
         // The repository gh works on is the one named after -R or --repo, or after "gh repo clone", "view" or
         // "fork", such as "gh repo clone catervas/site" run in a folder that is no checkout yet. Otherwise it is the
-        // one gh is run in, as its remote "origin" names it. Catervas hands the sign-in only when that repository
+        // one gh is run in, as its remote "origin" names it, or the one in the address of "gh api". Catervas hands the sign-in only when that repository
         // is one the workspace chose, or when the workspace has not chosen.
         "repo=",
         "prev=",
@@ -3816,6 +3817,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         "fi",
         'if [ -z "$repo" ]; then',
         "  repo=$(git remote get-url origin 2>/dev/null)",
+        "fi",
+        // Outside a checkout, "gh api repos/catervas/site/pulls" names the repository in its address. A name in braces
+        // is one that gh fills in from a checkout.
+        'if [ -z "$repo" ] && [ "$1" = api ]; then',
+        '  for arg in "$@"; do',
+        '    case "$arg" in',
+        "      *{*) ;;",
+        "      repos/*/*|/repos/*/*)",
+        "        rest=${arg#/}",
+        "        rest=${rest#repos/}",
+        "        name=${rest#*/}",
+        "        repo=${rest%%/*}/${name%%[/?]*}",
+        "        break ;;",
+        "    esac",
+        "  done",
         "fi",
         // An address such as https://github.com/catervas/site or git@github.com:catervas/site.git, or HOST/OWNER/REPO as gh
         // also accepts it, leaves only catervas/site.

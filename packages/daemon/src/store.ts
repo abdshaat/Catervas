@@ -2005,6 +2005,14 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (system_id, target, number)
   );
   CREATE INDEX IF NOT EXISTS design_systems_versions_group ON design_systems_versions(group_id);`,
+  // The version of each required guide that a thread has read, so that a restart does not ask for it again.
+  `CREATE TABLE IF NOT EXISTS session_guides (
+    agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    page_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    PRIMARY KEY (agent_id, session_id, page_id)
+  ) WITHOUT ROWID;`,
 ];
 
 /** How many steps this version knows for the layout of the data. */
@@ -2595,6 +2603,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   interrupted_turns: "agent",
   session_activity: "agent",
   session_choices: "agent",
+  session_guides: "agent",
   sessions: "agent",
   team_accepted: "agent",
   thread_marks: "agent",
