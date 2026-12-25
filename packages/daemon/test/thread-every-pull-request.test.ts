@@ -419,9 +419,9 @@ describe("what a thread keeps, as GitHub tells it", () => {
     expect(request.id).toBeTruthy();
   });
 
-  it("does not settle a request that the person opened again from its old merge", async () => {
+  it.each(["", "-x"])("does not settle a request that the person opened again from its old merge, on the branch with the ending '%s'", async (ending) => {
     const request = world.threads.add("alice", s, "Fix it", true);
-    world.open(16, `catervas/${s}-x`);
+    world.open(16, `catervas/${s}${ending}`);
     await world.look();
     world.change(16, "merged");
     await world.look();

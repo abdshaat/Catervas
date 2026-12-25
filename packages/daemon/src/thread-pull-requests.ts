@@ -72,6 +72,8 @@ export class ThreadPullRequests {
   /** How far each workspace read each repository's pull requests, in GitHub's own time. */
   private readonly scanned = new Map<string, number>();
   private expected: Expected[] = [];
+  /** The pull requests that this look found first, as "<conversation> <address>". */
+  private readonly fresh = new Set<string>();
 
   constructor(
     private readonly store: Store,
@@ -107,6 +109,7 @@ export class ThreadPullRequests {
     this.going = true;
     for (const [key, until] of this.retryAt) if (until <= this.now()) this.retryAt.delete(key);
     try {
+      this.fresh.clear();
       await this.readHistory();
       // First, so that a request with a second open pull request does not settle at the merge of the first.
       await this.scan();
@@ -242,6 +245,7 @@ export class ThreadPullRequests {
     if (next !== before) this.store.setSessionRemote(agentId, sessionId, next);
     // A request that the person opened again let go of its merged pull requests: only a new one, or one that still waits, counts.
     const isNew = !pullsOf(before).some((pull) => samePull(pull.url, mark.url));
+    if (isNew) this.fresh.add(`${sessionId} ${mark.url.toLowerCase()}`);
     if (isNew || mark.state === "open" || mark.state === "draft") this.threads.linkFound(agentId, sessionId, mark.url, mark.state, mark.openedAt ?? 0);
     if (next !== before) this.host.changed?.(agentId, sessionId);
   }
@@ -359,7 +363,12 @@ export class ThreadPullRequests {
       // GitHub dates have second precision. Do not reuse a previous change in this thread.
       if (!code && !item.createdAt) continue;
       if (item.createdAt && item.createdAt + 999 < createdAt) continue;
-      if (!pulls.some(pull => pull.url.toLowerCase() === item.pull.url.toLowerCase())) pulls.push(item.pull);
+      if (pulls.some(pull => samePull(pull.url, item.pull.url))) continue;
+      // A request that the person opened again let go of its finished pull requests, and they must not settle it again.
+      const finished = item.pull.state === "merged" || item.pull.state === "closed";
+      const known = pullsOf(this.store.getSession(agentId, sessionId)?.remote).some(pull => samePull(pull.url, item.pull.url));
+      if (finished && known && !this.fresh.has(`${sessionId} ${item.pull.url.toLowerCase()}`)) continue;
+      pulls.push(item.pull);
     }
     if (!pulls.length) return;
     // Each linked pull request that is not merged or closed yet, or that GitHub was never asked about.
