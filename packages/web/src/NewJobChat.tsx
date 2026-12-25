@@ -1,12 +1,14 @@
 import { Chooser } from "./Chooser";
 import { ArrowUp, CalendarClock, Flag, ListOrdered, Play, Square } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { PLAN_WARNINGS } from "@catervas/core";
 import type { AgentView, JobDetail } from "@catervas/daemon";
 import { Chat } from "./Chat";
 import { modelChoices } from "./JobExtras";
 import { BackToJobs, EFFORT_HELP, KindLabel, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { DAY_CHOICES, dayChoice, draftOf, jobLine, numbers, previewOf, routeSummary, SHORT_DAYS } from "./jobEdit";
 import { finishedCalls, jobMadeIn, newJobMessage, settingsFix, firstRunner, writerFor, type JobChatSettings } from "./newJobChatLogic";
+import { PlanWarning } from "./PlanWarning";
 import { store, useCatervas } from "./store";
 import { Button } from "./ui";
 
@@ -410,6 +412,7 @@ function JobSteps({
           </Button>
         )}
       </div>
+      {detail.pullRequestComment && <PlanWarning warning={PLAN_WARNINGS.otherPeople} />}
       {!detail.on && <p className="text-[12px] text-ink-3">It stays switched off until you switch it on, so it does not run before you have checked its steps.</p>}
       {fixed && <p className="text-[12px] text-ink-3">The agent did not use all of your settings, so Catervas set the job to the ones you chose.</p>}
       {problem && <p className="text-[12px] text-fail-ink">{problem}</p>}

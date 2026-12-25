@@ -333,6 +333,8 @@ Catervas looks for new comments once a minute. The new comments on one pull requ
 - Only a comment from the repository's owner, a member of the organisation that owns it, or a person invited to work on it wakes the job. On a public repository anyone can comment, and a stranger's comment starts no run.
 - A comment from the workspace's own GitHub account never wakes the job. The workspace's agents comment as that account, so one run cannot start the next one. If you comment as the same account, your comment starts no run either.
 
+If the agent uses your Claude or ChatGPT plan, the comments of other people use that plan. This can break the maker's rules. See [Risks for your account](/guide/signing-in#risks-for-your-account).
+
 Comments made while Catervas is off start no run. A job starts at most 20 runs in an hour, and one run at a time.
 
 ### Jobs that woke when an email arrived
