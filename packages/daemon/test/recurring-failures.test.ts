@@ -54,6 +54,8 @@ describe("a required guide that the thread has read (184 refusals)", () => {
     agent = await agentIn("Rules");
   });
 
+  /** What the answer holds only when the page was made. */
+  const made = (name: string) => `"name": "${name}"`;
   const rules = (name: string, rule: string) => ({ name, markdown: `Use when: every task\n\n## Rules\n\n- ${rule}` });
 
   it("stays read after the agent, or Catervas itself, starts again", async () => {
@@ -61,16 +63,16 @@ describe("a required guide that the thread has read (184 refusals)", () => {
     await tool(id, "create_guide", rules("Paint rules", "Use blue."));
     await tool(id, "read_artifact", { artifact: "Paint rules" });
     const write = () => tool(id, "create_page", { name: "A receipt" });
-    expect(await write()).toContain("page_");
+    expect(await write()).toContain(made("A receipt"));
 
     await client.call("POST", `/api/agents/${agent.id}/restart`);
-    expect(await write()).not.toContain("Read the required guide");
+    expect(await write()).toContain(made("A receipt"));
 
+    const port = Number(new URL(client.daemon.url).port);
     await client.daemon.close();
-    client = await boot(home, undefined, settings());
-    // Its agents live on, but hold the address of the one that stopped.
-    await client.call("POST", `/api/agents/${agent.id}/restart`);
-    expect(await write()).not.toContain("Read the required guide");
+    // At the same address, which its agents hold: they live on while Catervas starts again.
+    client = await boot(home, undefined, { ...settings(), port });
+    expect(await write()).toContain(made("A receipt"));
   });
 
   it("shows only the changed lines when it changed while Catervas was off for the thread", async () => {
@@ -80,7 +82,7 @@ describe("a required guide that the thread has read (184 refusals)", () => {
     await client.call("POST", `/api/agents/${agent.id}/restart`);
     const refused = await tool(reader, "create_page", { name: "A second receipt" });
     expect(refused).toContain("New or changed lines:\n- Use red.");
-    expect(await tool(reader, "create_page", { name: "A second receipt" })).toContain("page_");
+    expect(await tool(reader, "create_page", { name: "A second receipt" })).toContain(made("A second receipt"));
   });
 
   it("is forgotten with /compact, which takes its text out of the conversation, also after a restart", async () => {
@@ -116,7 +118,7 @@ describe("a passage of a table that is copied without the spaces that fill its c
     const read = await page("Steps");
     // The columns are filled with spaces, so the row as an agent writes it is not there letter for letter.
     expect(await read()).not.toContain("| 10 | The agent |");
-    expect(await edit("Steps", "| 10 | The agent |", "| 10 | The reviewer |")).not.toContain("That passage is not in");
+    expect(await edit("Steps", "| 10 | The agent |", "| 10 | The reviewer |")).toContain('"version": 2');
     const now = await read();
     expect(now).toMatch(/\| 10 +\| The reviewer +\|/);
     expect(now).toMatch(/\| 1 +\| The owner presses the button \|/);
@@ -126,7 +128,7 @@ describe("a passage of a table that is copied without the spaces that fill its c
 
   it("changes a whole table, whatever the length of the line under its head", async () => {
     const read = await page("Whole");
-    expect(await edit("Whole", table.slice("Before.\n\n".length, -"\n\nAfter.".length), "No table.")).not.toContain("That passage is not in");
+    expect(await edit("Whole", table.slice("Before.\n\n".length, -"\n\nAfter.".length), "No table.")).toContain('"version": 2');
     expect((await read()).trim()).toBe("Before.\n\nNo table.\n\nAfter.");
   });
 
