@@ -144,6 +144,7 @@ const AddEcosystemBody = z.object({
 });
 const CloneBody = z.object({ fullName: z.string() });
 const DiscordBody = z.object({ token: z.string().min(1) });
+const DiscordOwnerBody = z.object({ ownerId: z.string().min(1).max(100) });
 /** Only the page route takes a kind. Sheets have their own route. */
 const NewItemBody = z.object({
   kind: z.literal("page", { error: "This route makes pages only. Use the sheets route for a sheet." }),
@@ -511,6 +512,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.put("/api/discord", async (request) =>
     options.discord.connect(DiscordBody.parse(request.body).token),
   );
+  routes.post("/api/discord/owner", async (request) => options.discord.confirmOwner(DiscordOwnerBody.parse(request.body).ownerId));
   routes.delete("/api/discord", async () => options.discord.disconnect());
 
   // Voice typing: the dashboard sends a recording, as raw bytes with its own

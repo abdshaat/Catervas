@@ -68,6 +68,8 @@ export async function runChecks(
   if (link.state === "on") add("ok", `Discord is connected, in the server ${link.serverName}.`);
   else if (link.state === "waiting") {
     add("note", "The Discord bot is connected but has not been invited into a server yet.");
+  } else if (link.state === "confirming") {
+    add("note", `The Discord bot is in the server ${link.serverName}, but it obeys nobody until you confirm the server's owner on the Discord page.`);
   } else if (link.problem) add("problem", `Discord is not connected: ${link.problem}`);
   else add("note", "Discord is not connected. It is optional, and is set up in the dashboard.");
   if (link.state === "on" && link.problem) add("problem", link.problem);

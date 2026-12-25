@@ -410,7 +410,7 @@ class Store {
     notices: {},
     jobStatuses: [],
     goals: {},
-    discord: { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null },
+    discord: { state: "off", botName: null, serverName: null, ownerId: null, ownerName: null, inviteUrl: null, problem: null },
     voice: null,
     firstUse: null,
     askingFirstUse: false,
@@ -786,7 +786,7 @@ class Store {
     void extra("skills", "/api/skills", []);
     void extra("skillCatalog", "/api/skill-catalog", []);
     void extra("github", "/api/github", { available: false, accounts: [] });
-    void extra("discord", "/api/discord", { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null });
+    void extra("discord", "/api/discord", { state: "off", botName: null, serverName: null, ownerId: null, ownerName: null, inviteUrl: null, problem: null });
     void extra("voice", "/api/voice", null);
     void extra("jobStatuses", "/api/jobs", []);
     void extra("firstUse", "/api/first-use", null);
@@ -2228,6 +2228,13 @@ class Store {
     const discord = await this.attempt(() => call<DiscordStatus>("PUT", "/api/discord", { token }));
     if (discord) this.set({ discord });
     return discord !== undefined;
+  }
+
+  /** The person says that the Discord account which owns the server is theirs, so that the bot obeys it. */
+  async confirmDiscordOwner(ownerId: string): Promise<void> {
+    const discord = await this.attempt(() => call<DiscordStatus>("POST", "/api/discord/owner", { ownerId }));
+    if (discord) this.set({ discord });
+    else await this.refreshDiscord();
   }
 
   async disconnectDiscord(): Promise<void> {

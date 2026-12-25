@@ -104,6 +104,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/backups": machine,
   "GET /api/discord": machine,
   "PUT /api/discord": machine,
+  "POST /api/discord/owner": machine,
   "DELETE /api/discord": machine,
   "GET /api/first-use": machine,
   "PUT /api/first-use": machine,
