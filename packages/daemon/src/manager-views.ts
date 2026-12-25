@@ -190,8 +190,7 @@ export class ManagerViews {
     const reported = running && current ? live?.threadOptions.get(session.id)?.filter((option) => !hidden.includes(option.id)) : undefined;
     const threadOptions = reported && reported.length > 0 ? reported : undefined;
     const model = (threadOptions ?? record.options).find(option => option.category === "model" || option.id === "model");
-    const pause = choices[MODEL_CHECK] || ["claude-code", "codex"].includes(record.spec.harness.id)
-      ? modelPause(choices, model) : undefined;
+    const pause = modelPause(choices, model);
     const { [MODEL_CHECK]: _check, ...visible } = choices;
     return {
       status: asked ? "waiting" : working ? "working" : session.title !== null ? "done" : null,

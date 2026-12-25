@@ -4689,17 +4689,19 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private requireModel(record: AgentRecord, sessionId: string) {
     const id = record.spec.id;
     const choices = this.store.sessionChoices(id, sessionId);
-    if (!choices[MODEL_CHECK] && !["claude-code", "codex"].includes(record.spec.harness.id)) return;
     const option = this.live.get(id)?.threadOptions.get(sessionId)?.find(isModelOption) ?? record.options.find(isModelOption);
+    // A thread from before the check has nothing to check where its program offers no model, or where the agent runs on
+    // the Model center: there the thread's model is its entry of the chat's model list.
+    if (!choices[MODEL_CHECK] && (!option || this.modelPicks(record.spec) !== undefined)) return;
     const pause = modelPause(choices, option);
     if (pause) {
-      const reason = pause.reported ? `The program reported ${pause.reported}.` : "Confirm the model for this thread.";
+      const reason = pause.reported ? `The program reported ${pause.reported}.` : "The program did not confirm the model.";
       throw new CatervasError(412, `Message paused. ${reason} Choose a model before you continue.`);
     }
     const configId = option?.id ?? "model";
     const value = choices[configId];
     if (value) return { configId, value };
-    if (choices[MODEL_CHECK]) throw new CatervasError(412, "Confirm the model for this thread.");
+    if (choices[MODEL_CHECK]) throw new CatervasError(412, "Choose a model for this thread.");
   }
 
   /** Whether a thread goes on only after the person chooses its model. */
@@ -4733,6 +4735,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (current?.value !== choice.value || this.record(agentId).epoch !== session.epoch) {
         throw new CatervasError(412, "The thread changed. Send the message again.");
       }
+      // The program confirmed the saved model of a thread from before the check, so the thread is watched from now on.
+      if (!this.store.sessionChoices(agentId, id)[MODEL_CHECK]) this.store.setSessionChoice(agentId, id, MODEL_CHECK, READY);
     } finally {
       this.checkingModel.delete(id);
     }

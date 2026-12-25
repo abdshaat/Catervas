@@ -13,7 +13,6 @@ import {
   needsWords,
   OWNERS_COMMANDS,
   readCommand,
-  startMenu,
   takesFiles,
   unknownCommand,
   type CommandChoice,
@@ -78,7 +77,6 @@ export interface SlashMenu {
   answer: ReactNode;
   /** What the message box needs so that a screen reader follows the list. */
   aria: Record<string, string | boolean | undefined>;
-  button: { pressed: boolean; disabled: boolean; press: () => void };
 }
 
 /** The "/" menu of a message box, with the commands that Catervas runs itself. The rules are in slashCommands.ts. */
@@ -383,13 +381,6 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
     aria: shown
       ? { role: "combobox", "aria-expanded": true, "aria-controls": id, "aria-activedescendant": `${id}-${pick}`, "aria-autocomplete": "list" }
       : {},
-    button: {
-      pressed: text === "/" && open,
-      disabled: !on || (text.trim() !== "" && text !== "/"),
-      press: () => {
-        write(text === "/" && open ? "" : startMenu(text));
-      },
-    },
   };
 }
 

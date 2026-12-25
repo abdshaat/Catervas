@@ -53,10 +53,13 @@ A message that you write in Discord or Slack while the agent works goes into the
 
 ### Giving an agent a file
 
-You can attach a file to a message in two ways:
+You can attach a file to a message in three ways:
 
 - Press the **+** button beside the message box and choose a file.
 - Drag a file from your computer onto the chat.
+- Copy a picture or a file, then press Ctrl+V in the chat. On a Mac, press Command+V.
+
+Ctrl+V is the quick way to send a screenshot. Take the screenshot, go back to Catervas and press Ctrl+V. Catervas names the picture "Pasted picture.png" and attaches it to your message. You do not need to click the message box first, unless the cursor is in another box. If you copy cells from Excel or text from another program, Ctrl+V pastes the text.
 
 While you hold a file over the chat, a dashed frame says that you can drop it there. The message box on a workspace's Home takes files in the same way.
 
@@ -183,7 +186,7 @@ If you disable **Continue after reset**, paused threads wait for your next messa
 
 Claude Code can shorten a conversation after a reply ends. This automatic step leaves the chat idle. If Claude Code prints a notice after this step, the notice shows in the chat, and the chat stays idle. If you send `/compact` yourself, the chat shows the step.
 
-Agent programs understand short commands at the start of a message. An example is `/compact`, which shortens a long conversation. Type `/` in the message box, or press the button with the slash. A list of commands and skills then shows. The box on Home has the same list, and so does the chat of a stopped agent. A command wakes a stopped agent, as a message does.
+Agent programs understand short commands at the start of a message. An example is `/compact`, which shortens a long conversation. Type `/` in the message box. A list of commands and skills then shows. The box on Home has the same list, and so does the chat of a stopped agent. A command wakes a stopped agent, as a message does.
 
 Type more letters to find a command by the start of its name, or by the start of a word in its name. For example, `/rev` finds `/code-review`. The commands that you use most come first.
 
@@ -433,7 +436,7 @@ Every agent has the soul, for every agent program. An agent that already runs ta
 
 Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, after the agent opens its first conversation. The keys and plans come from each agent's Model center, so these options hold no key and no account. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
 
-**Default (automatic)** lets the program choose a model. For Codex, this choice restores the model that Codex supplied when the thread opened or resumed. For a named model, Catervas asks the program to confirm your choice before each message. An older thread can ask you to confirm its model once.
+**Default (automatic)** lets the program choose a model. For Codex, this choice restores the model that Codex supplied when the thread opened or resumed. For a named model, Catervas asks the program to confirm your choice before each message.
 
 The reply shows the model identifier if the program supplies one. **Model unverified** means that Catervas has no such evidence. If the reply names a different model, Catervas pauses the next message. The previous reply can still count towards your usage.
 

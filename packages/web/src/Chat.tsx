@@ -2,7 +2,7 @@ import { AutomaticNotice } from "./AutomaticMessages";
 import { MailApproval } from "./MailApproval";
 import { MailDrafts } from "./MailDrafts";
 import { conversationNote } from "./agentWords";
-import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, SquareSlash, X, ArrowDown } from "lucide-react";
+import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
@@ -26,6 +26,7 @@ import {
 } from "./chatLogic";
 import { Chooser } from "./Chooser";
 import { Markdown } from "./Markdown";
+import { usePastedFiles } from "./pastedFiles";
 import { useSlashMenu } from "./SlashMenu";
 import { useVoiceInput, type VoiceInput } from "./speech";
 import { threadEvents } from "./arrivedEvents";
@@ -963,12 +964,11 @@ function ModelPause({ agent, session, cancel }: { agent: AgentView; session: Ses
   return (
     <aside role="alert" className="mb-2 rounded-xl border border-line p-3 text-[13px] text-ink-2 [overflow-wrap:anywhere]">
       <strong className="text-ink">Message paused</strong>
-      <p className="my-1">{pause.legacy ? "Confirm the model for this older thread once." :
-        pause.reported ? `You chose ${requested?.name ?? pause.wanted}. The program reported ${reported?.name ?? pause.reported}.` :
+      <p className="my-1">{pause.reported ? `You chose ${requested?.name ?? pause.wanted}. The program reported ${reported?.name ?? pause.reported}.` :
         "The program did not confirm the model. Choose a model to continue."}</p>
       <div className="flex flex-wrap gap-2">
         {requested && <button className={button} disabled={disabled} onClick={() => void choose(requested.value)}>
-          {pause.legacy ? "Confirm" : "Retry"} {requested.name}
+          Retry {requested.name}
         </button>}
         {reported && reported.value !== requested?.value && <button className={button} disabled={disabled} onClick={() => void choose(reported.value)}>Use {reported.name}</button>}
         <button className={button} disabled={pending} onClick={cancel}>Cancel</button>
@@ -1058,6 +1058,8 @@ function Composer({
   useEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches && box.current && !box.current.disabled) box.current.focus({ preventScroll: true });
   }, [agent.id]);
+  // A screenshot or a file that was copied is attached with Ctrl+V.
+  usePastedFiles(box, writable, attached, onChosen);
   // Where the cursor was, so spoken words land there even if the box lost focus.
   const selection = useRef<[number, number] | null>(null);
 
@@ -1245,23 +1247,11 @@ function Composer({
           iconOnly
           variant="quiet"
           aria-label="Attach a file"
-          title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the chat.`}
+          title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the chat, or paste a copied one.`}
           disabled={!writable}
           onClick={() => chooser.current?.click()}
         >
           <Plus size={16} aria-hidden />
-        </Button>
-        <Button
-          iconOnly
-          variant="quiet"
-          aria-label="Commands"
-          title="Show the commands and skills. You can also type /."
-          aria-pressed={slash.button.pressed}
-          disabled={slash.button.disabled}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={slash.button.press}
-        >
-          <SquareSlash size={16} aria-hidden />
         </Button>
         <label htmlFor="message" className="sr-only">
           Message to {agent.name}
