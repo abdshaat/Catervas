@@ -354,7 +354,7 @@ function JobRow({ owner, job, agents, now, need }: { owner: JobsOwner; job: JobS
           </p>
           <span className="flex gap-1.5">
             {newest.sessionId && newest.agentId && (
-              <Button dense onClick={() => store.selectSession(newest.agentId!, newest.sessionId!)}>
+              <Button dense onClick={() => openChat(newest.agentId!, newest.sessionId!)}>
                 Open the run
               </Button>
             )}
@@ -391,7 +391,7 @@ function JobRow({ owner, job, agents, now, need }: { owner: JobsOwner; job: JobS
           )}
           <span className="ml-auto flex gap-1">
             {newest.sessionId && newest.agentId && (
-              <Button dense variant="quiet" icon={<Eye size={13} aria-hidden />} onClick={() => store.selectSession(newest.agentId!, newest.sessionId!)}>
+              <Button dense variant="quiet" icon={<Eye size={13} aria-hidden />} onClick={() => openChat(newest.agentId!, newest.sessionId!)}>
                 Watch
               </Button>
             )}
@@ -413,6 +413,12 @@ function JobRow({ owner, job, agents, now, need }: { owner: JobsOwner; job: JobS
       )}
     </li>
   );
+}
+
+/** Open a run's conversation: go to its agent, and choose the conversation there. Choosing alone leaves the Schedule open. */
+function openChat(agentId: string, sessionId: string): void {
+  void store.selectAgent(agentId);
+  store.selectSession(agentId, sessionId);
 }
 
 /** The words at the right of a row: when it wakes next, or how its run stands. */
@@ -471,7 +477,7 @@ function EveryRun({ jobs, onClose }: { jobs: JobSummary[]; onClose: () => void }
               <button
                 type="button"
                 disabled={!run.sessionId || !run.agentId}
-                onClick={() => run.sessionId && run.agentId && store.selectSession(run.agentId, run.sessionId)}
+                onClick={() => run.sessionId && run.agentId && openChat(run.agentId, run.sessionId)}
                 className="flex w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left text-[13px] hover:bg-hover disabled:hover:bg-transparent"
               >
                 <i aria-hidden className={`size-2 shrink-0 rounded-full ${MARK_TONE[bar]}`} />
