@@ -152,11 +152,6 @@ export class GitHub {
     return this.clientId() !== null;
   }
 
-  /** Learn which app the sign-in uses, where that comes from Catervas's sign-in relay. It is asked when it is needed. */
-  async learn(): Promise<void> {
-    await this.config.refresh?.();
-  }
-
   /** True when GitHub sign-in is shown: there is an app, or the person can register one first. */
   get offered(): boolean {
     return this.config.settable === true || this.available;
@@ -282,7 +277,7 @@ export class GitHub {
 
   /** Begin a sign-in. The returned code is shown to the user; Catervas waits for GitHub in the background. */
   async begin(): Promise<SignInAttempt> {
-    await this.learn();
+    await this.config.refresh?.();
     const clientId = this.clientId();
     if (clientId === null) {
       throw new CatervasError(

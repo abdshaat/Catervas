@@ -454,11 +454,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   );
   routes.get("/api/runtimes", async () => manager.runtimeTypes());
 
-  routes.get("/api/doctor", async () => {
-    // A moment only: the page must also open where catervas.com cannot be reached.
-    await Promise.race([github.learn(), new Promise((resolve) => setTimeout(resolve, 2_000).unref())]);
-    return runChecks(manager, github, options.discord, options.webDir !== null, options.updates?.news());
-  });
+  routes.get("/api/doctor", async () => runChecks(manager, github, options.discord, options.webDir !== null, options.updates?.news()));
   // What Catervas last learned about a newer release. It never asks GitHub here: the daily check does.
   routes.get("/api/update", async () => options.updates?.news() ?? NO_UPDATE_NEWS);
   // The Update button. The update is a program of its own that stops this Catervas, so this answers at once.
@@ -1632,9 +1628,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     });
   });
 
-  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
+  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", (request, reply) => {
     reply.header("cache-control", "no-store");
-    if (manager.rights.mayReachMachine(personOf(request).id)) await manager.mail.learnWays();
     const status = (provider: "gmail" | "outlook") => {
       const person = personOf(request).id;
       const s = manager.mailScope(request.params.id, person, provider);

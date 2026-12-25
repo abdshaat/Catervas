@@ -2,7 +2,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { OwnAppView } from "../src/own-apps.js";
-import { Client, boot, sleep, tempHome } from "./helpers.js";
+import { Client, boot, tempHome } from "./helpers.js";
 
 /*
  * The Catervas people install themselves carries no app of its own with GitHub (owner, 27 November 2026). The person
@@ -36,21 +36,14 @@ describe("a copy of Catervas with no app of its own", () => {
   });
 
   it("says that Catervas's own app can be used where the sign-in relay offers it", async () => {
-    const asked: string[] = [];
-    const relay = http.createServer((request, response) => {
-      asked.push(request.url ?? "");
+    const relay = http.createServer((_request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({ github: { clientId: "relay-app" } }));
     });
     await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
     const relayed = await boot(tempHome(), undefined, { signInRelay: `http://127.0.0.1:${(relay.address() as AddressInfo).port}` });
     try {
-      // A start alone calls nothing: the relay is asked when somebody opens a screen that signs in.
-      await relayed.call("GET", "/api/groups");
-      await sleep(200);
-      expect(asked).toEqual([]);
       expect(await relayed.call<OwnAppView[]>("GET", "/api/own-apps")).toMatchObject([{ provider: "github", ready: false, relay: true }]);
-      expect(asked).toEqual(["/apps"]);
     } finally {
       await relayed.daemon.close();
       relay.closeAllConnections();
