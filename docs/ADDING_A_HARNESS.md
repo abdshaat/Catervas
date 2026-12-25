@@ -5,7 +5,7 @@ A harness is the program that wraps an AI model and gives it tools, such as Clau
 - It speaks the Agent Client Protocol (ACP), which is the common language Catervas uses to send a message to a harness and read its reply. Some harnesses speak it themselves; others have a small helper package that speaks it for them.
 - It can be told, through a variable in its environment, to keep its settings and state in a folder of Catervas's choosing. This is what lets two agents on the same harness share nothing.
 
-Catervas comes with two harnesses, Claude Code and Codex, and supports only these. This page is for a person who wants to try another one, or to add one to Catervas later.
+Catervas supports Claude Code, Codex and Antigravity CLI for Gemini. The Gemini adapter starts `agy` on this computer and uses a Gemini API key from the agent’s Model center. This page is for a person who wants to try another one, or to add one to Catervas later.
 
 A harness that meets the two conditions needs no code. It needs one file that describes it, called a manifest.
 

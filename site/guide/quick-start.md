@@ -1,5 +1,5 @@
 ---
-description: Five steps from nothing to the first task done by your own agent. Each step says what to do, what you see, and where to read more.
+description: Four steps to your first task. Each step says what to do, what you see, and where to read more.
 ---
 
 # Quick start
@@ -30,6 +30,8 @@ git clone https://github.com/abdshaat/Catervas.git
 cd Catervas
 scripts/start.sh
 ```
+
+If Catervas lists tools that you need, review the list. Type `y` and press Enter to approve the installation.
 
 **You see:** the terminal prints a link, and the dashboard opens in your browser.
 
