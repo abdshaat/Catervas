@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { withoutWorkspaceNote } from "@catervas/core";
 import { CONTINUE_AFTER_LIMIT_TEXT } from "../src/limit-resumes.js";
 import type { GroupView } from "../src/index.js";
@@ -14,7 +14,8 @@ import { boot, Client, sleep, tempHome } from "./helpers.js";
 let home: string;
 let client: Client;
 beforeAll(async () => { home = tempHome(); client = await boot(home); });
-afterAll(async () => { vi.restoreAllMocks(); await client.destroyAll(); await client.daemon.close(); fs.rmSync(home, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); });
+afterAll(async () => { await client.destroyAll(); await client.daemon.close(); fs.rmSync(home, { recursive: true, force: true }); });
 
 const LIMITED = "limited-if FAKE_ANTHROPIC_KEY";
 const manager = () => client.daemon.manager;
@@ -175,7 +176,7 @@ describe("Catervas is down when something happens", () => {
     expect(manager().limitResumes.claim(lost.id, seq())).toBe(true);
     expect(manager().limitResumes.claim(arrived.id, seq())).toBe(true);
     const { harnessSessionId } = (manager() as unknown as { store: { getSession(a: string, s: string): { harnessSessionId: string } } }).store.getSession(a.id, arrived.id);
-    await inside().client(a.id).request("session.prompt", { sessionId: harnessSessionId, text: "slow 60000" });
+    await inside().client(a.id).request("session.prompt", { sessionId: harnessSessionId, text: "stream 300 400" });
     await working(a.id, arrived);
     await restartCatervas();
     await continueOnce([lost]);
@@ -238,12 +239,12 @@ describe("something stands in the way of the continuation", () => {
     const [t, other] = [await thread(a.id), await thread(a.id)];
     await t.ask(LIMITED);
     a.clear();
-    await other.prompt("slow 60000");
+    await other.prompt("stream 300 400");
     await working(a.id, other);
     const first = manager().modelCenter.addKey(a.id, { key: "xai-earlier-in-the-order" });
     manager().modelCenter.setOrder(a.id, [first.id, a.main.id]);
     await continueOnce([t]);
-    expect(await other.sent()).toEqual(["slow 60000"]);
+    expect(await other.sent()).toEqual(["stream 300 400"]);
     expect(inside().liveState(a.id).busy.has(other.id)).toBe(true);
   });
 
