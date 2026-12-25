@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, type AgentView, type ChatKeyView, type Daemon, type OutsideChatView } from "../src/index.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
@@ -72,6 +72,11 @@ beforeAll(async () => {
   secret = await client.secretOf(agent.id);
 });
 
+// An agent has five keys at most, and the tests share one agent.
+afterEach(async () => {
+  for (const { id } of await client.call<ChatKeyView[]>("GET", `/api/agents/${agent.id}/chat-keys`)) await client.call("DELETE", `/api/agents/${agent.id}/chat-keys/${id}`);
+});
+
 afterAll(async () => {
   await client.destroyAll();
   await daemon.close();
@@ -117,6 +122,23 @@ describe("a key for the chat of one agent", () => {
     // The agent's own secret and Catervas's are not such a key.
     expect((await say(secret, "hi")).status).toBe(401);
     expect((await say(daemon.token, "hi")).status).toBe(401);
+  });
+
+  it("tells a program if its key works, before it writes anything", async () => {
+    const key = makeKey();
+    const look = () => outside<{ agent: { name: string; state: string } }>("GET", `/agent/${agent.id}/chat`, key);
+    expect((await look()).status).toBe(401);
+    await ask(key);
+    expect((await look()).status).toBe(401);
+    await answer(agent, "allow");
+    expect(await look()).toEqual({ status: 200, data: { agent: { name: agent.name, state: "running" } } });
+  });
+
+  it("goes to five programs at most", async () => {
+    for (let n = 0; n < 5; n++) await allowed(`Program ${n}`);
+    const { status, data } = await ask(makeKey(), "One too many");
+    expect(status).toBe(409);
+    expect(data.error).toContain("Remove one");
   });
 
   it("refuses a web page of another site", async () => {

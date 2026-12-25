@@ -208,6 +208,13 @@ export class OutsideChat {
     return sent;
   }
 
+  /** Whether a key works, and how its agent is, before the program wrote anything. */
+  look(agentId: string, presented: string | undefined): Pick<OutsideChatView, "agent"> {
+    this.keyOf(agentId, presented);
+    const { name, state } = this.manager.get(agentId);
+    return { agent: { name, state } };
+  }
+
   read(agentId: string, presented: string | undefined, thread: string, after: number | null): OutsideChatView {
     this.threadOf(this.keyOf(agentId, presented), thread);
     const agent = this.manager.get(agentId);
@@ -311,6 +318,7 @@ export function registerOutsideChat(routes: RouteTable, chat: OutsideChat): void
   const presented = (headers: Record<string, string | undefined>) => (headers.authorization ?? "").replace(/^Bearer\s+/i, "") || undefined;
   routes.post<Of>("/agent/:agentId/chat-keys", async (request) => chat.ask(request.params.agentId, presented(request.headers), request.body));
   routes.post<Of>("/agent/:agentId/chat", async (request, reply) => reply.code(202).send(await chat.say(request.params.agentId, presented(request.headers), request.body)));
+  routes.get<Of>("/agent/:agentId/chat", async (request) => chat.look(request.params.agentId, presented(request.headers)));
   routes.delete<Of>("/agent/:agentId/chat", async (request, reply) => {
     chat.leave(request.params.agentId, presented(request.headers));
     return reply.code(204).send();

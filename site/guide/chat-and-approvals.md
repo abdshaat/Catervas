@@ -201,6 +201,7 @@ The address of Catervas and the number of the agent are in `CATERVAS_DAEMON_URL`
 | --- | --- | --- |
 | `POST /agent/<agent>/chat-keys` with `name` and `fingerprint` | The agent, with `CATERVAS_AGENT_SECRET` | Asks you, and answers `waiting`, `open` or `refused`. Send it again to read your answer. |
 | `POST /agent/<agent>/chat` with `id`, `text` and, for an existing thread, `thread` | The program, with its key | Sends a message and gives the thread. A message with an `id` that Catervas already took is not sent again. |
+| `GET /agent/<agent>/chat` | The program | Tells if the key works, with the name and the state of the agent. |
 | `GET /agent/<agent>/chat/<thread>?after=<last>` | The program | Gives the latest turns, or only the state when nothing is new. |
 | `POST /agent/<agent>/chat/<thread>/stop` | The program | Stops the work of the agent in this thread. |
 | `DELETE /agent/<agent>/chat` | The program | Gives its access back. |
