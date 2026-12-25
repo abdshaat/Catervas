@@ -384,7 +384,26 @@ export class AgentData {
       this.db.prepare(`DELETE FROM thread_marks WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM thread_settles WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM session_choices WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
+      this.forgetGuidesRead(agentId, id);
     });
+  }
+
+  /** The guides a thread has read, each with the version it read. */
+  guidesRead(agentId: string, sessionId: string): [page: string, version: number][] {
+    const rows = this.db
+      .prepare(`SELECT page_id, version FROM session_guides WHERE agent_id = ? AND session_id = ?`)
+      .all(agentId, sessionId) as { page_id: string; version: number }[];
+    return rows.map((row) => [row.page_id, row.version]);
+  }
+
+  setGuideRead(agentId: string, sessionId: string, pageId: string, version: number): void {
+    this.db
+      .prepare(`INSERT OR REPLACE INTO session_guides (agent_id, session_id, page_id, version) VALUES (?, ?, ?, ?)`)
+      .run(agentId, sessionId, pageId, version);
+  }
+
+  forgetGuidesRead(agentId: string, sessionId: string): void {
+    this.db.prepare(`DELETE FROM session_guides WHERE agent_id = ? AND session_id = ?`).run(agentId, sessionId);
   }
 
   /** The choices a person made in one thread, such as its model, by the harness's option id. Empty for none. */

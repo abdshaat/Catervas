@@ -149,7 +149,8 @@ try {
   await question.getByRole("button", { name: "Remove", exact: true }).click();
   if (await until("the app is gone from Windows", 90_000, () => !fs.existsSync(program) && !running())) check("the app is gone from Windows", true);
   stop();
-  check("Windows does not list it any more", listed() === "");
+  // The removal deletes the program first and its line in the list a moment later (failed twice on 25 December 2026).
+  if (await until("Windows does not list it any more", 30_000, () => listed() === "")) check("Windows does not list it any more", true);
   check("the program is gone from Linux, and the work stays", inside("test -e ~/.local/share/catervas-app && echo there; test -d ~/.catervas && echo work") === "work");
 } catch (error) {
   failures.push(error.message.split("\n")[0]);

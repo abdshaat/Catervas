@@ -10,7 +10,7 @@ import { checksOf, namesOutside } from "../src/design-system-check.js";
 import { modulesOf } from "../src/design-system-modules.js";
 import { motionOutside, withAssets, type DesignEntry } from "../src/design-system.js";
 import { blocksToMarkdown, keepUnchanged, markdownToBlocks } from "../src/page-markdown.js";
-import { findSection, outlineOf, searchPages, useWhenOf } from "../src/page-search.js";
+import { findSection, outlineOf, placeOfPassage, searchPages, useWhenOf, withPassage } from "../src/page-search.js";
 import { tomlProblem } from "../src/settings-text.js";
 import { toSlack } from "../src/slack-format.js";
 import { CatervasError } from "../src/errors.js";
@@ -116,6 +116,14 @@ describe("a page of very many lines", () => {
     const ids = (text: string) => keepUnchanged(before, markdownToBlocks(text)).map((block) => before.findIndex(({ id }) => id === block.id));
     expect(ids("one\n\nnew\n\none\n\none\n\nthree")).toEqual([0, -1, 2, -1, 3]);
     expect(ids("three\n\none")).toEqual([3, -1]);
+  });
+});
+
+describe("a passage with very many spaces", () => {
+  it("is found and replaced in one pass", async () => {
+    const find = `a${many(" ")}b`;
+    const place = placeOfPassage("x a b y", find);
+    expect(await soon(() => withPassage("x a b y", place as { start: number; end: number }, find, "new"))).toBe("x new y");
   });
 });
 

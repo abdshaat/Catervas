@@ -1298,6 +1298,7 @@ function guidesReadNow(items: WorkspaceItems, groupId: string, reads: ReadonlyMa
  */
 export function requiredGuidesUnread(items: WorkspaceItems, groupId: string, reads: Map<string, number>, name: string): string | null {
   const changed: { id: string; version: number; text: string }[] = [];
+  const unread: string[] = [];
   for (const page of items.knowledgePages(groupId)) {
     if (!requiredGuide(page) || page.empty) continue;
     const version = items.pageVersionOf(groupId, page.id)?.version;
@@ -1311,8 +1312,12 @@ export function requiredGuidesUnread(items: WorkspaceItems, groupId: string, rea
         // An earlier version that cannot be read: the whole guide is asked for.
       }
     }
-    if (changes === null) return `Read the required guide ${page.id} in full with read_artifact (whole: true), then retry ${name}.`;
-    changed.push({ id: page.id, version: version!, text: `The required guide "${page.name}" (${page.id}) changed since you read it.\n${changes}` });
+    if (changes === null) unread.push(page.id);
+    else changed.push({ id: page.id, version: version!, text: `The required guide "${page.name}" (${page.id}) changed since you read it.\n${changes}` });
+  }
+  // All of them at once: named one by one, each cost the agent one more refused call.
+  if (unread.length > 0) {
+    return `Read the required ${unread.length === 1 ? "guide" : "guides"} ${unread.join(", ")} in full with read_artifact (whole: true), then retry ${name}.`;
   }
   // Only now, because an answer that asks for another guide in full shows none of these changes.
   for (const { id, version } of changed) reads.set(id, version);
