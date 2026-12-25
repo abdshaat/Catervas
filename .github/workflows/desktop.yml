@@ -59,7 +59,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm vitest run packages/core/test/tunnel.test.ts packages/cli/test packages/adapters/test packages/daemon/test/browser-sign-in.test.ts packages/daemon/test/plan-sign-in.test.ts packages/daemon/test/codex-plan.test.ts packages/web/test/quickStart.test.ts packages/web/test/connectModel.test.ts packages/web/test/modelCenter.test.ts
-        env: { CATERVAS_TEST_WORKERS: "4" }
+        env: { CATERVAS_TEST_WORKERS: "2" }
       - run: pnpm install --frozen-lockfile
         if: always()
         working-directory: desktop
@@ -121,7 +121,6 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     env:
-      GH_TOKEN: ${{ github.token }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       # Without this one, the build leaves out every signature for a pull request, and nobody sees how it is.
       CSC_FOR_PULL_REQUEST: "true"
@@ -133,7 +132,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24.24.0, cache: pnpm, cache-dependency-path: "**/pnpm-lock.yaml" }
       - run: pnpm install --frozen-lockfile && pnpm -C desktop install --frozen-lockfile && bash desktop/e2e/mac.sh
+      # Only this step gets the token. With one in sight, electron-builder prepares a publication and fails.
       - run: node scripts/wait-for-artifact.mjs built runtime
+        env: { GH_TOKEN: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
         with: { name: built }
       - run: tar -xzf built.tgz
@@ -224,8 +225,9 @@ jobs:
         # Its name keeps it out of the files of a release (release.yml).
         with: { name: next-installer, path: "release/next/Catervas-Setup-99.0.0.exe", retention-days: 1, compression-level: 0, overwrite: true }
 
-  # Builds the package for the Microsoft Store. Then Microsoft's own check of a package, which its Store runs too before
-  # a person sees the app: here the one test that takes 2 of its 3 minutes, and in "store-check" all of the others.
+  # Builds the package for the Microsoft Store, and runs Microsoft's own check of a package, which its Store runs too
+  # before a person sees the app. A release runs it whole. A change runs the same tests without the step that gathers
+  # information (certify.ps1).
   store:
     needs: [changes, runtime]
     if: needs.changes.outputs.desktop == 'true'
@@ -254,24 +256,7 @@ jobs:
         # Its name keeps it out of the files of a release (release.yml), where nobody can open it without a signature.
         with: { name: Store-package, path: "release/desktop/Catervas-Store-*.appx", retention-days: 14, compression-level: 0, overwrite: true }
       - shell: pwsh
-        run: ./desktop/e2e/certify.ps1 (Get-ChildItem release/desktop/Catervas-Store-*.appx).FullName -part slow
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: store-check-slow, path: store-check.*, if-no-files-found: warn, overwrite: true }
-
-  store-check:
-    needs: [changes, runtime]
-    if: needs.changes.outputs.desktop == 'true'
-    runs-on: windows-2025
-    timeout-minutes: 30
-    env: { GH_TOKEN: "${{ github.token }}" }
-    steps:
-      - uses: actions/checkout@v4
-      - run: node scripts/wait-for-artifact.mjs Store-package store
-      - uses: actions/download-artifact@v4
-        with: { name: Store-package, path: package }
-      - shell: pwsh
-        run: ./desktop/e2e/certify.ps1 (Get-ChildItem package/*.appx).FullName -part rest
+        run: ./desktop/e2e/certify.ps1 (Get-ChildItem release/desktop/Catervas-Store-*.appx).FullName ${{ inputs.always && ' ' || '-quick' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: store-check, path: store-check.*, if-no-files-found: warn, overwrite: true }
@@ -279,7 +264,8 @@ jobs:
   # Windows computers: one as most are, and one where Windows does not carry its browser's connections into Linux
   # (localhostForwarding=false), so that the app must do it.
   windows:
-    needs: [changes, runtime]
+    # Not after "runtime": it takes longer to prepare Linux than to build the app.
+    needs: changes
     if: needs.changes.outputs.desktop == 'true'
     strategy:
       fail-fast: false
@@ -291,7 +277,6 @@ jobs:
           - { app: store, forwarding: "true" }
     runs-on: windows-2025
     timeout-minutes: 40
-    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -306,10 +291,12 @@ jobs:
           "[wsl2]`nlocalhostForwarding=${{ matrix.forwarding }}" | Set-Content "$env:USERPROFILE\.wslconfig"
           ./desktop/e2e/linux.ps1
       - run: node scripts/wait-for-artifact.mjs ${{ matrix.app == 'store' && 'Store-package store' || 'Catervas-Setup installer' }}
+        env: { GH_TOKEN: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
         with: { name: "${{ matrix.app == 'store' && 'Store-package' || 'Catervas-Setup' }}", path: app }
       - if: matrix.app == 'installer' && matrix.forwarding == 'true'
         run: node scripts/wait-for-artifact.mjs next-installer next-installer
+        env: { GH_TOKEN: "${{ github.token }}" }
       - if: matrix.app == 'installer' && matrix.forwarding == 'true'
         uses: actions/download-artifact@v4
         with: { name: next-installer, path: next }

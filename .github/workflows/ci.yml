@@ -28,16 +28,17 @@ jobs:
     uses: ./.github/workflows/desktop.yml
     with:
       always: ${{ inputs.desktop == true }}
-  # The Node tests, divided into four parts of the same length (vitest.sequencer.ts), each on its own GitHub computer.
-  # Each computer has four cores and runs four files at a time, every one with ports of its own (vitest.setup.ts). On a
-  # person's computer they run one file at a time.
+  # The Node tests, divided into six parts of the same length (vitest.sequencer.ts), each on its own GitHub computer.
+  # Each computer runs two files at a time, every one with ports of its own (vitest.setup.ts). It has four cores, and a
+  # test also starts the programs of its agents: with four files at a time, tests waited for the processor and one ran
+  # out of time. More parts end no sooner, because "phone-walk" takes as long. On a person's computer one file runs at a time.
   node-tests:
-    name: node tests (${{ matrix.shard }}/4)
+    name: node tests (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -49,10 +50,10 @@ jobs:
       - run: pnpm build
       # The container tests leave themselves out where Docker is missing. Here they must run,
       # because they prove on every change that agents in containers are kept apart.
-      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
+      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/6
         env:
           CATERVAS_REQUIRE_DOCKER: "1"
-          CATERVAS_TEST_WORKERS: "4"
+          CATERVAS_TEST_WORKERS: "2"
   # Everything else that `pnpm test` and the old single job did, once, beside the Node tests.
   other-checks:
     runs-on: ubuntu-latest
