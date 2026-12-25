@@ -26,6 +26,7 @@ import {
 } from "./chatLogic";
 import { Chooser } from "./Chooser";
 import { Markdown } from "./Markdown";
+import { usePastedFiles } from "./pastedFiles";
 import { useSlashMenu } from "./SlashMenu";
 import { useVoiceInput, type VoiceInput } from "./speech";
 import { threadEvents } from "./arrivedEvents";
@@ -1058,6 +1059,8 @@ function Composer({
   useEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches && box.current && !box.current.disabled) box.current.focus({ preventScroll: true });
   }, [agent.id]);
+  // A screenshot or a file that was copied is attached with Ctrl+V.
+  usePastedFiles(box, writable, attached, onChosen);
   // Where the cursor was, so spoken words land there even if the box lost focus.
   const selection = useRef<[number, number] | null>(null);
 
@@ -1245,7 +1248,7 @@ function Composer({
           iconOnly
           variant="quiet"
           aria-label="Attach a file"
-          title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the chat.`}
+          title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the chat, or paste a copied one.`}
           disabled={!writable}
           onClick={() => chooser.current?.click()}
         >

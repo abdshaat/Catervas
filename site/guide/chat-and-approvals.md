@@ -53,10 +53,13 @@ A message that you write in Discord or Slack while the agent works goes into the
 
 ### Giving an agent a file
 
-You can attach a file to a message in two ways:
+You can attach a file to a message in three ways:
 
 - Press the **+** button beside the message box and choose a file.
 - Drag a file from your computer onto the chat.
+- Copy a picture or a file, then press Ctrl+V in the chat. On a Mac, press Command+V.
+
+Ctrl+V is the quick way to send a screenshot. Take the screenshot, go back to Catervas and press Ctrl+V. Catervas names the picture "Pasted picture.png" and attaches it to your message. You do not need to click the message box first, unless the cursor is in another box. If you copy cells from Excel or text from another program, Ctrl+V pastes the text.
 
 While you hold a file over the chat, a dashed frame says that you can drop it there. The message box on a workspace's Home takes files in the same way.
 

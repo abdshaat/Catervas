@@ -19,6 +19,7 @@ import {
 import type { ChatItem } from "./chatLogic";
 import { useNeedsModel } from "./ConnectModel";
 import { CONNECT_WORDS } from "./connectModelLogic";
+import { usePastedFiles } from "./pastedFiles";
 import { useSlashMenu } from "./SlashMenu";
 import { store, useCatervas } from "./store";
 import { Button, LogoMark } from "./ui";
@@ -67,8 +68,8 @@ const NOTHING_SAID: ChatItem[] = [];
  * the page "Product Ideas", 25 November 2026). The person picks the agent beside the Send button; a stopped agent
  * is started first. The message opens a new conversation with that agent, and Catervas then shows it.
  *
- * Files go with the message as they do in a chat (owner, 26 November 2026): press + to choose them, or drag them
- * from the computer anywhere onto the page while Home shows. Each is uploaded for the chosen agent as soon as it
+ * Files go with the message as they do in a chat (owner, 26 November 2026): press + to choose them, drag them
+ * from the computer anywhere onto the page while Home shows, or paste them. Each is uploaded for the chosen agent as soon as it
  * is attached, and uploaded again when another agent is picked, because Catervas keeps an upload for one agent.
  */
 export function HomePrompt({ agents }: { agents: AgentView[] }) {
@@ -132,6 +133,9 @@ function HomeBox({ agent, candidates, onChosen }: { agent: AgentView; candidates
   takeLatest.current = takeChosen;
   const busy = useRef(false);
   busy.current = sending !== null;
+
+  // A screenshot or a file that was copied is attached with Ctrl+V.
+  usePastedFiles(box, sending === null, attached, takeChosen);
 
   // Picking another agent uploads the files in the box again, for that agent.
   const uploadedFor = useRef(agentId);
@@ -286,7 +290,7 @@ function HomeBox({ agent, candidates, onChosen }: { agent: AgentView; candidates
           iconOnly
           variant="quiet"
           aria-label="Attach a file"
-          title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the page.`}
+          title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the page, or paste a copied one.`}
           disabled={sending !== null}
           onClick={() => chooser.current?.click()}
         >

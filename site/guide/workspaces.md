@@ -189,7 +189,7 @@ To send a message to an agent from Home, do these steps:
 
 The message opens a new thread with that agent, and Catervas takes you to it. If the agent is stopped, Catervas starts it first, which takes a few seconds. The box offers the agent that you chose last time.
 
-To give the agent files with your message, drag them from your computer anywhere onto the page. Or press the **+** button in the box and choose them. While you hold files over the page, a dashed frame says which agent they will go to. Each file shows above your words, and the message goes after all the files arrive.
+To give the agent files with your message, drag them from your computer anywhere onto the page. Or press the **+** button in the box and choose them. You can also copy a picture, such as a screenshot, and press Ctrl+V. While you hold files over the page, a dashed frame says which agent they will go to. Each file shows above your words, and the message goes after all the files arrive.
 
 You can send files without words. The files are the same kinds that a chat accepts, listed in [Giving an agent a file](/guide/chat-and-approvals#giving-an-agent-a-file). If you choose another agent after you attach files, the files go to that agent instead.
 
