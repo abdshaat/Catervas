@@ -44,7 +44,7 @@ const colours = ["work", "run", "wait", "idle", "fail"];
 const origin = { r: 0, c: 0 };
 const single = (point: Point): Range => ({ start: point, end: point });
 
-type Props = { data: SheetData; onChange: (changes: SheetChanges) => void; readOnly: boolean };
+type Props = { data: SheetData; onChange: (changes: SheetChanges) => string | void; readOnly: boolean };
 type Edit = { rowId: string; columnId: string; initial: string };
 
 export function SheetGrid({ data, onChange, readOnly }: Props) {
@@ -112,11 +112,13 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
 
   function change(changes: SheetChanges) {
     if (readOnly) return;
-    setError("");
-    onChange(gridChanges(data, padded, changes));
+    const problem = onChange(gridChanges(data, padded, changes));
+    setError(problem && !column ? problem : "");
+    return problem;
   }
 
   function resetView() {
+    setError("");
     setRange(single(origin));
     if (grid.current) grid.current.scrollTop = 0;
   }
@@ -433,10 +435,7 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
           data={data}
           column={column === "new" ? undefined : column}
           onClose={() => setColumn(undefined)}
-          onChange={(changes) => {
-            change(changes);
-            setColumn(undefined);
-          }}
+          onChange={change}
         />
       )}
     </section>
@@ -518,7 +517,7 @@ function ColumnDialog({ data, column, onChange, onClose }: Omit<Props, "readOnly
           if (!name.trim()) return setError("Enter a column name.");
           if (type === "choice" && !options.length) return setError("Add at least one choice.");
           try {
-            onChange(
+            const problem = onChange(
               changeColumn(data, {
                 id: column?.id ?? crypto.randomUUID(),
                 name: name.trim(),
@@ -527,6 +526,8 @@ function ColumnDialog({ data, column, onChange, onClose }: Omit<Props, "readOnly
                 ...(type === "choice" && { options }),
               }),
             );
+            if (problem) setError(problem);
+            else onClose();
           } catch (reason) {
             setError(`Check the existing cells. ${(reason as Error).message}`);
           }
@@ -564,7 +565,11 @@ function ColumnDialog({ data, column, onChange, onClose }: Omit<Props, "readOnly
               variant="danger"
               question="Remove this column and its cells?"
               confirmLabel="Remove"
-              onConfirm={() => onChange({ removeColumns: [column.id] })}
+              onConfirm={() => {
+                const problem = onChange({ removeColumns: [column.id] });
+                if (problem) setError(problem);
+                else onClose();
+              }}
             >
               Remove
             </ConfirmButton>
