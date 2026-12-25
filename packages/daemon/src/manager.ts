@@ -126,6 +126,7 @@ import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type JobLimits
 import { Notices, chatAgentOf, turnNews, type NoticeLimits } from "./notices.js";
 import { JobBook, parseJobSave, type JobOwner } from "./job-book.js";
 import { MARKER, skillDescription, skillName, syncSkills, type Library, type SkillInfo } from "./library.js";
+import type { HandedOver } from "./thread-tools.js";
 import { SKILL_TEXT, isInside, readSkill, skillInstructions, type SkillContents, type SkillFolder } from "./skill-files.js";
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
@@ -757,6 +758,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         effortLevels: (agentId) => this.effortLevels(agentId),
         modelChoices: (agentId) => this.modelChoices(agentId),
         jobShelf: () => this.jobShelf(),
+        jobShelfFor: (groupId) => this.library.shownTo(this.workspaces.members(groupId).map((member) => member.id)),
         lendJobSkills: (agentId, runId, names) => this.lendJobSkills(agentId, runId, names),
         takeBackJobSkills: (agentId, runId) => this.takeBackJobSkills(agentId, runId),
         runJobCode: (agentId, code, options) => this.runJobCode(agentId, code, options),
@@ -6191,8 +6193,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * work to another agent of its workspace. Catervas opens a new thread in that agent with the request recorded, and
    * tells the sender's thread the result once the new thread settles. A handed thread cannot hand work on again, and at
    * most five of them may be open in a workspace at once. Gives the new thread's id and the other agent's name.
+   *
+   * An agent in a container that hands work to one on this computer would reach the person's files through it. So the
+   * person is asked first, whatever the approval setting, and the call answers at once with `asked`: the thread opens
+   * when they say yes.
    */
-  async handToAgent(fromAgentId: string, conversation: string | undefined, to: string, words: string): Promise<{ sessionId: string; agentName: string }> {
+  async handToAgent(fromAgentId: string, conversation: string | undefined, to: string, words: string): Promise<HandedOver> {
     const fromSession = this.currentConversation(fromAgentId, conversation);
     if (fromSession === null) throw new CatervasError(409, "Catervas cannot tell which thread this call came from, so it cannot hand work over.");
     const from = this.record(fromAgentId).spec;
@@ -6210,12 +6216,59 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.store.threadMarks(fromAgentId, fromSession).from) {
       throw new CatervasError(409, "This thread came from hand_to_agent, so it cannot hand work on again. Do the work here, or tell the agent that handed it to you what you need.");
     }
+    this.checkHandedOpen(groupId);
+    if (from.runtime.type === "docker" && target.runtime.type !== "docker") {
+      this.handOversAsked.set(groupId, (this.handOversAsked.get(groupId) ?? 0) + 1);
+      void this.askToHandOver(from, fromSession, target, trimmed)
+        .catch((error: Error) => this.tellThread(fromAgentId, fromSession, `From Catervas: the work was not handed to ${target.name}. ${error.message}`))
+        .finally(() => this.handOversAsked.set(groupId, (this.handOversAsked.get(groupId) ?? 1) - 1));
+      return { asked: true, agentName: target.name };
+    }
+    return this.openHandedThread(from, fromSession, target, trimmed);
+  }
+
+  /** Hand-overs that wait for the person's yes, by workspace. They count among the most that may be open. */
+  private readonly handOversAsked = new Map<string, number>();
+
+  /** Refuse one more hand-over in a workspace that has as many open as it may have. `mine` of them is the one that is checked. */
+  private checkHandedOpen(groupId: string, mine = 0): void {
     const open = this.store
-      .handedThreads(members.map((member) => member.id))
+      .handedThreads(this.workspaces.members(groupId).map((member) => member.id))
       .filter((thread) => !thread.reported && this.store.getSession(thread.agentId, thread.sessionId) && !this.threads.stateOf(thread.agentId, thread.sessionId).settled);
-    if (open.length >= AgentManager.MAX_HANDED_OPEN) {
+    if (open.length + (this.handOversAsked.get(groupId) ?? 0) - mine >= AgentManager.MAX_HANDED_OPEN) {
       throw new CatervasError(409, `${AgentManager.MAX_HANDED_OPEN} threads handed between agents are open in this workspace already. Wait for one of them to settle, or do the work here.`);
     }
+  }
+
+  /** Ask the person whether work may go from a container to an agent on this computer, and do what they say. */
+  private async askToHandOver(from: AgentSpec, fromSession: string, target: AgentSpec, words: string): Promise<void> {
+    const choice = await this.askOwnerChoice(
+      from.id,
+      fromSession,
+      `hand work to ${target.name}, which runs on this computer and not in a container. The work: ${words}`,
+      "other",
+      [
+        { id: "allow", label: "Yes", kind: "allow_once" },
+        { id: "reject", label: "No", kind: "reject_once" },
+      ],
+    );
+    // Withdrawn, because the agent stopped or the thread is gone: nobody waits for it any more.
+    if (choice === null) return;
+    if (choice !== "allow") {
+      this.tellThread(from.id, fromSession, `From Catervas: the person said no, so ${target.name} did not get the work you wanted to hand over with hand_to_agent. Do not ask for it again. Go on without it, or tell the person what is missing.`);
+      return;
+    }
+    // The person can answer much later, when one of the two agents is in the workspace no more.
+    const groupId = from.group!.groupId;
+    const now = this.workspaces.members(groupId);
+    const receiver = now.find((member) => member.id === target.id);
+    if (!receiver || !now.some((member) => member.id === from.id)) throw new CatervasError(409, `${target.name} is not in this workspace any more.`);
+    this.checkHandedOpen(groupId, 1);
+    await this.openHandedThread(from, fromSession, receiver, words);
+  }
+
+  /** Open the thread that takes the work, with its request recorded. */
+  private async openHandedThread(from: AgentSpec, fromSession: string, target: AgentSpec, trimmed: string): Promise<{ sessionId: string; agentName: string }> {
     if (this.store.getAgent(target.id)?.state !== "running") await this.start(target.id);
     const session = await this.newSession(target.id, {});
     this.store.setSessionTitle(target.id, session.id, shortTitle(`From ${from.name}: ${trimmed}`));
@@ -6249,6 +6302,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       .map((request) => `- ${request.words}: ${request.state === "closed" ? "closed by the person" : (request.result ?? "settled")}`)
       .join("\n");
     const text = `From Catervas: ${name} finished the work you handed over with hand_to_agent.\n${results}\nGo on with your own request, and settle it when it is finished.`;
+    this.tellThread(toAgent, toSession, text);
+  }
+
+  /** Give a thread news of the work it handed over, after its reply when the agent is busy in it. */
+  private tellThread(toAgent: string, toSession: string, text: string): void {
     void (async () => {
       if (this.store.getAgent(toAgent)?.state !== "running") await this.start(toAgent);
       if (this.busyIn(toAgent, toSession)) {
@@ -6257,7 +6315,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         return;
       }
       await this.whenMemory(() => this.prompt(toAgent, toSession, text), () => this.store.getSession(toAgent, toSession) !== null);
-    })().catch((error: Error) => console.error(`The result of a handed thread could not be given back: ${error.message}`));
+    })().catch((error: Error) => console.error(`News of a handed thread could not be given back: ${error.message}`));
   }
 
   /** The person sent a message in a conversation, in the chat or through Discord or Slack. */

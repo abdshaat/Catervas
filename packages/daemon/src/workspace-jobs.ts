@@ -257,7 +257,7 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
         model: found.model,
         modelsOffered: found.models?.map((each) => `${each.value} (${each.label})`) ?? "not known until the agent has had a conversation",
         skills: found.skills,
-        shelf: found.shelf ? { skills: found.shelf.skills.map((each) => each.name) } : null,
+        shelf: found.shelf ? { skills: book.shelfFor(caller.groupId, found.shelf, found.skills) } : null,
         name: found.name,
         ...(found.card
           ? { card: found.card }
@@ -272,6 +272,8 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
       const wantedRunner = runnerArg(args);
       if (wantedRunner !== undefined) book.refuseHandOver(caller.groupId, wantedRunner, caller.agentId);
       if (wantedRunner !== undefined && hasCode(args.steps)) book.refuseCodeHandOver(caller.groupId, wantedRunner, caller.agentId);
+      if (wantedRunner !== undefined) book.refuseOutOfContainer(caller.groupId, wantedRunner, caller.agentId);
+      book.refuseHiddenSkills(caller.groupId, extrasArgs(args).skills ?? [], []);
       const input = parseJobSave({
         name: args.name,
         schedule: args.schedule,
@@ -305,6 +307,9 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
       // A job keeps the agent it had when only its steps change, so code given to another agent's job is refused too.
       const runsAs = runner ?? book.detail(found.id, mine).agent?.id ?? caller.agentId;
       if (hasCode(args.steps ?? book.detail(found.id, mine).steps)) book.refuseCodeHandOver(caller.groupId, runsAs, caller.agentId);
+      // The same for new steps in a job that an agent on this computer runs already.
+      if (replacing || runner !== undefined) book.refuseOutOfContainer(caller.groupId, runsAs, caller.agentId);
+      book.refuseHiddenSkills(caller.groupId, extrasArgs(args).skills ?? [], found.skills);
       const effortWanted = text(args, "effort", true);
       if (replacing) {
         const input = parseJobSave({

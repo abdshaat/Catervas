@@ -1,6 +1,6 @@
 import type { SkillInfo } from "./library.js";
 import { mailTool } from "./mail-provider.js";
-import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool } from "./thread-tools.js";
+import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool, type HandedOver } from "./thread-tools.js";
 import type { Threads } from "./threads.js";
 import type { RouteTable } from "./routes.js";
 import { GOAL_REPORT_LIMIT, attachmentSize, readChatQuestions, sheetExcel, type ChatQuestion, type ToolKind } from "@catervas/core";
@@ -692,7 +692,7 @@ export interface WorkspaceCaller {
    */
   askPerson?: (question: ChatQuestion) => Promise<{ id: string; thread: "this" | "new" }>;
   /** Give work to another agent of the workspace in a new thread (hand_to_agent). Left out where the host cannot. */
-  handToAgent?: (to: string, words: string) => Promise<{ sessionId: string; agentName: string }>;
+  handToAgent?: (to: string, words: string) => Promise<HandedOver>;
   /** Put a skill the agent made on this Catervas's shelf, with add_skill. Left out where there is no shelf. */
   addSkill?: (skill: string) => SkillInfo;
   /** Show a question asked with ask_the_person in the conversation this call came from too. Left out where it cannot. */
