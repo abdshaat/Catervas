@@ -5,10 +5,12 @@
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { catervasHome, daemonPaths, setting } from "@catervas/core";
 import {
+  bootId,
   bringBack,
   codeMark,
   createBackup,
@@ -32,7 +34,7 @@ import {
   type UpdateNews,
   type UpdateRun,
 } from "@catervas/daemon";
-import { commandLineOf, desktop } from "./desktop.js";
+import { commandLineOf, desktop, stillCatervas } from "./desktop.js";
 import { runsOldCode } from "./outdated.js";
 import { freeRoom, startProblem } from "./start-problem.js";
 import { update } from "./update.js";
@@ -43,10 +45,21 @@ const daemonEntry = fileURLToPath(import.meta.resolve("@catervas/daemon/main"));
 const own = (args: string) => ownCommand(ownInstall(), args);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The process that was found to be Catervas, so that this is asked once for each. */
+let checked: number | null = null;
+
+/**
+ * What the running Catervas wrote about itself, or null when none runs. After a crash the file is still there, and its
+ * number and its port can belong to other programs by now. They must get neither the secret nor a signal to stop.
+ */
 function readInfo(): DaemonInfo | null {
   try {
     const info = JSON.parse(fs.readFileSync(paths.info, "utf8")) as DaemonInfo;
     process.kill(info.pid, 0);
+    if (checked !== info.pid) {
+      if (!stillCatervas(info, commandLineOf(info.pid), Date.now() - os.uptime() * 1_000, bootId())) return null;
+      checked = info.pid;
+    }
     return info;
   } catch {
     return null;

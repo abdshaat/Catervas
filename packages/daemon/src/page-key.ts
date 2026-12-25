@@ -10,7 +10,8 @@ import { sameToken } from "./sockets.js";
  *
  * The key itself is never sent again. The page sends a proof: the key over a random number that this daemon made when
  * it started. If another program takes Catervas's port while Catervas is stopped, an open page can give it only a proof
- * over a number that the next start no longer takes.
+ * over a number that the next start no longer takes. A page that is opened at that moment is that program's own page and
+ * can read the key. Such a program runs on this computer already, and on Linux only as the same user or as the system.
  */
 export const PAGE_HEADER = "x-catervas-page";
 /** The start of the WebSocket protocol that carries the proof, because a page cannot set a header there. */

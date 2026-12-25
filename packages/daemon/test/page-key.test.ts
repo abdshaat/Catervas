@@ -138,20 +138,45 @@ describe("the user at the other end of a connection", () => {
     "   1: 0100007F:C350 0100007F:12A9 01 00000000:00000000 00:00000000 00000000  1001        0 2",
     "   2: 0100007F:C351 0100007F:12A9 06 00000000:00000000 00:00000000 00000000     0        0 0",
   ].join("\n");
+  const here = { address: "127.0.0.1", port: 0x12a9 };
   it("is read from Linux's table of connections", () => {
-    expect(connectionIn(table, 0xc350, 0x12a9)).toEqual({ uid: 1001, state: "01" });
-    expect(connectionIn(table, 0xc399, 0x12a9)).toBeNull();
+    expect(connectionIn(table, { address: "127.0.0.1", port: 0xc350 }, here)).toEqual({ uid: 1001, state: "01" });
+    expect(connectionIn(table, { address: "::ffff:127.0.0.1", port: 0xc350 }, here)).toEqual({ uid: 1001, state: "01" });
+    expect(connectionIn(table, { address: "127.0.0.1", port: 0xc399 }, here)).toBeNull();
   });
-  it("is another user, unless it is this one, the system or not known", () => {
+  it("is found from every address of this computer, not only from 127.0.0.1", () => {
+    const others = [
+      table,
+      "   3: 0200007F:C352 0100007F:12A9 01 00000000:00000000 00:00000000 00000000  1001        0 4",
+      "   4: 0500A8C0:C353 0100007F:12A9 01 00000000:00000000 00:00000000 00000000  1002        0 5",
+      "   5: 0000000000000000FFFF00000300007F:C354 0000000000000000FFFF00000100007F:12A9 01 00000000:00000000 00:00000000 00000000  1003        0 6",
+    ].join("\n");
+    expect(connectionIn(others, { address: "127.0.0.2", port: 0xc352 }, here)?.uid).toBe(1001);
+    expect(connectionIn(others, { address: "192.168.0.5", port: 0xc353 }, here)?.uid).toBe(1002);
+    expect(connectionIn(others, { address: "127.0.0.3", port: 0xc354 }, here)?.uid).toBe(1003);
+    // The same port of another address is another connection.
+    expect(connectionIn(others, { address: "127.0.0.1", port: 0xc352 }, here)).toBeNull();
+  });
+  it("is another user, unless it is this one or the system", () => {
     expect(isForeign({ uid: 1001, state: "01" }, 1000)).toBe(true);
     expect(isForeign({ uid: 1000, state: "01" }, 1000)).toBe(false);
     expect(isForeign({ uid: 0, state: "01" }, 1000)).toBe(false);
-    expect(isForeign(connectionIn(table, 0xc351, 0x12a9), 1000)).toBe(true);
-    expect(isForeign(null, 1000)).toBe(false);
+    expect(isForeign(connectionIn(table, { address: "127.0.0.1", port: 0xc351 }, here), 1000)).toBe(true);
+  });
+  it.skipIf(process.platform !== "linux")("counts as another user when Linux does not name them", () => {
+    const socket = () => ({ remoteAddress: "127.0.0.9", remotePort: 0xc399, localAddress: "127.0.0.1", localPort: 0x12a9 }) as never;
+    expect(fromAnotherUser(socket(), () => table, false)).toBe(true);
+    // Under Windows, a browser can reach Linux without a program of Linux in between.
+    expect(fromAnotherUser(socket(), () => table, true)).toBe(false);
+    // A Linux that gives no table says nothing of anybody.
+    const none = () => {
+      throw new Error("no such file");
+    };
+    expect(fromAnotherUser(socket(), none, false)).toBe(false);
   });
   it.skipIf(process.platform !== "linux")("is asked once for each connection", () => {
     let reads = 0;
-    const socket = { remotePort: 0xc350, localPort: 0x12a9 } as never;
+    const socket = { remoteAddress: "127.0.0.1", remotePort: 0xc350, localAddress: "127.0.0.1", localPort: 0x12a9 } as never;
     const read = () => (reads++, table.replace(" 1001 ", ` ${process.getuid!() + 1} `));
     expect(fromAnotherUser(socket, read)).toBe(true);
     expect(fromAnotherUser(socket, read)).toBe(true);
