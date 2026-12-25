@@ -98,3 +98,11 @@ describe("the start page's and the checklist's words", () => {
     expect(source("FirstUse.tsx")).toMatch(/iconOnly aria-label="Hide the checklist" title="Hide the checklist"/);
   });
 });
+
+describe("optional sign-in on a new installation", () => {
+  it("offers the account before either project setup path", () => {
+    const entry = source("App.tsx").split("function StartPage(")[1]!;
+    expect(entry).toMatch(/<AccountStart\b[\s\S]*<QuickStart\b[\s\S]*<FirstUseQuestion\b/);
+    expect(source("FirstUse.tsx")).not.toContain("<AccountStart");
+  });
+});

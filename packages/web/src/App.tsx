@@ -53,6 +53,9 @@ import { PagePath } from "./PagePath";
 import { DeletedList, DeletedPageView } from "./DeletedPages";
 import { artifactsOf, itemsOf } from "./workspaceItems";
 import { FirstUseQuestion, useFirstUseTicks } from "./FirstUse";
+import { AccountStart } from "./AccountStart";
+import { useStartDraft } from "./startDraft";
+import { asksForAccount, canStartSignIn } from "./catervasAccountLogic";
 import { QuickStart } from "./QuickStart";
 import { OwnAppSetup } from "./OwnAppSetup";
 
@@ -835,12 +838,29 @@ function CustomizePage({
  * and GitHub account when they choose it. Decided once when it opens, because making the workspace must not change it.
  */
 function StartPage({ empty, onQuick }: { empty: boolean; onQuick: (quick: boolean) => void }) {
-  const { firstUse, askingFirstUse, offers } = useCatervas();
-  const [quick, setQuick] = useState(empty && offers.agents && offers.workspaceStarter);
+  const { firstUse, askingFirstUse, offers, accountRead, account, me } = useCatervas();
+  const [first] = useState(empty && !firstUse?.asked);
+  const draft = useStartDraft();
+  const [later, setLater] = useState(false);
+  const [resuming, setResuming] = useState(false);
+  const canQuick = empty && offers.agents && offers.workspaceStarter;
+  const [quick, setQuick] = useState(canQuick);
   useEffect(() => {
     onQuick(quick);
     return () => onQuick(false);
   }, [quick, onQuick]);
-  if (quick) return <QuickStart onSteps={() => setQuick(false)} />;
-  return <FirstUseQuestion again={askingFirstUse && firstUse?.asked === true && !empty} />;
+  if (first && !accountRead) return <main className="h-full" aria-busy />;
+  const canSignIn = first && empty && canStartSignIn(me, account);
+  if (first && (asksForAccount(me, account, later) || (resuming && canSignIn))) {
+    return <AccountStart resume={resuming} onDone={(signedIn) => {
+      if (!signedIn) void store.skipWelcome();
+      setResuming(false);
+      setLater(true);
+    }} />;
+  }
+  async function resumeSignIn() {
+    if (await store.signInAccount()) setResuming(true);
+  }
+  if (quick) return <QuickStart draft={draft} onSteps={() => setQuick(false)} onAccount={canSignIn ? resumeSignIn : undefined} />;
+  return <FirstUseQuestion draft={draft} onQuick={canQuick ? () => setQuick(true) : undefined} again={askingFirstUse && firstUse?.asked === true && !empty} />;
 }

@@ -6,25 +6,8 @@ import { PlanSignIn } from "./PlanSignIn";
 import { QUICK_WORDS as WORDS, START_IDEAS, START_NAME, startPrograms, type StartProgram, type StartStep } from "./quickStartLogic";
 import { chatDraftKey, keepChatDraft } from "./chatDrafts";
 import { store, useCatervas, type InstallProblem } from "./store";
-import { Button, LogoMark } from "./ui";
-
-/** What the person typed, kept in this browser until the agent has it, so that a reload loses nothing. */
-const DRAFT = "catervas.start-message";
-const readDraft = () => {
-  try {
-    return sessionStorage.getItem(DRAFT) ?? "";
-  } catch {
-    return "";
-  }
-};
-const keepDraft = (text: string) => {
-  try {
-    if (text === "") sessionStorage.removeItem(DRAFT);
-    else sessionStorage.setItem(DRAFT, text);
-  } catch {
-    // A browser that keeps nothing only loses the text at a reload.
-  }
-};
+import { clearStartDraft, type StartDraft } from "./startDraft";
+import { Button, LogoMark, onSinglePress } from "./ui";
 
 /**
  * The start page of a new Catervas (owner, 22 December 2026: the time between the install and the first message must
@@ -33,13 +16,11 @@ const keepDraft = (text: string) => {
  *
  * `onSteps` opens the longer start page, which asks for the project's name, its kind and its GitHub account.
  */
-export function QuickStart({ onSteps }: { onSteps: () => void }) {
+export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; onSteps: () => void; onAccount?: () => void }) {
   const state = useCatervas();
   const { harnesses } = state;
   const [signedIn, setSignedIn] = useState<Record<string, boolean>>({});
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [text, setText] = useState(readDraft);
-  const [name, setName] = useState("");
+  const { chosen, setChosen, text, setText, name, setName } = draft;
   const [step, setStep] = useState<StartStep | null>(null);
   const [problem, setProblem] = useState<string | InstallProblem | null>(null);
   // What this try began with. The program counts as installed as soon as it is there, and the first step keeps its name.
@@ -125,7 +106,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
   /** Leave the page for the agent's chat. The first message waits there until the agent runs. */
   async function open(agentId: string) {
     const message = text.trim();
-    keepDraft("");
+    clearStartDraft();
     keepChatDraft(chatDraftKey(agentId, null), "");
     if (message !== "") void store.promptFromHome(agentId, message);
     else {
@@ -161,7 +142,7 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
     if (typeof ready === "string" || "words" in ready) return setProblem(ready);
     // The message waits in the chat's box, under the panel that takes the key.
     keepChatDraft(chatDraftKey(ready.agentId, null), text);
-    keepDraft("");
+    clearStartDraft();
     void store.selectAgent(ready.agentId, "chat");
     store.askFirstUse(false);
   }
@@ -171,6 +152,13 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
       <div className="stagger my-auto w-full max-w-[640px] pb-[4vh]">
         <div className="flex flex-col items-center text-center">
           <LogoMark size={34} className="text-ink" arrive />
+          {state.account?.dashboard && (
+            <p role="status" className="mt-4 text-[14px] text-ink-2 [overflow-wrap:anywhere]">
+              <b>{state.account.computer} · Main computer</b>
+              <br />
+              Your agents run here. Keep this computer awake and Catervas open for access from other devices.
+            </p>
+          )}
           <h1 className="mt-5 font-display text-[28px] leading-tight font-semibold tracking-[-0.03em] text-balance">{WORDS.title}</h1>
         </div>
 
@@ -181,7 +169,9 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
             if (!busy) void begin();
           }}
         >
-          <div className={`home-prompt rounded-2xl border border-line bg-surface px-4 pt-3.5 pb-2.5 shadow-[0_2px_6px_rgb(20_22_26/0.04),0_12px_32px_-16px_rgb(20_22_26/0.18)] transition-colors focus-within:border-line-strong ${busy ? "opacity-85" : ""}`}>
+          <div
+            className={`home-prompt rounded-2xl border border-line bg-surface px-4 pt-3.5 pb-2.5 shadow-[0_2px_6px_rgb(20_22_26/0.04),0_12px_32px_-16px_rgb(20_22_26/0.18)] transition-colors focus-within:border-line-strong ${busy ? "opacity-85" : ""}`}
+          >
             <label htmlFor={boxId} className="sr-only">
               The first message to your agent
             </label>
@@ -197,7 +187,6 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
               className="bare block max-h-60 min-h-18 w-full resize-none bg-transparent text-[16px] leading-6 outline-none placeholder:text-ink-3 [field-sizing:content]"
               onChange={(event) => {
                 setText(event.target.value);
-                keepDraft(event.target.value);
               }}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -232,7 +221,6 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
                   className="inline-flex h-8 items-center rounded-full border border-line px-3 text-[13px] text-ink-2 transition-colors hover:bg-hover hover:text-ink pointer-coarse:h-11"
                   onClick={() => {
                     setText(idea.text);
-                    keepDraft(idea.text);
                     box.current?.focus();
                   }}
                 >
@@ -247,10 +235,15 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
               <legend className="sr-only">Choose an AI account or API key</legend>
               <div className={programs.length === 3 ? "grid gap-2 sm:grid-cols-3" : "grid gap-2 sm:grid-cols-2"}>
                 {programs.map((each) => (
-                  <ProgramCard key={each.id} program={each} chosen={each.id === program?.id} onChoose={() => {
+                  <ProgramCard
+                    key={each.id}
+                    program={each}
+                    chosen={each.id === program?.id}
+                    onChoose={() => {
                       setChosen(each.id);
                       setProblem(null);
-                    }} />
+                    }}
+                  />
                 ))}
               </div>
             </fieldset>
@@ -289,7 +282,12 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
                   {gemini ? "Enter your Gemini API key" : WORDS.steps.approve}
                   {step === "approve" && made && (
                     <div className="mt-1.5 font-normal">
-                      <PlanSignIn agentId={made.agentId} name={program.name} signingIn={signingIn} {...(program.plan === "chatgpt" && { onUseCode: () => void withCode() })} />
+                      <PlanSignIn
+                        agentId={made.agentId}
+                        name={program.name}
+                        signingIn={signingIn}
+                        {...(program.plan === "chatgpt" && { onUseCode: () => void withCode() })}
+                      />
                     </div>
                   )}
                 </StepLine>
@@ -304,7 +302,12 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
           ) : (
             program && (
               <div className="mt-5 flex flex-col items-center gap-2.5 text-center">
-                <Button type="submit" variant="primary" icon={<ArrowRight size={16} aria-hidden />} className="!h-11 min-w-56 flex-row-reverse justify-center !px-5 !text-[15px]">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  icon={<ArrowRight size={16} aria-hidden />}
+                  className="!h-11 min-w-56 flex-row-reverse justify-center !px-5 !text-[15px]"
+                >
                   {WORDS.button(program)}
                 </Button>
                 <p className="text-[12px] text-balance text-ink-3">{WORDS.after(program)}</p>
@@ -326,9 +329,25 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
                 {WORDS.key(program)}
               </Button>
             )}
-            <Button variant="quiet" dense onClick={onSteps}>
-              Set up step by step
-            </Button>
+            {made ? (
+              <Button variant="quiet" dense onClick={() => {
+                keepChatDraft(chatDraftKey(made.agentId, null), text);
+                clearStartDraft();
+                store.askFirstUse(false);
+              }}>
+                Open project
+              </Button>
+            ) : (
+              <>
+                <Button variant="quiet" dense onClick={() => {
+                  if (program && !chosen && program.prepare !== "install") setChosen(program.id);
+                  onSteps();
+                }}>
+                  Set up step by step
+                </Button>
+                {onAccount && <Button variant="quiet" dense onClick={onSinglePress(onAccount)}>Sign in to Catervas</Button>}
+              </>
+            )}
           </div>
         )}
       </div>
@@ -344,7 +363,8 @@ function ProgramCard({ program, chosen, onChoose }: { program: StartProgram; cho
         chosen ? "border-ink shadow-[0_0_0_1px_var(--color-ink)]" : "border-line-mid hover:border-line-strong hover:bg-hover"
       }`}
     >
-      <input type="radio" name="start-program" value={program.id} checked={chosen} onChange={onChoose} className="sr-only" />
+      {/* Clicking the suggested plan confirms it too. A checked radio emits no change event. */}
+      <input type="radio" name="start-program" value={program.id} checked={chosen} onChange={onChoose} onClick={chosen ? onChoose : undefined} className="sr-only" />
       <KindMark kind={program.plan} size={32} />
       <span className="min-w-0 pr-5">
         <span className="block text-[14px] font-semibold">{program.name}</span>

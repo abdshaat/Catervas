@@ -249,3 +249,37 @@ describe("running one command for a job's Run code step", () => {
     expect(result.output.trim().endsWith("20000")).toBe(true);
   });
 });
+
+describe("the first local agent under a long installation path", () => {
+  const id = "ag_0123456789";
+  const home = path.join(scratch, "h".repeat(110));
+
+  it("keeps existing socket paths when they fit, and measures a long temporary path in bytes", () => {
+    const tmp = vi.spyOn(os, "tmpdir").mockReturnValue("/short");
+    try {
+      const uid = process.getuid?.() ?? 0;
+      expect(agentPaths(id, "/home").socket).toBe(path.join("/home", "agents", id, "run", "runner.sock"));
+      expect(agentPaths(id, home).socket).toBe(path.join("/short", "catervas-" + uid, id + ".sock"));
+      const dir = "/" + "é".repeat(36);
+      tmp.mockReturnValue(dir);
+      const socket = agentPaths(id, home).socket;
+      expect(Buffer.byteLength(socket)).toBeLessThanOrEqual(100);
+      expect(socket).toBe(path.join(dir, "cv-" + uid, id));
+      expect(agentPaths("ag_1123456789", home).socket).not.toBe(socket);
+    } finally {
+      tmp.mockRestore();
+    }
+  });
+
+  it("explains a temporary folder that cannot fit before it launches a program", async () => {
+    const tmp = vi.spyOn(os, "tmpdir").mockReturnValue(home);
+    try {
+      const runtime = new LocalRuntime({ catervasHome: home, hostEnv, realHome });
+      await expect(runtime.start(agent({ id }), { command: "fake", args: [], env: {}, cwd: home },
+        { harnessId: "fake", protocol: "acp", startSeq: 0, mcpServers: [] })).rejects.toThrow(/shorter.*TMPDIR/);
+      expect(fs.existsSync(agentPaths(id, home).launch)).toBe(false);
+    } finally {
+      tmp.mockRestore();
+    }
+  });
+});

@@ -1969,6 +1969,24 @@ const MIGRATIONS: string[] = [
      usd REAL NOT NULL,
      PRIMARY KEY (agent_id, day)
    );`,
+  // A browser can lose the reply at any time. Keep one receipt per device action.
+  `CREATE TABLE IF NOT EXISTS browser_actions (
+    device TEXT NOT NULL,
+    action TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    started INTEGER NOT NULL,
+    status INTEGER,
+    thread TEXT,
+    PRIMARY KEY(device, action)
+  );
+  CREATE INDEX IF NOT EXISTS browser_started ON browser_actions(started);`,
+  `CREATE TABLE IF NOT EXISTS browser_work (
+    device TEXT NOT NULL,
+    action TEXT NOT NULL,
+    work TEXT NOT NULL,
+    PRIMARY KEY(device, action),
+    FOREIGN KEY(device, action) REFERENCES browser_actions(device, action) ON DELETE CASCADE
+  );`,
 ];
 
 /** How many steps this version knows for the layout of the data. */
@@ -2577,6 +2595,8 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   // Workspace data.
   artifact_order: "workspace",
   artifact_pins: "workspace",
+  browser_actions: "account",
+  browser_work: "account",
   boards: "workspace",
   discord_workspace_channels: "workspace",
   deleted_seen: "workspace",

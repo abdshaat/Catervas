@@ -1,4 +1,4 @@
-import type { StoredEvent } from "@catervas/core";
+import { withoutWorkspaceNote, type StoredEvent } from "@catervas/core";
 import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneJob, PhonePage, PhoneProgram, PhoneSheet } from "@catervas/remote";
 import type { WorkspaceItem, WorkspaceItemSummary } from "../items.js";
 import type { JobDetail, JobSummary } from "../job-book.js";
@@ -71,6 +71,9 @@ function shortened(value: unknown, limit = TOOL_TEXT_LIMIT): unknown {
 
 export function phoneEvent(stored: StoredEvent): StoredEvent {
   const { event } = stored;
+  if (event.type === "message.delta" && event.role === "user") {
+    return { ...stored, event: { ...event, text: withoutWorkspaceNote(event.text).body } };
+  }
   if (event.type === "tool.call" || event.type === "permission.request") {
     const kind = event.type === "tool.call" ? event.kind : event.toolKind;
     return event.input === undefined ? stored : { ...stored, event: { ...event, input: shortened(event.input, kind === "switch_mode" ? PLAN_LIMIT : TOOL_TEXT_LIMIT) } };
