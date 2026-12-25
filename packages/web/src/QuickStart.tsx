@@ -3,7 +3,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { KindMark } from "./ModelCenter";
 import { InstallFailed, InstallWait } from "./Installing";
 import { PlanSignIn } from "./PlanSignIn";
-import { QUICK_WORDS as WORDS, START_IDEAS, START_NAME, startPrograms, type StartProgram, type StartStep } from "./quickStartLogic";
+import { PlanWarning } from "./PlanWarning";
+import { QUICK_WORDS as WORDS, START_IDEAS, START_NAME, startPrograms, startWarning, type StartProgram, type StartStep } from "./quickStartLogic";
 import { chatDraftKey, keepChatDraft } from "./chatDrafts";
 import { store, useCatervas, type InstallProblem } from "./store";
 import { clearStartDraft, type StartDraft } from "./startDraft";
@@ -43,6 +44,7 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
   const claude = program?.plan === "claude";
   const signingIn = (claude ? state.claudeConnectors[made?.agentId ?? ""] : state.modelCenters[made?.agentId ?? ""])?.signingIn ?? null;
   const busy = step !== null;
+  const warning = program && startWarning(program);
 
   /** The workspace and its agent, made once. Another program after a stopped try gets a new agent. */
   async function prepare(program: StartProgram, stopped: () => boolean): Promise<{ groupId: string; agentId: string } | string | InstallProblem | null> {
@@ -302,6 +304,7 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
           ) : (
             program && (
               <div className="mt-5 flex flex-col items-center gap-2.5 text-center">
+                {warning && <PlanWarning warning={warning} />}
                 <Button
                   type="submit"
                   variant="primary"

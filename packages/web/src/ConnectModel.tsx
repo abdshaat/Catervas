@@ -1,9 +1,11 @@
 import { KeyRound, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { PLAN_WARNINGS } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
 import { ClaudeSignInButton, ClaudeSignInState } from "./ClaudeSignIn";
 import { CONNECT_WORDS as WORDS, connectableKinds, needsModel, pastedKeyKind } from "./connectModelLogic";
 import { PlanSignIn } from "./PlanSignIn";
+import { PlanWarning } from "./PlanWarning";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal } from "./ui";
 
@@ -140,6 +142,7 @@ export function ConnectModel({
 
       {kinds.includes("chatgpt") && (
         <div className="flex flex-col items-start gap-1 px-4 pt-3 last-of-type:pb-1">
+          <PlanWarning warning={PLAN_WARNINGS.chatgptSignIn} className="mb-2" />
           <Button variant="primary" disabled={busy !== null || signingIn !== null} aria-busy={busy === "chatgpt"} onClick={() => void signIn()}>
             {WORDS.signInChatGpt}
           </Button>
@@ -188,6 +191,7 @@ export function ConnectModel({
             void saveKey();
           }}
         >
+          <div aria-live="polite">{(pastedKeyKind(key) === "claude" || (!signsIn && kinds.includes("claude"))) && <PlanWarning warning={PLAN_WARNINGS.claudeToken} className="mb-2" />}</div>
           <label htmlFor={keyId} className="flex items-center gap-1.5 text-[13px] font-medium">
             <KeyRound size={14} aria-hidden className="text-ink-3" />
             {gemini ? "Paste a Gemini API key" : signsIn ? WORDS.apiKeyLabel : WORDS.keyLabel}

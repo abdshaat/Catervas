@@ -1,3 +1,4 @@
+import { PLAN_WARNINGS, type PlanWarning } from "@catervas/core";
 import * as Clipboard from "expo-clipboard";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useState, type ReactNode } from "react";
@@ -76,6 +77,7 @@ export function PlanSignIn({ agentId, agentName, children }: { agentId: string; 
             {plan.problem}
           </Words>
         )}
+        {plan.kind === "chatgpt" && <Risk warning={PLAN_WARNINGS.chatgptSignIn} />}
         <Button kind="primary" busy={busy === "start"} disabled={!online} onPress={() => void during("start", () => phone.signInPlan(agentId))}>
           {`Sign in to ${name.name}`}
         </Button>
@@ -97,6 +99,21 @@ export function PlanSignIn({ agentId, agentName, children }: { agentId: string; 
       <Button kind="quiet" busy={busy === "stop"} onPress={() => void during("stop", () => phone.stopPlan(agentId))}>
         Cancel the sign-in
       </Button>
+    </View>
+  );
+}
+
+/** The risk of the sign-in under it, in the words of the dashboard. It never stops the person. */
+function Risk({ warning }: { warning: PlanWarning }) {
+  const colours = useColours();
+  return (
+    <View style={{ gap: 4, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: colours.waiting, backgroundColor: colours.waitingSoft }}>
+      <Words size={15} bold tone="waitingInk">
+        {warning.title}
+      </Words>
+      <Words size={15} tone="waitingInk">
+        {warning.text}
+      </Words>
     </View>
   );
 }

@@ -30,12 +30,15 @@ To add a key:
 
 Catervas reads the start of the key to find its maker. If Catervas does not know the start, it refuses the key and sends it nowhere.
 
+Before you add a ChatGPT plan, read [Risks for your account](#risks-for-your-account).
+
 To add a Claude or ChatGPT plan, you copy nothing:
 
 1. Open the workspace's **Settings**, and choose the agent's tab in the Model center.
-2. Press **Add** beside **Claude subscription** or **ChatGPT plan**. Your browser opens.
-3. Approve on the page of Claude or ChatGPT.
-4. When the plan appears in the Model center, start or restart the agent.
+2. Press **Sign in** beside **Claude subscription**, or **Add** beside **ChatGPT plan**.
+3. For a ChatGPT plan, read the warning. To go on, press **Continue**.
+4. Approve on the page of Claude or ChatGPT.
+5. When the plan appears in the Model center, start or restart the agent.
 
 If your browser cannot come back to Catervas, press **The page shows a code** for Claude, or **Use a code instead** for ChatGPT.
 
@@ -61,6 +64,8 @@ The list **Order** says which key the agent uses. Number 1, with the yellow badg
 - **Stop**: the agent waits. The conversation says which key reached its limit.
 
 A key at its limit rests until the time when the maker said that its limit resets, and five minutes more. When the maker gives no time, the key rests for one hour. Then the key counts as ready again. **Try now** ends the rest at once. The conversation says when Catervas tries the key again.
+
+If the order holds two ChatGPT plans or two Claude subscriptions, a warning stands above it. See [Risks for your account](#risks-for-your-account).
 
 **Continue after reset** controls automatic restarts for the whole workspace. The gear beside an automatic message opens the same [workspace switches](/guide/chat-and-approvals#automatic-messages-from-catervas).
 
@@ -154,11 +159,30 @@ The first sign-in of a new agent can wait a minute, while Catervas builds the ag
 
 Catervas keeps the sign-in in the agent's home folder, which is on your computer and not in the container. As a result, the agent stays signed in when you stop and start it, when Catervas rebuilds its container, and when you restart Catervas. Only a deleted agent loses its sign-in.
 
-Note: A program that runs inside the container can read this sign-in, because the agent's home folder is in the container. A pasted Claude token or API key is different: Catervas keeps it outside the container, and the agent never sees it. For an agent that runs code that you did not review, a pasted token or key is the more careful choice.
+Note: A program that runs inside the container can read this sign-in, because the agent's home folder is in the container. A pasted Claude token or API key is different: Catervas keeps it outside the container, and the agent never sees it. For an agent that runs code that you did not review, a pasted API key is the more careful choice. A pasted Claude token has [a risk for your account](#risks-for-your-account).
 
 ### Claude tokens that you pasted before
 
 A Claude token starts with `sk-ant-oat`. Until December 2026, Catervas asked for one. A token that you saved goes on, and the box **Paste any key** still takes one. The command `claude setup-token` prints one. A token does not give an agent the connectors of your Claude account.
+
+Warning: A pasted token can break Anthropic's terms. Use **Sign in to Claude** or an Anthropic API key instead.
+
+To replace a saved token, sign in to Claude on the agent's tab. Then remove the token from the Model center.
+
+## Risks for your account
+
+Anthropic and OpenAI have rules for the use of their subscriptions in other programs. Some things that Catervas can do can break these rules. The maker can then limit or close your account. Catervas shows a warning before each of them, and you decide.
+
+| What you do | The risk | The safer way |
+| --- | --- | --- |
+| Paste a Claude token (`sk-ant-oat`) | Anthropic does not let other programs keep or pass on such a token. | **Sign in to Claude**, or an Anthropic API key |
+| Sign in with ChatGPT | Catervas renews the sign-in in place of Codex. OpenAI's guide leaves this to Codex. | Catervas has no safer way for Codex yet |
+| Keep two plans of one maker in the order, with **Next in order** | A move to the second plan can count as a way around the maker's limits. | One plan in the order, or **Stop** at a limit |
+| Let a job wake for the comments of other people | Their comments then use your plan. | An agent that uses an API key |
+
+**Sign in to Claude** runs the sign-in of Claude Code itself, on Anthropic's page. Claude Code keeps it, and Catervas does not read it. Anthropic's rules let you sign in to Claude Code with your own plan. They do not say clearly if another program can have a button for it. An API key has the least risk.
+
+The makers can change their rules. Read [Anthropic's rules for Claude Code](https://code.claude.com/docs/en/legal-and-compliance) and [OpenAI's Terms of Use](https://openai.com/policies/terms-of-use/).
 
 ## Agents on Cato or Hermes
 
