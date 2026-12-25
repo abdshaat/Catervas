@@ -1,5 +1,6 @@
 import { CatervasError } from "./errors.js";
 import { slugOf, svgAddress, type DesignEntry } from "./design-system.js";
+import { ICON_TYPES, iconOf, iconsLike, PACKAGE_NAMES, PACKAGE_WORDS, type IconDrawing } from "./design-system-packages.js";
 import { reactCode, ReactCodeError, type ReactCode, type ReactProp } from "./react-code.js";
 
 /*
@@ -24,8 +25,8 @@ export interface DesignExample {
   code: string;
 }
 
-/** Where an import leads: a component, a library of the frame, a style sheet, a picture, or several components by name. */
-type Target = { item: string } | { library: "react" | "react-dom" | "clsx" } | { styles: true } | { picture: string } | { names: Record<string, string> };
+/** Where an import leads: a component, a package of the frame, the icons of lucide-react, a style sheet, a picture, or several components by name. */
+type Target = { item: string } | { library: string } | { icons: true } | { styles: true } | { picture: string } | { names: Record<string, string> };
 
 /** What the frame runs (packages/web/src/designFrame.tsx). */
 export interface FramePlan {
@@ -36,6 +37,8 @@ export interface FramePlan {
   /** Whether to write each example's name under it. */
   named: boolean;
   pictures: Record<string, string>;
+  /** The icons that the code uses, by the names that it imports. */
+  icons: Record<string, IconDrawing>;
 }
 
 const words = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -77,7 +80,9 @@ function nameIn(from: string): string {
 
 /** Where an import leads in this design system, or null when it leads nowhere. */
 function targetOf(from: string, names: string[], self: string, entries: DesignEntry[]): Target | null {
-  if (from === "react" || from === "react-dom") return { library: from };
+  if (from === "lucide-react") return { icons: true };
+  if (from === "classnames") return { library: "clsx" };
+  if (Object.hasOwn(PACKAGE_NAMES, from)) return { library: from };
   if (/\.module\.\w+$/.test(from) || /\.(css|scss|sass|less)$/.test(from)) return { styles: true };
   if (PICTURE.test(from)) {
     const slug = slugOf(nameIn(from).replace(PICTURE, ""));
@@ -88,7 +93,7 @@ function targetOf(from: string, names: string[], self: string, entries: DesignEn
   const wanted = plain(nameIn(from));
   const own = others.find((entry) => plain(entry.name) === wanted) ?? others.find((entry) => entry.id !== self && partsOf(entry)!.exports.some((name) => plain(name) === wanted));
   if (own && own.id !== self) return { item: own.id };
-  if (from === "clsx" || from === "classnames" || (names.length > 0 && names.every((name) => name === "cn" || name === "clsx" || name === "cx"))) return { library: "clsx" };
+  if (names.length > 0 && names.every((name) => name === "cn" || name === "clsx" || name === "cx")) return { library: "clsx" };
   // One import of several components, as from "@/components/ui".
   if (names.length > 0 && !names.includes("*") && !names.includes("default") && /^[.@~#/]/.test(from)) {
     const found: Record<string, string> = {};
@@ -178,9 +183,25 @@ function checkImports(name: string, id: string, code: ReactCode, entries: Design
         `"${name}": line ${each.line} imports "${each.from}", which this design system does not have. ${
           drawn
             ? `"${drawn.name}" is there, but in HTML. Write it in React first, with react and examples.`
-            : `The frame loads no packages. An item can import react, react-dom, clsx, a style sheet (its rules go in css), a picture of Assets, and the components of this design system${known.length > 0 ? `: ${known.slice(0, 40).join(", ")}` : ", which has none in React yet"}. Save a component before the items that use it, and write an icon as SVG.`
+            : `The frame loads no packages. An item can import ${PACKAGE_WORDS}, a style sheet (its rules go in css), a picture of Assets, and the components of this design system${known.length > 0 ? `: ${known.slice(0, 40).join(", ")}` : ", which has none in React yet"}. Save a component before the items that use it, and write what another package does as code of your own.`
         }`,
       );
+    }
+    if ("icons" in target) {
+      if (each.names.some((wanted) => wanted === "*" || wanted === "default" || wanted === "icons")) throw new CatervasError(400, `"${name}": line ${each.line}: import the icons of lucide-react one by one, as in import { Check } from "lucide-react".`);
+      for (const wanted of each.names) {
+        if (ICON_TYPES.has(wanted) || iconOf(wanted)) continue;
+        const like = iconsLike(wanted);
+        throw new CatervasError(400, `"${name}": line ${each.line}: lucide-react has no icon ${wanted}. ${like.length > 0 ? `It has ${like.join(", ")}.` : "Use another one, or write it as SVG."}`);
+      }
+      continue;
+    }
+    if ("library" in target) {
+      const gives = PACKAGE_NAMES[target.library];
+      // Names in small letters are values. One with a capital can be a type, and it counts when the code shows it.
+      const lost = gives ? each.names.filter((wanted) => wanted !== "*" && !gives.includes(wanted) && (/^\p{Ll}/u.test(wanted) || code.tags.includes(wanted))) : [];
+      if (lost.length > 0) throw new CatervasError(400, `"${name}": line ${each.line} imports ${lost.join(", ")} from "${each.from}", but a preview has only ${gives!.join(", ")} of it. Write what it does as code of your own.`);
+      continue;
     }
     if (!("item" in target) && !("names" in target)) continue;
     const other = "item" in target ? entries.find((entry) => entry.id === target.item)! : null;
@@ -209,7 +230,7 @@ const holderOf = (tag: string, self: DesignEntry, entries: DesignEntry[]): Desig
 
 /** Everything the frame needs to draw an item in React, and the style sheets of the components it is made of. */
 export function planReact(entry: DesignEntry, entries: DesignEntry[], only?: string): { plan: FramePlan; css: string } {
-  const plan: FramePlan = { modules: [], links: {}, show: [], named: false, pictures: {} };
+  const plan: FramePlan = { modules: [], links: {}, show: [], named: false, pictures: {}, icons: {} };
   const css: string[] = [];
   const seen = new Set<string>();
   const add = (id: string, code: ReactCode) => {
@@ -222,6 +243,7 @@ export function planReact(entry: DesignEntry, entries: DesignEntry[], only?: str
       if ("item" in target) include(target.item);
       if ("names" in target) Object.values(target.names).forEach(include);
       if ("picture" in target) picture(target.picture);
+      if ("icons" in target) for (const name of each.names) if (iconOf(name)) plan.icons[name] = iconOf(name)!;
     }
     for (const match of code.code.matchAll(/["'`]asset:([^"'`]+)["'`]/g)) picture(match[1]!);
     plan.links[id] = links;

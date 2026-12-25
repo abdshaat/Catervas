@@ -165,10 +165,44 @@ describe("loops", () => {
       expect(sessions.find((each) => each.id === sessionId)?.title).toMatch(new RegExp(`^${loop.name}, round ${round} · \\d+ \\w+$`));
       const messages = await sent(agent.id, sessionId);
       expect(messages[0]).toContain(`This conversation is round ${round} of the loop "${loop.name}"`);
-      expect(messages[0]).toContain("on the board, in pages or in git");
+      expect(messages[0]).toContain("in pages, on GitHub or in git");
       // The round's work and its question, and nothing of another round.
       expect(messages.map((text) => /Round (\d+) of the loop/.exec(text)?.[1])).toEqual([String(round), String(round)]);
     }
+  });
+
+  it("settles the thread of each round when the round ends, so that a loop puts no finished round on Waiting on you", async () => {
+    const agent = await client.createAgent({ approvals: "auto-all" });
+    const loop = await make(agent, "done Fixed the order form", "count rounds-settle 100", { rounds: 2 });
+    await start(agent, loop);
+    const asking = await waitLoop(agent, loop.id, (each) => each.state === "asking");
+    const threads = client.daemon.manager.threads;
+    const requestOf = (round: number, of: LoopView) => threads.view(agent.id, (of.run ?? of.last)!.rounds.find((each) => each.round === round)!.sessionId).requests[0]!;
+    // The first round is finished: its request says which round it was and what came of it.
+    expect(requestOf(1, asking)).toMatchObject({ words: `Round 1 of the loop "${loop.name}"`, state: "settled", result: "Fixed the order form" });
+    // The second is where the loop asks, so it stays open until the person answers.
+    expect(requestOf(2, asking).state).toBe("open");
+    await answer(agent, "approve");
+    const again = await waitLoop(agent, loop.id, (each) => each.state === "asking" && each.run!.round === 4);
+    expect([1, 2, 3, 4].map((round) => requestOf(round, again).state)).toEqual(["settled", "settled", "settled", "open"]);
+    await answer(agent, "reject");
+    await waitLoop(agent, loop.id, stopped);
+  });
+
+  it("says what each round did, not how its question was answered, and where it stops to ask", async () => {
+    const agent = await client.createAgent({ approvals: "auto-all" });
+    const loop = await make(agent, "done Fixed the order form", "count rounds-said 100", { rounds: 2 });
+    await start(agent, loop);
+    const asking = await waitLoop(agent, loop.id, (each) => each.state === "asking");
+    expect(asking.run!.lastSummary).toBe("Fixed the order form");
+    expect(asking.run!.rounds.map((each) => each.summary)).toEqual(["Fixed the order form", "Fixed the order form"]);
+    expect(asking.run!.until).toEqual({ round: 2, workMs: 120 * 60_000 });
+    await answer(agent, "approve");
+    const again = await waitLoop(agent, loop.id, (each) => each.state === "asking" && each.run!.round === 4);
+    // The person let it go on for as many rounds again.
+    expect(again.run!.until.round).toBe(4);
+    await answer(agent, "reject");
+    await waitLoop(agent, loop.id, stopped);
   });
 
   it("counts its limit over all rounds when each has its own conversation, and the next round after go on is new too", async () => {
@@ -295,6 +329,20 @@ describe("loops", () => {
     await stop(agent, loop, { now: true });
     const now = await waitLoop(agent, loop.id, (each) => stopped(each) && each.last!.reason === "You stopped it.");
     expect(now.last?.state).toBe("stopped");
+  });
+
+  it("goes on when the person takes Stop after this round back", async () => {
+    const agent = await client.createAgent({ approvals: "auto-all" });
+    const loop = await make(agent, "until go-keep", "count rounds-keep 1");
+    await start(agent, loop);
+    await roundSent(agent, loop.id, 1);
+    expect((await stop(agent, loop)).run?.stopAfterRound).toBe(true);
+    expect((await stop(agent, loop, { undo: true })).run?.stopAfterRound).toBe(false);
+    fs.writeFileSync(path.join(agentPaths(agent.id, home).home, ".fake", "go-keep"), "");
+    const done = await waitLoop(agent, loop.id, stopped);
+    expect(done.last).toMatchObject({ state: "done", round: 2 });
+    // Once it has ended there is nothing to take back.
+    expect((await refused("POST", `/api/agents/${agent.id}/loops/${loop.id}/stop`, { undo: true })).status).toBe(409);
   });
 
   it("runs one loop at a time for each agent", async () => {

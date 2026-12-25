@@ -935,6 +935,23 @@ export class AgentData {
     return row ? toEvent(row) : null;
   }
 
+  /** The number of the last reply started in a conversation, or 0 when none was. */
+  lastTurnStart(agentId: string, sessionId: string): number {
+    const row = this.db
+      .prepare(`SELECT seq FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND type = 'turn.start' ORDER BY seq DESC LIMIT 1`)
+      .get(agentId, sessionId) as { seq: number } | undefined;
+    return row?.seq ?? 0;
+  }
+
+  /** Whether the agent used a tool in the last reply started in a conversation, which is a sign that it worked. */
+  usedToolInLastTurn(agentId: string, sessionId: string): boolean {
+    return (
+      this.db
+        .prepare(`SELECT 1 FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND type = 'tool.call' AND seq > ? LIMIT 1`)
+        .get(agentId, sessionId, this.lastTurnStart(agentId, sessionId)) !== undefined
+    );
+  }
+
   setTeamConversation(agentId: string, peerId: string, sessionId: string): void {
     this.db
       .prepare(

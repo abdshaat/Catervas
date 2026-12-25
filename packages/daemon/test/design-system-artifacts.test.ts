@@ -243,7 +243,7 @@ describe("a design system is never read as a page", () => {
 });
 
 describe("the Deleted list for design systems", () => {
-  it("takes a deleted design system with the pages inside it, refuses it everywhere, and brings it back to its place", () => {
+  it("takes a deleted design system with the pages inside it, refuses it everywhere, and brings it back to its place", async () => {
     const { store, items, designs } = fresh();
     const plan = items.createPage("grp_a", "Plan", null);
     const brand = designs.createSystem("grp_a", { name: "Brand" }, person);
@@ -276,7 +276,7 @@ describe("the Deleted list for design systems", () => {
     expect(() => designs.writeForAgent("grp_a", "alice", { system: "Brand", create: true, section: "colours", notes: "x" })).toThrow(/is in the Deleted list/);
     expect(() => designs.commentForAgent("grp_a", "alice", { system: brand.id, section: "colours", text: "Hi" })).toThrow(/is in the Deleted list/);
     expect(() => designs.commentForAgent("grp_a", "alice", { reply_to: comment.id, text: "Done", close: true })).toThrow(/is in the Deleted list/);
-    expect(() => designs.frameHtml("grp_a", brand.id, button.id, undefined)).toThrow(/is in the Deleted list/);
+    await expect(designs.frameHtml("grp_a", brand.id, button.id, undefined)).rejects.toThrow(/is in the Deleted list/);
     expect(() => designs.saveEntry("grp_a", brand.id, "colours", { name: "Ink", data: { light: "#000" } }, person)).toThrow(/is in the Deleted list/);
     expect(() => items.move(brand.id, null)).toThrow(/is in the Deleted list/);
     // With no live design system, reading without a name says there is none.

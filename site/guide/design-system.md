@@ -62,7 +62,7 @@ To find one item, type in **Find an item** above the list. It looks through the 
 
 | Section | What it holds |
 |---|---|
-| Overview | The design system's name, what it is, who it is for, a few words for its personality, and its principles. |
+| Overview | The design system's name, what it is, who it is for, a few words for its personality, its principles, and the style sheet of your project. |
 | Colours | Each colour in the light and the dark look, in groups, with when to use it. When a colour names the colour it sits on, the card shows the contrast and whether text in it is easy to read. |
 | Typography | Each text style, shown as a sample: font, size, weight, line height and letter spacing. |
 | Spacing | The steps of space, drawn as bars. |
@@ -111,6 +111,23 @@ To change the order of a section, drag an item to a new place. You can also sele
 
 To add assets, drop files on the dashed box in **Assets**, or press **Choose files**. A design system keeps SVG, PNG, JPEG, GIF and WebP pictures and WOFF, TTF and OTF fonts of up to 2 MB. A font that you add is used in the type samples and in every preview.
 
+## Going back to an earlier version
+
+Catervas keeps what each item was before a change, by you or by an agent. So a wrong change is easy to correct.
+
+1. Open the item.
+2. For a component, an animation or a mockup, open **History** in the panel on the right. For a colour or another value, open **History** at the foot of its panel.
+3. Press **Look at it** to see an earlier version of a component, an animation or a mockup in the preview.
+4. Press **Bring back** beside the version you want.
+
+The version comes back as a new one, and the versions after it stay in the list. The list says who made each version, when, and what it changed. Each item keeps its newest 30 versions. A very large item keeps fewer.
+
+The notes of a section have a history too, under **History of the notes**. In **Overview** and **Communication style**, **History of this section** covers the fields and the notes.
+
+When you delete an item, press **Undo** in the message at the foot of the screen. Later, open the section and press the line below its items, such as **2 deleted components**, then **Bring back**. The item returns without its comments.
+
+You can also ask the agent, for example "Bring back the button as it was yesterday".
+
 ## Speeds and easings for small movements
 
 A speed is how long a small movement takes, such as 120ms for a button that you press. An easing is how the movement starts and stops, such as fast at first and slow at the end. Your agent uses them for every hover, press and other small movement, so that the whole project moves in the same way.
@@ -128,7 +145,7 @@ Each component and mockup shows a small live preview on its card. An animation s
 Press the arrows on a card to open it at full size. There you can:
 
 - Choose **Light** or **Dark**.
-- Choose the width: **Own size**, **Phone**, **Tablet** or **Desktop**. A preview that is wider than the space is made smaller to fit. Press the percentage to see it at full size.
+- Choose the width: **Own size**, **Phone**, **Tablet** or **Desktop**. A preview that is wider than the space is made smaller to fit. Press the percentage to see it at full size. On a phone, the preview has the width of the phone.
 - Hide the panel on the right to give the preview more room.
 - Go to the item before or after with the arrows at the top.
 - Read **About** for what the item is and when to use it.
@@ -145,7 +162,21 @@ When your project uses React, your agent writes the components, animations and m
 - **What it takes.** **About** lists the props of the component, which are the settings that other code can give it. It also says which items the component is made of and where it is used. Press a name to open that item.
 - **Its code.** Open **Code** and press **Copy** to put the component into your project.
 
-The code can import React and the other components of the same design system by their names, such as `import { Button } from "./Button"`. It cannot load other packages, because the preview loads nothing from the internet. When the code is wrong, the message says which line to correct.
+The code can import React and the other components of the same design system by their names, such as `import { Button } from "./Button"`. The icons of `lucide-react` work too, and so do the small packages that many projects use: `clsx`, `tailwind-merge`, `class-variance-authority`, Radix `Slot`, and the links and pictures of Next.js and React Router. It cannot load other packages, because the preview loads nothing from the internet. When the code is wrong, the message says which line to correct.
+
+Your agent can write a component as a file of your project, then name that file in the design system. So it writes the code one time. **About** shows which files the item came from. After a change of the file, ask the agent to bring the design system up to date.
+
+### The style sheet of your project
+
+A project often has one style sheet with its basic rules, such as `src/index.css`. Your agent puts it into the **Overview**, and from then on it is in every preview. You can read it at the foot of the Overview, or change it with **Edit**.
+
+When the style sheet uses Tailwind, the Tailwind classes in your components work in the previews. The colours, spaces, corners and shadows of the design system are Tailwind names too. For example, the class `bg-leaf` gives the colour "Leaf". When your style sheet has the same name, your style sheet wins.
+
+::: tip Note
+A preview cannot run the plugins of Tailwind, or load a style sheet from another package or address. Catervas tells your agent which ones it left out.
+:::
+
+### A project without React
 
 A project that does not use React keeps its components in HTML and CSS. A component in HTML can have examples too.
 

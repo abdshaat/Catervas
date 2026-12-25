@@ -1,6 +1,8 @@
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { createRoot } from "react-dom/client";
+import { createLucideIcon } from "lucide-react";
+import { PACKAGES } from "./designLibraries.js";
 
 /*
  * What runs an item written in React inside a design system's closed frame. It is built apart from the dashboard
@@ -8,33 +10,22 @@ import { createRoot } from "react-dom/client";
  * daemon turns the item's code into plain functions first (react-code.ts and design-system-react.ts).
  */
 
-type Target = { item: string } | { library: "react" | "react-dom" | "clsx" } | { styles: true } | { picture: string } | { names: Record<string, string> };
+type Target = { item: string } | { library: string } | { icons: true } | { styles: true } | { picture: string } | { names: Record<string, string> };
 interface Plan {
   modules: { id: string }[];
   links: Record<string, Record<string, Target>>;
   show: { name: string; id: string; export: string }[];
   named: boolean;
   pictures: Record<string, string>;
+  icons: Record<string, Parameters<typeof createLucideIcon>[0]>;
 }
 type Exports = Record<string, unknown>;
 type Module = (exports: Exports, need: (from: string) => unknown, h: typeof React.createElement, fragment: typeof React.Fragment) => void;
 
-/** Class names joined as clsx and cn join them. */
-function clsx(...given: unknown[]): string {
-  const names: string[] = [];
-  for (const each of given) {
-    if (!each || each === true) continue;
-    if (Array.isArray(each)) names.push(clsx(...(each as unknown[])));
-    else if (typeof each === "object") names.push(...Object.entries(each).flatMap(([name, on]) => (on ? [name] : [])));
-    else names.push(String(each as string | number));
-  }
-  return names.filter(Boolean).join(" ");
-}
-
 const LIBRARIES: Record<string, Exports> = {
   react: { ...React, default: React },
   "react-dom": { createPortal: ReactDOM.createPortal, flushSync: ReactDOM.flushSync, default: ReactDOM },
-  clsx: { clsx, cn: clsx, cx: clsx, default: clsx },
+  ...PACKAGES,
 };
 
 function tell(error: unknown): string {
@@ -69,6 +60,8 @@ export function run(plan: Plan, code: Record<string, Module>): void {
     if (typeof src === "string" && src.startsWith("asset:")) return React.createElement(type, { ...props, src: plan.pictures[src.slice(6)] }, ...children);
     return React.createElement(type, props, ...children);
   }) as typeof React.createElement;
+  // The icons of lucide-react that the items use, by the names that they import.
+  const icons = Object.fromEntries(Object.entries(plan.icons).map(([name, icon]) => [name, createLucideIcon(icon as never)]));
   const load = (id: string): Exports => {
     const known = made.get(id);
     if (known) return known;
@@ -81,6 +74,7 @@ export function run(plan: Plan, code: Record<string, Module>): void {
     const target = plan.links[id]?.[from];
     if (!target) throw new Error(`"${from}" is not in this design system.`);
     if ("library" in target) return LIBRARIES[target.library];
+    if ("icons" in target) return icons;
     if ("item" in target) return load(target.item);
     if ("picture" in target) return { default: plan.pictures[target.picture] };
     if ("names" in target) return Object.fromEntries(Object.entries(target.names).map(([name, holder]) => [name, load(holder)[name]]));

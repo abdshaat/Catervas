@@ -1744,17 +1744,33 @@ async function handle(message) {
         send({ id, error: { code: -32603, message: "Internal error", data: { details: "You've hit your 5-hour limit" } } });
         return;
       }
+      // A file named "at-limit" in its folder: every message is refused with the file's words, whatever it says, as a
+      // subscription at its limit refuses each key's next message too. With "at-limit-works", it first uses a tool.
+      const atLimit = path.join(fakeHome, "at-limit");
+      if (fs.existsSync(atLimit)) {
+        if (fs.existsSync(path.join(fakeHome, "at-limit-works"))) {
+          const toolCallId = `call-${Date.now()}`;
+          update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: "run ls", kind: "execute", status: "pending" });
+          update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+        }
+        send({ id, error: { code: -32603, message: "Internal error", data: { details: fs.readFileSync(atLimit, "utf8") } } });
+        return;
+      }
+      // "limited-after MS NAME": works for that long first, and is then refused as "limited-if NAME" is.
+      const later = /^limited-after (\d+) /.exec(text);
+      if (later) await sleep(Number(later[1]));
       // "limited-if NAME": as a model's maker at its limit, when the variable NAME is set: the reply is refused with a
       // rate-limit error, as a harness passes on a 429. Otherwise the message is answered as any other.
       // The refusal comes from the service the conversation runs on, so a key that is only at hand for picking
       // conversations up again (see `services`) is not refused.
       // Words after the name are the maker's own refusal, such as Claude Code's for a subscription at its limit:
       // "limited-if NAME You've hit your 5-hour limit · resets 4pm (America/New_York)" (owner's fault of 19 December 2026).
-      const limitedVar = text.startsWith("limited-if ") ? (text.split(/\s+/)[1] ?? "") : "";
+      const limitedText = later ? `limited-if ${text.slice(later[0].length)}` : text;
+      const limitedVar = limitedText.startsWith("limited-if ") ? (limitedText.split(/\s+/)[1] ?? "") : "";
       const onService = services.get(sessionId);
       if (limitedVar && process.env[limitedVar] && (onService === undefined || !SERVICE_KEYS[onService] || SERVICE_KEYS[onService] === limitedVar)) {
         // Only the person's own first line: Catervas's note on a thread's first message follows it and is no refusal.
-        const ownWords = text.split("\n")[0].slice("limited-if ".length + limitedVar.length).trim();
+        const ownWords = limitedText.split("\n")[0].slice("limited-if ".length + limitedVar.length).trim();
         send({ id, error: { code: -32603, message: "Internal error", data: { details: ownWords || "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." } } });
         return;
       }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
+import { changeWords, groundOf, valueWords,
   barOf,
   colourGroups,
   contrast,
@@ -192,5 +192,35 @@ describe("items made of other items", () => {
   it("say where an item is used", () => {
     expect(usersOf(button, [icon, button, home, laid]).map((each) => each.name)).toEqual(["Home", "Laid"]);
     expect(usersOf(icon, [icon, button, home, laid]).map((each) => each.name)).toEqual(["Button"]);
+  });
+});
+
+describe("the history of an item", () => {
+  it("says what a version changed, in the words of the form", () => {
+    expect(changeWords(["html", "css"])).toBe("Changed the HTML and the CSS");
+    expect(changeWords(["name", "light", "lineHeight"])).toBe("Changed the name, the light value and the line height");
+    expect(changeWords(["dataUrl"])).toBe("Changed the file");
+    expect(changeWords([], 1)).toBe("First version");
+    // Only the newest versions stay, so the last one of a long list is not the first there was.
+    expect(changeWords([], 4)).toBe("Oldest version kept");
+  });
+
+  it("shows a value in short, and nothing for code", () => {
+    expect(valueWords({ light: "#fff", dark: "#000", usage: "Page" })).toBe("#fff, dark #000");
+    expect(valueWords({ value: "8px" })).toBe("8px");
+    expect(valueWords({ notes: "Round\n\neverything." })).toBe("Round everything.");
+    expect(valueWords({ family: "Inter, sans-serif", size: "15px", weight: "600" })).toBe("Inter, 15px, 600");
+    expect(valueWords({ width: "1px", style: "solid", colour: "#eee" })).toBe("1px solid #eee");
+    expect(valueWords(undefined)).toBeNull();
+    // The size of a mockup of an earlier version is for the preview, not for the list.
+    expect(valueWords({ width: 390, height: 800 })).toBeNull();
+  });
+});
+
+describe("the colour of a preview's page", () => {
+  it("is taken only when it is a colour that a browser gives", () => {
+    expect(groundOf("rgb(20, 22, 26)")).toBe("rgb(20, 22, 26)");
+    expect(groundOf("oklch(0.145 0 0 / 0.5)")).toBe("oklch(0.145 0 0 / 0.5)");
+    for (const none of ["rgba(0, 0, 0, 0)", "url(https://example.com/a.png)", "red; position: fixed", "var(--x)", 12, null]) expect(groundOf(none)).toBeNull();
   });
 });
