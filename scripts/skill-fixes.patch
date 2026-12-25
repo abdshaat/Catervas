@@ -178,7 +178,7 @@ index 0b4c99de..5a489e00 100644
  
  
 diff --git a/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/generate_review.py b/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/generate_review.py
-index 7fa59786..cfb8c9b7 100644
+index 7fa59786..e2303c5e 100644
 --- a/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/generate_review.py
 +++ b/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/generate_review.py
 @@ -14,18 +14,18 @@ No dependencies beyond the Python stdlib are required.
@@ -300,7 +300,8 @@ index 7fa59786..cfb8c9b7 100644
 -        # Port still in use after kill attempt — find a free one
 +        # Another program uses the port, so take a free one
          server = HTTPServer(("127.0.0.1", 0), handler)
-         port = server.server_address[1]
+-        port = server.server_address[1]
++    port = server.server_address[1]
  
 -    url = f"http://localhost:{port}"
 +    url = f"http://localhost:{port}/?key={key}"

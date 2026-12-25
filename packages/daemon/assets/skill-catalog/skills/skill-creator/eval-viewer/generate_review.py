@@ -444,7 +444,7 @@ def main() -> None:
     except OSError:
         # Another program uses the port, so take a free one
         server = HTTPServer(("127.0.0.1", 0), handler)
-        port = server.server_address[1]
+    port = server.server_address[1]
 
     url = f"http://localhost:{port}/?key={key}"
     print(f"\n  Eval Viewer")
