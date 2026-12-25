@@ -18,8 +18,8 @@ This page takes you from nothing to Catervas on your computer, with the dashboar
 | Node.js | Version 22 or newer. Catervas offers to install version 24 for your account. |
 | pnpm | Catervas can fetch pnpm after you approve the installation. |
 | Build tools | Python 3, `make` and a C++ compiler, which two of Catervas's parts need while they are installed. If one is missing, `scripts/start.sh` names it and offers to install it. |
-| An agent program | Claude Code or Codex. Catervas finds the programs that are already on your computer, and offers to install one that is not there. |
-| An AI account of your own | Catervas provides no AI model. For Claude Code, have an Anthropic API key or a Claude subscription ready. For Codex, have a ChatGPT plan ready. You pay the model's maker directly. Each agent keeps these in its own Model center. |
+| An agent program | Claude Code, Codex or Antigravity CLI for Gemini. Catervas finds the programs that are already on your computer, and offers to install one that is not there. |
+| An AI account of your own | Catervas provides no AI model. For Claude Code, have an Anthropic API key or a Claude subscription ready. For Codex, have a ChatGPT plan ready. For Gemini, use a key from Google AI Studio. You pay the model's maker directly. Each agent keeps these in its own Model center. |
 | Docker | Optional. Needed only for agents that run in containers. |
 | A web browser | To open the dashboard. |
 
