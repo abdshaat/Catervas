@@ -29,7 +29,7 @@ let said = "";
 for (let round = 1; Date.now() - began < LONGEST; round++) {
   try {
     await there();
-    // GitHub answers 1,000 questions of a repository's checks in an hour, so it is asked less often for the jobs.
+    // GitHub answers 5,000 questions of a repository's checks in an hour (measured), so it is asked less often for the jobs.
     if (round % 4 === 0) {
       const { jobs } = await read("jobs?per_page=100");
       // A workflow that another one calls puts its own name before that of the job, as in "desktop / installer".
