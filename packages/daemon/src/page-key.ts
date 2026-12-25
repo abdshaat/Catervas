@@ -19,8 +19,19 @@ export const PAGE_PROTOCOL = "page.";
 export const pageKeyFor = (token: string): string => createHmac("sha256", token).update("catervas dashboard page").digest("hex");
 export const pageProof = (key: string, start: string): string => createHmac("sha256", key).update(start).digest("hex");
 
-/** The proof of one call: in its header, in the protocols of a WebSocket, or in the address of a picture or a download. */
-export function proofIn(headers: Record<string, string | string[] | undefined>, url: string): string | undefined {
+/**
+ * The proof for the addresses that the browser opens by itself: a picture, a download or a design preview. An address
+ * can be seen by more than the page, such as by the code inside a preview, so this proof opens only those.
+ */
+export const lookProof = (key: string, start: string): string => createHmac("sha256", key).update(`${start} look`).digest("hex");
+export const LOOK_ROUTES = new Set([
+  "/api/groups/:id/files/:fileId",
+  "/api/groups/:id/export/download",
+  "/api/groups/:id/design-systems/:system/frame/:entry",
+]);
+
+/** The proof of one call, in its header or in the protocols of a WebSocket. */
+export function proofIn(headers: Record<string, string | string[] | undefined>): string | undefined {
   const header = headers[PAGE_HEADER];
   if (typeof header === "string") return header;
   const protocols = headers["sec-websocket-protocol"];
@@ -28,8 +39,13 @@ export function proofIn(headers: Record<string, string | string[] | undefined>, 
     const said = protocols.split(",").map((each) => each.trim()).find((each) => each.startsWith(PAGE_PROTOCOL));
     if (said) return said.slice(PAGE_PROTOCOL.length);
   }
+  return undefined;
+}
+
+/** The proof in an address that the browser opened by itself. */
+export function lookIn(url: string): string | undefined {
   const query = url.indexOf("?");
-  return query < 0 ? undefined : (new URLSearchParams(url.slice(query + 1)).get("page") ?? undefined);
+  return query < 0 ? undefined : (new URLSearchParams(url.slice(query + 1)).get("look") ?? undefined);
 }
 
 const CODE_MS = 10 * 60_000;

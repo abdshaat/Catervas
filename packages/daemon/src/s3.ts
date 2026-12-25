@@ -51,13 +51,21 @@ function encodeQuery(query: Record<string, string>): string {
     .join("&");
 }
 
+/** Exports hold whole workspaces, so they travel without encryption only to this computer or a storage in the same home or office. */
+function safeEndpoint(endpoint: string): boolean {
+  if (!/^https?:\/\//.test(endpoint) || !URL.canParse(endpoint)) return false;
+  const { protocol, hostname } = new URL(endpoint);
+  if (protocol === "https:") return true;
+  return !hostname.includes(".") || hostname.endsWith(".local") || /^(127|10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))\./.test(hostname);
+}
+
 export class S3Bucket {
   constructor(
     private readonly place: S3Place,
     private readonly now: () => Date = () => new Date(),
     private readonly fetcher: typeof fetch = fetch,
   ) {
-    if (!/^https?:\/\//.test(place.endpoint)) throw new CatervasError(400, "The storage's address starts with https://, such as https://s3.eu-west-1.amazonaws.com.");
+    if (!safeEndpoint(place.endpoint)) throw new CatervasError(400, "The storage's address starts with https://, such as https://s3.eu-west-1.amazonaws.com.");
   }
 
   /** Write an object, whole. */

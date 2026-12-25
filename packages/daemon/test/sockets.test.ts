@@ -24,10 +24,14 @@ const secret = "a".repeat(64);
 describe("the built-in pieces", () => {
   // Security audit of 26 November 2026: the cookie reached agents' preview servers, so it must not hold the secret.
   it("know the owner by the secret in the header, and by the session value, never the secret, in a cookie", async () => {
-    const identity = new OwnerToken(secret, ["catervas_session"]);
+    const identity = new OwnerToken(secret, ["catervas_session"], (call) => call.headers["x-catervas-page"] === "proof");
     expect(await identity.who({ headers: { authorization: `Bearer ${secret}` }, cookies: {} })).toEqual({ id: "owner" });
-    expect(await identity.who({ headers: {}, cookies: { catervas_session: sessionValueFor(secret) } })).toEqual({ id: "owner" });
-    expect(await identity.who({ headers: {}, cookies: { catervas_session: secret } })).toBeNull();
+    const page = { "x-catervas-page": "proof" };
+    expect(await identity.who({ headers: page, cookies: { catervas_session: sessionValueFor(secret) } })).toEqual({ id: "owner" });
+    expect(await identity.who({ headers: page, cookies: { catervas_session: secret } })).toBeNull();
+    // The cookie reaches agents' pages too, so it opens nothing without the page's proof (25 December 2026).
+    expect(await identity.who({ headers: {}, cookies: { catervas_session: sessionValueFor(secret) } })).toBeNull();
+    expect(await identity.who({ headers: page, cookies: {} })).toBeNull();
     // The session value is not the secret, cannot be used as it, and stays the same for the same secret.
     expect(sessionValueFor(secret)).not.toContain(secret);
     expect(sessionValueFor(secret)).toBe(sessionValueFor(secret));

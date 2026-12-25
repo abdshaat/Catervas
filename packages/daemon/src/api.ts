@@ -1,4 +1,5 @@
 import { readDraftEdit, provider as mailProvider } from "./mail-provider.js";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -47,7 +48,7 @@ import { registerPhoneSetup } from "./phones/phone-setup.js";
 import { serveOnFastify } from "./routes-fastify.js";
 import { DEFAULT_BODY_LIMIT, answerFetch } from "./routes-fetch.js";
 import { fromAnotherUser } from "./connection-owner.js";
-import { OpenCodes, PAGE_HEADER, pageKeyFor, pageProof, proofIn } from "./page-key.js";
+import { LOOK_ROUTES, OpenCodes, PAGE_HEADER, lookIn, lookProof, pageKeyFor, pageProof, proofIn } from "./page-key.js";
 import { OwnerToken, StandInPeople, sameToken, sessionValueFor, type Call, type Identity, type Person } from "./sockets.js";
 import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
@@ -136,6 +137,8 @@ const PermissionBody = z.object({
   note: z.string().max(4000).optional(),
 });
 const JobSwitchBody = z.object({ on: z.boolean() });
+/** A browser stays signed in for a year. The link that opens the dashboard works only once, so it is no way back in. */
+const SIGNED_IN_SECONDS = 365 * 24 * 60 * 60;
 const AuthBody = z.union([z.object({ token: z.string() }), z.object({ code: z.string() })]);
 const InviteBody = z.object({ email: z.string().min(3).max(320), role: Role.default("member") });
 const RoleBody = z.object({ role: Role });
@@ -310,6 +313,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The page's proof is over a number of this start, so that a proof given to another program is worth nothing later.
   const startNumber = randomBytes(24).toString("hex");
   const expectedProof = pageProof(pageKeyFor(token), startNumber);
+  const expectedLook = lookProof(pageKeyFor(token), startNumber);
   const openCodes = new OpenCodes();
   const owner = new OwnerToken(token, [SESSION_COOKIE], (call) => sameToken(call.headers[PAGE_HEADER], expectedProof));
   // A test's stand-in people are asked first; a call that names none is the owner's, by the secret.
@@ -392,8 +396,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     if (origin !== undefined && !hosts.has(origin.replace(/^https?:\/\//, ""))) {
       return reply.code(403).send({ error: "Requests from other sites are not allowed." });
     }
-    if (!needsSignIn(path)) return;
-    const proof = proofIn(request.headers, request.url);
+    if (!needsSignIn(path) && !needsSignIn(request.url.split("?")[0] ?? "")) return;
+    const looks = request.method === "GET" && LOOK_ROUTES.has(path) && sameToken(lookIn(request.url), expectedLook);
+    const proof = looks ? expectedProof : proofIn(request.headers);
     if (proof !== undefined) request.headers[PAGE_HEADER] = proof;
     const person = await caller(request.headers);
     // The two live WebSockets, which are not in the route table, read the person from here.
@@ -424,7 +429,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     reply.header("cache-control", "no-store");
     reply.header(
       "set-cookie",
-      `${SESSION_COOKIE}=${sessionValueFor(token)}; HttpOnly; SameSite=Strict; Path=/`,
+      `${SESSION_COOKIE}=${sessionValueFor(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SIGNED_IN_SECONDS}`,
     );
     return { ok: true, page: pageKeyFor(token) };
   });
