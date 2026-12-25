@@ -1543,8 +1543,22 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const send = (message: unknown) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
     };
+    /** The events of many busy threads arrive in groups. One write takes a whole group to the reader. */
+    const line = upgrade.raw.socket;
+    let held = false;
+    const together = () => {
+      if (held) return;
+      held = true;
+      line.cork();
+      process.nextTick(() => {
+        held = false;
+        line.uncork();
+      });
+    };
     const onEvent = (agentId: string, stored: StoredEvent) => {
-      if (subscribed.has(agentId) && seesAgentId(agentId) && socket.readyState === socket.OPEN) socket.send(eventFrame(agentId, stored));
+      if (!subscribed.has(agentId) || !seesAgentId(agentId) || socket.readyState !== socket.OPEN) return;
+      together();
+      socket.send(eventFrame(agentId, stored));
     };
     const onAgent = (agent: AgentView) => {
       // A change to the agent, such as a move to another workspace, can change who may see it.

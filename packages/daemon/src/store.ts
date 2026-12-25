@@ -2833,6 +2833,15 @@ export class Store {
     return { free: free * number("page_size"), more: steps && free > 0 };
   }
 
+  /**
+   * Save what `work` changes as one change, which costs the disk far less than one change for each event of a busy
+   * agent. What `work` tells others goes out at once. When the computer stops before the change is saved, the
+   * runner still has the events, because it forgets one only after Catervas said that it is saved.
+   */
+  saveTogether(work: () => void): void {
+    this.db.transaction(work);
+  }
+
   /** Write what the journal beside the database holds into the database itself, so that the journal gets small again. */
   emptyJournal(): void {
     this.db.prepare(`PRAGMA wal_checkpoint(TRUNCATE)`).get();

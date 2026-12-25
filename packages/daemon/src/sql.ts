@@ -47,6 +47,9 @@ export interface SqlStatement {
   all(...values: SqlValue[]): unknown[];
 }
 
+/** The size of the journal at which SQLite writes it into the database: 32 MB. */
+const JOURNAL_PAGES = 8000;
+
 /** How many prepared statements a database keeps for use again. */
 const STATEMENTS = 2000;
 
@@ -106,6 +109,9 @@ export function openSqliteFile(file: string): SqlDatabase {
   // learns it when it is written anew (compactDatabase). This has to come before the first table.
   if ((db.pragma("page_count", { simple: true }) as number) === 0) db.pragma("auto_vacuum = INCREMENTAL");
   db.pragma("journal_mode = WAL");
+  // SQLite writes the journal into the database, and waits for the disk, each time the journal has this many pages.
+  // At its own 1000 pages that took most of the time of saving events, because each event changes pages in four places.
+  db.pragma(`wal_autocheckpoint = ${JOURNAL_PAGES}`);
   db.pragma("foreign_keys = ON");
   // Each statement is prepared once and kept (scaling step 5, 4 December 2026). Preparing one parses and plans its
   // SQL, and the same few hundred statements run for every event sent to every open dashboard. A statement is shared

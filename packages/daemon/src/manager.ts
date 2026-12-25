@@ -148,7 +148,7 @@ import { agentChatGptFile, chatGptAccount, chatGptAccountName, ChatGptRenewalErr
 import type { ConnectorSignIn } from "./oauth.js";
 import { RequestRefused, RunnerClient } from "./runner-client.js";
 import { WorkspaceManager, type WorkspaceHost } from "./manager-workspaces.js";
-import { ManagerViews, waitingSessions } from "./manager-views.js";
+import { ManagerViews, waitingSessions, waitsOnResult } from "./manager-views.js";
 import {
   harnessKeyKey,
   isGroupId,
@@ -6578,16 +6578,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   // ---- threads (design "Threads: settled and unsettled work") ----
 
   /** What goes on in a conversation now, for the state of its thread. */
-  private threadLiveFacts(agentId: string, sessionId: string): ThreadLiveFacts {
-    const record = this.store.getAgent(agentId);
+  private threadLiveFacts(agentId: string, sessionId: string, record = this.store.getAgent(agentId), withEnd = true): ThreadLiveFacts {
     if (!record) return { asking: false, busy: false, waitsOnStarted: false, helpersWorking: false, lastEnd: null, agentFailed: false };
     const live = record.state === "running" ? this.liveState(agentId) : null;
     const asking =
       (live !== null && [...live.permissions.values()].some((permission) => permission.sessionId === sessionId && permission.review !== "drafts")) ||
       this.chatQuestions(agentId).some((question) => question.sessionId === sessionId);
-    const now = Date.now();
-    const waiting = live !== null && waitingSessions(live, now).includes(sessionId) ? (live.waiting.get(sessionId) ?? []) : [];
-    const lastEnd = this.store.lastTurnEnd(agentId, sessionId);
+    const waiting = live !== null && live.waiting.has(sessionId) && waitsOnResult(live, sessionId, Date.now()) ? live.waiting.get(sessionId)! : [];
+    const lastEnd = withEnd ? this.store.lastTurnEnd(agentId, sessionId) : null;
     return {
       asking,
       busy: live !== null && live.busy.has(sessionId),
@@ -6692,7 +6690,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** The workspace's threads that are not settled, for the workspace's overview, newest change first, but `except`. */
   private unsettledThreads(groupId: string, except?: string): OverviewThread[] {
-    return this.workspaceThreads(groupId).flatMap((thread) =>
+    return this.workspaceThreads(groupId, undefined, false).flatMap((thread) =>
       thread.state.settled || thread.sessionId === except
         ? []
         : [{ agentId: thread.agentId, agentName: thread.agentName, title: thread.title, reason: thread.state.reason, open: thread.requests.filter((request) => request.state === "open" || request.state === "merge").map((request) => request.words) }],
@@ -6739,18 +6737,30 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return view;
   }
 
-  /** Every thread of a workspace's agents that the person sees, each with its state and requests, newest change first. */
-  workspaceThreads(groupId: string, sees: (agentId: string) => boolean = () => true): WorkspaceThread[] {
+  /**
+   * Every thread of a workspace's agents that the person sees, each with its state and requests, newest change first.
+   * Without `details`, a state does not say what went wrong. The note on a message needs no such words, and reads all threads.
+   */
+  workspaceThreads(groupId: string, sees: (agentId: string) => boolean = () => true, details = true): WorkspaceThread[] {
     const threads: WorkspaceThread[] = [];
     for (const record of this.store.listAgents()) {
       if (record.spec.group?.groupId !== groupId || !sees(record.spec.id)) continue;
       const agentId = record.spec.id;
       const requests = this.store.threadRequests(agentId);
       const bySession = new Map<string, ThreadView["requests"]>();
-      for (const request of requests) bySession.set(request.sessionId, [...(bySession.get(request.sessionId) ?? []), request]);
+      for (const request of requests) {
+        const own = bySession.get(request.sessionId);
+        if (own) own.push(request);
+        else bySession.set(request.sessionId, [request]);
+      }
       const settles = this.store.threadSettles(agentId);
+      const marks = this.store.allThreadMarks(agentId);
       for (const session of this.store.listSessions(agentId)) {
         const own = bySession.get(session.id) ?? [];
+        const stateWith = (end: boolean) => this.threads.stateOf(agentId, session.id, own, this.threadLiveFacts(agentId, session.id, record, end), marks.get(session.id));
+        // How the last reply ended changes only the words for a thread in which nothing happens.
+        let state = stateWith(false);
+        if (details && !state.settled && state.reason === "idle") state = stateWith(true);
         threads.push({
           agentId,
           agentName: record.spec.name,
@@ -6759,7 +6769,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           createdAt: session.createdAt,
           lastActiveAt: session.lastActiveAt ?? session.createdAt,
           requests: own,
-          state: this.threads.stateOf(agentId, session.id, own),
+          state,
           ...(settles.has(session.id) && { settledByPersonAt: settles.get(session.id) }),
         });
       }
@@ -7209,6 +7219,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         });
         connected.on("close", () => this.onRunnerGone(agentId, connected));
       },
+      (work) => this.store.saveTogether(work),
     );
     live.client = client;
     return client;

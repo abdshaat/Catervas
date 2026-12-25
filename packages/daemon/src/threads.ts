@@ -76,10 +76,9 @@ export class Threads {
     return { agentId, sessionId, requests, state: this.stateOf(agentId, sessionId, requests) };
   }
 
-  stateOf(agentId: string, sessionId: string, requests = this.store.threadRequests(agentId, sessionId)): ThreadState {
-    const marks = this.store.threadMarks(agentId, sessionId);
+  stateOf(agentId: string, sessionId: string, requests = this.store.threadRequests(agentId, sessionId), facts = this.host.liveFacts(agentId, sessionId), marks = this.store.threadMarks(agentId, sessionId)): ThreadState {
     return threadState({
-      ...this.host.liveFacts(agentId, sessionId),
+      ...facts,
       requests,
       unhandledMessage: marks.personAt > marks.handledAt,
       stalled: marks.nudges >= MAX_NUDGES,
