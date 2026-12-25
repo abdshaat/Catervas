@@ -15,6 +15,7 @@ describe("the dashboard's sign-in", () => {
   let key: string;
   let proof: string;
   let look: string;
+  let start: string;
   const url = (route: string) => `${client.daemon.url}${route}`;
   const post = (route: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(url(route), { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -28,7 +29,7 @@ describe("the dashboard's sign-in", () => {
     expect(signedIn.status).toBe(200);
     cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
     key = ((await signedIn.json()) as { page: string }).page;
-    const { start } = (await (await fetch(url("/api/auth"))).json()) as { start: string };
+    ({ start } = (await (await fetch(url("/api/auth"))).json()) as { start: string });
     proof = pageProof(key, start);
     look = lookProof(key, start, "file");
     // A code works once.
