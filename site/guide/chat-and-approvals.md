@@ -182,6 +182,32 @@ You can change either switch independently. Neither switch stops work in progres
 
 If you disable **Continue after reset**, paused threads wait for your next message. If you enable it again, the change applies to future pauses. Each agent also needs **Continue after a limit** in its own Model center.
 
+## Write to an agent from your own program
+
+A program on your computer, such as a dashboard that you made, can send messages to one agent and show its answers. It never needs the sign-in of Catervas.
+
+1. The program makes a secret key of 32 random bytes or more, and keeps it to itself.
+2. The program gives the agent the SHA-256 fingerprint of the key, for example through its own MCP connection.
+3. The agent sends the fingerprint to Catervas. Catervas asks you, in the chat and under **Waiting on you**, if the program can write to this agent.
+4. After your yes, the program uses its key.
+
+The key opens one agent. The program can send messages to it in your name, read the threads that it started and stop their work. It cannot answer an approval, read files or reach a different agent. To take the access away, open the **Customize** tab of the agent, then **Access**, then **Other programs**.
+
+Warning: Allow only a program that you trust. The agent treats its messages as yours.
+
+The address of Catervas and the number of the agent are in `CATERVAS_DAEMON_URL` and `CATERVAS_AGENT_ID` in the environment of the agent.
+
+| Call | Who makes it | What it does |
+| --- | --- | --- |
+| `POST /agent/<agent>/chat-keys` with `name` and `fingerprint` | The agent, with `CATERVAS_AGENT_SECRET` | Asks you, and answers `waiting`, `open` or `refused`. Send it again to read your answer. |
+| `POST /agent/<agent>/chat` with `id`, `text` and, for an existing thread, `thread` | The program, with its key | Sends a message and gives the thread. A message with an `id` that Catervas already took is not sent again. |
+| `GET /agent/<agent>/chat` | The program | Tells if the key works, with the name and the state of the agent. |
+| `GET /agent/<agent>/chat/<thread>?after=<last>` | The program | Gives the latest turns, or only the state when nothing is new. |
+| `POST /agent/<agent>/chat/<thread>/stop` | The program | Stops the work of the agent in this thread. |
+| `DELETE /agent/<agent>/chat` | The program | Gives its access back. |
+
+Each call carries `Authorization: Bearer <secret or key>`.
+
 ## The agent program's own commands
 
 Claude Code can shorten a conversation after a reply ends. This automatic step leaves the chat idle. If Claude Code prints a notice after this step, the notice shows in the chat, and the chat stays idle. If you send `/compact` yourself, the chat shows the step.

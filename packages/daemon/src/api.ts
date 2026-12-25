@@ -33,6 +33,7 @@ import { isAppProvider, type AppProvider, type OwnApps } from "./own-apps.js";
 import type { SignInRelay } from "./sign-in-relay.js";
 import { ECOSYSTEMS } from "./ecosystems.js";
 import type { DiscordLink } from "./discord-bridge.js";
+import { registerOutsideChat, type OutsideChat } from "./outside-chat.js";
 import type { SlackLinks } from "./slack-bridge.js";
 import { MAX_RECORDING_BYTES, type Voice } from "./voice.js";
 import { FIRST_USES, type FirstUse, type FirstUseView } from "./first-use.js";
@@ -80,6 +81,7 @@ export interface ApiOptions {
   github: GitHub;
   discord: DiscordLink;
   slack: SlackLinks;
+  outsideChat: OutsideChat;
   voice: Voice;
   firstUse: FirstUse;
   token: string;
@@ -1249,6 +1251,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.get(request.params.id);
     return options.slack.disconnect(request.params.id);
   });
+
+  // The other programs on this computer that the person lets write to this agent (outside-chat.ts).
+  routes.get<{ Params: Params }>("/api/agents/:id/chat-keys", async (request) => options.outsideChat.list(request.params.id));
+  routes.delete<{ Params: Params & { key: string } }>("/api/agents/:id/chat-keys/:key", async (request, reply) => {
+    options.outsideChat.remove(request.params.id, request.params.key);
+    return reply.code(204).send();
+  });
+  registerOutsideChat(routes, options.outsideChat);
 
   // The chat's model list from the workspace's Model center: a key or subscription and one of its models.
   routes.put<{ Params: Params }>("/api/agents/:id/model-pick", async (request) => {

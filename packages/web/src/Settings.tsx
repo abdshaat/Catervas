@@ -41,6 +41,7 @@ import { DEFAULT_PR_TEMPLATE, PR_TEMPLATE_LIMIT, PR_TEMPLATE_PRESETS, presetFor,
 import type {
   AgentUsage,
   AgentView,
+  ChatKeyView,
   HarnessFileView,
   SkillCatalogEntry,
   SkillInfo,
@@ -324,6 +325,8 @@ export function Settings({
         >
           <SlackSection agent={agent} />
         </Section>
+
+        <OtherPrograms agent={agent} />
         </>}
 
         {show("safety") && <>
@@ -1992,6 +1995,49 @@ function SlackFilesNotice({ agentId, onChecked }: { agentId: string; onChecked: 
         {checking ? "Checking…" : "Check again"}
       </Button>
     </div>
+  );
+}
+
+/** The other programs on this computer that the person lets write to the agent. Nothing shows while there are none. */
+function OtherPrograms({ agent }: { agent: AgentView }) {
+  const [keys, setKeys] = useState<ChatKeyView[]>([]);
+  // A yes to an approval question can add one while this screen is open.
+  const asks = agent.pendingPermissions.length;
+  useEffect(() => {
+    let current = true;
+    void store.chatKeys(agent.id).then((found) => {
+      if (current && found) setKeys(found);
+    });
+    return () => {
+      current = false;
+    };
+  }, [agent.id, asks]);
+  if (keys.length === 0) return null;
+  return (
+    <Section
+      title="Other programs"
+      icon={<KeyRound size={15} aria-hidden />}
+      info="Programs on this computer that you allowed to send messages to this agent in your name. Each one can read the threads that it started and stop their work. It reaches no other agent, and it cannot answer an approval."
+    >
+      <ul className="space-y-2 text-[13px]">
+        {keys.map((key) => (
+          <li key={key.id} className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <span className="font-medium">{key.name}</span>
+              <span className="block text-[12px] text-ink-3">Allowed on {new Date(key.at).toLocaleDateString()}</span>
+            </span>
+            <ConfirmButton
+              confirmLabel="Remove access"
+              question={`${key.name} can no longer write to ${agent.name}.`}
+              aria-label={`Remove the access of ${key.name}`}
+              onConfirm={() => void store.removeChatKey(agent.id, key.id).then((next) => next && setKeys(next))}
+            >
+              Remove…
+            </ConfirmButton>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 
