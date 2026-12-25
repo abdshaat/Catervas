@@ -1100,7 +1100,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const unsure = found.length > command.creates;
     const after = afterCommand(before, unsure ? { ...command, opens: false } : command, ok, output, stored.ts);
     if (after !== null && after !== before) this.store.setSessionRemote(agentId, sessionId, after);
-    if (unsure) void this.threadPullRequests.sortOut(agentId, sessionId, groupId, found, since).catch((error: Error) => console.warn(`catervas: could not sort the pull requests of thread ${sessionId}: ${error.message}`));
+    if (unsure) void this.threadPullRequests.sortOut(agentId, sessionId, groupId, found, since).catch((error: Error) => this.detaching || console.warn(`catervas: could not sort the pull requests of thread ${sessionId}: ${error.message}`));
     else if (command.opens && found.length === 0) this.threadPullRequests.expect(agentId, sessionId, command.text, since, stored.ts);
     const known = pullsOf(before);
     const opened = pullsOf(after).filter((pull) => !known.some((each) => samePull(each.url, pull.url)));
@@ -6956,7 +6956,7 @@ export function threadNote(sessionId: string): string {
   return [
     "Review each task before completion. Save new workspace facts with add_knowledge. Use propose_context_change for code lessons. Report updated, proposed or unchanged in settle_request. Before a merge use review_request. Check read_requests for pending reviews.",
     "This conversation is a thread. Record each request of the person with add_request before you start it, and settle it with settle_request when it is finished.",
-    `For a change to code, work in a new git worktree on the branch \`${threadBranch(sessionId)}\` and open the pull request from it. Catervas links that pull request to the request and settles the request when the pull request is merged.`,
+    `For a change to code, work in a new git worktree on the branch \`${threadBranch(sessionId)}\` and open the pull request from it. For another pull request of this thread, add an ending to that name, such as \`-docs\`. Catervas links that pull request to the request and settles the request when the pull request is merged.`,
   ].join(" ");
 }
 

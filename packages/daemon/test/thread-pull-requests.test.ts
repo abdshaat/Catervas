@@ -78,12 +78,15 @@ describe("ThreadPullRequests", () => {
   });
 
   it("keeps a link added during a GitHub check", async () => {
-    const { threads, watch } = setUp(route => ({ status: 200, body: route.includes("?state") ? [] : merged }));
+    let during = () => {};
+    const { threads, watch } = setUp(route => {
+      if (route.endsWith("/pulls/356")) during();
+      return { status: 200, body: route.includes("?state") ? [] : merged };
+    });
     const request = threads.add("alice", "s", "Fix both", true);
     threads.settle("alice", "s", request.id, "Both", [merged.html_url]);
-    const checking = watch.tick();
-    threads.linkPullRequest("alice", "s", request.id, "https://github.com/catervas/site/pull/357");
-    await checking;
+    during = () => void threads.linkPullRequest("alice", "s", request.id, "https://github.com/catervas/site/pull/357");
+    await watch.tick();
     expect(threads.view("alice", "s").requests[0]).toMatchObject({ state: "merge", pullRequests: [{ number: 356 }, { number: 357 }] });
   });
 

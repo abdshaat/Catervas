@@ -862,9 +862,9 @@ export class AgentData {
         .prepare(
           `SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session
             WHERE agent_id = ? AND session_id = ? AND seq >= ? AND seq <= ? AND type IN ('tool.call', 'tool.update')
-              AND json_extract(payload, '$.id') IN (SELECT value FROM json_each(?)) ORDER BY seq`,
+              AND json_extract(payload, '$.id') IN (${calls.map(() => "?").join(", ")}) ORDER BY seq`,
         )
-        .all(agentId, sessionId, first ?? after, end ?? last, JSON.stringify(calls.map((call) => call.id))) as EventRow[]
+        .all(agentId, sessionId, first ?? after, end ?? last, ...calls.map((call) => call.id)) as EventRow[]
     ).map(toEvent);
     return { events, next: n < part ? null : last };
   }

@@ -431,6 +431,22 @@ describe("what a thread keeps, as GitHub tells it", () => {
     expect(world.threads.view("alice", s).requests[0]).toMatchObject({ state: "open", pullRequests: [] });
   });
 
+  it("ends quietly when Catervas closes while GitHub answers, and reads nothing after that", async () => {
+    world.settings = new Map();
+    world.open(18, `catervas/${s}-x`);
+    const inner = world as unknown as { answer: (route: string) => unknown };
+    const answer = inner.answer.bind(world);
+    inner.answer = (route) => {
+      world.watch.close();
+      return answer(route);
+    };
+    await world.look();
+    expect(world.numbers(s)).toEqual([]);
+    world.asked.length = 0;
+    await world.look();
+    expect(world.asked).toEqual([]);
+  });
+
   it("goes on with the other repositories when one refuses", async () => {
     const answer = (world as unknown as { answer: (route: string) => unknown }).answer.bind(world);
     (world as unknown as { answer: (route: string) => unknown }).answer = (route) => (route.includes("/catervas/site/") ? { status: 404, body: {} } : answer(route));

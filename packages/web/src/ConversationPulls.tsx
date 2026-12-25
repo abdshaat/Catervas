@@ -31,16 +31,20 @@ export function ConversationPulls({ agent, session }: { agent: AgentView; sessio
   return (
     <>
       <button ref={opener} type="button" className={style} aria-label={name} title={name} aria-haspopup="menu" aria-expanded={!!at}
-        onClick={() => setAt(at ? null : anchorBelow(opener.current, 260))}>
+        onClick={() => setAt(at ? null : anchorBelow(opener.current, 300))}>
         <PullRequestSymbol state={shownPullState(pulls)} size={14} />{pulls.length}
       </button>
       {at && (
-        <FloatingMenu at={at} label={name} width={260} opener={opener} onClose={(focus) => { setAt(null); if (focus) opener.current?.focus(); }}>
+        <FloatingMenu at={at} label={name} width={300} opener={opener} onClose={(focus) => { setAt(null); if (focus) opener.current?.focus(); }}>
           {pulls.map(pull => (
             <a key={pull.url} role="menuitem" tabIndex={-1} className={MENU_ITEM} href={pull.url} target="_blank" rel="noopener noreferrer"
               title={label(pull)} onClick={() => setAt(null)}>
               <PullRequestSymbol state={pull.state} size={14} />
-              <span className="truncate">{label(pull)}</span>
+              {/* A long repository name gives way, never the number. */}
+              <span className="min-w-0 truncate">{pull.url.split("/").slice(3, 5).join("/")}</span>
+              <span className="shrink-0">
+                #{pull.number} · {pull.state}
+              </span>
             </a>
           ))}
         </FloatingMenu>

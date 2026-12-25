@@ -48,6 +48,9 @@ interface Expected {
   until: number;
 }
 
+/** Catervas closed while a look went on. The look ends without a word. */
+class Closed extends Error {}
+
 export interface ThreadPullRequestsHost {
   /** The agents that are in a workspace, with it. */
   agents(): { agentId: string; groupId: string }[];
@@ -65,6 +68,7 @@ export class ThreadPullRequests {
   private readonly retryAt = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
   private going = false;
+  private closed = false;
   /** How far each workspace read each repository's pull requests, in GitHub's own time. */
   private readonly scanned = new Map<string, number>();
   private expected: Expected[] = [];
@@ -78,19 +82,28 @@ export class ThreadPullRequests {
 
   start(everyMs = 120_000): void {
     if (this.timer) return;
-    void this.tick();
-    this.timer = setInterval(() => void this.tick(), everyMs);
+    const look = () => void this.tick().catch((error: Error) => console.warn(`catervas: could not check pull requests: ${error.message}`));
+    look();
+    this.timer = setInterval(look, everyMs);
     this.timer.unref?.();
   }
 
   close(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.closed = true;
+  }
+
+  /** A GET of GitHub's API. Catervas can close while GitHub answers, and its data is then closed too. */
+  private async get(accountId: string, route: string): Promise<{ status: number | null; body: any }> {
+    const answer = await this.host.get(accountId, route);
+    if (this.closed) throw new Closed();
+    return answer;
   }
 
   /** Ask GitHub once about every open code request. */
   async tick(): Promise<void> {
-    if (this.going) return;
+    if (this.going || this.closed) return;
     this.going = true;
     for (const [key, until] of this.retryAt) if (until <= this.now()) this.retryAt.delete(key);
     try {
@@ -107,6 +120,7 @@ export class ThreadPullRequests {
           try {
             await this.look(agentId, request.id, request.sessionId, request.pullRequests, account, request.createdAt, request.words, request.code);
           } catch (error) {
+            if (error instanceof Closed) throw error;
             // One request's trouble must not stop the others.
             console.warn(`catervas: could not check the pull requests of request ${request.id}: ${(error as Error).message}`);
           }
@@ -128,10 +142,13 @@ export class ThreadPullRequests {
               this.retryAt.set(key, this.now() + 3_600_000);
             }
           } catch (error) {
+            if (error instanceof Closed) throw error;
             console.warn(`catervas: could not check thread ${sessionId}: ${(error as Error).message}`);
           }
         }
       }
+    } catch (error) {
+      if (!(error instanceof Closed)) throw error;
     } finally {
       this.going = false;
     }
@@ -152,6 +169,7 @@ export class ThreadPullRequests {
         try {
           await this.scanRepository(groupId, agentIds, account!, repository);
         } catch (error) {
+          if (error instanceof Closed) throw error;
           console.warn(`catervas: could not read the pull requests of ${repository}: ${(error as Error).message}`);
         }
       }
@@ -163,7 +181,7 @@ export class ThreadPullRequests {
     const from = this.scanned.get(key) ?? this.now() - HISTORY_MS;
     const items: any[] = [];
     for (let page = 1; page <= PAGES; page++) {
-      const answer = await this.host.get(account.accountId, `/repos/${repository}/pulls?state=all&sort=updated&direction=desc&per_page=100&page=${page}`);
+      const answer = await this.get(account.accountId, `/repos/${repository}/pulls?state=all&sort=updated&direction=desc&per_page=100&page=${page}`);
       // Without the whole answer, the next look begins at the same place.
       if (answer.status !== 200 || !Array.isArray(answer.body)) return;
       items.push(...answer.body);
@@ -241,9 +259,10 @@ export class ThreadPullRequests {
    * a list. GitHub says which ones are new. Those that GitHub does not answer about are kept.
    */
   async sortOut(agentId: string, sessionId: string, groupId: string | null, found: readonly NamedPull[], since: number): Promise<void> {
+    if (this.closed) return;
     const account = groupId === null ? null : this.host.account(groupId);
     for (const { url, repo, number, existing } of found) {
-      const answer = account ? await this.host.get(account.accountId, `/repos/${repo}/pulls/${number}`).catch(() => null) : null;
+      const answer = account ? await this.get(account.accountId, `/repos/${repo}/pulls/${number}`) : null;
       const pull = answer?.status === 200 && answer.body !== null && typeof answer.body === "object" ? answer.body : null;
       const openedAt = Date.parse(pull?.created_at);
       if (!existing && openedAt < since - CLOCK_MS) continue;
@@ -266,6 +285,7 @@ export class ThreadPullRequests {
         try {
           await this.readConversation(agentId, session.id, groupId);
         } catch (error) {
+          if (error instanceof Closed) throw error;
           console.warn(`catervas: could not read the pull requests of thread ${session.id}: ${(error as Error).message}`);
         }
       }
@@ -294,6 +314,7 @@ export class ThreadPullRequests {
       }
       after = part.next;
       await new Promise((resolve) => setImmediate(resolve));
+      if (this.closed) throw new Closed();
     }
   }
 
@@ -302,7 +323,7 @@ export class ThreadPullRequests {
     let complete = true;
     for (const repository of account.repositories ?? []) {
       const owner = repository.split("/")[0];
-      const answer = await this.host.get(account.accountId, `/repos/${repository}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${owner}:${threadBranch(sessionId)}`)}`);
+      const answer = await this.get(account.accountId, `/repos/${repository}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${owner}:${threadBranch(sessionId)}`)}`);
       if (answer.status !== 200 || !Array.isArray(answer.body)) {
         complete = false;
         continue;
@@ -346,7 +367,7 @@ export class ThreadPullRequests {
       pulls.map(async (pull) => {
         // A closed one is asked about again, because somebody can reopen it.
         if (pull.state === "merged" && pull.checkedAt > 0) return pull;
-        const answer = await this.host.get(account.accountId, `/repos/${pull.repo}/pulls/${pull.number}`);
+        const answer = await this.get(account.accountId, `/repos/${pull.repo}/pulls/${pull.number}`);
         if (answer.status !== 200 || answer.body === null || typeof answer.body !== "object") return pull;
         const state = stateFrom(answer.body);
         const sha = typeof answer.body.head?.sha === "string" ? (answer.body.head.sha as string) : null;
@@ -375,7 +396,7 @@ export class ThreadPullRequests {
    */
   private async failedChecks(agentId: string, sessionId: string, accountId: string, pull: LinkedPullRequest, sha: string, words: string): Promise<string[]> {
     const counted = [...(pull.failedChecks ?? [])];
-    const answer = await this.host.get(accountId, `/repos/${pull.repo}/commits/${sha}/check-runs?per_page=50`);
+    const answer = await this.get(accountId, `/repos/${pull.repo}/commits/${sha}/check-runs?per_page=50`);
     const runs = answer.status === 200 && Array.isArray(answer.body?.check_runs) ? (answer.body.check_runs as { name?: unknown; conclusion?: unknown }[]) : [];
     for (const run of runs) {
       if (typeof run.name !== "string" || (run.conclusion !== "failure" && run.conclusion !== "timed_out")) continue;
