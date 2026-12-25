@@ -30,3 +30,33 @@ describe("lines on a stream", () => {
     expect(written.join("")).toBe('{"a":1}\n');
   });
 });
+
+it("delivers the whole batch before it reports the first error", () => {
+  const stream = new PassThrough();
+  stream.setEncoding("utf8");
+  const first = new Error("first");
+  const batches: string[][] = [];
+  onLines(stream, (line) => {
+    batches.at(-1)!.push(line);
+    if (line === "one") throw first;
+    if (line === "two") throw new Error("second");
+  }, (work) => {
+    batches.push([]);
+    work();
+  });
+  try {
+    expect(() => stream.emit("data", "one\n \ntwo\nthree\npar")).toThrow(first);
+    stream.emit("data", "tial\n");
+    expect(batches).toEqual([["one", "two", "three"], ["partial"]]);
+  } finally {
+    stream.destroy();
+  }
+});
+
+it("does not write after end even when the readable side stays open", () => {
+  const stream = new PassThrough();
+  stream.end("last\n");
+  expect(writeLine(stream, { late: true })).toBe(false);
+  expect(stream.read().toString()).toBe("last\n");
+  stream.destroy();
+});
