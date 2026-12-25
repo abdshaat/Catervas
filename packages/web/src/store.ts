@@ -2790,6 +2790,11 @@ class Store {
     for (const id of ids) await this.changeClaude(agentId, "PUT", "allowed", { id, on });
   }
 
+  /** Take a connector off an agent's list, or put it back. Answers whether that worked. */
+  async removeClaude(agentId: string, id: string, removed: boolean): Promise<boolean> {
+    return (await this.changeClaude(agentId, "PUT", "removed", { id, removed })) !== undefined;
+  }
+
   /* ---------- The connectors and skills of the person's own ChatGPT account (the tab ChatGPT Connectors) ---------- */
 
   async loadChatGptConnectors(agentId: string): Promise<void> {

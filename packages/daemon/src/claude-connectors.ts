@@ -28,6 +28,8 @@ interface Saved {
   checkedAt: number | null;
   /** The ids of the connections that are on. */
   on: string[];
+  /** The ids of the connections that the person removed from the list. The account still has them, and names them at each look. */
+  removed: string[];
   /**
    * The names that were on in Catervas 0.1.11, which knew no ids. None of them loads until the next look at the account
    * tells which connection each one is.
@@ -39,7 +41,7 @@ interface Saved {
   place: number | null;
 }
 
-const EMPTY: Saved = { account: null, connectors: [], checkedAt: null, on: [], addresses: {}, place: null };
+const EMPTY: Saved = { account: null, connectors: [], checkedAt: null, on: [], removed: [], addresses: {}, place: null };
 const settingKey = (agentId: string) => `claude-connectors/${agentId}`;
 
 const SIGN_IN_MS = 10 * 60_000;
@@ -171,6 +173,11 @@ export function serviceOf(connection: { name: string; url: string }, all: readon
   return first ?? connection.name.replace(FURTHER_ACCOUNT, "");
 }
 
+/** The connections that show in the agent's list. */
+function shown(saved: Saved): Connection[] {
+  return saved.connectors.filter((each) => !saved.removed.includes(each.id));
+}
+
 /**
  * The connections that are on, as Claude Code takes them: each under a name of Catervas's own and by its fixed id. Two of
  * one service in one agent are told apart by a number.
@@ -261,7 +268,8 @@ export class ClaudeConnectors {
     };
     return {
       account: saved.account,
-      connectors: saved.connectors.map(({ id, name, url, state }) => ({ id, name, service: serviceOf({ name, url }, saved.connectors), address: address(id), state, on: on.has(id), usedBy: usedBy(id) })),
+      connectors: shown(saved).map(({ id, name, url, state }) => ({ id, name, service: serviceOf({ name, url }, saved.connectors), address: address(id), state, on: on.has(id), usedBy: usedBy(id) })),
+      removed: saved.connectors.filter((each) => saved.removed.includes(each.id)).map((each) => ({ id: each.id, name: serviceOf(each, saved.connectors), address: address(each.id) })),
       checkedAt: saved.checkedAt,
       checking: live.reading > 0,
       signingIn: live.signingIn ? { page: live.signingIn.page, codePage: live.signingIn.codePage } : null,
@@ -453,10 +461,11 @@ export class ClaudeConnectors {
 
   /** Learn the addresses of the Gmail accounts that this agent has on, or that the person has to tell apart. */
   private async readAddresses(agentId: string): Promise<void> {
-    const { account, connectors, on, addresses } = this.read(agentId);
+    const saved = this.read(agentId);
+    const { account, on, addresses } = saved;
     if (account === null) return;
     const taken = this.taken(agentId);
-    const mail = connectors.filter((each) => each.url.startsWith(GMAIL));
+    const mail = shown(saved).filter((each) => each.url.startsWith(GMAIL));
     for (const { id, url, state } of mail) {
       const known = addresses[id];
       if (state !== "ready" || taken.has(id) || (!on.includes(id) && mail.length < 2)) continue;
@@ -520,12 +529,13 @@ export class ClaudeConnectors {
     live.nothingNew = choosing !== null && this.now() < choosing.until && live.justAdded.length === 0;
     // What was on by its name, where the name means one connection and no other workspace has it.
     const { allowed: names = [], ...now } = this.read(agentId);
-    const named = connectors.filter((each) => free(each) && names.includes(each.name));
+    const named = connectors.filter((each) => free(each) && names.includes(each.name) && !now.removed.includes(each.id));
     // A switch pressed while the list was read counts.
     const on = [...new Set([...now.on, ...added.map((each) => each.id), ...named.map((each) => each.id)])];
     const more = on.length > now.on.length;
     if (more) this.host.useSource(agentId);
-    this.write(agentId, { ...now, account, connectors, checkedAt: this.now(), on });
+    // One that the person removed and now connected again is back in the list.
+    this.write(agentId, { ...now, account, connectors, checkedAt: this.now(), on, removed: now.removed.filter((id) => !on.includes(id)) });
     if (more || known.on.length !== before.on.length) {
       this.host.restart(agentId);
       this.changedEverywhere(agentId);
@@ -561,11 +571,33 @@ export class ClaudeConnectors {
     this.of(agentId).justAdded = this.of(agentId).justAdded.filter((each) => each.id !== id);
     if (saved.on.includes(id) !== on) {
       if (on) this.host.useSource(agentId);
-      this.write(agentId, { ...saved, on: on ? [...saved.on, id] : saved.on.filter((each) => each !== id) });
+      this.write(agentId, { ...saved, on: on ? [...saved.on, id] : saved.on.filter((each) => each !== id), removed: on ? saved.removed.filter((each) => each !== id) : saved.removed });
       this.changedEverywhere(agentId);
       this.host.restart(agentId);
       if (on) this.lookForAddresses(agentId);
     }
+    return this.view(agentId);
+  }
+
+  /**
+   * Take a connection off this agent's list, which also switches it off. Claude Code has no command that takes it out
+   * of the account, so only its id is kept, and each later look leaves it out.
+   */
+  remove(agentId: string, id: string): ClaudeConnectorsView {
+    if (!this.read(agentId).connectors.some((each) => each.id === id)) throw new CatervasError(404, "This Claude account has no such connector.");
+    this.allow(agentId, id, false);
+    const saved = this.read(agentId);
+    this.write(agentId, { ...saved, removed: [...new Set([...saved.removed, id])] });
+    this.host.changed(agentId);
+    return this.view(agentId);
+  }
+
+  /** Show a removed connection in the list again, switched off. */
+  putBack(agentId: string, id: string): ClaudeConnectorsView {
+    const saved = this.read(agentId);
+    this.write(agentId, { ...saved, removed: saved.removed.filter((each) => each !== id) });
+    this.host.changed(agentId);
+    this.lookForAddresses(agentId);
     return this.view(agentId);
   }
 
