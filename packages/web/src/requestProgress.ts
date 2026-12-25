@@ -1,3 +1,5 @@
+import { ownFetch } from "./pageKey";
+
 // One non-blocking indicator for overlapping saves, uploads and commands.
 // Background reads (including polling) never make the dashboard look busy.
 let count = 0;
@@ -16,10 +18,10 @@ export function pending(): boolean {
 const WAITS_FOR_THE_PERSON = /\/model-center\/(claude|chatgpt)$/;
 
 export async function request(url: string, options?: RequestInit): Promise<Response> {
-  if (!options?.method || options.method === "GET" || WAITS_FOR_THE_PERSON.test(url)) return fetch(url, options);
+  if (!options?.method || options.method === "GET" || WAITS_FOR_THE_PERSON.test(url)) return ownFetch(url, options);
   if (++count === 1) for (const listener of listeners) listener();
   try {
-    return await fetch(url, options);
+    return await ownFetch(url, options);
   } finally {
     if (--count === 0) for (const listener of listeners) listener();
   }

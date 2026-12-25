@@ -14,18 +14,18 @@ No dependencies beyond the Python stdlib are required.
 
 import argparse
 import base64
+import hmac
 import json
 import mimetypes
 import os
 import re
-import signal
-import subprocess
+import secrets
 import sys
-import time
 import webbrowser
 from functools import partial
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 # Files to exclude from output listings
 METADATA_FILES = {"transcript.md", "user_notes.md", "metrics.json"}
@@ -276,7 +276,8 @@ def generate_html(
     if benchmark:
         embedded["benchmark"] = benchmark
 
-    data_json = json.dumps(embedded)
+    # "<" is written as a code, so that an output with "</script>" in it stays text.
+    data_json = json.dumps(embedded).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
     return template.replace("/*__EMBEDDED_DATA__*/", f"const EMBEDDED_DATA = {data_json};")
 
@@ -284,26 +285,6 @@ def generate_html(
 # ---------------------------------------------------------------------------
 # HTTP server (stdlib only, zero dependencies)
 # ---------------------------------------------------------------------------
-
-def _kill_port(port: int) -> None:
-    """Kill any process listening on the given port."""
-    try:
-        result = subprocess.run(
-            ["lsof", "-ti", f":{port}"],
-            capture_output=True, text=True, timeout=5,
-        )
-        for pid_str in result.stdout.strip().split("\n"):
-            if pid_str.strip():
-                try:
-                    os.kill(int(pid_str.strip()), signal.SIGTERM)
-                except (ProcessLookupError, ValueError):
-                    pass
-        if result.stdout.strip():
-            time.sleep(0.5)
-    except subprocess.TimeoutExpired:
-        pass
-    except FileNotFoundError:
-        print("Note: lsof not found, cannot check if port is in use", file=sys.stderr)
 
 class ReviewHandler(BaseHTTPRequestHandler):
     """Serves the review HTML and handles feedback saves.
@@ -319,6 +300,7 @@ class ReviewHandler(BaseHTTPRequestHandler):
         feedback_path: Path,
         previous: dict[str, dict],
         benchmark_path: Path | None,
+        key: str,
         *args,
         **kwargs,
     ):
@@ -327,9 +309,26 @@ class ReviewHandler(BaseHTTPRequestHandler):
         self.feedback_path = feedback_path
         self.previous = previous
         self.benchmark_path = benchmark_path
+        self.key = key
         super().__init__(*args, **kwargs)
 
+    def _allowed(self) -> bool:
+        """Only the page that this program opened may read the outputs or write feedback.
+
+        Every website in the browser can send requests to 127.0.0.1, so the key in the address and the host name decide.
+        """
+        address = urlsplit(self.path)
+        port = self.server.server_address[1]
+        given = parse_qs(address.query).get("key", [""])[0]
+        if self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}") and hmac.compare_digest(given.encode(), self.key.encode()):
+            self.path = address.path
+            return True
+        self.send_error(403)
+        return False
+
     def do_GET(self) -> None:
+        if not self._allowed():
+            return
         if self.path == "/" or self.path == "/index.html":
             # Regenerate HTML on each request (re-scans workspace for new outputs)
             runs = find_runs(self.workspace)
@@ -359,6 +358,8 @@ class ReviewHandler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self) -> None:
+        if not self._allowed():
+            return
         if self.path == "/api/feedback":
             length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(length)
@@ -435,18 +436,17 @@ def main() -> None:
         print(f"\n  Static viewer written to: {args.static}\n")
         sys.exit(0)
 
-    # Kill any existing process on the target port
     port = args.port
-    _kill_port(port)
-    handler = partial(ReviewHandler, workspace, skill_name, feedback_path, previous, benchmark_path)
+    key = secrets.token_urlsafe(24)
+    handler = partial(ReviewHandler, workspace, skill_name, feedback_path, previous, benchmark_path, key)
     try:
         server = HTTPServer(("127.0.0.1", port), handler)
     except OSError:
-        # Port still in use after kill attempt — find a free one
+        # Another program uses the port, so take a free one
         server = HTTPServer(("127.0.0.1", 0), handler)
-        port = server.server_address[1]
+    port = server.server_address[1]
 
-    url = f"http://localhost:{port}"
+    url = f"http://localhost:{port}/?key={key}"
     print(f"\n  Eval Viewer")
     print(f"  ─────────────────────────────────")
     print(f"  URL:       {url}")

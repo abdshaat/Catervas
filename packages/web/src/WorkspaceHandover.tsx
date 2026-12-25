@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { GroupView } from "@catervas/daemon";
+import { shownAddress } from "./pageKey";
 import { store } from "./store";
 import { Button, FIELD } from "./ui";
 
@@ -21,7 +22,7 @@ export function WorkspaceHandover({ group }: { group: GroupView }) {
           One zip file of the whole workspace, in Markdown and Excel files. It holds no key, password or sign-in.
         </p>
         <a
-          href={`/api/groups/${group.id}/export/download`}
+          href={shownAddress(`/api/groups/${group.id}/export/download`)}
           download
           onClick={() => setDownloaded(true)}
           className="inline-flex h-8 items-center rounded-md border border-line px-3 font-medium hover:bg-hover"
