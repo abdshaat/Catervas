@@ -25,6 +25,8 @@ export interface RestTimes {
   jobIdleMs: number;
   /** When memory is short, only a thread quiet for this long rests. */
   shortIdleMs: number;
+  /** The same for a thread whose connectors hold something for it, such as an open browser, which ends with the rest. */
+  shortHoldingMs: number;
   /** How often Catervas looks. */
   everyMs: number;
   /** How long a thread that has to open waits for memory, before the person is told. */
@@ -33,7 +35,7 @@ export interface RestTimes {
   settleMs: number;
 }
 
-export const REST_TIMES: RestTimes = { idleMs: 65 * 60_000, jobIdleMs: 5 * 60_000, shortIdleMs: 20_000, everyMs: 15_000, waitMs: 30_000, settleMs: 400 };
+export const REST_TIMES: RestTimes = { idleMs: 65 * 60_000, jobIdleMs: 5 * 60_000, shortIdleMs: 20_000, shortHoldingMs: 10 * 60_000, everyMs: 15_000, waitMs: 30_000, settleMs: 400 };
 
 /** Memory of the computer in bytes: all of it, and what programs can still take. */
 export interface Memory {
@@ -62,8 +64,8 @@ export interface OpenThread {
 export interface RestHost {
   /** The threads open in an agent program in which nothing goes on. */
   quiet(): OpenThread[];
-  /** Close one. False when something goes on in it after all. */
-  rest(thread: OpenThread): Promise<boolean>;
+  /** Close one. False when something goes on in it after all, or, with `gently`, when its connectors hold something. */
+  rest(thread: OpenThread, gently: boolean): Promise<boolean>;
 }
 
 export class ThreadRest {
@@ -112,7 +114,7 @@ export class ThreadRest {
     const now = this.now();
     for (const thread of this.host.quiet()) {
       if (this.closed) return;
-      if (now - thread.lastUsed >= (thread.job ? this.times.jobIdleMs : this.times.idleMs)) await this.host.rest(thread);
+      if (now - thread.lastUsed >= (thread.job ? this.times.jobIdleMs : this.times.idleMs)) await this.host.rest(thread, false);
     }
     await this.free((memory) => memory.available >= restBelow(memory.total));
   }
@@ -126,7 +128,7 @@ export class ThreadRest {
       const next = this.quiet(this.times.shortIdleMs).find((thread) => !tried.has(thread.sessionId));
       if (!next) return false;
       tried.add(next.sessionId);
-      if (await this.host.rest(next)) await sleep(this.times.settleMs);
+      if (await this.host.rest(next, this.now() - next.lastUsed < this.times.shortHoldingMs)) await sleep(this.times.settleMs);
     }
     return true;
   }

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AgentView, CatalogEntry, LibraryConnector } from "../src/index.js";
-import { Client, boot, sleep, tempHome } from "./helpers.js";
+import { Client, boot, givenToRunner, sleep, tempHome } from "./helpers.js";
 
 /**
  * The Playwright connector starts a browser that is installed. Started as `npx -y @playwright/mcp@latest` with no
@@ -50,12 +50,6 @@ async function agentWith(connector: LibraryConnector): Promise<AgentView> {
   return client.call("POST", `/api/agents/${agent.id}/start`);
 }
 
-/** What the agent's harness was told about its connectors. */
-async function given(agentId: string): Promise<{ name: string; args: string[]; env: { name: string; value: string }[] }[]> {
-  const session = await client.newSession(agentId);
-  return JSON.parse(await client.ask(agentId, session.id, "connectors"));
-}
-
 const envOf = (server: { env: { name: string; value: string }[] }) =>
   Object.fromEntries(server.env.map((each) => [each.name, each.value]));
 
@@ -79,7 +73,7 @@ describe("the Playwright connector", () => {
     });
     try {
       const agent = await agentWith(old);
-      const [server] = await given(agent.id);
+      const [server] = givenToRunner(client, agent.id);
       expect(server!.args.slice(1)).toEqual(["npx", "-y", "@playwright/mcp@0.0.87", "--browser", "chromium", "--headless"]);
       expect(envOf(server!).CATERVAS_CONNECTOR_PREPARE).toContain("install-browser");
     } finally {
@@ -97,7 +91,7 @@ describe("the Playwright connector", () => {
     });
     try {
       const agent = await agentWith(own);
-      const [server] = await given(agent.id);
+      const [server] = givenToRunner(client, agent.id);
       expect(server!.args.slice(1)).toEqual(["npx", "-y", "@playwright/mcp@0.0.80", "--browser", "firefox"]);
       expect(envOf(server!).CATERVAS_CONNECTOR_PREPARE).toBeUndefined();
     } finally {

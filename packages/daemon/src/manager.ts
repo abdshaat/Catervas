@@ -876,7 +876,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     });
     this.historyTrim = new HistoryTrim(this.store);
     this.threadRest = new ThreadRest(
-      { quiet: () => this.quietThreads(), rest: ({ agentId, sessionId }) => this.restThread(agentId, sessionId) },
+      { quiet: () => this.quietThreads(), rest: ({ agentId, sessionId }, gently) => this.restThread(agentId, sessionId, gently) },
       { ...REST_TIMES, ...options.threadRest?.times },
       options.threadRest?.memory,
     );
@@ -6023,7 +6023,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Close a quiet thread in its agent program. Its next message picks it up again. */
-  private restThread(agentId: string, sessionId: string): Promise<boolean> {
+  private restThread(agentId: string, sessionId: string, gently: boolean): Promise<boolean> {
     const key = `${agentId}/${sessionId}`;
     const record = this.store.getAgent(agentId);
     const session = this.store.getSession(agentId, sessionId);
@@ -6041,18 +6041,22 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     // The number of the agent's run with a minus says "at rest in this run". After a restart it is a past run like any other.
     this.store.setSessionEpoch(agentId, sessionId, -record.epoch);
+    const lastUsed = live.awake.get(sessionId) ?? Date.now();
     live.awake.delete(sessionId);
+    let holding = false;
     const work = client
-      .request("session.rest", { sessionId: session.harnessSessionId }, REST_TIMEOUT_MS)
+      .request("session.rest", { sessionId: session.harnessSessionId, gently }, REST_TIMEOUT_MS)
       .then((answer: { outcome?: string }) => {
         if (answer?.outcome === "unsupported") live.canRest = false;
+        holding = answer?.outcome === "holding";
         return answer?.outcome === "rested";
       })
       .catch(() => false)
       .then((rested) => {
         if (!rested && this.store.getSession(agentId, sessionId)?.epoch === -record.epoch) {
           this.store.setSessionEpoch(agentId, sessionId, record.epoch);
-          live.awake.set(sessionId, Date.now());
+          // One in which something goes on is looked at again only after the whole time.
+          live.awake.set(sessionId, holding ? lastUsed : Date.now());
         }
         return rested;
       })

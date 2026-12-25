@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AgentView, LibraryConnector } from "../src/index.js";
-import { Client, boot, tempHome } from "./helpers.js";
+import { Client, boot, givenToRunner, tempHome } from "./helpers.js";
 import { FILE_SKILLS } from "../src/manager.js";
 /** What the agent's program lists: these skills, and the four every agent is given for attached files. */
 const withFileSkills = (...names: string[]) => [...names, ...FILE_SKILLS].sort().join(",");
@@ -119,12 +119,16 @@ describe("connectors", () => {
       secrets: { DB_PASSWORD: "hunter2" },
     });
     await start(agent.id);
-    // The program is started through Catervas's go-between program, which checks each tool call first.
-    const [server] = await connectorsSeenBy(agent.id);
-    expect(server.name).toBe("database");
-    expect(server.args[0]).toMatch(/connector-gate\.mjs$/);
-    expect(server.args.slice(1)).toEqual(["db-mcp", "--read-only"]);
-    expect(server.env).toEqual(
+    // The program is started through Catervas's go-between program or by the runner, which check each tool call first.
+    const [server] = givenToRunner(client, agent.id);
+    expect(server!.name).toBe("database");
+    expect(server!.args[0]).toMatch(/connector-gate\.mjs$/);
+    expect(server!.args.slice(1)).toEqual(["db-mcp", "--read-only"]);
+    // The agent program learns an address only, and never the secret.
+    const [seen] = await connectorsSeenBy(agent.id);
+    expect(seen).toMatchObject({ type: "http", name: "database" });
+    expect(JSON.stringify(seen)).not.toContain("hunter2");
+    expect(server!.env).toEqual(
       expect.arrayContaining([
         { name: "DB_HOST", value: "staging.internal" },
         { name: "DB_PASSWORD", value: "hunter2" },

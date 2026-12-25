@@ -303,6 +303,8 @@ export interface ConnectorServing {
   serve(servers: McpServerSpec[]): McpServerSpec[];
   /** A conversation was closed: its connectors' programs stop. */
   endConversation(conversation: string): void;
+  /** Whether a connector's program that the conversation used still runs, such as an open browser. */
+  holds(conversation: string): boolean;
 }
 
 /** A live conversation channel to a running harness. Lives inside the runner. */
@@ -351,7 +353,7 @@ export interface HarnessConnection {
    * Close a conversation in which nothing goes on, so that its programs stop and give their memory back. It is picked
    * up again as after a restart. "busy" means something still goes on in it, and nothing was closed.
    */
-  rest(sessionId: string): Promise<RestOutcome>;
+  rest(sessionId: string, gently?: boolean): Promise<RestOutcome>;
   /** Answer a pending permission request. Returns false if it is not pending. */
   resolvePermission(id: string, optionId: string | null): boolean;
   pendingPermissions(): string[];

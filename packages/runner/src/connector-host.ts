@@ -201,6 +201,10 @@ export class ConnectorHost {
     return [...this.sessions.values()].filter((session) => session.program).length;
   }
 
+  holds(conversation: string): boolean {
+    return [...this.sessions.values()].some((session) => session.conversation === conversation && session.program?.used === true);
+  }
+
   /** A conversation was closed: its connectors' programs stop. */
   endConversation(conversation: string): void {
     for (const session of [...this.sessions.values()]) if (session.conversation === conversation) this.end(session);

@@ -323,7 +323,7 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
       await requireReady();
       const { sessionId } = frame.params;
       if (busy.has(sessionId)) return { outcome: "busy" };
-      return { outcome: await connection.rest(sessionId) };
+      return { outcome: await connection.rest(sessionId, frame.params.gently) };
     }
     case "session.setOption": {
       await requireReady();

@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AccessView, StoredEvent } from "@catervas/core";
 import type { AgentView, LibraryConnector } from "../src/index.js";
-import { Client, boot, sleep, tempHome } from "./helpers.js";
+import { Client, boot, givenToRunner, sleep, tempHome } from "./helpers.js";
 
 /**
  * Levels of access to connectors: Catervas checks every connector tool call itself, where it passes the call on,
@@ -302,9 +302,12 @@ describe("levels of access to connectors", () => {
 
   it("checks a connector that runs as a program on the computer, through the go-between program", async () => {
     const agent = await agentWith(program);
-    const [server] = await given(agent.id);
-    expect(server.args[0]).toMatch(/connector-gate\.mjs$/);
-    expect(JSON.stringify(server.env)).toContain("CATERVAS_GATE_URL");
+    const [server] = givenToRunner(client, agent.id);
+    expect(server!.args[0]).toMatch(/connector-gate\.mjs$/);
+    expect(JSON.stringify(server!.env)).toContain("CATERVAS_GATE_URL");
+    // The runner checks each call, starts the program and gives the harness an address of its own.
+    const [seen] = await given(agent.id);
+    expect(seen).toMatchObject({ type: "http", name: "jotter", url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/connector\//) });
 
     const session = await client.newSession(agent.id);
     expect(await client.ask(agent.id, session.id, "use jotter read_notes")).toBe("program did read_notes");

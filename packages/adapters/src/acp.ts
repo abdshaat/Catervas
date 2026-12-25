@@ -581,12 +581,13 @@ export class AcpConnection implements HarnessConnection {
     return this.closing && this.canLoad;
   }
 
-  async rest(sessionId: string): Promise<RestOutcome> {
+  async rest(sessionId: string, gently = false): Promise<RestOutcome> {
     if (!this.canRest()) return "unsupported";
     const opened = this.opened.get(sessionId);
     const asked = [...this.permissions.values()].some((permission) => permission.sessionId === sessionId);
     // What the program itself left running, such as a command in the background, would stop with the conversation.
     if (this.prompting.has(sessionId) || asked || this.waiting.list(sessionId).length > 0 || (this.schedules.get(sessionId)?.size ?? 0) > 0) return "busy";
+    if (gently && opened?.conversation !== undefined && this.connectors?.holds(opened.conversation)) return "holding";
     await this.request("session/close", { sessionId });
     this.schedules.delete(sessionId);
     this.opened.delete(sessionId);

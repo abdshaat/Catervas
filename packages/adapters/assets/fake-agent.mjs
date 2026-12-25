@@ -156,6 +156,8 @@ const systemPrompts = new Map();
 const sessionCwds = new Map();
 const sessionMetas = new Map();
 const openSessions = new Set();
+/** The connections to connectors that the runner serves, by conversation and address. */
+const connections = new Map();
 const sessionFile = (sessionId) => path.join(sessionsDir, sessionId);
 let nextRequest = 1;
 const cancelled = new Set();
@@ -1115,17 +1117,25 @@ async function runPrompt(sessionId, text) {
       let answer;
       try {
         if ("url" in server) {
+          // As a real harness does, one connection to a program that the runner serves lasts as long as the conversation.
+          const key = `${sessionId} ${server.url}`;
+          let connection = connections.get(key);
           const post = async (message) => {
             const response = await fetch(server.url, {
               method: "POST",
-              headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])) },
+              headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])), ...(connection && { "mcp-session-id": connection }) },
               body: JSON.stringify(message),
             });
+            connection = response.headers.get("mcp-session-id") ?? connection;
             // A connector may answer as a stream of events, with the JSON on a data line.
             const text = await response.text();
             const data = text.split("\n").find((line) => line.startsWith("data:"));
             return JSON.parse(data ? data.slice(5) : text);
           };
+          if (server.url.includes("/connector/") && !connection) {
+            await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } } });
+            connections.set(key, connection);
+          }
           await post(listing);
           answer = await post(call);
         } else {
@@ -1650,6 +1660,7 @@ async function handle(message) {
     case "session/close":
       // As the real programs: the conversation leaves memory, and its record stays on disk for session/load.
       openSessions.delete(params.sessionId);
+      for (const key of [...connections.keys()]) if (key.startsWith(`${params.sessionId} `)) connections.delete(key);
       send({ id, result: {} });
       return;
     case "_fake/sign-in": {
