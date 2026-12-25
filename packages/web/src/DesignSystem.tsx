@@ -1857,7 +1857,6 @@ function About({ entry, view, onOpen }: { entry: DesignEntry; view: DesignSystem
     ["Easing", d.easing],
     ["What starts it", d.trigger],
     ["Files of the project", d.files && typeof d.files === "object" ? Object.values(d.files).join("\n") : undefined],
-    ["Files that came with it", Array.isArray(d.modules) ? d.modules.join("\n") : undefined],
     ["Size", entry.section === "mockups" && (d.width || d.height) ? `${d.width ?? "?"} × ${d.height ?? "?"}` : undefined],
   ];
   return (
@@ -1909,7 +1908,35 @@ function About({ entry, view, onOpen }: { entry: DesignEntry; view: DesignSystem
           {entry.changedBy ? `, by ${entry.changedBy}` : ""}
         </dd>
       </div>
+      {Array.isArray(d.modules) && d.modules.length > 0 && <CameWith files={d.modules as string[]} />}
     </dl>
+  );
+}
+
+/** The files that an item's file imports. The list can be long, so it opens on a press. */
+function CameWith({ files }: { files: string[] }) {
+  const [open, setOpen] = useState(files.length <= 5);
+  return (
+    <div>
+      <dt className="text-[12px] text-ink-3">Files that came with it</dt>
+      <dd>
+        {files.length > 5 && (
+          <button type="button" className="flex items-center gap-1 rounded hover:text-ink pointer-coarse:min-h-11" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {files.length} files
+            <ChevronRight size={13} aria-hidden className={open ? "rotate-90" : ""} />
+          </button>
+        )}
+        {open && (
+          <ul className="space-y-0.5">
+            {files.map((file) => (
+              <li key={file} className="break-all">
+                {file}
+              </li>
+            ))}
+          </ul>
+        )}
+      </dd>
+    </div>
   );
 }
 
