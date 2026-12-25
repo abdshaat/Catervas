@@ -15,7 +15,7 @@ describe("job schedules", () => {
     }
   });
 
-  it.each(["constructor", "__proto__", "unknown", "mo", null, [7], [null]])("rejects invalid days in case %#", (days) => {
+  it.each(["constructor", "__proto__", "unknown", "mo", null, [7], [null]].map((days) => ({ days })))("rejects invalid days in case %#", ({ days }) => {
     expect(JobInput.safeParse({ ...basic, schedule: { days, time: "23:59" } }).success).toBe(false);
   });
 

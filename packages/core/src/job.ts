@@ -116,8 +116,8 @@ export const JobInput = z.object({
   schedule: z.object({
     days: z.union([z.array(Day).max(7), z.string()]).transform((value, context) => {
       if (Array.isArray(value)) return [...new Set(value)].sort();
-      const group = DAY_GROUPS[value.trim().toLowerCase()];
-      if (group) return group;
+      const key = value.trim().toLowerCase();
+      if (Object.hasOwn(DAY_GROUPS, key)) return [...DAY_GROUPS[key]!];
       const one = Day.safeParse(value);
       if (one.success) return [one.data as number];
       context.addIssue({ code: "custom", message: `"${value}" is not a day, "every day", "weekdays" or "weekends".` });
