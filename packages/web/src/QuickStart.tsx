@@ -39,6 +39,7 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
 
   const programs = startPrograms(harnesses, signedIn);
   const program = programs.find((each) => each.id === chosen) ?? programs[0] ?? null;
+  const gemini = program?.plan === "google";
   const claude = program?.plan === "claude";
   const signingIn = (claude ? state.claudeConnectors[made?.agentId ?? ""] : state.modelCenters[made?.agentId ?? ""])?.signingIn ?? null;
   const busy = step !== null;
@@ -77,6 +78,7 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
 
   async function begin(way: "browser" | "code" = "browser") {
     if (!program) return;
+    if (program.plan === "google") return withKey();
     const mine = ++attempt.current;
     const stopped = () => mine !== attempt.current;
     setProblem(null);
@@ -117,7 +119,7 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
   async function stop() {
     attempt.current++;
     setStep(null);
-    if (made) await (claude ? store.cancelClaudeSignIn(made.agentId) : store.stopPlanSignIn(made.agentId));
+    if (made && !gemini) await (claude ? store.cancelClaudeSignIn(made.agentId) : store.stopPlanSignIn(made.agentId));
     box.current?.focus();
   }
 
@@ -230,8 +232,8 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
 
           {programs.length > 1 && !busy && (
             <fieldset className="mt-6">
-              <legend className="sr-only">The plan your agent thinks with</legend>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <legend className="sr-only">Choose an AI account or API key</legend>
+              <div className={programs.length === 3 ? "grid gap-2 sm:grid-cols-3" : "grid gap-2 sm:grid-cols-2"}>
                 {programs.map((each) => (
                   <ProgramCard
                     key={each.id}
@@ -277,7 +279,7 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
                   )}
                 </StepLine>
                 <StepLine state={step === "approve" ? "now" : step === "start" ? "done" : "later"}>
-                  {WORDS.steps.approve}
+                  {gemini ? "Enter your Gemini API key" : WORDS.steps.approve}
                   {step === "approve" && made && (
                     <div className="mt-1.5 font-normal">
                       <PlanSignIn
@@ -321,7 +323,7 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
 
         {!busy && (
           <div className="mt-8 flex flex-wrap justify-center gap-1">
-            {/* Only Claude Code takes a key. Codex runs on a ChatGPT plan. */}
+            {/* Claude offers an API key as an alternative to its sign-in. */}
             {program?.plan === "claude" && (
               <Button variant="quiet" dense onClick={() => void withKey()}>
                 {WORDS.key(program)}

@@ -21,7 +21,7 @@ export const MODEL_SOURCE_INFO: Record<
 > = {
   anthropic: { name: "Anthropic", maker: "Anthropic", subscription: false, starts: ["sk-ant-"], where: "platform.claude.com" },
   openai: { name: "OpenAI", maker: "OpenAI", subscription: false, starts: ["sk-"], where: "platform.openai.com" },
-  google: { name: "Google", maker: "Google", subscription: false, starts: ["AIza"], where: "aistudio.google.com" },
+  google: { name: "Google", maker: "Google", subscription: false, starts: ["AIza", "AQ."], where: "aistudio.google.com" },
   xai: { name: "xAI", maker: "xAI", subscription: false, starts: ["xai-"], where: "console.x.ai" },
   openrouter: { name: "OpenRouter", maker: "OpenRouter", subscription: false, starts: ["sk-or-"], where: "openrouter.ai/keys" },
   claude: { name: "Claude subscription", maker: "Anthropic", subscription: true, starts: ["sk-ant-oat"], where: "claude setup-token" },
@@ -40,7 +40,7 @@ export function modelKindOfKey(key: string): Exclude<ModelSourceKind, "chatgpt">
   if (k.startsWith("sk-ant-")) return "anthropic";
   if (k.startsWith("sk-or-")) return "openrouter";
   if (k.startsWith("xai-")) return "xai";
-  if (k.startsWith("AIza")) return "google";
+  if (k.startsWith("AIza") || k.startsWith("AQ.")) return "google";
   if (k.startsWith("sk-")) return "openai";
   return null;
 }

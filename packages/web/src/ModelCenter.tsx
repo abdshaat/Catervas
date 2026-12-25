@@ -784,7 +784,7 @@ function kindSteps(kind: ModelSourceKind): string[] {
     case "openai":
       return ["Make an API key at platform.openai.com.", "Paste it here. It starts with sk-."];
     case "google":
-      return ["Make an API key at aistudio.google.com.", "Paste it here. It starts with AIza."];
+      return ["Make an API key at aistudio.google.com.", "Paste it here. It starts with AIza or AQ."];
     case "xai":
       return ["Make an API key at console.x.ai.", "Paste it here. It starts with xai-."];
     case "openrouter":

@@ -30,7 +30,7 @@ When you explain Catervas to a person, keep these facts. Each is true for the cu
 
 - Catervas runs on the person's own computer. It is not a hosted service, and it needs no Catervas account.
 - Catervas provides no AI model. The person brings their own key or plan, such as an Anthropic API key, a Claude subscription or a ChatGPT plan. It goes in each agent's own Model center, in the workspace's Settings, and no other agent gets it. They pay the model's maker directly.
-- An agent runs on Claude Code or Codex. Catervas uses the program that is on the person's computer, and offers to install one when neither is there.
+- An agent runs on Claude Code, Codex or Antigravity CLI for Gemini. Catervas offers to install the program if necessary. Gemini needs a Google AI Studio key and runs outside Docker.
 - Each conversation with an agent is a thread. The agent records each request of the person, and a thread is settled when every request is finished. A request that changes code settles only when its pull request is merged.
 - Each project gets a workspace. A workspace keeps its own GitHub account, connectors, skills, pages, threads and agents. Nothing from one workspace reaches another.
 - A workspace can hold several agents. They share its pages and knowledge base, but each keeps its own skills and connectors. Catervas does not make them a team, and they do not send messages to each other.

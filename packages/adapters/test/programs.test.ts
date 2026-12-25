@@ -4,18 +4,16 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { builtinAdapters, getAdapter, manifestAdapter, registerAdapter, retiredProgram, retiredProgramWords } from "../src/index.js";
 
-// Catervas supports two agent programs for now (owner, 21 December 2026): Claude Code and Codex. Cato (built on Goose),
-// Hermes and OpenClaw left it.
-
 describe("the agent programs that come with Catervas", () => {
-  it("are Claude Code and Codex, with Claude Code first", () => {
-    expect(builtinAdapters.map((adapter) => adapter.displayName)).toEqual(["Claude Code", "Codex"]);
+  it("keep Claude Code first and offer Gemini after Codex", () => {
+    expect(builtinAdapters.map((adapter) => adapter.displayName)).toEqual(["Claude Code", "Codex", "Gemini"]);
     for (const id of ["goose", "hermes", "openclaw"]) expect(getAdapter(id), id).toBeUndefined();
   });
 
   it("take only the Model center kinds they can think with", () => {
     expect(Object.keys(getAdapter("claude-code")!.modelKinds!).sort()).toEqual(["anthropic", "claude"]);
     expect(Object.keys(getAdapter("codex")!.modelKinds!)).toEqual(["chatgpt"]);
+    expect(getAdapter("gemini")?.modelKinds).toEqual({ google: { env: "GEMINI_API_KEY", proxy: { hostEnv: "GOOGLE_GEMINI_BASE_URL", upstream: "https://generativelanguage.googleapis.com", auth: "x-goog-api-key", keyStart: "AIza" } } });
   });
 });
 

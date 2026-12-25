@@ -1929,6 +1929,54 @@ const MIGRATIONS: string[] = [
      id TEXT PRIMARY KEY REFERENCES workspace_items(id) ON DELETE CASCADE,
      pinned_at INTEGER NOT NULL
    );`,
+  // The tokens each thread draws (owner, 24 December 2026), as usage.ts reads them from the session records of Claude
+  // Code: how far each record was read, the sums by day, the requests that are counted, the sub-agents by name, and
+  // what each day cost at API prices. The sums stay when a record or its thread is deleted.
+  `CREATE TABLE IF NOT EXISTS usage_files (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     file TEXT NOT NULL,
+     record_id TEXT NOT NULL,
+     read_to INTEGER NOT NULL,
+     size INTEGER NOT NULL,
+     open_request TEXT,
+     open_rows TEXT,
+     context INTEGER,
+     PRIMARY KEY (agent_id, file)
+   );
+   CREATE TABLE IF NOT EXISTS usage_days (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     record_id TEXT NOT NULL,
+     sub_agent_id TEXT NOT NULL,
+     day TEXT NOT NULL,
+     model TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     requests REAL NOT NULL,
+     input REAL NOT NULL,
+     cache_write REAL NOT NULL,
+     cache_read REAL NOT NULL,
+     output REAL NOT NULL,
+     PRIMARY KEY (agent_id, record_id, sub_agent_id, day, model, kind)
+   );
+   CREATE TABLE IF NOT EXISTS usage_requests (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     record_id TEXT NOT NULL,
+     request_id TEXT NOT NULL,
+     PRIMARY KEY (agent_id, record_id, request_id)
+   ) WITHOUT ROWID;
+   CREATE TABLE IF NOT EXISTS usage_subagents (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     record_id TEXT NOT NULL,
+     sub_agent_id TEXT NOT NULL,
+     name TEXT,
+     model TEXT,
+     PRIMARY KEY (agent_id, record_id, sub_agent_id)
+   );
+   CREATE TABLE IF NOT EXISTS usage_costs (
+     agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+     day TEXT NOT NULL,
+     usd REAL NOT NULL,
+     PRIMARY KEY (agent_id, day)
+   );`,
   // A browser can lose the reply at any time. Keep one receipt per device action.
   `CREATE TABLE IF NOT EXISTS browser_actions (
     device TEXT NOT NULL,
@@ -2589,6 +2637,11 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   team_accepted: "agent",
   thread_marks: "agent",
   thread_settles: "agent",
+  usage_costs: "agent",
+  usage_days: "agent",
+  usage_files: "agent",
+  usage_requests: "agent",
+  usage_subagents: "agent",
   workspace_notices: "workspace",
   context_guides: "workspace",
   thread_requests: "agent",

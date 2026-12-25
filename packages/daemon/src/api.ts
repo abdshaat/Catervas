@@ -26,6 +26,7 @@ import {
 import type { Toolchain } from "@catervas/runtimes";
 import { listBackups, type Backups } from "./backup.js";
 import { OLD_DAYS, OLD_KINDS, type Storage } from "./storage.js";
+import { USAGE_DAYS, type Usage, type UsageDays } from "./usage.js";
 import { catalogOffered, skillCatalogEntries } from "./catalog.js";
 import { pageTextAnswer } from "./page-search.js";
 import type { CatervasAccount } from "./catervas-account.js";
@@ -95,6 +96,7 @@ export interface ApiOptions {
   backups: Backups;
   /** What Catervas keeps on this computer, and the deletion of what is old. */
   storage: Storage;
+  usage: Usage;
   /** Whether a newer release of Catervas exists. Left out, nothing is said about updates. */
   updates?: UpdateCheck;
   /**
@@ -505,6 +507,28 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       .strictObject({ days: z.literal(OLD_DAYS, "Choose 30 or 60 days."), kinds: z.array(z.enum(OLD_KINDS)).min(1, "Choose what to delete.") })
       .parse(request.body);
     return reply.code(202).send(options.storage.clean(days, kinds));
+  });
+
+  // The tokens that each thread draws, of the agents that the caller may talk to. The reading goes on after the answer.
+  const usageDays = (request: RouteRequest): UsageDays => {
+    const asked = Number(request.query.days ?? 7);
+    const days = USAGE_DAYS.find((each) => each === asked);
+    if (days === undefined) throw new CatervasError(400, "Choose 1, 7 or 30 days, or 0 for everything.");
+    return days;
+  };
+  routes.get("/api/usage", async (request) => {
+    const { group, agent } = request.query;
+    const shown = manager.list().filter((each) => seesAgent(request, each.id) && (!group || each.group?.id === group) && (!agent || each.id === agent));
+    return options.usage.view(new Set(shown.map((each) => each.id)), usageDays(request));
+  });
+  routes.post("/api/usage/measure", async (_request, reply) => {
+    options.usage.measure();
+    return reply.code(202).send();
+  });
+  routes.get("/api/agents/:id/sessions/:session/usage", async (request) => {
+    const found = options.usage.thread(request.params.id!, request.params.session!, usageDays(request));
+    if (!found) throw new CatervasError(404, "There is no conversation with that id.");
+    return found;
   });
 
   // GitHub accounts. One sign-in can be given to any number of agents.

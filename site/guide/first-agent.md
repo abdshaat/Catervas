@@ -14,7 +14,7 @@ The longer setup starts on **Set up your first project**. Every project gets its
 
 For **Something else**, you can describe the project in a few words. Catervas keeps those words to remember what the project is for.
 
-Above **Make the workspace**, **Its agent** shows the agent program of the workspace's agent. Choose **Claude Code** or **Codex**. If neither is on your computer yet, this place lists both with an **Install** button. **Make the workspace** makes the workspace and its agent. Then sign the workspace in to GitHub in the third part: choose one of the GitHub accounts that this computer is signed in to.
+Above **Make the workspace**, **Its agent** shows the agent program of the workspace's agent. Choose **Claude Code**, **Codex** or **Gemini**. If no program is available, choose **Install** beside the program you want. **Make the workspace** makes the workspace and its agent. Then sign the workspace in to GitHub in the third part: choose one of the GitHub accounts that this computer is signed in to.
 
 **Open the workspace** takes you to the workspace's Home. You can also connect GitHub later, from the GitHub button at the right end of the bar at the top. Each later product or client gets a new workspace, from the switcher at the top of the sidebar.
 
@@ -69,7 +69,7 @@ Catervas makes the copy one time only. What the agent learns or changes after th
 
 ## 4. Give it a model
 
-The agent needs an AI model, because Catervas provides none. You pay the model's maker directly. The model goes in the agent's own Model center, and no other agent uses it. A new agent asks for a model in its chat. For Claude Code, you sign in to Claude or paste an Anthropic API key. For Codex, it takes a ChatGPT plan. [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model) tells each way. You can also add keys in the workspace's **Settings**, on the agent's tab in the Model center.
+The agent needs an AI model, because Catervas provides none. You pay the model's maker directly. The model goes in the agent's own Model center, and no other agent uses it. A new agent asks for a model in its chat. For Claude Code, you sign in to Claude or paste an Anthropic API key. For Codex, it takes a ChatGPT plan. For Gemini, paste a Gemini API key from Google AI Studio. [Giving agents a model](/guide/signing-in#connect-a-new-agent-to-a-model) tells each way. You can also add keys in the workspace's **Settings**, on the agent's tab in the Model center.
 
 ## 5. Talk to it
 

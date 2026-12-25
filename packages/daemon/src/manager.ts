@@ -2,6 +2,7 @@ import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause } from "./thread-
 import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mail.js";
 import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
 import { conversationKey, type OldConversation } from "./storage.js";
+import { dayOf, type UsageSession } from "./usage.js";
 import { requestIsOpen } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -28,6 +29,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   bridgeDir,
+  answersYes,
   ensureBridge,
   builtinAdapters,
   getAdapter,
@@ -1143,6 +1145,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private noteSpending(agentId: string, sessionId: string, total: number): void {
     try {
       const added = this.store.takeSessionCost(agentId, sessionId, total);
+      if (added > 0) this.store.addUsageCost(agentId, dayOf(Date.now()), added);
       const record = this.store.getAgent(agentId);
       const groupId = record?.spec.group?.groupId;
       if (!record || !groupId || added <= 0) return;
@@ -1152,6 +1155,27 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The record of spending must never stop an agent's work.
       console.error(`The workspace's spending could not be written: ${(error as Error).message}`);
     }
+  }
+
+  /** An agent's threads, as Usage in Settings lists them (usage.ts). */
+  usageSessions(agentId: string): UsageSession[] {
+    const record = this.record(agentId);
+    const fromRuns = this.store.runSessions(agentId);
+    const live = record.state === "running" ? this.live.get(agentId) : undefined;
+    return this.store.listSessions(agentId).map((session) => ({
+      sessionId: session.id,
+      programId: session.harnessSessionId,
+      title: session.title,
+      createdAt: session.createdAt,
+      lastActiveAt: session.lastActiveAt ?? session.createdAt,
+      working: live?.busy.has(session.id) === true,
+      job: fromRuns.get(session.id)?.name ?? null,
+    }));
+  }
+
+  /** Whether nothing is left to do in a thread. */
+  threadSettled(agentId: string, sessionId: string): boolean {
+    return this.threads.view(agentId, sessionId).state.settled;
   }
 
   /** What a workspace's agents spent on model use, this month first and then the months before, as their programs reported it. */
@@ -1313,7 +1337,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       throw error;
     }
     // An agent that only runs jobs waits, stopped, for its first run.
-    if (input.start && !spec.jobsOnly) await this.start(spec.id);
+    if (input.start && !spec.jobsOnly && spec.harness.id !== "gemini") await this.start(spec.id);
     return this.get(spec.id);
   }
 
@@ -1564,7 +1588,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // An agent in no workspace has jobs of its own, and the copy gets a copy of each, switched off. A copy in a
     // workspace already sees the workspace's jobs.
     if (!spec.group) this.copyOwnJobs(copy.id, spec.ownerId, this.ownJobs(id));
-    return this.start(copy.id);
+    return spec.harness.id === "gemini" ? this.get(copy.id) : this.start(copy.id);
   }
 
   // ---- connectors and skills --------------------------------------------
@@ -1840,7 +1864,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The agent works without it, and the person can give it from the Ecosystems tab.
       console.error(`Could not give ${made.name} the ecosystem "${space.ecosystem}": ${(error as Error).message}`);
     }
-    if (start) await this.start(made.id);
+    if (start && plan.harness !== "gemini") await this.start(made.id);
     return this.get(made.id);
   }
 
@@ -5196,6 +5220,24 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
 
       const { adapter, detected } = await this.usable(spec.harness.id, spec.runtime.type);
+      if (adapter.id === "gemini") {
+        if (!this.modelCenterSource(spec, adapter, true, preferSource)) {
+          throw new CatervasError(409, "Add a Gemini API key in this agent’s Model center before you start Gemini.");
+        }
+        const settings = this.harnessFiles(id).find(file => file.id === "settings")?.content;
+        let provider: unknown;
+        try {
+          provider = JSON.parse(settings || "{}").modelProvider;
+        } catch {
+          throw new CatervasError(409, "Check the JSON in Gemini settings.");
+        }
+        if (settings == null || (provider !== undefined && provider !== "gemini")) {
+          throw new CatervasError(409, "Set modelProvider to gemini in the agent’s settings.");
+        }
+        if (!await answersYes(detected.path, ["acp", "--help"], { home: agentPaths(id, this.catervasHome).home, env: this.host.env })) {
+          throw new CatervasError(409, "Update Antigravity CLI to a version that supports ACP.");
+        }
+      }
       this.setState(id, "starting");
       try {
         await runtime.prepare(spec);
@@ -5229,6 +5271,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // When every source it can use rests at its limit, it starts on the one whose rest ends first rather than
         // with no key at all (owner's fault of 19 December 2026).
         const fromCenter = this.modelCenterSource(spec, adapter, true, preferSource);
+        if (adapter.id === "gemini" && !fromCenter) {
+          throw new CatervasError(409, "Add a Gemini API key in this agent’s Model center before you start Gemini.");
+        }
         if (fromCenter) await this.launchWithModelSource(spec, adapter, launch, view, fromCenter);
         else {
           this.modelInUse.delete(id);

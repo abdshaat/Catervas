@@ -14,6 +14,7 @@ const places: [Place, string][] = [
   [{ page: "voice" }, "/voice"],
   [{ page: "settings" }, "/settings"],
   [{ page: "settings", section: "backups" }, "/settings/backups"],
+  [{ page: "settings", section: "usage" }, "/settings/usage"],
   [{ page: "agent-list" }, "/agents"],
   [{ page: "agents", agentId: "ag_1", sessionId: null }, "/agents/ag_1"],
   [{ page: "agents", agentId: "ag_1", sessionId: "ses_2" }, "/agents/ag_1?conversation=ses_2"],

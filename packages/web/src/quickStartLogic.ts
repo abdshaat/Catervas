@@ -22,11 +22,12 @@ export interface StartProgram {
   /** The command behind `prepare`, for a person who runs it in a terminal. */
   command: string | null;
   /** The plan the person signs in to. */
-  plan: "claude" | "chatgpt";
+  plan: "claude" | "chatgpt" | "google";
 }
 
 const PLANS: Record<string, { name: string; maker: string; plan: StartProgram["plan"] }> = {
   "claude-code": { name: "Claude", maker: "Anthropic", plan: "claude" },
+  gemini: { name: "Gemini", maker: "Google", plan: "google" },
   codex: { name: "ChatGPT", maker: "OpenAI", plan: "chatgpt" },
 };
 
@@ -39,7 +40,7 @@ export function startPrograms(harnesses: HarnessView[], signedIn: Record<string,
     .sort((a, b) => rank(a.harness) - rank(b.harness) || a.at - b.at)
     .map(({ harness }) => {
       const prepare = !harness.installed ? "install" : harness.update ? "update" : null;
-      const program = harness.name;
+      const program = harness.id === "gemini" ? "Antigravity CLI" : harness.name;
       const state =
         prepare === "install"
           ? `Catervas installs ${program} for you`
@@ -72,6 +73,7 @@ export const QUICK_WORDS = {
   button: (program: StartProgram) => (program.prepare === "install" ? `Install ${program.program} and connect` : `Connect ${program.name}`),
   /** Under the button, before it is pressed. */
   after: (program: StartProgram) =>
+    program.plan === "google" ? "Next, enter your Gemini API key from Google AI Studio. Your first message stays in the chat until you send it." :
     `${program.prepare === "install" ? `Catervas installs ${program.program} from ${program.maker}. Then your` : program.prepare === "update" ? `Catervas updates ${program.program}. Then your` : "Your"} browser opens, and you approve there. Your agent thinks with your own ${program.name} plan.`,
   steps: {
     prepare: (program: Pick<StartProgram, "prepare" | "program">) =>

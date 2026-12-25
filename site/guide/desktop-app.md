@@ -31,7 +31,7 @@ Ubuntu then has a user with your name from Windows and no password. For a comman
 1. Download the app from [Catervas releases](https://github.com/abdshaat/Catervas/releases).
 2. Open the downloaded file. On Windows, a window shows how far the installation is, and then the app opens by itself. On a Mac, drag Catervas to **Applications** first.
 3. Type what your agent must do first, or press one of the ideas.
-4. Choose **Claude** or **ChatGPT**. The app offers first the one that you use on this computer.
+4. Choose **Claude**, **ChatGPT** or **Gemini**. For Gemini, follow the [Gemini key steps](/guide/quick-start#gemini) instead of steps 5 and 6.
 5. Press **Connect Claude** or **Connect ChatGPT**. Your browser opens.
 6. Approve on the page of Claude or ChatGPT. The app then comes back to the front by itself.
 
