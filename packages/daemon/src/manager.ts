@@ -3803,8 +3803,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         "fi",
         // The repository gh works on is the one named after -R or --repo, or after "gh repo clone", "view" or
         // "fork", such as "gh repo clone catervas/site" run in a folder that is no checkout yet. Otherwise it is the
-        // one gh is run in, as its remote "origin" names it, or the one in the address of "gh api". Catervas hands the sign-in only when that repository
-        // is one the workspace chose, or when the workspace has not chosen.
+        // one gh is run in, as its remote "origin" names it, or the one in the address of "gh api". Catervas hands the
+        // sign-in only when that repository is one the workspace chose, or when the workspace has not chosen.
         "repo=",
         "prev=",
         'for arg in "$@"; do',
