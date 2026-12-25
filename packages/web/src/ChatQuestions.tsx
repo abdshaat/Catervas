@@ -217,7 +217,7 @@ function SignInQuestion({
   const state = useCatervas();
   const full = state.agents.find((each) => each.id === agent.id);
   const signedIn = full?.connectors.find((each) => each.name === connector.name && each.inherited === connector.workspace)?.signedIn === true;
-  // A card for a library service the agent did not hold when it asked adds it first (card kcard_8d973d82e8). What the
+  // A card for a library service the agent did not hold when it asked adds it first. What the
   // agent holds now decides, so that a second press after an add that worked only signs in.
   const held = full?.connectors.some((each) => each.name === connector.name);
   const adds = connector.add === true && held === false;

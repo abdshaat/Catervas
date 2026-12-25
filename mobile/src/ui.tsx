@@ -145,17 +145,6 @@ export function StateMark({ words, tone, dot = true }: { words: string; tone: To
   );
 }
 
-/** What needs the person stands out from the other states. */
-export function Pill({ children }: { children: string }) {
-  return (
-    <View style={{ backgroundColor: useColours().waitingSoft, borderRadius: 13, minHeight: 26, paddingHorizontal: 10, justifyContent: "center" }}>
-      <Words size={13} medium tone="waitingInk">
-        {children}
-      </Words>
-    </View>
-  );
-}
-
 export function Tile({ name, colour, size = 22 }: { name: string; colour: string | undefined; size?: number }) {
   return (
     <View aria-hidden style={{ width: size, height: size, borderRadius: size * 0.27, borderCurve: "continuous", alignItems: "center", justifyContent: "center", backgroundColor: useWorkspaceColour(colour) }}>

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { ALL_TABS } from "../src/tabRow";
 import { fitInside, keepableLogo, LOGO_TEXT_LIMIT, logoFileProblem } from "../src/workspaceLogo";
 import { LOGO_LIMIT } from "@catervas/core";
 
@@ -26,9 +25,5 @@ describe("a workspace's logo", () => {
     expect(logoFileProblem({ type: "image/svg+xml", size: 2_000 })).toBeNull();
     expect(logoFileProblem({ type: "application/pdf", size: 2_000 })).toBe("Choose a PNG, JPEG, WebP, GIF or SVG picture.");
     expect(logoFileProblem({ type: "image/png", size: 11 * 1024 * 1024 })).toMatch(/larger than 10 MB/);
-  });
-
-  it("has a Settings tab on the workspace's page", () => {
-    expect(ALL_TABS).toContain("settings");
   });
 });

@@ -11,7 +11,7 @@ import { treeSitterParser } from "../src/context/codemap/tree-sitter.js";
 import { FakeGitHub, tarGz } from "./fakes.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
-// "Build the code map" of a connected repository (task kcard_ba01fb968f): a parser with no model reads the repository
+// "Build the code map" of a connected repository: a parser with no model reads the repository
 // at the tip of the base branch, and Catervas saves the index and the "Structure" part of one note for each area.
 
 const LONG = `tools/${"nested/".repeat(14)}deep_module.py`;

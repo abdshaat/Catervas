@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, scryptSync, type KeyObject } from "node:crypto";
-import { describeWorkflow, zipFiles, zipStream } from "@catervas/core";
+import { describeWorkflow, zipStream } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import type { WorkspaceFiles } from "./files.js";
 import type { WorkspaceItems } from "./items.js";

@@ -26,7 +26,7 @@ import { Button, EmptyNote, Seal } from "./ui";
 
 /*
  * The Schedule place, drawn again on 20 December 2026 (design "Proposal: Schedule" in the Catervas dashboard design
- * system, card kcard_140f7dcf1d). The jobs stand in four groups by what they need from the person, under a strip of
+ * system). The jobs stand in four groups by what they need from the person, under a strip of
  * today's wake-ups. One job opens in the editor of JobsView.tsx.
  */
 

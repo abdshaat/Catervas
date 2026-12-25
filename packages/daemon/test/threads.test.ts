@@ -6,7 +6,7 @@ import { ThreadPullRequests } from "../src/thread-pull-requests.js";
 import type { Store } from "../src/store.js";
 import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
 import { isThreadToolName } from "../src/thread-tools.js";
-import { ownerOf } from "../src/tool-inventory.js";
+import { ownerOf } from "./tool-inventory.js";
 import { Client, tempHome } from "./helpers.js";
 
 /**

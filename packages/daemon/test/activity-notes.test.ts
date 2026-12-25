@@ -3,8 +3,7 @@ import type { AgentEvent, StoredEvent } from "@catervas/core";
 import { ActivityNotes } from "../src/activity-notes.js";
 
 /*
- * The reading of an agent's events for the workspace's record, which the daemon and the cloud's agent objects share
- * (cards kcard_0ccf1ad774 and kcard_d62c7a2659).
+ * The reading of an agent's events for the workspace's record, which the daemon and the cloud's agent objects share.
  */
 let seq = 0;
 const stored = (event: AgentEvent): StoredEvent => ({ seq: ++seq, sessionId: "ses_1", ts: Date.now(), event });
@@ -44,7 +43,7 @@ describe("the reading of an agent's events for the workspace's record", () => {
     expect(notes.read(stored({ type: "tool.update", id: "c9", status: "ok" }))).toEqual({ kind: "job", what: 'Made the job "Ship"' });
   });
 
-  it("notes a push and a pull request opened only when asked to, as the cloud's agent objects do (card kcard_35795d81b2)", () => {
+  it("notes a push and a pull request opened only when asked to, as the cloud's agent objects do", () => {
     const plain = new ActivityNotes();
     plain.read(stored({ type: "tool.call", id: "p0", name: "Terminal", kind: "execute", input: { command: "git push origin main" } }));
     expect(plain.read(stored({ type: "tool.update", id: "p0", status: "ok" }))).toBeNull();

@@ -146,7 +146,6 @@ function ResizeEdge({ size }: { size: PanelSize }) {
 /** How many of the latest steps show before the earlier ones fold away. */
 const STEPS_SHOWN = 3;
 
-
 /**
  * Whether the panel has anything to show for a conversation: a step, something made, or something used. An empty
  * conversation keeps the whole width for its welcome.

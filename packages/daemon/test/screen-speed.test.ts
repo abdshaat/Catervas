@@ -3,7 +3,7 @@ import { startDaemon, type GroupView } from "../src/index.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
- * Card kcard_39c9d2e84a: a check that the screens a person opens most answer fast, with a time limit for the slowest
+ * A check that the screens a person opens most answer fast, with a time limit for the slowest
  * ones, on a busy workspace. Until threads (19 December 2026) it held 1,000 cards; now it holds 200 threads. The limits are generous, so that a busy test computer does not fail them; a
  * screen that takes several times as long as today fails.
  */
@@ -15,7 +15,7 @@ beforeAll(async () => {
   group = await client.call<GroupView>("POST", "/api/groups", { name: "Busy" });
   const agent = await client.createAgent({ name: "busy-bee", groupId: group.id });
   for (let at = 0; at < 200; at++) await client.newSession(agent.id);
-  // 300 pages for the command bar's search inside pages (card kcard_c288074ce2).
+  // 300 pages for the command bar's search inside pages.
   for (let at = 0; at < 300; at++) {
     const page = await client.call<{ id: string; revision: number }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: `Page ${at}` });
     const markdown = `# Notes ${at}\n\n## The plan\n\nThe team meets on Thursday to talk through the plan for the month.\n\n${"- A thing to do this week.\n".repeat(20)}`;

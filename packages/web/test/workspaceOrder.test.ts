@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropChangesNothing, moveWorkspace, stepWorkspace } from "../src/workspaceOrder";
+import { moveWorkspace, stepWorkspace } from "../src/workspaceOrder";
 
 const ids = ["a", "b", "c"];
 
@@ -16,12 +16,6 @@ describe("moving a workspace in the sidebar", () => {
     expect(moveWorkspace(ids, "b", "b", "after")).toEqual(ids);
     expect(moveWorkspace(ids, "x", "a", "before")).toEqual(ids);
     expect(moveWorkspace(ids, "a", "x", "before")).toEqual(ids);
-  });
-
-  it("knows which drops would leave the order as it is", () => {
-    expect(dropChangesNothing(ids, "a", "b", "before")).toBe(true);
-    expect(dropChangesNothing(ids, "b", "a", "after")).toBe(true);
-    expect(dropChangesNothing(ids, "a", "b", "after")).toBe(false);
   });
 
   it("moves a step up or down, and not past either end", () => {

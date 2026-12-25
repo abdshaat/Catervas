@@ -23,20 +23,18 @@ export interface HostOffers {
   /** Jobs that wake up on a schedule. */
   jobs: boolean;
   /**
-   * Run code steps in jobs: code that Catervas runs by itself in an agent's environment, with no model (card
-   * kcard_00634ff13a).
+   * Run code steps in jobs: code that Catervas runs by itself in an agent's environment, with no model.
    */
   codeJobs: boolean;
   /** Loops on an agent's Loops tab, which repeat a piece of work round after round, and their limits in Settings. */
   loops: boolean;
   /**
    * What each workspace's agents spent on model use this month, as their programs report it, on the workspace's
-   * overview (card kcard_b5862c31bc).
+   * overview.
    */
   monthSpending: boolean;
   /**
-   * The record of what a workspace's agents did, and as which account, on the workspace's Activity tab (card
-   * kcard_d62c7a2659).
+   * The record of what a workspace's agents did, and as which account, on the workspace's Activity tab.
    */
   activity: boolean;
   /** A workspace's export on a schedule into storage the company owns, which an Owner sets on the workspace's settings. */

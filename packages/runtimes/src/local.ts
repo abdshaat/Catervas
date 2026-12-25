@@ -578,7 +578,6 @@ export class LocalRuntime implements RuntimeDriver {
     });
   }
 
-
   /** Remove the agent's whole folder: its home, its skills, its logs and the files it worked on. */
   async destroy(agent: AgentSpec): Promise<void> {
     await this.stop(agent);

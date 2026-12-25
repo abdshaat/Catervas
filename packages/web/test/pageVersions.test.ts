@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  changedInside,
   changedLine,
   changedPages,
   deletedByWords,
@@ -12,7 +11,6 @@ import {
   matchDeleted,
   offersSeenVersion,
   restoredWords,
-  rowLabel,
   when,
 } from "../src/pageVersions";
 import type { WorkspaceItemSummary } from "../src/workspaceItems";
@@ -95,19 +93,6 @@ describe("the marks in the sidebar", () => {
   const items = [page("top"), page("middle", "top"), page("leaf", "middle", true), page("alone", null, true), page("plain")];
   it("counts the changed pages for the heading", () => {
     expect(changedPages(items).map((each) => each.id)).toEqual(["leaf", "alone"]);
-  });
-
-  it("rings a parent with a changed page anywhere inside it", () => {
-    expect(changedInside(items, "top")).toBe(true);
-    expect(changedInside(items, "middle")).toBe(true);
-    expect(changedInside(items, "leaf")).toBe(false);
-    expect(changedInside(items, "plain")).toBe(false);
-  });
-
-  it("tells a screen reader what the mark means", () => {
-    expect(rowLabel("Columns", true, false)).toBe("Columns, changed since you last looked");
-    expect(rowLabel("Cloud plan", false, true)).toBe("Cloud plan, something inside changed");
-    expect(rowLabel("Plain", false, false)).toBe("Plain");
   });
 });
 

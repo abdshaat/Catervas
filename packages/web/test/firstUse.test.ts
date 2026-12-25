@@ -39,7 +39,7 @@ const doneIds = (steps: ReturnType<typeof stepsFor>) => steps.filter((step) => s
 
 describe("the first-use choices", () => {
   // Since 6 December 2026 the question asks for the first project's name and then its kind (owner, in chat), and since
-  // 8 December 2026 the first four kinds are the ready-made spaces the owner chose (card kcard_f85a081cd1).
+  // 8 December 2026 the first four kinds are the ready-made spaces the owner chose.
   it("offers the six kinds of project, in their order, the first four as ready-made spaces", () => {
     expect(CHOICES.map((choice) => choice.id)).toEqual(["software", "finance", "content", "marketing", "client", "other"]);
     expect(CHOICES.map((choice) => choice.title).slice(0, 4)).toEqual(["Software product", "Financial management", "Content generation", "Marketing"]);

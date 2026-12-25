@@ -4,7 +4,7 @@ import type { AgentView, SessionView } from "../src/index.js";
 import { Client, boot, sleep, tempHome } from "./helpers.js";
 
 // A subagent's steps are kept in the conversation, each marked with the Agent call that started it, so that the
-// dashboard can show them in the subagent's own thread beside the chat (card kcard_e92066c12f).
+// dashboard can show them in the subagent's own thread beside the chat.
 
 let home: string;
 let client: Client;

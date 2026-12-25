@@ -1,5 +1,5 @@
-import { nextWake, stepLabel, type StepKind, type Workflow, type WorkflowProblem } from "@catervas/core";
-import type { AgentView, JobRunView, JobStatus, SessionView, WorkspaceItemSummary } from "@catervas/daemon";
+import { nextWake } from "@catervas/core";
+import type { AgentView, JobStatus, SessionView, WorkspaceItemSummary } from "@catervas/daemon";
 
 /*
  * The plain logic behind the Home and workspace dashboards: which jobs exist,
@@ -45,50 +45,6 @@ export function runningCount(agents: Pick<AgentView, "state">[]): number {
   return agents.filter((agent) => agent.state === "running").length;
 }
 
-/** One step of a job that does something, for the card that explains the job. */
-export interface JobStep {
-  id: string;
-  kind: Extract<StepKind, "task" | "check" | "ask">;
-  /** The step's own title, or the name of its kind. */
-  label: string;
-  /** What the agent is told to do, the yes-or-no question, or what the person is asked. */
-  instructions: string;
-}
-
-/**
- * The steps of a workflow that do something, in the order a run reaches them:
- * from Wake up along the arrows, nearest first. Steps no arrow leads to come
- * last, in the order they were made. Notes, Wake up and End are left out.
- */
-export function jobOutline(workflow: Pick<Workflow, "steps" | "links">): JobStep[] {
-  const byId = new Map(workflow.steps.map((step) => [step.id, step]));
-  const order: string[] = [];
-  const seen = new Set<string>();
-  const queue = workflow.steps.filter((step) => step.kind === "wake").map((step) => step.id);
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    if (seen.has(id) || !byId.has(id)) continue;
-    seen.add(id);
-    order.push(id);
-    for (const link of workflow.links) if (link.from === id) queue.push(link.to);
-  }
-  for (const step of workflow.steps) if (!seen.has(step.id)) order.push(step.id);
-  return order.flatMap((id) => {
-    const step = byId.get(id)!;
-    if (step.kind !== "task" && step.kind !== "check" && step.kind !== "ask") return [];
-    return [{ id: step.id, kind: step.kind, label: stepLabel(step), instructions: step.instructions.trim() }];
-  });
-}
-
-/** How often a schedule wakes up, in words: "Once a day", "Five times a week", "Once a week". */
-export function frequencyWords(schedule: { days: number[] } | undefined): string {
-  if (!schedule) return "Not set";
-  const count = new Set(schedule.days).size;
-  if (count === 0) return "Never, because no days are chosen";
-  if (count === 7) return "Once a day";
-  return `${["Once", "Twice", "Three times", "Four times", "Five times", "Six times"][count - 1]} a week`;
-}
-
 export { nextWake };
 
 /** "Today 07:00", "Tomorrow 07:00" or "Mon 07:00", for a moment within the coming week. */
@@ -99,42 +55,6 @@ export function wakeWords(when: Date, now: Date = new Date()): string {
   if (days === 0) return `Today ${time}`;
   if (days === 1) return `Tomorrow ${time}`;
   return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][when.getDay()]} ${time}`;
-}
-
-/** How a job stands, as one or two words and the state colour that goes with them. */
-export function jobState(job: { problems: WorkflowProblem[]; enabled: boolean; run: JobRunView | null }): { words: string; tone: "fail" | "wait" | "work" | "run" | "idle" } {
-  if (job.run?.state === "asking") return { words: "Waiting for you", tone: "wait" };
-  if (job.run?.state === "running") return { words: "Running", tone: "work" };
-  if (job.run?.state === "waiting") return { words: "About to run", tone: "work" };
-  if (job.problems.length > 0) return { words: job.problems.length === 1 ? "1 to fix" : `${job.problems.length} to fix`, tone: "fail" };
-  return job.enabled ? { words: "On", tone: "run" } : { words: "Off", tone: "idle" };
-}
-
-/** How a run ended or stands, as a short sentence: "Finished", "Failed", "Running: Fix it". */
-export function runWords(run: JobRunView): string {
-  switch (run.state) {
-    case "waiting":
-      return "About to run";
-    case "running":
-      return run.step ? `Running: ${run.step.label}` : "Running";
-    case "asking":
-      return run.step ? `Waiting for your answer: ${run.step.label}` : "Waiting for your answer";
-    case "done":
-      return "Finished";
-    case "failed":
-      return "Failed";
-    case "stopped":
-      return "Stopped";
-    case "skipped":
-      return "Skipped";
-    case "missed":
-      return "Missed";
-  }
-}
-
-/** What started a run, in words. */
-export function triggerWords(run: Pick<JobRunView, "trigger">): string {
-  return run.trigger === "manual" ? "Run by hand" : run.trigger === "catch-up" ? "Caught up after Catervas was off" : "On schedule";
 }
 
 /** A conversation with the agent it belongs to. */
