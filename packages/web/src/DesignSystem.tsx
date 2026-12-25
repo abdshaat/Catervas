@@ -1825,6 +1825,7 @@ function About({ entry, view, onOpen }: { entry: DesignEntry; view: DesignSystem
     ["Duration", d.duration],
     ["Easing", d.easing],
     ["What starts it", d.trigger],
+    ["Files of the project", d.files && typeof d.files === "object" ? Object.values(d.files).join("\n") : undefined],
     ["Size", entry.section === "mockups" && (d.width || d.height) ? `${d.width ?? "?"} × ${d.height ?? "?"}` : undefined],
   ];
   return (

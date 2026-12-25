@@ -1,0 +1,96 @@
+import path from "node:path";
+import { CatervasError } from "./errors.js";
+import type { ProjectFolder } from "./project-folder.js";
+
+/*
+ * The code of a design system's items from files of the agent's project (25 December 2026). An agent writes a component
+ * as a file of the project and names that file, so that it never types the same code two times. The files are read
+ * when the item is saved. A later change of a file reaches the design system when the agent names it again.
+ */
+
+/** The most characters of one part of an item, as design-system.ts keeps them, and the most bytes of a picture or a font. */
+const CODE_MAX = 120_000;
+const SVG_MAX = 300_000;
+const ASSET_MAX = 2_200_000;
+
+const CODE_FIELDS = ["react", "html", "css", "js"];
+const CODE_SECTIONS = ["components", "animations", "mockups"];
+const TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+};
+
+const size = (value: number) => value.toLocaleString("en-US");
+
+/** The items of a call with what their `files` hold, read from the agent's project folder. Other items stay as they are. */
+export async function itemsFromFiles(section: unknown, items: unknown, folder: ProjectFolder): Promise<unknown> {
+  if (!Array.isArray(items) || !items.some((item: unknown) => hasFiles(item))) return items;
+  const out: unknown[] = [];
+  for (const item of items as unknown[]) {
+    if (!hasFiles(item)) {
+      out.push(item);
+      continue;
+    }
+    try {
+      out.push(await itemFromFiles(String(section ?? "").trim().toLowerCase(), item, folder));
+    } catch (error) {
+      if (!(error instanceof CatervasError)) throw error;
+      throw new CatervasError(error.status, `"${String(item.name ?? "An item")}": ${error.message} Nothing of this call was saved.`);
+    }
+  }
+  return out;
+}
+
+const hasFiles = (item: unknown): item is Record<string, unknown> => item !== null && typeof item === "object" && "files" in item && item.files !== undefined && item.files !== null;
+
+async function itemFromFiles(section: string, item: Record<string, unknown>, folder: ProjectFolder): Promise<Record<string, unknown>> {
+  const code = CODE_SECTIONS.includes(section);
+  if (!code && section !== "assets") throw new CatervasError(400, `Only Components, Animations, Mockups and Assets take files, not ${section === "" ? "this section" : section.charAt(0).toUpperCase() + section.slice(1)}.`);
+  const wrong = code ? `"files" names a file for react, html, css, js, such as {"react": "src/Button.tsx", "css": "src/button.css"}.` : `"files" names one file, such as {"file": "public/logo.svg"}.`;
+  if (typeof item.files !== "object" || Array.isArray(item.files)) throw new CatervasError(400, wrong);
+  const named = Object.entries(item.files as Record<string, unknown>);
+  const known = code ? CODE_FIELDS : ["file"];
+  if (named.length === 0 || named.some(([field, file]) => !known.includes(field) || typeof file !== "string" || file.trim() === "")) throw new CatervasError(400, wrong);
+  const out: Record<string, unknown> = { ...item };
+  const files: Record<string, string> = {};
+  for (const [field, value] of named) {
+    const file = (value as string).trim();
+    if (code) out[field] = await textOf(file, CODE_MAX, folder);
+    else Object.assign(out, await assetOf(file, item.kind, folder));
+    // A place that starts from the project folder is worth keeping. An absolute one names a folder of this computer.
+    if (!path.isAbsolute(file)) files[field] = path.posix.normalize(file.replaceAll("\\", "/"));
+  }
+  if (Object.keys(files).length > 0) out.files = files;
+  else delete out.files;
+  return out;
+}
+
+async function textOf(file: string, most: number, folder: ProjectFolder): Promise<string> {
+  const tooLarge = () => new CatervasError(400, `"${file}" is longer than ${size(most)} characters.`);
+  // A character takes up to four bytes, so the exact length is checked after the reading.
+  const { bytes } = await folder.read(file, { most: most * 4, tooLarge, what: "code of a design system" });
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new CatervasError(400, `"${file}" is not a text file.`);
+  }
+  if (text.length > most) throw tooLarge();
+  return text;
+}
+
+async function assetOf(file: string, kind: unknown, folder: ProjectFolder): Promise<Record<string, unknown>> {
+  const ending = path.extname(file).toLowerCase();
+  if (ending === ".svg") return { svg: await textOf(file, SVG_MAX, folder) };
+  const type = TYPES[ending];
+  if (!type) throw new CatervasError(400, `"${file}" is not a picture or a font. Give an SVG, PNG, JPEG, GIF, WebP, WOFF2, WOFF, TTF or OTF file.`);
+  const { bytes } = await folder.read(file, { most: ASSET_MAX, tooLarge: () => new CatervasError(400, `"${file}" is larger than 2 MB. Give a smaller file, such as a WOFF2 font or a WebP picture.`), what: "an asset of a design system" });
+  return { data_url: `data:${type};base64,${Buffer.from(bytes).toString("base64")}`, ...(kind === undefined && type.startsWith("font/") && { kind: "font" }) };
+}

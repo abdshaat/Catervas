@@ -316,6 +316,7 @@ const FIELD_WORDS: Record<string, string> = {
   svg: "drawing",
   dataUrl: "file",
   trigger: "start",
+  files: "files of the project",
   readingLevel: "reading level",
   density: "amount of explanation",
   use: "words to use",

@@ -197,6 +197,9 @@ const EXAMPLES = z
   .max(24)
   .refine((examples) => new Set(examples.map((each) => each.name)).size === examples.length, "Two examples have the same name.");
 
+/** The files of the agent's project that an item's code came from, by the part they hold (design-system-files.ts). */
+const files = () => z.record(z.string().max(20), z.string().max(400)).optional().nullable();
+
 /** What an entry of each section holds besides its name. */
 const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType<Record<string, unknown>>> = {
   colours: z.object({
@@ -232,6 +235,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     usage: text(),
     html: z.string().max(CODE_MAX).default(""),
     react: react(),
+    files: files(),
     examples: EXAMPLES.optional().nullable(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
@@ -251,6 +255,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     usage: text(),
     html: z.string().max(CODE_MAX).default(""),
     react: react(),
+    files: files(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
     duration: text(40),
@@ -264,6 +269,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     usage: text(),
     html: z.string().max(CODE_MAX).optional().nullable(),
     react: react(),
+    files: files(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
     width: number(240, 4000),
@@ -284,6 +290,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     family: optionalCss(120),
     usage: text(),
     background: optionalCss(),
+    files: files(),
   }),
 };
 
@@ -1030,6 +1037,7 @@ export class DesignSystem {
       const shows = SHOWN_FIELDS.some((field) => given[field] !== undefined && JSON.stringify(given[field]) !== JSON.stringify(was?.data[field]));
       if (was?.data.state === "approved" && shows && (given.state === undefined || given.state === "approved")) given.state = "proposal";
     }
+    if (given.files && was?.data.files) given.files = { ...(was.data.files as object), ...(given.files as object) };
     const parsed = ENTRY_DATA[section as keyof typeof ENTRY_DATA].safeParse({ ...(was?.data ?? {}), ...given });
     if (!parsed.success) throw new CatervasError(400, `"${newName}": ${zodWords(parsed.error)}`);
     let data = compact(parsed.data);
