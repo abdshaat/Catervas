@@ -13,6 +13,9 @@ const MODEL_BODY_LIMIT = 64 * 1024 * 1024;
 const HELD_BY_ONE = 160 * 1024 * 1024;
 const HELD_BY_ALL = 480 * 1024 * 1024;
 
+/** The longest time in which a request must arrive whole. */
+const BODY_MS = 120_000;
+
 class HeldBodies {
   private readonly held = new Map<string, number>();
   private all = 0;
@@ -92,8 +95,10 @@ export async function registerModelProxy(app: FastifyInstance, manager: AgentMan
         return reply.code(429).header("retry-after", "3").header("connection", "close").send({ error: { type: "rate_limit_error", message: "Catervas already passes on many large requests. Try again in a few seconds." } });
       }
       const change = bodies.hold(agentId, bytes);
-      holds.set(request, change);
-      reply.raw.on("close", () => change(0));
+      // A request that never arrives whole keeps its room only for a time.
+      const late = setTimeout(() => request.raw.destroy(), BODY_MS);
+      holds.set(request, (now) => (clearTimeout(late), change(now)));
+      reply.raw.on("close", () => (clearTimeout(late), change(0)));
     });
 
     // A long conversation with pictures can be many megabytes; the maker sets its own limit.

@@ -5,6 +5,7 @@ import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { askedBy, atOnce, held, inRow, inTurns } from "../src/asker.js";
 import { buildCodemap } from "../src/context/codemap/map.js";
+import { sizeOfItem } from "../src/design-system-modules.js";
 import { WorkspaceItems } from "../src/items.js";
 import { respond, type McpServerSetup } from "../src/mcp-server.js";
 import { soundPng } from "../src/page-export.js";
@@ -63,6 +64,23 @@ describe("an agent that held Catervas for long", () => {
     await askedBy("ag_many", () => Promise.all(Array.from({ length: 40 }, () => inRow(short))));
     // One second of work, of which half is free. The other half is a quarter of the time.
     expect(performance.now() - start).toBeGreaterThan(1_700);
+  });
+
+  it("goes on with its next call when the one before ended, also after a wait, but not for one that waits for a person", async () => {
+    const seen: string[] = [];
+    const slow = async (name: string) => {
+      seen.push(`${name} begins`);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      seen.push(`${name} ends`);
+    };
+    await askedBy("ag_waits", () => Promise.all([inRow(() => slow("one")), inRow(() => slow("two"))]));
+    expect(seen).toEqual(["one begins", "one ends", "two begins", "two ends"]);
+    seen.length = 0;
+    await askedBy("ag_waits", () => Promise.all([inRow(() => slow("one"), true), inRow(() => slow("two"))]));
+    expect(seen.slice(0, 2)).toEqual(["one begins", "two begins"]);
+    // A call that fails does not stop the row.
+    const failed = askedBy("ag_waits", () => Promise.allSettled([inRow(() => Promise.reject(new Error("no"))), inRow(() => 7)]));
+    expect((await failed).map((each) => each.status)).toEqual(["rejected", "fulfilled"]);
   });
 
   it("can have only so many calls in its row", async () => {
@@ -144,6 +162,29 @@ describe("a picture of an export", () => {
     expect(await soundPng(png([head(10)], 310), 10, 10)).toBe(true);
     expect(await soundPng(png([head(10), head(28_000)], 310), 10, 10)).toBe(false);
     expect(await soundPng(png([head(10)], 50_000_000), 10, 10)).toBe(false);
+  });
+});
+
+describe("a page that changes during a search", () => {
+  it("is read as it is after somebody brings its old version back", () => {
+    const store = new Store(":memory:");
+    store.saveGroup({ id: "grp_a", name: "A", ownerId: "owner", createdAt: 1 } as unknown as Parameters<Store["saveGroup"]>[0]);
+    const items = new WorkspaceItems(store);
+    // Nothing is kept of a page before it is read the first time.
+    const page = items.createPage("grp_a", "P", "Bot", "first text word");
+    const search = items.searchSteps("grp_a", "word");
+    search.next();
+    items.writePage("grp_a", page.id, "second text word", "Bot");
+    while (!search.next().done);
+    items.restoreVersion(page.id, 1, "grp_a", "Bot");
+    expect(store.pages.markdown(page.id).trim()).toBe("first text word");
+  });
+});
+
+describe("the size of a design system's item", () => {
+  it("counts the files that came with it", () => {
+    expect(sizeOfItem({ react: "12345", width: 9, modules: { links: {}, files: [{ path: "a.ts", code: "123", links: {} }, { path: "b.ts", code: "12", links: {} }] } })).toBe(10);
+    expect(sizeOfItem({ html: "123", modules: null })).toBe(3);
   });
 });
 

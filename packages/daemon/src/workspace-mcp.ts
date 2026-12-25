@@ -1357,6 +1357,7 @@ export async function registerWorkspaceMcp(
     tools: (caller) => caller.personalMail && !caller.inRun ? workspaceTools(offers) : workspaceTools(offers).filter((tool) => tool !== mailTool),
     removed: REMOVED_TOOLS,
     authorise,
+    waits: new Set([mailTool.name, ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job"]),
     call: async (caller, name, args) => {
       if (name === mailTool.name && caller.personalMail && !caller.inRun) return caller.personalMail(args);
       // A section, an outline or an older version is not a receipt for the current guide.
@@ -1396,7 +1397,7 @@ export async function registerWorkspaceMcp(
                   ? designSystem.commentForAgent(caller.groupId, caller.agentName, args)
             : name === "read_workspace_overview"
               ? workspaceOverview({ ...overviewSources(items, caller.groupId, caller.book, notices && (() => notices.readGoal(caller)), caller.unsettledThreads), projectContext: caller.projectContext }, caller)
-              : await callTool(items, files, caller, name, args, designSystem);
+              : await counted(() => callTool(items, files, caller, name, args, designSystem));
       if ((name === "read_page" || name === "read_artifact") && caller.guideReads) {
         const read = result as Args;
         if (typeof read.id === "string" && typeof read.version === "number" && typeof read.markdown === "string" &&

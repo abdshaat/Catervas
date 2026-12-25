@@ -24,6 +24,15 @@ export interface ItemModules {
   files: ModuleFile[];
 }
 
+/** The characters of code and files that an item holds, with the files that came with it. */
+export function sizeOfItem(data: Record<string, unknown>): number {
+  let size = 0;
+  for (const value of Object.values(data)) if (typeof value === "string") size += value.length;
+  const came = (data.modules as ItemModules | null | undefined)?.files;
+  if (Array.isArray(came)) for (const file of came) size += file.code.length;
+  return size;
+}
+
 const FILES_MAX = 80;
 const ALL_MAX = 700_000;
 const FILE_MAX = 120_000;

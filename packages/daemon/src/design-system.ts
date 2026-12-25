@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { changedFields, DesignVersions, type DesignContent, type DesignDeleted, type DesignVersion } from "./design-system-versions.js";
 import { examplesOf, isReact, knowsImport, missingPackages, modulesIn, planReact, readReact } from "./design-system-react.js";
-import type { Knows } from "./design-system-modules.js";
+import { sizeOfItem, type Knows } from "./design-system-modules.js";
 import type { FromFiles } from "./design-system-files.js";
 import { checkStyles, classesWithoutRules, sheetOf, stylesFor, withoutComments } from "./design-system-styles.js";
 import { readyForReact } from "./react-code.js";
@@ -1185,9 +1185,8 @@ export class DesignSystem {
       changedAt: at,
       changedBy: by.name,
     };
-    const size = (data: Record<string, unknown>) => Object.values(data).reduce((sum: number, value) => sum + (typeof value === "string" ? value.length : 0), 0);
-    const others = all.reduce((sum, each) => (each.id === id ? sum : sum + size(each.data)), 0);
-    if (others + size(data) > SYSTEM_SIZE_MAX && size(data) > (was ? size(was.data) : 0))
+    const others = all.reduce((sum, each) => (each.id === id ? sum : sum + sizeOfItem(each.data)), 0);
+    if (others + sizeOfItem(data) > SYSTEM_SIZE_MAX && sizeOfItem(data) > (was ? sizeOfItem(was.data) : 0))
       throw new CatervasError(413, `"${newName}": this design system holds too much code and too many files. Delete some of its assets first, or use a second design system.`);
     this.putEntry(groupId, systemId, entry, was ?? null, by);
     this.changed(groupId);

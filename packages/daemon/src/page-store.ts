@@ -208,8 +208,10 @@ export class PageStore {
    * A page's Markdown as it is now. It is kept until the page's blocks are others: the key comes from the stored blocks
    * themselves, so a save, a save that was undone and a repair of the data all count.
    */
-  markdown(pageId: string, key = this.blockKeys({ pageId }).get(pageId) ?? ""): string {
+  markdown(pageId: string, known?: string): string {
     const had = this.kept.get(pageId);
+    // A key that the caller read before can be old by now, so new Markdown always gets the key of the blocks it is made of.
+    const key = known !== undefined && had?.key === known ? known : (this.blockKeys({ pageId }).get(pageId) ?? "");
     if (had) {
       this.kept.delete(pageId);
       this.keptCharacters -= had.markdown.length;

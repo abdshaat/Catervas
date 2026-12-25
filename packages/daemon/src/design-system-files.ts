@@ -1,6 +1,6 @@
 import path from "node:path";
 import { CatervasError } from "./errors.js";
-import { modulesOf, type Knows } from "./design-system-modules.js";
+import { modulesOf, sizeOfItem, type Knows } from "./design-system-modules.js";
 import type { ProjectFolder } from "./project-folder.js";
 
 /*
@@ -84,7 +84,7 @@ export async function itemsFromFiles(section: unknown, items: unknown, folder: P
     }
     try {
       const made = await itemFromFiles(String(section ?? "").trim().toLowerCase(), item, folder, imports(item.name));
-      for (const value of Object.values(made)) if (typeof value === "string") size += value.length;
+      size += sizeOfItem(made);
       if (size > CALL_MAX) throw new CatervasError(413, "the files of this call are too large together. Save them in several calls.");
       out.push(made);
     } catch (error) {

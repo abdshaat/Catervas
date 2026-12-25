@@ -23,6 +23,8 @@ const SHARE = 0.25;
 const FREE_MS = 500;
 const MOST_REST_MS = 30_000;
 const MOST_WAITING = 50;
+/** A call that did not end after so long no longer keeps the others of its row waiting. */
+const MOST_ROW_MS = 60_000;
 
 interface Share {
   /** The time that it held, less what went back since. */
@@ -46,10 +48,14 @@ export function held(ms: number): void {
   shares.set(id, share);
 }
 
-/** Do work of the asker in its row, after its rest. The row goes on when `work` gives back its promise, not when that ends. */
-export async function inRow<T>(work: () => T): Promise<{ done: T }> {
+/**
+ * Do work of the asker in its row, after its rest. The row goes on when the work ends, because work that waits for a file
+ * can have its slow part after that. Work that waits for a person or for another service (`waits`) lets the next one go
+ * as soon as it waits.
+ */
+export async function inRow<T>(work: () => T | Promise<T>, waits = false): Promise<T> {
   const id = askerNow();
-  if (id === "") return { done: work() };
+  if (id === "") return work();
   if (shares.size > 1_000) for (const [each, share] of shares) if (share.waiting === 0 && heldNow(share) === 0) shares.delete(each);
   held(0);
   const share = shares.get(id)!;
@@ -58,6 +64,8 @@ export async function inRow<T>(work: () => T): Promise<{ done: T }> {
   let next = () => {};
   share.last = new Promise<void>((resolve) => (next = resolve));
   share.waiting += 1;
+  let done: T | Promise<T>;
+  let late: NodeJS.Timeout | undefined;
   try {
     await before;
     for (let rest = 1; rest > 0; ) {
@@ -65,11 +73,17 @@ export async function inRow<T>(work: () => T): Promise<{ done: T }> {
       if (rest > 0) await new Promise((resolve) => setTimeout(resolve, rest));
     }
     await turn();
-    return { done: counted(work) };
+    done = counted(work);
+    if (!waits) {
+      const long = new Promise<void>((resolve) => (late = setTimeout(resolve, MOST_ROW_MS)));
+      await Promise.race([done, long]);
+    }
   } finally {
+    clearTimeout(late);
     share.waiting -= 1;
     next();
   }
+  return done;
 }
 
 /** Do work of the asker that comes after a wait, and count its time. */
@@ -85,16 +99,12 @@ export function counted<T>(work: () => T): T {
 /** Do work that has many steps, with a turn for other work after each 50 milliseconds. */
 export async function inTurns<T>(steps: Generator<unknown, T>): Promise<T> {
   let from = performance.now();
-  let total = 0;
   for (;;) {
     const step = steps.next();
     const ms = performance.now() - from;
     if (!step.done && ms < 50) continue;
-    total += ms;
-    if (step.done) {
-      held(total);
-      return step.value;
-    }
+    held(ms);
+    if (step.done) return step.value;
     await turn();
     from = performance.now();
   }

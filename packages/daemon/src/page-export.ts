@@ -137,7 +137,13 @@ export async function soundPng(bytes: Buffer, width: number, height: number): Pr
   });
   const ended = finished(unpack).then(() => true, () => false);
   let heads = 0;
+  let parts = 0;
   for (let at = 8; at + 8 <= bytes.length; ) {
+    // An honest picture of the largest size has some thousand parts.
+    if (++parts > 20_000) {
+      unpack.destroy();
+      return false;
+    }
     const length = bytes.readUInt32BE(at);
     const type = bytes.toString("latin1", at + 4, at + 8);
     const body = bytes.subarray(at + 8, at + 8 + length);

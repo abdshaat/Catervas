@@ -184,6 +184,8 @@ export interface HomeSkill {
 export const FILE_SKILLS = ["pdf", "docx", "xlsx", "pptx"] as const;
 /** The mark, beside an agent's own skills, that says it has been given them. */
 const FILE_SKILLS_GIVEN = ".catervas-file-skills";
+/** The most folders in one skills folder of an agent that are read as skills, by name. An agent can make very many. */
+const MOST_HOME_SKILLS = 500;
 /** How long a restart to connect something waits for the agent's open turns to stop. */
 const TURN_END_WAIT_MS = 5_000;
 /** How long an agent program has to close a quiet thread. */
@@ -1960,12 +1962,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         folder = fs.realpathSync(root);
         own = [paths.home, paths.workspace].filter((each) => fs.existsSync(each)).map((each) => fs.realpathSync(each));
         if (!isInside(fs.realpathSync(paths.home), folder)) continue;
-        names = listAgentFolder(paths.home, folder).map((each) => each.name).sort();
+        names = listAgentFolder(paths.home, folder).flatMap((each) => (each.name.startsWith(".") ? [] : [each.name])).sort();
       } catch {
         continue;
       }
-      for (const name of names) {
-        if (name.startsWith(".") || found.has(name)) continue;
+      for (const name of names.slice(0, MOST_HOME_SKILLS)) {
+        if (found.has(name)) continue;
         // Under the real folder, so that a folder changed for a link later does not lead a deletion elsewhere.
         const entry = path.join(folder, name);
         try {

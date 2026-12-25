@@ -47,6 +47,8 @@ export interface McpServerSetup<Caller> {
    */
   authorise: (agentId: string, secret: string | undefined, conversation: string | undefined) => Caller;
   call: (caller: Caller, name: string, args: Record<string, unknown>) => Promise<unknown>;
+  /** Tools that can wait for a person or for another service. The next call of the agent does not wait for their end. */
+  waits?: ReadonlySet<string>;
   /** Tools that were removed, each with the sentence that says what to use instead. */
   removed?: Readonly<Record<string, string>>;
 }
@@ -59,7 +61,7 @@ interface RpcMessage {
 }
 
 async function answer<Caller>(
-  setup: Pick<McpServerSetup<Caller>, "name" | "title" | "instructions" | "tools" | "call" | "removed">,
+  setup: Pick<McpServerSetup<Caller>, "name" | "title" | "instructions" | "tools" | "call" | "waits" | "removed">,
   caller: Caller, message: RpcMessage): Promise<unknown | null> {
   // A message with no id is a notification, which gets no answer.
   if (message.id === undefined || message.id === null) return null;
@@ -88,9 +90,7 @@ async function answer<Caller>(
           const instead = setup.removed && Object.hasOwn(setup.removed, name) ? setup.removed[name] : undefined;
           throw new CatervasError(404, instead ?? `There is no tool named "${name}".`);
         }
-        // Most tools do all their work before they wait for anything. The others count the rest themselves.
-        const { done } = await inRow(() => setup.call(caller, name, args));
-        const result = await done;
+        const result = await inRow(() => setup.call(caller, name, args), setup.waits?.has(name));
         // A tool that answers in words is given as the words themselves, which read better than quoted text.
         return reply({ content: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(result, null, 1) }] });
       } catch (error) {
@@ -113,7 +113,7 @@ const tooLong = (message: RpcMessage) =>
 
 /** What to send back for one request's body: a status, and the answer to send, if any. */
 export async function respond<Caller>(
-  setup: Pick<McpServerSetup<Caller>, "name" | "title" | "instructions" | "tools" | "call" | "removed">,
+  setup: Pick<McpServerSetup<Caller>, "name" | "title" | "instructions" | "tools" | "call" | "waits" | "removed">,
   caller: Caller,
   body: unknown,
 ): Promise<{ status: number; answer?: unknown }> {
