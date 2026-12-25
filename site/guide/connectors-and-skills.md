@@ -235,6 +235,8 @@ The agent never sends an email by itself. What you see depends on how many email
 
 If the mailbox does not allow sending yet, the card shows **Allow sending**. Select it one time, and allow it on the page of Google or Microsoft. For Outlook with an app of your own, add **Mail.Send** to the delegated permissions if your organisation requires it.
 
+If the card holds more than one email, each row shows everyone who gets that email: the recipients (To), the copies (Cc) and the hidden copies (Bcc). Read the rows before you select **Send all**. **Edit** also shows the copies. To change them, tell the agent, or discard the draft.
+
 While you change an email on its card, the agent cannot replace it, and **Send all** waits until you save or cancel. If an email changed after your page showed it, Catervas does not send it. It shows you the new text first.
 
 If you delete a thread, the emails that wait in it are deleted too.

@@ -42,6 +42,8 @@ export interface GitHubConfig {
   clientId: string | null | (() => string | null);
   /** True where the person can register an app of their own from the dashboard, as on their own computer. */
   settable?: boolean;
+  /** True where Catervas's sign-in relay can give an app. It is asked only when a sign-in begins or is renewed. */
+  relayed?: boolean;
   /** Ask again where the ID comes from before a sign-in begins, such as Catervas's sign-in relay. */
   refresh?: () => Promise<unknown>;
   /**
@@ -152,6 +154,11 @@ export class GitHub {
     return this.clientId() !== null;
   }
 
+  /** True when no app is known yet, but one can come from Catervas's relay, which is asked when a sign-in begins. */
+  get asksFirst(): boolean {
+    return !this.available && this.config.relayed === true;
+  }
+
   /** True when GitHub sign-in is shown: there is an app, or the person can register one first. */
   get offered(): boolean {
     return this.config.settable === true || this.available;
@@ -246,10 +253,30 @@ export class GitHub {
     }
   }
 
+  /** Forget an account, and tell GitHub to end its sign-in. The person never waits for GitHub, and its answer changes nothing. */
   remove(accountId: string): void {
     this.account(accountId);
+    const kept = ["token", "refresh"].flatMap((name) => this.vault.get(`account/${accountId}/${name}`) ?? []);
+    if (kept.length > 0) void this.end(kept);
     this.vault.removePrefix(`account/${accountId}/`);
     this.store.deleteAccount(accountId);
+  }
+
+  /**
+   * End sign-ins at GitHub itself, so that a copy of one is worth nothing. GitHub takes this from whoever holds the
+   * sign-in, with no app secret, and ends only the ones named. A failure is left: the sign-in is forgotten here anyway.
+   */
+  private async end(credentials: string[]): Promise<void> {
+    try {
+      await (this.config.fetch ?? fetch)(`${this.config.apiUrl}/credentials/revoke`, {
+        method: "POST",
+        headers: { accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "catervas" },
+        body: JSON.stringify({ credentials }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      // The person can still remove the app in their GitHub settings, as the guide says.
+    }
   }
 
   /**

@@ -76,6 +76,17 @@ it("shows one draft in full, with everything that goes out and no empty copies",
   expect(buttons(html)).toEqual(["Send", "Edit", "Discard"]);
   expect(html).not.toContain("dialog");
 });
+it("names every receiver of an email in its closed row, hidden copies too, because all can go out unopened", () => {
+  const many = Array.from({ length: 12 }, (_, n) => `person${n}@example.org`);
+  const html = draftsCard([{ to: many, bcc: ["hidden@example.net"] }, { cc: ["copy@example.net"] }, {}]);
+  expect(html).not.toContain('aria-expanded="true"');
+  const text = words(html);
+  for (const address of many) expect(text).toContain(address);
+  expect(text).toContain("Bcc: hidden@example.net");
+  expect(text).toContain("Cc: copy@example.net");
+  // Only the subject is cut to one line. A receiver is never cut away.
+  for (const [, cut] of html.matchAll(/<span class="[^"]*truncate[^"]*">(.*?)<\/span>/g)) expect(cut).not.toMatch(/person|hidden|copy/);
+});
 it("lists many drafts in one card, with one button that sends them all", () => {
   const html = draftsCard([{}, {}, { state: "sent" }, { state: "failed", problem: "No." }, {}]);
   expect(words(html)).toContain("4 emails are in draft");

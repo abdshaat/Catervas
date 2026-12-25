@@ -163,6 +163,7 @@ describe("files through Discord", () => {
     const agent = await client.createAgent({ name: "Dee", groupId: (await workspace("Discord budget")).id });
     discord.servers = [{ id: "server-1", name: "Home", ownerId: "owner" }];
     await client.call("PUT", "/api/discord", { token: "bot-secret" });
+    await client.call("POST", "/api/discord/owner", { ownerId: "owner" });
     await discordSays("discord-budget", "This channel belongs to the workspace **Discord budget**");
 
     const original = samples.xlsx();
