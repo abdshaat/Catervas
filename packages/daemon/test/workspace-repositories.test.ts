@@ -7,6 +7,7 @@ import { startDaemon, type AgentView, type GitHubAccount, type GroupView, type S
 import type { WorkspaceRepositories } from "../src/manager-shared.js";
 import { repositoryFromPath } from "../src/manager.js";
 import { FakeGitHub } from "./fakes.js";
+import { runAgentGh } from "./gh.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
 // The person chooses which of the workspace's GitHub repositories its agents work on. Each is checked with GitHub
@@ -76,34 +77,7 @@ async function ghSignInIn(agent: AgentView, folder: string, args = ["pr", "creat
 }
 
 /** Run the agent's `gh` as `ghSignInIn` does, and give what it printed and what it said went wrong. */
-async function runGh(agent: AgentView, folder: string, args: string[]): Promise<{ output: string; errors: string }> {
-  const fakeDir = fs.mkdtempSync(path.join(home, "fake-gh-"));
-  for (const tool of ["sed", "git", "grep"]) {
-    fs.symlinkSync(execFileSync("sh", ["-c", `command -v ${tool}`]).toString().trim(), path.join(fakeDir, tool));
-  }
-  // gh takes the sign-in for an address other than github.com, as the stand-in's is, from GH_ENTERPRISE_TOKEN.
-  fs.writeFileSync(path.join(fakeDir, "gh"), '#!/bin/sh\necho "token=$GH_TOKEN$GH_ENTERPRISE_TOKEN"\n', { mode: 0o755 });
-  const secret = await client.secretOf(agent.id);
-  const ownBin = path.join(agentPaths(agent.id, home).home, ".catervas", "bin");
-  return new Promise((resolve, reject) => {
-    const gh = spawn("gh", args, {
-      cwd: folder,
-      env: {
-        PATH: [ownBin, fakeDir].join(":"),
-        HOME: agentPaths(agent.id, home).home,
-        CATERVAS_DAEMON_URL: client.daemon.url,
-        CATERVAS_AGENT_ID: agent.id,
-        CATERVAS_AGENT_SECRET: secret,
-      },
-    });
-    let output = "";
-    let errors = "";
-    gh.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    gh.stderr.on("data", (chunk: Buffer) => (errors += chunk.toString()));
-    gh.on("error", reject);
-    gh.on("exit", () => resolve({ output: output.trim(), errors: errors.trim() }));
-  });
-}
+const runGh = (agent: AgentView, folder: string, args: string[]) => runAgentGh(client, home, agent, folder, args);
 
 /** A git repository in the agent's project folder whose remote "origin" is `repo` on "GitHub". */
 function checkoutOf(agent: AgentView, repo: string): string {
