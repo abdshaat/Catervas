@@ -1,15 +1,15 @@
 # Makes a GitHub Release each time a new version reaches main, so that people who run Catervas are told about it
 # and can install it with one command.
 #
-# Nobody sees the release before everything is ready. It goes in three steps:
+# Nobody sees the release before everything is ready. "plan" reads the version in package.json. When it has no published
+# release yet, the rest goes in three steps, the first two at the same time:
 #
-# 1. "draft" reads the version in package.json. When it has no published release yet, it builds the package and makes a
-#    draft with it and the release note in docs/release-notes/<version>.md. GitHub shows a draft only to maintainers,
-#    makes no tag for it, and does not name it as the newest release, which is what each Catervas asks for once a day
-#    (packages/daemon/src/update-check.ts).
+# 1. "draft" builds the package and makes a draft with it and the release note in docs/release-notes/<version>.md.
+#    GitHub shows a draft only to maintainers, makes no tag for it, and does not name it as the newest release, which is
+#    what each Catervas asks for once a day (packages/daemon/src/update-check.ts).
 # 2. "checks" runs all the tests on the same commit, with the build of the desktop app for Windows and the Mac and the
 #    walk through it.
-# 3. "publish" adds the files of the desktop app where they are switched on, and makes the draft public in one step.
+# 3. "publish" waits for both, adds the files of the desktop app where they are switched on, and makes the draft public in one step.
 #
 # When a check fails, the draft stays hidden. "Re-run failed jobs" goes on from there, and a new push to main makes the
 # draft anew. A push to main with a version that is published already, such as a hotfix that kept the version, makes
@@ -28,16 +28,18 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  draft:
+  plan:
     if: github.repository == 'abdshaat/Catervas'
     runs-on: ubuntu-latest
     permissions:
+      # Only with this right does GitHub name the drafts.
       contents: write
     outputs:
       needed: ${{ steps.version.outputs.needed }}
@@ -53,35 +55,40 @@ jobs:
           EVENT: ${{ github.event_name }}
           REHEARSAL: ${{ inputs.rehearsal }}
         run: node scripts/release.mjs plan
+
+  draft:
+    needs: plan
+    if: needs.plan.outputs.needed == 'yes'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        if: steps.version.outputs.needed == 'yes'
       - uses: actions/setup-node@v4
-        if: steps.version.outputs.needed == 'yes'
         with:
           node-version: 22
           cache: pnpm
       - name: Build the package
-        if: steps.version.outputs.needed == 'yes'
         run: |
           pnpm install --frozen-lockfile
           pnpm build
           node scripts/pack.mjs
       - name: Make the draft
-        if: steps.version.outputs.needed == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: node scripts/release.mjs draft
 
   checks:
-    needs: draft
-    if: needs.draft.outputs.needed == 'yes'
+    needs: plan
+    if: needs.plan.outputs.needed == 'yes'
     uses: ./.github/workflows/ci.yml
     with:
       desktop: true
 
   publish:
-    needs: [draft, checks]
+    needs: [plan, draft, checks]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -90,21 +97,21 @@ jobs:
       # The installers go out only when a maintainer switched them on with the repository variable DESKTOP_RELEASE=yes,
       # because Windows and macOS warn the people who open an app without a signature.
       - uses: actions/download-artifact@v4
-        if: vars.DESKTOP_RELEASE == 'yes' || needs.draft.outputs.rehearsal == 'yes'
+        if: vars.DESKTOP_RELEASE == 'yes' || needs.plan.outputs.rehearsal == 'yes'
         with: { pattern: "Catervas-*", path: files, merge-multiple: true }
       - name: Add the files of the desktop app, and make the release public
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.draft.outputs.tag }}
-          VERSION: ${{ needs.draft.outputs.version }}
-          REHEARSAL: ${{ needs.draft.outputs.rehearsal }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          REHEARSAL: ${{ needs.plan.outputs.rehearsal }}
           DESKTOP_RELEASE: ${{ vars.DESKTOP_RELEASE }}
         run: node scripts/release.mjs publish
 
   # A rehearsal leaves nothing behind, also when one of its checks failed.
   clean:
-    needs: [draft, checks, publish]
-    if: always() && needs.draft.outputs.rehearsal == 'yes'
+    needs: [plan, draft, checks, publish]
+    if: always() && needs.plan.outputs.rehearsal == 'yes'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -112,6 +119,6 @@ jobs:
       - uses: actions/checkout@v4
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.draft.outputs.tag }}
+          TAG: ${{ needs.plan.outputs.tag }}
           REHEARSAL: "yes"
         run: node scripts/release.mjs clean

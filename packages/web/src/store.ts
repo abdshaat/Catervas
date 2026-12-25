@@ -70,6 +70,7 @@ import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
+import type { DesignSection } from "./designSystemApi";
 import type { ChoiceRoute, ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
 import { NOT_ANSWERING, readLink, retryDelay, startWith, whyNotReceived } from "./connection";
 import { typesNow, updateRuns } from "./updateNoticeLogic";
@@ -170,6 +171,9 @@ export interface State {
   openJobId: string | null;
   /** The design system open on the tab "design-system" of a workspace, by its id, or null when none is open. */
   openDesignSystem: string | null;
+  /** The section that the open design system shows, and the item open in it, or null when none is. */
+  designSection: DesignSection;
+  designItem: string | null;
   /** The job open on the Jobs tab of an agent in no workspace, in the same way, or null for its list. */
   openAgentJob: { agentId: string; jobId: string } | null;
   /** How many times each workspace's spending changed, so that the amount beside its name reads it again. */
@@ -392,6 +396,8 @@ class Store {
     workspaceTab: "overview",
     openJobId: null,
     openDesignSystem: null,
+    designSection: "overview",
+    designItem: null,
     openAgentJob: null,
     spendingChanges: {},
     modelCenters: {},
@@ -580,7 +586,7 @@ class Store {
       // the state, so that Back never stops on a step between the two.
       if (back.artifactKind) setArtifactKind(back.artifactKind);
       this.set(leaving);
-      this.showGroup(back.selectedGroupId, back.workspaceTab as WorkspaceTab, back.openDesignSystem ?? null);
+      this.showGroup(back.selectedGroupId, back.workspaceTab as WorkspaceTab, back.openDesignSystem ?? null, { section: back.designSection ?? "overview", item: back.designItem ?? null });
     } else {
       const { askingFirstUse: _asking, ...rest } = back;
       // A page the person opens from a link, such as one in a chat, stays in the place they are in, as `showItem` does.
@@ -2358,12 +2364,13 @@ class Store {
 
   /**
    * Open a workspace's page (a group, in the code), on one workspace if it is named, and on its overview. The tab
-   * "design-system" shows the design system named with it; without one it is the Artifacts place.
+   * "design-system" shows the design system named with it, at a section and an item where they are given; without one
+   * it is the Artifacts place.
    */
-  showGroup(groupId: string | null, tab: WorkspaceTab = "overview", designSystem: string | null = null): void {
+  showGroup(groupId: string | null, tab: WorkspaceTab = "overview", designSystem: string | null = null, at: { section: DesignSection; item: string | null } = { section: "overview", item: null }): void {
     const system = tab === "design-system" ? designSystem : null;
     const shown: WorkspaceTab = tab === "design-system" && system === null ? "artifacts" : tab;
-    this.set({ page: "groups", settingsPanel: null, workspaceTab: shown, openJobId: null, openDesignSystem: system, ...(groupId !== null && { selectedGroupId: groupId }) });
+    this.set({ page: "groups", settingsPanel: null, workspaceTab: shown, openJobId: null, openDesignSystem: system, designSection: at.section, designItem: at.item, ...(groupId !== null && { selectedGroupId: groupId }) });
   }
 
   /**
@@ -2385,6 +2392,17 @@ class Store {
   }
 
   /**
+   * Show a section of the open design system, and with `item` one item of it. Each is a place of its own, so Back
+   * returns to the section before, and the address opens the same section or item again.
+   */
+  showDesignPlace(section: DesignSection, item: string | null = null, byItself = false): void {
+    if (this.state.designSection === section && this.state.designItem === item) return;
+    const change = { designSection: section, designItem: item };
+    if (byItself) this.byItselfDo(() => this.set(change));
+    else this.set(change);
+  }
+
+  /**
    * Open one design system of the workspace on screen, or with null leave it for the Artifacts place, on its chip
    * "Design systems". With `replace`, as after a delete or a link to a design system that is gone, the address is
    * replaced instead of adding a step, so that Back never returns to a design system that is no longer there.
@@ -2392,7 +2410,7 @@ class Store {
   openDesignSystem(systemId: string | null, replace = false): void {
     if (this.state.openDesignSystem === systemId) return;
     if (systemId === null) setArtifactKind("design_system");
-    const change: Partial<State> = systemId === null ? { workspaceTab: "artifacts", openDesignSystem: null } : { workspaceTab: "design-system", openDesignSystem: systemId };
+    const change: Partial<State> = systemId === null ? { workspaceTab: "artifacts", openDesignSystem: null } : { workspaceTab: "design-system", openDesignSystem: systemId, designSection: "overview", designItem: null };
     if (replace) this.byItselfDo(() => this.set(change));
     else this.set(change);
   }
@@ -3829,6 +3847,8 @@ const MOVES: (keyof State)[] = [
   "selectedGroupId",
   "workspaceTab",
   "openDesignSystem",
+  "designSection",
+  "designItem",
   "selectedItem",
   "globalSection",
   "askingFirstUse",

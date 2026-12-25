@@ -224,75 +224,78 @@ try {
     await shoot(page, "07-answer");
   }
 
-  console.log(`the page's own errors: ${JSON.stringify([...new Set(problems)].slice(0, 6))}`);
+  // With WALK_ONLY=update, the walk goes from the first answer to the update, and other walks try what lies between.
+  if (process.env.WALK_ONLY !== "update") {
+    console.log(`the page's own errors: ${JSON.stringify([...new Set(problems)].slice(0, 6))}`);
 
-  // ---- a second start -----------------------------------------------------------
-  if (WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"]);
-  else app.kill("SIGKILL");
-  await browser.close().catch(() => undefined);
-  await sleep(1500);
-  began = Date.now();
-  app = openApp();
-  browser = await browserOf();
-  const again = await pageAt(browser, dashboardUrl);
-  await again.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 60_000 });
-  mark("second start: the dashboard shows the same work");
-  await sleep(600);
-  await shoot(again, "08-second-start");
-  const listening = inside("if command -v ss >/dev/null; then ss -ltnH | awk '{print $4}'; else netstat -anp tcp | awk '/LISTEN/ {print $4}' | sed 's/\\.\\([0-9]*\\)$/:\\1/'; fi");
-  check("Catervas listens only on this computer", !/(0\.0\.0\.0|\*|\[::\]):47\d\d/.test(listening) && /127\.0\.0\.1:47\d\d/.test(listening));
-  check("one Catervas runs", inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
-  check("no command line holds the secret", inside(`t=$(sed -n 's/.*"token":"\\([a-f0-9]*\\)".*/\\1/p' ~/.catervas/auth.json); ps -eo args | grep -v grep | grep -c "$t" || true`) === "0");
-
-  // ---- what Linux and Windows do beside the app --------------------------------------
-  if (WINDOWS) {
-    const wsl = (...args) => spawnSync("wsl.exe", args, { encoding: "utf8", env: { ...process.env, WSL_UTF8: "1" } }).stdout;
-    // Nothing but the app holds Linux now. Without a connection, Windows stops it after 15 seconds.
-    if (model) inside("pkill -f /opt/walk/model.py", "root");
-    model?.kill();
-    await sleep(40_000);
-    check("the app keeps Linux awake", wsl("--list", "--running").includes(system));
-
+    // ---- a second start -----------------------------------------------------------
+    if (WINDOWS) spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"]);
+    else app.kill("SIGKILL");
+    await browser.close().catch(() => undefined);
+    await sleep(1500);
     began = Date.now();
-    wsl("--terminate", system);
-    await sleep(300);
-    await again.getByText("Lost the connection").first().waitFor({ timeout: 8_000 }).then(() => shoot(again, "09-linux-stopped"), () => console.log("        the page noticed nothing"));
-    let back = false;
-    for (let tries = 0; tries < 120 && !back; tries++) {
-      back = await again.evaluate(() => fetch("/api/agents").then((answer) => answer.ok, () => false)).catch(() => false);
-      if (!back) await sleep(250);
+    app = openApp();
+    browser = await browserOf();
+    const again = await pageAt(browser, dashboardUrl);
+    await again.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 60_000 });
+    mark("second start: the dashboard shows the same work");
+    await sleep(600);
+    await shoot(again, "08-second-start");
+    const listening = inside("if command -v ss >/dev/null; then ss -ltnH | awk '{print $4}'; else netstat -anp tcp | awk '/LISTEN/ {print $4}' | sed 's/\\.\\([0-9]*\\)$/:\\1/'; fi");
+    check("Catervas listens only on this computer", !/(0\.0\.0\.0|\*|\[::\]):47\d\d/.test(listening) && /127\.0\.0\.1:47\d\d/.test(listening));
+    check("one Catervas runs", inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
+    check("no command line holds the secret", inside(`t=$(sed -n 's/.*"token":"\\([a-f0-9]*\\)".*/\\1/p' ~/.catervas/auth.json); ps -eo args | grep -v grep | grep -c "$t" || true`) === "0");
+
+    // ---- what Linux and Windows do beside the app --------------------------------------
+    if (WINDOWS) {
+      const wsl = (...args) => spawnSync("wsl.exe", args, { encoding: "utf8", env: { ...process.env, WSL_UTF8: "1" } }).stdout;
+      // Nothing but the app holds Linux now. Without a connection, Windows stops it after 15 seconds.
+      if (model) inside("pkill -f /opt/walk/model.py", "root");
+      model?.kill();
+      await sleep(40_000);
+      check("the app keeps Linux awake", wsl("--list", "--running").includes(system));
+
+      began = Date.now();
+      wsl("--terminate", system);
+      await sleep(300);
+      await again.getByText("Lost the connection").first().waitFor({ timeout: 8_000 }).then(() => shoot(again, "09-linux-stopped"), () => console.log("        the page noticed nothing"));
+      let back = false;
+      for (let tries = 0; tries < 120 && !back; tries++) {
+        back = await again.evaluate(() => fetch("/api/agents").then((answer) => answer.ok, () => false)).catch(() => false);
+        if (!back) await sleep(250);
+      }
+      check("the app starts Catervas again after Linux was stopped", back);
+      mark("Catervas is back after Linux was stopped");
+      await sleep(1_500);
+      check("the page says no more that it lost Catervas", (await again.getByText("Lost the connection").count()) === 0);
+      await shoot(again, "10-back-again");
     }
-    check("the app starts Catervas again after Linux was stopped", back);
-    mark("Catervas is back after Linux was stopped");
-    await sleep(1_500);
-    check("the page says no more that it lost Catervas", (await again.getByText("Lost the connection").count()) === 0);
-    await shoot(again, "10-back-again");
-  }
 
-  if (packaged) {
-    // What the package adds to Windows: a start with Windows that is off until the person switches it on.
-    const said = spawnSync("powershell.exe", ["-NoProfile", "-Command", `$name = '${packaged.split("!")[0]}'; $root = "HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\$name\\CatervasStart"; if (Test-Path $root) { (Get-ItemProperty $root).State } else { 'not there' }`], { encoding: "utf8" }).stdout.trim();
-    check(`the start with Windows is off at first (${said})`, said !== "2" && said !== "4");
-    check("the dashboard knows that the app came from the Store", (await again.evaluate(() => navigator.userAgent)).includes("CatervasStore"));
-  }
+    if (packaged) {
+      // What the package adds to Windows: a start with Windows that is off until the person switches it on.
+      const said = spawnSync("powershell.exe", ["-NoProfile", "-Command", `$name = '${packaged.split("!")[0]}'; $root = "HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\$name\\CatervasStart"; if (Test-Path $root) { (Get-ItemProperty $root).State } else { 'not there' }`], { encoding: "utf8" }).stdout.trim();
+      check(`the start with Windows is off at first (${said})`, said !== "2" && said !== "4");
+      check("the dashboard knows that the app came from the Store", (await again.evaluate(() => navigator.userAgent)).includes("CatervasStore"));
+    }
 
-  // ---- the window closes, and the app goes on ---------------------------------------------
-  const hidden = () => again.evaluate(() => document.visibilityState).catch(() => "gone");
-  // On Windows as the person does it, with the cross of the window. A Mac asks for a permission before a program may
-  // press one, so there the page closes itself.
-  if (WINDOWS) spawnSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${app.pid}).CloseMainWindow()`]);
-  else await (await pageAt(browser, (url) => url.startsWith("catervas-app:"))).evaluate(() => window.close());
-  await sleep(1_200);
-  check("the app goes on when its window closes", app.exitCode === null && inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
-  console.log(`        the page is ${await hidden()}`);
-  const second = openApp();
-  const ended = await Promise.race([new Promise((resolve) => second.once("exit", () => resolve(true))), sleep(15_000).then(() => false)]);
-  check("a second start only shows the window that is there", ended === true);
-  await sleep(1_000);
-  const window = (await hidden()) === "gone" ? await pageAt(browser, dashboardUrl, 15_000) : again;
-  await window.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 15_000 });
-  check("the window shows again", (await window.evaluate(() => document.visibilityState)) === "visible");
-  await shoot(window, "11-opened-again");
+    // ---- the window closes, and the app goes on ---------------------------------------------
+    const hidden = () => again.evaluate(() => document.visibilityState).catch(() => "gone");
+    // On Windows as the person does it, with the cross of the window. A Mac asks for a permission before a program may
+    // press one, so there the page closes itself.
+    if (WINDOWS) spawnSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${app.pid}).CloseMainWindow()`]);
+    else await (await pageAt(browser, (url) => url.startsWith("catervas-app:"))).evaluate(() => window.close());
+    await sleep(1_200);
+    check("the app goes on when its window closes", app.exitCode === null && inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
+    console.log(`        the page is ${await hidden()}`);
+    const second = openApp();
+    const ended = await Promise.race([new Promise((resolve) => second.once("exit", () => resolve(true))), sleep(15_000).then(() => false)]);
+    check("a second start only shows the window that is there", ended === true);
+    await sleep(1_000);
+    const window = (await hidden()) === "gone" ? await pageAt(browser, dashboardUrl, 15_000) : again;
+    await window.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 15_000 });
+    check("the window shows again", (await window.evaluate(() => document.visibilityState)) === "visible");
+    await shoot(window, "11-opened-again");
+  }
 
   // ---- the next version of the app ---------------------------------------------------------
   if (process.env.WALK_NEXT) {

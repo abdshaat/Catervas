@@ -27,7 +27,8 @@ change(path.join(release, "next", "app", "package.json"));
 // The last file of a name in an archive is the one that stays, so the rest needs no unpacking. On Windows that keeps
 // the permissions of the programs for Linux.
 tar("-rf", `${fresh}.tar`, "-C", "next", "app/package.json");
-execFileSync("gzip", ["-f", `${fresh}.tar`], { cwd: release, stdio: "inherit" });
+// Nobody downloads this one, so a quick archive is enough.
+execFileSync("gzip", ["-1", "-f", `${fresh}.tar`], { cwd: release, stdio: "inherit" });
 fs.rmSync(path.join(release, "next"), { recursive: true, force: true });
 change(about);
 console.log(`${fresh}.tar.gz`);

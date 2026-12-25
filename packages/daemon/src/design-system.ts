@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
+import { checksOf, outsideLine, unknownNames, type DesignChecks } from "./design-system-check.js";
 import type { WorkspaceItems } from "./items.js";
 import type { Store } from "./store.js";
 
@@ -175,6 +176,12 @@ export function motionVariable(kind: MotionKind, slug: string): string {
   return `--ds-${word}-${rest}`;
 }
 
+/** What a mockup is to the project: an idea, the agreed screen, a screen that the product has, or one that no longer counts. */
+export const MOCKUP_STATES = ["proposal", "approved", "built", "old"] as const;
+
+/** What a mockup shows. An agent's change to any of these ends a person's approval, which was for what they saw. */
+const SHOWN_FIELDS = ["html", "css", "js", "canvas", "width", "height"];
+
 /** What an entry of each section holds besides its name. */
 const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType<Record<string, unknown>>> = {
   colours: z.object({
@@ -201,6 +208,8 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     width: cssValue(40),
     style: z.enum(["solid", "dashed", "dotted", "double"]).optional().nullable(),
     colour: optionalCss(),
+    /** The colour in the dark look (25 December 2026). Without it, a light line crossed every dark screen. */
+    dark: optionalCss(),
     usage: text(),
   }),
   components: z.object({
@@ -209,6 +218,8 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     html: z.string().max(CODE_MAX).default(""),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
+    /** The width it is seen at, in pixels. Left out, the frame gives it the room its content asks for. */
+    width: number(120, 4000),
     height: number(40, 4000),
   }),
   animations: z.object({
@@ -227,6 +238,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     duration: text(40),
     easing: text(120),
     trigger: text(300),
+    width: number(120, 4000),
     height: number(40, 4000),
   }),
   mockups: z.object({
@@ -238,6 +250,8 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     width: number(240, 4000),
     height: number(200, 6000),
     canvas: CANVAS.optional().nullable(),
+    /** Whether this screen is the one to build (25 December 2026). Only a person approves one (saveEntry). */
+    state: z.enum(MOCKUP_STATES).optional().nullable(),
   }),
   assets: z.object({
     kind: z.enum(["logo", "icon", "picture", "font", "other"]).default("other"),
@@ -359,6 +373,10 @@ export interface DesignSystemView {
   stamp: number;
   /** The workspace's agent that a suggestion goes to, or null when there is none. */
   agent: string | null;
+  /** That agent's id, so that the screen can open the thread of a request. */
+  agentId: string | null;
+  /** What is missing or broken in the design system, found by Catervas (design-system-check.ts). */
+  checks: DesignChecks;
 }
 
 /** Who changes something: a person by name, or an agent. */
@@ -467,6 +485,7 @@ export function designCss(entries: DesignEntry[]): string {
         break;
       case "strokes":
         light.push(`--ds-stroke-${s}: ${data.width} ${data.style ?? "solid"} ${data.colour ?? "currentColor"};`);
+        if (data.dark) dark.push(`--ds-stroke-${s}: ${data.width} ${data.style ?? "solid"} ${data.dark};`);
         break;
       case "animations": {
         // Only speeds and easings become variables. An animation's own duration and easing are free text.
@@ -589,6 +608,18 @@ function inDeletedList(row: DesignSystemRow): CatervasError {
     `The design system "${row.name}" (${row.id}) is in the Deleted list, so it cannot be read or changed. Bring it back with delete_artifact and "restore": true, or the person can from the Deleted list in the dashboard.`,
   );
 }
+
+/** The width a frame asks for when its content hides itself on a narrow screen. */
+const WIDE_FRAME = 1024;
+
+/** Before a still item's own script: its timers never run, so that it draws only its first picture. */
+const STILL_BEFORE = "window.setTimeout=window.setInterval=window.requestAnimationFrame=function(){return 0};";
+/**
+ * After it: every movement is held at three fifths of its way. Many begin from nothing, such as a message that fades
+ * in, so that the first moment alone would be an empty card.
+ */
+const STILL_AFTER =
+  "document.getAnimations().forEach(function(a){try{var t=a.effect.getComputedTiming();a.pause();a.currentTime=(t.delay||0)+(Number(t.duration)||0)*0.6}catch(e){}});";
 
 export class DesignSystem {
   /** A number that changes with each change, per workspace, so the screen knows when to read again. */
@@ -844,6 +875,7 @@ export class DesignSystem {
   view(groupId: string, systemId: string): DesignSystemView {
     const system = this.systemRow(groupId, systemId);
     const entries = this.entries(groupId, systemId);
+    const agent = this.chatAgent(groupId);
     return {
       system: { id: system.id, name: system.name },
       sections: this.sections(groupId, systemId),
@@ -851,7 +883,9 @@ export class DesignSystem {
       comments: this.comments(groupId, systemId),
       css: designCss(entries),
       stamp: this.stamp(groupId),
-      agent: this.chatAgent(groupId)?.name ?? null,
+      agent: agent?.name ?? null,
+      agentId: agent?.id ?? null,
+      checks: checksOf(entries),
     };
   }
 
@@ -922,7 +956,13 @@ export class DesignSystem {
     const clash = inSection.find((entry) => entry.id !== was?.id && entry.name.toLowerCase() === newName.toLowerCase());
     if (clash) throw new CatervasError(409, `${SECTION_TITLES[section]} already has an item called "${clash.name}".`);
     if (!was && inSection.length >= ENTRIES_MAX) throw new CatervasError(400, `${SECTION_TITLES[section]} holds at most ${ENTRIES_MAX} items.`);
-    const given = input.data && typeof input.data === "object" && !Array.isArray(input.data) ? (input.data as Record<string, unknown>) : {};
+    const given = input.data && typeof input.data === "object" && !Array.isArray(input.data) ? { ...(input.data as Record<string, unknown>) } : {};
+    if (section === "mockups" && by.agent) {
+      if (given.state === "approved" && was?.data.state !== "approved")
+        throw new CatervasError(400, `"${newName}": only a person approves a mockup. Give state "proposal", and the person approves it in the Design System.`);
+      const shows = SHOWN_FIELDS.some((field) => given[field] !== undefined && JSON.stringify(given[field]) !== JSON.stringify(was?.data[field]));
+      if (was?.data.state === "approved" && shows && (given.state === undefined || given.state === "approved")) given.state = "proposal";
+    }
     const parsed = ENTRY_DATA[section as keyof typeof ENTRY_DATA].safeParse({ ...(was?.data ?? {}), ...given });
     if (!parsed.success) throw new CatervasError(400, `"${newName}": ${zodWords(parsed.error)}`);
     let data = compact(parsed.data);
@@ -1113,7 +1153,7 @@ export class DesignSystem {
    * first message is the request (threads, 19 December 2026; before, a card on the board). With a comment, the thread
    * names it, so that the agent closes it with a reply when the change is made. The comment keeps the thread's id.
    */
-  async askAgent(groupId: string, systemId: string, input: { commentId?: unknown; text?: unknown }, by: DesignAuthor): Promise<{ threadId: string; agent: string }> {
+  async askAgent(groupId: string, systemId: string, input: { commentId?: unknown; text?: unknown }, by: DesignAuthor): Promise<{ threadId: string; agent: string; agentId: string }> {
     if (!this.startThread) throw new CatervasError(404, "This Catervas cannot send the request to an agent.");
     const system = this.systemRow(groupId, systemId);
     const agent = this.chatAgent(groupId);
@@ -1151,11 +1191,14 @@ export class DesignSystem {
     }
     const thread = await this.startThread(agent.id, title, description);
     if (comment) this.putComment(groupId, systemId, { ...comment, threadId: thread });
-    return { threadId: thread, agent: agent.name };
+    return { threadId: thread, agent: agent.name, agentId: agent.id };
   }
 
-  /** The page the closed frame shows: one component, animation or mockup, with the values of its own design system. */
-  frameHtml(groupId: string, systemId: string, entryId: string, theme: string | undefined): string {
+  /**
+   * The page the closed frame shows: one component, animation or mockup, with the values of its own design system. With
+   * `still`, for an animation's card, nothing moves: the item is drawn once and held part of the way through.
+   */
+  frameHtml(groupId: string, systemId: string, entryId: string, theme: string | undefined, still = false): string {
     const entries = this.entries(groupId, systemId);
     const entry = entries.find((each) => each.id === entryId);
     if (!entry || !isCodeEntry(entry)) throw new CatervasError(404, "That preview is no longer in the design system.");
@@ -1164,9 +1207,12 @@ export class DesignSystem {
     const css = typeof entry.data.css === "string" ? entry.data.css : "";
     const js = typeof entry.data.js === "string" ? entry.data.js : "";
     const screen = entry.section === "mockups";
-    // The frame tells the screen how tall its content is, so a preview is as tall as what it shows, and passes on a
-    // failure of the script so that the screen can say so. Only a number or a short text leaves the frame.
-    const report = `(function(){var s=document.getElementById("ds-stage");function h(){try{parent.postMessage({dsFrame:"height",value:Math.ceil(s.getBoundingClientRect().height)},"*")}catch(e){}}if(window.ResizeObserver)new ResizeObserver(h).observe(s);addEventListener("load",h);h();addEventListener("error",function(e){try{parent.postMessage({dsFrame:"error",value:String(e.message||"The script failed.").slice(0,300)},"*")}catch(x){}})})();`;
+    // The frame tells the screen how tall and how wide its content is, so a preview is as large as what it shows, and
+    // passes on a failure of the script so that the screen can say so. Only a number or a short text leaves the frame.
+    // A component whose own CSS hides all of it on a narrow screen asks for a computer's width, so its card is not empty.
+    // CSS that gives the body room of its own makes the page taller than its stage. A screen fills its frame instead.
+    const tall = screen ? "s.getBoundingClientRect().height" : "Math.max(s.getBoundingClientRect().height,document.body.offsetHeight)";
+    const report = `(function(){var s=document.getElementById("ds-stage");function w(){var n=Math.ceil(Math.max(s.scrollWidth,document.documentElement.scrollWidth));if(innerWidth<${WIDE_FRAME}){var a=s.querySelectorAll("svg,img,input,textarea,button,canvas,a,p,span,b,h1,h2,h3,li,label"),i=0;while(i<a.length&&!a[i].getClientRects().length)i++;if(a.length&&i===a.length)n=${WIDE_FRAME}}return n}function h(){try{parent.postMessage({dsFrame:"width",value:w()},"*");parent.postMessage({dsFrame:"height",value:Math.ceil(${tall})},"*")}catch(e){}}if(window.ResizeObserver)new ResizeObserver(h).observe(s);addEventListener("load",h);h();addEventListener("error",function(e){try{parent.postMessage({dsFrame:"error",value:String(e.message||"The script failed.").slice(0,300)},"*")}catch(x){}})})();`;
     return [
       "<!doctype html>",
       `<html lang="en" data-theme="${dark ? "dark" : "light"}">`,
@@ -1177,14 +1223,16 @@ export class DesignSystem {
 html { color-scheme: ${dark ? "dark" : "light"}; }
 html, body { margin: 0; }
 body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparent; }
-#ds-stage { ${screen ? "min-height: 100vh;" : "display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 16px; padding: 24px; box-sizing: border-box;"} }
+#ds-stage { ${screen ? "min-height: 100vh;" : "display: flex; flex-wrap: wrap; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; box-sizing: border-box;"} }
 </style>`,
       css ? `<style>${styleText(css)}</style>` : "",
       "</head>",
       "<body>",
       `<div id="ds-stage">${html}</div>`,
       `<script>${report}</script>`,
+      still ? `<script>${STILL_BEFORE}</script>` : "",
       js ? `<script>${scriptText(js)}</script>` : "",
+      still ? `<script>${STILL_AFTER}</script>` : "",
       "</body>",
       "</html>",
     ].join("\n");
@@ -1268,6 +1316,10 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
       }
       return { id: entry.id, name: entry.name, variable: variableOf(entry), ...data, comments: commentsOn(entry.id) };
     };
+    const inShort = (entry: DesignEntry) => {
+      const { html: _html, css: _css, js: _js, canvas, ...rest } = entry.data;
+      return compact({ id: entry.id, name: entry.name, ...rest, canvas: canvas ? "made of components on a canvas" : undefined, characters: codeLength(entry), comments: commentsOn(entry.id) });
+    };
     const system = { id: row.id, name: row.name };
     if (typeof args.item === "string" && args.item.trim() !== "") {
       const section = args.section === undefined || args.section === null || args.section === "" ? undefined : sectionOf(args.section);
@@ -1277,20 +1329,24 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
     if (args.section !== undefined && args.section !== null && args.section !== "") {
       const section = sectionOf(args.section);
       const kept = view.sections[section];
+      const listed = view.entries.filter((entry) => entry.section === section);
+      // The code of a whole section can be longer than an answer an agent can read. Then it is a list with sizes.
+      const long = listed.reduce((sum, entry) => sum + codeLength(entry), 0) > SECTION_CODE_MAX;
       return {
         system,
         open: link,
         section: SECTION_TITLES[section],
         notes: kept.notes,
-        ...(FORM_SECTIONS.includes(section) ? { fields: kept.data } : { items: view.entries.filter((entry) => entry.section === section).map(full) }),
+        ...(FORM_SECTIONS.includes(section) ? { fields: kept.data } : { items: long ? listed.map((entry) => (isCodeEntry(entry) ? inShort(entry) : full(entry))) : listed.map(full) }),
         comments: commentsOn(`section:${section}`),
+        ...(long && { nextStep: "The code of this section is too long for one answer, so each item comes with its size in characters. Read the code one item at a time with item." }),
         ...others,
       };
     }
     // Everything in short: the values of every token, the components by name, and what is still empty.
     const short = (entry: DesignEntry) => {
       if (isCodeEntry(entry)) {
-        return compact({ id: entry.id, name: entry.name, description: entry.data.description, canvas: entry.data.canvas ? "made of components on a canvas" : undefined });
+        return compact({ id: entry.id, name: entry.name, state: entry.data.state, description: entry.data.description, canvas: entry.data.canvas ? "made of components on a canvas" : undefined });
       }
       if (entry.section === "assets") return compact({ id: entry.id, name: entry.name, kind: entry.data.kind, usage: entry.data.usage, variable: variableOf(entry) });
       return { id: entry.id, name: entry.name, variable: variableOf(entry), ...entry.data };
@@ -1333,6 +1389,7 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
     const removed: string[] = [];
     const problems: string[] = [];
     const savedIds: string[] = [];
+    const approvalEnded: string[] = [];
     if (args.notes !== undefined || args.fields !== undefined) {
       let fields = args.fields === undefined ? undefined : fieldsFromAgent(args.fields);
       // The Overview's name is the design system's own name. A name that another design system has is left out, and
@@ -1363,7 +1420,9 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
           }
           const { name, rename, id, ...rest } = item as Record<string, unknown>;
           try {
+            const approved = section === "mockups" ? new Set(this.entries(groupId, systemId).filter((each) => each.data.state === "approved").map((each) => each.id)) : null;
             const entry = this.saveEntry(groupId, systemId, section, { id, name, rename, data: dataFromAgent(section, rest, groupId, systemId, this) }, by);
+            if (approved?.has(entry.id) && entry.data.state !== "approved") approvalEnded.push(entry.name);
             saved.push(entry.name);
             savedIds.push(entry.id);
           } catch (error) {
@@ -1390,7 +1449,14 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
     const link = openLink(groupId, systemId, view.system.name);
     const speeds = speedsMissing(view);
     // Movements in the code just saved whose time or easing is not a speed or an easing of this design system.
-    const outside = view.entries.filter((entry) => savedIds.includes(entry.id) && isCodeEntry(entry)).flatMap((entry) => motionOutside(entry, view.entries).map((line) => `${entry.name}: ${line}`));
+    const code = view.entries.filter((entry) => savedIds.includes(entry.id) && isCodeEntry(entry));
+    const outside = code.flatMap((entry) => motionOutside(entry, view.entries).map((line) => `${entry.name}: ${line}`));
+    // Names that are not there, which show as black or as nothing, and colours and fonts written out (design-system-check.ts).
+    const unknown = code.flatMap((entry) => {
+      const names = unknownNames(entry, view.entries);
+      return names.length > 0 ? [`${entry.name}: ${names.join(", ")}`] : [];
+    });
+    const values = code.flatMap((entry) => outsideLine(entry, view.entries) ?? []);
     return compact({
       system: view.system,
       created: created ? `A new design system "${view.system.name}" was made for this.` : undefined,
@@ -1399,9 +1465,12 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
       removed,
       problems,
       motionOutside: outside,
+      unknownNames: unknown,
+      outsideDesign: values,
+      approvalEnded,
       emptySections: empty,
       open: link,
-      nextStep: `${outside.length > 0 ? `${MOTION_OUTSIDE_STEP} ` : ""}${
+      nextStep: `${outside.length > 0 ? `${MOTION_OUTSIDE_STEP} ` : ""}${unknown.length > 0 ? `${UNKNOWN_STEP} ` : ""}${values.length > 0 ? `${OUTSIDE_STEP} ` : ""}${approvalEnded.length > 0 ? `${APPROVAL_STEP} ` : ""}${
         empty.length > 0
           ? `When the person asked you to create the design system, fill each section in emptySections too: ${empty.join(", ")}. Make Animations and Mockups as code, and give Assets the logo as SVG.${speeds ? ` ${SPEEDS_STEP}` : ""} Give each call system "${systemId}". Then give the person the Markdown link in open, so that they can see the design system in their dashboard.`
           : `${speeds ? `${SPEEDS_STEP} ` : ""}When you finish, give the person the Markdown link in open, so that they can see the design system in their dashboard.`
@@ -1480,6 +1549,21 @@ function emptySections(view: DesignSystemView): string[] {
 
 const MOTION_OUTSIDE_STEP =
   "The movements in motionOutside use a time or an easing that is not a speed or an easing of this design system. Change them to var(--ds-motion-NAME) and var(--ds-ease-NAME), or add the value to Animations as a speed or an easing first and use its variable, then write the item again.";
+const UNKNOWN_STEP =
+  "The names in unknownNames are not in this design system, so the preview shows black or nothing there. Use a name that it has, or add the item first, then write the code again.";
+const OUTSIDE_STEP =
+  "The values in outsideDesign are written out and are not in this design system. Use its variables and text classes in their place. Add a value to the design system only when the design needs it.";
+const APPROVAL_STEP =
+  "The mockups in approvalEnded were approved by a person before this change, so they are proposals again. Tell the person, so that they can approve them again.";
+
+/** The most code, in characters, that the answer about one section holds. */
+const SECTION_CODE_MAX = 40_000;
+
+/** How long an item's code is, in characters. */
+function codeLength(entry: DesignEntry): number {
+  return ["html", "css", "js"].reduce((sum, part) => sum + (typeof entry.data[part] === "string" ? (entry.data[part] as string).length : 0), 0);
+}
+
 const EASE_WORDS = new Set(["ease", "ease-in", "ease-out", "ease-in-out", "linear", "step-start", "step-end"]);
 
 /**
@@ -1517,8 +1601,10 @@ export function motionOutside(entry: DesignEntry, entries: DesignEntry[]): strin
  * also write it, become the asset's own data address, so that the picture shows inside the closed frame.
  */
 export function withAssets(html: string, entries: DesignEntry[]): string {
-  return html.replace(/\bsrc=(["'])\s*(?:asset:|var\(\s*--ds-asset-)([a-z0-9-]+)\s*\)?\s*\1/gi, (whole, quote: string, slug: string) => {
-    const asset = entries.find((entry) => entry.section === "assets" && entry.slug === slug.toLowerCase());
+  return html.replace(/\bsrc=(["'])\s*(?:asset:|var\(\s*--ds-asset-)([^"')]+?)\s*\)?\s*\1/gi, (whole, quote: string, name: string) => {
+    // The asset's own name works too: "asset:Logo mark" is the asset "Logo mark".
+    const slug = slugOf(name);
+    const asset = entries.find((entry) => entry.section === "assets" && entry.slug === slug);
     if (!asset) return whole;
     const address = typeof asset.data.svg === "string" && asset.data.svg.trim() !== "" ? svgAddress(asset.data.svg) : typeof asset.data.dataUrl === "string" ? asset.data.dataUrl : null;
     return address ? `src=${quote}${address}${quote}` : whole;

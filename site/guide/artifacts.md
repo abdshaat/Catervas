@@ -111,7 +111,7 @@ An artifact can hold other artifacts, and those can hold more, as deep as you li
 - **To make a page inside another artifact**, open that artifact's **⋯** menu, in the Artifacts place or at the top right of a page. Then choose **New page inside**. Catervas makes a page named "New page" at the end of the pages inside it. The new page opens, ready for a new name.
 - **To make a page inside the one you are on**, type **/** and choose **Page inside**. Catervas makes a page named "New page" at the end of the pages inside, and opens it.
 - **To move a page, sheet or design system**, choose **Move to…** in its **⋯** menu and pick an artifact or the top level. An artifact moves with everything inside it. A notice says where it went, with **Undo**.
-- At the top left of a page, in the thin bar, is the path through the artifacts that it sits in. A design system shows the same path above its name. Each part of the path is a link.
+- At the top left of a page, in the thin bar, is the path through the artifacts that it sits in. A design system inside another artifact shows the same path above its name. Each part of the path is a link.
 
 Every artifact is at the top level of the workspace or inside another artifact. The pages inside a page are only an order. They are not part of the page's text. At the foot of a page, under its text, **Pages inside** lists them in that order. Click one to open it.
 
