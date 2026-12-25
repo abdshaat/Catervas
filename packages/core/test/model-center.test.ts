@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isLimitRefusal, limitResetsAt, limitRestsUntil, MODEL_LIMIT_MARGIN_MS, MODEL_LIMIT_PAUSE_MS, modelKindOfKey, modelPickValue, pickModelSource, readModelPick, type ModelSource } from "../src/index.js";
+import { modelOrderProblem, isLimitRefusal, limitResetsAt, limitRestsUntil, MODEL_LIMIT_MARGIN_MS, MODEL_LIMIT_PAUSE_MS, modelKindOfKey, modelPickValue, pickModelSource, readModelPick, type ModelSource } from "../src/index.js";
 
 describe("the kind of a pasted key", () => {
   it("tells each maker's keys apart, a Claude token before an Anthropic key", () => {
@@ -115,5 +115,25 @@ describe("the model chosen in the chat", () => {
     // A source left out of the order, or of a kind the program cannot use, is never chosen.
     expect(pickModelSource({ ...center, order: ["a", "o"] }, kinds, 10, { prefer: "g" })?.id).toBe("a");
     expect(pickModelSource(center, new Set(["openai"]), 10, { prefer: "g" })?.id).toBe("o");
+  });
+
+  it("skips stale IDs and failed sources even when the preference becomes ready", () => {
+    const center = { sources: [source("a", "openai", 10), source("b", "google")], order: ["removed", "a", "b"] };
+    expect(pickModelSource(center, kinds, 9)?.id).toBe("b");
+    expect(pickModelSource(center, kinds, 10, { prefer: "a" })?.id).toBe("a");
+    expect(pickModelSource(center, kinds, 10, { prefer: "a", skip: new Set(["a"]) })?.id).toBe("b");
+    expect(pickModelSource(center, kinds, 10, { after: "b" })).toBeNull();
+    expect(pickModelSource(center, kinds, 10, { after: "missing" })?.id).toBe("a");
+    expect(modelOrderProblem(center, ["a", "a"])).toMatch(/twice/);
+    expect(modelOrderProblem(center, center.order)).toMatch(/not in/);
+    expect(modelOrderProblem(center, ["b", "a"])).toBeNull();
+  });
+
+  it("rejects invalid times and resolves the next year across midnight", () => {
+    const now = Date.UTC(2026, 11, 31, 23, 59);
+    for (const words of ["0am", "13pm", "7:60pm", "Jan 0 9am", "Jan 32 9am"]) {
+      expect(limitResetsAt("resets " + words + " (UTC)", now)).toBeNull();
+    }
+    expect(limitResetsAt("resets Jan 1 12am (UTC)", now)).toBe(Date.UTC(2027, 0, 1));
   });
 });
