@@ -162,7 +162,7 @@ The mark after the title is about work that the agent sent to a repository on Gi
 | A purple symbol | Somebody merged the pull request, so the changes are now part of the repository. |
 | A red symbol | Somebody closed the pull request without a merge. |
 
-Press a pull request's mark to open it on GitHub. Point at any mark to read what it means.
+Press a pull request's mark to open it on GitHub. If the conversation opened several pull requests, the mark shows the state that most needs you. Point at any mark to read what it means.
 
 Catervas notices a push or a pull request when it reads the commands that the agent runs. Then it asks GitHub for the state of the pull request, with the GitHub account that you gave the agent. As a result, a pull request that you merge on GitHub turns purple here the next time the list loads. An agent with no GitHub account in Catervas still gets the mark. But the mark stays as it was when the agent opened the pull request.
 

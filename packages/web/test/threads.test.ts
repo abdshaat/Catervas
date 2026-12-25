@@ -55,6 +55,7 @@ const thread = (sessionId: string, state: ThreadState, lastActiveAt: number, mor
   createdAt: 0,
   lastActiveAt,
   requests: [],
+  otherPullRequests: [],
   state,
   ...more,
 });
@@ -249,9 +250,12 @@ it("combines the conversation mark and distinct thread links, including merged o
   const merged = { ...mark, repo: "catervas/site", title: null, state: "merged" as const, checkedAt: 5 };
   const second = { ...merged, repo: "catervas/docs", url: "https://github.com/catervas/docs/pull/1" };
   const requests = [request("a", { pullRequests: [merged] }), request("b", { pullRequests: [merged, second] })];
-  expect(conversationPulls(null, null)).toEqual([]);
-  expect(conversationPulls(null, mark)).toEqual([mark]);
-  expect(conversationPulls({ requests }, mark)).toEqual([merged, second]);
+  expect(conversationPulls(null, { pullRequest: null })).toEqual([]);
+  expect(conversationPulls(null, { pullRequest: mark })).toEqual([mark]);
+  expect(conversationPulls({ requests }, { pullRequest: mark })).toEqual([merged, second]);
+  // Every pull request of the conversation shows, also one that no request holds.
+  const later = { url: "https://github.com/catervas/site/pull/2", number: 2, state: "open" as const };
+  expect(conversationPulls({ requests }, { pullRequest: later, pullRequests: [mark, later] })).toEqual([merged, later, second]);
 });
 
 describe("Settled cards", () => {

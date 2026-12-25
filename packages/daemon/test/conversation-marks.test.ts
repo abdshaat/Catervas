@@ -11,7 +11,7 @@ let github: FakeGitHub;
 let agent: AgentView;
 
 const call = (name: string, input?: unknown, kind: "execute" | "read" = "execute") =>
-  readCommand({ type: "tool.call", id: "c1", name, kind, input });
+  readCommand({ name, kind, input });
 
 describe("reading the commands an agent runs", () => {
   it("sees a push, wherever the harness puts the command", () => {

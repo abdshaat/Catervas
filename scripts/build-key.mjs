@@ -1,6 +1,6 @@
 // A source edit needs a build. Only package or runtime changes need an install.
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 const hash = createHash("sha256");
 hash.update([process.platform, process.arch, process.versions.modules].join("/"));
@@ -21,7 +21,8 @@ function sources(dir) {
 }
 for (const name of readdirSync("packages").sort()) {
   const dir = "packages/" + name;
-  if (!statSync(dir).isDirectory()) continue;
+  // Git leaves the ignored folders of a package that a release removed, such as its node_modules. Skip them.
+  if (!existsSync(dir + "/package.json")) continue;
   if (build) sources(dir);
   else include(dir + "/package.json");
 }

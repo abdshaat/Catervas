@@ -169,7 +169,8 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
         const status = threads.reviewStatus(request);
         return requestLine(request) + (status ? ` · Context review: ${status}` : "");
       });
-      return `${lines.length === 0 ? "This thread has no requests yet." : lines.join("\n")}\n${stateLine(view.state)}`;
+      const others = view.otherPullRequests.map((pull) => `${pull.repo} PR ${pull.number} ${pull.state}`).join(", ");
+      return `${lines.length === 0 ? "This thread has no requests yet." : lines.join("\n")}${others && `\nPull requests of this thread that no request holds: ${others}.`}\n${stateLine(view.state)}`;
     }
     case "link_pull_request": {
       const request = threads.linkPullRequest(agentId, sessionId, text(args, "request"), text(args, "pull_request"));

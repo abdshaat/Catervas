@@ -1,3 +1,4 @@
+import { pullsOf } from "./remote.js";
 import { MODEL_CHECK, modelPause } from "./thread-model.js";
 import type { FirstReader, MemberView } from "@catervas/core";
 import {
@@ -183,7 +184,7 @@ export class ManagerViews {
     const waits = running && current && live !== undefined && waitsOnResult(live, session.id, Date.now());
     const working = writing || waits;
     const asked = writing && [...live!.permissions.values()].some((permission) => permission.sessionId === session.id && permission.review !== "drafts");
-    const pullRequest = session.remote?.pullRequest ?? null;
+    const pullRequests = pullsOf(session.remote).map(({ url, number, state }) => ({ url, number, state }));
     // Only a thread's model and effort are its own; the program's hidden options stay hidden here too.
     const hidden = getAdapter(record.spec.harness.id)?.hideOptions ?? [];
     const reported = running && current ? live?.threadOptions.get(session.id)?.filter((option) => !hidden.includes(option.id)) : undefined;
@@ -196,7 +197,8 @@ export class ManagerViews {
       status: asked ? "waiting" : working ? "working" : session.title !== null ? "done" : null,
       waitingForResult: waits && !writing,
       pushed: session.remote?.pushed === true,
-      pullRequest: pullRequest && { url: pullRequest.url, number: pullRequest.number, state: pullRequest.state },
+      pullRequest: pullRequests.at(-1) ?? null,
+      ...(pullRequests.length > 1 && { pullRequests }),
       id: session.id,
       title: session.title,
       live: running && current,
