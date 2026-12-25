@@ -230,15 +230,15 @@ export class ModelCenter {
    * The maker refused because of a limit: the source rests until the reset time the maker gave, with a few minutes
    * more, or for an hour when it gave none (`limitRestsUntil`). Then it counts as usable again. Until 19 December 2026
    * every rest lasted an hour from the last refusal, so a refusal at 20:38 kept a Claude subscription off until 21:38
-   * although Claude had said that it resets at 21:00.
+   * although Claude had said that it resets at 21:00. `at` is when the maker refused, on whose clock its words are
+   * read: Catervas reads a refusal late when it was down, and "resets 8:10pm" read at 10 PM is not tomorrow's.
    */
-  markLimited(centerId: string, sourceId: string, problem: string, timeWords: readonly string[] = [problem]): void {
+  markLimited(centerId: string, sourceId: string, problem: string, timeWords: readonly string[] = [problem], at = this.now()): void {
     const saved = this.read(centerId);
     if (!saved.sources.some((each) => each.id === sourceId)) return;
-    const now = this.now();
     // The first words that give a reset time decide it, the error's own before the reply's.
-    const withTime = timeWords.find((words) => limitResetsAt(words, now) !== null);
-    const until = limitRestsUntil(withTime ?? problem, now);
+    const withTime = timeWords.find((words) => limitResetsAt(words, at) !== null);
+    const until = limitRestsUntil(withTime ?? problem, at);
     const words = problem.replace(/\s+/g, " ").trim().slice(0, 240);
     this.write(centerId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, limitedUntil: until, lastProblem: words } : each)) });
   }
