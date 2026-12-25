@@ -38,3 +38,28 @@ it("rejects the export if a later file cannot be read", async () => {
   }
   await expect(new Response(zipStream(files())).arrayBuffer()).rejects.toBe(error);
 });
+
+it("finishes cancellation when the first file arrives after the reader stops", async () => {
+  let started!: () => void;
+  const reading = new Promise<void>((resolve) => { started = resolve; });
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+  let closed = false;
+  async function* files() {
+    try {
+      started();
+      await ready;
+      yield { path: "late", bytes: new Uint8Array([1]) };
+    } finally {
+      closed = true;
+    }
+  }
+  const reader = zipStream(files()).getReader();
+  const pending = reader.read();
+  await reading;
+  const cancelled = reader.cancel();
+  release();
+  await cancelled;
+  expect(await pending).toEqual({ done: true, value: undefined });
+  expect(closed).toBe(true);
+});
