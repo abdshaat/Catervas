@@ -40,6 +40,19 @@ function isAccountPhone(value: unknown): value is AccountPhone {
   );
 }
 
+/** A browser that signed in to reach this computer, as the account service tells of it. */
+export interface AccountBrowser {
+  id: string;
+  name: string;
+  /** Its public key for the encrypted channel. */
+  channel: string;
+}
+
+function isAccountBrowser(value: unknown): value is AccountBrowser {
+  const browser = value as Partial<AccountBrowser> | null;
+  return typeof browser?.id === "string" && /^web_[A-Za-z0-9_-]{1,76}$/.test(browser.id) && typeof browser.name === "string" && /^[A-Za-z0-9_-]{43}$/.test(browser.channel ?? "");
+}
+
 /** What the dashboard is told about this copy's account. */
 export interface AccountView {
   skipped?: boolean;
@@ -134,7 +147,7 @@ export class CatervasAccount {
    * The browsers that may reach this computer. An empty list means that none may, and each connected one is then
    * refused. Null means that nobody can say now, so a browser loses its connection only and can come back by itself.
    */
-  async dashboardDevices() {
+  async dashboardDevices(): Promise<AccountBrowser[] | null> {
     const computer = this.computer;
     const ask = () => this.signed("GET", "/browser-access").catch(() => null);
     let response = await ask();
@@ -147,8 +160,9 @@ export class CatervasAccount {
     }
     if (response?.status === 403 || response?.status === 404) return [];
     if (!response?.ok || !computer || computer !== this.computer) return null;
-    const data = (await response.json()) as { devices?: { id: string; name: string; channel: string }[]; dashboardRelay?: string };
-    return computer === this.computer && data.dashboardRelay && Array.isArray(data.devices) ? data.devices : null;
+    const data = (await response.json()) as { devices?: unknown[]; dashboardRelay?: string };
+    if (computer !== this.computer || !data.dashboardRelay || !Array.isArray(data.devices)) return null;
+    return data.devices.filter(isAccountBrowser).map(({ id, name, channel }) => ({ id, name: name.slice(0, 80), channel }));
   }
 
   private readonly linkListeners: (() => void)[] = [];
@@ -444,7 +458,7 @@ export class CatervasAccount {
   }
 
   /**
-   * Tell the account service that a phone was removed on this computer. Gives whether the phone is gone there: it said
+   * Tell the account service that a phone or a browser was removed on this computer. Gives whether the phone is gone there: it said
    * yes, or it knows no such phone. This computer refuses the phone either way.
    */
   async removePhone(id: string): Promise<boolean> {

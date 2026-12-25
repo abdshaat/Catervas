@@ -19,6 +19,16 @@ interface Computer {
   installation: string;
   /** Its public key for the encrypted channel, once it lets phones in. */
   channel?: string | null;
+  /** The same for browsers, with a key of its own. */
+  browserChannel?: string;
+}
+
+/** A browser that signed in to the account at catervas.com. */
+interface Browser {
+  id: string;
+  email: string;
+  name: string;
+  channel: string;
 }
 
 interface Phone {
@@ -55,6 +65,10 @@ export class FakeAccounts {
   private readonly phoneCodes = new Map<string, Omit<Phone, "id" | "computer"> & { challenge: string }>();
   /** Who is signed in to the account service in the phone's browser. */
   phoneBrowser = "sam@example.com";
+  /** The browsers of every account, by id. */
+  readonly browsers = new Map<string, Browser>();
+  /** The relay for browsers, which each computer is told while it is set. */
+  dashboardRelay: string | null = null;
   /** The phone relay's address, which a phone is told. */
   relay: string | null = null;
   /** A refusal for the next phones, or null to register them. */
@@ -230,23 +244,31 @@ export class FakeAccounts {
       if (proven === "late") return json(403, { error: "late", words: "The time of this request does not match the time of catervas.com. Try again." });
       const id = `cmp_${String(++this.counter).padStart(20, "0")}`;
       this.computers.set(id, { id, email: waiting.email, name: waiting.name, publicJwk: waiting.publicJwk, installation: waiting.installation });
-      return json(200, { computer: id, account: { id: `user_${waiting.email}`, email: waiting.email, name: this.names.get(waiting.email) ?? "" } });
+      return json(200, { computer: id, account: { id: `user_${waiting.email}`, email: waiting.email, name: this.names.get(waiting.email) ?? "" }, ...(this.dashboardRelay && { dashboard: true }) });
     }
 
     const ended = /^\/connections\/([A-Za-z0-9_-]+)\/end$/.exec(url.pathname);
     const phoneRemoved = /^\/phones\/([A-Za-z0-9_-]+)\/remove$/.exec(url.pathname);
-    if ((request.method === "GET" && url.pathname === "/me") || (request.method === "POST" && (["/unlink", "/phones", "/channel-key"].includes(url.pathname) || ended || phoneRemoved))) {
+    if ((request.method === "GET" && ["/me", "/browser-access"].includes(url.pathname)) || (request.method === "POST" && (["/unlink", "/phones", "/channel-key", "/dashboard/key"].includes(url.pathname) || ended || phoneRemoved))) {
       const computer = computerId ? this.computers.get(computerId) : undefined;
       if (!computer) return json(401, { error: "unlinked", words: "This computer is not linked to a Catervas account. Sign in again under Settings in Catervas." });
       const bh = request.method === "GET" ? sha(new URLSearchParams([...url.searchParams].filter(([name]) => name !== "proof").sort(([a], [b]) => (a < b ? -1 : 1))).toString()) : sha(text);
       const proven = this.proven(computer.publicJwk, proof, { iss: computer.id, htm: request.method!, htu, bh });
       if (proven !== "ok") return json(401, { error: proven === "late" ? "late" : "bad-proof", words: "catervas.com could not confirm this request." });
       if (url.pathname === "/me") {
-        const answer = JSON.stringify({ account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email), phoneRelay: this.phonesOpen.has(computer.email) ? this.relay : null, phones: [...this.phonesOf(computer), ...this.falsePhones] });
+        const answer = JSON.stringify({ account: { email: computer.email, name: this.names.get(computer.email) ?? "" }, computer: { id: computer.id, name: computer.name }, connections: 0, tester: this.testers.has(computer.email), phoneRelay: this.phonesOpen.has(computer.email) ? this.relay : null, phones: [...this.phonesOf(computer), ...this.falsePhones], ...(this.dashboardRelay && { dashboardRelay: this.dashboardRelay }) });
         const { afterMe } = this;
         this.afterMe = null;
         await afterMe?.();
         return json(200, JSON.parse(answer));
+      }
+      if (url.pathname === "/browser-access") {
+        const devices = [...this.browsers.values()].filter((each) => each.email === computer.email).map(({ id, name, channel }) => ({ id, name, channel }));
+        return json(200, { dashboardRelay: this.dashboardRelay, devices });
+      }
+      if (url.pathname === "/dashboard/key") {
+        computer.browserChannel = (JSON.parse(text) as { channel: string }).channel;
+        return json(200, { ok: true });
       }
       if (url.pathname === "/phones") {
         if (this.refusePhones) return json(this.refusePhones.status, { error: "refused", words: this.refusePhones.words });
@@ -262,6 +284,7 @@ export class FakeAccounts {
       }
       if (phoneRemoved) {
         this.phones.delete(phoneRemoved[1]!);
+        this.browsers.delete(phoneRemoved[1]!);
         return json(200, { removed: true });
       }
       if (url.pathname === "/unlink") {

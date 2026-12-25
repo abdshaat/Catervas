@@ -1,4 +1,5 @@
-import { DashboardHost } from "./dashboard-host.js";
+import { EventEmitter } from "node:events";
+import { DashboardHost, type BrowsersView } from "./dashboard-host.js";
 import WebSocket from "ws";
 import { CLOSED, keyCode, makeSecret, pairingKeyOf, pairingText, ticketHashOf, ticketOf, toBase64url, type PairAnswer, type PairAsk } from "@catervas/remote";
 import type { AccountPhone, AccountView, CatervasAccount } from "../catervas-account.js";
@@ -17,9 +18,12 @@ import { RelayLink, type LinkTimes } from "./relay-link.js";
  * so a computer that is signed in keeps a connection to the relay by default (owner, 22 December 2026). Or the person
  * shows a code here and scans it, for a phone that is not signed in.
  *
- * Whoever holds the account can therefore control this computer. The person can switch phones off, or ask for their own
- * yes on this computer before a new phone connects. The relay alone can do neither: it cannot read a message, and this
- * computer obeys only a phone whose key the account service or a code gave it. A copy with no account makes no connection.
+ * Whoever holds the account can therefore control this computer, and so can whoever controls the account service, because
+ * it names the devices of the account. The person can switch phones and browsers off, or ask for their own yes on this
+ * computer before a new device connects. The relay alone can do neither: it cannot read a message, and this computer
+ * obeys only a device whose key the account service or a code gave it. A copy with no account makes no connection.
+ *
+ * A browser at catervas.com is the third way in (`dashboard-host.ts`). It has fewer rights and a connection of its own.
  */
 
 /*
@@ -43,10 +47,11 @@ export interface PhoneView {
   addedAt: number;
   lastSeenAt: number | null;
   connected: boolean;
-  way: PairedPhone["way"];
+  /** A browser signed in at catervas.com to reach this computer. */
+  way: PairedPhone["way"] | "browser";
   /** False while it waits for the person's yes. */
   allowed: boolean;
-  /** A short code of its key, which the phone shows too while it waits. */
+  /** A code of its key, which the device shows too while it waits. */
   code: string;
 }
 
@@ -57,7 +62,7 @@ export interface PhonesView {
   /** Whether this computer is linked to a Catervas account, which phones need. */
   linked: boolean;
   on: boolean;
-  /** Whether a new phone waits for the person's yes here. */
+  /** Whether a new phone or browser waits for the person's yes here. */
   askFirst: boolean;
   /** The account's email address, which the person signs in with on the phone. */
   email: string | null;
@@ -69,6 +74,15 @@ export interface PhonesView {
   pairingUntil: number | null;
   /** True while catervas.com did not hear yet of a phone that was removed here, which can still reach other computers. */
   removalWaits: boolean;
+  /** The browsers that reach this computer through the account, with their own switch. */
+  browsers: BrowsersView;
+}
+
+/** A device that came to this computer for the first time, for the person who sits at it. */
+export interface DeviceNews {
+  name: string;
+  /** True when it waits for the person's yes, false when it is connected. */
+  waits: boolean;
 }
 
 export interface PhonesOptions {
@@ -79,7 +93,7 @@ export interface PhonesOptions {
   };
   vault: Secrets;
   account: CatervasAccount;
-  /** The relay's address, or null where phones are switched off. Left out, the address the account service tells. */
+  /** The relay's address, or null where phones and browsers are switched off. Left out, the address the account service tells. */
   relay?: string | null | undefined;
   computerName: () => string;
   version: () => string;
@@ -97,7 +111,7 @@ export interface PhonesOptions {
   now?: () => number;
 }
 
-export class Phones {
+export class Phones extends EventEmitter<{ device: [DeviceNews] }> {
   private readonly book: PhoneBook;
   private readonly dashboard: DashboardHost;
   private readonly link: RelayLink;
@@ -124,11 +138,16 @@ export class Phones {
   private started = false;
 
   constructor(private readonly options: PhonesOptions) {
+    super();
+    // Each open dashboard listens.
+    this.setMaxListeners(0);
     this.book = new PhoneBook(options.vault);
     this.dashboard = new DashboardHost(options,{
       answer:(method,path,body)=>this.answer(method,path,body),
       answerOnce:(id,once,method,path,body)=>this.answerOnce(id,once,method,path,body),
       live:(message,end)=>this.live(message,end),
+      askFirst: () => this.book.askFirst,
+      news: (news) => this.emit("device", news),
     });
     this.now = options.now ?? Date.now;
     this.link = new RelayLink(
@@ -157,6 +176,7 @@ export class Phones {
       this.endPairing();
       this.link.want(false);
       this.book.forget();
+      this.dashboard.forget();
       this.listAskedAt = 0;
       this.listAt = 0;
       this.settle();
@@ -171,7 +191,7 @@ export class Phones {
 
   /** Ask once whether phones are open for this account, unless that is known. Settings asks again each time it opens. */
   private async learnRelay(): Promise<void> {
-    if (this.started && this.options.account.computer !== null &&
+    if (this.started && this.options.account.computer !== null && this.options.relay !== null &&
       ((this.options.relay === undefined && this.relay === null) || this.options.account.view().dashboard)) {
       const { dashboard, problem } = await this.askAccount();
       // Nothing else asks for the address of the relay. Without this, a computer that starts before its network stays out
@@ -204,21 +224,28 @@ export class Phones {
         void this.tellRemoved();
       }
       else if (phone.way === "account") {
-        this.book.add(computer, { id: phone.id, name: phone.name, platform: phone.platform, key: phone.channel, way: "account", allowed: !this.book.askFirst, addedAt: this.now(), lastSeenAt: null });
+        const waits = this.book.askFirst;
+        this.book.add(computer, { id: phone.id, name: phone.name, platform: phone.platform, key: phone.channel, way: "account", allowed: !waits, addedAt: this.now(), lastSeenAt: null });
+        if (waits) this.emit("device", { name: phone.name, waits });
       }
       // A phone with a code comes in only through the code itself, never because the account service names it.
       else if (this.adding === 0 && this.addedAt < askedAt) void this.options.account.removePhone(phone.id);
     }
   }
 
-  /** Tell the account service of the phones that were removed here, and again after a while when it did not hear it. */
+  /** Tell the account service of the phones and browsers that were removed here, and again after a while when it did not hear it. */
   private async tellRemoved(): Promise<void> {
     if (this.telling || this.closed || this.options.account.computer === null) return;
     this.telling = true;
     // An id stays among the removed ones until a list no longer names it, so that a late answer never brings it back.
     for (const id of this.untold()) if (await this.options.account.removePhone(id)) this.told.set(id, this.now());
+    for (const id of this.dashboard.untold) if (await this.options.account.removePhone(id)) this.dashboard.told(id);
     this.telling = false;
-    if (this.untold().length > 0) this.later(() => void this.tellRemoved());
+    if (this.removalWaits()) this.later(() => void this.tellRemoved());
+  }
+
+  private removalWaits(): boolean {
+    return this.untold().length > 0 || this.dashboard.untold.length > 0;
   }
 
   private untold(): string[] {
@@ -307,7 +334,7 @@ export class Phones {
     this.settle();
     void this.learnRelay();
     this.looks = setInterval(() => void this.look(), this.options.freshMs ?? FRESH_MS).unref();
-    if (this.book.removed.length > 0) void this.tellRemoved();
+    if (this.book.removed.length > 0 || this.dashboard.untold.length > 0) void this.tellRemoved();
   }
 
   close(): void {
@@ -335,21 +362,23 @@ export class Phones {
       phones: phones.map(({ id, name, platform, key, addedAt, lastSeenAt, way, allowed }) => ({ id, name, platform, addedAt, lastSeenAt, way, allowed, code: keyCode(key), connected: connected.has(id) })),
       limit: PHONES_LIMIT,
       pairingUntil: this.pairing?.until ?? null,
-      removalWaits: this.untold().length > 0,
+      removalWaits: this.removalWaits(),
+      browsers: this.dashboard.view(),
     };
   }
 
-  choose(choice: { on?: boolean | undefined; askFirst?: boolean | undefined }): PhonesView {
+  choose(choice: { on?: boolean | undefined; askFirst?: boolean | undefined; browsers?: boolean | undefined }): PhonesView {
     if (choice.on) this.linkedComputer();
+    if (choice.browsers !== undefined) this.dashboard.switch(choice.browsers);
     this.book.choose(choice);
     if (choice.on === false) this.endPairing();
     this.settle();
     return this.view();
   }
 
-  /** The person says yes to a phone that waits. It connects at its next try. */
+  /** The person says yes to a phone or a browser that waits. It connects at its next try. */
   allow(id: string): PhonesView {
-    if (!this.book.allow(id)) throw new CatervasError(404, "This computer has no such phone.");
+    if (!this.book.allow(id) && !this.dashboard.allow(id)) throw new CatervasError(404, "This computer has no such phone.");
     return this.view();
   }
 
@@ -378,8 +407,12 @@ export class Phones {
     return this.view();
   }
 
-  /** Remove a phone on this computer: its connection ends now, and the account service is told when it can be reached. */
+  /** Remove a phone or a browser on this computer: its connection ends now, and the account service is told when it can be reached. */
   async remove(id: string): Promise<PhonesView> {
+    if (this.dashboard.remove(id)) {
+      await this.tellRemoved();
+      return this.view();
+    }
     if (!this.book.phones(this.options.account.computer).some((phone) => phone.id === id)) throw new CatervasError(404, "This computer has no such phone.");
     this.forget(id, true);
     await this.tellRemoved();
@@ -429,7 +462,10 @@ export class Phones {
         pairingSecret: () => (this.pairing && this.pairing.until > this.now() ? pairingKeyOf(this.pairing.secret) : null),
         pair: (ask, key) => this.pair(computer, ask, key),
         findPhone: (key) => this.findPhone(computer, key),
-        arrived: (phone) => this.book.seen(phone.id, this.now()),
+        arrived: (phone) => {
+          this.book.seen(phone.id, this.now());
+          if (phone.lastSeenAt === null) this.emit("device", { name: phone.name, waits: false });
+        },
         answer: (method, path, body) => this.answer(method, path, body),
         answerOnce: (phone, once, method, path, body) => this.answerOnce(phone, once, method, path, body),
         newestEvent: this.options.newestEvent,

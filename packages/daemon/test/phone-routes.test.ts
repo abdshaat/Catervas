@@ -4,7 +4,8 @@ import { ROUTE_ACCESS } from "../src/access.js";
 import { PHONE_ROUTES, phoneRoute } from "../src/phones/phone-routes.js";
 import { boot, tempHome } from "./helpers.js";
 import { phoneCommands } from "../src/phones/phone-commands.js";
-import { TOOL_TEXT_LIMIT, phoneEvent, phoneLive } from "../src/phones/phone-views.js";
+import { askedInput } from "../src/manager-shared.js";
+import { TOOL_TEXT_LIMIT, phoneAgent, phoneAnswer, phoneEvent, phoneLive } from "../src/phones/phone-views.js";
 
 /* A phone controls agents from far away, so what it may ask is a short list, and everything else is refused. */
 describe("what a phone may ask", () => {
@@ -131,8 +132,32 @@ describe("what a phone is shown", () => {
     expect(phoneEvent(short)).toEqual(short);
   });
 
+  it("gets no raw report of the agent's program, and still its number", () => {
+    expect(phoneEvent(stored({ type: "raw", harness: "codex", payload: { folder: "/home/maya/private" } }))).toEqual(stored({ type: "raw", harness: "codex", payload: null }));
+  });
+
+  it("gets of a thread's record only what a list of threads needs", () => {
+    const record = { id: "ses_1", title: "Launch", live: true, resumable: true, createdAt: 1, lastActiveAt: 2, status: "done", waitingForResult: false };
+    const more = { pushed: true, pullRequest: { url: "x" }, job: { runId: "run_1", name: "Nightly" }, choices: { model: "opus" }, options: [{ id: "mode" }] };
+    expect(phoneAnswer("GET /api/agents/:id/sessions", [{ ...record, ...more }])).toEqual([record]);
+    expect(phoneAnswer("POST /api/agents/:id/sessions", { ...record, ...more })).toEqual({ id: "ses_1" });
+  });
+
+  it("gets with an approval what the call was given, and is told when that is only the start", () => {
+    const asked = (extra: object) => ({ harness: { id: "claude-code" }, pendingPermissions: [{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], askFirst: { kind: "person" }, ...extra }] }) as never;
+    const short = askedInput({ input: { file_path: "notes.md", content: "Hello" } });
+    expect(short).toEqual({ input: '{\n  "file_path": "notes.md",\n  "content": "Hello"\n}' });
+    expect(phoneAgent(asked(short)).pendingPermissions).toEqual([{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], ...short }]);
+    const long = askedInput({ input: { content: "x".repeat(50_000) } });
+    expect(long.input!.length).toBe(4_000);
+    expect(phoneAgent(asked(long)).pendingPermissions[0]).toMatchObject({ inputCut: true });
+    // A program that sends no input with its question, and a plan, which the thread shows whole.
+    expect(askedInput({})).toEqual({});
+    expect(askedInput({ input: { plan: "Do it" }, toolKind: "switch_mode" })).toEqual({});
+  });
+
   it("hears only the kinds of change its screens use", () => {
-    for (const type of ["members", "presence", "first-use", "spending", "chatgptConnectors", undefined]) expect(phoneLive({ type })).toBeNull();
+    for (const type of ["members", "presence", "first-use", "new-device", "spending", "chatgptConnectors", undefined]) expect(phoneLive({ type })).toBeNull();
     expect(phoneLive({ type: "removed", agentId: "ag_1", secret: "x" })).toEqual({ type: "removed", agentId: "ag_1" });
     // Of a sign-in, a page and the schedule it hears only that they changed.
     expect(phoneLive({ type: "claudeConnectors", agentId: "ag_1", account: "x" })).toEqual({ type: "plan", agentId: "ag_1" });

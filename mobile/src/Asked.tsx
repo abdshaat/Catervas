@@ -7,7 +7,7 @@ import { plainPageNames } from "../../packages/web/src/markdownLogic";
 import { Markdown } from "./MarkdownText";
 import { FONT, useColours } from "./theme";
 import { Button, Dot, Words } from "./ui";
-import { answered, answeredWords, isPlan, orderedOptions, saidWords } from "./words";
+import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords } from "./words";
 
 /** The card of something that waits on the person, with the thread it belongs to at its top where that is not on the screen. */
 export function AskCard({ head, children }: { head?: ReactNode; children: ReactNode }) {
@@ -58,7 +58,7 @@ export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentI
   }
   const options = orderedOptions(permission);
   const button = (option: PhonePermission["options"][number], style?: object) => (
-    <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} left={option.kind.endsWith("always")} busy={busy === option.id} disabled={busy !== null} onPress={() => void choose(option)} style={style}>
+    <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} left={option.kind.endsWith("always")} busy={busy === option.id} disabled={busy !== null || !mayChoose(permission, option.kind)} onPress={() => void choose(option)} style={style}>
       {option.label}
     </Button>
   );
@@ -70,7 +70,17 @@ export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentI
         <Words size={14} style={{ fontFamily: FONT.mono, lineHeight: 21 }}>
           {permission.tool}
         </Words>
+        {permission.input !== undefined && (
+          <Words size={13} tone="ink2" style={{ marginTop: 10, fontFamily: FONT.mono, lineHeight: 19 }}>
+            {permission.input}
+          </Words>
+        )}
       </View>
+      {permission.inputCut && (
+        <Words size={15} tone="ink2" style={{ marginTop: 12 }}>
+          This is only the start. Read the rest on your computer to say yes there. You can say no here.
+        </Words>
+      )}
       {plan ? (
         <View style={{ marginTop: 14 }}>
           <Markdown text={plan} />

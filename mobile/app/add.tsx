@@ -28,7 +28,7 @@ export default function Add() {
     if (busy || tried.current === code) return;
     tried.current = code;
     if (!readPairing(code)) {
-      setProblem({ title: "This is not a code from Catervas", words: "On the computer, open Settings, Accounts, Phones, and select Add a phone with a code." });
+      setProblem({ title: "This is not a code from Catervas", words: "On the computer, open Settings, Accounts, Phones and browsers, and select Add a phone with a code." });
       return;
     }
     setProblem(null);
@@ -98,7 +98,7 @@ export default function Add() {
           )}
           {!busy && !writing && (
             <View style={{ paddingHorizontal: 4, paddingTop: 8 }}>
-              <Steps of={["On your computer, open **Settings, Accounts, Phones**.", "Select **Add a phone with a code**.", "Point the camera at the code."]} />
+              <Steps of={["On your computer, open **Settings, Accounts, Phones and browsers**.", "Select **Add a phone with a code**.", "Point the camera at the code."]} />
             </View>
           )}
           {!busy && (

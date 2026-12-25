@@ -36,7 +36,21 @@ You do not need an installation on the device that you use for remote access. If
 
 The dashboard shows your main computer by name. You can open a thread, send messages and answer questions there. A change to a file affects the copy on your main computer. The browser can display private messages. Select **Sign out** when you finish on a shared device.
 
+Warning: Keep your account and your email safe. A person who signs in to your account can control your agents, and your agents can run commands on your main computer.
+
 If your first visit takes place in a browser, Catervas waits for your first installation. The browser cannot become your main computer.
+
+## See and stop other devices
+
+A browser that signs in to your account can use your main computer without a question there. You get an email for each new browser. When it connects for the first time, an open Catervas on your main computer shows a note.
+
+On your main computer, open **Settings**, then **Accounts**, then **Phones and browsers**. The list shows each browser and each [phone](/guide/phone) that connected, with its first and its last time. There you can:
+
+- **Remove a device.** Press **Remove…** and confirm. Its connection ends at once, and it cannot connect again. Catervas also asks catervas.com to sign it out. If catervas.com does not answer, Settings tells you, and Catervas asks again by itself.
+- **Say yes to each new device yourself.** Switch on **Ask here before a new device connects**. A new browser then waits and shows a code of twenty digits. Press **Allow** on your main computer only if all twenty digits are the same.
+- **Let no browser in.** Switch off **Let browsers reach this computer**. The dashboard in a browser then says that your main computer is offline.
+
+The messages between a browser and your main computer are encrypted, so the relay that carries them cannot read them. But catervas.com tells your computer which devices belong to your account, and it sends the page that the browser shows. So you trust catervas.com not to add a device and not to change that page. **Ask here before a new device connects** protects you from an added device. To rely on neither, switch browsers off.
 
 ## Optional passkey
 
@@ -118,7 +132,7 @@ An app of your own does not have these limits. Microsoft and Google apply their 
 2. Press **Sign out…** beside **Catervas account**.
 3. Confirm.
 
-Catervas tells catervas.com to forget this computer, and it deletes the key from this computer. Email connections that use Catervas's app stop, and [your phones](/guide/phone) can no longer reach this computer. After you sign in again, open each mailbox under **Personal email** and select **Connect again**. Connections that use an app of your own continue.
+Catervas tells catervas.com to forget this computer, and it deletes the key from this computer. Email connections that use Catervas's app stop, and your browsers and [phones](/guide/phone) can no longer reach this computer. After you sign in again, open each mailbox under **Personal email** and select **Connect again**. Connections that use an app of your own continue.
 
 ## If something is wrong
 

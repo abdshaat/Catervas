@@ -3,6 +3,7 @@ import {
   RemoteError,
   makeKeyPair,
   makeSigningKey,
+  keyCode,
   proofFor,
   signingKeyOf,
   toBase64url,
@@ -124,6 +125,8 @@ export async function connectBrowser(session: Session) {
     }
   }
   return {
+    /** The main computer shows this code too while it waits for the person's yes to this browser. */
+    code: keyCode(toBase64url(keyPairOf(fromBase64url(secrets.channel)).publicKey)),
     async rename(name: string) {
       await send("rename", { computer: session.main?.id, name });
       window.dispatchEvent(new Event("focus"));
