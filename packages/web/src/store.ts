@@ -2211,6 +2211,11 @@ class Store {
     return this.attempt(() => call<SlackStatus>("PUT", `/api/agents/${agentId}/slack`, { appToken, botToken }));
   }
 
+  /** A new pairing code for an agent's Slack app. The last one no longer works. */
+  async newSlackCode(agentId: string): Promise<SlackStatus | undefined> {
+    return this.attempt(() => call<SlackStatus>("POST", `/api/agents/${agentId}/slack/code`));
+  }
+
   async disconnectSlack(agentId: string): Promise<SlackStatus | undefined> {
     return this.attempt(() => call<SlackStatus>("DELETE", `/api/agents/${agentId}/slack`));
   }

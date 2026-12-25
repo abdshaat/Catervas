@@ -3,7 +3,7 @@ import path from "node:path";
 import { agentPaths } from "@catervas/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, type AgentView, type SlackStatus } from "../src/index.js";
-import { slackSurface } from "../src/slack.js";
+import { atSlack, slackSurface } from "../src/slack.js";
 import { toSlack } from "../src/slack-format.js";
 import { FakeSlack, type FakeApp } from "./slack-fake.js";
 import { Client, sleep, tempHome } from "./helpers.js";
@@ -65,6 +65,18 @@ describe("Slack's way of writing", () => {
   });
 });
 
+describe("the address of a file in Slack", () => {
+  it("gets the bot's token only at Slack itself", () => {
+    const base = "https://slack.com/api";
+    for (const address of ["https://files.slack.com/files-pri/T1-F1/download/a.pdf", "https://slack.com/a", "https://files.slack-gov.com/a"]) {
+      expect(atSlack(address, base)).toBe(true);
+    }
+    for (const address of ["https://drive.google.com/a", "http://files.slack.com/a", "https://slack.com.example.com/a", "https://notslack.com/a", "https://slack.com@example.com/a", "a.pdf", ""]) {
+      expect(atSlack(address, base)).toBe(false);
+    }
+  });
+});
+
 describe("an agent's own Slack app", () => {
   it("is off until connected, and offers Slack's page that makes the app, filled in", async () => {
     const agent = await client.createAgent({ name: "billing" });
@@ -96,7 +108,7 @@ describe("an agent's own Slack app", () => {
     const app = slack.addApp("pairing-test");
     const connected = await connect(agent, app);
     expect(connected).toMatchObject({ state: "pairing", botName: "pairing-test", teamName: "Catervas" });
-    expect(connected.pairingCode).toMatch(/^\d{6}$/);
+    expect(connected.pairingCode).toMatch(/^[2-9A-HJKMNP-Z]{8}$/);
 
     slack.dm(app, "stranger", "000000x");
     await shows(app, "stranger", "waiting to be paired");
@@ -110,6 +122,27 @@ describe("an agent's own Slack app", () => {
     slack.dm(app, "stranger", "hello");
     await sleep(500);
     expect(slack.messages.length).toBe(before);
+  });
+
+  it("ends the code after five wrong ones, and pairs with a new code made in Catervas", async () => {
+    const agent = await client.createAgent({ name: "guessed" });
+    const app = slack.addApp("guessed");
+    const old = (await connect(agent, app)).pairingCode!;
+    const wrong = (old[0] === "2" ? "3" : "2") + old.slice(1);
+    for (let n = 0; n < 5; n++) slack.dm(app, "stranger", wrong);
+    await shows(app, "stranger", "The pairing code has ended.");
+    slack.dm(app, "stranger", old);
+    await until(() => slack.said(app, "stranger").length === 6, "an answer to each try");
+    expect(slack.said(app, "stranger").join("\n")).not.toContain("Paired.");
+    expect(await status(agent)).toMatchObject({ state: "pairing", pairingCode: null });
+
+    const next = await client.call<SlackStatus>("POST", `/api/agents/${agent.id}/slack/code`);
+    expect(next.pairingCode).toMatch(/^[2-9A-HJKMNP-Z]{8}$/);
+    expect(next.pairingCode).not.toBe(old);
+    slack.dm(app, "owner", next.pairingCode!.toLowerCase());
+    await shows(app, "owner", "Paired.");
+    // A paired app has no code, and makes none.
+    await expect(client.call("POST", `/api/agents/${agent.id}/slack/code`)).rejects.toMatchObject({ status: 409 });
   });
 
   it("acknowledges every message Slack sends, so Slack does not send it again", async () => {

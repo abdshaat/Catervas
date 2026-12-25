@@ -1220,6 +1220,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const { appToken, botToken } = SlackBody.parse(request.body);
     return options.slack.connect(request.params.id, appToken, botToken);
   });
+  routes.post<{ Params: Params }>("/api/agents/:id/slack/code", async (request) => options.slack.newCode(request.params.id));
   routes.delete<{ Params: Params }>("/api/agents/:id/slack", async (request) => {
     manager.get(request.params.id);
     return options.slack.disconnect(request.params.id);

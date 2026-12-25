@@ -177,6 +177,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/personal-mail": at("agent", "manage-connections"),
   "POST /api/agents/:id/ecosystems": at("agent", "manage-connections"),
   "PUT /api/agents/:id/slack": at("agent", "manage-connections"),
+  "POST /api/agents/:id/slack/code": at("agent", "manage-connections"),
   "DELETE /api/agents/:id/slack": at("agent", "manage-connections"),
   "GET /api/agents/:id/jobs": at("agent", "write"),
   "POST /api/agents/:id/jobs": at("agent", "write"),
