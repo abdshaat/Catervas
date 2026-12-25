@@ -31,8 +31,8 @@ describe("reading a session record", () => {
   });
 
   it("reads the last request again from its first line, because more lines of it can follow", async () => {
-    const first = requestLines("req_1", { tools: ["Read"] });
-    const [thinking, bash] = requestLines("req_2", { tools: ["Bash"] }).trimEnd().split("\n");
+    const first = requestLines("req_1", { tools: ["Read"], cacheRead: 5 });
+    const [thinking, bash] = requestLines("req_2", { tools: ["Bash"], cacheRead: 5 }).trimEnd().split("\n");
     const file = write("a.jsonl", `${first}${thinking}\n`);
     const before = await readRecord(file, "thread", 0);
     expect(before.requests.map((each) => each.id)).toEqual(["req_1", "req_2"]);
@@ -43,20 +43,20 @@ describe("reading a session record", () => {
   });
 
   it("leaves a line that is not written to its end for the next time", async () => {
-    const whole = requestLines("req_1", {});
-    const file = write("a.jsonl", whole + requestLines("req_2", {}).slice(0, 80));
+    const whole = requestLines("req_1", { cacheRead: 5 });
+    const file = write("a.jsonl", whole + requestLines("req_2", { cacheRead: 5 }).slice(0, 80));
     expect((await readRecord(file, "thread", 0)).requests.map((each) => each.id)).toEqual(["req_1"]);
   });
 
   it("passes over lines that are damaged or tell nothing of tokens", async () => {
     const synthetic = JSON.stringify({ type: "assistant", timestamp: "2026-12-20T10:00:00.000Z", message: { id: "m", model: "<synthetic>", content: [], usage: { input_tokens: 0, output_tokens: 0 } } });
     const quoted = JSON.stringify({ type: "user", message: { content: 'a text with "assistant" and "usage"' } });
-    const file = write("a.jsonl", `{"type":"assistant","usage":\n${synthetic}\n${quoted}\n${JSON.stringify({ type: "assistant", message: {}, note: "usage" })}\n${requestLines("req_1", {})}`);
+    const file = write("a.jsonl", `{"type":"assistant","usage":\n${synthetic}\n${quoted}\n${JSON.stringify({ type: "assistant", message: {}, note: "usage" })}\n${requestLines("req_1", { cacheRead: 5 })}`);
     expect((await readRecord(file, "thread", 0)).requests.map((each) => each.id)).toEqual(["req_1"]);
   });
 
   it("reads a long record in parts that together hold each request", async () => {
-    const lines = Array.from({ length: 40 }, (_, at) => requestLines(`req_${at}`, { tools: ["Bash"], text: "x".repeat(200) })).join("");
+    const lines = Array.from({ length: 40 }, (_, at) => requestLines(`req_${at}`, { tools: ["Bash"], cacheRead: 5, text: "x".repeat(200) })).join("");
     const file = write("a.jsonl", lines);
     const seen = new Set<string>();
     let from = 0;
