@@ -10,6 +10,10 @@ GitHub asks each program that signs a person in to register first, as an "app". 
 
 When you sign in to GitHub with Catervas's app, catervas.com gives your Catervas the app's public ID. The code that you type goes straight to GitHub. The sign-in needs renewal every few hours, and a renewal asks for the app's secret. Only catervas.com holds that secret. So your Catervas asks catervas.com to renew the sign-in, and catervas.com returns the new sign-in immediately. catervas.com keeps nothing that says who you are.
 
+If you connect Gmail or Outlook with Catervas's app, the sign-in and its renewals go through catervas.com too. Your email does not: it goes directly between this computer and Google or Microsoft. See [Personal email](/guide/connectors-and-skills#personal-email).
+
+Catervas asks catervas.com which sign-ins it offers only when you open or use one of them. It does not ask at each start.
+
 If Catervas cannot reach catervas.com, you lose nothing. Catervas keeps your sign-in and tries again the next time it needs one.
 
 Your Catervas sends catervas.com a random number with each sign-in and renewal. Catervas chooses this number one time, when it first starts. The number names no person and no computer. catervas.com uses it only to count how often each copy of Catervas signs in and renews. This count stops one copy from using all that GitHub allows everyone.

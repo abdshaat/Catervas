@@ -36,14 +36,21 @@ describe("a copy of Catervas with no app of its own", () => {
   });
 
   it("says that Catervas's own app can be used where the sign-in relay offers it", async () => {
+    let asked = 0;
     const relay = http.createServer((_request, response) => {
+      asked++;
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({ github: { clientId: "relay-app" } }));
     });
     await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
     const relayed = await boot(tempHome(), undefined, { signInRelay: `http://127.0.0.1:${(relay.address() as AddressInfo).port}` });
     try {
+      // A start, and a look at what the dashboard and the setup check show, ask catervas.com nothing.
+      await relayed.call("GET", "/api/github");
+      expect(await relayed.call("GET", "/api/doctor")).toContainEqual({ level: "ok", text: "GitHub sign-in goes through catervas.com when you press Connect GitHub." });
+      expect(asked).toBe(0);
       expect(await relayed.call<OwnAppView[]>("GET", "/api/own-apps")).toMatchObject([{ provider: "github", ready: false, relay: true }]);
+      expect(asked).toBe(1);
     } finally {
       await relayed.daemon.close();
       relay.closeAllConnections();

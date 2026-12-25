@@ -18,6 +18,10 @@ Catervas keeps the key that unlocks the vault apart from the vault. Where your c
 
 When the key is in your keyring, start Catervas from your desktop session. If you start Catervas over ssh or as a background service, possibly Catervas cannot reach the keyring. Then Catervas stops and says so. It does not start without your keys. Unlock the keyring, or start Catervas from the desktop. Then Catervas opens as before.
 
+## What leaves your computer
+
+Your data stays in that folder, but Catervas also contacts other services for its work. For example, what an agent reads goes to the AI model that you chose. Two connections happen without a question to you: once a day, Catervas asks GitHub for the newest release, and it asks GitHub for news of open pull requests. The [privacy policy](https://catervas.com/privacy#computer) lists every connection, what goes out and how to stop it.
+
 ## Making a backup
 
 1. In the dashboard, open **Settings** at the foot of the sidebar.

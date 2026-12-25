@@ -111,6 +111,8 @@ export interface MailByAccount {
   limits: Pick<CallLimits, "run">;
 }
 
+/** How long the Personal email screen waits for the relay's answer before it shows what it knows. */
+const ASK_MS = 4000;
 const ACCOUNT_AGAIN = "Sign in to your Catervas account again in Settings, then reconnect.";
 const CONNECT_AGAIN = "The Catervas account of this computer changed. Connect this mailbox again.";
 const SIGN_IN_FIRST = "Sign in to your Catervas account under Settings first, or use your own app.";
@@ -173,6 +175,12 @@ export class PersonalMail {
   /** What the agent wrote in the reply that goes on, as "<mailbox> <thread>": the emails on a card, and the count. */
   private written = new Map<string, { onCard: string[]; saved: number; noAddress: number }>();
 
+  /** Ask the relay what it offers, for the screen where a person connects a mailbox. It waits a few seconds at most. */
+  async askWays(owner: boolean): Promise<void> {
+    if (!owner) return;
+    await Promise.race([this.byAccount?.relay()?.apps(), new Promise((settle) => setTimeout(settle, ASK_MS).unref())]);
+  }
+
   /**
    * Whether the account way is open to this person for this provider. Only the copy's owner may use it, because the
    * Catervas account belongs to the owner. "sign-in" asks a person with no account to sign in first; a provider open
@@ -181,8 +189,7 @@ export class PersonalMail {
   accountWay(service: Provider, owner: boolean): AccountWay {
     const relay = this.byAccount?.relay();
     if (!this.byAccount || !relay || !owner) return "unavailable";
-    // The relay's answer is kept for a few minutes; asking again in the background keeps it fresh.
-    void relay.apps();
+    // As the relay last said. The screen that offers the ways, and each new sign-in, ask it first.
     const state = relay.last.mail[service === "gmail" ? "gmail" : "outlook"];
     const view = this.byAccount.account.view();
     if (!view.offered) return "unavailable";
@@ -343,6 +350,7 @@ export class PersonalMail {
     const viaAccount = old ? old.way === "account" : (input as { way?: unknown } | null)?.way === "account";
     let reg: Registration | null = null;
     if (viaAccount) {
+      await this.askWays(owner);
       const way = this.accountWay(s.provider, owner);
       if (way !== "ready") throw new CatervasError(409, !owner ? OWNER_ONLY : way === "sign-in" || !this.byAccount?.account.view().linked ? SIGN_IN_FIRST : NOT_OFFERED);
     } else reg = registration(s.provider, old ?? input);
