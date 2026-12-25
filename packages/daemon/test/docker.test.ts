@@ -10,10 +10,9 @@ import {
   type AgentUsage,
   type AgentView,
   type GroupView,
-  type LibraryConnector,
   type SignInAttempt,
 } from "../src/index.js";
-import { FakeGitHub, FakeService } from "./fakes.js";
+import { FakeGitHub } from "./fakes.js";
 import { Client, boot, reply, sleep, tempHome, turnsEnded } from "./helpers.js";
 
 // These tests run real containers. They are left out where Docker is not installed.
@@ -243,12 +242,10 @@ describe.skipIf(!hasDocker)("an agent in a container reaching Catervas", () => {
   let reachHome: string;
   let reach: Client;
   let github: FakeGitHub;
-  let service: FakeService;
 
   beforeAll(async () => {
     github = new FakeGitHub();
-    service = new FakeService();
-    await Promise.all([github.start(), service.start()]);
+    await github.start();
     reachHome = tempHome();
     reach = new Client(
       await startDaemon({
@@ -267,7 +264,7 @@ describe.skipIf(!hasDocker)("an agent in a container reaching Catervas", () => {
   afterAll(async () => {
     await reach.destroyAll();
     await reach.daemon.close();
-    await Promise.all([github.stop(), service.stop()]);
+    await github.stop();
     fs.rmSync(reachHome, { recursive: true, force: true });
   }, 120_000);
 
@@ -304,26 +301,6 @@ describe.skipIf(!hasDocker)("an agent in a container reaching Catervas", () => {
 
     expect(await askIn(agent.id, `git-credential ${github.origin}/boxed/billing.git`)).toContain("username=boxed");
     expect(await askIn(agent.id, `git-credential ${github.origin}/boxed/docs.git`)).not.toContain("password=");
-  }, 600_000);
-
-  it("uses a connector that was signed in through the browser", async () => {
-    const notes = await reach.call<LibraryConnector>("POST", "/api/connectors", {
-      kind: "http",
-      name: "notes",
-      url: `${service.origin}/mcp`,
-      signIn: true,
-    });
-    const agent = await reach.createAgent({ runtime: { type: "docker" }, start: false });
-    await reach.call("POST", `/api/agents/${agent.id}/connectors`, { connectorId: notes.id });
-    const { url } = await reach.call<{ url: string }>(
-      "POST",
-      `/api/agents/${agent.id}/connectors/notes/sign-in`,
-    );
-    const approve = await fetch(`${url}&login=alice`, { redirect: "manual" });
-    await fetch(approve.headers.get("location")!);
-    await reach.call("POST", `/api/agents/${agent.id}/start`);
-
-    expect(await askIn(agent.id, "use-connector")).toBe('200 {"account":"alice","received":"{}"}');
   }, 600_000);
 
   it("is not shown the dashboard or its data through that door", async () => {

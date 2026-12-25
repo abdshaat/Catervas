@@ -31,7 +31,7 @@ export function WorkspaceHandover({ group }: { group: GroupView }) {
       </li>
       <li className="space-y-2">
         <p>
-          Catervas deletes the agents, their folders, connectors, keys and sign-ins, and the workspace with its pages, board and files.
+          Catervas deletes the agents, their folders, keys and sign-ins, and the workspace with its pages, board and files.
           Download the zip file first. Nothing is kept after.
         </p>
         {!closing ? (

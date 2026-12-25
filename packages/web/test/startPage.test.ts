@@ -15,7 +15,7 @@ function firstUse(overrides: Partial<FirstUseView> = {}): FirstUseView {
   return { use: "software", words: null, asked: true, hidden: false, ticks: {}, replies: {}, ...overrides };
 }
 function group(id: string, members: string[]): GroupView {
-  return { id, name: id, members, github: null, connectors: [], items: [] } as unknown as GroupView;
+  return { id, name: id, members, github: null, items: [] } as unknown as GroupView;
 }
 function seen(overrides: Partial<Seen> = {}): Seen {
   return { agents: [], groups: [], jobStatuses: [], firstUse: firstUse(), ...overrides };

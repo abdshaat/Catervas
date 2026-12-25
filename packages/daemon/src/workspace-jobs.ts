@@ -24,12 +24,6 @@ const model = {
   description:
     "The model the job's runs use, where the agent's program offers a choice of model, such as \"claude-haiku-5-5\". Null for the agent's own model, which is what a new job uses. read_job lists the models the agent offers once it has had a conversation.",
 };
-const connectors = {
-  type: "array",
-  items: { type: "string" },
-  description:
-    "Connectors from the workspace's shelf (Connectors and skills), by name, that the job's runs alone are given, on top of the agent's own, so that their cost stays with this job. The list replaces what the job had; an empty list gives it none. A connector signed in through the browser cannot be given to a job. A connector that needs a key gets it from the person, on the job's screen.",
-};
 const skills = {
   type: "array",
   items: { type: "string" },
@@ -139,7 +133,6 @@ export const JOB_TOOLS = [
         on: { type: "boolean", description: "Whether the job is switched on, so that it wakes up on its schedule. True if left out; give false only when the person wants it set up but not running yet." },
         effort,
         model,
-        connectors,
         skills,
       },
       required: ["name", "steps"],
@@ -148,7 +141,7 @@ export const JOB_TOOLS = [
   {
     name: "update_job",
     description:
-      "Change a job. To change its name, schedule or steps, give all three, as read_job gives them, and they replace what it had. The other settings can be given alone: runner, on, effort, model, connectors and skills.",
+      "Change a job. To change its name, schedule or steps, give all three, as read_job gives them, and they replace what it had. The other settings can be given alone: runner, on, effort, model and skills.",
     inputSchema: {
       type: "object",
       properties: {
@@ -158,7 +151,6 @@ export const JOB_TOOLS = [
         on: { type: "boolean", description: "Switch the job on or off. Unchanged if left out." },
         effort,
         model,
-        connectors,
         skills,
       },
       required: ["job"],
@@ -214,11 +206,10 @@ function findJob(caller: JobCaller, wanted: string): JobSummary {
   return named[0]!;
 }
 
-/** The job's own model, connectors and skills, as far as the tool call gives them. */
-function extrasArgs(args: Args): { model?: string | null; connectors?: string[]; skills?: string[] } {
-  const out: { model?: string | null; connectors?: string[]; skills?: string[] } = {};
+/** The job's own model and skills, as far as the tool call gives them. */
+function extrasArgs(args: Args): { model?: string | null; skills?: string[] } {
+  const out: { model?: string | null; skills?: string[] } = {};
   if (args.model === null || typeof args.model === "string") out.model = args.model === "" ? null : (args.model as string | null);
-  if (Array.isArray(args.connectors)) out.connectors = args.connectors.map(String);
   if (Array.isArray(args.skills)) out.skills = args.skills.map(String);
   return out;
 }
@@ -236,7 +227,6 @@ function summary(job: JobSummary | JobDetail, problems?: string[]) {
     runBy: job.agent?.name ?? null,
     effort: job.effort,
     model: job.model ?? "the agent's own",
-    connectors: job.connectors,
     skills: job.skills,
     on: job.on,
     ready: job.ready,
@@ -266,12 +256,8 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
         effortsOffered: found.efforts?.map((each) => `${each.value} (${each.label})`) ?? "none: the agent's program has no effort to choose",
         model: found.model,
         modelsOffered: found.models?.map((each) => `${each.value} (${each.label})`) ?? "not known until the agent has had a conversation",
-        connectors: found.connectors,
         skills: found.skills,
-        ...(Object.keys(found.missingKeys).length > 0 && {
-          keysMissing: Object.entries(found.missingKeys).map(([name, keys]) => `${name}: ${keys.join(", ")}. The person gives these on the job's screen.`),
-        }),
-        shelf: found.shelf ? { connectors: found.shelf.connectors.filter((each) => !each.signIn).map((each) => each.name), skills: found.shelf.skills.map((each) => each.name) } : null,
+        shelf: found.shelf ? { skills: found.shelf.skills.map((each) => each.name) } : null,
         name: found.name,
         ...(found.card
           ? { card: found.card }

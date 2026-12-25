@@ -1,7 +1,6 @@
-import { ConnectorsSymbol } from "./placeSymbols";
 import { useEffect, useRef, useState } from "react";
 import type { GroupView } from "@catervas/daemon";
-import { inviterWords, joinedKey, namesInWords, roleWord, workspaceToWelcome, type Me, type Members } from "./people";
+import { inviterWords, joinedKey, roleWord, workspaceToWelcome, type Me, type Members } from "./people";
 import { Button } from "./ui";
 import { GitHubMark } from "./WorkspaceGitHub";
 
@@ -17,7 +16,7 @@ function hasNote(key: string): boolean {
 /**
  * The notice a person reads when they first open a workspace they were added
  * to, before their first message: the agents here act through the workspace's
- * own GitHub account and connectors, not the person's, and everyone in it sees
+ * own accounts, not the person's, and everyone in it sees
  * every conversation. It is shown once for each person and workspace, and this
  * browser remembers that it was read. Rule 1 of "People in a workspace" in the
  * cloud hosting plan.
@@ -34,7 +33,6 @@ export function JoiningNotice({ groups, people, me }: { groups: GroupView[]; peo
   const list = people[group.id]!;
   const role = list.you.role ?? "member";
   const inviter = inviterWords(list, me.personId);
-  const connectors = group.connectors.map((connector) => connector.name);
   const done = () => {
     const key = joinedKey(me.personId, group.id);
     try {
@@ -81,12 +79,6 @@ export function JoiningNotice({ groups, people, me }: { groups: GroupView[]; peo
                 "No account yet"
               )}
             </div>
-          </li>
-          <li className="flex items-center gap-3 px-3.5 py-3">
-            <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-active text-ink-2" role="img" aria-label="Connections" title="Connections">
-              <ConnectorsSymbol size={17} />
-            </span>
-            <div className="min-w-0 text-[14px]">{connectors.length > 0 ? namesInWords(connectors) : "No connections yet"}</div>
           </li>
         </ul>
         <ul className="list-disc space-y-1.5 px-6 pt-4 pl-11 text-[14px] leading-relaxed text-ink-2 max-sm:px-5 max-sm:pl-10">

@@ -9,14 +9,13 @@ let seq = 0;
 const stored = (event: AgentEvent): StoredEvent => ({ seq: ++seq, sessionId: "ses_1", ts: Date.now(), event });
 
 describe("the reading of an agent's events for the workspace's record", () => {
-  it("notes an outside service's tool at its end, with the name and input from its start, and names the connector for its account", () => {
+  it("notes an outside service's tool at its end, with the name and input from its start", () => {
     const notes = new ActivityNotes();
     expect(notes.read(stored({ type: "tool.call", id: "c1", name: "mcp__notion__create-pages", kind: "other", input: { title: "x" } }))).toBeNull();
     expect(notes.read(stored({ type: "tool.update", id: "c1", status: "ok" }))).toEqual({
       kind: "service",
       what: "Used notion: create pages",
       service: "notion",
-      connector: "notion",
     });
   });
 

@@ -128,7 +128,7 @@ describe("the template in the note", () => {
     ports: null,
     group: null,
     github: null,
-    connectors: [],
+    program: "claude-code",
   };
 
   it("is fenced, so its own headings and code are not read as parts of the note", () => {

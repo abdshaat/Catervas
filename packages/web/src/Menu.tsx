@@ -24,7 +24,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import type { AgentView } from "@catervas/daemon";
 import { inStoreApp } from "./desktopApp";
 import { store } from "./store";
-import { ConnectorsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
+import { ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
 
 /** Where a menu opened from a button sits: just below it, kept inside the window. */
 export function anchorBelow(element: HTMLElement | null, width: number): { top: number; left: number } {
@@ -239,7 +239,6 @@ export function FloatingMenu({
  */
 const TAB_ICONS: Record<AgentTab, ReactNode> = {
   chat: <MessageSquare size={14} />,
-  connectors: <ConnectorsSymbol size={16} />,
   "claude-connectors": <Cable size={14} />,
   "chatgpt-connectors": <Cable size={14} />,
   skills: <SkillsSymbol size={16} />,

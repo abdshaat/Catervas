@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentPaths } from "@catervas/core";
 import { DockerRuntime } from "@catervas/runtimes";
-import type { AgentView, LibraryConnector } from "../src/index.js";
+import type { AgentView } from "../src/index.js";
 import { Vault } from "../src/vault.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
@@ -209,66 +209,6 @@ describe("an agent running on this machine", () => {
       const output = await shell(agent.id, `PATH=${path.dirname(wrapper)} ${wrapper} github.com`);
       expect(output).toContain("not installed");
     });
-  });
-});
-
-describe("connectors on two agents", () => {
-  let database: LibraryConnector;
-
-  beforeAll(async () => {
-    database = await client.call("POST", "/api/connectors", {
-      kind: "stdio",
-      name: "database",
-      command: "db-mcp",
-      secrets: ["DB_PASSWORD"],
-    });
-  });
-
-  it("keep each agent's keys to that agent: a program started for one never sees the other's", async () => {
-    const first = await client.createAgent({ start: false });
-    const second = await client.createAgent({ start: false });
-    for (const [agent, password] of [
-      [first, "first-agent-password"],
-      [second, "second-agent-password"],
-    ] as const) {
-      await client.call("POST", `/api/agents/${agent.id}/connectors`, {
-        connectorId: database.id,
-        secrets: { DB_PASSWORD: password },
-      });
-      await start(agent.id);
-    }
-
-    const given = async (id: string) => JSON.stringify(JSON.parse(await ask(id, "connectors")));
-    expect(await given(first.id)).toContain("first-agent-password");
-    expect(await given(first.id)).not.toContain("second-agent-password");
-    expect(await given(second.id)).toContain("second-agent-password");
-    expect(await given(second.id)).not.toContain("first-agent-password");
-
-    // Neither key is in the agent's own environment, where every program it starts would find it.
-    for (const agent of [first, second]) {
-      const environment = await shell(agent.id, "env");
-      expect(environment).not.toContain("first-agent-password");
-      expect(environment).not.toContain("second-agent-password");
-    }
-    // The vault holds the keys under each agent's own name, and nowhere else.
-    const vault = new Vault(path.join(home, "vault.enc"), path.join(home, "vault.key"));
-    expect(vault.get(`agent/${first.id}/connector/database/secret/DB_PASSWORD`)).toBe("first-agent-password");
-    expect(vault.get(`agent/${second.id}/connector/database/secret/DB_PASSWORD`)).toBe("second-agent-password");
-  });
-
-  it("are taken from the vault only for the agent that is deleted", async () => {
-    const stays = await client.createAgent({ start: false });
-    const goes = await client.createAgent({ start: false });
-    for (const agent of [stays, goes]) {
-      await client.call("POST", `/api/agents/${agent.id}/connectors`, {
-        connectorId: database.id,
-        secrets: { DB_PASSWORD: `password-of-${agent.id}` },
-      });
-    }
-    await client.call("DELETE", `/api/agents/${goes.id}`);
-    const vault = new Vault(path.join(home, "vault.enc"), path.join(home, "vault.key"));
-    expect(vault.has(`agent/${goes.id}/connector/database/secret/DB_PASSWORD`)).toBe(false);
-    expect(vault.get(`agent/${stays.id}/connector/database/secret/DB_PASSWORD`)).toBe(`password-of-${stays.id}`);
   });
 });
 

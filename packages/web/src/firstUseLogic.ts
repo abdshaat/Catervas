@@ -1,4 +1,4 @@
-import type { ConnectorConfig, ModelCenterView, ReadyMadeSpaceId } from "@catervas/core";
+import type { ModelCenterView, ReadyMadeSpaceId } from "@catervas/core";
 import type { AgentView, FirstUseChoice, FirstUseView, GroupView, JobStatus } from "@catervas/daemon";
 import { itemsOf } from "./workspaceItems";
 
@@ -56,14 +56,6 @@ export const CHOICES: Choice[] = [
   },
 ];
 
-/**
- * Whether a connector reaches an account of the person's: it needs a key or a sign-in. The connectors a ready-made
- * space gives at first need neither (a test in the daemon's ecosystems.test.ts holds them to that).
- */
-function ofAnAccount(connector: ConnectorConfig): boolean {
-  return connector.secrets.length > 0 || (connector.kind === "http" && (connector.signIn === true || Object.keys(connector.headers ?? {}).length > 0));
-}
-
 /** The ready-made space a kind of project starts as, or null for a kind that starts empty. */
 export function spaceOf(id: FirstUseChoice | null): ReadyMadeSpaceId | null {
   return id === "software" || id === "finance" || id === "content" || id === "marketing" ? id : null;
@@ -80,7 +72,6 @@ export type StepAction =
   | { kind: "sign-in"; agentId: string }
   | { kind: "chat"; agentId: string; suggestion: string | null }
   | { kind: "open-page"; groupId: string; itemId: string }
-  | { kind: "library" }
   | { kind: "workspace"; groupId: string; tab: "jobs" | "access" }
   | { kind: "github"; groupId: string }
   | { kind: "agent-access"; agentId: string }
@@ -234,16 +225,13 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
       );
       break;
     case "finance": {
-      // Only a connector to an account of the person's counts. The Financial management space gives its agent
-      // connectors that need no account, such as fetch, and those would tick this step from the start.
-      const connected = members.find((each) => each.connectors.some(ofAnAccount)) ?? null;
       steps.push(
         {
           id: "connect",
-          title: "Connect the service that keeps your books",
-          explain: "A connector lets the agent use a service such as QuickBooks or Harvest as you, in this workspace only.",
-          done: connected !== null || (group?.connectors.some(ofAnAccount) ?? false),
-          button: { label: "Choose a service", action: { kind: "library" } },
+          title: "Ask it to connect the service that keeps your books",
+          explain: "The agent uses the service with your account, in this workspace only.",
+          done: members.some((each) => seen.firstUse.replies[each.id] !== undefined),
+          button: chat("Connect the service that keeps my books, with my account for this workspace. Ask me first which service I use, such as QuickBooks or Harvest, then give me the sign-in link."),
         },
         {
           id: "first-task",
@@ -251,7 +239,7 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
           explain: "",
           done:
             ticks.connect !== undefined && members.some((each) => repliedAfter(seen, each.id, ticks.connect)),
-          button: chat("Look at the service I just connected and tell me in a few lines what needs my attention this week."),
+          button: chat("Look at the service you just connected and tell me in a few lines what needs my attention this week."),
         },
       );
       break;
