@@ -4362,6 +4362,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     };
   }
 
+  /** The agent asks that another program may write to it (outside-chat.ts). Only the person can say yes. */
+  async askOwnerAboutChat(agentId: string, program: string): Promise<boolean> {
+    return this.askOwner(agentId, `let "${program}" send messages to this agent in your name, and read the answers`, "other");
+  }
+
   /** Close a question Catervas asked, with the owner's choice or null when it was withdrawn. */
   private settleOwnerQuestion(id: string, choice: string | null): void {
     const question = this.ownerQuestions.get(id);
@@ -6308,6 +6313,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
       await this.whenMemory(() => this.promptBeside(toAgent, toSession, text), () => this.store.getSession(toAgent, toSession) !== null);
     })().catch((error: Error) => console.error(`The result of a handed thread could not be given back: ${error.message}`));
+  }
+
+  /** Show in a conversation that something of Catervas's own went wrong. */
+  noteProblem(agentId: string, sessionId: string, message: string): void {
+    if (this.store.getSession(agentId, sessionId)) this.append(agentId, sessionId, { type: "error", message });
   }
 
   /** The person sent a message in a conversation, in the chat or through Discord or Slack. */

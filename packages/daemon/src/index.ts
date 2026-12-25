@@ -17,6 +17,7 @@ import { Usage } from "./usage.js";
 import type { Sockets } from "./sockets.js";
 import { DiscordLink, type SurfaceFactory } from "./discord-bridge.js";
 import { discordSurface } from "./discord.js";
+import { OutsideChat } from "./outside-chat.js";
 import { SlackLinks } from "./slack-bridge.js";
 import { slackSurface, type SlackSurfaceFactory } from "./slack.js";
 import { GitHub } from "./github.js";
@@ -75,6 +76,7 @@ export {
   type Verdict,
 } from "./sockets.js";
 export type { SlackStatus } from "./slack-bridge.js";
+export type { ChatKeyView, OutsideChatView, OutsideMessage } from "./outside-chat.js";
 export type { DeletedPage, PageContent, PageVersion, ItemKind, WorkspaceItem, WorkspaceItemSummary } from "./items.js";
 export type { PageChange, VersionInfo } from "./page-store.js";
 export type { PageTextHit } from "./page-search.js";
@@ -418,6 +420,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   discord.boot();
   const slack = new SlackLinks(manager, vault, options.slack ?? slackSurface());
   slack.boot();
+  const outsideChat = new OutsideChat(manager, { get: (key) => store.hostSetting(key), set: (key, value) => store.setHostSetting(key, value) });
 
   // The first-use checklist hears every reply, because a conversation is not always open in a browser.
   const firstUse = new FirstUse(vault);
@@ -462,6 +465,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     github,
     discord,
     slack,
+    outsideChat,
     voice: new Voice(vault),
     firstUse,
     token,

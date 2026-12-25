@@ -60,6 +60,7 @@ import type {
   SkillCatalogEntry,
   SkillContents,
   SkillInfo,
+  ChatKeyView,
   SlackStatus,
   VoiceStatus,
   UpdateNews,
@@ -2216,6 +2217,22 @@ class Store {
   /** A new pairing code for an agent's Slack app. The last one no longer works. */
   async newSlackCode(agentId: string): Promise<SlackStatus | undefined> {
     return this.attempt(() => call<SlackStatus>("POST", `/api/agents/${agentId}/slack/code`));
+  }
+
+  /** The other programs on this computer that may write to an agent. */
+  async chatKeys(agentId: string): Promise<ChatKeyView[] | undefined> {
+    try {
+      return await call<ChatKeyView[]>("GET", `/api/agents/${agentId}/chat-keys`);
+    } catch {
+      return undefined;
+    }
+  }
+
+  async removeChatKey(agentId: string, keyId: string): Promise<ChatKeyView[] | undefined> {
+    return this.attempt(async () => {
+      await call("DELETE", `/api/agents/${agentId}/chat-keys/${keyId}`);
+      return call<ChatKeyView[]>("GET", `/api/agents/${agentId}/chat-keys`);
+    });
   }
 
   async disconnectSlack(agentId: string): Promise<SlackStatus | undefined> {
