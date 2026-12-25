@@ -6,7 +6,7 @@
 //   node/    the official Node.js, checked against the SHA-256 in node.json
 //   app/     Catervas, already built, with its libraries at the versions of pnpm-lock.yaml
 //   bin/     the `catervas` command
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -136,9 +136,16 @@ fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }
 if (!fs.existsSync(path.join(stage, "cache"))) throw new Error("Node.js kept no prepared code.");
 
 const file = path.join(release, `catervas-runtime-${version}-${target}.tar.gz`);
-execFileSync("tar", ["-czf", file, "-C", stage, "node", "app", "bin", "cache", "helpers", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"], {
-  env: { ...process.env, GZIP: "-9", COPYFILE_DISABLE: "1" },
-});
+const parts = ["node", "app", "bin", "cache", "helpers", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"];
+if (spawnSync("pigz", ["--version"]).status === 0) {
+  // The same format and size, made on every core at once.
+  const plain = `${file}.tar`;
+  execFileSync("tar", ["-cf", plain, "-C", stage, ...parts], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+  const to = fs.openSync(file, "w");
+  execFileSync("pigz", ["-9", "-c", plain], { stdio: ["ignore", to, "inherit"] });
+  fs.closeSync(to);
+  fs.rmSync(plain);
+} else execFileSync("tar", ["-czf", file, "-C", stage, ...parts], { env: { ...process.env, GZIP: "-9", COPYFILE_DISABLE: "1" } });
 const about = { version, target, node: node.version, sha256: sha256(file), bytes: fs.statSync(file).size };
 fs.writeFileSync(`${file}.json`, `${JSON.stringify(about, null, 2)}\n`);
 console.log(`${file}\n${JSON.stringify(about)}`);

@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Bot, Check, Lightbulb, MessageSquare, RotateCcw, Send, Trash2 } from "lucide-react";
+import { ThreadLink } from "./DesignSystemParts";
 import { Button, ConfirmButton } from "./ui";
 import { call, type DesignComment, type DesignSystemView } from "./designSystemApi";
 
 /*
  * Comments and suggestions in the Design System (design-system.ts). A person writes one on an item, on a spot of a
- * preview, or on a whole section. A suggestion can go to the workspace's agent with one press: Catervas gives the agent
- * a card, and the agent changes the design and closes the suggestion with a reply.
+ * preview, or on a whole section. A suggestion can go to the workspace's agent with one press: Catervas opens a
+ * thread with the agent, which changes the design and closes the suggestion with a reply.
  */
 
 const when = (at: number) => new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -182,7 +183,7 @@ function Thread({
           <p className="whitespace-pre-wrap">{each.text}</p>
         </div>
       ))}
-      {comment.threadId && comment.state === "open" && <p className="mt-1.5 text-[12px] text-ink-2">Sent to {view.agent ?? "the agent"} in a new thread.</p>}
+      {comment.threadId && comment.state === "open" && <p className="mt-1.5 text-[12px] text-ink-2">Sent to {view.agent ?? "the agent"}. <ThreadLink agentId={view.agentId} threadId={comment.threadId} /></p>}
       <fieldset className="min-w-0" disabled={busy} aria-busy={busy}>
       {replying && (
         <div className="mt-2">
