@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountPerson, accountWords, asksForAccount, onThisComputer, type AccountView } from "../src/catervasAccountLogic";
+import { accountPerson, accountWords, canStartSignIn, asksForAccount, onThisComputer, type AccountView } from "../src/catervasAccountLogic";
 import type { Me } from "../src/people";
 
 const me: Me = { personId: "owner", email: null, name: "Owner", ownsThisCatervas: true, workspaces: [] };
@@ -43,6 +43,15 @@ describe("the question at the first start", () => {
   });
   it("does not ask again after the person continued without an account", () => {
     expect(asksForAccount(me, none, true)).toBe(false);
+  });
+  it("lets the local owner return after a skip without forcing the question again", () => {
+    const skipped = { ...none, skipped: true };
+    expect(asksForAccount(me, skipped, false)).toBe(false);
+    expect(canStartSignIn(me, skipped)).toBe(true);
+    expect(canStartSignIn(me, skipped, false)).toBe(false);
+    expect(canStartSignIn({ ...me, ownsThisCatervas: false }, skipped)).toBe(false);
+    expect(canStartSignIn(me, linked)).toBe(false);
+    expect(asksForAccount(me, { ...skipped, remote: true }, false)).toBe(true);
   });
   it("does not ask where there is nothing to ask", () => {
     expect(asksForAccount(me, linked, false)).toBe(false);

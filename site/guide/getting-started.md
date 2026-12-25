@@ -179,4 +179,6 @@ Find the last lines that the terminal printed in this table.
 
 ## Next step
 
-The dashboard asks what your agent must do first. The [quick start](/guide/quick-start) shows the steps. An optional [Catervas account](/guide/catervas-account) is in **Settings**, and you can leave it out. [Your first agent](/guide/first-agent) explains it.
+On **Welcome to Catervas**, choose **Sign in or create an account** or **Continue without an account**. For [browser access](/guide/catervas-account), sign in on the computer that will run your agents. Use the same email address in both places.
+
+[Quick Start](/guide/quick-start) takes you through your first task. [Your first agent](/guide/first-agent) explains the steps for a project that needs GitHub.
