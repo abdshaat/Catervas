@@ -43,6 +43,7 @@ function isAccountPhone(value: unknown): value is AccountPhone {
 /** What the dashboard is told about this copy's account. */
 export interface AccountView {
   skipped?: boolean;
+  dashboard?: boolean;
   /** False where the account service is switched off: the dashboard then shows nothing about accounts. */
   offered: boolean;
   linked: boolean;
@@ -61,6 +62,7 @@ export interface AccountView {
 
 /** What is kept in the vault while this copy is linked. */
 interface Link {
+  dashboard?: boolean;
   computer: string;
   account: string;
   email: string;
@@ -129,7 +131,8 @@ export class CatervasAccount {
 
   async dashboardDevices(){
     const computer=this.computer;
-    const response=await this.signed("GET","/me").catch(()=>null);
+    const response=await this.signed("GET","/browser-access").catch(()=>null);
+    if(response?.status===403 || response?.status===404 || response?.status===401)return [];
     if(!response?.ok||!computer||computer!==this.computer)return null;
     const data=await response.json() as {devices?:{id:string;name:string;channel:string}[];dashboardRelay?:string};
     return computer===this.computer&&data.dashboardRelay&&Array.isArray(data.devices)? data.devices:null;
@@ -192,6 +195,7 @@ export class CatervasAccount {
       email: link?.email ?? null,
       name: link?.person || null,
       computer: link?.name ?? null,
+      ...(link?.dashboard && { dashboard: true }),
       tester: link?.tester ?? false,
       page: this.url,
       problem: this.problem,
@@ -214,7 +218,7 @@ export class CatervasAccount {
    * Start a link: make this computer's key and give the account service's address for the browser. Nothing is kept
    * and nothing is linked until the person confirmed there and `finish` collected the link.
    */
-  begin(returnTo: string, computerName: string): { url: string } {
+  begin(returnTo: string, computerName: string, replace = false): { url: string } {
     if (this.url === null) throw new CatervasError(404, "A Catervas account is not available in this copy of Catervas.");
     const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
     const { kty, crv, x, y } = publicKey.export({ format: "jwk" });
@@ -225,6 +229,7 @@ export class CatervasAccount {
     this.pending = { privateJwk: privateKey.export({ format: "jwk" }), verifier, state, name };
     const ask = new URLSearchParams({
       access: "dashboard",
+      ...(replace && { replace: "yes" }),
       installation: this.installation,
       key: b64(JSON.stringify({ kty, crv, x, y })),
       name,
@@ -258,12 +263,12 @@ export class CatervasAccount {
     } catch {
       throw new CatervasError(502, "Catervas could not reach catervas.com to finish the link. Select Sign in again.");
     }
-    const answer = (await response.json().catch(() => null)) as { computer?: string; account?: { id?: string; email?: string; name?: string }; words?: string } | null;
+    const answer = (await response.json().catch(() => null)) as { dashboard?: boolean; computer?: string; account?: { id?: string; email?: string; name?: string }; words?: string } | null;
     if (!response.ok || !answer?.computer || !answer.account?.email) {
       throw new CatervasError(response.ok ? 502 : response.status, answer?.words ?? "catervas.com could not finish the link. Select Sign in again.");
     }
     if (this.attempt !== attempt) throw new CatervasError(400, START_AGAIN);
-    const link: Link = { computer: answer.computer, account: answer.account.id ?? "", email: answer.account.email, person: answer.account.name || null, name: pending.name, privateJwk: pending.privateJwk, tester: false };
+    const link: Link = { ...(answer.dashboard===true && {dashboard:true}), computer: answer.computer, account: answer.account.id ?? "", email: answer.account.email, person: answer.account.name || null, name: pending.name, privateJwk: pending.privateJwk, tester: false };
     this.vault.set(LINK_KEY, JSON.stringify(link));
     this.problem = null;
     this.linkChanged();

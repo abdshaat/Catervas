@@ -69,7 +69,7 @@ async function result<T>(res: Response): Promise<T> {
       res.status,
       res.status === 401
         ? "This session ended. Sign in again."
-        : res.status === 429
+        : res.status === 422 ? "Check the time and date on this device, then try again." : res.status === 429
           ? "Too many requests. Please wait a minute."
           : "Catervas cannot check access. Try again.",
     );

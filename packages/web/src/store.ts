@@ -2451,9 +2451,9 @@ class Store {
    * Sign in to a Catervas account: the account service's page opens in a new tab, and the person confirms the link
    * there. The tab is opened at once, while the press still counts as the person's.
    */
-  async signInAccount(): Promise<boolean> {
+  async signInAccount(replace = false): Promise<boolean> {
     const tab = newSignInTab();
-    const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in"), "signInAccount");
+    const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in", replace ? { replace } : undefined), "signInAccount");
     if (!started) {
       tab?.close();
       return false;

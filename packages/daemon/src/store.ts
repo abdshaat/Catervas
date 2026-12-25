@@ -1929,6 +1929,17 @@ const MIGRATIONS: string[] = [
      id TEXT PRIMARY KEY REFERENCES workspace_items(id) ON DELETE CASCADE,
      pinned_at INTEGER NOT NULL
    );`,
+  // A browser can lose the reply at any time. Keep one receipt per device action.
+  `CREATE TABLE IF NOT EXISTS browser_actions (
+    device TEXT NOT NULL,
+    action TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    started INTEGER NOT NULL,
+    status INTEGER,
+    thread TEXT,
+    PRIMARY KEY(device, action)
+  );
+  CREATE INDEX IF NOT EXISTS browser_started ON browser_actions(started);`,
 ];
 
 /** How many steps this version knows for the layout of the data. */
@@ -2579,6 +2590,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   // Workspace data.
   artifact_order: "workspace",
   artifact_pins: "workspace",
+  browser_actions: "account",
   boards: "workspace",
   discord_workspace_channels: "workspace",
   deleted_seen: "workspace",

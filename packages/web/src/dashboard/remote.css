@@ -160,6 +160,7 @@
   margin-right: auto;
 }
 .desk header button {
+  flex-shrink:0;
   max-width: 65%;
 }
 .desk button.compact {
@@ -340,4 +341,110 @@
   .desk h1 {
     font-size: 24px;
   }
+}
+.desk header small {
+  white-space:nowrap;
+  flex-shrink:0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.desk header small::before,
+.desk-colour {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-ink-3);
+  flex: none;
+}
+.desk header small[data-online="true"]::before {
+  background: #129065;
+}
+.desk-colour {
+  margin-right: 8px;
+  background: #438f92;
+}
+.desk-colour[data-colour="violet"] {
+  background: #9175c2;
+}
+.desk-colour[data-colour="ochre"] {
+  background: #ab7a28;
+}
+.desk-machine {
+  display: flex;
+  gap: 16px;
+  padding: 22px;
+  border-radius: 16px;
+  background: var(--color-sunken);
+  overflow-wrap: anywhere;
+}
+.desk-machine h2 {
+  margin: 0 0 6px;
+}
+.desk-machine p {
+  margin-top: 4px;
+}
+.desk .desk-device span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.desk .desk-device button {
+  background: var(--color-sunken);
+}
+.desk textarea {
+  resize: none;
+}
+.desk textarea:focus-visible {
+  outline: none;
+}
+.desk footer section:focus-within {
+  border-color: var(--color-ink-3);
+}
+.desk button.primary:not(:disabled):hover,
+.desk-wait a.primary:hover {
+  filter: brightness(1.2);
+}
+.desk header,
+.desk footer {
+  flex-shrink: 0;
+}
+.desk header button span {
+  min-width: 0;
+}
+.desk-empty h1 {
+  overflow-wrap: anywhere;
+}
+.desk article {
+  min-width: 0;
+}
+@media (max-height: 520px) {
+  .desk footer textarea {
+    min-height: 34px;
+    height: 40px;
+  }
+  .desk footer {
+    padding-bottom: 6px;
+  }
+  .desk footer section {
+    padding: 6px;
+  }
+  .desk-log > div {
+    padding: 12px 0;
+  }
+  .desk footer p {
+    margin: 4px;
+  }
+}
+@media(max-width:480px){
+ .desk header strong{max-width:40vw}
+ .desk header button:not(.compact){max-width:calc(60vw - 60px)}
+ .desk header button:not(.compact) svg:last-child{display:none}
+ .desk header button:not(.compact){gap:5px}
+}
+@media(max-width:360px){
+ .desk header button:not(.compact)>svg{display:none}
 }

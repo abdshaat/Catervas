@@ -30,6 +30,27 @@ import type {
 export class AccountData {
   constructor(private readonly db: SqlDatabase) {}
 
+  /** Reserve before dispatch. An interruption leaves a visible, unrepeated action. No conversation text is kept. */
+  claimBrowserAction(device: string, action: string, fingerprint: string): boolean {
+    const now = Date.now();
+    return this.db.transaction(() => {
+      // A device cannot outlive seven days.
+      this.db.prepare(`DELETE FROM browser_actions WHERE started < ?`).run(now - 8 * 86400000);
+      return this.db.prepare(`INSERT OR IGNORE INTO browser_actions(device, action, fingerprint, started) VALUES (?, ?, ?, ?)`)
+        .run(device, action, fingerprint, now).changes === 1;
+    });
+  }
+
+  finishBrowserAction(device: string, action: string, status: number, thread: string | null): void {
+    this.db.prepare(`UPDATE browser_actions SET status = ?, thread = ? WHERE device = ? AND action = ? AND status IS NULL`)
+      .run(status, thread, device, action);
+  }
+
+  browserReceipt(device: string, action: string) {
+    return this.db.prepare(`SELECT status, thread, fingerprint FROM browser_actions WHERE device = ? AND action = ?`)
+      .get(device, action) as { status: number | null; thread: string | null; fingerprint: string } | undefined;
+  }
+
   listConnectors(): { id: string; config: ConnectorConfig }[] {
     const rows = this.db.prepare(`SELECT id, config FROM connectors ORDER BY name`).all() as {
       id: string;

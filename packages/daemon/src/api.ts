@@ -544,9 +544,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // computer keeps. Only Sign in, a refresh of a linked copy and Sign out reach the account service.
   const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, tester: false, page: null, problem: null };
   routes.get("/api/account", async () => options.account?.view() ?? NO_ACCOUNT);
-  routes.post("/api/account/sign-in", async () => {
+  routes.post("/api/account/sign-in", async (request) => {
     if (!options.account || !options.accountReturn) throw new CatervasError(404, "A Catervas account is not available in this copy of Catervas.");
-    return options.account.begin(options.accountReturn(), options.computerName?.() ?? "This computer");
+    const { replace } = z.object({ replace: z.boolean().optional() }).parse(request.body ?? {});
+    return options.account.begin(options.accountReturn(), options.computerName?.() ?? "This computer", replace);
   });
   routes.post("/api/account/skip", async () => options.account?.skipWelcome() ?? NO_ACCOUNT);
   routes.post("/api/account/refresh", async () => (await options.account?.refresh()) ?? NO_ACCOUNT);
@@ -581,6 +582,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       reply.code(error instanceof CatervasError && error.status >= 400 && error.status < 500 ? 400 : 502);
       return signInResultPage(reply, "This computer could not be linked", error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.", false, openCatervas);
     }
+    if (options.account?.view().dashboard) return signInResultPage(reply, "This is your main computer", "Your agents run here. Keep Catervas open and this computer awake for access from other devices.", true, openCatervas);
     return signInResultPage(reply, "This computer is linked", "Return to Catervas. You can close this tab.", true, openCatervas);
   });
 

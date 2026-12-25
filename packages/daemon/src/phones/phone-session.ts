@@ -16,7 +16,7 @@ import {
   type PairAnswer,
 } from "@catervas/remote";
 import type { PairedPhone } from "./phone-book.js";
-import { dashboardRoute, phoneRoute } from "./phone-routes.js";
+import { dashboardBody, dashboardRoute, phoneRoute } from "./phone-routes.js";
 import { phoneAnswer, phoneLive } from "./phone-views.js";
 
 /** The live stream of this computer, as the dashboard hears it. */
@@ -29,6 +29,7 @@ export interface LiveStream {
 export interface SessionHost {
   identity: KeyPair;
   browser?: boolean;
+  canFollow?: (id:string)=>boolean;
   /** The name of this computer, and the version of Catervas on it. */
   about(): { computer: string; version: string };
   /** The secret of the QR code on the screen, or null when none is shown or it is too old. */
@@ -174,6 +175,7 @@ export class PhoneSession {
   }
 
   private follow(agentId: string, after?: number): void {
+    if(this.host.browser && (!this.host.canFollow?.(agentId) || this.followed.size>=20))return;
     this.followed.add(agentId);
     const missed = after === undefined ? 0 : (this.host.newestEvent(agentId) ?? 0) - after;
     if (missed > MISSED_LIMIT) {
@@ -186,7 +188,7 @@ export class PhoneSession {
   private async run(call: Extract<PhoneMessage, { t: "call" }>): Promise<void> {
     const refuse = (status: number, error: string) => this.say({ t: "answer", id: call.id, status, body: { error } });
     const route = (this.host.browser ? dashboardRoute : phoneRoute)(call.method, call.path);
-    if(this.host.browser && (!route || (call.method==="POST" && !call.once)))return refuse(403,"This action needs the main computer.");
+    if(this.host.browser && (!route || !dashboardBody(route,call.body) || (call.method==="POST" && !call.once)))return refuse(403,"This action needs the main computer.");
     if (route === null) return refuse(403, "A phone cannot do this. Use Catervas on your computer.");
     if (this.running >= CALLS_AT_ONCE) return refuse(429, "The computer is still busy with your earlier requests.");
     this.running += 1;
@@ -195,7 +197,8 @@ export class PhoneSession {
       const { status, body } = await (call.once !== undefined && call.method === "POST" && this.phone
         ? this.host.answerOnce(this.phone.id, call.once, call.method, call.path, call.body)
         : this.host.answer(call.method, call.path, call.body));
-      this.say({ t: "answer", id: call.id, status, body: status < 300 ? phoneAnswer(route, body) : body });
+      const history = this.host.browser && route.endsWith("/history");
+      this.say({ t: "answer", id: call.id, status, body: status < 300 && !history ? phoneAnswer(route, body) : body });
     } catch {
       refuse(500, "Something went wrong inside Catervas.");
     } finally {
@@ -223,7 +226,7 @@ export class PhoneSession {
     let text = JSON.stringify(message);
     if (Buffer.byteLength(text) > TO_PHONE_LIMIT) {
       if (message.t !== "answer") return this.finish(CLOSED.tooMuch);
-      text = JSON.stringify({ t: "answer", id: message.id, status: 413, body: { error: "This is too large for a phone. Open it on your computer." } });
+      text = JSON.stringify({ t: "answer", id: message.id, status: 413, body: { error: this.host.browser?"This reply is too large. Open it on your main computer.":"This is too large for a phone. Open it on your computer." } });
     }
     this.channel.send(text);
   }

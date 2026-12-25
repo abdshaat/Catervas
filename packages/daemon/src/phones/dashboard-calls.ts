@@ -1,0 +1,89 @@
+import { createHash } from "node:crypto";
+import type { StoredEvent } from "@catervas/core";
+import type { AgentView, GroupView } from "../manager.js";
+import type { PhonesOptions } from "./phones.js";
+import type { SessionHost } from "./phone-session.js";
+import { phoneAgent, phoneGroup, phoneEvent } from "./phone-views.js";
+
+type Access = NonNullable<PhonesOptions["browserAccess"]>;
+type Call = SessionHost["answer"];
+const refused = { status: 403, body: { error: "This action needs the main computer." } };
+const conflict = { status: 409, body: { error: "Check the thread on the main computer. Catervas cannot repeat this action." } };
+type Thread = { agentId: string; sessionId: string; title: string | null; lastActiveAt: number };
+const conversation = new Set(["message.delta", "turn.start", "turn.end", "permission.request", "permission.resolved", "permission.answered"]);
+export function visibleEvent(stored: StoredEvent) {
+  const e = stored.event;
+  return conversation.has(e.type) && !(e.type === "message.delta" && (e.parent || !["user", "assistant"].includes(e.role)));
+}
+
+// Resolve membership here on the main computer, even when the other end sends a path by hand.
+export function dashboardCalls(scope: Access, device: string, local: Call) {
+  const { store } = scope;
+  const answer: Call = async (method, path, body) => {
+    if (method === "GET" && path.startsWith("/api/dashboard/receipts/")) {
+      const receipt = store.browserReceipt(device, path.split("/").at(-1)!);
+      return { status: 200, body: receipt ? { found: true, status: receipt.status, thread: receipt.thread } : { found: false } };
+    }
+    if (method === "GET" && path === "/api/dashboard") {
+      const [spaces, all] = await Promise.all([local("GET", "/api/groups", undefined), local("GET", "/api/agents", undefined)]);
+      if (spaces.status !== 200 || all.status !== 200) return refused;
+      const groups = (spaces.body as GroupView[]).filter((g) => scope.group(g.id)).map((g) => ({ ...phoneGroup(g), members: [] }));
+      const agents = (all.body as AgentView[]).filter((a) => !a.jobsOnly && scope.agent(a.id)).map(phoneAgent);
+      const threads: Thread[] = [];
+      for (const group of groups) {
+        const result = await local("GET", "/api/groups/" + group.id + "/threads", undefined);
+        if (result.status !== 200) return refused;
+        for (const { agentId, sessionId, title, lastActiveAt } of (result.body as { threads: Thread[] }).threads) {
+          if (agents.some((a) => a.id === agentId && a.groupId === group.id)) threads.push({ agentId, sessionId, title, lastActiveAt });
+        }
+      }
+      if (groups.some((g) => !scope.group(g.id)) || agents.some((a) => !scope.agent(a.id))) return refused;
+      return { status: 200, body: { groups, agents, threads } };
+    }
+    const [, , kind, id] = path.split("/");
+    if (id && !(kind === "groups" ? scope.group(id) : kind === "agents" && scope.agent(id))) return refused;
+    const result = await local(method, path, body);
+    if (result.status >= 300) {
+      const error =
+        result.status === 404
+          ? "This thread or action no longer exists. Open the thread again."
+          : result.status === 409
+            ? "The agent changed state. Check the latest reply before you try again."
+            : result.status >= 500
+              ? "Catervas could not finish the request. Check the thread on your main computer."
+              : "The main computer refused this action. Check the agent and its sign-in there.";
+      return { status: result.status, body: { error } };
+    }
+    if (path === "/api/groups")
+      return { ...result, body: (result.body as GroupView[]).filter((g) => scope.group(g.id)).map((g) => ({ ...g, members: [] })) };
+    if (path === "/api/agents") return { ...result, body: (result.body as AgentView[]).filter((a) => scope.agent(a.id) && !a.jobsOnly) };
+    if (path.endsWith("/threads")) {
+      const threads = (result.body as { threads: Thread[] }).threads
+        .filter((t) => scope.agent(t.agentId))
+        .map(({ agentId, sessionId, title, lastActiveAt }) => ({ agentId, sessionId, title, lastActiveAt }));
+      return { ...result, body: { threads } };
+    }
+    if (method === "GET" && path.includes("/history")) {
+      const { events, more } = result.body as { events: StoredEvent[]; more: boolean };
+      return { ...result, body: { events: events.filter(visibleEvent).map(phoneEvent), more, before: events[0]?.seq } };
+    }
+    if (method === "POST" && path.endsWith("/sessions")) return { ...result, body: { id: (result.body as { id: string }).id } };
+    return result;
+  };
+  const answerOnce: SessionHost["answerOnce"] = async (id, once, method, path, body) => {
+    if (device !== id) return refused;
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([method, path, body]))
+      .digest("hex");
+    if (!store.claimBrowserAction(device, once, fingerprint)) {
+      const receipt = store.browserReceipt(device, once);
+      if (!receipt?.status || receipt.fingerprint !== fingerprint || receipt.status >= 300 || path.endsWith("/start")) return conflict;
+      return { status: receipt.status, body: receipt.thread ? { id: receipt.thread } : { ok: true } };
+    }
+    const result = await answer(method, path, body);
+    const thread = result.status < 300 && path.endsWith("/sessions") ? (result.body as { id: string }).id : null;
+    store.finishBrowserAction(device, once, result.status, thread);
+    return result;
+  };
+  return { answer, answerOnce };
+}

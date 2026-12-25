@@ -32,7 +32,7 @@ export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }
       title: "Welcome to Catervas",
       lead: "Sign in to reach your agents from another device. For a new account, this computer becomes your main computer.",
     },
-    waiting: { title: "Finish in your browser", lead: "Catervas opened the sign-in page in a new tab. This screen continues by itself after you link this computer." },
+    waiting: { title: "Finish in your browser", lead: "Enter the code in the new tab. If you already have a main computer, your dashboard opens in that tab. You can close this one." },
     linked: { title: account?.name ? `Hello, ${account.name.split(" ")[0]}` : "You are signed in", lead: "This computer is linked to your account. Next, set up your first project." },
   }[step];
 

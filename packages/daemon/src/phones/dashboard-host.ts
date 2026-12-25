@@ -1,4 +1,6 @@
-import { CLOSED, makeKeyPair, toBase64url } from "@catervas/remote";
+import type { StoredEvent } from "@catervas/core";
+import { dashboardCalls, visibleEvent } from "./dashboard-calls.js";
+import { fromBase64url, keyPairOf, CLOSED, makeKeyPair, toBase64url } from "@catervas/remote";
 import type { PhonesOptions } from "./phones.js";
 import { PhoneSession, type SessionHost } from "./phone-session.js";
 import { RelayLink } from "./relay-link.js";
@@ -41,7 +43,13 @@ export class DashboardHost {
       this.reset();
       if (!address) return;
       this.relay = address;
-      this.identity = makeKeyPair();
+      const saved = options.vault.get("dashboard/identity");
+      const previous = saved?.split(".");
+      if (previous?.[0] === account.computer && previous?.[1]) this.identity = keyPairOf(fromBase64url(previous[1]));
+      else {
+        this.identity = makeKeyPair();
+        options.vault.set("dashboard/identity", account.computer + "." + toBase64url(this.identity.secretKey));
+      }
       void this.publish(this.identity);
     });
   }
@@ -65,6 +73,8 @@ export class DashboardHost {
     const { account, computerName, version, newestEvent } = this.options;
     const computer = account.computer;
     let active: PairedPhone | null = null;
+    const access = this.options.browserAccess;
+    let commands: ReturnType<typeof dashboardCalls> | undefined;
     const permitted = async () => {
       const devices = await account.dashboardDevices().catch(() => null);
       if (!active || !devices?.some((d) => d.id === active!.id && d.channel === active!.key) || account.computer !== computer) {
@@ -76,6 +86,7 @@ export class DashboardHost {
       kind,
       {
         browser: true,
+        canFollow: (id) => !!access?.agent(id),
         identity: this.identity,
         about: () => ({ computer: computerName(), version: version() }),
         pairingSecret: () => null,
@@ -83,21 +94,32 @@ export class DashboardHost {
         findPhone: async (key) => {
           const devices = await account.dashboardDevices();
           const known = devices?.find((d) => d.channel === key);
-          if (!known || computer !== account.computer) return null;
+          if (!known || !access || computer !== account.computer) return null;
+          commands = dashboardCalls(access, known.id, this.calls.answer);
           active = { id: known.id, key, name: known.name, way: "account", platform: "web", allowed: true, addedAt: Date.now(), lastSeenAt: null };
           return active;
         },
         arrived: () => {},
         answer: async (...args) => {
           await permitted();
-          return this.calls.answer(...args);
+          return commands!.answer(...args);
         },
         answerOnce: async (...args) => {
           await permitted();
-          return this.calls.answerOnce(...args);
+          return commands!.answerOnce(...args);
         },
         newestEvent,
-        live: this.calls.live,
+        live: (show, closed) =>
+          this.calls.live((message) => {
+            if (!access) return;
+            if (message.type === "groups") return show({ type: "groups", groups: [] });
+            if (message.type === "removed") return show({ type: "removed" });
+            if (message.type === "threads") return show({ type: "threads" });
+            const id = message.type === "agent" ? (message.agent as { id: string }).id : message.agentId;
+            if (typeof id !== "string" || !access.agent(id)) return;
+            if (message.type === "event" && !visibleEvent(message as unknown as StoredEvent)) return;
+            show(message);
+          }, closed),
       },
       out,
       end,

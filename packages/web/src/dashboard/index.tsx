@@ -44,6 +44,13 @@ function Dashboard() {
         ) {
           const access = await connectBrowser(session);
           if (done) return;
+          if (!session.registered) {
+            const registered = await sessionInfo();
+            if (done) return;
+            if (registered.id !== session.id) return end();
+            session.devices = registered.devices;
+            session.registered = true;
+          }
           current = session;
           setReady({ access, session });
         }
@@ -90,7 +97,7 @@ function Dashboard() {
             (!ready
               ? "Checking your account…"
               : main?.legacy
-                ? "Choose the main computer in Settings on your installation."
+                ? "Open Settings on the computer you want to use. Under Catervas account, select Use this as my main computer."
                 : main
                   ? "Open Catervas on your main computer. If it needs an update, update it there. We will reconnect automatically."
                   : "Install Catervas once on the computer that will run your agents. If you already use Catervas, sign in there under Settings.")}

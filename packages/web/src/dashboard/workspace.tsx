@@ -10,13 +10,14 @@ import {
   type LiveMessage,
   type PhoneQuestion,
 } from "@catervas/remote";
+import { useReceipts } from "./receipts";
 import { buildTranscript } from "../chatLogic";
 import { Logo, Cato } from "../ui";
 import { setThemeChoice } from "../theme";
 import type { Session, BrowserAccess } from "./browser";
 
 type Thread = { agentId: string; sessionId: string; title: string | null; lastActiveAt: number };
-type History = { events: StoredEvent[]; more: boolean };
+type History = { events: StoredEvent[]; more: boolean; before?: number };
 type Place = { agentId: string; sessionId: string };
 const merge = (before: StoredEvent[], after: StoredEvent[]) =>
   Array.from(new Map([...before, ...after].map((e) => [e.seq, e])).values()).sort((a, b) => a.seq - b.seq);
@@ -84,6 +85,8 @@ export function Workspace({ session, access, problem }: { session: Session; acce
   const [threads, setThreads] = useState<Thread[]>([]);
   const [place, select] = useState<Place | null>(null);
   const [events, setEvents] = useState<StoredEvent[]>([]);
+  const before = useRef<number | undefined>(undefined);
+  const [gap, refreshHistory] = useState(0);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, report] = useState("");
@@ -102,7 +105,12 @@ export function Workspace({ session, access, problem }: { session: Session; acce
   const key = place?.agentId + "/" + place?.sessionId;
   const base = agent ? "/api/agents/" + agent.id : "";
   const path = base + "/sessions/" + place?.sessionId;
-  const working = !!agent?.waitingForResult;
+  const transcript = buildTranscript(events, place?.sessionId ?? "");
+  const working = transcript.busy;
+  const receipt = useReceipts(session.id, link, online, report, () => {
+    write("");
+    drafts.current.delete(key);
+  });
   const fail = (e: unknown) =>
     report(
       e instanceof RemoteError && e.status < 500
@@ -110,6 +118,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
         : "The main computer did not confirm this action. Check the thread before you try again.",
     );
   function choose(next: Place) {
+    if (receipt.pending || lock.current) return;
     const id = next.agentId + "/" + next.sessionId;
     if (id !== key) {
       drafts.current.set(key, draft);
@@ -129,17 +138,12 @@ export function Workspace({ session, access, problem }: { session: Session; acce
     async function list() {
       if (!connection || done) return;
       try {
-        const [spaces, all] = await Promise.all([
-          connection.call<PhoneGroup[]>("GET", "/api/groups"),
-          connection.call<PhoneAgent[]>("GET", "/api/agents"),
-        ]);
+        const {
+          groups: spaces,
+          agents: all,
+          threads: rows,
+        } = await connection.call<{ groups: PhoneGroup[]; agents: PhoneAgent[]; threads: Thread[] }>("GET", "/api/dashboard");
         const available = all.filter((a) => !a.jobsOnly && spaces.some((g) => g.id === a.groupId));
-        const rows: Thread[] = [];
-        for (const space of spaces) {
-          if (done) return;
-          const r = await connection.call<{ threads: Thread[] }>("GET", "/api/groups/" + space.id + "/threads");
-          rows.push(...r.threads.filter((t) => available.some((a) => a.id === t.agentId && a.groupId === space.id)));
-        }
         rows.sort((a, b) => b.lastActiveAt - a.lastActiveAt);
         if (done) return;
         setGroups(spaces);
@@ -166,6 +170,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
         const a = m.agent as PhoneAgent;
         setAgents((prev) => prev.map((v) => (v.id === a.id ? a : v)));
       }
+      if (m.type === "gap") refreshHistory((n) => n + 1);
       if (["threads", "groups", "removed", "gap"].includes(m.type)) {
         clearTimeout(refresh);
         refresh = setTimeout(() => void list(), 400);
@@ -176,6 +181,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
       status(s);
       if (s === "online") void list();
       if (s === "removed") {
+        drafts.current.clear();
         setGroups([]);
         setAgents([]);
         setEvents([]);
@@ -205,6 +211,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
         .then((r) => {
           if (!stopped) {
             setEvents((prev) => merge(prev, r.events));
+            before.current = r.before;
             setMore(r.more);
           }
         })
@@ -215,7 +222,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
       stopped = true;
       link.leave(place.agentId);
     };
-  }, [key, online, link]);
+  }, [key, online, link, gap]);
   const atEnd = useRef(true);
   useEffect(() => {
     atEnd.current = true;
@@ -239,9 +246,9 @@ export function Workspace({ session, access, problem }: { session: Session; acce
       lock.current = false;
     }
   }
-  const post = (url: string, body?: unknown) => link!.call("POST", url, body, crypto.randomUUID());
+  const { post } = receipt;
   async function send() {
-    if (!agent || !draft.trim() || !online || !link) return;
+    if (!agent || !draft.trim() || !online || !link || receipt.pending || (working && !agent.canSteer)) return;
     await run(async () => {
       if (agent.state !== "running") await post(base + "/start");
       let target = place!.sessionId;
@@ -258,10 +265,10 @@ export function Workspace({ session, access, problem }: { session: Session; acce
       atEnd.current = true;
     });
   }
-  const rows = buildTranscript(events,place?.sessionId??"").items.flatMap(item =>
-    item.kind === "assistant" || item.kind === "user" ? [{key:item.key,role:item.kind,text:item.text}] : []
+  const rows = transcript.items.flatMap((item) =>
+    item.kind === "assistant" || item.kind === "user" ? [{ key: item.key, role: item.kind, text: item.text }] : [],
   );
-  const locked = busy || !online;
+  const locked = busy || !online || receipt.pending;
   return (
     <div className="desk" data-sidebar={sidebar}>
       <aside className="desk-side" aria-label="Workspaces">
@@ -278,7 +285,10 @@ export function Workspace({ session, access, problem }: { session: Session; acce
         <nav>
           {groups.map((g) => (
             <section key={g.id}>
-              <h2>{g.name}</h2>
+              <h2>
+                <span className="desk-colour" data-colour={g.colour} />
+                {g.name}
+              </h2>
               {agents
                 .filter((a) => a.groupId === g.id)
                 .map((a) => (
@@ -290,7 +300,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                     >
                       <Cato program="brand" size={22} />
                       <span>{a.name}</span>
-                      {a.waitingForResult && <i aria-label="Working" />}
+                      {a.activity === "busy" && <i aria-label="Working" />}
                     </button>
                     {agent?.id === a.id &&
                       threads
@@ -335,7 +345,9 @@ export function Workspace({ session, access, problem }: { session: Session; acce
           <button onClick={() => settings(!devices)} aria-label="Device status">
             <Monitor size={16} />
             <span>{computer}</span>
-            <small role="status">{label(state)}</small>
+            <small role="status" data-online={online}>
+              {label(state)}
+            </small>
             <ChevronDown size={14} />
           </button>
         </header>
@@ -355,23 +367,44 @@ export function Workspace({ session, access, problem }: { session: Session; acce
         {error && (
           <div className="desk-note" role="alert">
             {error}
+            {receipt.unknown && (
+              <>
+                <button disabled={!online} onClick={receipt.check}>
+                  Check delivery
+                </button>
+                <button
+                  onClick={() => {
+                    receipt.clear();
+                    report("");
+                    write("");
+                  }}
+                >
+                  Dismiss and clear draft
+                </button>
+              </>
+            )}
           </div>
         )}
         {devices ? (
           <section className="desk-page">
             <h1>Devices</h1>
-            <h2>Main computer</h2>
-            <p>
-              {computer} · {label(state)}
-            </p>
-            <p>Your agents run here. Keep this computer awake for access from other devices.</p>
+            <div className="desk-machine">
+              <Monitor size={26} />
+              <div>
+                <h2>Main computer</h2>
+                <strong>
+                  {computer} · {label(state)}
+                </strong>
+                <p>Your agents run on {computer}. Keep it awake and Catervas open.</p>
+              </div>
+            </div>
             <h2>Browsers</h2>
             {session.devices.map((d) => (
-              <div className="desk-row" key={d.id}>
+              <div className="desk-row desk-device" key={d.id}>
                 <span>
-                  {d.name} {d.id === session.id ? "· This device" : ""}
+                  <Monitor size={16} /> {d.name} {d.id === session.id ? "· This device" : ""}
                 </span>
-                <small>{new Date(d.seen).toLocaleString()}</small>
+                <small>Last active {new Date(d.seen).toLocaleString()}</small>
                 <button disabled={busy} onClick={() => void run(() => access.remove(d.id))}>
                   {d.id === session.id ? "Sign out" : "Remove access"}
                 </button>
@@ -397,8 +430,9 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                     disabled={locked}
                     onClick={() =>
                       void run(async () => {
-                        const older = await link!.call<History>("GET", path + "/history?before=" + events[0]?.seq);
+                        const older = await link!.call<History>("GET", path + "/history?before=" + before.current);
                         setEvents((prev) => merge(prev, older.events));
+                        before.current = older.before;
                         setMore(older.more);
                       })
                     }
@@ -443,7 +477,11 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                         {detail?.type === "permission.request" && <pre>{JSON.stringify(detail.input, null, 2)}</pre>}
                         {p.options.map((o) => (
                           <button
-                            disabled={locked || (!detail && o.kind.startsWith("allow"))}
+                            disabled={
+                              locked ||
+                              ((!detail || detail.type !== "permission.request" || String(detail.input).endsWith("The rest is on your computer.")) &&
+                                o.kind.startsWith("allow"))
+                            }
                             key={o.id}
                             onClick={() => void run(() => post(base + "/permissions/" + p.id, { optionId: o.id }))}
                           >
@@ -472,7 +510,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                 </p>
                 <section>
                   <textarea
-                    disabled={busy}
+                    disabled={busy || receipt.pending}
                     aria-label="Message"
                     value={draft}
                     onChange={(e) => write(e.target.value)}

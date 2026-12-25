@@ -72,6 +72,11 @@ export interface PhonesView {
 }
 
 export interface PhonesOptions {
+  browserAccess?: {
+    store: Pick<import("../store-account.js").AccountData, "browserReceipt" | "claimBrowserAction" | "finishBrowserAction">;
+    group(id: string): boolean;
+    agent(id: string): boolean;
+  };
   vault: Secrets;
   account: CatervasAccount;
   /** The relay's address, or null where phones are switched off. Left out, the address the account service tells. */
@@ -166,7 +171,8 @@ export class Phones {
 
   /** Ask once whether phones are open for this account, unless that is known. Settings asks again each time it opens. */
   private async learnRelay(): Promise<void> {
-    if (this.started && this.options.relay === undefined && this.options.account.computer !== null && this.relay === null) await this.askAccount();
+    if (this.started && this.options.account.computer !== null &&
+      ((this.options.relay === undefined && this.relay === null) || this.options.account.view().dashboard)) await this.askAccount();
   }
 
   /** The account service's list of phones: take in the new ones that signed in, and let go of the ones that left. */
