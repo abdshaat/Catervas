@@ -207,10 +207,17 @@ function loadSitter() {
   return loaded;
 }
 
+/** The most time for one file. A long file of real code takes some tens of milliseconds. */
+const FILE_MS = 1_000;
+/** After so much time lost on files that took too long, a build reads no more code files. */
+const MOST_LOST_MS = 20_000;
+
 /** Make a tree-sitter parser for one build. It loads each grammar the first time any build needs it. */
 export async function treeSitterParser(): Promise<CodeParser> {
   const { sitter, language: load } = await loadSitter();
   const parser: Parser = new sitter.Parser();
+  // Some files that nobody writes, such as one of only quotes, need an hour. Such a file is left out of the map.
+  let lost = 0;
   return {
     grammarOf: (path) => GRAMMARS[ending(path)] ?? null,
     async parse(path, text) {
@@ -221,7 +228,14 @@ export async function treeSitterParser(): Promise<CodeParser> {
       parser.setLanguage(language);
       let tree: Tree | null = null;
       try {
-        tree = parser.parse(text);
+        if (lost >= MOST_LOST_MS) return null;
+        const from = Date.now();
+        tree = parser.parse(text, null, { progressCallback: () => Date.now() - from > FILE_MS });
+        if (!tree) {
+          lost += Date.now() - from;
+          // Without this, the next file goes on where this one stopped.
+          parser.reset();
+        }
         return tree ? readTree(tree, grammar) : null;
       } catch {
         return null;

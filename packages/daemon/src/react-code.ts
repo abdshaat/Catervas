@@ -1,5 +1,6 @@
 import { Script } from "node:vm";
 import type { Node, Parser, Tree } from "@vscode/tree-sitter-wasm";
+import { limited, TooLong, type LimitedAnswer } from "./limited.js";
 import { sitterParser } from "./context/codemap/tree-sitter.js";
 
 /*
@@ -48,13 +49,16 @@ export class ReactCodeError extends Error {
     readonly line: number,
   ) {
     super(`Line ${line}: ${message}`);
+    this.said = message;
   }
+  /** What is wrong, without the line. */
+  readonly said: string;
 }
 
 let parser: Parser | null = null;
 let loading: Promise<void> | null = null;
 
-/** Load the parser once. `reactCode` needs it, and everything that calls `reactCode` waits for this first. */
+/** Load the parser once, before `readReactCode`. */
 export function readyForReact(): Promise<void> {
   loading ??= sitterParser("tsx").then(
     (made) => {
@@ -92,8 +96,25 @@ const REFUSED: Record<string, string> = {
   import_require_clause: 'write import x from "…" instead of import x = require("…").',
 };
 
-/** The body of a function that runs the code. Throws a ReactCodeError when the code cannot run in the frame. */
+/**
+ * The body of a function that runs the code. Throws a ReactCodeError when the code cannot run in the frame. The code is
+ * read with a limit of time (limited.ts), because some short hostile code needs minutes.
+ */
 export function reactCode(source: string): ReactCode {
+  let answer: LimitedAnswer;
+  try {
+    answer = limited("react", source);
+  } catch (error) {
+    if (error instanceof TooLong) throw new ReactCodeError("the code takes too long to read. Write it in smaller files.", 1);
+    throw error;
+  }
+  if ("value" in answer) return answer.value as ReactCode;
+  if (answer.line !== undefined) throw new ReactCodeError(answer.problem, answer.line);
+  throw new Error(answer.problem);
+}
+
+/** The reading itself, in its thread. */
+export function readReactCode(source: string): ReactCode {
   if (!parser) throw new Error("The reader of React code is not ready.");
   const tree = parsed(parser, source);
   if (!tree) throw new ReactCodeError("the code could not be read.", 1);

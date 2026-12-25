@@ -27,7 +27,7 @@ export async function parseFiles(files: readonly RepoFile[], parser: CodeParser,
       if (file.text === null || !isSource(file.path) || parser.grammarOf(file.path) === null) continue;
       const result = await parser.parse(file.path, file.text);
       if (result) parsed.set(file.path, result);
-      if (pause && ++since % 50 === 0) await pause();
+      if (pause && (++since % 50 === 0 || result === null)) await pause();
     }
   } finally {
     parser.close?.();

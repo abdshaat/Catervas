@@ -4,6 +4,8 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown, gfmToMarkdown } from "mdast-util-gfm";
 import { toMarkdown } from "mdast-util-to-markdown";
 import { gfm } from "micromark-extension-gfm";
+import { CatervasError } from "./errors.js";
+import { limited, TooLong, type LimitedAnswer } from "./limited.js";
 
 /*
  * Turning a page's Markdown into blocks and blocks into Markdown (connected pages, stage 1,
@@ -340,8 +342,36 @@ function hasUnshown(nodes: PhrasingContent[]): boolean {
   return nodes.some((node) => !SHOWN.has(node.type) || ("children" in node && hasUnshown(node.children as PhrasingContent[])));
 }
 
-/** A page's Markdown as blocks. */
+/** The signs that Markdown looks at. The reader's time grows with the square of their number, and of nothing else. */
+const SIGNS = /[*_~[\]<>&`!$+\-|\\#=:@"'(){}^%;/?]|\d[.)]/g;
+/** With at most so many of them, a page of any kind is read in some tens of milliseconds. */
+const FEW_SIGNS = 1_000;
+const SHORT = 50_000;
+
+function hasFewSigns(markdown: string): boolean {
+  if (markdown.length > SHORT) return false;
+  let count = 0;
+  for (const _sign of markdown.matchAll(SIGNS)) if (++count > FEW_SIGNS) return false;
+  return true;
+}
+
+/** A page's Markdown as blocks. A long one is read with a limit of time (limited.ts), and refused when it takes more. */
 export function markdownToBlocks(markdown: string): PageBlock[] {
+  if (hasFewSigns(markdown)) return readMarkdown(markdown);
+  let answer: LimitedAnswer;
+  try {
+    answer = limited("markdown", markdown);
+  } catch (error) {
+    if (error instanceof TooLong) throw new CatervasError(400, "This text takes too long to read. Use fewer marks, such as * and [, in one paragraph, or put the text in a code block.");
+    throw error;
+  }
+  if ("value" in answer) return answer.value as PageBlock[];
+  if (answer.deep) throw new CatervasError(400, "The lists or quotes of this text are too deep to read.");
+  throw new Error(answer.problem);
+}
+
+/** The reading itself. Only `markdownToBlocks` and its thread call it. */
+export function readMarkdown(markdown: string): PageBlock[] {
   const masked = maskFormulas(markdown);
   try {
     return parse(masked).children.flatMap((node) => blocksOf(node, masked));

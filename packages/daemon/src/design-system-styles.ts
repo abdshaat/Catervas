@@ -1,5 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { Aside, NoModule, TooMuch } from "./aside.js";
 import { CatervasError } from "./errors.js";
 import type { DesignEntry } from "./design-system.js";
 
@@ -10,80 +9,24 @@ import type { DesignEntry } from "./design-system.js";
  * (packages/web/src/designTailwind.ts): it loads no file, no plugin and nothing from the internet.
  */
 
-const TAILWIND = pathToFileURL(fileURLToPath(new URL("../../web/dist/design-frame/tailwind.js", import.meta.url))).href;
 const MISSING = "The part of Catervas that reads Tailwind is missing. Build Catervas again.";
-/** The most time and memory (in megabytes) that Tailwind gets for one style sheet. A usual one takes less than a second. */
-const MOST_MS = 10_000;
-const MOST_MEMORY = 384;
+/** The most characters of rules for one item. A usual item has some thousands. */
+const MOST_RULES = 2_000_000;
 
 /*
- * Tailwind runs beside Catervas, in a program of its own. A style sheet can ask for very many rules in one short line,
- * and the agent or the repository that it comes from is not trusted. When it takes too long or too much memory, that
- * program ends and Catervas goes on. A thread of Catervas is not enough: one that fills its memory in one step ends the
- * whole program.
+ * Tailwind runs beside Catervas (aside.ts). A style sheet can ask for very many rules in one short line, and the agent
+ * or the repository that it comes from is not trusted. A usual one takes less than a second.
  */
-const PROGRAM = `
-const made = import(${JSON.stringify(TAILWIND)});
-made.catch(() => undefined);
-process.on("disconnect", () => process.exit(0));
-process.on("message", async ({ styles, names }) => {
-  let tailwind;
-  try { ({ tailwind } = await made); } catch { return process.send({ missing: true }); }
-  try { process.send({ css: await tailwind(styles, names) }); }
-  catch (error) { process.send({ problem: String(error && error.message || error).slice(0, 2000) }); }
-});`;
+const beside = new Aside({ module: new URL("../../web/dist/design-frame/tailwind.js", import.meta.url), work: "tailwind", ms: 10_000, memory: 384, most: MOST_RULES });
 
-let program: ChildProcess | null = null;
-/** One style sheet at a time: each asks after the one before it ended. */
-let before: Promise<unknown> = Promise.resolve();
-
-function tailwind(styles: string, names: string[]): Promise<string> {
-  const next = before.then(() => ask(styles, names));
-  before = next.catch(() => undefined);
-  return next;
-}
-
-function start(): ChildProcess {
-  const child = spawn(process.execPath, [`--max-old-space-size=${MOST_MEMORY}`, "-e", PROGRAM], {
-    // Nothing of Catervas's own surroundings, except what Windows needs to start a program.
-    env: process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {},
-    stdio: ["ignore", "ignore", "ignore", "ipc"],
-    windowsHide: true,
-  });
-  // One that ends can still tell of its error, and nobody else listens to it.
-  child.on("error", () => undefined);
-  return child;
-}
-
-function ask(styles: string, names: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const asked = (program ??= start());
-    const finish = (work: () => void, ended = false) => {
-      clearTimeout(timer);
-      asked.off("message", answered).off("error", tooMuch).off("exit", tooMuch);
-      if (ended) {
-        program = null;
-        asked.kill("SIGKILL");
-      } else {
-        // It waits for the next style sheet, and does not keep Catervas from its end.
-        asked.unref();
-        asked.channel?.unref();
-      }
-      work();
-    };
-    const tooMuch = () => finish(() => reject(new Error("it asks for too many rules. Remove the rules that make many classes at the same time.")), true);
-    const timer = setTimeout(tooMuch, MOST_MS);
-    const answered = (message: unknown) => {
-      const answer = message as { css?: string; problem?: string; missing?: boolean };
-      if (answer.missing) finish(() => reject(new CatervasError(500, MISSING)), true);
-      else if (answer.css !== undefined) finish(() => resolve(answer.css!));
-      else finish(() => reject(new Error(answer.problem)));
-    };
-    asked.ref();
-    asked.channel?.ref();
-    asked.on("message", answered).on("error", tooMuch).on("exit", tooMuch);
-    asked.send({ styles, names }, (error) => error && tooMuch());
-  });
+async function tailwind(styles: string, names: string[]): Promise<string> {
+  try {
+    return await beside.run<string>(styles, names);
+  } catch (error) {
+    if (error instanceof NoModule) throw new CatervasError(500, MISSING);
+    if (error instanceof TooMuch) throw new Error("it asks for too many rules. Remove the rules that make many classes at the same time.");
+    throw error;
+  }
 }
 
 interface Sheet {
@@ -217,7 +160,20 @@ export function classesWithoutRules(code: string, css: string): string[] {
 
 // A section shows many previews at the same time, and each asks again when anything changes.
 const KEPT = 150;
+/** The most characters of all kept rules together. */
+const KEPT_LENGTH = 50_000_000;
 const kept = new Map<string, string>();
+let keptLength = 0;
+
+function keep(key: string, css: string): void {
+  kept.set(key, css);
+  keptLength += key.length + css.length;
+  for (const [oldest, rules] of kept) {
+    if (kept.size <= KEPT && keptLength <= KEPT_LENGTH) return;
+    kept.delete(oldest);
+    keptLength -= oldest.length + rules.length;
+  }
+}
 
 const TAILWIND_CSS = /@(?:apply|variant|reference)\b|--(?:spacing|alpha|theme)\(|\btheme\(/;
 
@@ -251,8 +207,7 @@ async function made(whole: string, code: string, mixed: boolean): Promise<string
     if (error instanceof CatervasError) throw error;
     throw new CatervasError(400, `Tailwind cannot read ${mixed ? "the CSS of this item, or " : ""}the style sheet of Overview: ${(error as Error).message}`);
   }
-  kept.set(key, css);
-  if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+  keep(key, css);
   return css;
 }
 

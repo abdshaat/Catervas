@@ -65,7 +65,7 @@ function unknownIn(entry: DesignEntry, names: Set<string>, entries: DesignEntry[
   const files = (modulesIn(entry.data)?.files ?? []).filter((file) => isCodeFile(file.path) || isStyleFile(file.path));
   const code = [withoutComments(words(entry.data.css)), html, words(entry.data.js), ...files.map((file) => (isStyleFile(file.path) ? withoutComments(file.code) : file.code))].join("\n");
   // A name the code gives a value itself is its own.
-  const made = new Set([...code.matchAll(/(--ds-[\w-]+)["'`]?\s*[:,]\s*[^)]/g)].filter((match) => !/var\(\s*$/.test(code.slice(0, match.index))).map((match) => match[1]!));
+  const made = new Set([...code.matchAll(/(?<![\w-])(--ds-[\w-]+)["'`]?\s*[:,]\s*[^)]/g)].filter((match) => !/var\(\s*$/.test(code.slice(Math.max(0, match.index - 40), match.index))).map((match) => match[1]!));
   const found = new Set<string>();
   // A name with a value to use in its place, such as var(--ds-color-line, #ddd), never leaves a hole.
   for (const match of code.matchAll(/var\(\s*(--ds-[\w-]+)\s*(,)?/g)) if (!match[2] && !names.has(match[1]!) && !made.has(match[1]!)) found.add(match[1]!);
@@ -99,7 +99,7 @@ function colourKey(value: string): string | null {
   return `${Number(parts[0])},${Number(parts[1])},${Number(parts[2])},${Math.round(alpha * 100) / 100}`;
 }
 
-const COLOUR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi;
+const COLOUR = /#[0-9a-f]{3,8}\b|rgba?\((?:(?!rgba?\()[^)])*\)/gi;
 
 /**
  * The colours and fonts written out in an item's code that the design system does not have. Black and white are left
@@ -126,7 +126,7 @@ export function namesOutside(entry: DesignEntry, entries: DesignEntry[]): { colo
   const colours = new Map<string, { value: string; count: number }>();
   const other = new Map<string, string>();
   for (const [, field, given] of withoutComments(rules.join(";\n"))
-    .replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, " ")
+    .replace(/url\((?:"[^"]*"|'[^']*'|(?:(?!url\()[^)])*)\)/gi, " ")
     .matchAll(/(?<![\w-])([\w-]+)\s*:\s*([^;{}]+)/g)) {
     const value = given!.trim();
     if (!/shadow|filter/i.test(field!)) {

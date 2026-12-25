@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { Aside, TooMuch } from "./aside.js";
 import { CatervasError } from "./errors.js";
 import { downloadDisposition, type WorkspaceFiles } from "./files.js";
 import type { WorkspaceItems } from "./items.js";
@@ -212,7 +213,9 @@ async function partsOf(blocks: PageBlock[], readers: Readers): Promise<Part[]> {
             break;
           case "numberedListItem": {
             if (numbered === null) {
-              const start = Math.max(0, Math.round(Number(props.start ?? 1)) || 1);
+              // At most nine digits, as in Markdown.
+              const given = Math.round(Number(props.start ?? 1));
+              const start = Number.isSafeInteger(given) ? Math.min(999_999_999, Math.max(0, given || 1)) : 1;
               numbered = { listId: ++lists, start, next: start };
             }
             parts.push({ kind: "item", list: "number", runs, depth, checked: false, listId: numbered.listId, number: numbered.next++, start: numbered.start });
@@ -330,10 +333,27 @@ function withoutPictures(page: PageForExport): PageForExport {
 /** Export a page of a workspace in a format. */
 export async function exportPage(items: WorkspaceItems, files: WorkspaceFiles, pageId: string, format: ExportFormat, groupId?: string): Promise<ExportedPage> {
   const page = await pageForExport(items, files, pageId, groupId);
+  let bytes: Uint8Array;
+  try {
+    bytes = await beside.run<Uint8Array>(page, format);
+  } catch (error) {
+    if (error instanceof TooMuch) throw new CatervasError(400, `"${page.name}" takes too long to write as a file. Very long words and very long code blocks are slow. Divide the page, or put that part in a file.`);
+    throw error;
+  }
+  return { name: exportFileName(page.name, format), type: EXPORT_FORMATS[format].type, bytes };
+}
+
+/**
+ * The writers run beside Catervas (aside.ts), because a page can hold something that takes them many minutes, such as one
+ * very long word. The program starts from the built files, also when a test runs the source.
+ */
+const beside = new Aside({ module: new URL("../dist/page-export.js", import.meta.url), work: "written", ms: 60_000, memory: 1536, most: 300 * 1024 * 1024, once: true });
+
+/** The page in a format. Only `exportPage` calls it, in the program beside Catervas. */
+export async function written(page: PageForExport, format: ExportFormat): Promise<Uint8Array> {
   const write = format === "docx" ? toDocx : toPdf;
   // A file that only claims to be a picture, such as one cut short, stops the writer: then the pictures are captions.
-  const bytes = await write(page).catch(() => write(withoutPictures(page)));
-  return { name: exportFileName(page.name, format), type: EXPORT_FORMATS[format].type, bytes };
+  return write(page).catch(() => write(withoutPictures(page)));
 }
 
 /** The headers of an exported page sent to a browser as a download. */

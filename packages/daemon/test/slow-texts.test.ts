@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { parseFiles } from "../src/context/codemap/read.js";
+import { treeSitterParser } from "../src/context/codemap/tree-sitter.js";
+import { reactCode } from "../src/react-code.js";
 import { headingOf, markdownHeading } from "@catervas/core";
 import { checksOf, namesOutside } from "../src/design-system-check.js";
 import { modulesOf } from "../src/design-system-modules.js";
-import { motionOutside, type DesignEntry } from "../src/design-system.js";
+import { motionOutside, withAssets, type DesignEntry } from "../src/design-system.js";
 import { blocksToMarkdown, markdownToBlocks } from "../src/page-markdown.js";
 import { findSection, outlineOf, searchPages, useWhenOf } from "../src/page-search.js";
 import { tomlProblem } from "../src/settings-text.js";
@@ -58,7 +61,7 @@ describe("a hostile text does not stop Catervas", () => {
   });
 
   it("in the code of a design system", async () => {
-    for (const css of [many("-"), many("a"), many("1"), `font: ${many("1px ")}\n1`, many("/*")]) {
+    for (const css of [many("-"), many("a"), many("1"), `font: ${many("1px ")}\n1`, many("/*"), many("--ds-"), many("--ds-a:"), many("url("), many("rgb("), `transition: ${many("var(--a,")}`, `transition: ${many("steps(")}`]) {
       const entry = item({ css, html: "" });
       await soon(() => checksOf([entry]));
       await soon(() => namesOutside(entry, [entry]));
@@ -83,6 +86,40 @@ describe("a hostile text does not stop Catervas", () => {
     await soon(() => modulesOf("Card.tsx", "export default () => <b>Card</b>;", folder, () => false, null));
     expect(await soon(() => tomlProblem(many("a.")))).toContain("line 1");
     expect(tomlProblem('a.b.c = 1\na . b = 2\na. b .c = 3\n"x y" = 4')).toBeNull();
+  });
+});
+
+describe("the pictures of a preview", () => {
+  it("are found in one pass, also with spaces in the name", async () => {
+    const logo = { section: "assets", slug: "logo-mark", data: { dataUrl: "data:logo" } } as unknown as DesignEntry;
+    await soon(() => withAssets(`<img src="asset:a${many(" ")}>`, [logo]));
+    expect(withAssets(`<img src="asset: Logo mark "><img src='var( --ds-asset-logo-mark )'><img src="a.png">`, [logo])).toBe(`<img src="data:logo"><img src='data:logo'><img src="a.png">`);
+    expect(withAssets('<img src="asset:other">', [logo])).toBe('<img src="asset:other">');
+  });
+});
+
+describe("a text that a library reads too slowly", () => {
+  it("is refused after a time, and the next text is read", { timeout: 60_000 }, () => {
+    const start = performance.now();
+    expect(() => markdownToBlocks("*a_".repeat(60_000))).toThrow("too long to read");
+    expect(performance.now() - start).toBeLessThan(40_000);
+    expect(markdownToBlocks(`${"a **b** ".repeat(700)}`)).toHaveLength(1);
+    expect(() => markdownToBlocks("+ ".repeat(20_000))).toThrow(/too deep|too long/);
+
+    let nested = "class extends B{}";
+    for (let level = 0; level < 20; level += 1) nested = `class extends B{constructor(private a){super(${nested})}}`;
+    expect(() => reactCode(`const a = ${nested};`)).toThrow("too long to read");
+    expect(reactCode("export const Card = () => <b>Card</b>;").exports).toEqual(["Card"]);
+    expect(() => reactCode("const a = 1;\nexport default () => <b>;")).toThrow("Line 2: <b> is not closed.");
+  });
+
+  it("is left out of a code map", async () => {
+    const files = [
+      { path: "a.js", size: LONG, text: many("'") },
+      { path: "b.js", size: 26, text: "export function hello() {}" },
+    ];
+    const parsed = await soon(async () => parseFiles(files, await treeSitterParser(), async () => undefined));
+    expect([...parsed.keys()]).toEqual(["b.js"]);
   });
 });
 

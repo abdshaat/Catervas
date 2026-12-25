@@ -1966,9 +1966,9 @@ export function motionOutside(entry: DesignEntry, entries: DesignEntry[]): strin
   for (const match of code.matchAll(/(?<![\w-])(transition|animation)(-duration|-delay|-timing-function)?\s*:\s*([^;{}]+)/gi)) {
     const value = match[3]!.trim();
     if (value === "none") continue;
-    const rest = value.replace(/var\(\s*--[\w-]+\s*(?:,[^)]*)?\)/g, " ");
+    const rest = value.replace(/var\(\s*--[\w-]+\s*(?:,(?:(?!var\()[^)])*)?\)/gi, " ");
     const times = (rest.match(/(?<![\w.-])(?:\d+(?:\.\d+)?|\.\d+)m?s\b/g) ?? []).filter((time) => !/^0?\.?0*m?s$/.test(time) && !speeds.has(time.toLowerCase()));
-    const curves = [...(rest.match(/(?:cubic-bezier|steps|linear)\([^)]*\)/gi) ?? []), ...rest.split(/[\s,]+/).filter((word) => EASE_WORDS.has(word.toLowerCase()))].filter(
+    const curves = [...(rest.match(/(?:cubic-bezier|steps|linear)\([^()]*\)/gi) ?? []), ...rest.split(/[\s,]+/).filter((word) => EASE_WORDS.has(word.toLowerCase()))].filter(
       (curve) => !easings.has(curve.replace(/\s+/g, "").toLowerCase()),
     );
     const off = [...times, ...curves];
@@ -1982,7 +1982,13 @@ export function motionOutside(entry: DesignEntry, entries: DesignEntry[]): strin
  * also write it, become the asset's own data address, so that the picture shows inside the closed frame.
  */
 export function withAssets(html: string, entries: DesignEntry[]): string {
-  return html.replace(/\bsrc=(["'])\s*(?:asset:|var\(\s*--ds-asset-)([^"')]+?)\s*\)?\s*\1/gi, (whole, quote: string, name: string) => {
+  return html.replace(/\bsrc=(["'])([^"']*)\1/gi, (whole, quote: string, value: string) => {
+    // The parts are taken one after the other. One pattern for all of it tried each space again for each other one.
+    const words = value.trim();
+    const start = /^(?:asset:|var\(\s*--ds-asset-)/i.exec(words);
+    if (!start) return whole;
+    const name = words.slice(start[0].length).replace(/\)$/, "").trim();
+    if (name === "" || name.includes(")")) return whole;
     // The asset's own name works too: "asset:Logo mark" is the asset "Logo mark".
     const slug = slugOf(name);
     const asset = entries.find((entry) => entry.section === "assets" && entry.slug === slug);
