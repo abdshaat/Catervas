@@ -57,6 +57,10 @@ function portWindow(): number {
 
 export default defineConfig({
   test: {
+    coverage: {
+      include: ["packages/*/src/**/*.{ts,tsx}"],
+      reporter: ["text-summary", "json"],
+    },
     // Tests keep the vault's key in a file, so they never read or replace a key in the owner's keychain.
     // Several test runs and the person's own Catervas share one Docker on this computer, and Docker holds an
     // agent's ports only while its container runs. If every run counted from Catervas's usual 21000, one could be
