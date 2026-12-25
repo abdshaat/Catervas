@@ -1,5 +1,24 @@
-import { describe, expect, it } from "vitest";
-import { clock, insertSpoken, isShortcut, joinResults, microphoneProblem, recordingType, speechProblem } from "../src/voice.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { clock, insertSpoken, isShortcut, joinResults, keepToldWhereVoiceGoes, microphoneProblem, recordingType, speechProblem, toldWhereVoiceGoes, WHERE_VOICE_GOES } from "../src/voice.js";
+
+describe("where the voice goes with the browser's own speech recognition", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("names the makers of the browsers, before the first use only", () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) });
+    for (const maker of ["Google", "Microsoft", "Apple"]) expect(WHERE_VOICE_GOES).toContain(maker);
+    expect(toldWhereVoiceGoes()).toBe(false);
+    keepToldWhereVoiceGoes();
+    expect(toldWhereVoiceGoes()).toBe(true);
+  });
+
+  it("does not stop the page in a browser that keeps nothing", () => {
+    vi.stubGlobal("localStorage", { getItem: () => { throw new Error("off"); }, setItem: () => { throw new Error("off"); } });
+    expect(toldWhereVoiceGoes()).toBe(false);
+    expect(() => keepToldWhereVoiceGoes()).not.toThrow();
+  });
+});
 
 describe("putting spoken words in the message box", () => {
   it("fills an empty box", () => {
