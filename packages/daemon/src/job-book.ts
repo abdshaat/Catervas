@@ -150,11 +150,13 @@ export interface JobRunBrief {
   durationMs: number | null;
   /** The step it ended at, or is on, numbered from 1. */
   atStep: { number: number; label: string } | null;
-  /** Why it ended, in words, when it did not end well. */
+  /** Why it ended, in words, when it did not end well, or what it waits for while it goes. */
   reason: string | null;
   /** The agent that ran it, and the conversation to open for it, or null when it opened none. */
   agentId: string | null;
   sessionId: string | null;
+  /** True when it had a conversation that the person deleted since. */
+  chatDeleted: boolean;
 }
 
 /** How many runs the Schedule list shows for each job. */
@@ -189,8 +191,10 @@ export interface JobRunEntry extends JobRunView {
   durationMs: number | null;
   /** The step it ended at (or is on), numbered from 1 in the job's order as it was when the run was made. */
   atStep: { number: number; label: string } | null;
-  /** The conversation to open: the run's last, or null when it opened none. */
+  /** The conversation to open: the run's last that still exists, or null when there is none. */
   sessionId: string | null;
+  /** True when it had a conversation that the person deleted since. */
+  chatDeleted: boolean;
 }
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -364,7 +368,7 @@ export class JobBook {
       recentRuns: records
         .map((record) => {
           const entry = this.runEntry(record);
-          return { runId: entry.id, result: entry.result, state: entry.state, at: entry.at, durationMs: entry.durationMs, atStep: entry.atStep, reason: entry.result === "failed" ? entry.reason : null, agentId: entry.agentId, sessionId: entry.sessionId };
+          return { runId: entry.id, result: entry.result, state: entry.state, at: entry.at, durationMs: entry.durationMs, atStep: entry.atStep, reason: entry.result === "failed" || entry.result === "running" ? entry.reason : null, agentId: entry.agentId, sessionId: entry.sessionId, chatDeleted: entry.chatDeleted };
         })
         .reverse(),
       questionId: (going?.state === "asking" && records.find((record) => record.id === going.id)?.progress.questionId) || null,
@@ -403,14 +407,16 @@ export class JobBook {
     const ordered = orderedSteps(record.workflow);
     const stepId = record.endedAt === null ? record.progress.stepId : (record.progress.reports.at(-1)?.stepId ?? record.progress.stepId);
     const index = stepId === null ? -1 : ordered.findIndex((step) => step.id === stepId);
+    const view = this.runner.view(record);
     return {
-      ...this.runner.view(record),
+      ...view,
       result,
       words: RUN_RESULT_WORDS[result],
       at: record.startedAt ?? record.createdAt,
       durationMs: record.startedAt !== null && record.endedAt !== null ? record.endedAt - record.startedAt : null,
       atStep: index === -1 ? null : { number: index + 1, label: stepLabel(ordered[index]!) },
-      sessionId: record.progress.sessionIds.at(-1) ?? null,
+      sessionId: view.sessionIds.at(-1) ?? null,
+      chatDeleted: view.sessionIds.length === 0 && record.progress.sessionIds.length > 0,
     };
   }
 
@@ -455,7 +461,14 @@ export class JobBook {
     const workflow = this.ready(jobOwner, input, { id: job.id, x, y, runnerId, needs }, options.unready === true);
     const effort = this.chooseEffort(job.agentId ?? runnerId, input.effort, job.effort);
     const extras = this.chooseExtras(job.agentId ?? runnerId, input, job.extras);
+    const moved = job.groupId !== null && runnerId !== job.workflow.runnerId;
+    // The model was chosen among those of the agent before. One that the new agent does not offer goes back to its own.
+    if (moved && input.model === undefined && extras.model !== null) {
+      const models = runnerId === null ? null : (this.host.models?.(runnerId) ?? null);
+      if (models && models.length > 0 && !models.some((each) => each.value === extras.model)) extras.model = null;
+    }
     this.store.updateJob(job.id, { workflow, effort, extras }, this.now());
+    if (moved) this.runner.onRunnerChanged(job.id, runnerId);
     this.runner.refresh();
     return this.store.getJob(job.id)!;
   }

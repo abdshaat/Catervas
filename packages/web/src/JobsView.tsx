@@ -1053,6 +1053,7 @@ function EarlierRuns({ jobId, stamp }: { jobId: string; stamp: string }) {
             <li key={run.id}>
               <button
                 disabled={!run.sessionId && run.reports.length === 0}
+                title={run.chatDeleted ? "The conversation of this run was deleted." : undefined}
                 aria-expanded={!run.sessionId && run.reports.length > 0 ? shown === run.id : undefined}
                 onClick={() => open(run)}
                 className="block w-full rounded-md p-1.5 text-left hover:bg-hover disabled:hover:bg-transparent"
@@ -1064,6 +1065,7 @@ function EarlierRuns({ jobId, stamp }: { jobId: string; stamp: string }) {
                 </span>
                 {run.atStep && run.result !== "done" && <span className="block text-[12px] text-ink-2">Ended at step {run.atStep.number}</span>}
                 {run.reason && <span className="line-clamp-2 block text-[12px] text-ink-2">{run.reason}</span>}
+                {run.chatDeleted && <span className="block text-[12px] text-ink-3">Its conversation was deleted.</span>}
               </button>
               {shown === run.id && (
                 <ol className="mt-1 space-y-2 pl-1.5">

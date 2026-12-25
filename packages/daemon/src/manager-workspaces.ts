@@ -24,7 +24,7 @@ import type { GitHub, RepositoryCheck } from "./github.js";
 import { WorkspaceItems } from "./items.js";
 import { LoopBook } from "./loop-book.js";
 import { JobBook, type JobOwner, type JobShelf } from "./job-book.js";
-import { JobRunner, type CodeResult, type RunThreadWords, type SessionChoices } from "./job-runs.js";
+import { JobRunner, type AfterLimit, type CodeResult, type RunThreadWords, type SessionChoices } from "./job-runs.js";
 import type { ManagerOptions } from "./manager.js";
 import type { GroupView, Holder, RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 import type { ManagerViews } from "./manager-views.js";
@@ -75,6 +75,8 @@ export interface WorkspaceAgents {
   /** Forget every key a deleted job still holds, from when jobs had connectors of their own. */
   forgetJobKeys?(jobId: string): void;
   prompt(agentId: string, sessionId: string, text: string): Promise<void>;
+  /** How the agent stands after a job's run was refused at a usage limit (`runAfterLimit` in the manager). */
+  afterLimit?(agentId: string): Promise<AfterLimit>;
   /**
    * Hand the agent notices from Catervas, named by their numbers, as one message in a conversation. The agent
    * keeps the numbers it accepted and ignores a hand-over of only numbers it has accepted before, so that
@@ -210,6 +212,7 @@ export class WorkspaceManager {
         },
         ...(agents.runThread && { runThread: (agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped", words?: RunThreadWords) => agents.runThread!(agentId, sessionId, name, moment, words) }),
         prompt: (agentId, sessionId, text) => agents.prompt(agentId, sessionId, text),
+        ...(agents.afterLimit && { afterLimit: (agentId: string) => agents.afterLimit!(agentId) }),
         endTurn: (agentId, sessionId) => agents.endTurn(agentId, sessionId),
         say: (agentId, sessionId, message) => agents.append(agentId, sessionId, { type: "error", message }),
         ask: (agentId, sessionId, id, question, options) =>

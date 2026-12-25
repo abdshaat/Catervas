@@ -253,8 +253,8 @@ export class LoopBook {
       effort: job.effort,
       efforts: this.host.efforts(job.loop!.agentId),
       state,
-      run: going ? { ...runView(going), workedMs: this.runner.workedMs(going) } : null,
-      last: last ? runView(last) : null,
+      run: going ? { ...runView(going, this.runner.chatsOf(going)), workedMs: this.runner.workedMs(going) } : null,
+      last: last ? runView(last, this.runner.chatsOf(last)) : null,
       updatedAt: job.updatedAt,
       version: job.version,
     };
@@ -496,7 +496,8 @@ function newId(): string {
   return `w_${Date.now().toString(36)}${randomBytes(5).toString("hex")}`;
 }
 
-function runView(record: JobRunRecord): LoopRunView {
+/** `chats` are the run's conversations that still exist: one that the person deleted is not named any more. */
+function runView(record: JobRunRecord, chats: string[]): LoopRunView {
   const progress = record.progress;
   const loop = progress.loop;
   return {
@@ -511,8 +512,8 @@ function runView(record: JobRunRecord): LoopRunView {
     waitingFor: progress.loop?.pause?.kind ?? null,
     until: loop ? { round: loop.fromRound + loop.rounds - 1, workMs: loop.fromWorkMs + loop.workMs } : { round: progress.pass, workMs: progress.workMs },
     lastSummary: oneLine(roundSummary(progress.reports)),
-    sessionId: progress.sessionIds.at(-1) ?? null,
-    rounds: roundsOf(loop?.roundSessions ?? []).map((each) => ({ ...each, summary: oneLine(roundSummary(progress.reports, each.round)) })),
+    sessionId: chats.at(-1) ?? null,
+    rounds: roundsOf(loop?.roundSessions ?? []).filter((each) => chats.includes(each.sessionId)).map((each) => ({ ...each, summary: oneLine(roundSummary(progress.reports, each.round)) })),
   };
 }
 
