@@ -102,7 +102,7 @@ For Claude Code, the box has the button **Sign in to Claude**, which uses your C
 1. Press **Sign in to Claude**. Anthropic's page opens in a new tab.
 2. Sign in there and approve. Catervas then starts the agent again.
 
-If your browser is on another computer than Catervas, press **Get a code from Claude**. Then paste the code in the box.
+If your browser is on another computer than Catervas, press **Get a code from Claude**. Then paste the code in the box. For an agent in a container, Claude's page always shows a code. See [An agent in a container](#an-agent-in-a-container).
 
 If you pay Anthropic by use, paste an API key in the field below the button instead. It starts with `sk-ant-api`. Make one at platform.claude.com, under API keys. Press **Connect** after you paste it.
 
@@ -139,9 +139,26 @@ The sign-in then shows under **Claude subscription**, named after your account. 
 
 Anthropic ends a sign-in after some weeks. The **Claude Connectors** tab of the agent says so in the last week. Sign in again then.
 
+### An agent in a container
+
+An agent in a container signs in to Claude in the same way, with one more step. Your browser cannot send its answer into the container. So Claude's page shows a code:
+
+1. Press **Sign in to Claude**. Claude's page opens in a new tab.
+2. Sign in there and approve. The page then shows a code.
+3. Copy the code.
+4. Paste the code in the box in Catervas, and press **Continue**.
+
+Copy the whole code. If a part is missing, Catervas shows what Claude says about the code, and you paste the code again in the same box.
+
+The first sign-in of a new agent can wait a minute, while Catervas builds the agent's container image.
+
+Catervas keeps the sign-in in the agent's home folder, which is on your computer and not in the container. As a result, the agent stays signed in when you stop and start it, when Catervas rebuilds its container, and when you restart Catervas. Only a deleted agent loses its sign-in.
+
+Note: A program that runs inside the container can read this sign-in, because the agent's home folder is in the container. A pasted Claude token or API key is different: Catervas keeps it outside the container, and the agent never sees it. For an agent that runs code that you did not review, a pasted token or key is the more careful choice.
+
 ### Claude tokens that you pasted before
 
-A Claude token starts with `sk-ant-oat`. Until December 2026, Catervas asked for one. A token that you saved goes on, and the box **Paste any key** still takes one. An agent in a container still needs a token, because it cannot sign in itself. The command `claude setup-token` prints one. A token does not give an agent the connectors of your Claude account.
+A Claude token starts with `sk-ant-oat`. Until December 2026, Catervas asked for one. A token that you saved goes on, and the box **Paste any key** still takes one. The command `claude setup-token` prints one. A token does not give an agent the connectors of your Claude account.
 
 ## Agents on Cato or Hermes
 

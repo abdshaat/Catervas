@@ -199,8 +199,11 @@ export interface ClaudeConnectorsHost {
   setHostSetting(key: string, value: string): void;
   /** Run one of Claude Code's own commands in the agent's environment. `input` is what it reads. */
   run(agentId: string, args: string[], timeoutMs: number, more?: { env: Record<string, string>; input: string; reply?: (line: string) => string | null | undefined }): Promise<RunResult>;
-  /** Start its sign-in. `pages` is the file that the page to open is written into. */
-  signIn(agentId: string): Promise<{ terminal: AgentTerminal; pages: string }>;
+  /**
+   * Start its sign-in. `pages` is the file that the page to open is written into. It is null for a program that the
+   * person's browser cannot answer, such as one in a container: the page that shows a code is then the page to open.
+   */
+  signIn(agentId: string): Promise<{ terminal: AgentTerminal; pages: string | null }>;
   /** Keep the sign-in in the agent's Model center as one of its sources, at its former place when it had one. Nothing changes when it is there. */
   addSource(agentId: string, account: string | null, place: number | null): void;
   /** Take the sign-in out of the Model center. Answers the place it had in the order, or null. */
@@ -218,7 +221,17 @@ export interface ClaudeConnectorsHost {
 }
 
 interface Live {
-  signingIn: { terminal: AgentTerminal; page: string | null; codePage: string | null; end: (problem: string | null) => void } | null;
+  signingIn: {
+    terminal: AgentTerminal;
+    page: string | null;
+    codePage: string | null;
+    byCode: boolean;
+    /** The code that waits for the program's answer, with what the program printed since it went. */
+    sent: { code: string; printed: string } | null;
+    /** The program's words when it asked again for the code. */
+    codeProblem: string | null;
+    end: (problem: string | null) => void;
+  } | null;
   /** Counts the reads under way. */
   reading: number;
   problem: string | null;
@@ -272,7 +285,14 @@ export class ClaudeConnectors {
       removed: saved.connectors.filter((each) => saved.removed.includes(each.id)).map((each) => ({ id: each.id, name: each.name, service: serviceOf(each, saved.connectors), address: address(each.id) })),
       checkedAt: saved.checkedAt,
       checking: live.reading > 0,
-      signingIn: live.signingIn ? { page: live.signingIn.page, codePage: live.signingIn.codePage } : null,
+      signingIn: live.signingIn
+        ? {
+            page: live.signingIn.page,
+            codePage: live.signingIn.codePage,
+            ...(live.signingIn.byCode && { byCode: true as const }),
+            ...(live.signingIn.codeProblem !== null && { codeProblem: live.signingIn.codeProblem }),
+          }
+        : null,
       problem: live.problem,
       justAdded: live.justAdded,
       nothingNew: live.nothingNew,
@@ -334,26 +354,32 @@ export class ClaudeConnectors {
     let printed = "";
     let known: () => void = () => undefined;
     const page = new Promise<void>((resolve) => (known = resolve));
-    const look = setInterval(() => {
-      const found = pageIn(pages);
-      if (found === null || !live.signingIn || live.signingIn.page !== null) return;
-      live.signingIn.page = found;
-      known();
-      this.host.changed(agentId);
-    }, 100);
+    const look =
+      pages === null
+        ? undefined
+        : setInterval(() => {
+            const found = pageIn(pages);
+            if (found === null || !live.signingIn || live.signingIn.page !== null) return;
+            live.signingIn.page = found;
+            known();
+            this.host.changed(agentId);
+          }, 100);
     const limit = setTimeout(() => state.end("The sign-in took longer than 10 minutes, so Catervas stopped it. Try again."), SIGN_IN_MS);
     limit.unref?.();
     const state = {
       terminal,
       page: null as string | null,
       codePage: null as string | null,
+      byCode: pages === null,
+      sent: null as { code: string; printed: string } | null,
+      codeProblem: null as string | null,
       end: (problem: string | null) => {
         if (live.signingIn !== state) return;
         live.signingIn = null;
         live.problem = problem;
         clearInterval(look);
         clearTimeout(limit);
-        fs.rmSync(pages, { force: true });
+        if (pages !== null) fs.rmSync(pages, { force: true });
         terminal.close();
         known();
         this.host.changed(agentId);
@@ -362,11 +388,26 @@ export class ClaudeConnectors {
     live.signingIn = state;
     terminal.onData((data) => {
       printed = (printed + data).slice(-8192);
+      if (state.sent !== null) {
+        // Claude Code does not end its sign-in for a code that is not whole. It says so and asks again (seen on
+        // 24 December 2026), and without this the person's box would wait for an answer that never comes.
+        state.sent.printed = (state.sent.printed + data).slice(-4096);
+        const refused = askedAgain(state.sent.printed, state.sent.code);
+        if (refused !== null) {
+          state.sent = null;
+          state.codeProblem = refused;
+          this.host.changed(agentId);
+        }
+      }
       if (state.codePage !== null) return;
       // The page is printed on a line of its own, so it is whole once the next line began.
       const found = /(https:\/\/\S+)\r?\n/.exec(stripVTControlCharacters(printed))?.[1];
       if (found === undefined || !isSignInPage(found)) return;
       state.codePage = found;
+      if (state.byCode) {
+        state.page = found;
+        known();
+      }
       this.host.changed(agentId);
     });
     terminal.onExit(() => void this.signInEnded(agentId, state, printed));
@@ -391,6 +432,9 @@ export class ClaudeConnectors {
     const { signingIn } = this.of(agentId);
     if (!signingIn) throw new CatervasError(409, "No sign-in waits for a code. Press Sign in to Claude first.");
     if (/[\s\p{Cc}]/u.test(code)) throw new CatervasError(400, "That is not a code from Claude's page.");
+    // This code waits for its own answer, so the words about the code before it go.
+    signingIn.sent = { code, printed: "" };
+    signingIn.codeProblem = null;
     signingIn.terminal.write(`${code}\r`);
     return this.view(agentId);
   }
@@ -642,6 +686,24 @@ function pageIn(file: string): string | null {
     return null;
   }
   return lines.find(isSignInPage) ?? null;
+}
+
+/** The words with which Claude Code asks for the code that its page shows. */
+const CODE_QUESTION = "Paste code here";
+const NOT_TAKEN = "Claude did not take that code. Copy all of the code from Claude's page, then paste it again.";
+
+/**
+ * What Claude Code said about a code when it asks for the code again, from what it printed since the code went. Null
+ * while it did not ask again: then the code is on its way to Anthropic, and the program ends with the answer. The
+ * terminal repeats the code that it got, and that line is never part of the words.
+ */
+export function askedAgain(printedSince: string, code: string): string | null {
+  const text = stripVTControlCharacters(printedSince);
+  const at = text.lastIndexOf(CODE_QUESTION);
+  // The question on a line of its own, after the line that the code ended.
+  if (at === -1 || !text.slice(0, at).includes("\n")) return null;
+  const lines = text.slice(0, text.lastIndexOf("\n", at)).split(/\r?\n/).map((line) => line.trim());
+  return lines.filter((line) => line !== "" && !line.includes(code)).join(" ") || NOT_TAKEN;
 }
 
 function isSignInPage(address: string): boolean {

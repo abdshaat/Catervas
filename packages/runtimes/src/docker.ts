@@ -1,8 +1,9 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import readline from "node:readline";
 import { readyPty } from "./pty.js";
 import { NODE_COMMAND, type LaunchSpec } from "@catervas/adapters";
 import {
@@ -51,6 +52,41 @@ function docker(args: string[], timeout = 60_000): Promise<Result> {
       const timedOut = error !== null && (error as { killed?: boolean }).killed === true;
       resolve({ code: typeof code === "number" ? code : null, stdout, stderr, ...(timedOut && { timedOut }) });
     });
+  });
+}
+
+/**
+ * The same with something for the command to read, as LocalRuntime.run gives it: `input` whole, and with `reply` the
+ * input stays open, and each line that the command prints is answered until `reply` gives null.
+ */
+function dockerWithInput(args: string[], timeout: number, input: string, reply?: (line: string) => string | null | undefined): Promise<Result> {
+  return new Promise((resolve) => {
+    const child = spawn("docker", args, { stdio: ["pipe", "pipe", "pipe"] });
+    // A command that ends before it read everything is no fault of its own.
+    child.stdin.on("error", () => undefined);
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    if (reply) {
+      child.stdin.write(input);
+      readline.createInterface({ input: child.stdout }).on("line", (line) => {
+        const next = reply(line);
+        if (next === null) child.stdin.end();
+        else if (next !== undefined) child.stdin.write(next);
+      });
+    } else child.stdin.end(input);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, timeout);
+    const finish = (code: number | null, more = "") => {
+      clearTimeout(timer);
+      resolve({ code: timedOut ? null : code, stdout, stderr: stderr + more, ...(timedOut && { timedOut }) });
+    };
+    child.on("error", (error) => finish(null, error.message));
+    child.on("close", (code) => finish(code));
   });
 }
 
@@ -535,10 +571,13 @@ export class DockerRuntime implements RuntimeDriver {
     };
   }
 
-  /** Arguments for a short-lived container with the agent's folders, for one command or a terminal. */
-  private async oneOff(agent: AgentSpec, env: Record<string, string>, cwd: string): Promise<string[]> {
+  /**
+   * Arguments for a short-lived container with the agent's folders, for one command or a terminal. With `install`
+   * its image holds the harness, also for an agent that never started.
+   */
+  private async oneOff(agent: AgentSpec, env: Record<string, string>, cwd: string, install?: string[]): Promise<string[]> {
     await this.prepare(agent);
-    const image = await this.imageFor(agent);
+    const image = install ? await this.ensureImage(agent, install) : await this.imageFor(agent);
     const network = await this.ensureNetwork(agent);
     return [
       "run", "--rm", "--init",
@@ -560,14 +599,18 @@ export class DockerRuntime implements RuntimeDriver {
   }
 
   async run(agent: AgentSpec, command: string, args: string[], options: RunOptions): Promise<RunResult> {
-    const base = await this.oneOff(agent, options.env ?? {}, this.inside(agent, options.cwd));
+    const base = await this.oneOff(agent, options.env ?? {}, this.inside(agent, options.cwd), options.install);
     // Named, so that a command that runs too long can be stopped: stopping the docker command alone leaves the
     // container running.
     const name = `catervas-run-${agent.id.toLowerCase().replace(/[^a-z0-9_.-]/g, "")}-${randomBytes(4).toString("hex")}`;
     const limit = options.timeoutMs ?? 10 * 60_000;
     const remove = () => void docker(["rm", "-f", name], 30_000);
     options.signal?.addEventListener("abort", remove, { once: true });
-    const result = await docker([base[0]!, "--name", name, ...base.slice(1), command, ...args], limit);
+    const result =
+      options.input === undefined
+        ? await docker([base[0]!, "--name", name, ...base.slice(1), command, ...args], limit)
+        : // Docker hands the command what it reads only when it is asked to keep the input open.
+          await dockerWithInput([base[0]!, "--name", name, "-i", ...base.slice(1), command, ...args], limit, options.input, options.reply);
     options.signal?.removeEventListener("abort", remove);
     // Docker passes the stop on to the container, so the command may end with the signal's own code (143) rather
     // than none; the time limit decides either way.
@@ -589,28 +632,46 @@ export class DockerRuntime implements RuntimeDriver {
     const program = options.run
       ? [options.run.command === NODE_COMMAND ? "node" : options.run.command, ...options.run.args]
       : ["bash"];
-    const args = (await this.isRunning(agent))
-      ? [
-          "exec", "-it", "-w", WORKSPACE,
-          ...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
-          this.container(agent), ...program,
-        ]
-      : await this.oneOff(agent, options.env, WORKSPACE).then(([run, ...rest]) => [
-          run!,
-          "-it",
-          ...rest,
-          ...program,
-        ]);
+    const container = this.container(agent);
+    const mark = randomBytes(6).toString("hex");
+    // Stopping the docker command on this machine does not stop the program in the container (seen on 24 December
+    // 2026: each cancelled sign-in left its program behind). So a closed terminal stops its program by itself: in
+    // the agent's container by the number that the program wrote down, and a short-lived container as a whole.
+    let stop: () => void;
+    let args: string[];
+    if (await this.isRunning(agent)) {
+      const pidFile = `/tmp/catervas-terminal-${mark}.pid`;
+      args = [
+        "exec", "-it", "-w", WORKSPACE,
+        ...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
+        // The program starts also when its number cannot be written down.
+        container, "sh", "-c", 'echo $$ > "$0"; exec "$@"', pidFile, ...program,
+      ];
+      stop = () => void docker(["exec", container, "sh", "-c", 'kill -HUP "$(cat "$0")" 2>/dev/null; rm -f "$0"', pidFile], 30_000);
+    } else {
+      const name = `catervas-term-${agent.id.toLowerCase().replace(/[^a-z0-9_.-]/g, "")}-${mark}`;
+      const [run, ...rest] = await this.oneOff(agent, options.env, WORKSPACE, options.install);
+      args = [run!, "-it", "--name", name, ...rest, ...program];
+      stop = () => void docker(["rm", "-f", name], 30_000);
+    }
     const terminal = readyPty().spawn("docker", args, {
       name: "xterm-256color",
       cols: options.cols,
       rows: options.rows,
       env: this.hostEnv as Record<string, string>,
     });
+    let ended = false;
+    const exits: (() => void)[] = [];
+    terminal.onExit(() => {
+      ended = true;
+      for (const listener of exits) listener();
+    });
     return {
       write: (data) => terminal.write(data),
       resize: (cols, rows) => terminal.resize(Math.max(cols, 2), Math.max(rows, 2)),
       close: () => {
+        // A program that ended by itself left nothing, and its number can belong to another program by now.
+        if (!ended) stop();
         try {
           terminal.kill();
         } catch {
@@ -618,7 +679,7 @@ export class DockerRuntime implements RuntimeDriver {
         }
       },
       onData: (listener) => void terminal.onData(listener),
-      onExit: (listener) => void terminal.onExit(() => listener()),
+      onExit: (listener) => void exits.push(listener),
     };
   }
 }

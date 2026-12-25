@@ -44,9 +44,12 @@ export interface ClaudeConnectorsView {
   checking: boolean;
   /**
    * A sign-in that waits for the person, with Anthropic's pages once they are known. `page` hands the sign-in back by
-   * itself to a program on this computer. `codePage` shows a code instead, for a browser on another computer.
+   * itself to a program on this computer. `codePage` shows a code instead, for a browser on another computer. With
+   * `byCode`, the agent's program cannot take the answer of a page, as in a container: `page` is the page that shows
+   * a code, and the person pastes that code. `codeProblem` holds the program's words when it asked again for the
+   * code, for example for one that is not whole: the sign-in goes on, and the person pastes once more.
    */
-  signingIn: { page: string | null; codePage: string | null } | null;
+  signingIn: { page: string | null; codePage: string | null; byCode?: true; codeProblem?: string } | null;
   /** What went wrong last, in words for the person. */
   problem: string | null;
   /** The connectors that the person's last visit to claude.ai from this tab switched on, by the names of their services. */
