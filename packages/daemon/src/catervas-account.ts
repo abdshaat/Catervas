@@ -130,10 +130,22 @@ export class CatervasAccount {
     return (await this.signed("POST", "/dashboard/key", JSON.stringify({ channel })).catch(() => null))?.ok === true;
   }
 
+  /**
+   * The browsers that may reach this computer. An empty list means that none may, and each connected one is then
+   * refused. Null means that nobody can say now, so a browser loses its connection only and can come back by itself.
+   */
   async dashboardDevices() {
     const computer = this.computer;
-    const response = await this.signed("GET", "/browser-access").catch(() => null);
-    if (response?.status === 403 || response?.status === 404 || response?.status === 401) return [];
+    const ask = () => this.signed("GET", "/browser-access").catch(() => null);
+    let response = await ask();
+    // One lost answer must not end a conversation.
+    if (!response || response.status >= 500) response = await ask();
+    if (response?.status === 401) {
+      // The clock of this computer is wrong, such as after a sleep. That says nothing about the browser.
+      const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+      return error === "late" ? null : [];
+    }
+    if (response?.status === 403 || response?.status === 404) return [];
     if (!response?.ok || !computer || computer !== this.computer) return null;
     const data = (await response.json()) as { devices?: { id: string; name: string; channel: string }[]; dashboardRelay?: string };
     return computer === this.computer && data.dashboardRelay && Array.isArray(data.devices) ? data.devices : null;
