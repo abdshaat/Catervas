@@ -37,7 +37,7 @@ describe("the text of a page, kept in memory", () => {
   it("is written once for many searches, whatever their words", () => {
     make("Refunds", "The refund goes out in March.");
     make("Parking", "Leave the van behind the shop.");
-    expect(names("refund van")).toEqual(["Parking", "Refunds"]);
+    expect(names("refund van")).toEqual(["Refunds", "Parking"]);
     const blocks = vi.spyOn(store.pages, "blocks");
     try {
       expect(names("refund")).toEqual(["Refunds"]);

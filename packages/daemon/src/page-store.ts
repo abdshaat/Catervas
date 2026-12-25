@@ -271,13 +271,10 @@ export class PageStore {
    * search looks through first, so that only a page that holds the words is turned into Markdown.
    */
   storedTextIn(groupId: string, pageIds: string[]): Map<string, string> {
-    if (pageIds.length === 0) return new Map();
-    const rows = this.db
-      .prepare(
-        `SELECT b.page_id, b.hash, o.data FROM page_blocks b JOIN page_objects o ON o.group_id = ? AND o.hash = b.hash
-         WHERE b.page_id IN (SELECT value FROM json_each(?))`,
-      )
-      .all(groupId, JSON.stringify(pageIds)) as { page_id: string; hash: string; data: Buffer }[];
+    const read = this.db.prepare(
+      `SELECT b.page_id, b.hash, o.data FROM page_blocks b JOIN page_objects o ON o.group_id = ? AND o.hash = b.hash WHERE b.page_id = ?`,
+    );
+    const rows = pageIds.flatMap((pageId) => read.all(groupId, pageId) as { page_id: string; hash: string; data: Buffer }[]);
     const unpacked = new Map<string, string>();
     const out = new Map<string, string>();
     for (const row of rows) {
