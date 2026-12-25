@@ -6,7 +6,7 @@ import { store, useCatervas } from "./store";
 import { Button, EmptyNote } from "./ui";
 
 /**
- * The workspace's record of what its agents did, and as which account (card kcard_0ccf1ad774): the pages and cards they
+ * The workspace's record of what its agents did, and as which account: the pages and cards they
  * changed, the services they used, and their pushes and pull requests on GitHub. A person can show it to a client, as
  * proof that the workspace's agent worked only with this workspace's own things.
  */

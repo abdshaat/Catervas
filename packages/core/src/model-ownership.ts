@@ -1,5 +1,5 @@
 /**
- * An agent has no model account of its own (owner, 13 December 2026; MVP epic, card kcard_f6982c9a1b): every key,
+ * An agent has no model account of its own (owner, 13 December 2026): every key,
  * sign-in and endpoint comes from the workspace's Model center. This checks a request body for an agent, wherever it
  * hides one, so that the service can refuse it however the request arrived, and not only through the dashboard.
  */

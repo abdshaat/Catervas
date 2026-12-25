@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { workspaceInstructions, workspaceTools, type WorkspaceOffers } from "../src/workspace-mcp.js";
 import { JOBS_TEXT } from "../src/jobs-mcp.js";
-import { CALENDAR_INSTRUCTIONS as GOOGLE_INSTRUCTIONS, CALENDAR_TOOLS as GOOGLE_TOOLS } from "../src/google-calendar.js";
-import { OUTLOOK_INSTRUCTIONS, OUTLOOK_TOOLS } from "../src/outlook-calendar.js";
-import { SLACK_INSTRUCTIONS, SLACK_TOOLS } from "../src/slack-messages.js";
 
 /*
  * Claude Code cuts what a connector says at fixed lengths, and the agent sees only the text before the cut
@@ -37,9 +34,6 @@ const CONNECTORS: Connector[] = [
   })),
   { label: "catervas-jobs", instructions: JOBS_TEXT.instructions(false), tools: JOBS_TEXT.tools(false) as readonly Tool[] },
   { label: "catervas-jobs (loops)", instructions: JOBS_TEXT.instructions(true), tools: JOBS_TEXT.tools(true) as readonly Tool[] },
-  { label: "Google Calendar", instructions: GOOGLE_INSTRUCTIONS, tools: GOOGLE_TOOLS as readonly Tool[] },
-  { label: "Outlook Calendar", instructions: OUTLOOK_INSTRUCTIONS, tools: OUTLOOK_TOOLS as readonly Tool[] },
-  { label: "Slack", instructions: SLACK_INSTRUCTIONS, tools: SLACK_TOOLS as readonly Tool[] },
 ];
 
 /** The names of a connector's tools and of their arguments, which its instructions may mention. */

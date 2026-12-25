@@ -44,14 +44,14 @@ export interface Draft {
   /** Instead of a time: wake every this many minutes on the days, for a job made only of Run code steps. Null for a time. */
   everyMinutes?: number | null;
   /**
-   * For a job that wakes each time a card lands in a column instead of on a schedule (card kcard_716c18fa97), that
+   * For a job that wakes each time a card lands in a column instead of on a schedule, that
    * column's name; null for a job on a schedule.
    */
   cardColumn?: string | null;
   /** Its limit of runs in an hour, kept as the job had it. */
   cardPerHour?: number;
   /**
-   * For a job that wakes each time someone comments on a pull request (card kcard_716c18fa97): the repository, or null
+   * For a job that wakes each time someone comments on a pull request: the repository, or null
    * for every one connected to the workspace, and its limit of runs in an hour. Null or left out for other jobs.
    */
   pullRequestComment?: { repository: string | null; perHour: number } | null;
@@ -60,8 +60,7 @@ export interface Draft {
   effort: string;
   /** The job's own model, or null for the agent's. */
   model: string | null;
-  /** Connectors and skills from the shelf, by name, given to its runs alone. */
-  connectors: string[];
+  /** Skills from the shelf, by name, given to its runs alone. */
   skills: string[];
   steps: DraftStep[];
 }
@@ -78,7 +77,6 @@ export interface DraftSource {
   effort: string;
   /** Left out by a job read before jobs had them. */
   model?: string | null;
-  connectors?: string[];
   skills?: string[];
   steps: JobStepInput[];
 }
@@ -173,7 +171,6 @@ export function draftOf(source: DraftSource): Draft {
     runner: source.agent?.id ?? null,
     effort: source.effort,
     model: source.model ?? null,
-    connectors: source.connectors ?? [],
     skills: source.skills ?? [],
     steps,
   };
@@ -181,7 +178,7 @@ export function draftOf(source: DraftSource): Draft {
 
 /** A new job's draft: one empty task. */
 export function emptyDraft(runner: string | null): Draft {
-  return { name: "", days: [1, 2, 3, 4, 5], time: "09:00", runner, effort: "low", model: null, connectors: [], skills: [], steps: [newStep("task")] };
+  return { name: "", days: [1, 2, 3, 4, 5], time: "09:00", runner, effort: "low", model: null, skills: [], steps: [newStep("task")] };
 }
 
 /** The steps of a draft in the form the daemon saves. */
@@ -528,7 +525,6 @@ export function sameDraft(a: Draft, b: Draft): boolean {
     runner: draft.runner,
     effort: draft.effort,
     model: draft.model,
-    connectors: draft.connectors,
     skills: draft.skills,
     steps: stepsToSave(draft),
   });
@@ -563,7 +559,7 @@ export function jobLine(
 
 /**
  * When the draft wakes, in the form the daemon saves: its days and time, the column a card lands in, the pull request
- * comments (card kcard_716c18fa97).
+ * comments.
  */
 export function wakeToSave(
   draft: Pick<Draft, "days" | "time" | "everyMinutes" | "cardColumn" | "cardPerHour" | "pullRequestComment">,
@@ -578,4 +574,9 @@ export function wakeToSave(
   if (draft.cardColumn != null) return { card: { column: draft.cardColumn.trim(), perHour: draft.cardPerHour ?? 20 } };
   if (draft.everyMinutes) return { schedule: { days: draft.days, everyMinutes: draft.everyMinutes } };
   return { schedule: { days: draft.days, time: draft.time } };
+}
+
+/** How a job that wakes for pull request comments reads: "When someone comments on a pull request in catervas/website". */
+export function pullRequestCommentWords(wake: { repository?: string | null }): string {
+  return `When someone comments on a pull request${wake.repository ? ` in ${wake.repository}` : ""}`;
 }

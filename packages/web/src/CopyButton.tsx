@@ -22,7 +22,7 @@ export function CopyButton({
       dense
       icon={copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
       aria-label={copied ? "Copied" : label}
-      title={copied ? "Copied" : `Copy “${text}”`}
+      title={copied ? "Copied" : text.length > 200 ? label : `Copy “${text}”`}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);

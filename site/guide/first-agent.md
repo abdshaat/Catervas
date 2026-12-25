@@ -2,9 +2,11 @@
 
 ## The first question, and your checklist
 
-A new Catervas opens on the [quick start](/guide/quick-start). If you press **Set up step by step** there, Catervas first shows **Welcome to Catervas**. On that page, you can sign in to an optional [Catervas account](/guide/catervas-account) or press **Continue without an account**.
+A new installation opens **Welcome to Catervas**. Sign in to your [Catervas account](/guide/catervas-account) or select **Continue without an account**.
 
-The next page is **Set up your first project**. Every project gets its own workspace and its own agent, so give each product or client a project of its own. The page has three parts:
+To choose the project type and connect GitHub, select **Set up step by step** on [Quick Start](/guide/quick-start). To return before you create the project, select **Back to Quick Start**.
+
+The longer setup starts on **Set up your first project**. Every project gets its own workspace and its own agent, so give each product or client a project of its own. The page has three parts:
 
 1. **What is the project called?** Type the name of one product or one client, such as "Catervas website". The workspace takes this name, and you can rename it later.
 2. **What kind of project is it?** Choose one of six kinds: **Software product**, **Financial management**, **Content generation**, **Marketing**, **Client work** or **Something else**. The first four are [ready-made spaces](/guide/workspaces#ready-made-spaces): the workspace starts with starter pages, a ready-made set of skills and connectors, and a job for that kind of work.
@@ -76,12 +78,12 @@ Type in the box at the bottom of the chat and press Enter. The agent's replies, 
 ## What to do next
 
 - [Connect GitHub](/guide/github) so the agent can work on your repositories as its own GitHub account.
-- [Add connectors and skills](/guide/connectors-and-skills), such as Notion or a code review skill.
+- [Connect a service or add a skill](/guide/connectors-and-skills), such as Notion or a code review skill.
 - [Choose how often it asks for permission](/guide/chat-and-approvals#approvals).
 
 ## Other ways to make an agent
 
-**Duplicate** an existing agent from its ⋯ menu. The copy has the same settings, connectors and skills, with a new history and an empty project folder. Catervas does not copy sign-ins made in the browser, so the copy signs in for itself.
+**Duplicate** an existing agent from its ⋯ menu. The copy has the same settings and skills, with a new history and an empty project folder. Catervas does not copy sign-ins made in the browser, so the copy signs in for itself.
 
 **Start from a saved file.** You can save any agent as a file from its Settings, under **Manage**, with **Save as a file**. The file holds the agent's settings, connectors and skills, and never a key or a sign-in. To make an agent from the file, choose **Start from a saved file** on the first screen, or **From a saved file** under New.
 

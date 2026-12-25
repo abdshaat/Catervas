@@ -1,17 +1,11 @@
 import { Check } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { AgentView } from "@catervas/daemon";
 import type { ChatAnswer } from "@catervas/core";
 import type { ChatItem } from "./chatLogic";
 import { canSendAnswers, oneClickAnswer, answeredWords, type Draft } from "./chatQuestionsLogic";
-import { ServiceLogo } from "./Catalog";
-import { store, useCatervas } from "./store";
+import { store } from "./store";
 import { Button } from "./ui";
-
-/** How long the card waits between its tries to send its own answer after a sign-in. */
-const SIGN_IN_CHECK_MS = 3000;
-/** How many times the card tries to send its own answer after a sign-in, a few seconds apart. */
-const SIGN_IN_SEND_TRIES = 10;
 
 /**
  * A card of questions the agent asked inside its chat with ask_in_chat (owner, 26 November 2026): choices to
@@ -34,9 +28,6 @@ export function ChatQuestions({
   /** False on Waiting on you, so that "Open the conversation" finds the chat's own card, not this copy. */
   marked?: boolean;
 }) {
-  if (item.questions.length === 1 && item.questions[0]!.kind === "sign-in" && item.questions[0]!.connector) {
-    return <SignInQuestion item={item} agent={agent} sessionId={sessionId} shared={shared} marked={marked} />;
-  }
   return <QuestionsCard item={item} agent={agent} sessionId={sessionId} shared={shared} marked={marked} />;
 }
 
@@ -193,155 +184,3 @@ function answersOf(drafts: readonly Draft[]): ChatAnswer[] {
   return drafts.map((draft) => ({ picked: draft.picked, own: draft.own.trim() === "" ? null : draft.own.trim() }));
 }
 
-/**
- * A card that asks the person to sign in to one of the agent's connectors, from ask_to_sign_in (owner, 8 December
- * 2026). Sign in opens the service's own page in a new tab, as the Connectors tab does. Once the connector says it is
- * signed in, the card answers "I signed in" by itself; the person can also answer that, or "Not now", by hand.
- */
-function SignInQuestion({
-  item,
-  agent,
-  sessionId,
-  shared,
-  marked,
-}: {
-  item: Extract<ChatItem, { kind: "questions" }>;
-  agent: Pick<AgentView, "id" | "name">;
-  sessionId: string;
-  shared: boolean;
-  marked: boolean;
-}) {
-  const question = item.questions[0]!;
-  const connector = question.connector!;
-  const [done, notNow] = [question.choices[0] ?? "I signed in", question.choices[1] ?? "Not now"];
-  const state = useCatervas();
-  const full = state.agents.find((each) => each.id === agent.id);
-  const signedIn = full?.connectors.find((each) => each.name === connector.name && each.inherited === connector.workspace)?.signedIn === true;
-  // A card for a library service the agent did not hold when it asked adds it first (card kcard_8d973d82e8). What the
-  // agent holds now decides, so that a second press after an add that worked only signs in.
-  const held = full?.connectors.some((each) => each.name === connector.name);
-  const adds = connector.add === true && held === false;
-  const [opening, setOpening] = useState(false);
-  const [watching, setWatching] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const answered = item.answers !== undefined;
-  const sent = useRef(false);
-
-  /**
-   * Send the answer. The answer that the card sends by itself after a sign-in is tried a few times: on a person's own
-   * computer Catervas restarts the agent as soon as the sign-in works, and a message cannot reach it until it is back.
-   */
-  async function send(choice: string, tries = 1) {
-    if (sent.current) return;
-    sent.current = true;
-    setSending(true);
-    setProblem(null);
-    let failed: string | null = null;
-    for (let attempt = 1; attempt <= tries; attempt++) {
-      failed = await store.answerQuestions(agent.id, sessionId, item.id, [{ picked: [choice], own: null }]);
-      // An answer that Catervas refused for good, such as one given already in another place, is not tried again.
-      if (failed === null || attempt === tries || /already been answered|no longer waiting/.test(failed)) break;
-      await new Promise((settle) => setTimeout(settle, SIGN_IN_CHECK_MS));
-    }
-    setSending(false);
-    if (failed !== null) {
-      sent.current = false;
-      setProblem(failed);
-    }
-  }
-
-  // The sign-in begun on this card is done: the agent is told at once, so that it goes on. A connector that already
-  // showed as signed in when the button was pressed, as for a sign-in to do again, must first show as not signed in,
-  // so that opening the tab alone never answers for the person.
-  const wasSignedIn = useRef(false);
-  useEffect(() => {
-    if (watching && !signedIn) wasSignedIn.current = false;
-    if (watching && signedIn && !answered && !wasSignedIn.current) {
-      setWatching(false);
-      void send(done, SIGN_IN_SEND_TRIES);
-    }
-    // send is the same function in effect on every render; only these values decide.
-  }, [watching, signedIn, answered]);
-
-  async function signIn() {
-    setProblem(null);
-    if (adds) {
-      // On a person's own computer the library's entry is put on the shelf, given to the agent, and signed in to, with
-      // the tab opened at once as on the Connectors tab.
-      const entry = state.catalog.find((each) => each.name === connector.name);
-      if (!entry) return setProblem(`${connector.title} is not in Catervas Skills & Connectors here. Add it on the agent's Connectors tab.`);
-      setOpening(true);
-      const added = await store.connectFromCatalog(agent.id, entry, {});
-      setOpening(false);
-      if (!added) return;
-      wasSignedIn.current = false;
-      setWatching(true);
-      return;
-    }
-    setOpening(true);
-    await store.signIn(connector.workspace && full?.group ? full.group.id : agent.id, connector.name);
-    setOpening(false);
-    wasSignedIn.current = signedIn;
-    setWatching(true);
-  }
-
-  if (answered) {
-    const picked = item.answers![0]?.picked[0];
-    const by = shared && item.answeredBy ? `${item.answeredBy}: ` : "";
-    return (
-      <p className="flex items-center gap-1.5 text-[13px] text-ink-2">
-        <Check size={14} aria-hidden className="shrink-0" />
-        <span className="min-w-0 [overflow-wrap:anywhere]">
-          {by}
-          {picked ? `${connector.title}: ${picked}` : answeredWords(item.questions)}
-        </span>
-      </p>
-    );
-  }
-
-  if (item.passed) {
-    return <p className="text-[13px] text-ink-3 [overflow-wrap:anywhere]">You replied in the chat instead of signing in to {connector.title}</p>;
-  }
-
-  return (
-    <div role="group" aria-label={`${agent.name} asks you to sign in to ${connector.title}`} data-question={marked ? item.id : undefined} className="panel pop-in border-line-mid px-4 py-3.5 text-[13px] shadow-xs">
-      <div className="flex items-start gap-3">
-        <ServiceLogo name={connector.name} size={36} />
-        <div className="min-w-0 flex-1">
-          <p className="text-ink-2">
-            <span className="font-medium text-ink">{agent.name}</span> asks you to sign in to <span className="font-medium text-ink">{connector.title}</span>
-            {connector.workspace ? " for the whole workspace" : ""}
-          </p>
-          <p className="mt-1 text-pretty whitespace-pre-wrap [overflow-wrap:anywhere]">{question.question}</p>
-        </div>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button variant="primary" onClick={() => void signIn()} disabled={opening || sending} aria-busy={opening}>
-          {adds ? `Add and sign in to ${connector.title}` : signedIn ? `Sign in to ${connector.title} again` : `Sign in to ${connector.title}`}
-        </Button>
-        <Button variant={signedIn ? "plain" : "quiet"} onClick={() => void send(done, SIGN_IN_SEND_TRIES)} disabled={sending}>
-          {done}
-        </Button>
-        <Button variant="quiet" onClick={() => void send(notNow)} disabled={sending}>
-          {notNow}
-        </Button>
-      </div>
-      {adds && (
-        <p className="mt-2 text-[12px] text-ink-3">
-          This gives {agent.name} {connector.title} first. {agent.name} can use {connector.title} after its next start.
-        </p>
-      )}
-      {watching && !signedIn && (
-        <p role="status" className="mt-2 text-[12px] text-ink-3">
-          Finish the sign-in in the new tab. {agent.name} hears of it by itself.
-        </p>
-      )}
-      {problem && (
-        <p role="alert" className="mt-2 text-[12px] text-fail-ink">
-          {problem}
-        </p>
-      )}
-    </div>
-  );
-}

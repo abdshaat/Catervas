@@ -7,7 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 /**
- * A controlled list workload for the improvement tests (card kcard_9871f621fb): a small expense application in a real
+ * A controlled list workload for the improvement tests: a small expense application in a real
  * git repository, with one commit for each version of the code that lists the expenses. measure() serves 50 fixed
  * expenses, runs one commit's list code against them, counts the requests it made, and gives a digest of the rows it
  * returned, as an agent does in a clean copy before it records a measurement.

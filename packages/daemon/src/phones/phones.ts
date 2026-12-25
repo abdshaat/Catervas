@@ -1,3 +1,4 @@
+import { DashboardHost } from "./dashboard-host.js";
 import WebSocket from "ws";
 import { CLOSED, keyCode, makeSecret, pairingKeyOf, pairingText, ticketHashOf, ticketOf, toBase64url, type PairAnswer, type PairAsk } from "@catervas/remote";
 import type { AccountPhone, AccountView, CatervasAccount } from "../catervas-account.js";
@@ -71,6 +72,11 @@ export interface PhonesView {
 }
 
 export interface PhonesOptions {
+  browserAccess?: {
+    store: Pick<import("../store-account.js").AccountData, "browserReceipt" | "claimBrowserAction" | "takeBrowserAction" | "finishBrowserAction">;
+    group(id: string): boolean;
+    agent(id: string): boolean;
+  };
   vault: Secrets;
   account: CatervasAccount;
   /** The relay's address, or null where phones are switched off. Left out, the address the account service tells. */
@@ -93,6 +99,7 @@ export interface PhonesOptions {
 
 export class Phones {
   private readonly book: PhoneBook;
+  private readonly dashboard: DashboardHost;
   private readonly link: RelayLink;
   private readonly now: () => number;
   private pairing: { secret: Uint8Array; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -118,6 +125,11 @@ export class Phones {
 
   constructor(private readonly options: PhonesOptions) {
     this.book = new PhoneBook(options.vault);
+    this.dashboard = new DashboardHost(options,{
+      answer:(method,path,body)=>this.answer(method,path,body),
+      answerOnce:(id,once,method,path,body)=>this.answerOnce(id,once,method,path,body),
+      live:(message,end)=>this.live(message,end),
+    });
     this.now = options.now ?? Date.now;
     this.link = new RelayLink(
       {
@@ -159,7 +171,8 @@ export class Phones {
 
   /** Ask once whether phones are open for this account, unless that is known. Settings asks again each time it opens. */
   private async learnRelay(): Promise<void> {
-    if (this.started && this.options.relay === undefined && this.options.account.computer !== null && this.relay === null) await this.askAccount();
+    if (this.started && this.options.account.computer !== null &&
+      ((this.options.relay === undefined && this.relay === null) || this.options.account.view().dashboard)) await this.askAccount();
   }
 
   /** The account service's list of phones: take in the new ones that signed in, and let go of the ones that left. */
@@ -294,6 +307,7 @@ export class Phones {
 
   close(): void {
     this.closed = true;
+    this.dashboard.close();
     if (this.looks) clearInterval(this.looks);
     if (this.askLater) clearTimeout(this.askLater);
     if (this.pairing) clearTimeout(this.pairing.timer);

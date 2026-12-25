@@ -1,5 +1,5 @@
 /**
- * The adapters of the key providers (MVP epic, card kcard_da198436f6): Anthropic, OpenAI, OpenRouter and any
+ * The adapters of the key providers: Anthropic, OpenAI, OpenRouter and any
  * OpenAI-compatible custom endpoint, each behind the provider contract of model-provider.ts. An adapter proves two
  * separate things with real requests: that the key signs in, and that the model called a tool with the right
  * arguments. The HTTP client is passed in, so tests use a fixture server.
@@ -16,25 +16,6 @@ export type HttpFetch = (url: string, init: { method: string; headers: Record<st
 const PROBE_TOOL = "record_word";
 const PROBE_WORD = "catervas";
 const PROBE_PROMPT = `Call the ${PROBE_TOOL} tool with the word "${PROBE_WORD}". Do not answer in text.`;
-
-export class EndpointError extends Error {}
-
-/** The address of a custom endpoint, checked: https, or http only on the person's own computer; no login in it. */
-export function checkEndpointUrl(raw: string, options: { allowLocalHttp?: boolean } = {}): string {
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    throw new EndpointError("The endpoint's address is not a web address.");
-  }
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (url.protocol !== "https:" && !(options.allowLocalHttp && local && url.protocol === "http:")) {
-    throw new EndpointError("The endpoint must use https.");
-  }
-  if (url.username !== "" || url.password !== "") throw new EndpointError("The endpoint's address must not hold a name or password.");
-  if (url.search !== "" || url.hash !== "") throw new EndpointError("The endpoint's address must not hold a query or fragment.");
-  return url.toString().replace(/\/+$/, "");
-}
 
 async function send(http: HttpFetch, url: string, headers: Record<string, string>, body?: unknown): Promise<{ status: number; json: any; text: string }> {
   const response = await http(url, { method: body === undefined ? "GET" : "POST", headers: { "content-type": "application/json", ...headers }, ...(body !== undefined && { body: JSON.stringify(body) }) });
@@ -128,29 +109,3 @@ export const anthropicAdapter = (http: HttpFetch, model = "claude-haiku-5-5"): P
 export const openAiAdapter = (http: HttpFetch, model = "gpt-4o-mini"): ProviderAdapter => adapterFor(openAiStyle("openai-chat", "https://api.openai.com/v1", model), http, false);
 
 export const openRouterAdapter = (http: HttpFetch, model = "openai/gpt-4o-mini"): ProviderAdapter => adapterFor(openAiStyle("openrouter", "https://openrouter.ai/api/v1", model), http, false);
-
-/** A custom OpenAI-compatible endpoint. The address is checked here, and the key goes nowhere else. */
-export function customEndpointAdapter(http: HttpFetch, endpoint: string, model: string, options: { allowLocalHttp?: boolean } = {}): ProviderAdapter {
-  const base = checkEndpointUrl(endpoint, options);
-  return adapterFor(openAiStyle("openai-compatible-custom", base, model), http, false);
-}
-
-/** The protocol each kind of key goes with. A key is only checked against its own provider. */
-export const PROTOCOL_OF_KEY_KIND: Readonly<Record<string, ModelProtocol>> = {
-  anthropic: "anthropic-messages",
-  openai: "openai-chat",
-  openrouter: "openrouter",
-  google: "google-gemini",
-};
-
-/**
- * Whether a request may use a stored key: it must be this workspace's own, and meant for the protocol asked.
- * The refusal says nothing of the key, nor of whether another workspace has one.
- */
-export function checkKeyBinding(
-  stored: { workspaceId: string; protocol: ModelProtocol } | null,
-  request: { workspaceId: string; protocol: ModelProtocol },
-): void {
-  if (!stored || stored.workspaceId !== request.workspaceId) throw new EndpointError("There is no such model access in this workspace.");
-  if (stored.protocol !== request.protocol) throw new EndpointError("This key belongs to another provider.");
-}

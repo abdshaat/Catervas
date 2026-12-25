@@ -7,7 +7,7 @@ import { FakeGitHub } from "./fakes.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
 /*
- * Card kcard_716c18fa97: a job of a workspace can wake each time someone comments on a pull request of the workspace's
+ * A job of a workspace can wake each time someone comments on a pull request of the workspace's
  * repositories. Catervas asks GitHub for new comments, and counts only those from people GitHub ties to the
  * repository (owner, organisation member, invited person), never one from the workspace's own GitHub account.
  */

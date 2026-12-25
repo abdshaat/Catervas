@@ -234,3 +234,13 @@ export async function treeSitterParser(): Promise<CodeParser> {
     },
   };
 }
+
+/** A parser of one grammar, such as "tsx", for the daemon's life. A design system reads its React code with it (react-code.ts). */
+export async function sitterParser(grammar: string): Promise<Parser> {
+  const { sitter, language: load } = await loadSitter();
+  const language = await load(grammar);
+  if (!language) throw new Error(`The grammar "${grammar}" could not be loaded.`);
+  const parser: Parser = new sitter.Parser();
+  parser.setLanguage(language);
+  return parser;
+}

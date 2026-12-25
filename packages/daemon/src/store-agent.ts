@@ -442,13 +442,6 @@ export class AgentData {
     return row ? toThreadRequest(row) : null;
   }
 
-  /** Every request of the agent with a pull request that is not merged or closed yet, for the check with GitHub. */
-  threadRequestsWithOpenPullRequests(agentId: string): ThreadRequest[] {
-    return this.threadRequests(agentId).filter(
-      (request) => request.code && request.state !== "closed" && request.state !== "settled" && request.pullRequests.some((pull) => pull.state === "open" || pull.state === "draft"),
-    );
-  }
-
   insertThreadRequest(request: ThreadRequest): void {
     this.db
       .prepare(
@@ -601,13 +594,6 @@ export class AgentData {
     this.db
       .prepare(`UPDATE sessions SET epoch = ? WHERE agent_id = ? AND id = ?`)
       .run(epoch, agentId, id);
-  }
-
-  /** A conversation opened afresh in the harness, under the same id of Catervas's own, in this run of the agent. */
-  setSessionHarness(agentId: string, id: string, harnessSessionId: string, epoch: number): void {
-    this.db
-      .prepare(`UPDATE sessions SET harness_session_id = ?, epoch = ? WHERE agent_id = ? AND id = ?`)
-      .run(harnessSessionId, epoch, agentId, id);
   }
 
   /** Returns false when an event with this number is already stored. */
@@ -800,12 +786,11 @@ export class AgentData {
     ).map(toEvent);
   }
 
-
   /** The conversation in which an agent talks to one teammate, or to the team in general when the peer is empty. */
   /**
    * Take a conversation's running total of what its model use cost, as its program just reported it, and answer the
    * part that is new since the last report. A total below the last one means the program started counting again, as
-   * after a restart, so the whole total is new (card kcard_b5862c31bc).
+   * after a restart, so the whole total is new.
    */
   takeSessionCost(agentId: string, sessionId: string, total: number): number {
     const row = this.db.prepare(`SELECT total FROM session_costs WHERE agent_id = ? AND session_id = ?`).get(agentId, sessionId) as { total: number } | undefined;
@@ -1057,7 +1042,6 @@ export class AgentData {
   ownerOfAgent(agentId: string): string | undefined {
     return (this.db.prepare(`SELECT owner_id FROM agents WHERE id = ?`).get(agentId) as { owner_id: string } | undefined)?.owner_id;
   }
-
 
   // ---- team messages the agent accepted ----------------------------------
 

@@ -7,9 +7,9 @@ import { modelWords, subagentGroups, subagentThread, SUBAGENT_STATE_WORDS, took,
 import { Button, StatusPill, type Status } from "./ui";
 
 /**
- * Subagents beside the chat (owner, 15 December 2026, card kcard_e92066c12f): a row for each in the Progress panel, and
+ * Subagents beside the chat (owner, 15 December 2026): a row for each in the Progress panel, and
  * its own thread, which opens beside the chat on a wide screen and over it on a narrower one. Since 16 December 2026
- * (owner, card kcard_f47c6ac7d5) the chat holds only one plain line where the agent started one, and each subagent has
+ * (owner) the chat holds only one plain line where the agent started one, and each subagent has
  * a letter and a colour of its own, its model and what it does now, so that a person tells them apart.
  */
 
@@ -91,7 +91,7 @@ function kindWords(subagent: Subagent, agentName: string): string {
 }
 
 /**
- * The part "Subagents" of the Progress panel, in two groups (owner, 19 December 2026, card kcard_ca0d0e6ec4): Working,
+ * The part "Subagents" of the Progress panel, in two groups (owner, 19 December 2026): Working,
  * in the order they started, then Finished, the newest end first. A group with none is not shown. Finished is folded
  * while a subagent still works, so the work in progress stays in sight, and opens by itself when the last one ends.
  * Each row has the subagent's letter, its task, its state mark, what it does now, and what it runs on.

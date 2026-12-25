@@ -2,7 +2,7 @@ import type { StoredEvent } from "@catervas/core";
 import { buildTranscript, type Transcript } from "./chatLogic";
 
 /**
- * A subagent that the main agent of a conversation started (owner, 15 December 2026, card kcard_e92066c12f): Claude
+ * A subagent that the main agent of a conversation started (owner, 15 December 2026): Claude
  * Code's Agent call, or, in a conversation from before 21 December 2026, Cato's delegate call. The
  * Progress panel lists each one, and a click opens its thread beside the chat.
  */
@@ -34,7 +34,7 @@ export interface Subagent {
   reported: boolean;
   /**
    * Its letter, A for the first subagent of the conversation, B for the second and so on, so that a person tells them
-   * apart at a glance in the Progress panel, the chat and the thread (owner, 16 December 2026, card kcard_f47c6ac7d5).
+   * apart at a glance in the Progress panel, the chat and the thread (owner, 16 December 2026).
    * The mark stays grey: in the dashboard's design system colour marks only places, states and workspaces.
    */
   letter: string;
@@ -45,7 +45,7 @@ export interface Subagent {
 }
 
 /**
- * The two groups of the Progress panel's Subagents part (owner, 19 December 2026, card kcard_ca0d0e6ec4): those at
+ * The two groups of the Progress panel's Subagents part (owner, 19 December 2026): those at
  * work, in the order they started, then those that finished (done, failed or stopped), the newest end first.
  */
 export function subagentGroups(subagents: Subagent[]): { working: Subagent[]; finished: Subagent[] } {

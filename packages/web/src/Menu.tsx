@@ -19,12 +19,12 @@ import {
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { AGENT_TAB_LABELS, agentTabsFor, wantAgentTab, type AgentTab } from "./agentTabs";
-import { menuMove, rememberOpener } from "./menuKeys";
+import { menuMove } from "./menuKeys";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
 import { inStoreApp } from "./desktopApp";
 import { store } from "./store";
-import { ConnectorsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
+import { ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
 
 /** Where a menu opened from a button sits: just below it, kept inside the window. */
 export function anchorBelow(element: HTMLElement | null, width: number): { top: number; left: number } {
@@ -189,8 +189,6 @@ export function FloatingMenu({
     setPlace({ left, top: Math.max(8, top) });
   }, [at, opener]);
   useEffect(() => {
-    // What had the keyboard before the menu opened is remembered, so a panel opened from it can give it back.
-    rememberOpener(opener?.current ?? (document.activeElement as HTMLElement | null));
     menu.current?.querySelector<HTMLElement>("[role=menuitem]:not(:disabled), input, button")?.focus();
   }, []);
   // Drawn at the end of the page, not inside the row that opened it. A row hides its buttons
@@ -241,7 +239,6 @@ export function FloatingMenu({
  */
 const TAB_ICONS: Record<AgentTab, ReactNode> = {
   chat: <MessageSquare size={14} />,
-  connectors: <ConnectorsSymbol size={16} />,
   "claude-connectors": <Cable size={14} />,
   "chatgpt-connectors": <Cable size={14} />,
   skills: <SkillsSymbol size={16} />,

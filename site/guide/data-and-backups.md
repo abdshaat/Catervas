@@ -37,7 +37,7 @@ A backup holds these items:
 - your agents
 - your conversations
 - your keys and sign-ins
-- the shelf of connectors and skills
+- the shelf of skills
 - each agent's own folder.
 
 You can make a backup while agents work. Catervas makes one backup at a time.

@@ -7,9 +7,9 @@ import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, sameSource } from "@catervas/core";
+import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, sameSource } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
-import { FileChip, GivenFileCard } from "./FileChip";
+import { AttachedFiles, FileChip, GivenFileCard } from "./FileChip";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
@@ -33,7 +33,6 @@ import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { store, useCatervas } from "./store";
 import { canWrite } from "./agentState";
-import { connectorTitle } from "./connectorNames";
 import { clock, HOLD_MS, insertSpoken, isShortcut, SHORTCUT } from "./voice";
 import { Button, Cato, onSinglePress, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
 import { PersonMark } from "./PersonMark";
@@ -48,7 +47,6 @@ export function Chat({
   sessions,
   sessionId,
   events,
-  onOpenSettings,
   embedded = false,
 }: {
   agent: AgentView;
@@ -60,9 +58,6 @@ export function Chat({
    * page's own column takes the place of, and without the choices of the agent's conversations.
    */
   embedded?: boolean;
-  /** Opens this agent's Settings tab. */
-  /** Opens this agent's Settings, on the section that holds the fix. */
-  onOpenSettings: (section: "access") => void;
 }) {
   const transcript = useMemo(
     () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false }),
@@ -326,7 +321,7 @@ export function Chat({
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
               const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
-              return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} asker={asker} />;
+              return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} asker={asker} />;
             })}
             {submitting && !transcript.items.some(item => item.kind === "user" && item.key > submitting.after && item.text === submitting.text) && (
               <div role="status" className="ml-auto max-w-[85%] rounded-lg bg-active px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -364,7 +359,6 @@ export function Chat({
               Newest
             </Button>
           )}
-          <ConnectorNotices agent={agent} />
           {needsModel && (
             <ConnectModel
               key={agent.id}
@@ -419,7 +413,7 @@ export function Chat({
             events={events}
             sessionId={sessionId}
             agentName={agent.name}
-            renderItem={(item) => <Item item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} />}
+            renderItem={(item) => <Item item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} />}
             onOpen={openThread}
             onClose={closeThread}
           />
@@ -460,48 +454,6 @@ function OpenModelCenter({ agent }: { agent: AgentView }) {
     <Button dense onClick={() => store.openModelCenter(groupId, agent.id)}>
       Open the Model center
     </Button>
-  );
-}
-
-/** Says so above the message box when a connector cannot work yet, and leads to the agent's Connectors tab, where it is fixed. */
-function ConnectorNotices({ agent }: { agent: AgentView }) {
-  const { catalog } = useCatervas();
-  const problems = agent.connectors.flatMap((connector) => {
-    const title = connectorTitle(connector.name, catalog);
-    if (connector.signedIn === false) {
-      return [
-        {
-          name: connector.name,
-          text: connector.signInLapsed
-            ? `Google ended ${title}'s sign-in after seven days, as it does while a Google app is in its test state. Connect it again on the Connectors tab.`
-            : `${title} is not signed in, so ${agent.name} cannot use it. Connect it on the Connectors tab.`,
-        },
-      ];
-    }
-    if (connector.missing.length > 0) {
-      return [
-        {
-          name: connector.name,
-          text: `${title} is missing a key, so ${agent.name} cannot use it. Add the key on the Connectors tab.`,
-        },
-      ];
-    }
-    return [];
-  });
-  if (problems.length === 0) return null;
-  return (
-    <div className="space-y-2">
-      {problems.map((problem) => (
-        <div
-          key={problem.name}
-          role="status"
-          className="notice flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-[13px]"
-        >
-          <span className="min-w-0 flex-1">{problem.text}</span>
-          <Button onClick={() => void store.selectAgent(agent.id, "connectors")}>Open Connectors</Button>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -563,7 +515,6 @@ function Item({
   item,
   agent,
   sessionId,
-  onOpenSettings,
   shared = false,
   youId = null,
   asker,
@@ -578,8 +529,6 @@ function Item({
   shared?: boolean;
   /** The id of the person reading, whose own messages stay on the right. */
   youId?: string | null;
-  /** Opens this agent's Settings, on the section that holds the fix. */
-  onOpenSettings: (section: "access") => void;
 }) {
   switch (item.kind) {
     case "user":
@@ -822,7 +771,7 @@ function Permission({
   agent: AgentView;
   shared?: boolean;
   youId?: string | null;
-  /** The subagent that asks, when one asks (card kcard_f47c6ac7d5). */
+  /** The subagent that asks, when one asks. */
   asker?: Subagent | undefined;
 }) {
   if (isJobQuestion(item.id)) {
@@ -902,7 +851,6 @@ function Permission({
     </div>
   );
 }
-
 
 /**
  * The mode, the model and the effort, chosen from the chat. They are the
@@ -1257,31 +1205,13 @@ function Composer({
         </p>
       )}
       {attached.length > 0 && (
-        <ul aria-label="Attached files" className="mb-2 flex flex-wrap gap-1.5">
-          {attached.map((file) => (
-            <FileChip
-              key={file.key}
-              name={file.name}
-              size={attachmentSize(file.bytes)}
-              group={file.group}
-              sending={file.id === null}
-              after={
-                <button
-                  type="button"
-                  className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
-                  aria-label={`Remove ${file.name}`}
-                  title="Remove it, so it is not sent"
-                  onClick={() => {
-                    setAttached((current) => current.filter((each) => each.key !== file.key));
-                    onRefusal(null);
-                  }}
-                >
-                  <X size={13} aria-hidden />
-                </button>
-              }
-            />
-          ))}
-        </ul>
+        <AttachedFiles
+          files={attached}
+          onRemove={(file) => {
+            setAttached((current) => current.filter((each) => each.key !== file.key));
+            onRefusal(null);
+          }}
+        />
       )}
       <div className="panel flex items-end gap-2 px-3 py-2 focus-within:border-focus focus-within:outline-2 focus-within:outline-focus">
         <input

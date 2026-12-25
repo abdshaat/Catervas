@@ -62,7 +62,7 @@ export interface AgentPaths {
 }
 
 // Unix socket paths have a short hard limit (104 bytes on macOS, 108 on Linux).
-const SOCKET_PATH_LIMIT = 100;
+export const SOCKET_PATH_LIMIT = 100;
 
 export function agentPaths(agentId: string, home: string = catervasHome()): AgentPaths {
   const root = path.join(home, "agents", agentId);
@@ -70,7 +70,11 @@ export function agentPaths(agentId: string, home: string = catervasHome()): Agen
   let socket = path.join(run, "runner.sock");
   if (Buffer.byteLength(socket) > SOCKET_PATH_LIMIT) {
     const uid = typeof process.getuid === "function" ? process.getuid() : 0;
-    socket = path.join(os.tmpdir(), `catervas-${uid}`, `${agentId}.sock`);
+    const temp = os.tmpdir();
+    socket = path.join(temp, `catervas-${uid}`, `${agentId}.sock`);
+    // Keep existing addresses for a runner that survives a restart. A long TMPDIR can
+    // exhaust the same limit, so shorten only the labels, never the user or agent id.
+    if (Buffer.byteLength(socket) > SOCKET_PATH_LIMIT) socket = path.join(temp, `cv-${uid}`, agentId);
   }
   return {
     root,

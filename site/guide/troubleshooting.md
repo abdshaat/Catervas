@@ -112,7 +112,7 @@ Agents that run on your computer share its network. So if two agents each start 
 
 ### Catervas shows steps instead of signing in
 
-catervas.com is not ready yet to sign you in to that service. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
+catervas.com is not ready to sign you in to GitHub. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to GitHub and email](/guide/own-apps).
 
 ### "Catervas could not reach catervas.com to renew this sign-in"
 
@@ -138,7 +138,7 @@ Catervas limits how often it calls each service, so that one agent cannot use al
 
 ### "Catervas has started … GitHub sign-ins"
 
-GitHub allows Catervas's app only a few sign-ins an hour, for all users together. So each copy of Catervas starts at most 3 sign-ins an hour and 5 a day. Wait until the time that the message gives. Or use an app of your own with GitHub under **Settings › Your own apps**.
+GitHub allows Catervas's app only a few sign-ins an hour, for all users together. So each copy of Catervas starts at most 3 sign-ins an hour and 5 a day. Wait until the time that the message gives. Or use an app of your own with GitHub under **Settings › Accounts › Your own app**.
 
 ### "That does not look like a … Client ID"
 

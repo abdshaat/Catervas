@@ -9,7 +9,6 @@ import { Icon, PlanMark } from "../src/drawings";
 import { Older, useOlder } from "../src/Older";
 import { usePart } from "../src/phone";
 import { PlanSignIn } from "../src/PlanSignIn";
-import { Services } from "../src/Services";
 import { FONT, useColours, useWorkspaceColour } from "../src/theme";
 import { tick } from "../src/touch";
 import { Button, Words } from "../src/ui";
@@ -18,12 +17,11 @@ import { planWords } from "../src/words";
 const PLANS = { "claude-code": "claude", codex: "chatgpt" } as const;
 type Program = keyof typeof PLANS;
 
-/** A new workspace in three steps: its name and agent, the agent's sign-in, and the connectors. */
+/** A new workspace in two steps: its name and agent, and the agent's sign-in. The agent connects services itself, in the chat. */
 export default function NewWorkspace() {
   const router = useRouter();
   const older = useOlder();
   const [made, setMade] = useState<PhoneGroup | null>(null);
-  const [step, setStep] = useState<"sign-in" | "connectors">("sign-in");
   const agent = made?.members[0];
   const connected = usePart(phone, (state) => (agent ? state.plans[agent]?.connected === true && state.plans[agent].signingIn === null : false));
   const done = () => router.dismissTo("/");
@@ -35,28 +33,19 @@ export default function NewWorkspace() {
     );
   }
   if (!made) return <Make onMade={setMade} />;
-  if (agent && step === "sign-in") {
-    return (
-      <Apart step="Step 2 of 3" title="Connect its agent" words={connected ? `The agent of ${made.name} is ready to work.` : `${made.name} is ready. Its agent now needs a model to think with.`} foot={connected ? undefined : <Button kind="quiet" onPress={() => setStep("connectors")}>Do this later</Button>}>
-        <AgentSignIn id={agent} onNext={() => setStep("connectors")} />
-      </Apart>
-    );
-  }
   return (
-    <Apart step="Step 3 of 3" title="Add connectors" words={`The agents of ${made.name} can work with these services. Each opens its own sign-in page. You can add more at any time.`} foot={<Button kind="primary" onPress={done}>{`Start in ${made.name}`}</Button>}>
-      <View style={{ marginHorizontal: -20 }}>
-        <Services group={made.id} />
-      </View>
+    <Apart step="Step 2 of 2" title="Connect its agent" words={connected ? `The agent of ${made.name} is ready to work. When it needs a service, such as Notion, ask it in the chat to connect it.` : `${made.name} is ready. Its agent now needs a model to think with.`} foot={connected ? undefined : <Button kind="quiet" onPress={done}>Do this later</Button>}>
+      {agent && <AgentSignIn id={agent} next={`Start in ${made.name}`} onNext={done} />}
     </Apart>
   );
 }
 
-function AgentSignIn({ id, onNext }: { id: string; onNext: () => void }) {
+function AgentSignIn({ id, next, onNext }: { id: string; next: string; onNext: () => void }) {
   const name = usePart(phone, (state) => state.agents.find((each) => each.id === id)?.name ?? "The agent");
   return (
     <PlanSignIn agentId={id} agentName={name}>
       <Button kind="primary" onPress={onNext}>
-        Next: add connectors
+        {next}
       </Button>
     </PlanSignIn>
   );
@@ -87,9 +76,9 @@ function Make({ onMade }: { onMade: (group: PhoneGroup) => void }) {
   };
   return (
     <Apart
-      step="Step 1 of 3"
+      step="Step 1 of 2"
       title="New workspace"
-      words="One project, with its own agent, connectors and pages."
+      words="One project, with its own agent, services and pages."
       foot={
         <Button kind="primary" busy={busy} disabled={!online || name.trim() === "" || taken || chosen === null} onPress={() => void make()}>
           Make workspace

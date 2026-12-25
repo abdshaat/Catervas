@@ -15,7 +15,7 @@ import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-
 import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./knowledge-base.js";
 import { requiredGuide, workspaceOverview, type ProjectContext, type OverviewSources, type OverviewThread } from "./workspace-context.js";
 import type { ProjectFolder } from "./project-folder.js";
-import { callJobTool, JOB_STEPS_SCHEMA, JOB_TOOL_NAMES, JOB_TOOLS, type JobCaller } from "./workspace-jobs.js";
+import { callJobTool, JOB_TOOL_NAMES, JOB_TOOLS } from "./workspace-jobs.js";
 import type { JobBook } from "./job-book.js";
 import type { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_TOOL_NAMES, CONTEXT_TOOLS, proposeContextChange, type ProposalOrigin } from "./context/proposals.js";
@@ -63,8 +63,8 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     ...(offers.threads ? [`- ${THREAD_INSTRUCTIONS}`] : []),
     // The questions' line went with the board's instructions on 19 December 2026 by mistake; ask_the_person stays.
     offers.threads
-      ? "- Questions for the person go on Waiting on you, never inside a page. A decision, a question, or something only they can do: ask_the_person, one question per call, then end your reply. A quick question while they are talking with you in this chat: ask_in_chat. A connector sign-in: ask_to_sign_in."
-      : "- A quick question for the person while they are talking with you in this chat, never inside a page: ask_in_chat. A connector sign-in: ask_to_sign_in.",
+      ? "- Questions for the person go on Waiting on you, never inside a page. A decision, a question, or something only they can do: ask_the_person, one question per call, then end your reply. A quick question while they are talking with you in this chat: ask_in_chat."
+      : "- A quick question for the person while they are talking with you in this chat, never inside a page: ask_in_chat.",
     "- A skill you made that other agents can use too: add_skill.",
     "- Anything that should happen on a schedule, cron jobs too: a job, with create_job. Change one with update_job.",
     ...(offers.goal ? ["- The goal the person set for the workspace: read_goal, and report_goal to say how it stands."] : []),
@@ -164,22 +164,9 @@ const BASE_TOOLS = [
     },
   },
   {
-    name: "ask_to_sign_in",
-    description:
-      'Ask the person to sign in to one of your connectors, as a card in this chat with a Sign in button that opens the service\'s own sign-in page. Use it when a connector you hold needs a sign-in, or its tools refuse because nobody signed in or the sign-in ended. Name the connector as your Connectors list names it, such as "notion", and say in "reason" in one plain sentence what you will do with it. Waiting on you lists the card too until it is answered. When the person finishes, "I signed in" or "Not now" comes back as their next message in this conversation, so end your reply after asking. The connector works at once after the sign-in. You may also name a service from Catervas Skills & Connectors that you do not hold yet, if it signs in through the browser and needs no key: the card then adds it and signs in, and its tools reach you after your next start. For any other new service, ask the person to add it in your Connectors tab. In a run of a job, use ask_the_person.',
-    inputSchema: {
-      type: "object",
-      properties: {
-        connector: { type: "string", description: 'The connector\'s name, as your Connectors list or Catervas Skills & Connectors names it, such as "notion".' },
-        reason: { type: "string", description: 'One plain sentence on why, shown on the card, such as "Sign in to Notion so that I can read your meeting notes." Left out, the card only asks to sign in.' },
-      },
-      required: ["connector"],
-    },
-  },
-  {
     name: "add_skill",
     description:
-      'Put a skill you made in Catervas Skills & Connectors, with all its files, so that the person sees it there and can give it to other agents. A skill is a folder with a file SKILL.md, whose top gives its name and a description of when to use it; its other files, such as scripts, references and pictures, go with it. Use it when you made or finished a skill and the person asked for one to keep or to share. Every workspace of this Catervas can be given it, so first take out what belongs to one project or client: names, addresses, keys and paths of your own folders. It gives the skill to no agent: the person does that. It never replaces a skill that is there already; for a newer one, tell the person to open your Skills tab and press Update on the skill. Example: {"skill": "cut-a-film"}.',
+      'Put a skill you made in Catervas Skills, with all its files, so that the person sees it there and can give it to other agents. A skill is a folder with a file SKILL.md, whose top gives its name and a description of when to use it; its other files, such as scripts, references and pictures, go with it. Use it when you made or finished a skill and the person asked for one to keep or to share. Every workspace of this Catervas can be given it, so first take out what belongs to one project or client: names, addresses, keys and paths of your own folders. It gives the skill to no agent: the person does that. It never replaces a skill that is there already; for a newer one, tell the person to open your Skills tab and press Update on the skill. Example: {"skill": "cut-a-film"}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -449,7 +436,6 @@ const DESIGN_SYSTEM_TOOLS = [
     name: "write_design_system",
     description: [
       "Fill or change one section of a design system in the workspace's Design System, a project's look and voice. People see each change at once in the Design System under Apps. Call it once for each section. A workspace can hold several design systems: give system, its id or name, when it has more than one. With none yet, the first call makes one. To make a new design system, give system a new name and create true; its name is also the overview's name. When the person asks you to create the design system, fill all twelve: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. An item is added, or changed when its section already has one of that name; give only the fields that change. The fields of each section are in the description of items and fields.",
-      DESIGN_CODE_HELP,
       "When you finish, give the person the Markdown link in the answer's \"open\". Same as edit_artifact, and create_artifact for a new design system; this older tool still works.",
     ].join("\n"),
     inputSchema: {
@@ -463,7 +449,7 @@ const DESIGN_SYSTEM_TOOLS = [
         },
         items: {
           type: "array",
-          description: DESIGN_ITEMS_HELP,
+          description: `${DESIGN_ITEMS_HELP} ${DESIGN_CODE_HELP}`,
           items: { type: "object", properties: { name: { type: "string" }, rename: { type: "string", description: "A new name for an item that has one already." } }, required: ["name"] },
         },
         remove: { type: "array", items: { type: "string" }, description: "Names of items of this section to delete." },
@@ -499,6 +485,8 @@ export const DESIGN_SYSTEM_TOOL_NAMES: ReadonlySet<string> = new Set(DESIGN_SYST
  * the artifact tools (artifact-tools.ts).
  */
 export interface WorkspaceDesignSystem extends ArtifactDesignSystem {
+  /** Wait for what reads React code, when the items of a call hold some. */
+  ready(groupId: string, systemId: string | null, entryId: string | null, given?: unknown): Promise<void>;
   commentForAgent(groupId: string, agentName: string, args: Record<string, unknown>): unknown;
 }
 
@@ -567,7 +555,7 @@ const DESIGNS_LEFT_TOOLS = [
   "add_picture",
 ];
 const DESIGNS_LEFT =
-  "Slides and creatives left Catervas, and their tools went with them. To make slides, a deck or a creative, write a PowerPoint file (.pptx) in your project folder with the pptx skill, then hand it to the person with give_file. If you do not have the pptx skill, ask an Owner to add it from Catervas Skills & Connectors.";
+  "Slides and creatives left Catervas, and their tools went with them. To make slides, a deck or a creative, write a PowerPoint file (.pptx) in your project folder with the pptx skill, then hand it to the person with give_file. If you do not have the pptx skill, ask an Owner to add it from Catervas Skills.";
 /** The tools of spreadsheets, which left Catervas. A job, a skill or an agent's memory may still name one. */
 const SHEETS_LEFT_TOOLS = ["create_spreadsheet", "read_table", "add_records", "update_records", "delete_records", "add_field", "change_field", "add_table"];
 const SHEETS_LEFT =
@@ -584,18 +572,16 @@ const WHITEBOARDS_LEFT_TOOLS = ["list_whiteboards", "read_whiteboard", "create_w
 const WHITEBOARDS_LEFT =
   "Whiteboards left Catervas, and their tools went with them. Describe a plan in a page instead: write its parts and how they hand work to each other with create_page, then ask the person whether to go ahead. A job needs no whiteboard: make and change it with create_job and update_job.";
 /**
- * The name the whiteboard connection had. It stays kept from the connectors people add, so that a skill or job
- * that still names it never reaches someone else's server.
- */
-export const WHITEBOARD_LEFT_CONNECTOR = "catervas-whiteboard";
-/**
  * The tool that listed what a page was connected to, which left Catervas with links between pages (owner,
  * 18 December 2026): every page stands alone, so that it exports on its own.
  */
 const CONNECTIONS_LEFT =
   "Links between pages left Catervas, and read_page_connections went with them: every page stands alone. Find a page by name with search_pages or list_items; read_page lists the pages inside a page under its text.";
+/** The tool that asked for a sign-in to a connector of Catervas, which left on 25 December 2026. */
+const CONNECTORS_LEFT =
+  "Catervas's own connectors left, and ask_to_sign_in went with them. Connect the service with your own program instead, as the section \"Accounts and connections\" of your instructions says, and give the person the sign-in link in the chat.";
 const VISIBILITY_LEFT =
-  "Visibility left Catervas, and its tools went with it. To read how Google finds the site, use the Google Search Console connector (list_sites, query_search_analytics, list_sitemaps, inspect_url), which an Owner adds from Catervas Skills & Connectors; write drafts as pages, and make jobs with create_job.";
+  "Visibility left Catervas, and its tools went with it. To read how Google finds the site, ask the person for an export from Google Search Console; write drafts as pages, and make jobs with create_job.";
 
 /**
  * The tools of the board, its cards and epics, and of the software factory, which left Catervas with threads
@@ -666,7 +652,7 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
     .concat(SHEETS_LEFT_TOOLS.map((old): [string, string] => [old, SHEETS_LEFT]))
     .concat(FOLDERS_LEFT_TOOLS.map((old): [string, string] => [old, FOLDERS_LEFT]))
     .concat(WHITEBOARDS_LEFT_TOOLS.map((old): [string, string] => [old, WHITEBOARDS_LEFT]))
-    .concat([["read_page_connections", CONNECTIONS_LEFT]])
+    .concat([["read_page_connections", CONNECTIONS_LEFT], ["ask_to_sign_in", CONNECTORS_LEFT]])
 );
 
 /** Who is asking: an agent, in the workspace it belongs to. */
@@ -697,13 +683,6 @@ export interface WorkspaceCaller {
   askPerson?: (question: ChatQuestion) => Promise<{ id: string; thread: "this" | "new" }>;
   /** Give work to another agent of the workspace in a new thread (hand_to_agent). Left out where the host cannot. */
   handToAgent?: (to: string, words: string) => Promise<{ sessionId: string; agentName: string }>;
-  /**
-   * Show a card in the conversation this call came from that asks the person to sign in to one of the agent's
-   * connectors, with ask_to_sign_in, and give the connector's title. Refuses with a CatervasError that tells the agent
-   * what to do when the agent holds no such connector, or it signs in with no browser page. A sentence instead when
-   * the card cannot be shown at all, as for askInChat. Left out where the host cannot show such a card.
-   */
-  askToSignIn?: ((connector: string, reason: unknown) => Promise<string>) | string;
   /** Put a skill the agent made on this Catervas's shelf, with add_skill. Left out where there is no shelf. */
   addSkill?: (skill: string) => SkillInfo;
   /** Show a question asked with ask_the_person in the conversation this call came from too. Left out where it cannot. */
@@ -986,14 +965,6 @@ async function callTool(
       askInChat(questions);
       return `The person sees ${questions.length === 1 ? "the question" : "the questions"} as a card in the chat. End your reply now. Their answers come as their next message in this conversation.`;
     }
-    case "ask_to_sign_in": {
-      const askToSignIn = caller.askToSignIn ?? "A sign-in card cannot be shown here. Ask the person with ask_the_person to sign in from your Connectors tab instead.";
-      if (typeof askToSignIn === "string") throw new CatervasError(409, askToSignIn);
-      const name = text(args, "connector")?.trim();
-      if (!name) throw new CatervasError(400, 'Give "connector": the name of the connector to sign in to, as your Connectors list names it.');
-      const title = await askToSignIn(name, args.reason);
-      return `The person sees a card in the chat with a button to sign in to ${title}. End your reply now. "I signed in" or "Not now" comes as their next message in this conversation.`;
-    }
     case "add_skill": {
       if (!caller.addSkill) throw new CatervasError(409, "This Catervas keeps no skills to share. Tell the person where the skill is in your project folder instead.");
       const skill = text(args, "skill")?.trim();
@@ -1005,7 +976,7 @@ async function callTool(
         if (!(error instanceof CatervasError) || error.status !== 409 || !/already has the skill/.test(error.message)) throw error;
         throw new CatervasError(409, `${error.message} It stays as it is. If yours is newer, tell the person to open your Skills tab and press Update on the skill.`);
       }
-      return `The skill "${added.name}" is in Catervas Skills & Connectors, under Yours. No other agent has it yet: tell the person that they can give it to one from there.`;
+      return `The skill "${added.name}" is in Catervas Skills, under Yours. No other agent has it yet: tell the person that they can give it to one from there.`;
     }
     case "list_items": {
       // Only a page this agent has read can be changed since it read it; a page it never read is simply new to it.
@@ -1372,6 +1343,7 @@ export async function registerWorkspaceMcp(
       }
       const readBefore = caller.guideReads && !caller.inRun && changesItem(name, args) ? guidesReadNow(items, caller.groupId, caller.guideReads) : null;
       const before = pageBefore(items, caller, name, args);
+      if (designSystem && (name === "write_design_system" || name === "edit_artifact")) await designSystem.ready(caller.groupId, null, null, args.items);
       const result =
         name === ASK_PERSON_TOOL.name && caller.askPerson
           ? await callAskPerson(caller.askPerson, args)

@@ -10,7 +10,7 @@ import { Store, VISIBILITY_LEFT_STEP } from "../src/store.js";
 import { Client, boot, restoreBoardTables, tempHome } from "./helpers.js";
 
 /*
- * Visibility left Catervas (owner, 13 December 2026, card kcard_ae315e4a67). Its tables are dropped with everything
+ * Visibility left Catervas (owner, 13 December 2026). Its tables are dropped with everything
  * in them, and each job it owned goes to the workspace's first agent, switched off, with a note.
  */
 
@@ -120,7 +120,7 @@ describe("the jobs Visibility owned, after it left", () => {
       const answer = await call("tools/call", { name: "read_visibility", arguments: {} });
       expect(answer.isError).toBe(true);
       expect(answer.content[0].text).toContain("Visibility left Catervas");
-      expect(answer.content[0].text).toContain("Google Search Console connector");
+      expect(answer.content[0].text).toContain("export from Google Search Console");
     } finally {
       await client.destroyAll();
       await client.daemon.close();

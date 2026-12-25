@@ -55,10 +55,7 @@ export function SkillLibrary({
     <>
     {opened && <OpenedSkill key={opened.name} entry={opened} holderId={holder.id} shelf={shelf} onClose={() => setOpened(null)} />}
     <CatalogPicker<LibrarySkill & { note?: string }>
-      alwaysOpen
       onOpen={setOpened}
-      logos={false}
-      kind="skills"
       entries={entries.map((entry) => ({
         ...entry,
         note:
@@ -107,7 +104,7 @@ export function SkillLibrary({
 
 /** A skill's category in the directory, and its name there. */
 function placeOf(entry: LibrarySkill) {
-  const category = directoryCategory({ kind: "skill", name: entry.name, heading: entry.category, yours: !entry.readyMade });
+  const category = directoryCategory({ name: entry.name, heading: entry.category, yours: !entry.readyMade });
   return { category, title: DIRECTORY_CATEGORIES.find((each) => each.id === category)!.title };
 }
 
@@ -168,7 +165,7 @@ function useHomeSkills(agent: AgentView): [HomeSkill[], () => Promise<void>] {
 }
 
 /**
- * The Skills tab of an agent, drawn like its Connectors tab (idea 13 on the page "Product Ideas", 25 November 2026):
+ * The Skills tab of an agent, drawn like the directory (idea 13 on the page "Product Ideas", 25 November 2026):
  * first the skills the agent has, as rows with a way to switch each off, and below them the directory itself, only
  * its skills, adding to this agent alone.
  */
@@ -255,7 +252,6 @@ export function SkillsPage({
           )}
         </Shelf>
         <Directory
-          only="skill"
           forAgent={agent}
           own={made.map((entry) => entry.name)}
           title="Add a skill"
@@ -276,10 +272,10 @@ export function SkillsPage({
   );
 }
 
-/** What the agent's own skill is to Catervas Skills & Connectors, in a few words. */
+/** What the agent's own skill is to Catervas Skills, in a few words. */
 export function shelfWords(home: HomeSkill): string {
   if (home.changed) return "Newer than the shared one";
-  if (home.onShelf) return "Shared in Catervas Skills & Connectors";
+  if (home.onShelf) return "Shared in Catervas Skills";
   return "Only this agent has it";
 }
 
@@ -368,7 +364,7 @@ function HeldSkill({
   );
 }
 
-/** Puts the agent's own skill in Catervas Skills & Connectors, or its newer one in place of its older. */
+/** Puts the agent's own skill in Catervas Skills, or its newer one in place of its older. */
 function ShareButton({ agent, home, onChanged, onShared, dense }: { agent: AgentView; home: HomeSkill; onChanged: () => Promise<void>; onShared?: () => void; dense?: boolean }) {
   const { offers } = useCatervas();
   const [busy, setBusy] = useState(false);
@@ -389,7 +385,7 @@ function ShareButton({ agent, home, onChanged, onShared, dense }: { agent: Agent
       variant={dense ? "plain" : "primary"}
       disabled={busy}
       aria-label={home.changed ? `Update the shared ${home.name}` : `Share ${home.name} with other agents`}
-      title={home.changed ? "Put this newer one in place of the shared one" : "Put it in Catervas Skills & Connectors, where you can give it to other agents"}
+      title={home.changed ? "Put this newer one in place of the shared one" : "Put it in Catervas Skills, where you can give it to other agents"}
       onClick={() => void share()}
     >
       {busy ? (home.changed ? "Updating…" : "Sharing…") : home.changed ? "Update" : dense ? "Share" : "Share with other agents"}
@@ -436,7 +432,7 @@ function HeldSkillCard({
         home?.cannot ??
         (shared ? (
           <>
-            It is in Catervas Skills & Connectors now.{" "}
+            It is in Catervas Skills now.{" "}
             <button type="button" className="font-medium text-ink underline underline-offset-2" onClick={() => store.showPage("library")}>
               Give it to other agents
             </button>

@@ -16,7 +16,7 @@ export function monthName(month: string): string {
 }
 
 /**
- * What the workspace's agents spent on model use this month, beside the workspace's name (card kcard_b5862c31bc). A
+ * What the workspace's agents spent on model use this month, beside the workspace's name. A
  * press opens each agent's part and the months before, so that a freelancer can put the sum on the client's invoice.
  * Catervas only shows the amount: each person pays the model's maker directly.
  */

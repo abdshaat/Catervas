@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { anthropicAdapter, checkEndpointUrl, checkKeyBinding, customEndpointAdapter, openAiAdapter, runCapabilityChecks, type HttpFetch } from "../src/index.js";
+import { anthropicAdapter, openAiAdapter, runCapabilityChecks, type HttpFetch } from "../src/index.js";
 
 // A fixture provider that follows the OpenAI chat protocol, and one that follows Anthropic's. Real HTTP, no real keys.
 const GOOD = "sk-good-key-for-the-fixture-0000";
@@ -42,13 +42,6 @@ const real: HttpFetch = async (url, init) => {
 const toFixture: HttpFetch = (url, init) => real(url.replace(/^https:\/\/[^/]+(\/api)?/, base), init);
 
 describe("model key adapters", () => {
-  it("a custom OpenAI-compatible endpoint signs in and completes a tool call", async () => {
-    const found = await runCapabilityChecks(customEndpointAdapter(real, `${base}/v1`, "any", { allowLocalHttp: true }), { workspaceId: "w1", sourceId: "s1", secret: GOOD });
-    expect(found.results.authentication.status).toBe("passed");
-    expect(found.results.toolUse.status).toBe("passed");
-    expect(found.usable).toBe(true);
-  });
-
   it("a key provider completes a tool call (OpenAI and Anthropic protocols)", async () => {
     for (const adapter of [openAiAdapter(toFixture), anthropicAdapter(toFixture)]) {
       const found = await runCapabilityChecks(adapter, { workspaceId: "w1", sourceId: "s", secret: GOOD });
@@ -59,28 +52,12 @@ describe("model key adapters", () => {
   it("an invalid key fails once, clearly, and never shows in the result", async () => {
     const bad = "sk-bad-key-that-must-not-leak-1234";
     seenAuth = [];
-    const found = await runCapabilityChecks(customEndpointAdapter(real, `${base}/v1`, "any", { allowLocalHttp: true }), { workspaceId: "w1", sourceId: "s1", secret: bad });
+    const found = await runCapabilityChecks(openAiAdapter(toFixture), { workspaceId: "w1", sourceId: "s1", secret: bad });
     expect(found.results.authentication.status).toBe("failed");
     expect(found.results.toolUse.status).toBe("untested");
     expect(found.usable).toBe(false);
     expect(JSON.stringify(found)).not.toContain(bad);
     expect(seenAuth).toEqual([bad]);
-  });
-
-  it("refuses unsafe endpoint addresses", () => {
-    expect(() => checkEndpointUrl("http://example.com/v1")).toThrow("https");
-    expect(() => checkEndpointUrl("https://user:pw@example.com/v1")).toThrow("name or password");
-    expect(() => checkEndpointUrl("https://example.com/v1?key=1")).toThrow("query");
-    expect(() => checkEndpointUrl("nonsense")).toThrow("web address");
-    expect(checkEndpointUrl("https://example.com/v1/")).toBe("https://example.com/v1");
-  });
-
-  it("refuses another workspace's key or the wrong provider, without a word about the key", () => {
-    const stored = { workspaceId: "w1", protocol: "openai-chat" as const };
-    expect(() => checkKeyBinding(stored, { workspaceId: "w2", protocol: "openai-chat" })).toThrow("There is no such model access in this workspace.");
-    expect(() => checkKeyBinding(null, { workspaceId: "w1", protocol: "openai-chat" })).toThrow("There is no such model access");
-    expect(() => checkKeyBinding(stored, { workspaceId: "w1", protocol: "anthropic-messages" })).toThrow("another provider");
-    expect(() => checkKeyBinding(stored, { workspaceId: "w1", protocol: "openai-chat" })).not.toThrow();
   });
 
   it("flags a key that another workspace also holds", async () => {

@@ -23,7 +23,7 @@ describe("the name of an instruction file a person adds", () => {
 
 describe("an agent's tabs", () => {
   it("put Customize right after Terminal", () => {
-    expect(agentTabsFor({ group: { id: "g" } })).toEqual(["chat", "connectors", "skills", "terminal", "customize"]);
+    expect(agentTabsFor({ group: { id: "g" } })).toEqual(["chat", "skills", "terminal", "customize"]);
     expect(agentTabsFor({ group: null }).at(-1)).toBe("jobs");
   });
 });

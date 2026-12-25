@@ -8,7 +8,6 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { FakeAccounts } from "../../../packages/daemon/test/fake-accounts";
 import { FakePhoneRelay } from "../../../packages/daemon/test/fake-phone-relay";
-import { FakeService } from "../../../packages/daemon/test/fakes";
 import { boot, tempHome, type Client } from "../../../packages/daemon/test/helpers";
 
 /*
@@ -35,7 +34,6 @@ echo '${JSON.stringify({ tokens: { access_token: jwt({ exp: 4_000_000_000 }), re
 const originalPath = process.env.PATH;
 
 let accounts: FakeAccounts;
-let service: FakeService;
 let bin: string;
 /** The workspace of the bakery. */
 let shop: string;
@@ -88,8 +86,6 @@ beforeAll(async () => {
   fs.mkdirSync(shots, { recursive: true });
   accounts = await new FakeAccounts().start();
   relay = await new FakePhoneRelay(accounts).start();
-  service = new FakeService();
-  await service.start();
   bin = tempHome();
   fs.writeFileSync(path.join(bin, "codex"), CODEX, { mode: 0o755 });
   process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
@@ -98,12 +94,10 @@ beforeAll(async () => {
   shop = group.id;
   await client.createAgent({ name: "Bakery-agent", groupId: group.id, settings: { mode: "ask" } });
   await client.createAgent({ name: "Bakery-writer", groupId: group.id });
-  // What the workspace made, its schedule, and a connector that waits for its sign-in.
+  // What the workspace made, and its schedule.
   const page = await client.call<{ id: string; revision: number }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Opening plan", emoji: "🥐" });
   await client.call("PUT", `/api/items/${page.id}/content`, { content: { markdown: "We open on **1 March**.\n\n- [x] Paint the door\n\n| Part | Days |\n| --- | --- |\n| Oven | 4 |", blocks: null }, revision: page.revision });
   await client.call("POST", `/api/groups/${group.id}/jobs`, { name: "Weekly flour order", runner: (await client.call<{ id: string }[]>("GET", "/api/agents"))[0]!.id, schedule: { days: [1], time: "09:00" }, steps: [{ key: "one", kind: "task", title: "Order", instructions: "Order the flour." }] });
-  const own = await client.call<{ id: string }>("POST", "/api/connectors", { kind: "http", name: "recipes", url: `${service.origin}/mcp`, signIn: true });
-  await client.call("POST", `/api/groups/${group.id}/connectors`, { connectorId: own.id });
   const other = await client.call<{ id: string }>("POST", "/api/groups", { name: "Bakery books" });
   const booker = await client.createAgent({ name: "Books-agent", groupId: other.id });
   // Seven threads: the sidebar shows five of them.
@@ -134,7 +128,6 @@ afterAll(async () => {
   await client?.daemon.close();
   await relay?.stop();
   await accounts?.stop();
-  await service?.stop();
   process.env.PATH = originalPath;
 });
 
@@ -296,16 +289,6 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await phone.getByText(/^Next: /).waitFor();
   await shot(phone, "phone-schedule");
 
-  // A connector of the workspace is signed in to from the phone.
-  await sidebar();
-  await phone.getByRole("button", { name: /^Workspace: / }).click();
-  await phone.getByRole("menuitem", { name: /^Connectors/ }).click();
-  await phone.getByRole("button", { name: /^recipes/ }).click();
-  await phone.getByRole("button", { name: "Sign in to recipes" }).click();
-  await phone.getByRole("button", { name: "Done" }).click({ timeout: 20_000 });
-  await phone.getByRole("button", { name: /^recipes.*Connected/ }).waitFor();
-  await shot(phone, "phone-connectors");
-
   // A new workspace, whose agent signs in to ChatGPT.
   await sidebar();
   await phone.getByRole("button", { name: /^Workspace: / }).click();
@@ -318,10 +301,8 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await phone.getByText("WALK-12345").waitFor({ timeout: 20_000 });
   await shot(phone, "phone-sign-in-code");
   fs.writeFileSync(path.join(bin, "approved"), "");
-  await phone.getByRole("button", { name: "Next: add connectors" }).click({ timeout: 20_000 });
-  await phone.getByLabel("Search the connectors").last().fill("notion");
-  await phone.getByRole("button", { name: /^Notion/ }).last().waitFor();
-  await shot(phone, "phone-new-connectors");
+  await phone.getByRole("button", { name: "Start in Bakery shop" }).waitFor({ timeout: 20_000 });
+  await shot(phone, "phone-new-agent-ready");
   await phone.getByRole("button", { name: "Start in Bakery shop" }).click();
   await phone.getByText("What should happen on Bakery shop today?").waitFor();
   await sidebar();

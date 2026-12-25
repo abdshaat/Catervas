@@ -27,7 +27,7 @@ import type { Secrets } from "./vault.js";
  * The kinds of project offered on first use, in the order they are shown. Until 6 December 2026 the question asked
  * what kind of work the person wanted help with first; since then it asks for the first project's name and then its
  * kind, because each project gets a workspace of its own (owner, in chat). Since 8 December 2026 the first four are
- * the ready-made spaces the owner chose (card kcard_f85a081cd1), and the workspace starts as that space.
+ * the ready-made spaces the owner chose, and the workspace starts as that space.
  */
 export const FIRST_USES = ["software", "finance", "content", "marketing", "client", "other"] as const;
 export type FirstUseChoice = (typeof FIRST_USES)[number];

@@ -5,7 +5,7 @@ export function hostOffers(host?: Partial<HostOffers>): HostOffers {
   return { ...EVERYTHING_OFFERED, ...host, personalMail: host?.personalMail === true };
 }
 
-/** Whether this Catervas shows the page "Connectors and skills": for its own shelf, or for the Ecosystems section alone. */
+/** Whether this Catervas shows the page Catervas Skills: for its own shelf, or for the Ecosystems section alone. */
 export function offersLibrary(offers: Pick<HostOffers, "shelf" | "ecosystems">): boolean {
   return offers.shelf || offers.ecosystems;
 }
@@ -17,9 +17,7 @@ export function startReads(offers: HostOffers): Record<string, boolean> {
     "/api/harnesses": offers.agents,
     "/api/groups": true,
     "/api/toolchains": offers.agents,
-    "/api/connectors": offers.shelf,
     "/api/skills": offers.shelf,
-    "/api/catalog": offersLibrary(offers),
     "/api/skill-catalog": offersLibrary(offers),
     "/api/github": offers.github,
     "/api/runtimes": offers.agents,

@@ -7,10 +7,10 @@ import type { ContextCenter } from "./context-center.js";
 import type { ContextFaultRecord } from "./context-data.js";
 
 /*
- * The job context-learn (spec "Context center: each project's context", "How the context improves itself", 6;
- * card kcard_9939e3533c): once a week, Catervas starts a run of this job, in which an agent of the workspace reads the
- * threads whose work went wrong, groups the faults that repeat, and proposes
- * one `trap` item for each group, with the runs as evidence, through propose_context_change.
+ * The job context-learn (spec "Context center: each project's context", "How the context improves itself", 6): once a
+ * week, Catervas starts a run of this job, in which an agent of the workspace reads the threads whose work went
+ * wrong, groups the faults that repeat, and proposes one `trap` item for each group, with the runs as evidence,
+ * through propose_context_change.
  *
  * - What it reads. The faults recorded in context_faults (ContextCenter.recordFault), one row for each fault and
  *   conversation. Since threads (19 December 2026) a thread records there when the person opens a finished request
