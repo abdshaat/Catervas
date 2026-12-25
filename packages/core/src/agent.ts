@@ -384,7 +384,7 @@ export const CreateGroupInput = z.object({
   startAgent: z.boolean().optional(),
   /**
    * Start the workspace set up for one kind of work: its board columns, starter pages, and for its first agent an
-   * ecosystem and a job saved switched off (card kcard_f85a081cd1). Left out, the workspace starts empty.
+   * ecosystem and a job saved switched off. Left out, the workspace starts empty.
    */
   space: z.enum(READY_MADE_SPACE_IDS).optional(),
   /**

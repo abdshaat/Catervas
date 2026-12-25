@@ -1,4 +1,4 @@
-// The code map of each connected repository (task kcard_ba01fb968f). Catervas loads the parser (tree-sitter.ts) with
+// The code map of each connected repository. Catervas loads the parser (tree-sitter.ts) with
 // a dynamic import.
 export { CodemapBuilder, STRUCTURE_MAX, type CodemapBuild, type CodemapBuiltArea, type CodemapHost, type CodemapRepository } from "./builder.js";
 export { githubSource, MAX_FILES, MAX_TARBALL_BYTES, MAX_UNPACKED_BYTES, type CodemapSource, type GitHubGet } from "./github-source.js";

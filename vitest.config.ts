@@ -2,10 +2,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
+import { ByTime } from "./vitest.sequencer.js";
 
 /** How many ports one test run's agents may use, and where the windows lie: from 22000 to below 32768. */
 const WINDOW = 1_600;
 const WINDOWS = 6;
+
+/**
+ * How many test files run at the same time. One on a person's computer, where the tests share Docker and the processor
+ * with the person's own Catervas. GitHub's computers run nothing else, so ci.yml asks for more there.
+ */
+const WORKERS = Math.min(WINDOWS, Number(process.env.CATERVAS_TEST_WORKERS) || 1);
 
 /** Whether a process is still running. */
 function alive(pid: number): boolean {
@@ -54,16 +61,19 @@ export default defineConfig({
     // Several test runs and the person's own Catervas share one Docker on this computer, and Docker holds an
     // agent's ports only while its container runs. If every run counted from Catervas's usual 21000, one could be
     // given a block that a stopped agent elsewhere starts again on a moment later, and Docker would refuse one of
-    // the two. So each run's agents take ports from a window of their own (portWindow above), from 22000 to below
+    // the two. So the agents of each worker of a run take ports from a window of their own (portWindow above), from 22000 to below
     // 32768, where this computer's short-lived ports begin.
     // The stand-ins for Microsoft, Google and Slack answer at once and are asked far more often than a person would,
     // so Catervas's limits on calls are off, except in call-limits.test.ts, which gives its own.
     // No test daemon asks GitHub whether a newer release of Catervas exists; update-check.test.ts gives its own stand-in.
-    env: { CATERVAS_UPDATE_CHECK: "off", CATERVAS_KEYCHAIN: "off", CATERVAS_SIGN_IN_RELAY: "off", CATERVAS_ACCOUNTS: "off", CATERVAS_PHONE_RELAY: "off", CATERVAS_CALL_LIMITS: "off", CATERVAS_PORT_BASE: String(portWindow()) },
+    env: { CATERVAS_UPDATE_CHECK: "off", CATERVAS_KEYCHAIN: "off", CATERVAS_SIGN_IN_RELAY: "off", CATERVAS_ACCOUNTS: "off", CATERVAS_PHONE_RELAY: "off", CATERVAS_CALL_LIMITS: "off", CATERVAS_TEST_PORTS: Array.from({ length: WORKERS }, portWindow).join() },
+    // Gives each worker the window of ports that is its own.
+    setupFiles: ["./vitest.setup.ts"],
     include: ["packages/*/test/**/*.test.ts"],
     exclude: ["**/node_modules/**"],
     testTimeout: 30_000,
     hookTimeout: 30_000,
-    fileParallelism: false,
+    maxWorkers: WORKERS,
+    sequence: { sequencer: ByTime },
   },
 });

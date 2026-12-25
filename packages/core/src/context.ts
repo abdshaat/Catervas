@@ -1,5 +1,5 @@
 /**
- * The Context center (epic kcard_00f632befa, spec "Context center: each project's context"): each
+ * The Context center (spec "Context center: each project's context"): each
  * workspace's own context for its agents, in four kinds of files that Catervas keeps, with every version. The project
  * description, the code map indexes and the memory load on every call to the model, so together they stay within
  * one shared limit; the code map notes and the workflows load only when an agent opens them.

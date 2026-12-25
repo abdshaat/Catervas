@@ -31,7 +31,6 @@
     "mdast-util-to-markdown": "2.2.3",
     "micromark-extension-gfm": "3.0.0",
     "pdfmake": "0.3.16",
-    "rxjs": "7.8.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

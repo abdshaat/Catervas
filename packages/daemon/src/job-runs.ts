@@ -10,9 +10,9 @@ import {
   type LinkExit,
   type PermissionOption,
   type StoredEvent,
-  type Workflow,
   type WorkflowStep,
 } from "@catervas/core";
+import { AgentQueue } from "./agent-queue.js";
 import { CatervasError, waitsToWake } from "./errors.js";
 import { timerWakeups, type Wakeups, type WakeupsFor } from "./wakeups.js";
 import {
@@ -20,7 +20,6 @@ import {
   type AgentRecord,
   type JobRow,
   type JobRunLoop,
-  type JobRunProgress,
   type JobRunRecord,
   type JobRunState,
   type JobRunTrigger,
@@ -352,7 +351,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   private readonly runs = new Map<string, JobRunRecord>();
   private readonly going = new Map<string, Going>();
-  private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly queue: AgentQueue;
   /** For each run whose Run code step is going, what stops its code. */
   private readonly codeGoing = new Map<string, AbortController>();
   private readonly limits: JobLimits;
@@ -366,7 +365,6 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   /** Keeps whatever runs the runner works on alive until it ends; on Node nothing is needed. */
   private readonly keepAlive: (work: Promise<unknown>) => void;
   private closed = false;
-  private readonly fetcher: typeof fetch;
 
   constructor(
     private readonly store: Store,
@@ -380,15 +378,13 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
        * away once a call has been answered, as Cloudflare does with an object, would otherwise drop it halfway.
        */
       keepAlive?: (work: Promise<unknown>) => void;
-      /** How a Check health step asks the application's addresses. Left out, the host's own fetch. */
-      fetch?: typeof fetch;
     } = {},
   ) {
     super();
     this.limits = { ...JOB_LIMITS, ...options.limits };
     this.now = options.now ?? Date.now;
-    this.fetcher = options.fetch ?? ((url, init) => fetch(url, init));
     this.keepAlive = options.keepAlive ?? (() => undefined);
+    this.queue = new AgentQueue("A job run", this.keepAlive);
     this.wakeups = (options.wakeups ?? timerWakeups(store))("jobs", (key) => this.woken(key), this.now);
   }
 
@@ -409,13 +405,13 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       if (run.state === "running" && stepKind === "health") {
         // A health check only reads, so one that Catervas stopped halfway runs again; its wake-up counts no gap twice.
         const step = run.workflow.steps.find((each) => each.id === run.progress.stepId)!;
-        void this.enqueue(agentId, async () => this.runHealth(run, step));
+        void this.queue.add(agentId, async () => this.runHealth(run, step));
       } else if (run.state === "running" && stepKind === "code") {
         // The code was stopped with Catervas, so how it would have ended is not known, and running it again could do
         // its work twice.
-        void this.enqueue(agentId, () => this.end(run, "failed", "Catervas stopped while the code was running, so it is not known how the code ended."));
+        void this.queue.add(agentId, () => this.end(run, "failed", "Catervas stopped while the code was running, so it is not known how the code ended."));
       } else if (run.state === "waiting" && isCodeOnly(run.workflow) && !(run.dueAt !== null && this.now() - run.dueAt > this.limits.catchUpMs)) {
-        void this.enqueue(agentId, () => this.beginCode(run));
+        void this.queue.add(agentId, () => this.beginCode(run));
       } else if (run.state === "running") {
         const open = run.progress.sessionId !== null && this.host.busy(agentId).includes(run.progress.sessionId);
         // A run waiting for a person's answer while its agent sleeps goes on waiting: the answer wakes the agent.
@@ -423,21 +419,21 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
         this.memory(run).turnOpen = open || waiting;
         this.memory(run).turnStartedAt = this.now();
         if (open || waiting) this.armWorkTimer(run);
-        else void this.enqueue(agentId, () => this.resume(run));
+        else void this.queue.add(agentId, () => this.resume(run));
       } else if (run.state === "waiting" && run.dueAt !== null && this.now() - run.dueAt > this.limits.catchUpMs) {
         // It never began before Catervas went down, and its wake-up is too old to catch up on now.
-        void this.enqueue(agentId, () => this.end(run, "missed", "Catervas was not running, and by the time it was back the wake-up was more than twelve hours old."));
+        void this.queue.add(agentId, () => this.end(run, "missed", "Catervas was not running, and by the time it was back the wake-up was more than twelve hours old."));
       } else if (run.state === "asking" && run.progress.answered) {
         // The person had answered just before Catervas went down.
-        void this.enqueue(agentId, () => this.afterAnswer(run));
+        void this.queue.add(agentId, () => this.afterAnswer(run));
       } else if (run.state === "asking" && run.progress.loop?.pause) {
-        void this.enqueue(agentId, async () => {
+        void this.queue.add(agentId, async () => {
           // A loop was asking whether to go on when Catervas went down: ask it again.
           const questionId = run.progress.questionId;
           if (questionId === null || !this.host.asking(agentId, questionId)) this.putLoopQuestion(run);
         });
       } else if (run.state === "asking") {
-        void this.enqueue(agentId, async () => {
+        void this.queue.add(agentId, async () => {
           // The question was closed when Catervas went down: ask it again.
           const { questionId, stepId } = run.progress;
           const step = run.workflow.steps.find((each) => each.id === stepId);
@@ -459,6 +455,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
 
   close(): void {
     this.closed = true;
+    this.queue.close();
     this.wakeups.close();
     // Code that a run started stops with Catervas, so that it does not run on unwatched, without its time limit. The
     // run is noted as failed when Catervas is back (see boot), and its code is not run again.
@@ -475,7 +472,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     if (!run || run.agentId === null) return;
     const agentId = run.agentId;
     if (kind === "work") {
-      void this.enqueue(agentId, async () => {
+      void this.queue.add(agentId, async () => {
         const memory = this.going.get(run.id);
         if (!this.runs.has(run.id) || run.state !== "running" || !(memory?.turnOpen || run.progress.waitingForPerson === true)) return;
         if (run.progress.sessionId) await this.host.endTurn(agentId, run.progress.sessionId).catch(() => undefined);
@@ -484,14 +481,14 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
         await this.end(run, "stopped", `It reached the limit of ${hours >= 1 ? `${hours} hours` : "less than an hour"} of work in one run.`);
       });
     } else if (kind === "wait") {
-      void this.enqueue(agentId, async () => {
+      void this.queue.add(agentId, async () => {
         if (this.runs.has(run.id) && run.state === "waiting") {
           const why = run.progress.placeWaitSince !== undefined ? "could not wake, because as many agents were awake as allowed," : "was busy with something else";
           await this.end(run, "skipped", `${this.agentName(agentId)} ${why} for the whole time the run could wait.`);
         }
       });
     } else if (kind === "restart") {
-      void this.enqueue(agentId, async () => {
+      void this.queue.add(agentId, async () => {
         if (this.runs.has(run.id) && run.state === "running" && !this.going.get(run.id)?.turnOpen && run.progress.waitingForPerson !== true) await this.resume(run);
       });
     }
@@ -675,7 +672,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     this.runs.set(run.id, run);
     this.changed();
     // A job made only of Run code steps needs nothing of the agent, so it does not wait for the agent to be free.
-    if (isCodeOnly(run.workflow)) void this.enqueue(agentId, () => this.beginCode(run));
+    if (isCodeOnly(run.workflow)) void this.queue.add(agentId, () => this.beginCode(run));
     else this.pump(agentId);
     return run;
   }
@@ -695,10 +692,6 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     this.changed();
   }
 
-  isEnabled(jobId: string): boolean {
-    return this.store.getJob(jobId)?.enabled === true;
-  }
-
   /** What stops a job from running, in sentences. Empty when it is ready. */
   problemsOf(job: JobRow): string[] {
     return this.problems(job);
@@ -710,46 +703,9 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     return run ? this.view(run) : null;
   }
 
-  /** Whether a run of a job is going now, or waiting to begin. */
-  isGoing(jobId: string): boolean {
-    return [...this.runs.values()].some((run) => run.jobId === jobId);
-  }
-
-  /**
-   * A card landed in a column of a workspace's board (card kcard_716c18fa97): start a run of each switched-on job of
-   * that workspace that wakes when a card lands in that column. A job whose run is going, or that started as many runs
-   * in the last hour as it may, notes the card as skipped in its history instead. A card the job's own agent put there
-   * starts no run, so that a run cannot start the next one without end.
-   */
-  onCardLanded(landing: { groupId: string; cardId: string; title: string; columnName: string; by: string | null }): void {
-    for (const job of this.store.listJobs()) {
-      const wake = job.workflow.steps.find((step) => step.kind === "wake")?.card;
-      if (!wake || !job.enabled || job.groupId !== landing.groupId || job.loop !== null) continue;
-      if (wake.column.trim().toLowerCase() !== landing.columnName.trim().toLowerCase()) continue;
-      if (landing.by !== null && landing.by === this.runnerOf(job)) continue;
-      const now = this.now();
-      const recent = (this.cardStarts.get(job.id) ?? []).filter((at) => now - at < 3_600_000);
-      const card = { id: landing.cardId, title: landing.title, column: landing.columnName };
-      if (recent.length >= wake.perHour) {
-        this.note(job, "skipped", `The card "${landing.title}" landed in ${landing.columnName}, but the job had already started ${wake.perHour} runs in the last hour.`, "card", null);
-        continue;
-      }
-      if (this.problems(job).length > 0) continue;
-      try {
-        this.request(job, "card", null, undefined, card);
-        this.cardStarts.set(job.id, [...recent, now]);
-      } catch (error) {
-        this.note(job, "skipped", `The card "${landing.title}" landed in ${landing.columnName} while a run was going: ${(error as Error).message}`, "card", null);
-      }
-    }
-  }
-
-  /** When each job last started runs for cards that landed, for its limit of runs in an hour. */
-  private readonly cardStarts = new Map<string, number[]>();
-
   /**
    * The workspaces with a switched-on job that wakes when someone comments on a pull request, and the repositories each
-   * job names: null for a job that watches every repository connected to its workspace (card kcard_716c18fa97).
+   * job names: null for a job that watches every repository connected to its workspace.
    */
   pullRequestWatches(): { groupId: string; repositories: (string | null)[] }[] {
     const byGroup = new Map<string, (string | null)[]>();
@@ -762,7 +718,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   }
 
   /**
-   * Someone commented on a pull request of a workspace's repository (card kcard_716c18fa97): start a run of each
+   * Someone commented on a pull request of a workspace's repository: start a run of each
    * switched-on job of that workspace that wakes for such comments, in that repository or in every one. The watch that
    * calls this has already left out comments from the workspace's own GitHub account and from people GitHub does not
    * tie to the repository, and grouped the new comments on one pull request. A job whose run is going, or that started as many runs in the last hour as it may, notes the comment as
@@ -863,7 +819,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     const run = this.runs.get(runId);
     if (!run || run.agentId === null) throw new CatervasError(404, "That run is no longer going.");
     const agentId = run.agentId;
-    await this.enqueue(agentId, async () => {
+    await this.queue.add(agentId, async () => {
       if (!this.runs.has(run.id)) return;
       if (this.memory(run).turnOpen && run.progress.sessionId) {
         await this.host.endTurn(agentId, run.progress.sessionId).catch(() => undefined);
@@ -969,7 +925,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     // A report that arrives after the reply has ended is acted on at once.
     const memory = this.memory(run);
     const turn = memory.turn;
-    if (!memory.turnOpen) void this.enqueue(agentId, () => this.afterTurn(run, "done", turn));
+    if (!memory.turnOpen) void this.queue.add(agentId, () => this.afterTurn(run, "done", turn));
     return "Recorded. End your reply now. Catervas sends the next step, if there is one, as a new message.";
   }
 
@@ -984,7 +940,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       run.progress.answered = { exit: optionId === "approve" ? "approve" : "reject", note: "" };
       this.store.saveRun(run);
       this.changed();
-      void this.enqueue(agentId, () => this.afterAnswer(run));
+      void this.queue.add(agentId, () => this.afterAnswer(run));
       return;
     }
     const step = run.workflow.steps.find((each) => each.id === run.progress.stepId);
@@ -1000,7 +956,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     run.progress.answered = { exit: choice, note: said };
     this.store.saveRun(run);
     this.changed();
-    void this.enqueue(agentId, () => this.afterAnswer(run));
+    void this.queue.add(agentId, () => this.afterAnswer(run));
   }
 
   /** Go on from a question the person has answered. */
@@ -1061,10 +1017,10 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
         }
         const reason = event.reason;
         const turn = this.memory(run).turn;
-        void this.enqueue(agentId, () => this.afterTurn(run, reason, turn));
+        void this.queue.add(agentId, () => this.afterTurn(run, reason, turn));
       } else if (run && run.state === "running" && sessionId === run.progress.sessionId && this.memory(run).pending !== null) {
         // The person's own reply in the run's conversation has ended: the step that was held back can go.
-        void this.enqueue(agentId, async () => {
+        void this.queue.add(agentId, async () => {
           const held = this.memory(run).pending;
           this.memory(run).pending = null;
           if (this.runs.has(run.id) && run.state === "running" && held !== null) await this.deliver(run, held);
@@ -1097,7 +1053,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
 
   /** The agent has just started. A run that lost its reply when the agent went down goes on now. */
   onStarted(agentId: string): void {
-    void this.enqueue(agentId, async () => {
+    void this.queue.add(agentId, async () => {
       const run = this.current(agentId);
       // An agent woken by a person's answer goes on by itself; the run waits for its reply rather than send the step again.
       if (run && run.state === "running" && !this.memory(run).turnOpen && run.progress.waitingForPerson !== true) await this.resume(run);
@@ -1109,7 +1065,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   onCancelled(agentId: string, sessionId: string): void {
     const run = this.current(agentId);
     if (!run || run.progress.sessionId !== sessionId) return;
-    void this.enqueue(agentId, async () => {
+    void this.queue.add(agentId, async () => {
       if (this.runs.has(run.id)) await this.end(run, "stopped", "Its reply was stopped in the conversation.");
     });
   }
@@ -1127,39 +1083,18 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     run.progress.questionId = null;
     run.progress.sessionId = null;
     this.memory(run).turn += 1;
-    void this.enqueue(agentId, () => this.end(run, run.state === "waiting" ? "skipped" : "stopped", "Its conversation was deleted."));
+    void this.queue.add(agentId, () => this.end(run, run.state === "waiting" ? "skipped" : "stopped", "Its conversation was deleted."));
   }
 
   /** The agent was deleted, and its runs end with it. */
   onRemoved(agentId: string): void {
     for (const run of [...this.runs.values()]) {
       if (run.agentId !== agentId) continue;
-      void this.enqueue(agentId, () => this.end(run, run.state === "waiting" ? "skipped" : "stopped", "The agent that runs this job was deleted."));
+      void this.queue.add(agentId, () => this.end(run, run.state === "waiting" ? "skipped" : "stopped", "The agent that runs this job was deleted."));
     }
   }
 
   // ---- one run ----------------------------------------------------------
-
-  /** One thing at a time for each agent, in the order it was asked for. */
-  private enqueue<T>(agentId: string, work: () => Promise<T>): Promise<T | undefined> {
-    const previous = this.queues.get(agentId) ?? Promise.resolve();
-    const next = previous.then(async () => {
-      if (this.closed) return undefined;
-      try {
-        return await work();
-      } catch (error) {
-        // Nothing a run meets may stop the runs behind it.
-        console.error(`A job run met an error: ${(error as Error).stack ?? error}`);
-        return undefined;
-      }
-    });
-    this.queues.set(agentId, next);
-    this.keepAlive(next);
-    void next.then(() => {
-      if (this.queues.get(agentId) === next) this.queues.delete(agentId);
-    });
-    return next;
-  }
 
   private memory(run: JobRunRecord): Going {
     let memory = this.going.get(run.id);
@@ -1188,7 +1123,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
 
   /** Let the oldest waiting run of this agent begin, if the agent is not already on a run. */
   private pump(agentId: string): void {
-    void this.enqueue(agentId, async () => {
+    void this.queue.add(agentId, async () => {
       if (this.current(agentId)) return;
       const next = this.waiting(agentId)[0];
       if (next) await this.begin(next);
@@ -1255,6 +1190,11 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       }
     }
     this.wakeups.clear(`wait:${run.id}`);
+    await this.toFirstStep(run);
+  }
+
+  /** Mark a run as begun and go to the step after Wake up. */
+  private async toFirstStep(run: JobRunRecord): Promise<void> {
     run.state = "running";
     run.reason = null;
     run.startedAt = this.now();
@@ -1273,15 +1213,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   private async beginCode(run: JobRunRecord): Promise<void> {
     if (!this.runs.has(run.id) || run.state !== "waiting") return;
     if (!this.host.agent(run.agentId!)) return this.end(run, "failed", "The agent that runs this job has been deleted.");
-    run.state = "running";
-    run.reason = null;
-    run.startedAt = this.now();
-    this.store.saveRun(run);
-    this.changed();
-    const wake = run.workflow.steps.find((step) => step.kind === "wake");
-    const first = wake && run.workflow.links.find((link) => link.from === wake.id && link.exit === "next");
-    if (!first) return this.end(run, "failed", "The job has no step after Wake up.");
-    await this.toStep(run, first.to);
+    await this.toFirstStep(run);
   }
 
   /**
@@ -1293,7 +1225,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     const agentId = run.agentId!;
     const runCode = this.host.runCode;
     if (!runCode) {
-      void this.enqueue(agentId, () => this.end(run, "failed", `"${stepLabel(step)}" is a Run code step, and code steps cannot run here yet.`));
+      void this.queue.add(agentId, () => this.end(run, "failed", `"${stepLabel(step)}" is a Run code step, and code steps cannot run here yet.`));
       return;
     }
     const minutes = step.timeoutMinutes ?? CODE_LIMITS.minutes;
@@ -1302,7 +1234,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     const work = runCode
       .call(this.host, agentId, step.instructions, { timeoutMs: minutes * 60_000, outputLimit: CODE_LIMITS.output, signal: stop.signal })
       .catch((error: unknown): CodeResult => ({ code: null, output: `The code could not be started: ${(error as Error).message}` }))
-      .then((result) => this.enqueue(agentId, () => this.afterCode(run, step, stop, result, minutes)));
+      .then((result) => this.queue.add(agentId, () => this.afterCode(run, step, stop, result, minutes)));
     this.keepAlive(work);
   }
 
@@ -1312,17 +1244,12 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
    */
   private runHealth(run: JobRunRecord, step: WorkflowStep): void {
     const reason = "Health checks left Catervas with the software factory.";
-    void this.enqueue(run.agentId!, async () => {
+    void this.queue.add(run.agentId!, async () => {
       if (!this.runs.has(run.id) || run.progress.stepId !== step.id) return;
       this.report(run, step, "failed", reason);
       this.store.saveRun(run);
       return this.end(run, "skipped", reason);
     });
-  }
-
-  /** The agents of a workspace, as the jobs see them. */
-  membersOf(groupId: string): string[] {
-    return this.host.members(groupId);
   }
 
   /** A Run code step's code has ended: note how, and go on along its arrow, or end the run when the code failed. */

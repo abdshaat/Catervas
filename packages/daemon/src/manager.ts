@@ -9,10 +9,10 @@ import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
 import { LESSON_LIMITS, codemapForNote, contextFolderFiles, lessonLines, noteLessons, workflowsForNote, writeContextFolder } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
-import { adapterOf, nodeHttp, testModelSource } from "./model-checks.js";
+import { nodeHttp, testModelSource } from "./model-checks.js";
 import type { AutomaticMessage, HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
-import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, modelPickValue, readModelPick, sameSource, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
+import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, modelPickValue, readModelPick, sameSource, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
@@ -40,7 +40,6 @@ import {
   type DetectedHarness,
   type HarnessAdapter,
   type HostInfo,
-  type FormField,
   type HarnessFile,
   type HarnessSignIn,
   type ModelKindLaunch,
@@ -64,7 +63,6 @@ import {
   type FirstReader,
   type Role,
   agentPaths,
-  type AgentActivity,
   type AgentEvent,
   type AgentExport,
   type AgentSpec,
@@ -89,7 +87,6 @@ import {
   type AccessChange,
   type AccessView,
   type SignInMethod,
-  type SlashCommand,
   type SteerOutcome,
   type StoredEvent,
   type ToolKind,
@@ -109,13 +106,12 @@ import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop } from 
 import { People } from "./people.js";
 import { Rights } from "./access.js";
 import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
-import type { GitHub, GitHubAccount } from "./github.js";
-import { afterCommand, readCommand, type PullRequestState, type RemoteCommand } from "./remote.js";
+import type { GitHub } from "./github.js";
+import { afterCommand, readCommand } from "./remote.js";
 import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
-import { WorkspaceItems, type DeletedPage, type WorkspaceItemSummary } from "./items.js";
-import type { GoogleApp } from "./google.js";
+import { WorkspaceItems } from "./items.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { ARTIFACT_TOOL_NAMES, artifactCallIsForDesignSystem } from "./artifact-tools.js";
 import { addWaitingLessons, proposalOrigin } from "./context/proposals.js";
@@ -128,7 +124,7 @@ import { timerWakeups } from "./wakeups.js";
 import { DiskProjectFolder } from "./project-folder.js";
 import type { LoopBook } from "./loop-book.js";
 import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type JobLimits, type SessionChoices } from "./job-runs.js";
-import { Notices, chatAgentOf, turnNews, type NoticeCaller, type NoticeLimits } from "./notices.js";
+import { Notices, chatAgentOf, turnNews, type NoticeLimits } from "./notices.js";
 import { JobBook, parseJobSave, type JobAccessNeed, type JobOwner } from "./job-book.js";
 import { MARKER, skillDescription, skillName, syncSkills, type Library, type SkillInfo } from "./library.js";
 import { SKILL_TEXT, isInside, readSkill, skillInstructions, type SkillContents } from "./skill-files.js";
@@ -155,7 +151,6 @@ import {
   secretKey,
   type AgentUses,
   type AgentView,
-  type ConnectorView,
   type GroupView,
   type Holder,
   type HarnessFileView,
@@ -341,7 +336,7 @@ interface ManagerEvents {
   /** Sent with every group whenever a group, or who is in one, has changed. */
   groups: [views: GroupView[]];
   removed: [agentId: string];
-  /** What a workspace's agents spent on model use changed (card kcard_b5862c31bc). */
+  /** What a workspace's agents spent on model use changed. */
   spending: [groupId: string];
   /** A workspace's Model center changed: a key added, moved or resting at its limit. */
   /** An agent's Model center changed: its workspace, for the dashboards that show it, and the agent. */
@@ -349,10 +344,8 @@ interface ManagerEvents {
   /** The Claude account of an agent, its connectors or a sign-in under way changed. */
   "claude-connectors": [agentId: string];
   "chatgpt-connectors": [agentId: string];
-  /** An agent of a workspace did something that the workspace's record notes (card kcard_0ccf1ad774). */
+  /** An agent of a workspace did something that the workspace's record notes. */
   activity: [groupId: string];
-  /** What the agent does with a card changed, so that an open card reads its work again (card kcard_4c5aa5ade1). */
-  cardWork: [groupId: string, cardId: string, agentId: string];
   /** A thread's requests or state may have changed (threads). */
   threads: [groupId: string, agentId: string, sessionId: string];
   /** A workspace's notices from Catervas changed (gap 3 of the threads plan). */
@@ -888,7 +881,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The pages and spreadsheets of every workspace. */
   readonly items: WorkspaceItems;
 
-
   /** The pictures of every workspace. */
   readonly files: WorkspaceFiles;
   /** Each workspace's export on a schedule into storage the company owns. */
@@ -914,11 +906,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Whether the agent is in the middle of a reply in this conversation. */
   busyIn(agentId: string, sessionId: string): boolean {
     return this.live.get(agentId)?.busy.has(sessionId) === true;
-  }
-
-  /** Whether the agent still has this conversation. */
-  hasSession(agentId: string, sessionId: string): boolean {
-    return this.store.getSession(agentId, sessionId) !== null;
   }
 
   /** The daemon's address as one agent's own processes can reach it. */
@@ -1140,7 +1127,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Add a reply's model cost to its workspace's month: the part of the conversation's running total that is new since
-   * the program last reported it (card kcard_b5862c31bc). An agent in no workspace has no month to add it to.
+   * the program last reported it. An agent in no workspace has no month to add it to.
    */
   private noteSpending(agentId: string, sessionId: string, total: number): void {
     try {
@@ -1191,7 +1178,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     };
   }
 
-  // ---- the record of what a workspace's agents did (card kcard_0ccf1ad774) ----
+  // ---- the record of what a workspace's agents did ----
 
   /** What each agent's events add to the record, with its tool calls under way between their start and end. */
   private readonly activityNotes = new Map<string, ActivityNotes>();
@@ -1207,9 +1194,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * The account an agent's connector acts as, as the service named it when the person signed in (card
-   * kcard_401b4c21ac), read at the moment of the action. Null for a connector with a key or no sign-in, and for a
-   * sign-in whose service did not say who signed in.
+   * The account an agent's connector acts as, as the service named it when the person signed in, read at the moment
+   * of the action. Null for a connector with a key or no sign-in, and for a sign-in whose service did not say who
+   * signed in.
    */
   private connectorAccountOf(agentId: string, connector: string): string | null {
     const record = this.store.getAgent(agentId);
@@ -1894,7 +1881,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * Close a workspace when its work ends and it is handed to the client (card kcard_81607cadb1): delete each of its
+   * Close a workspace when its work ends and it is handed to the client: delete each of its
    * agents, with their folders, connectors, keys and sign-ins, then the workspace itself with its own sign-ins. The
    * person downloads the workspace for the client first; nothing of it is kept after.
    */
@@ -3431,7 +3418,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * A workspace signed in to Search Console for Visibility, which left Catervas, keeps that sign-in for its Search
-   * Console connector, so that nobody signs in again (card kcard_0366a13b5e). At each start, once for each workspace,
+   * Console connector, so that nobody signs in again. At each start, once for each workspace,
    * the sign-in is copied and the workspace is given the connector, which every agent of the workspace then has. It
    * runs before any agent starts, so no agent is restarted for it.
    */
@@ -4242,8 +4229,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const held = this.uses(record.spec).connectors;
       const used = held.find((each) => each.config.name === name);
       if (!used) {
-        // A library service that signs in through the browser and needs no key: the card adds it, then signs in
-        // (card kcard_8d973d82e8). Anything else still goes through the Connectors tab.
+        // A library service that signs in through the browser and needs no key: the card adds it, then signs in.
+        // Anything else still goes through the Connectors tab.
         const entry = addableBySignIn(name);
         if (!entry) {
           const names = held.map((each) => each.config.name);
@@ -5560,7 +5547,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.jobs.onRemoved(id);
       // Its loops go with it, those kept by its workspace too.
       this.store.deleteLoopsOf(id);
-      const group = this.workspaces.groupOf(record.spec);
       this.notices.onRemoved(record.spec);
       this.emit("removed", id);
       if (record.spec.group) this.emit("groups", this.views.groups());
@@ -7174,7 +7160,7 @@ function monthOf(ms: number): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
-/** What a workspace's agents spent on model use, by month, as the agent programs reported it (card kcard_b5862c31bc). */
+/** What a workspace's agents spent on model use, by month, as the agent programs reported it. */
 export interface WorkspaceSpending {
   /** This month, as "YYYY-MM". */
   month: string;

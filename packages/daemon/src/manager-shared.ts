@@ -1,5 +1,5 @@
 import type { ChatQuestion, FirstReader, ModelPicks, WorkspaceColour } from "@catervas/core";
-import type { WaitingItem, AgentSpec, ConnectorConfig, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption, McpServerSpec } from "@catervas/core";
+import type { WaitingItem, AgentSpec, ConnectorConfig, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption } from "@catervas/core";
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
 import type { DeletedPage, WorkspaceItemSummary } from "./items.js";

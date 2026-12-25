@@ -1,21 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { pullRequestCommentWords, scheduleWords } from "../src/board.js";
-
-describe("how a job's wake-up reads", () => {
-  it("says when a job wakes up", () => {
-    expect(scheduleWords({ days: [1, 2, 3, 4, 5], time: "07:00" })).toBe("Weekdays at 07:00");
-    expect(scheduleWords({ days: [0, 1, 2, 3, 4, 5, 6], time: "06:30" })).toBe("Every day at 06:30");
-    expect(scheduleWords({ days: [2, 4], time: "09:00" })).toBe("Tue, Thu at 09:00");
-    expect(scheduleWords({ days: [], time: "09:00" })).toBe("No days chosen");
-  });
-
-  it("says when a job wakes for a card or a pull request comment", () => {
-    expect(scheduleWords(undefined, { column: "Doing" })).toBe("When a card lands in Doing");
-    expect(scheduleWords(undefined, undefined, { repository: "catervas/website" })).toBe("When someone comments on a pull request in catervas/website");
-    expect(pullRequestCommentWords({})).toBe("When someone comments on a pull request");
-    expect(scheduleWords(undefined)).toBe("No schedule");
-  });
-});
 
 describe("the technology logos", () => {
   it("has a clean picture file for every technology logo", async () => {

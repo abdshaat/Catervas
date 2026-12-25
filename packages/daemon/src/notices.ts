@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { GOAL_REPORT_LIMIT, catervasOpenings, peopleList, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
 import { retiredProgram } from "@catervas/adapters";
+import { AgentQueue } from "./agent-queue.js";
 import { CatervasError, waitsToWake } from "./errors.js";
 import { timerWakeups, type Wakeups, type WakeupsFor } from "./wakeups.js";
 import type { AgentRecord, Store, TeamMessageRecord } from "./store.js";
@@ -155,7 +156,7 @@ export function chatAgentOf(members: AgentSpec[]): AgentSpec | null {
 export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
   private readonly limits: NoticeLimits;
   private readonly now: () => number;
-  private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly queue: AgentQueue;
   /**
    * The agents that wait for a place to wake, as their host said when asked to start them, and when it said so.
    * Their notices are not tried on every look at the clock: the agent wakes by itself when a place frees, and the
@@ -185,6 +186,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
   ) {
     super();
     this.keepAlive = options.keepAlive ?? (() => undefined);
+    this.queue = new AgentQueue("A notice", this.keepAlive);
     this.limits = { ...NOTICE_LIMITS, ...options.limits };
     this.now = options.now ?? Date.now;
     this.sending = new Sending(store, this.now);
@@ -222,6 +224,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
 
   close(): void {
     this.closed = true;
+    this.queue.close();
     this.wakeups.close();
   }
 
@@ -374,14 +377,6 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
 
   // ---- handing notices over in the middle of a reply ---------------------
 
-  /** The conversation the agent is writing its reply in. */
-  private sessionOf(agentId: string): string | null {
-    const busy = this.host.busy(agentId);
-    if (busy.length <= 1) return busy[0] ?? null;
-    const known = this.store.teamConversations(agentId);
-    return busy.find((sessionId) => known.has(sessionId)) ?? busy[busy.length - 1]!;
-  }
-
   /**
    * What is waiting for the calling agent in the conversation it is writing in, to be given to it with a tool's
    * answer. An agent in the middle of a long reply would otherwise hear of it only when the reply has ended,
@@ -487,30 +482,9 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
     this.pump(to.id);
   }
 
-  /** One thing at a time for each agent, in the order it was asked for. */
-  private enqueue<T>(agentId: string, work: () => Promise<T>): Promise<T | undefined> {
-    const previous = this.queues.get(agentId) ?? Promise.resolve();
-    const next = previous.then(async () => {
-      if (this.closed) return undefined;
-      try {
-        return await work();
-      } catch (error) {
-        // Nothing one notice meets may stop the ones behind it.
-        console.error(`A notice met an error: ${(error as Error).stack ?? error}`);
-        return undefined;
-      }
-    });
-    this.queues.set(agentId, next);
-    this.keepAlive(next);
-    void next.then(() => {
-      if (this.queues.get(agentId) === next) this.queues.delete(agentId);
-    });
-    return next;
-  }
-
   private pump(agentId: string): void {
     this.remind();
-    void this.enqueue(agentId, () => this.deliver(agentId));
+    void this.queue.add(agentId, () => this.deliver(agentId));
   }
 
   /**
@@ -528,8 +502,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
   /** The name a new conversation is given, so that the person can tell which work it holds. */
   private titleFor(thread: string, group: GroupSpec | undefined): string {
     const groupName = group?.name ?? "workspace";
-    const [kind, id] = [thread.slice(0, thread.indexOf(":")), thread.slice(thread.indexOf(":") + 1)];
-    if (kind === "goal") {
+    if (thread.startsWith("goal:")) {
       const goal = group?.goal.text.trim().split("\n")[0] ?? "";
       return goal ? `Goal · ${clip(goal, 80)}` : `Goal · ${groupName}`;
     }

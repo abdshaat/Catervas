@@ -57,7 +57,7 @@ import { runStats } from "./scheduleLogic";
 import { FloatingMenu, MenuItem, MenuSeparator, anchorBelow } from "./Menu";
 import { ago, wakeWords } from "./overview";
 import { HttpError, store, useCatervas } from "./store";
-import { Button, EmptyNote, FIELD, Seal } from "./ui";
+import { Button, EmptyNote, FIELD } from "./ui";
 
 /** What each kind of step is, in a sentence, as "Add a step" explains it. */
 const KIND_HELP: Record<EditKind, string> = {
@@ -157,7 +157,7 @@ function useAnnounce(): [string, (words: string) => void] {
 
 /** One job, made or changed in full: its steps on the left, its settings and earlier runs on the right. */
 function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentView[]; jobId: string | null }) {
-  const { harnesses, jobStatuses, offers } = useCatervas();
+  const { harnesses, jobStatuses } = useCatervas();
   const members = agents.filter((agent) => owner.members.includes(agent.id));
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [gone, setGone] = useState<string | null>(null);
@@ -306,7 +306,7 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
       </label>
       )}
       {detail?.agent && detail.accessNeeds.length > 0 && <AccessNeeds agentId={detail.agent.id} needs={detail.accessNeeds} />}
-      <WakesUp draft={draft} onChange={update} problems={problems.wake} inWorkspace={owner.kind === "group"} groupId={owner.kind === "group" ? owner.id : null} />
+      <WakesUp draft={draft} onChange={update} problems={problems.wake} inWorkspace={owner.kind === "group"} />
       {codeOnlyDraft(draft) ? (
         // A job made only of code steps calls no AI model, so the model's settings mean nothing for it.
         <p className="text-[12px] text-ink-2">This job only runs code, so it uses no AI model, effort or connectors. It runs even when no model credit is left.</p>
@@ -514,13 +514,11 @@ function WakesUp({
   onChange,
   problems,
   inWorkspace,
-  groupId,
 }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   problems: string[];
   inWorkspace: boolean;
-  groupId: string | null;
 }) {
   const choice = dayChoice(draft.days);
   const [own, setOwn] = useState(choice === "chosen");
@@ -541,7 +539,7 @@ function WakesUp({
             On a schedule
           </label>
           {/* A comment on a pull request wakes a job since 6 December 2026, only where Catervas signs in to GitHub from
-              the computer (card kcard_41b154077c). */}
+              the computer. */}
           {(offers.github || onComment) && (
             <label className="flex items-center gap-1.5">
               <input

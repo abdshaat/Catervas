@@ -6,7 +6,7 @@ import { shortWait } from "./signed-in-request.js";
 import type { Secrets } from "./vault.js";
 
 /**
- * Google Search Console, read for an agent (card kcard_0366a13b5e). Google runs no connector of its own that Catervas
+ * Google Search Console, read for an agent. Google runs no connector of its own that Catervas
  * may pass an agent's requests to, so Catervas answers the agent's Search Console tools itself and turns each into a
  * request to Google, with the sign-in of whoever holds the connector: on a person's own computer the workspace or one
  * agent, in the cloud always the workspace. Only reading is offered: the sites, their search numbers, their sitemaps
@@ -310,7 +310,7 @@ export async function callSearchConsoleTool(request: SearchConsoleRequest, name:
 
 /**
  * Keep a workspace's Search Console sign-in for Visibility as the sign-in of its Search Console connector, so that
- * nobody signs in again now that Visibility is gone (card kcard_0366a13b5e). Runs at each start; it copies once for
+ * nobody signs in again now that Visibility is gone. Runs at each start; it copies once for
  * each workspace and never over a sign-in the connector already has. Gives
  * true when it copied.
  */

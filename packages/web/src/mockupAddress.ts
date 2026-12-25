@@ -1,5 +1,5 @@
 /*
- * A mockup of the Design System, alone in a browser tab of its own (owner, 7 December 2026, card kcard_e6f2d04364).
+ * A mockup of the Design System, alone in a browser tab of its own (owner, 7 December 2026).
  *
  * The tab is a page of the dashboard, so it keeps the dashboard's protective policy, and the mockup still runs inside
  * the same closed frame as in the app. That policy lets a frame load only Catervas's own addresses, so a mockup's

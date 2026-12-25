@@ -207,7 +207,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   // A workspace and its people.
   "PATCH /api/groups/:id": at("group", "settings"),
   "DELETE /api/groups/:id": at("group", "delete-workspace"),
-  // Handing a workspace over to its client when the work ends (card kcard_81607cadb1): the whole workspace as one
+  // Handing a workspace over to its client when the work ends: the whole workspace as one
   // file, and closing it with its agents and sign-ins. Both are for whoever may delete the workspace.
   "GET /api/groups/:id/export/download": at("group", "delete-workspace"),
   "POST /api/groups/:id/close": at("group", "delete-workspace"),
@@ -251,6 +251,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/claude-connectors/choose": at("agent", "manage-agents"),
   "POST /api/agents/:id/claude-connectors/refresh": at("agent", "manage-agents"),
   "PUT /api/agents/:id/claude-connectors/allowed": at("agent", "manage-agents"),
+  "PUT /api/agents/:id/claude-connectors/removed": at("agent", "manage-agents"),
   // The person's own ChatGPT account behind an agent on Codex, and what of it the agent may use.
   "GET /api/agents/:id/chatgpt-connectors": at("agent", "manage-agents"),
   "POST /api/agents/:id/chatgpt-connectors/choose": at("agent", "manage-agents"),
@@ -308,11 +309,11 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/items/:id/versions/:number": at("item", "write"),
   "POST /api/items/:id/versions/:number/restore": at("item", "write"),
   "POST /api/items/:id/seen": at("item", "write"),
-  // The pages that hold some words, for the command bar (card kcard_c288074ce2).
+  // The pages that hold some words, for the command bar.
   "GET /api/groups/:id/pages/search": at("group", "write"),
-  // What the workspace's agents spent on model use this month (card kcard_b5862c31bc).
+  // What the workspace's agents spent on model use this month.
   "GET /api/groups/:id/spending-by-month": at("group", "write"),
-  // The record of what the workspace's agents did, which anyone in the workspace may read (card kcard_0ccf1ad774).
+  // The record of what the workspace's agents did, which anyone in the workspace may read.
   "GET /api/groups/:id/activity": at("group", "write"),
   "GET /api/groups/:id/threads": at("group", "write"),
   "GET /api/groups/:id/notices": at("group", "write"),

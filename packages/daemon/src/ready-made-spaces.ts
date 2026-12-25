@@ -1,7 +1,7 @@
 /**
- * Ready-made spaces: a new workspace that starts set up for one kind of work, instead of empty (card kcard_f85a081cd1,
- * suggestion 3 of the Linear, ClickUp and Notion research). The owner chose the four kinds on 8 December 2026:
- * Software product, Financial management, Content generation and Marketing.
+ * Ready-made spaces: a new workspace that starts set up for one kind of work, instead of empty (suggestion 3 of the
+ * Linear, ClickUp and Notion research). The owner chose the four kinds on 8 December 2026: Software product,
+ * Financial management, Content generation and Marketing.
  *
  * A space gives a new workspace:
  *

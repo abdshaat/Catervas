@@ -17,8 +17,6 @@ import {
   type GroupSpec,
   type ReorderGroupsInput,
   type UpdateGroupInput,
-  describeWorkflow,
-  type TableBook,
 } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { DiskFileBytes, WorkspaceFiles } from "./files.js";
@@ -160,7 +158,7 @@ export class WorkspaceManager {
   readonly exports: WorkspaceExports;
   /** Each workspace's Design System: the look and the voice of its project, under Apps. */
   readonly designSystem: DesignSystem;
-  /** Looks once a minute for pull request comments that wake a job (card kcard_716c18fa97). */
+  /** Looks once a minute for pull request comments that wake a job. */
   readonly pullRequestComments: PullRequestCommentWatch;
   /** The pictures of every workspace. */
   readonly files: WorkspaceFiles;

@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { AGENT_TAB_LABELS, agentTabsFor, wantAgentTab, type AgentTab } from "./agentTabs";
-import { menuMove, rememberOpener } from "./menuKeys";
+import { menuMove } from "./menuKeys";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
 import { inStoreApp } from "./desktopApp";
@@ -189,8 +189,6 @@ export function FloatingMenu({
     setPlace({ left, top: Math.max(8, top) });
   }, [at, opener]);
   useEffect(() => {
-    // What had the keyboard before the menu opened is remembered, so a panel opened from it can give it back.
-    rememberOpener(opener?.current ?? (document.activeElement as HTMLElement | null));
     menu.current?.querySelector<HTMLElement>("[role=menuitem]:not(:disabled), input, button")?.focus();
   }, []);
   // Drawn at the end of the page, not inside the row that opened it. A row hides its buttons

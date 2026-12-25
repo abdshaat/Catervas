@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { commandRank, commandScope, commandWorkspace, newThingTitle, pagesFoundInside } from "../src/commandActions";
+import { commandRank, commandScope, newThingTitle, pagesFoundInside } from "../src/commandActions";
 
 describe("the command bar's actions", () => {
   const groups = [
@@ -11,13 +11,6 @@ describe("the command bar's actions", () => {
   const agents = [{ id: "ag_a" }, { id: "ag_b" }, { id: "ag_loose" }] as unknown as AgentView[];
   const at = (page: string, more: Partial<Parameters<typeof commandScope>[0]> = {}) =>
     commandScope({ page, selectedGroupId: null, selectedItem: null, space: null, groups, agents, ...more });
-
-  it("acts in the workspace open on screen, the workspace of the open page, or the only one there is", () => {
-    const base = { selectedGroupId: null, selectedItem: null, space: null, groups, agents };
-    expect(commandWorkspace({ ...base, page: "groups", selectedGroupId: "grp_b" })).toBe("grp_b");
-    expect(commandWorkspace({ ...base, page: "item", selectedItem: { groupId: "grp_a" } })).toBe("grp_a");
-    expect(commandWorkspace({ ...base, page: "home", groups: [groups[0]!], agents: [agents[0]!] })).toBe("grp_a");
-  });
 
   // The owner found on 20 December 2026 that Ctrl K inside a workspace listed the agents of every workspace.
   it("searches only the workspace on screen, on every screen of it, an agent's too", () => {

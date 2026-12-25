@@ -6,7 +6,7 @@ import type { CodemapSource, GitHubGet } from "./github-source.js";
 import { codemapPaths, mappedPath } from "./map.js";
 
 /*
- * The job context-codemap-check (task kcard_5fc0024c93; spec "Context center: each project's context", "The
+ * The job context-codemap-check (spec "Context center: each project's context", "The
  * code map", steps 3 and 4), with no model. After each merge to the base branch of a repository whose code map was
  * built, it builds the map again at the new tip and marks as old each note that may no longer hold:
  *

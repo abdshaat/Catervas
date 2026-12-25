@@ -195,7 +195,7 @@ describe("ask_to_sign_in", () => {
     }
   });
 
-  // Card kcard_8d973d82e8: a library service that signs in through the browser and needs no key can be added from the card.
+  // A library service that signs in through the browser and needs no key can be added from the card.
   it("shows an Add and sign in card for a library service the agent does not hold yet, and tells the agent when its tools come", async () => {
     const session = await client.newSession(agent.id);
     const reply = await client.ask(agent.id, session.id, `workspace-tool ask_to_sign_in ${JSON.stringify({ connector: "notion", reason: "Add Notion so that I can read your notes." })}`);

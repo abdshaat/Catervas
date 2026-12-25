@@ -1,10 +1,10 @@
 import { Chooser } from "./Chooser";
-import { ArrowUp, FileText, MessageSquare, Plus, SquareSlash, X } from "lucide-react";
+import { ArrowUp, FileText, MessageSquare, Plus, SquareSlash } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
-import { acceptedExtensions, acceptedKinds, attachmentSize } from "@catervas/core";
+import { acceptedExtensions, acceptedKinds } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, forAnotherAgent, uploadChosen, type Attached } from "./attach";
-import { FileChip } from "./FileChip";
+import { AttachedFiles } from "./FileChip";
 import {
   greetingFor,
   HOME_MODES,
@@ -236,33 +236,15 @@ function HomeBox({ agent, candidates, onChosen }: { agent: AgentView; candidates
       }}
     >
       {attached.length > 0 && (
-        <ul aria-label="Attached files" className="mb-2 flex flex-wrap gap-1.5">
-          {attached.map((file) => (
-            <FileChip
-              key={file.key}
-              name={file.name}
-              size={attachmentSize(file.bytes)}
-              group={file.group}
-              sending={file.id === null}
-              after={
-                <button
-                  type="button"
-                  className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
-                  aria-label={`Remove ${file.name}`}
-                  title="Remove"
-                  disabled={sending !== null}
-                  onClick={() => {
-                    setAttached((current) => current.filter((each) => each.key !== file.key));
-                    fileOf.current.delete(file.key);
-                    setRefusal(null);
-                  }}
-                >
-                  <X size={13} aria-hidden />
-                </button>
-              }
-            />
-          ))}
-        </ul>
+        <AttachedFiles
+          files={attached}
+          disabled={sending !== null}
+          onRemove={(file) => {
+            setAttached((current) => current.filter((each) => each.key !== file.key));
+            fileOf.current.delete(file.key);
+            setRefusal(null);
+          }}
+        />
       )}
       <label htmlFor={boxId} className="sr-only">
         Message to {agent.name}

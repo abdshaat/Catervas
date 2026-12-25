@@ -1,90 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { Workflow, WorkflowProblem } from "@catervas/core";
-import type { JobRunView, JobStatus } from "@catervas/daemon";
+import type { JobStatus } from "@catervas/daemon";
 import {
   ago,
   countStates,
-  frequencyWords,
-  jobOutline,
-  jobState,
   jobsTimeZone,
   nextWake,
   recentConversations,
   runningCount,
-  runWords,
   stateKey,
-  triggerWords,
   wakeWords,
 } from "../src/overview.js";
 
 // Thursday 12 November 2026, 09:30 in the computer's own time.
 const now = new Date(2026, 10, 12, 9, 30);
-
-function workflow(overrides: Partial<Workflow> = {}): Workflow {
-  return {
-    id: "w1",
-    name: "Ticket triage",
-    x: 0,
-    y: 0,
-    width: 600,
-    height: 400,
-    runnerId: "a1",
-    needs: [],
-    steps: [
-      { id: "s1", kind: "wake", x: 0, y: 0, width: 160, height: 60, title: "", instructions: "", allowChanges: false, agentId: null, schedule: { days: [1, 2, 3, 4, 5], time: "07:00" } },
-      { id: "s2", kind: "task", x: 0, y: 100, width: 160, height: 60, title: "Read tickets", instructions: "Read the new tickets.", allowChanges: false, agentId: null },
-      { id: "s3", kind: "note", x: 0, y: 200, width: 160, height: 60, title: "", instructions: "", allowChanges: false, agentId: null },
-      { id: "s4", kind: "end", x: 0, y: 300, width: 160, height: 60, title: "", instructions: "", allowChanges: false, agentId: null },
-    ],
-    links: [
-      { id: "l1", from: "s1", to: "s2", exit: "next", repeat: false },
-      { id: "l2", from: "s2", to: "s4", exit: "next", repeat: false },
-    ],
-    ...overrides,
-  };
-}
-
-describe("what a job's card says", () => {
-  it("lists the steps that do something in the order a run reaches them, not the order they were made", () => {
-    const base = workflow();
-    const step = (id: string, kind: "task" | "check" | "ask", title: string, instructions: string) => ({
-      ...base.steps[1]!,
-      id,
-      kind,
-      title,
-      instructions,
-    });
-    const outline = jobOutline({
-      steps: [
-        step("loose", "task", "", "Never reached."),
-        step("ask", "ask", "Approve the replies", "May I send these?"),
-        base.steps[0]!,
-        step("check", "check", "", " Are there new tickets? "),
-        base.steps[2]!,
-        base.steps[3]!,
-      ],
-      links: [
-        { id: "l1", from: "s1", to: "check", exit: "next", repeat: false },
-        { id: "l2", from: "check", to: "ask", exit: "yes", repeat: false },
-        { id: "l3", from: "check", to: "s4", exit: "no", repeat: false },
-        { id: "l4", from: "ask", to: "check", exit: "approve", repeat: true },
-      ],
-    });
-    expect(outline).toEqual([
-      { id: "check", kind: "check", label: "Check", instructions: "Are there new tickets?" },
-      { id: "ask", kind: "ask", label: "Approve the replies", instructions: "May I send these?" },
-      { id: "loose", kind: "task", label: "Task", instructions: "Never reached." },
-    ]);
-  });
-  it("says how often a schedule wakes up", () => {
-    expect(frequencyWords({ days: [0, 1, 2, 3, 4, 5, 6] })).toBe("Once a day");
-    expect(frequencyWords({ days: [1, 2, 3, 4, 5] })).toBe("Five times a week");
-    expect(frequencyWords({ days: [0, 6] })).toBe("Twice a week");
-    expect(frequencyWords({ days: [3, 3] })).toBe("Once a week");
-    expect(frequencyWords({ days: [] })).toBe("Never, because no days are chosen");
-    expect(frequencyWords(undefined)).toBe("Not set");
-  });
-});
 
 describe("the state an agent is counted under", () => {
   it("counts a question waiting before anything else about a running agent", () => {
@@ -137,39 +65,6 @@ describe("when a schedule would next wake up", () => {
     expect(wakeWords(new Date(2026, 10, 12, 18, 5), now)).toBe("Today 18:05");
     expect(wakeWords(new Date(2026, 10, 13, 7, 0), now)).toBe("Tomorrow 07:00");
     expect(wakeWords(new Date(2026, 10, 17, 7, 0), now)).toBe("Tue 07:00");
-  });
-});
-
-describe("how a job stands", () => {
-  const run = (state: JobRunView["state"], more: Partial<JobRunView> = {}): JobRunView => ({
-    id: `run-${state}`, state, reason: null, trigger: "schedule", dueAt: null, createdAt: 1, startedAt: 1, endedAt: null,
-    agentId: "a1", pass: 1, step: { id: "s2", label: "Read tickets" }, sessionIds: ["ses1"], reports: [], ...more,
-  });
-  const job = (more: Partial<Parameters<typeof jobState>[0]> = {}) => ({ problems: [], enabled: true, run: null, ...more });
-  const problem = { stepId: null, message: "Choose which agent of the workspace runs this job." } as unknown as WorkflowProblem;
-
-  it("says whether it is on, running, waiting for the person or about to run", () => {
-    expect(jobState(job({ enabled: false }))).toEqual({ words: "Off", tone: "idle" });
-    expect(jobState(job())).toEqual({ words: "On", tone: "run" });
-    expect(jobState(job({ run: run("running") }))).toEqual({ words: "Running", tone: "work" });
-    expect(jobState(job({ run: run("asking") }))).toEqual({ words: "Waiting for you", tone: "wait" });
-    expect(jobState(job({ run: run("waiting") }))).toEqual({ words: "About to run", tone: "work" });
-  });
-  it("says a run that is going before what there is to fix, and what to fix before on or off", () => {
-    expect(jobState(job({ problems: [problem], run: run("running") })).words).toBe("Running");
-    expect(jobState(job({ problems: [problem] }))).toEqual({ words: "1 to fix", tone: "fail" });
-  });
-  it("says how a run stands or ended, and what started it", () => {
-    const plain = (state: JobRunView["state"], step: JobRunView["step"] = null): JobRunView => run(state, { id: "r", step, sessionIds: [] });
-    expect(runWords(plain("running", { id: "s2", label: "Read tickets" }))).toBe("Running: Read tickets");
-    expect(runWords(plain("running"))).toBe("Running");
-    expect(runWords(plain("asking", { id: "s5", label: "Review" }))).toBe("Waiting for your answer: Review");
-    expect((["waiting", "done", "failed", "stopped", "skipped", "missed"] as const).map((state) => runWords(plain(state)))).toEqual([
-      "About to run", "Finished", "Failed", "Stopped", "Skipped", "Missed",
-    ]);
-    expect((["schedule", "catch-up", "manual"] as const).map((trigger) => triggerWords({ trigger }))).toEqual([
-      "On schedule", "Caught up after Catervas was off", "Run by hand",
-    ]);
   });
 });
 

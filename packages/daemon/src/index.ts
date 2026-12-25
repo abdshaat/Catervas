@@ -576,7 +576,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   checkLimits();
   // Workspace exports on a schedule: Catervas looks once a minute for one whose time has come.
   manager.exports.start(options.exportCheckMs);
-  // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments (card kcard_716c18fa97).
+  // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments.
   manager.workspaces.pullRequestComments.start(options.pullRequestCheckMs);
   // Code requests of threads: Catervas asks GitHub every two minutes for their pull requests, and settles merged ones.
   manager.threadPullRequests.start(options.threadPullRequestCheckMs);

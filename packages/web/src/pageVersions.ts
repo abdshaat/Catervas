@@ -84,30 +84,6 @@ export function changedPages(items: WorkspaceItemSummary[]): PageSummary[] {
   return pagesOf(items).filter((page) => page.changed !== undefined);
 }
 
-/** Whether a page has a changed page anywhere inside it, which a folded parent shows with a ring. */
-export function changedInside(items: WorkspaceItemSummary[], pageId: string): boolean {
-  const pages = pagesOf(items);
-  const children = new Map<string, PageSummary[]>();
-  for (const page of pages) if (page.parentId) children.set(page.parentId, [...(children.get(page.parentId) ?? []), page]);
-  const seen = new Set<string>([pageId]);
-  const waiting = [...(children.get(pageId) ?? [])];
-  while (waiting.length > 0) {
-    const next = waiting.shift()!;
-    if (seen.has(next.id)) continue;
-    seen.add(next.id);
-    if (next.changed) return true;
-    waiting.push(...(children.get(next.id) ?? []));
-  }
-  return false;
-}
-
-/** What a screen reader hears for a row of the tree: "Columns, changed since you last looked", "Cloud plan, something inside changed". */
-export function rowLabel(name: string, changed: boolean, insideChanged: boolean): string {
-  if (changed) return `${name}, changed since you last looked`;
-  if (insideChanged) return `${name}, something inside changed`;
-  return name;
-}
-
 /** The notice after deleting: "'Cloud plan' and the 2 pages inside it were deleted." It always gives the count. */
 export function deletedWords(names: string[], inside: number, kind: "page" | "artifact" = "page"): string {
   const quoted = names.length === 1 ? `‘${names[0]}’` : `${names.length} ${kind}s`;

@@ -215,29 +215,6 @@ export class WorkspaceFiles {
     return this.keep(groupId, cleanName(name), bytes, found.kind.type, width, height, addedBy);
   }
 
-  /**
-   * Copy a file of another workspace into this one, bytes and all, for a board card that moves here. `file` says
-   * what the file is, as the other workspace keeps it. Answers the copy, which has an id of its own.
-   */
-  async copyFrom(fromGroupId: string, file: { id: string; name: string; type: string; width: number | null; height: number | null; addedBy: string | null }, toGroupId: string): Promise<WorkspaceFileSummary> {
-    const stream = await this.bytes.open(fromGroupId, file.id);
-    if (!stream) throw new CatervasError(404, `The file "${file.name}" could not be found, so the card was not moved.`);
-    const parts: Uint8Array[] = [];
-    const reader = stream.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parts.push(value);
-    }
-    const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-    let at = 0;
-    for (const part of parts) {
-      bytes.set(part, at);
-      at += part.length;
-    }
-    return this.keep(toGroupId, file.name, bytes, file.type, file.width, file.height, file.addedBy);
-  }
-
   /** Forget a copy made for a move that did not happen: its bytes and its line. */
   async forget(groupId: string, fileId: string): Promise<void> {
     this.store.deleteFile(fileId);
