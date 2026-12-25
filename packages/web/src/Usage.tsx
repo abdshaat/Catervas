@@ -97,7 +97,7 @@ export function Usage({ agents, groups, space }: { agents: AgentView[]; groups: 
         )}
       </div>
 
-      <p role="status" className="mt-3 min-h-[18px] text-[12px] text-ink-3">
+      <p role="status" className="mt-3 mb-2 min-h-[18px] text-[12px] text-ink-3">
         {reading && reading.total > 0 ? `Reads the records: ${reading.done} of ${reading.total}. The numbers grow until then.` : ""}
       </p>
       {(failed || (view !== null && view.failed > 0)) && (
@@ -360,6 +360,7 @@ function ThreadParts({ thread, sessionId, days }: { thread: UsageThread; session
   if (failed) return <p role="alert" className="text-fail-ink">{failed}</p>;
   if (!view) return <p className="text-ink-3">Loading…</p>;
   const count = view.subAgents.length;
+  const helpers = view.subAgents.reduce((sum, each) => sum + each.tokens, 0);
   return (
     <>
       <p className="mb-3.5 flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-ink-3">
@@ -390,6 +391,12 @@ function ThreadParts({ thread, sessionId, days }: { thread: UsageThread; session
                   <span className="tabular whitespace-nowrap">{tokenWords(each.tokens)}</span>
                 </li>
               ))}
+              {row.tokens > helpers && (
+                <li className={PART_LINE}>
+                  <span className="min-w-0 truncate">Requests of the thread that start them</span>
+                  <span className="tabular whitespace-nowrap">{tokenWords(row.tokens - helpers)}</span>
+                </li>
+              )}
             </ul>
           )
         }
