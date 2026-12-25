@@ -93,6 +93,8 @@ export function Workspace({ session, access, problem }: { session: Session; acce
   const [draft, write] = useState("");
   const [sidebar, showSidebar] = useState(false);
   const [devices, settings] = useState(false);
+  const [rename, setName] = useState<string | null>(null);
+  const [unread, mark] = useState<Set<string>>(() => new Set());
   const [loading, load] = useState(true);
   const open = useRef(place);
   open.current = place;
@@ -120,6 +122,11 @@ export function Workspace({ session, access, problem }: { session: Session; acce
   function choose(next: Place) {
     if (receipt.pending || lock.current) return;
     const id = next.agentId + "/" + next.sessionId;
+    mark((prev) => {
+      const items = new Set(prev);
+      items.delete(next.agentId);
+      return items;
+    });
     if (id !== key) {
       drafts.current.set(key, draft);
       write(drafts.current.get(id) ?? "");
@@ -168,6 +175,8 @@ export function Workspace({ session, access, problem }: { session: Session; acce
       }
       if (m.type === "agent") {
         const a = m.agent as PhoneAgent;
+        if (a.id !== open.current?.agentId && (a.activity === "busy" || a.pendingPermissions.length || a.chatQuestions.length))
+          mark((prev) => new Set(prev).add(a.id));
         setAgents((prev) => prev.map((v) => (v.id === a.id ? a : v)));
       }
       if (m.type === "gap") refreshHistory((n) => n + 1);
@@ -300,6 +309,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                     >
                       <Cato program="brand" size={22} />
                       <span>{a.name}</span>
+                      {unread.has(a.id) && a.activity !== "busy" && <small>New activity</small>}
                       {a.activity === "busy" && <i aria-label="Working" />}
                     </button>
                     {agent?.id === a.id &&
@@ -346,7 +356,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
             <Monitor size={16} />
             <span>{computer}</span>
             <small role="status" data-online={online}>
-              {label(state)}
+              {problem ? "Unavailable" : label(state)}
             </small>
             <ChevronDown size={14} />
           </button>
@@ -361,10 +371,16 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                   : !navigator.onLine
                     ? "This device is offline."
                     : "We cannot reach " + computer + ". Check that it is awake and Catervas is open.")}{" "}
+            {state === "computer-away" && session.main?.seen ? <span>Last contact {new Date(session.main.seen).toLocaleString()}. </span> : null}
             {state === "removed" ? <a href="/dashboard/login">Sign in</a> : <button onClick={() => link?.wake()}>Try again</button>}
           </div>
         )}
-        {error && (
+        {receipt.pending && !receipt.unknown && (
+          <div role="status" className="desk-note">
+            Checking delivery…
+          </div>
+        )}
+        {error && (!receipt.pending || receipt.unknown) && (
           <div className="desk-note" role="alert">
             {error}
             {receipt.unknown && (
@@ -396,6 +412,28 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                   {computer} · {label(state)}
                 </strong>
                 <p>Your agents run on {computer}. Keep it awake and Catervas open.</p>
+                {rename === null ? (
+                  <button onClick={() => setName(computer)}>Rename</button>
+                ) : (
+                  <form
+                    className="desk-edit"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void run(async () => {
+                        await access.rename(rename.trim());
+                        setName(null);
+                      });
+                    }}
+                  >
+                    <input aria-label="Computer name" value={rename} onChange={(event) => setName(event.target.value)} maxLength={80} autoFocus />
+                    <button className="primary" disabled={busy || !rename.trim()}>
+                      Save
+                    </button>
+                    <button type="button" onClick={() => setName(null)}>
+                      Cancel
+                    </button>
+                  </form>
+                )}
               </div>
             </div>
             <h2>Browsers</h2>
@@ -471,6 +509,9 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                     const detail = events.find((e) => e.event.type === "permission.request" && e.event.id === p.id)?.event;
                     return (
                       <section className="desk-ask" key={p.id}>
+                        <p>
+                          {group?.name} · {agent.name}
+                        </p>
                         <strong>
                           {p.tool} on {computer}
                         </strong>
@@ -494,12 +535,16 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                 {agent?.chatQuestions
                   .filter((q) => q.sessionId === place?.sessionId)
                   .map((q) => (
-                    <Questions
-                      key={q.id}
-                      questions={q.questions}
-                      disabled={locked}
-                      submit={(answers) => void run(() => post(path + "/questions/" + q.id, { answers }))}
-                    />
+                    <div key={q.id}>
+                      <p>
+                        {group?.name} · {agent.name} · {computer}
+                      </p>
+                      <Questions
+                        questions={q.questions}
+                        disabled={locked}
+                        submit={(answers) => void run(() => post(path + "/questions/" + q.id, { answers }))}
+                      />
+                    </div>
                   ))}
               </div>
             </div>

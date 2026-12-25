@@ -20,7 +20,7 @@ export interface Session {
   registered: boolean;
   relay: string;
   devices: { id: string; name: string; seen: number }[];
-  main: null | { id: string | null; name: string | null; key: string | null; legacy: boolean; seen: number | null };
+  main: null | { version: number; id: string | null; name: string | null; key: string | null; legacy: boolean; seen: number | null };
 }
 type Secrets = { channel: string; signing: string };
 
@@ -69,9 +69,11 @@ async function result<T>(res: Response): Promise<T> {
       res.status,
       res.status === 401
         ? "This session ended. Sign in again."
-        : res.status === 422 ? "Check the time and date on this device, then try again." : res.status === 429
-          ? "Too many requests. Please wait a minute."
-          : "Catervas cannot check access. Try again.",
+        : res.status === 422
+          ? "Check the time and date on this device, then try again."
+          : res.status === 429
+            ? "Too many requests. Please wait a minute."
+            : "Catervas cannot check access. Try again.",
     );
   return res.json();
 }
@@ -94,7 +96,7 @@ export async function connectBrowser(session: Session) {
     );
   }
   if (!session.registered) {
-    const name = /Firefox/.test(navigator.userAgent)
+    const browser = /Firefox/.test(navigator.userAgent)
       ? "Firefox"
       : /Edg\//.test(navigator.userAgent)
         ? "Edge"
@@ -103,6 +105,18 @@ export async function connectBrowser(session: Session) {
           : /Safari/.test(navigator.userAgent)
             ? "Safari"
             : "Web browser";
+    const platform = /Android/.test(navigator.userAgent)
+      ? "Android"
+      : /iPhone|iPad/.test(navigator.userAgent)
+        ? "iOS"
+        : /Windows/.test(navigator.userAgent)
+          ? "Windows"
+          : /Macintosh/.test(navigator.userAgent)
+            ? "Mac"
+            : /Linux/.test(navigator.userAgent)
+              ? "Linux"
+              : null;
+    const name = platform ? browser + " on " + platform : browser;
     try {
       await send("register", { key: signing.publicJwk, channel: toBase64url(keyPairOf(fromBase64url(secrets.channel)).publicKey), name });
     } catch (error) {
@@ -110,6 +124,10 @@ export async function connectBrowser(session: Session) {
     }
   }
   return {
+    async rename(name: string) {
+      await send("rename", { computer: session.main?.id, name });
+      window.dispatchEvent(new Event("focus"));
+    },
     async remove(id: string) {
       await send("remove", { id });
       if (id === session.id) {
@@ -118,7 +136,7 @@ export async function connectBrowser(session: Session) {
         channel.postMessage(id);
         channel.close();
         location.replace("/dashboard");
-      }
+      } else window.dispatchEvent(new Event("focus"));
     },
     open(onState: (state: LinkState) => void, onLive: (message: LiveMessage) => void) {
       const main = session.main;

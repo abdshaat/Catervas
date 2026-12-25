@@ -43,6 +43,7 @@ function isAccountPhone(value: unknown): value is AccountPhone {
 /** What the dashboard is told about this copy's account. */
 export interface AccountView {
   skipped?: boolean;
+  remote?: boolean;
   dashboard?: boolean;
   /** False where the account service is switched off: the dashboard then shows nothing about accounts. */
   offered: boolean;
@@ -119,23 +120,23 @@ export class CatervasAccount {
   private attempt = 0;
   private pending: Pending | null = null;
   private problem: string | null = null;
-  private readonly dashboardListeners: ((address:string|null) => void)[] = [];
+  private readonly dashboardListeners: ((address: string | null) => void)[] = [];
 
-  onDashboard(listener:(address:string|null)=>void): void {
+  onDashboard(listener: (address: string | null) => void): void {
     this.dashboardListeners.push(listener);
   }
 
-  async publishDashboard(channel:string):Promise<boolean>{
-    return (await this.signed("POST","/dashboard/key",JSON.stringify({channel})).catch(()=>null))?.ok===true;
+  async publishDashboard(channel: string): Promise<boolean> {
+    return (await this.signed("POST", "/dashboard/key", JSON.stringify({ channel })).catch(() => null))?.ok === true;
   }
 
-  async dashboardDevices(){
-    const computer=this.computer;
-    const response=await this.signed("GET","/browser-access").catch(()=>null);
-    if(response?.status===403 || response?.status===404 || response?.status===401)return [];
-    if(!response?.ok||!computer||computer!==this.computer)return null;
-    const data=await response.json() as {devices?:{id:string;name:string;channel:string}[];dashboardRelay?:string};
-    return computer===this.computer&&data.dashboardRelay&&Array.isArray(data.devices)? data.devices:null;
+  async dashboardDevices() {
+    const computer = this.computer;
+    const response = await this.signed("GET", "/browser-access").catch(() => null);
+    if (response?.status === 403 || response?.status === 404 || response?.status === 401) return [];
+    if (!response?.ok || !computer || computer !== this.computer) return null;
+    const data = (await response.json()) as { devices?: { id: string; name: string; channel: string }[]; dashboardRelay?: string };
+    return computer === this.computer && data.dashboardRelay && Array.isArray(data.devices) ? data.devices : null;
   }
 
   private readonly linkListeners: (() => void)[] = [];
@@ -192,6 +193,7 @@ export class CatervasAccount {
       offered: this.url !== null,
       ...(this.vault.has("catervas-account/skipped") && { skipped: true }),
       linked: link !== null,
+      ...(!link && this.url && this.vault.has("catervas-account/remote") && { remote: true }),
       email: link?.email ?? null,
       name: link?.person || null,
       computer: link?.name ?? null,
@@ -202,7 +204,16 @@ export class CatervasAccount {
     };
   }
 
+  /** A second installation remembers only where to open the dashboard. Its browser holds the sign-in. */
+  openRemote(state: string): string {
+    if (!this.url || !this.pending || this.pending.state !== state) throw new CatervasError(400, START_AGAIN);
+    this.pending = null;
+    if (!this.link()) this.vault.set("catervas-account/remote", "yes");
+    return this.url + "/dashboard";
+  }
+
   skipWelcome(): AccountView {
+    this.vault.removePrefix("catervas-account/remote");
     this.attempt++;
     this.pending = null;
     this.vault.set("catervas-account/skipped", "yes");
@@ -229,6 +240,7 @@ export class CatervasAccount {
     this.pending = { privateJwk: privateKey.export({ format: "jwk" }), verifier, state, name };
     const ask = new URLSearchParams({
       access: "dashboard",
+      return_remote: "yes",
       ...(replace && { replace: "yes" }),
       installation: this.installation,
       key: b64(JSON.stringify({ kty, crv, x, y })),
@@ -249,8 +261,8 @@ export class CatervasAccount {
     const address = `${this.url}/link/collect`;
     const body = JSON.stringify({ code, verifier: pending.verifier });
     let response: Response;
-    try {
-      response = await this.send(address, {
+    const collect = () =>
+      this.send(address, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -260,15 +272,35 @@ export class CatervasAccount {
         body,
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
+    try {
+      response = await collect().catch(() => {
+        if (this.attempt !== attempt) throw new CatervasError(400, START_AGAIN);
+        return collect();
+      });
     } catch {
       throw new CatervasError(502, "Catervas could not reach catervas.com to finish the link. Select Sign in again.");
     }
-    const answer = (await response.json().catch(() => null)) as { dashboard?: boolean; computer?: string; account?: { id?: string; email?: string; name?: string }; words?: string } | null;
+    const answer = (await response.json().catch(() => null)) as {
+      dashboard?: boolean;
+      computer?: string;
+      account?: { id?: string; email?: string; name?: string };
+      words?: string;
+    } | null;
     if (!response.ok || !answer?.computer || !answer.account?.email) {
       throw new CatervasError(response.ok ? 502 : response.status, answer?.words ?? "catervas.com could not finish the link. Select Sign in again.");
     }
     if (this.attempt !== attempt) throw new CatervasError(400, START_AGAIN);
-    const link: Link = { ...(answer.dashboard===true && {dashboard:true}), computer: answer.computer, account: answer.account.id ?? "", email: answer.account.email, person: answer.account.name || null, name: pending.name, privateJwk: pending.privateJwk, tester: false };
+    const link: Link = {
+      ...(answer.dashboard === true && { dashboard: true }),
+      computer: answer.computer,
+      account: answer.account.id ?? "",
+      email: answer.account.email,
+      person: answer.account.name || null,
+      name: pending.name,
+      privateJwk: pending.privateJwk,
+      tester: false,
+    };
+    this.vault.removePrefix("catervas-account/remote");
     this.vault.set(LINK_KEY, JSON.stringify(link));
     this.problem = null;
     this.linkChanged();
@@ -327,17 +359,33 @@ export class CatervasAccount {
         return this.view();
       }
       if (!response) return this.view();
-      const answer = (await response.json().catch(() => null)) as { error?: string; account?: { email?: string; name?: string }; computer?: { name?: string }; tester?: boolean; dashboardRelay?:unknown; phoneRelay?: unknown; phones?: unknown[] } | null;
+      const answer = (await response.json().catch(() => null)) as {
+        error?: string;
+        account?: { email?: string; name?: string };
+        computer?: { name?: string };
+        tester?: boolean;
+        dashboardRelay?: unknown;
+        phoneRelay?: unknown;
+        phones?: unknown[];
+      } | null;
       // The person signed out, or linked again, while the service answered: the answer is about a link that is gone.
       const link = this.link();
       if (!link || link.computer !== asked) return this.view();
       if (response.ok && answer?.account?.email) {
         const phoneRelay = typeof answer.phoneRelay === "string" && isRelayAddress(answer.phoneRelay) ? answer.phoneRelay : null;
-        const next = JSON.stringify({ ...link, email: answer.account.email, person: answer.account.name || null, name: answer.computer?.name ?? link.name, tester: answer.tester === true, phoneRelay });
+        const next = JSON.stringify({
+          ...link,
+          email: answer.account.email,
+          person: answer.account.name || null,
+          name: answer.computer?.name ?? link.name,
+          tester: answer.tester === true,
+          phoneRelay,
+        });
         // The whole vault is written anew for each change, so an answer with no news writes nothing.
         if (next !== JSON.stringify(link)) this.vault.set(LINK_KEY, next);
         this.problem = null;
-        for(const listener of this.dashboardListeners) listener(typeof answer.dashboardRelay==="string"&&isRelayAddress(answer.dashboardRelay)?answer.dashboardRelay:null);
+        for (const listener of this.dashboardListeners)
+          listener(typeof answer.dashboardRelay === "string" && isRelayAddress(answer.dashboardRelay) ? answer.dashboardRelay : null);
         if (phoneRelay !== (link.phoneRelay ?? null)) for (const listener of this.relayListeners) listener();
         if (Array.isArray(answer.phones)) for (const listener of this.phoneListeners) listener(answer.phones.filter(isAccountPhone), askedAt);
         return this.view();
@@ -369,7 +417,8 @@ export class CatervasAccount {
       throw new CatervasError(502, "Your computer could not reach catervas.com to add this phone. Try again.");
     });
     const answer = (await response?.json().catch(() => null)) as { phone?: string; words?: string } | null;
-    if (!response?.ok || typeof answer?.phone !== "string") throw new CatervasError(response?.status ?? 409, answer?.words ?? "catervas.com could not add this phone. Try again.");
+    if (!response?.ok || typeof answer?.phone !== "string")
+      throw new CatervasError(response?.status ?? 409, answer?.words ?? "catervas.com could not add this phone. Try again.");
     return answer.phone;
   }
 

@@ -169,6 +169,13 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
       <div className="stagger my-auto w-full max-w-[640px] pb-[4vh]">
         <div className="flex flex-col items-center text-center">
           <LogoMark size={34} className="text-ink" arrive />
+          {state.account?.dashboard && (
+            <p role="status" className="mt-4 text-[14px] text-ink-2 [overflow-wrap:anywhere]">
+              <b>{state.account.computer} · Main computer</b>
+              <br />
+              Your agents run here. Keep this computer awake and Catervas open for access from other devices.
+            </p>
+          )}
           <h1 className="mt-5 font-display text-[28px] leading-tight font-semibold tracking-[-0.03em] text-balance">{WORDS.title}</h1>
         </div>
 
@@ -179,7 +186,9 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
             if (!busy) void begin();
           }}
         >
-          <div className={`home-prompt rounded-2xl border border-line bg-surface px-4 pt-3.5 pb-2.5 shadow-[0_2px_6px_rgb(20_22_26/0.04),0_12px_32px_-16px_rgb(20_22_26/0.18)] transition-colors focus-within:border-line-strong ${busy ? "opacity-85" : ""}`}>
+          <div
+            className={`home-prompt rounded-2xl border border-line bg-surface px-4 pt-3.5 pb-2.5 shadow-[0_2px_6px_rgb(20_22_26/0.04),0_12px_32px_-16px_rgb(20_22_26/0.18)] transition-colors focus-within:border-line-strong ${busy ? "opacity-85" : ""}`}
+          >
             <label htmlFor={boxId} className="sr-only">
               The first message to your agent
             </label>
@@ -245,10 +254,15 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
               <legend className="sr-only">The plan your agent thinks with</legend>
               <div className="grid gap-2 sm:grid-cols-2">
                 {programs.map((each) => (
-                  <ProgramCard key={each.id} program={each} chosen={each.id === program?.id} onChoose={() => {
+                  <ProgramCard
+                    key={each.id}
+                    program={each}
+                    chosen={each.id === program?.id}
+                    onChoose={() => {
                       setChosen(each.id);
                       setProblem(null);
-                    }} />
+                    }}
+                  />
                 ))}
               </div>
             </fieldset>
@@ -287,7 +301,12 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
                   {WORDS.steps.approve}
                   {step === "approve" && made && (
                     <div className="mt-1.5 font-normal">
-                      <PlanSignIn agentId={made.agentId} name={program.name} signingIn={signingIn} {...(program.plan === "chatgpt" && { onUseCode: () => void withCode() })} />
+                      <PlanSignIn
+                        agentId={made.agentId}
+                        name={program.name}
+                        signingIn={signingIn}
+                        {...(program.plan === "chatgpt" && { onUseCode: () => void withCode() })}
+                      />
                     </div>
                   )}
                 </StepLine>
@@ -302,7 +321,12 @@ export function QuickStart({ onSteps }: { onSteps: () => void }) {
           ) : (
             program && (
               <div className="mt-5 flex flex-col items-center gap-2.5 text-center">
-                <Button type="submit" variant="primary" icon={<ArrowRight size={16} aria-hidden />} className="!h-11 min-w-56 flex-row-reverse justify-center !px-5 !text-[15px]">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  icon={<ArrowRight size={16} aria-hidden />}
+                  className="!h-11 min-w-56 flex-row-reverse justify-center !px-5 !text-[15px]"
+                >
                   {WORDS.button(program)}
                 </Button>
                 <p className="text-[12px] text-balance text-ink-3">{WORDS.after(program)}</p>

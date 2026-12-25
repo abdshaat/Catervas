@@ -1,6 +1,7 @@
 import { ArrowRight, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { WorkspaceColour } from "@catervas/core";
+import { newSignInTab, showSignInPage } from "./desktopApp";
 import { PersonMark } from "./PersonMark";
 import { store, useCatervas } from "./store";
 import { Button, onSinglePress, Cato, Logo } from "./ui";
@@ -15,7 +16,7 @@ export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }
   const [waiting, setWaiting] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const linked = account?.linked === true;
-  const step = linked ? "linked" : waiting ? "waiting" : "ask";
+  const step = account?.remote ? "remote" : linked ? "linked" : waiting ? "waiting" : "ask";
   // Each step replaces the last, so its heading is read out and the keyboard starts from there. The first is not one.
   const shown = useRef(step);
   useEffect(() => {
@@ -32,8 +33,15 @@ export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }
       title: "Welcome to Catervas",
       lead: "Sign in to reach your agents from another device. For a new account, this computer becomes your main computer.",
     },
-    waiting: { title: "Finish in your browser", lead: "Enter the code in the new tab. If you already have a main computer, your dashboard opens in that tab. You can close this one." },
-    linked: { title: account?.name ? `Hello, ${account.name.split(" ")[0]}` : "You are signed in", lead: "This computer is linked to your account. Next, set up your first project." },
+    remote: { title: "Open your dashboard", lead: "Your agents run on your main computer. This device opens the conversation in your browser." },
+    waiting: {
+      title: "Finish in your browser",
+      lead: "Enter the code in the new tab. If you already have a main computer, your dashboard opens in that tab. You can close this one.",
+    },
+    linked: {
+      title: account?.name ? `Hello, ${account.name.split(" ")[0]}` : "You are signed in",
+      lead: "This computer is linked to your account. Next, set up your first project.",
+    },
   }[step];
 
   return (
@@ -41,7 +49,11 @@ export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }
       <div className="flex flex-col px-5 pt-6 pb-8 md:px-10 lg:min-h-full">
         <Logo size={24} />
         <div className="my-auto w-full max-w-[384px] self-center py-10">
-          <h1 ref={heading} tabIndex={-1} className="font-display text-[32px] leading-[1.1] font-semibold tracking-[-0.025em] text-balance text-ink !outline-none md:text-[38px]">
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className="font-display text-[32px] leading-[1.1] font-semibold tracking-[-0.025em] text-balance text-ink !outline-none md:text-[38px]"
+          >
             {words.title}
           </h1>
           <p className="mt-3 text-[16px] leading-relaxed text-ink-2">{words.lead}</p>
@@ -59,6 +71,16 @@ export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }
                 <Button onClick={() => onDone(false)}>Continue without an account</Button>
               </>
             )}
+            {step === "remote" && account?.page && (
+              <>
+                <Button variant="primary" onClick={() => showSignInPage(newSignInTab(), account.page + "/dashboard")}>
+                  Open dashboard
+                </Button>
+                <Button variant="quiet" onClick={() => onDone(false)}>
+                  Use this computer without an account
+                </Button>
+              </>
+            )}
             {step === "waiting" && (
               <>
                 <Button onClick={onSinglePress(() => void signIn())}>Open the sign-in page again</Button>
@@ -74,17 +96,24 @@ export function AccountStart({ onDone }: { onDone: (signedIn: boolean) => void }
             )}
           </div>
           {step === "ask" && (
-            <p className="mt-4 text-[13px] leading-relaxed text-ink-3">
-              Without an account, your agents run here. You can sign in later in Settings.
-            </p>
+            <p className="mt-4 text-[13px] leading-relaxed text-ink-3">Without an account, your agents run here. You can sign in later in Settings.</p>
           )}
         </div>
       </div>
       <aside className="account-stage m-3 flex flex-col items-center justify-center gap-10 rounded-[28px] px-5 py-10 lg:my-4 lg:mr-4 lg:ml-0">
-        <AccountPicture linked={linked} name={account?.name ?? account?.email ?? null} email={account?.email ?? null} computer={account?.computer ?? "This computer"} />
+        <AccountPicture
+          linked={linked}
+          name={account?.name ?? account?.email ?? null}
+          email={account?.email ?? null}
+          computer={account?.remote ? "Main computer" : (account?.computer ?? "This computer")}
+        />
         <div className="max-w-[400px] text-center">
-          <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.015em] text-balance text-ink md:text-[25px]">Your agents stay on your main computer.</h2>
-          <p className="mt-2 text-[15px] leading-relaxed text-balance text-ink-2">Keep your main computer awake and Catervas open. Your files and model sign-ins stay there.</p>
+          <h2 className="font-display text-[22px] leading-tight font-semibold tracking-[-0.015em] text-balance text-ink md:text-[25px]">
+            Your agents stay on your main computer.
+          </h2>
+          <p className="mt-2 text-[15px] leading-relaxed text-balance text-ink-2">
+            Keep your main computer awake and Catervas open. Your files and model sign-ins stay there.
+          </p>
         </div>
       </aside>
     </main>

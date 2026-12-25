@@ -160,7 +160,7 @@
   margin-right: auto;
 }
 .desk header button {
-  flex-shrink:0;
+  flex-shrink: 0;
   max-width: 65%;
 }
 .desk button.compact {
@@ -343,8 +343,8 @@
   }
 }
 .desk header small {
-  white-space:nowrap;
-  flex-shrink:0;
+  white-space: nowrap;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -439,12 +439,48 @@
     margin: 4px;
   }
 }
-@media(max-width:480px){
- .desk header strong{max-width:40vw}
- .desk header button:not(.compact){max-width:calc(60vw - 60px)}
- .desk header button:not(.compact) svg:last-child{display:none}
- .desk header button:not(.compact){gap:5px}
+@media (max-width: 480px) {
+  .desk header strong {
+    max-width: 40vw;
+  }
+  .desk header button:not(.compact) {
+    max-width: calc(60vw - 60px);
+  }
+  .desk header button:not(.compact) svg:last-child {
+    display: none;
+  }
+  .desk header button:not(.compact) {
+    gap: 5px;
+  }
 }
-@media(max-width:360px){
- .desk header button:not(.compact)>svg{display:none}
+@media (max-width: 360px) {
+  .desk header button:not(.compact) > svg {
+    display: none;
+  }
+}
+.desk-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.desk-edit input {
+  min-width: 0;
+  width: min(100%, 260px);
+  border-radius: 8px;
+  background: var(--color-canvas);
+  padding: 6px 12px;
+  border: 1px solid var(--color-line-mid);
+}
+.desk-machine > div {
+  min-width: 0;
+}
+.desk-side button small {
+  margin-left: auto;
+  padding: 0;
+}
+.desk-side button small,
+.desk .desk-ask,
+.desk .desk-ask button {
+  overflow-wrap: anywhere;
 }

@@ -58,6 +58,11 @@ function Dashboard() {
       } catch (e) {
         if (done) return;
         if (e instanceof RemoteError && e.status === 401) return end();
+        if (e instanceof RemoteError && e.status === 410) {
+          setReady(null);
+          setError("Web access is unavailable. Open Catervas on your main computer to continue.");
+          return;
+        }
         setError(e instanceof RemoteError ? e.message : "Catervas cannot check your account. Check your connection and browser storage.");
       } finally {
         busy = false;
@@ -74,7 +79,8 @@ function Dashboard() {
       window.removeEventListener("focus", focus);
     };
   }, [attempt]);
-  if (ready?.session.main?.key) return <Workspace key={ready.session.id + ready.session.main.id} {...ready} problem={error} />;
+  if (ready?.session.main?.key && ready.session.main.version === 1)
+    return <Workspace key={ready.session.id + ready.session.main.id} {...ready} problem={error} />;
   const main = ready?.session.main;
   return (
     <main className="desk-wait">
@@ -98,9 +104,11 @@ function Dashboard() {
               ? "Checking your account…"
               : main?.legacy
                 ? "Open Settings on the computer you want to use. Under Catervas account, select Use this as my main computer."
-                : main
-                  ? "Open Catervas on your main computer. If it needs an update, update it there. We will reconnect automatically."
-                  : "Install Catervas once on the computer that will run your agents. If you already use Catervas, sign in there under Settings.")}
+                : main && main.version !== 1
+                  ? "Update Catervas on " + (main.name ?? "your main computer") + " before you reconnect."
+                  : main
+                    ? "Open Catervas on your main computer. If it needs an update, update it there. We will reconnect automatically."
+                    : "Install Catervas once on the computer that will run your agents. If you already use Catervas, sign in there under Settings.")}
         </p>
         {ready && !main && (
           <a className="primary" href="https://catervas.com/products/catervas">

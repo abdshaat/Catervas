@@ -2479,6 +2479,7 @@ class Store {
       void call<AccountView>("GET", "/api/account")
         .then(async (view) => {
           this.set({ account: view });
+          if (view.remote) return this.stopAccountWatch();
           if (!view.linked) return;
           this.stopAccountWatch();
           comeBackToApp();

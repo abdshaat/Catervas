@@ -9,6 +9,7 @@ import type { Me } from "./people";
 /** What the daemon says about this copy's account, as `GET /api/account` gives it. */
 export interface AccountView {
   skipped?: boolean;
+  remote?: boolean;
   dashboard?: boolean;
   /** False where no account is offered: Settings then shows nothing about accounts. */
   offered: boolean;
