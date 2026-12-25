@@ -2286,6 +2286,8 @@ export interface JobRunProgress {
    * container for each conversation. That message is then sent with the run's opening words, as a new one is.
    */
   firstWaits?: boolean;
+  /** A message of the run that could not go yet, because other threads used the computer's memory. It is sent as it is. */
+  unsent?: string;
   /**
    * How hard the agent thinks in this run: the job's effort when the run was made, where the agent's harness
    * offers it, or null to run as the agent is set. Runs made before efforts could be chosen have none, and
@@ -2812,6 +2814,15 @@ export class Store {
     if (steps) this.db.exec(`PRAGMA incremental_vacuum(${Math.trunc(pages)})`);
     const free = number("freelist_count");
     return { free: free * number("page_size"), more: steps && free > 0 };
+  }
+
+  /**
+   * Save what `work` changes as one change, which costs the disk far less than one change for each event of a busy
+   * agent. What `work` tells others goes out at once. When the computer stops before the change is saved, the
+   * runner still has the events, because it forgets one only after Catervas said that it is saved.
+   */
+  saveTogether(work: () => void): void {
+    this.db.transaction(work);
   }
 
   /** Write what the journal beside the database holds into the database itself, so that the journal gets small again. */

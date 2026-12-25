@@ -15,6 +15,8 @@ import path from "node:path";
 // build of the runner does not carry the rest of them.
 import { AcpConnection, HarnessRefusal } from "@catervas/adapters/acp";
 import type { HarnessConnection } from "@catervas/adapters";
+import { ConnectorHost } from "./connector-host.js";
+import { claudePrograms, codexFirstAlone } from "./own-programs.js";
 import {
   RUNNER_PROTOCOL_VERSION,
   onLines,
@@ -66,6 +68,8 @@ const journal = fs.openSync(launch.journal, "a");
 /** One connection from the daemon, whatever carries it: a socket or a WebSocket. */
 interface Link {
   send(frame: RunnerFrame): void;
+  /** Send what `work` sends as one write, where the connection can. */
+  together(work: () => void): void;
   /** Close once what was sent has gone out. */
   end(): void;
   /** Close at once. */
@@ -78,16 +82,44 @@ function broadcast(frame: RunnerFrame): void {
   for (const link of attached) link.send(frame);
 }
 
+/** How long a piece of a reply may wait for others to go out with it. */
+const TOGETHER_MS = 10;
+/** The pieces that many threads write at once go out in groups, as each write costs Catervas a save to the disk. */
+let waiting: StoredEvent[] = [];
+let waitingTimer: NodeJS.Timeout | null = null;
+let sentAt = 0;
+
+/** Write the events that wait to the journal, and send them. */
+function sendWaiting(): void {
+  if (waitingTimer) clearTimeout(waitingTimer);
+  waitingTimer = null;
+  if (waiting.length === 0) return;
+  const events = waiting;
+  waiting = [];
+  sentAt = performance.now();
+  fs.writeSync(journal, events.map((stored) => JSON.stringify(stored) + "\n").join(""));
+  for (const link of attached) {
+    link.together(() => {
+      for (const stored of events) link.send({ t: "event", ...stored });
+    });
+  }
+}
+process.on("exit", sendWaiting);
+
 function emit(sessionId: string | null, event: AgentEvent): void {
   const stored: StoredEvent = { seq: ++seq, sessionId, ts: Date.now(), event };
-  fs.writeSync(journal, JSON.stringify(stored) + "\n");
+  waiting.push(stored);
   tail.push(stored);
-  if (tail.length > MAX_EVENTS_IN_MEMORY) tail = tail.slice(-MAX_EVENTS_IN_MEMORY);
+  // A quarter more before the oldest go, so that a full list is not copied for each event.
+  if (tail.length > MAX_EVENTS_IN_MEMORY * 1.25) tail = tail.slice(-MAX_EVENTS_IN_MEMORY);
   if (sessionId !== null) {
     if (event.type === "turn.start") busy.add(sessionId);
     if (event.type === "turn.end") busy.delete(sessionId);
   }
-  broadcast({ t: "event", ...stored });
+  // Only a piece of a reply waits, and only when another went out just before it.
+  const mayWait = event.type === "message.delta" || event.type === "thought.delta";
+  if (!mayWait || performance.now() - sentAt >= TOGETHER_MS) sendWaiting();
+  else waitingTimer ??= setTimeout(sendWaiting, TOGETHER_MS);
   if (event.type === "permission.request") autoApprove(event);
 }
 
@@ -132,6 +164,30 @@ const child: ChildProcess = spawn(launch.command, launch.args, {
 });
 child.stderr?.pipe(fs.createWriteStream(path.join(launch.logDir, "harness.log"), { flags: "a" }));
 
+/**
+ * When the computer runs out of memory, Linux stops the program with the highest number here and leaves the others.
+ * A connector starts again at its next call and a conversation is picked up again, so they go before the runner and
+ * Catervas itself, whose end would stop every conversation.
+ */
+function firstToGo(pid: number | undefined, score: number): void {
+  if (process.platform !== "linux" || pid === undefined) return;
+  try {
+    fs.writeFileSync(`/proc/${pid}/oom_score_adj`, String(score));
+  } catch {
+    // The system does not allow it, and decides as it always did.
+  }
+}
+firstToGo(child.pid, 300);
+
+const connectors = new ConnectorHost({
+  env: launch.env,
+  cwd: launch.cwd,
+  logFile: path.join(launch.logDir, "connectors.log"),
+  ...(launch.harnessId === "claude-code" && { programs: (taken: string[]) => claudePrograms(launch.env, launch.cwd, taken) }),
+  onStart: (pid) => firstToGo(pid, 600),
+});
+const listening = connectors.listen().catch((error: Error) => log(`connectors are started by the harness itself: ${error.message}`));
+
 const connection: HarnessConnection = new AcpConnection(
   child.stdout!,
   child.stdin!,
@@ -143,6 +199,8 @@ const connection: HarnessConnection = new AcpConnection(
   launch.env.CLAUDE_CONFIG_DIR ? path.join(launch.env.CLAUDE_CONFIG_DIR, "projects") : null,
   launch.programSettings,
   launch.programServers,
+  connectors,
+  launch.harnessId === "codex" ? () => codexFirstAlone(launch.env, launch.cwd) : undefined,
 );
 
 function writePidFile(): void {
@@ -183,6 +241,8 @@ function finish(code: number | null): void {
     if (!stopping && !turnsInProgress) emit(null, { type: "error", message: reason });
     // Anything the harness started and left behind goes with it.
     killHarness("SIGKILL");
+    connectors.close();
+    sendWaiting();
     broadcast({ t: "exit", code });
     log(`harness exited with code ${code}`);
     for (const link of attached) link.end();
@@ -202,6 +262,7 @@ child.on("exit", (code) => finish(code));
 const ready: Promise<boolean> = (async () => {
   let timer: NodeJS.Timeout | undefined;
   try {
+    await listening;
     await Promise.race([
       connection.start(),
       new Promise<never>((_, reject) => {
@@ -260,6 +321,12 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
       if (!busy.has(sessionId)) return { outcome: "idle" };
       return { outcome: await connection.steer(sessionId, text) };
     }
+    case "session.rest": {
+      await requireReady();
+      const { sessionId } = frame.params;
+      if (busy.has(sessionId)) return { outcome: "busy" };
+      return { outcome: await connection.rest(sessionId, frame.params.gently) };
+    }
     case "session.setOption": {
       await requireReady();
       const { sessionId, configId, value } = frame.params;
@@ -286,6 +353,7 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
         signInMethods: connection.signInMethods(),
         canResume: connection.canResume(),
         canSteer: connection.canSteer(),
+        canRest: connection.canRest(),
       };
       return status;
     }
@@ -326,24 +394,33 @@ function accept(link: Link): (text: string) => void {
       } else link.drop();
       return;
     }
+    // What an answer follows goes out before it.
     if (frame.t === "attach") {
+      sendWaiting();
       for (const stored of eventsAfter(frame.after)) link.send({ t: "event", ...stored });
       attached.add(link);
     } else if (frame.t === "ack") {
       const acked = frame.seq;
-      tail = tail.filter((stored) => stored.seq > acked);
+      // The events are in the order of their numbers, and most often every one of them is stored by now.
+      const kept = tail.findIndex((stored) => stored.seq > acked);
+      tail = kept < 0 ? [] : kept === 0 ? tail : tail.slice(kept);
     } else if (frame.t === "req") {
       const id = frame.id;
       handleRequest(frame).then(
-        (result) => link.send({ t: "res", id, ok: true, result }),
-        (error: Error) =>
+        (result) => {
+          sendWaiting();
+          link.send({ t: "res", id, ok: true, result });
+        },
+        (error: Error) => {
+          sendWaiting();
           link.send({
             t: "res",
             id,
             ok: false,
             error: error.message,
             ...(error instanceof HarnessRefusal && { refused: true }),
-          }),
+          });
+        },
       );
     }
   };
@@ -353,6 +430,11 @@ function serveSockets(): net.Server {
   return net.createServer((socket) => {
     const link: Link = {
       send: (frame) => void writeLine(socket, frame),
+      together: (work) => {
+        socket.cork();
+        work();
+        socket.uncork();
+      },
       end: () => socket.end(),
       drop: () => socket.destroy(),
     };
@@ -373,6 +455,7 @@ function serveWebSockets(): http.Server {
       send: (frame) => {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(frame));
       },
+      together: (work) => work(),
       end: () => socket.close(1000),
       drop: () => socket.terminate(),
     };

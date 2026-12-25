@@ -176,7 +176,8 @@ export class ManagerViews {
     choices: Record<string, string> = this.store.sessionChoices(record.spec.id, session.id),
   ): SessionView {
     const running = record.state === "running";
-    const current = session.epoch === record.epoch;
+    // A thread at rest opens again by itself at its next message, so it shows as open (thread-rest.ts).
+    const current = session.epoch === record.epoch || session.epoch === -record.epoch;
     const live = this.host.live.get(record.spec.id);
     const writing = running && live?.busy.has(session.id) === true;
     const waits = running && current && live !== undefined && waitsOnResult(live, session.id, Date.now());

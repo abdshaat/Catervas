@@ -84,6 +84,12 @@ export type RunnerRequest =
    * has no way to take one. A runner from before this request refuses it.
    */
   | { method: "session.steer"; params: { sessionId: string; text: string } }
+  /**
+   * Close a conversation in which nothing goes on, to give its memory back. The answer's `outcome` is a RestOutcome. A
+   * runner from before this request does not answer it, so it is sent only where the status says `canRest`. With
+   * `gently`, a conversation whose connectors hold something, such as an open browser, stays open too ("holding").
+   */
+  | { method: "session.rest"; params: { sessionId: string; gently?: boolean } }
   | { method: "session.cancel"; params: { sessionId: string } }
   | { method: "session.setOption"; params: { sessionId: string; configId: string; value: string } }
   | { method: "permission.resolve"; params: { id: string; optionId: string | null } }
@@ -113,7 +119,12 @@ export interface RunnerStatus {
   canResume: boolean;
   /** Whether the harness can read a message in the middle of a turn (session.steer). Missing from older runners. */
   canSteer?: boolean;
+  /** Whether a conversation can be closed and picked up again later (session.rest). Missing from older runners. */
+  canRest?: boolean;
 }
+
+/** What became of a request to close a conversation for now (session.rest). */
+export type RestOutcome = "rested" | "busy" | "holding" | "unsupported";
 
 /** What became of a message given to a turn that is going (session.steer). */
 export type SteerOutcome = "injected" | "idle" | "unsupported";

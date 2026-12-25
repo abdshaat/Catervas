@@ -190,6 +190,8 @@ export interface DaemonOptions {
   slack?: SlackSurfaceFactory;
   /** How long a harness has to pick a conversation up again, in milliseconds. Tests make it short. */
   loadTimeoutMs?: number;
+  /** When threads that nobody uses rest, and what the computer's memory is (thread-rest.ts). */
+  threadRest?: import("./manager.js").ManagerOptions["threadRest"];
   /**
    * Where the vault's key is kept outside Catervas's folder. Left out, the operating
    * system's keychain is used where there is one; null keeps the key in a file.
@@ -374,6 +376,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     mailByAccount: { relay: () => signInRelay, account, limits: callLimits ?? NO_LIMITS },
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
+    ...(options.threadRest && { threadRest: options.threadRest }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
     catervasHome: home,
     store,
@@ -536,6 +539,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   if (options.historyTrim !== false) manager.historyTrim.start();
   // Notices that were waiting when Catervas went down are handed over now.
   manager.notices.boot();
+  // Threads that nobody uses give their memory back, and more of them when it is short.
+  manager.threadRest.start();
   updates.start();
   phones.start();
   // The desktop app opens on the start page, so the helper of the first agent is fetched while the person reads it.

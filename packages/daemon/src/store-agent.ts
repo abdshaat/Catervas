@@ -29,9 +29,23 @@ const AGENTS_WITH_STOPS = `SELECT agents.*, agent_stops.stopped_by AS stopped_by
   FROM agents LEFT JOIN agent_stops ON agent_stops.agent_id = agents.id
   LEFT JOIN agent_counters ON agent_counters.agent_id = agents.id`;
 
+/**
+ * An agent is read many times for each message, and checking its setup took most of that time. A setup that was
+ * checked before is only read, and each reader still gets a copy of its own.
+ */
+const checkedSpecs = new Map<string, string>();
+function readSpec(text: string): AgentSpec {
+  const checked = checkedSpecs.get(text);
+  if (checked !== undefined) return JSON.parse(checked) as AgentSpec;
+  const spec = AgentSpec.parse(JSON.parse(text));
+  if (checkedSpecs.size >= 200) checkedSpecs.delete(checkedSpecs.keys().next().value!);
+  checkedSpecs.set(text, JSON.stringify(spec));
+  return spec;
+}
+
 function toAgent(row: AgentRow): AgentRecord {
   return {
-    spec: AgentSpec.parse(JSON.parse(row.spec)),
+    spec: readSpec(row.spec),
     state: row.state as AgentState,
     error: row.error,
     epoch: row.epoch,
@@ -489,18 +503,22 @@ export class AgentData {
          LEFT JOIN thread_marks m ON m.agent_id = k.agent_id AND m.session_id = k.session_id
          LEFT JOIN thread_settles s ON s.agent_id = k.agent_id AND s.session_id = k.session_id`,
       )
-      .get(agentId, sessionId) as
-      | { person_at: number | null; handled_at: number | null; nudges: number | null; before_threads: number | null; from_agent: string | null; from_session: string | null; reported: number | null; settled_at: number | null }
-      | undefined;
-    return {
-      personAt: row?.person_at ?? 0,
-      handledAt: row?.handled_at ?? 0,
-      nudges: row?.nudges ?? 0,
-      beforeThreads: row?.before_threads === 1,
-      from: row?.from_agent && row.from_session ? { agentId: row.from_agent, sessionId: row.from_session } : null,
-      reported: row?.reported === 1,
-      personSettledAt: row?.settled_at ?? 0,
-    };
+      .get(agentId, sessionId) as MarksRow | undefined;
+    return toMarks(row);
+  }
+
+  /** The marks of every conversation of an agent that has any, in one read, for a list of all its threads. */
+  allThreadMarks(agentId: string): Map<string, ThreadMarks> {
+    const rows = this.db
+      .prepare(
+        `SELECT s.id, m.person_at, m.handled_at, m.nudges, m.before_threads, m.from_agent, m.from_session, m.reported, t.settled_at
+         FROM sessions s
+         LEFT JOIN thread_marks m ON m.agent_id = s.agent_id AND m.session_id = s.id
+         LEFT JOIN thread_settles t ON t.agent_id = s.agent_id AND t.session_id = s.id
+         WHERE s.agent_id = ?`,
+      )
+      .all(agentId) as (MarksRow & { id: string })[];
+    return new Map(rows.map((row) => [row.id, toMarks(row)]));
   }
 
   setThreadMarks(agentId: string, sessionId: string, marks: Partial<ThreadMarks>): void {
@@ -1086,6 +1104,29 @@ export interface ThreadMarks {
   reported: boolean;
   /** When the person settled the thread by hand from Waiting on you, or zero. Their next message sets it to zero again. */
   personSettledAt: number;
+}
+
+interface MarksRow {
+  person_at: number | null;
+  handled_at: number | null;
+  nudges: number | null;
+  before_threads: number | null;
+  from_agent: string | null;
+  from_session: string | null;
+  reported: number | null;
+  settled_at: number | null;
+}
+
+function toMarks(row: MarksRow | undefined): ThreadMarks {
+  return {
+    personAt: row?.person_at ?? 0,
+    handledAt: row?.handled_at ?? 0,
+    nudges: row?.nudges ?? 0,
+    beforeThreads: row?.before_threads === 1,
+    from: row?.from_agent && row.from_session ? { agentId: row.from_agent, sessionId: row.from_session } : null,
+    reported: row?.reported === 1,
+    personSettledAt: row?.settled_at ?? 0,
+  };
 }
 
 interface ThreadRequestRow {

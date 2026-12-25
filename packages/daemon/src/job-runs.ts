@@ -13,7 +13,7 @@ import {
   type WorkflowStep,
 } from "@catervas/core";
 import { AgentQueue } from "./agent-queue.js";
-import { CatervasError, waitsToWake } from "./errors.js";
+import { CatervasError, TooLittleMemory, waitsToWake } from "./errors.js";
 import { timerWakeups, type Wakeups, type WakeupsFor } from "./wakeups.js";
 import {
   DEFAULT_JOB_EFFORT,
@@ -101,6 +101,8 @@ export interface JobLimits {
   carryOns: number;
   /** How long a run waits for an agent that is being restarted before it starts the agent itself. */
   restartWaitMs: number;
+  /** When a step that found no memory to open its conversation is tried again. */
+  memoryRetryMs: number;
   /** How often the scheduler looks at the clock. */
   tickMs: number;
   /** How many runs of one job are kept in its history. */
@@ -116,6 +118,7 @@ export const JOB_LIMITS: JobLimits = {
   catchUpMs: 12 * 60 * 60_000,
   carryOns: 3,
   restartWaitMs: 2 * 60_000,
+  memoryRetryMs: 30_000,
   tickMs: 30_000,
   history: 60,
 };
@@ -1507,15 +1510,22 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
         // In the cloud, with a container for each conversation, the agent stays running and the run's conversation
         // waits for a place to wake, because as many containers are awake as allowed. The step goes when it wakes,
         // which the host tells with `onStarted`, for as long as a run waits for a busy agent, as when a start waits.
-        if (waitsToWake(error) && progress.code !== null) {
+        // The same when the conversation cannot open yet, because other threads use the computer's memory. Nothing tells
+        // when memory comes free, so the run tries again after a while.
+        const noMemory = error instanceof TooLittleMemory;
+        if ((waitsToWake(error) || noMemory) && progress.code !== null) {
           progress.placeWaitSince = placeSince ?? this.now();
           // A conversation opened for this step that has not had its first message yet gets the opening words later.
-          if (opened) progress.firstWaits = true;
-          if (this.now() - progress.placeWaitSince < this.limits.busyWaitMs) {
-            run.reason = `${this.agentName(agentId)} waits for a place to wake, because as many agents are awake as allowed. The step goes when it wakes.`;
+          if (opened || (noMemory && progress.sessionId === null)) progress.firstWaits = true;
+          else if (noMemory && !progress.firstWaits) progress.unsent = body;
+          const until = progress.placeWaitSince + this.limits.busyWaitMs;
+          if (this.now() < until) {
+            run.reason = noMemory
+              ? `${this.agentName(agentId)} waits for free memory on this computer, because other threads still work. The step goes when there is enough.`
+              : `${this.agentName(agentId)} waits for a place to wake, because as many agents are awake as allowed. The step goes when it wakes.`;
             this.store.saveRun(run);
             this.changed();
-            this.wakeups.set(`restart:${run.id}`, progress.placeWaitSince + this.limits.busyWaitMs);
+            this.wakeups.set(`restart:${run.id}`, noMemory ? Math.min(until, this.now() + this.limits.memoryRetryMs) : until);
             return;
           }
         }
@@ -1621,6 +1631,11 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     }
     // The step never reached the run's new conversation, which waited for a place: it is sent as it was, not carried on.
     if (progress.firstWaits) return this.deliver(run, progress.message);
+    if (progress.unsent !== undefined) {
+      const body = progress.unsent;
+      delete progress.unsent;
+      return this.deliver(run, body);
+    }
     progress.carriedOn += 1;
     if (progress.carriedOn > this.limits.carryOns) {
       return this.end(run, "stopped", `${this.agentName(run.agentId!)} was cut short ${progress.carriedOn} times while working on "${stepLabel(step)}", so the run did not try again.`);

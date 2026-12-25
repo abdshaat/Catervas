@@ -156,6 +156,37 @@ const systemPrompts = new Map();
 const sessionCwds = new Map();
 const sessionMetas = new Map();
 const openSessions = new Set();
+/** The connections to connectors that the runner serves, by conversation and address. */
+const connections = new Map();
+
+/**
+ * A connection to a connector with an address. As a real harness does, one to a program that the runner serves opens
+ * with a greeting and lasts as long as the conversation. `hello` is what the program said about itself.
+ */
+async function connectTo(sessionId, server) {
+  const key = `${sessionId} ${server.url}`;
+  const known = connections.get(key);
+  let connection = known?.connection;
+  const post = async (message) => {
+    const response = await fetch(server.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])), ...(connection && { "mcp-session-id": connection }) },
+      body: JSON.stringify(message),
+    });
+    connection = response.headers.get("mcp-session-id") ?? connection;
+    // A connector may answer as a stream of events, with the JSON on a data line.
+    const text = await response.text();
+    const data = text.split("\n").find((line) => line.startsWith("data:"));
+    return JSON.parse(data ? data.slice(5) : text);
+  };
+  if (!server.url.includes("/connector/")) return { post, hello: null };
+  let hello = known?.hello;
+  if (!connection) {
+    hello = (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } } })).result;
+    connections.set(key, { connection, hello });
+  }
+  return { post, hello };
+}
 const sessionFile = (sessionId) => path.join(sessionsDir, sessionId);
 let nextRequest = 1;
 const cancelled = new Set();
@@ -429,7 +460,6 @@ async function runJobStep(sessionId, text, code) {
         model: model(sessionId),
         connectors: (connectors.get(sessionId) ?? []).map((each) => each.name),
         skills: [...text.matchAll(/^- [^:]+: (\S+SKILL\.md)/gm)].map((match) => match[1]),
-        keys: (connectors.get(sessionId) ?? []).flatMap((each) => (each.env ?? []).map((pair) => `${each.name}.${pair.name}=${pair.value}`)),
       };
       say(sessionId, await finishStep(sessionId, code, "done", JSON.stringify(told)));
       return "end_turn";
@@ -1115,17 +1145,7 @@ async function runPrompt(sessionId, text) {
       let answer;
       try {
         if ("url" in server) {
-          const post = async (message) => {
-            const response = await fetch(server.url, {
-              method: "POST",
-              headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])) },
-              body: JSON.stringify(message),
-            });
-            // A connector may answer as a stream of events, with the JSON on a data line.
-            const text = await response.text();
-            const data = text.split("\n").find((line) => line.startsWith("data:"));
-            return JSON.parse(data ? data.slice(5) : text);
-          };
+          const { post } = await connectTo(sessionId, server);
           await post(listing);
           answer = await post(call);
         } else {
@@ -1583,7 +1603,7 @@ async function handle(message) {
           agentCapabilities: {
             loadSession: canLoad,
             mcpCapabilities: { http: true },
-            ...(takesSystemPrompt && { sessionCapabilities: { systemPrompt: {} } }),
+            sessionCapabilities: { close: {}, ...(takesSystemPrompt && { systemPrompt: {} }) },
           },
           authMethods: [
             { id: "account", name: "Fake account", description: "Sign in with a pretend account" },
@@ -1647,6 +1667,12 @@ async function handle(message) {
       send({ id, result: { configOptions: configOptions(sessionId) } });
       return;
     }
+    case "session/close":
+      // As the real programs: the conversation leaves memory, and its record stays on disk for session/load.
+      openSessions.delete(params.sessionId);
+      for (const key of [...connections.keys()]) if (key.startsWith(`${params.sessionId} `)) connections.delete(key);
+      send({ id, result: {} });
+      return;
     case "_fake/sign-in": {
       // A sign-in that the harness runs itself (HarnessAdapter.signIns, via "harness"): the harness opens
       // the sign-in page through the BROWSER program, after a page elsewhere that Catervas must not show, waits for
@@ -1671,6 +1697,11 @@ async function handle(message) {
       send({ id, result: {} });
       return;
     case "session/set_config_option":
+      // As the real programs: a conversation that is not open takes no choice.
+      if (!openSessions.has(params.sessionId)) {
+        send({ id, error: { code: -32002, message: `Session not found: ${params.sessionId}` } });
+        return;
+      }
       if (params.configId === "model" && denyNextChoice.delete(params.sessionId)) {
         send({ id, result: { configOptions: [] } });
         return;

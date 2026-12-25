@@ -88,7 +88,7 @@ import {
   type WorkspaceActivity,
 } from "@catervas/core";
 import type { AgentTerminal, AgentUsage, RunResult, RuntimeDriver } from "@catervas/runtimes";
-import { CatervasError } from "./errors.js";
+import { CatervasError, TooLittleMemory } from "./errors.js";
 import { ActivityNotes } from "./activity-notes.js";
 import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop } from "./attachments.js";
 import { People } from "./people.js";
@@ -130,7 +130,7 @@ import { ModelCenter, modelSecretKey } from "./model-center.js";
 import { agentChatGptFile, chatGptAccount, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
 import { RequestRefused, RunnerClient } from "./runner-client.js";
 import { WorkspaceManager, type WorkspaceHost } from "./manager-workspaces.js";
-import { ManagerViews, waitingSessions } from "./manager-views.js";
+import { ManagerViews, waitingSessions, waitsOnResult } from "./manager-views.js";
 import {
   harnessKeyKey,
   type AgentUses,
@@ -144,6 +144,7 @@ import {
   type PendingPermission,
   type SessionView,
 } from "./manager-shared.js";
+import { REST_TIMES, ThreadRest, type Memory, type OpenThread, type RestTimes } from "./thread-rest.js";
 import { Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
 import type { WorkspaceNotice } from "./store-workspace.js";
 import { isThreadToolName } from "./thread-tools.js";
@@ -173,6 +174,12 @@ export const FILE_SKILLS = ["pdf", "docx", "xlsx", "pptx"] as const;
 const FILE_SKILLS_GIVEN = ".catervas-file-skills";
 /** How long a restart to connect something waits for the agent's open turns to stop. */
 const TURN_END_WAIT_MS = 5_000;
+/** How long an agent program has to close a quiet thread. */
+const REST_TIMEOUT_MS = 20_000;
+/** How long a message that nobody would send again waits while other threads use the computer's memory. */
+const MEMORY_WAIT_MS = 60 * 60_000;
+/** How often an agent whose threads start and end replies is told of. */
+const TOLD_EVERY_MS = 100;
 /** How long what GitHub said about a pull request is taken as still true. */
 const PULL_REQUEST_FRESH_MS = 60_000;
 /**
@@ -368,6 +375,8 @@ export interface ManagerOptions {
   credentialHelper: string;
   /** The daemon's own address, which agents use to reach Catervas's own tools. */
   baseUrl: () => string;
+  /** When threads rest, and what the computer's memory is. Set by tests. */
+  threadRest?: { times?: Partial<RestTimes>; memory?: () => Promise<Memory | null> };
   /** The address at which an agent in a container can reach the daemon, if there is one. */
   containerBaseUrl: () => string | null;
   /** How long the harness has to pick a conversation up again. Tests make it short. */
@@ -823,6 +832,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       get: (accountId, route) => this.github.apiGet(accountId, route),
     });
     this.historyTrim = new HistoryTrim(this.store);
+    this.threadRest = new ThreadRest(
+      { quiet: () => this.quietThreads(), rest: ({ agentId, sessionId }, gently) => this.restThread(agentId, sessionId, gently) },
+      { ...REST_TIMES, ...options.threadRest?.times },
+      options.threadRest?.memory,
+    );
   }
 
   /** What belongs to a workspace rather than to one agent. */
@@ -858,6 +872,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly codemapCheck: CodemapCheck;
   /** Shortens the tool output of conversations unused for 30 days, once a day. */
   readonly historyTrim: HistoryTrim;
+  /** Lets threads that nobody uses give their memory back. */
+  readonly threadRest: ThreadRest;
   /** The person's requests in each conversation, and whether each thread is settled. */
   readonly threads: Threads;
   /** Writes each answered question of ask_the_person on the workspace's Decisions page. */
@@ -3195,6 +3211,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           this.limitResumes.delivered(sessionId);
         } catch (error) {
           if (this.detaching) return;
+          // Other threads use the memory. The wait stays, and the next look tries again.
+          if (error instanceof TooLittleMemory) return;
           // The person wrote, settled or deleted the thread in the meantime, or its reply started after all.
           const claimed = this.limitResumes.claimed().find((each) => each.sessionId === sessionId);
           if (!claimed && !this.limitResumes.isPending(sessionId)) continue;
@@ -4164,7 +4182,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!waiting || waiting.length === 0) return;
     this.waitingAnswers.delete(key);
     const text = waiting.map((each) => each.text).join("\n\n");
-    void this.prompt(agentId, sessionId, text, waiting[0]!.by).catch((error: unknown) => {
+    void this.whenMemory(() => this.prompt(agentId, sessionId, text, waiting[0]!.by), () => this.store.getSession(agentId, sessionId) !== null).catch((error: unknown) => {
       this.append(agentId, sessionId, {
         type: "error",
         message: `Your answers could not be sent: ${(error as Error).message} Write them in the chat instead.`,
@@ -4452,7 +4470,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     const live = this.live.get(id);
     if (record.state === "running" && live?.client) {
-      for (const sessionId of live.sessions.keys()) {
+      for (const [sessionId, thread] of [...live.sessions]) {
+        // A thread at rest is not open in the program. It gets the choice when its next message opens it.
+        if (thread !== null) await this.goingToRest.get(`${id}/${thread}`);
+        if (thread !== null && this.store.getSession(id, thread)?.epoch === -record.epoch) continue;
         try {
           const reply = (await live.client.request("session.setOption", {
             sessionId,
@@ -4542,7 +4563,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const session = this.store.getSession(agentId, sessionId);
     if (!session) throw new CatervasError(404, "There is no conversation with that id.");
     // An open thread offers what its own model offers, such as an effort level the agent's model has not.
-    const offered = (session.epoch === record.epoch && this.live.get(agentId)?.threadOptions.get(sessionId)) || record.options;
+    // One at rest shows the same choices as an open one.
+    const offered = (Math.abs(session.epoch) === record.epoch && this.live.get(agentId)?.threadOptions.get(sessionId)) || record.options;
     const option = offered.find((each) => each.id === optionId);
     if (!option || !isThreadOption(option) || !option.choices.some((choice) => choice.value === value)) {
       throw new CatervasError(400, "That choice is not a model or an effort this agent's program offers.");
@@ -4783,6 +4805,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.liveState(id).signInMethods = methods;
         this.liveState(id).canResume = status.canResume === true;
         this.liveState(id).canSteer = status.canSteer === true;
+        this.liveState(id).canRest = status.canRest === true;
         // A harness given a key still has to be told to use it: some only pick
         // the key up when their "key" way of signing in is chosen.
         const keyMethod = methods.find((method) => /key/i.test(method.id));
@@ -4893,6 +4916,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private carryOn(id: string): void {
     const owed = this.store.interruptedTurns(id, "catervas");
+    const epoch = this.store.getAgent(id)?.epoch;
     if (!this.liveState(id).canResume) {
       // The harness would open an empty conversation and not know what task was meant.
       this.store.clearInterrupted(id, { source: "catervas" });
@@ -4906,7 +4930,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         continue;
       }
       // The note is removed when the new turn starts, so a message is written once.
-      this.prompt(id, sessionId, message ?? carryOnAfterStopMessage(false)).catch((error: Error) => {
+      // It waits as long as other threads use the memory, unless something else takes the thread up meanwhile.
+      const still = () => this.store.getAgent(id)?.epoch === epoch && this.store.interruptedTurns(id, "catervas").some((each) => each.sessionId === sessionId);
+      this.whenMemory(() => this.prompt(id, sessionId, message ?? carryOnAfterStopMessage(false)), still).catch((error: Error) => {
         this.store.clearInterrupted(id, { sessionId });
         // It goes on already, such as with the message that is sent again after a limit.
         if (!this.store.getSession(id, sessionId) || this.live.get(id)?.busy.has(sessionId)) return;
@@ -5088,6 +5114,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             : [];
           this.liveState(spec.id).canResume = status.canResume === true;
           this.liveState(spec.id).canSteer = status.canSteer === true;
+          this.liveState(spec.id).canRest = status.canRest === true;
           this.setState(spec.id, "running");
           // A message Catervas still owed when it went down, in the middle of a restart.
           this.carryOn(spec.id);
@@ -5148,6 +5175,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Called when the daemon stops. Disconnects from every agent and leaves them running. */
   shutdown(): void {
     clearInterval(this.planRenewal);
+    for (const timer of this.toTell.values()) clearTimeout(timer);
     for (const timer of this.accountRestarts.values()) clearTimeout(timer);
     this.claudeConnectors.close();
     this.uploads.close();
@@ -5155,6 +5183,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.exports.close();
     this.workspaces.pullRequestComments.close();
     this.historyTrim.close();
+    this.threadRest.close();
     this.threadPullRequests.close();
     this.threads.stop();
     this.contextLearn.close();
@@ -5247,7 +5276,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // The workspace's context as it is now, so that a change since the agent started reaches this conversation.
     this.writeContext(record.spec);
     try {
-      opened = await client.request("session.new", { settings, conversation: id });
+      opened = await this.threadRest.open(() => client.request("session.new", { settings, conversation: id }));
     } catch (error) {
       const harness = getAdapter(record.spec.harness.id)?.displayName ?? "The harness";
       const said = (error as Error).message;
@@ -5325,6 +5354,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     this.noteThreadChoices(record, session.id, options);
     this.liveState(agentId).sessions.set(harnessSessionId, session.id);
+    this.liveState(agentId).awake.set(session.id, Date.now());
     return this.views.sessionView(record, session);
   }
 
@@ -5339,13 +5369,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const already = this.resuming.get(key);
     if (already) return already;
     const attempt = (async () => {
+      await this.goingToRest.get(key);
       const client = this.client(agentId);
       if (!this.liveState(agentId).canResume) {
         throw new CatervasError(409, "This conversation ended when the agent was stopped. Start a new one.");
       }
       let loaded: { options?: HarnessOption[] };
       try {
-        loaded = await client.request(
+        loaded = await this.threadRest.open(() => client.request(
           "session.load",
           {
             sessionId: session.harnessSessionId,
@@ -5355,8 +5386,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             conversation: session.id,
           },
           this.loadTimeoutMs,
-        );
+        ));
       } catch (error) {
+        if (error instanceof CatervasError) throw error;
         // Only a refusal by the harness means the conversation is gone. A slow
         // or broken link says nothing about it, so the message fails and the
         // conversation is left for another try.
@@ -5380,6 +5412,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.noteThreadChoices(record, session.id, loaded.options);
       this.store.setSessionEpoch(agentId, session.id, record.epoch);
       this.liveState(agentId).sessions.set(session.harnessSessionId, session.id);
+      this.liveState(agentId).awake.set(session.id, Date.now());
       this.changed(agentId);
       return { ...session, epoch: record.epoch };
     })();
@@ -5412,8 +5445,105 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  private async deliverPrompt(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = [], automatic?: AutomaticMessage): Promise<void> {
+  /**
+   * Send a message that nobody would send again, such as the note to go on after a restart. While other threads use
+   * the computer's memory, it waits and tries again for up to an hour, as long as `still` says that it is wanted.
+   */
+  private async whenMemory(send: () => Promise<void>, still: () => boolean): Promise<void> {
+    const until = Date.now() + MEMORY_WAIT_MS;
+    for (;;) {
+      try {
+        return await send();
+      } catch (error) {
+        if (!(error instanceof TooLittleMemory) || Date.now() >= until) throw error;
+        await new Promise((resolve) => setTimeout(resolve, this.threadRest.times.retryMs).unref());
+        if (this.detaching || !still()) return;
+      }
+    }
+  }
+
+  private async deliverPrompt(...message: Parameters<AgentManager["deliverNow"]>): Promise<void> {
+    const key = `${message[0]}/${message[1]}`;
+    // A thread with a message on its way does not go to rest.
+    this.delivering.set(key, (this.delivering.get(key) ?? 0) + 1);
+    try {
+      await this.deliverNow(...message);
+    } finally {
+      const left = this.delivering.get(key)! - 1;
+      if (left > 0) this.delivering.set(key, left);
+      else this.delivering.delete(key);
+    }
+  }
+
+  /** Threads that a message is on its way to, and threads that are being closed for a rest, by agent and thread. */
+  private readonly delivering = new Map<string, number>();
+  private readonly goingToRest = new Map<string, Promise<boolean>>();
+
+  /** The threads open in an agent program in which nothing goes on, for the rest (thread-rest.ts). */
+  private quietThreads(): OpenThread[] {
+    const quiet: OpenThread[] = [];
+    for (const [agentId, live] of this.live) {
+      if (!live.canRest || !live.canResume || !live.client || live.client.isClosed || live.awake.size === 0) continue;
+      const waiting = new Set(waitingSessions(live, Date.now()));
+      const asked = new Set([...live.permissions.values()].map((permission) => permission.sessionId));
+      const runs = this.store.runSessions(agentId);
+      for (const [sessionId, lastUsed] of live.awake) {
+        if (live.busy.has(sessionId) || waiting.has(sessionId) || asked.has(sessionId) || this.delivering.has(`${agentId}/${sessionId}`)) continue;
+        quiet.push({ agentId, sessionId, lastUsed, job: runs.has(sessionId) });
+      }
+    }
+    return quiet;
+  }
+
+  /** Close a quiet thread in its agent program. Its next message picks it up again. */
+  private restThread(agentId: string, sessionId: string, gently: boolean): Promise<boolean> {
+    const key = `${agentId}/${sessionId}`;
+    const record = this.store.getAgent(agentId);
+    const session = this.store.getSession(agentId, sessionId);
+    const live = this.live.get(agentId);
+    if (!record || !session || !live?.client || session.epoch !== record.epoch) {
+      live?.awake.delete(sessionId);
+      return Promise.resolve(false);
+    }
+    const client = live.client;
+    if (live.busy.has(sessionId) || this.delivering.has(key) || this.goingToRest.has(key)) return Promise.resolve(false);
+    // The program has no record of a thread without a message, so it could not be picked up again.
+    if (!this.store.hasUserMessage(agentId, sessionId)) {
+      live.awake.set(sessionId, Date.now());
+      return Promise.resolve(false);
+    }
+    // The number of the agent's run with a minus says "at rest in this run". After a restart it is a past run like any other.
+    this.store.setSessionEpoch(agentId, sessionId, -record.epoch);
+    const lastUsed = live.awake.get(sessionId) ?? Date.now();
+    live.awake.delete(sessionId);
+    let holding = false;
+    const work = client
+      .request("session.rest", { sessionId: session.harnessSessionId, gently }, REST_TIMEOUT_MS)
+      .then((answer: { outcome?: string }) => {
+        if (answer?.outcome === "unsupported") live.canRest = false;
+        holding = answer?.outcome === "holding";
+        return answer?.outcome === "rested";
+      })
+      .catch((error: Error) => {
+        // No answer in time: the program still closes the thread. The runner lets its next message wait for that end.
+        return !(error instanceof RequestRefused) && !client.isClosed;
+      })
+      .then((rested) => {
+        if (!rested && this.store.getSession(agentId, sessionId)?.epoch === -record.epoch) {
+          this.store.setSessionEpoch(agentId, sessionId, record.epoch);
+          // One in which something goes on is looked at again only after the whole time.
+          live.awake.set(sessionId, holding ? lastUsed : Date.now());
+        }
+        return rested;
+      })
+      .finally(() => this.goingToRest.delete(key));
+    this.goingToRest.set(key, work);
+    return work;
+  }
+
+  private async deliverNow(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = [], automatic?: AutomaticMessage): Promise<void> {
     await this.takeBetterModelSource(agentId);
+    await this.goingToRest.get(`${agentId}/${sessionId}`);
     const record = this.record(agentId);
     const stored = this.store.getSession(agentId, sessionId)!;
     this.requireModel(record, sessionId);
@@ -5558,7 +5688,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Stop a reply because the person asked. The turn is theirs to start again, so it is never carried on. */
   async cancel(agentId: string, sessionId: string): Promise<void> {
     if (this.store.getSession(agentId, sessionId)) this.limitResumes.clear(sessionId);
-    this.liveSession(agentId, sessionId);
+    // Nothing goes on in a thread at rest, so there is nothing to stop.
+    if (this.liveSession(agentId, sessionId).epoch < 0) return;
     if (this.liveState(agentId).busy.has(sessionId)) {
       this.store.noteInterrupted(agentId, sessionId, "person", null);
     }
@@ -5594,12 +5725,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (running && session.epoch === record.epoch) await this.endTurns(agentId, [sessionId]);
     // Note the harness's id before the conversation goes, so that a late reply
     // in it is dropped instead of being kept without a conversation.
-    if (session.epoch === record.epoch) {
+    if (Math.abs(session.epoch) === record.epoch) {
       live.deleted.add(session.harnessSessionId);
       live.sessions.delete(session.harnessSessionId);
     }
+    // The program closes it as well, which gives its memory back. One that cannot close stays until the agent stops.
+    if (running && session.epoch === record.epoch && live.canRest) {
+      void live.client!.request("session.rest", { sessionId: session.harnessSessionId }, REST_TIMEOUT_MS).catch(() => undefined);
+    }
     live.busy.delete(sessionId);
     live.contextSessions.delete(sessionId);
+    live.awake.delete(sessionId);
     for (const [id, permission] of live.permissions) {
       if (permission.sessionId === sessionId) live.permissions.delete(id);
     }
@@ -5862,7 +5998,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const record = this.record(agentId);
     const session = this.store.getSession(agentId, sessionId);
     if (!session) throw new CatervasError(404, "There is no conversation with that id.");
-    if (session.epoch !== record.epoch) {
+    if (session.epoch !== record.epoch && session.epoch !== -record.epoch) {
       throw new CatervasError(
         409,
         "This conversation ended when the agent was stopped. Start a new one.",
@@ -5919,7 +6055,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         return;
       }
       if (this.store.getAgent(agentId)?.state !== "running") await this.start(agentId);
-      await this.prompt(agentId, sessionId, text, { personId });
+      await this.whenMemory(() => this.prompt(agentId, sessionId, text, { personId }), () => this.store.getSession(agentId, sessionId) !== null);
     } catch (error) {
       this.append(agentId, sessionId, { type: "error", message: `Your answer could not be sent: ${(error as Error).message}` });
     }
@@ -5929,16 +6065,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   // ---- threads (design "Threads: settled and unsettled work") ----
 
   /** What goes on in a conversation now, for the state of its thread. */
-  private threadLiveFacts(agentId: string, sessionId: string): ThreadLiveFacts {
-    const record = this.store.getAgent(agentId);
+  private threadLiveFacts(agentId: string, sessionId: string, record = this.store.getAgent(agentId), withEnd = true): ThreadLiveFacts {
     if (!record) return { asking: false, busy: false, waitsOnStarted: false, helpersWorking: false, lastEnd: null, agentFailed: false };
     const live = record.state === "running" ? this.liveState(agentId) : null;
     const asking =
       (live !== null && [...live.permissions.values()].some((permission) => permission.sessionId === sessionId && permission.review !== "drafts")) ||
       this.chatQuestions(agentId).some((question) => question.sessionId === sessionId);
-    const now = Date.now();
-    const waiting = live !== null && waitingSessions(live, now).includes(sessionId) ? (live.waiting.get(sessionId) ?? []) : [];
-    const lastEnd = this.store.lastTurnEnd(agentId, sessionId);
+    const waiting = live !== null && live.waiting.has(sessionId) && waitsOnResult(live, sessionId, Date.now()) ? live.waiting.get(sessionId)! : [];
+    const lastEnd = withEnd ? this.store.lastTurnEnd(agentId, sessionId) : null;
     return {
       asking,
       busy: live !== null && live.busy.has(sessionId),
@@ -6032,7 +6166,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.waitingAnswers.set(key, [...(this.waitingAnswers.get(key) ?? []), { text }]);
         return;
       }
-      await this.prompt(toAgent, toSession, text);
+      await this.whenMemory(() => this.prompt(toAgent, toSession, text), () => this.store.getSession(toAgent, toSession) !== null);
     })().catch((error: Error) => console.error(`The result of a handed thread could not be given back: ${error.message}`));
   }
 
@@ -6043,7 +6177,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** The workspace's threads that are not settled, for the workspace's overview, newest change first, but `except`. */
   private unsettledThreads(groupId: string, except?: string): OverviewThread[] {
-    return this.workspaceThreads(groupId).flatMap((thread) =>
+    return this.workspaceThreads(groupId, undefined, false).flatMap((thread) =>
       thread.state.settled || thread.sessionId === except
         ? []
         : [{ agentId: thread.agentId, agentName: thread.agentName, title: thread.title, reason: thread.state.reason, open: thread.requests.filter((request) => request.state === "open" || request.state === "merge").map((request) => request.words) }],
@@ -6090,18 +6224,30 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return view;
   }
 
-  /** Every thread of a workspace's agents that the person sees, each with its state and requests, newest change first. */
-  workspaceThreads(groupId: string, sees: (agentId: string) => boolean = () => true): WorkspaceThread[] {
+  /**
+   * Every thread of a workspace's agents that the person sees, each with its state and requests, newest change first.
+   * Without `details`, a state does not say what went wrong. The note on a message needs no such words, and reads all threads.
+   */
+  workspaceThreads(groupId: string, sees: (agentId: string) => boolean = () => true, details = true): WorkspaceThread[] {
     const threads: WorkspaceThread[] = [];
     for (const record of this.store.listAgents()) {
       if (record.spec.group?.groupId !== groupId || !sees(record.spec.id)) continue;
       const agentId = record.spec.id;
       const requests = this.store.threadRequests(agentId);
       const bySession = new Map<string, ThreadView["requests"]>();
-      for (const request of requests) bySession.set(request.sessionId, [...(bySession.get(request.sessionId) ?? []), request]);
+      for (const request of requests) {
+        const own = bySession.get(request.sessionId);
+        if (own) own.push(request);
+        else bySession.set(request.sessionId, [request]);
+      }
       const settles = this.store.threadSettles(agentId);
+      const marks = this.store.allThreadMarks(agentId);
       for (const session of this.store.listSessions(agentId)) {
         const own = bySession.get(session.id) ?? [];
+        const stateWith = (end: boolean) => this.threads.stateOf(agentId, session.id, own, this.threadLiveFacts(agentId, session.id, record, end), marks.get(session.id));
+        // How the last reply ended changes only the words for a thread in which nothing happens.
+        let state = stateWith(false);
+        if (details && !state.settled && state.reason === "idle") state = stateWith(true);
         threads.push({
           agentId,
           agentName: record.spec.name,
@@ -6110,7 +6256,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           createdAt: session.createdAt,
           lastActiveAt: session.lastActiveAt ?? session.createdAt,
           requests: own,
-          state: this.threads.stateOf(agentId, session.id, own),
+          state,
           ...(settles.has(session.id) && { settledByPersonAt: settles.get(session.id) }),
         });
       }
@@ -6152,7 +6298,30 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return (this.openChatQuestions.get(agentId) ?? []).some((question) => question.sessionId === stored.sessionId);
   }
 
+  /** When each agent was last told of, and the news that waits. */
+  private readonly toldAt = new Map<string, number>();
+  private readonly toTell = new Map<string, NodeJS.Timeout>();
+
+  /**
+   * An event changed what an agent is in the middle of. The first change goes out at once. More of them in the same
+   * tenth of a second go out as one, because each holds the whole agent and hundreds of threads can start together.
+   */
+  private changedSoon(id: string): void {
+    if (this.toTell.has(id)) return;
+    const wait = (this.toldAt.get(id) ?? 0) + TOLD_EVERY_MS - Date.now();
+    if (wait <= 0) return void this.changed(id);
+    const timer = setTimeout(() => {
+      this.toTell.delete(id);
+      if (this.store.getAgent(id)) this.changed(id);
+    }, wait);
+    timer.unref();
+    this.toTell.set(id, timer);
+  }
+
   private changed(id: string): AgentView {
+    clearTimeout(this.toTell.get(id));
+    this.toTell.delete(id);
+    this.toldAt.set(id, Date.now());
     const view = this.get(id);
     this.emit("agent", view);
     return view;
@@ -6176,6 +6345,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       signInMethods: [],
       canResume: false,
       canSteer: false,
+      canRest: false,
+      awake: new Map(),
       sessions: new Map(),
       deleted: new Set(),
       ackPending: false,
@@ -6203,6 +6374,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A mode the harness moved to by itself, so that the mode in effect is still
     // shown after Catervas itself has restarted.
     const record = this.store.getAgent(agentId);
+    // An agent that went on while Catervas was away still has its threads open.
+    if (record?.epoch) for (const session of this.store.listSessions(agentId)) if (session.epoch === record.epoch) live.awake.set(session.id, session.lastActiveAt ?? session.createdAt);
     const left = this.modeLeftByHarness(agentId);
     if (record && left) this.noteHarnessChoices(record, live, left);
     this.live.set(agentId, live);
@@ -6364,6 +6537,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (questionsChanged) this.openChatQuestions.delete(agentId);
     const activityChanged = this.track(agentId, live, stored) || stored.event.type === "options.update" || marked || questionsChanged;
     if (stored.sessionId !== null) {
+      if (live.awake.has(stored.sessionId)) live.awake.set(stored.sessionId, stored.ts);
       // A new turn settles whatever was noted about the one before it. A turn
       // the person stopped needs no note once it has ended.
       if (stored.event.type === "turn.start") {
@@ -6376,7 +6550,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
     }
     this.emit("event", agentId, stored);
-    if (activityChanged) this.changed(agentId);
+    if (activityChanged) this.changedSoon(agentId);
     this.jobs.onEvent(agentId, stored);
     if (stored.sessionId !== null && AgentManager.THREAD_EVENTS.has(stored.event.type)) this.tellThreads(agentId, stored.sessionId);
     if (stored.sessionId !== null && stored.event.type === "turn.end") this.threads.onTurnEnd(agentId, stored.sessionId);
@@ -6547,6 +6721,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         });
         connected.on("close", () => this.onRunnerGone(agentId, connected));
       },
+      (work) => this.store.saveTogether(work),
     );
     live.client = client;
     return client;

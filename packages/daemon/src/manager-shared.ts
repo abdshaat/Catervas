@@ -262,6 +262,10 @@ export interface Live {
   canResume: boolean;
   /** Whether the harness can read a message in the middle of a turn, as its runner said when it started. */
   canSteer: boolean;
+  /** Whether the harness can close a quiet thread and pick it up again, as its runner said when it started. */
+  canRest: boolean;
+  /** The threads open in the harness now, by Catervas's id, each with the time of its last sign of life. */
+  awake: Map<string, number>;
   /** Harness session id -> Catervas session id, for the current run. */
   sessions: Map<string, string | null>;
   /** Harness session ids of conversations deleted in this run. What the harness still says in them is dropped. */

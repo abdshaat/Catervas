@@ -1,4 +1,4 @@
-import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, ModelSourceKind, SignInMethod, SteerOutcome } from "@catervas/core";
+import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, RestOutcome, SignInMethod, SteerOutcome } from "@catervas/core";
 import type { ContextSummary } from "./context.js";
 
 /**
@@ -297,6 +297,19 @@ export interface HarnessAdapter {
 
 export type EmitFn = (sessionId: string | null, event: AgentEvent) => void;
 
+/** Serves the agent's connectors that are programs on the computer, one place for all conversations (the runner's connector host). */
+export interface ConnectorServing {
+  /**
+   * The programs that the agent added to its harness itself, as the harness reaches them there. The harness takes one
+   * given with a conversation in place of its own of the same name. `taken` names what the conversation has already.
+   */
+  programs(taken: string[]): McpServerSpec[];
+  /** A conversation was closed: its connectors' programs stop. */
+  endConversation(conversation: string): void;
+  /** Whether a connector's program that the conversation used still runs, such as an open browser. */
+  holds(conversation: string): boolean;
+}
+
 /** A live conversation channel to a running harness. Lives inside the runner. */
 export interface HarnessConnection {
   /** Perform the opening handshake. */
@@ -334,6 +347,13 @@ export interface HarnessConnection {
    */
   steer(sessionId: string, text: string): Promise<SteerOutcome>;
   cancel(sessionId: string): void;
+  /** Whether the harness can close a conversation that it can pick up again later. */
+  canRest(): boolean;
+  /**
+   * Close a conversation in which nothing goes on, so that its programs stop and give their memory back. It is picked
+   * up again as after a restart. "busy" means something still goes on in it, and nothing was closed.
+   */
+  rest(sessionId: string, gently?: boolean): Promise<RestOutcome>;
   /** Answer a pending permission request. Returns false if it is not pending. */
   resolvePermission(id: string, optionId: string | null): boolean;
   pendingPermissions(): string[];

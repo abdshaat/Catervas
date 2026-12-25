@@ -36,7 +36,7 @@ interface Link {
  */
 function openLink(
   address: RunnerAddress,
-  handlers: { onOpen: () => void; onText: (text: string) => void; onError: (error: Error) => void; onClose: () => void },
+  handlers: { onOpen: () => void; onText: (text: string) => void; onError: (error: Error) => void; onClose: () => void; together?: (work: () => void) => void },
 ): Link {
   if (address.kind === "ws") {
     const socket = new WebSocket(`ws://${address.host.includes(":") ? `[${address.host}]` : address.host}:${address.port}/`);
@@ -57,7 +57,7 @@ function openLink(
   socket.once("connect", handlers.onOpen);
   socket.on("error", handlers.onError);
   socket.on("close", handlers.onClose);
-  onLines(socket, handlers.onText);
+  onLines(socket, handlers.onText, handlers.together);
   return {
     send: (frame) => void writeLine(socket, frame),
     destroy: () => socket.destroy(),
@@ -82,11 +82,13 @@ export class RunnerClient extends EventEmitter<RunnerClientEvents> {
   /**
    * Connect to a runner and ask for every event after `after`. Events start
    * arriving as soon as this resolves, so add listeners in `onConnected`.
+   * `together` is given the work on all the frames that arrived at once.
    */
   static connect(
     address: RunnerAddress,
     after: number,
     onConnected: (client: RunnerClient) => void,
+    together?: (work: () => void) => void,
   ): Promise<RunnerClient> {
     return new Promise((resolve, reject) => {
       const client = new RunnerClient();
@@ -109,6 +111,7 @@ export class RunnerClient extends EventEmitter<RunnerClientEvents> {
           fail(new Error("The agent's runner closed the connection."));
           client.onClose();
         },
+        together,
         onText: (line) => {
           let frame: RunnerFrame;
           try {

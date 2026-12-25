@@ -378,6 +378,15 @@ Know these three things:
 - Catervas withdraws a request for permission that waited, together with the interrupted task. As a result, the agent asks again if it still needs the permission.
 - Some agent programs cannot continue a conversation. Catervas starts such an agent but does not write to it, so you must give its task again.
 
+## Many threads at the same time
+
+You can keep as many threads open as you want. A thread that nobody uses goes to rest: Catervas closes it in the agent's program and gives its memory back to your computer. Your next message opens the thread again, usually in less than a second. The agent still knows the whole conversation.
+
+- A thread goes to rest about an hour after its last word. If your computer has little free memory, a thread that is quiet for 20 seconds can rest.
+- A thread never rests while the agent works, while it waits for a permission from you, or while something that it started still runs.
+- Rest closes what a connector keeps open for the thread, such as a browser page. When memory is short, Catervas waits 10 minutes before it closes such a thread. The agent can open the page again.
+- Many messages at the same time can need more memory than your computer has. Then some of them wait for a short time. If there is still too little memory after 30 seconds, Catervas does not send the message and tells you so. Your text stays, so you can send it again when other threads are finished.
+
 ## Previews
 
 When an agent starts a web server, for example to show an app that it builds, a link such as **Port 21000** shows. The link is at the right of the line above the chat, beside **New conversation**. Press the link to open what the agent serves. When the agent serves more than one thing, the line shows **Previews** and their number instead. Press **Previews** for a short list with a link to each, such as "Open port 21000".
