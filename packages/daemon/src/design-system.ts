@@ -1579,7 +1579,9 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
     const system = { id: row.id, name: row.name };
     if (typeof args.item === "string" && args.item.trim() !== "") {
       const section = args.section === undefined || args.section === null || args.section === "" ? undefined : sectionOf(args.section);
-      const entry = this.findEntry(groupId, systemId, args.item, section);
+      const { id } = this.findEntry(groupId, systemId, args.item, section);
+      // From the view, which has only the places of the files that came with the item.
+      const entry = view.entries.find((each) => each.id === id)!;
       return { system, open: link, section: SECTION_TITLES[entry.section], item: full(entry), ...others };
     }
     if (args.section !== undefined && args.section !== null && args.section !== "") {
