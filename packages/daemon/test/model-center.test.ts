@@ -583,9 +583,14 @@ describe("the Model center of an agent", () => {
         return request;
       };
       const small = () => fetch(`${address}/v1/messages`, { method: "POST", headers: { "x-api-key": standIn }, body: JSON.stringify({ text: "x".repeat(45 * 1024 * 1024) }) }).then((each) => (each.body?.cancel(), each.status), () => 429);
-      // The requests can arrive in any order, so one more large one goes out before each try.
+      // The small one goes on a connection that is open already, so each large one gets some time to arrive before it.
       const waiting: http.ClientRequest[] = [];
-      await expect.poll(() => (waiting.push(large()), small()), { timeout: 10_000 }).toBe(429);
+      const next = async () => {
+        waiting.push(large());
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return small();
+      };
+      await expect.poll(next, { timeout: 10_000 }).toBe(429);
       for (const each of waiting) each.destroy();
       await expect.poll(small, { timeout: 10_000 }).toBe(200);
       seen.length = before;
