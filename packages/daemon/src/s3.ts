@@ -56,7 +56,8 @@ function safeEndpoint(endpoint: string): boolean {
   if (!/^https?:\/\//.test(endpoint) || !URL.canParse(endpoint)) return false;
   const { protocol, hostname } = new URL(endpoint);
   if (protocol === "https:") return true;
-  return !hostname.includes(".") || hostname.endsWith(".local") || /^(127|10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))\./.test(hostname);
+  if (hostname.startsWith("[")) return hostname === "[::1]";
+  return !hostname.includes(".") || hostname.endsWith(".local") || (/^[\d.]+$/.test(hostname) && /^(127|10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))\./.test(hostname));
 }
 
 export class S3Bucket {
