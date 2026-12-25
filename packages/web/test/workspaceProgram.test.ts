@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HarnessView } from "@catervas/daemon";
 import { NO_PROGRAM_WORDS } from "../src/InstallPrograms";
 import { store } from "../src/store";
-import { defaultWorkspaceProgram, workspacePrograms } from "../src/workspaceProgramLogic";
+import { defaultWorkspaceProgram, firstProjectProgram, workspacePrograms } from "../src/workspaceProgramLogic";
 import { WorkspaceProgram, programFor } from "../src/WorkspaceProgram";
 
 const harness = (id: string, installed = true, supported = true) =>
@@ -13,6 +13,14 @@ const agent = (id: string, createdAt: number, jobsOnly = false) => ({ harness: {
 
 describe("the program of a new workspace's agent", () => {
   const harnesses = [harness("claude-code"), harness("codex"), harness("absent", false), harness("waiting", true, false)];
+
+  it("never substitutes another plan for the one chosen on Quick Start", () => {
+    expect(firstProjectProgram("codex", harnesses, "claude-code")).toBe("codex");
+    expect(firstProjectProgram("absent", harnesses, "claude-code")).toBe("none");
+    expect(firstProjectProgram("waiting", harnesses, "claude-code")).toBe("none");
+    expect(firstProjectProgram("none", harnesses, "claude-code")).toBe("none");
+    expect(firstProjectProgram("", harnesses, "claude-code")).toBe("claude-code");
+  });
 
   it("offers only the programs installed and supported here", () => {
     expect(workspacePrograms(harnesses).map((each) => each.id)).toEqual(["claude-code", "codex"]);

@@ -20,3 +20,9 @@ export function defaultWorkspaceProgram(agents: Pick<AgentView, "harness" | "job
 
 /** What the program choice holds: a program's id, or "none" for a workspace made without an agent for now. */
 export const NO_AGENT = "none";
+
+/** Manual setup can only create an agent with an installed program. Never silently switch plans. */
+export function firstProjectProgram(chosen: string, harnesses: HarnessView[], fallback: string): string {
+  if (!chosen) return fallback;
+  return workspacePrograms(harnesses).some((program) => program.id === chosen) ? chosen : NO_AGENT;
+}

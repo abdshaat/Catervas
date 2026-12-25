@@ -58,3 +58,50 @@ const PATTERNS = PHONE_ROUTES.map((route) => {
 export function phoneRoute(method: string, path: string): string | null {
   return PATTERNS.find((each) => each.method === method && each.pattern.test(path))?.route ?? null;
 }
+
+// Keep this list independent of the mobile app. A new phone feature grants no browser rights.
+const CHAT = new Set([
+  "GET /api/groups",
+  "GET /api/agents",
+  "GET /api/groups/:id/threads",
+  "GET /api/agents/:id/sessions/:session/history",
+  "POST /api/agents/:id/start",
+  "POST /api/agents/:id/sessions",
+  "POST /api/agents/:id/sessions/:session/prompt",
+  "POST /api/agents/:id/sessions/:session/steer",
+  "POST /api/agents/:id/sessions/:session/cancel",
+  "POST /api/agents/:id/sessions/:session/questions/:question",
+  "POST /api/agents/:id/permissions/:permission",
+]);
+
+export function dashboardRoute(method: string, path: string): string | null {
+  if (method === "GET" && (path === "/api/dashboard" || /^\/api\/dashboard\/receipts\/[a-zA-Z0-9_-]{8,64}$/.test(path))) return "GET " + path;
+  const route = phoneRoute(method, path);
+  return route && CHAT.has(route) ? route : null;
+}
+
+/** A browser never gets local attachment, model or session overrides. */
+export function dashboardBody(route: string, body: unknown): boolean {
+  if (!route.startsWith("POST ")) return body === undefined;
+  const only = (field: string, value: unknown): value is Record<string, unknown> =>
+    !!value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 1 && Object.hasOwn(value, field);
+  if (route.endsWith("/prompt") || route.endsWith("/steer"))
+    return only("text", body) && typeof body.text === "string" && body.text.trim().length > 0;
+  if (route.endsWith("/:permission")) return only("optionId", body) && typeof body.optionId === "string";
+  if (route.endsWith("/:question")) {
+    return (
+      only("answers", body) &&
+      Array.isArray(body.answers) &&
+      body.answers.length > 0 &&
+      body.answers.every(
+        (a) =>
+          a &&
+          Object.keys(a).every((field) => field === "picked" || field === "own") &&
+          Array.isArray(a.picked) &&
+          a.picked.every((text: unknown) => typeof text === "string") &&
+          (a.own === null || typeof a.own === "string"),
+      )
+    );
+  }
+  return body === undefined;
+}

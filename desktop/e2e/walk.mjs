@@ -168,6 +168,8 @@ try {
   const page = await pageAt(browser, dashboardUrl);
   const problems = [];
   page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+  await page.getByRole("heading", { name: "Welcome to Catervas" }).waitFor({ timeout: 90_000 });
+  await page.getByRole("button", { name: "Continue without an account" }).click();
   await page.getByRole("heading", { name: "What should your agent do first?" }).waitFor({ timeout: 60_000 });
   mark("the person can write");
   await sleep(700);
