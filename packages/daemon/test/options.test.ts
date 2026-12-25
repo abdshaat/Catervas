@@ -33,8 +33,9 @@ describe("a harness's own options", () => {
         name: "Model",
         description: "Which model answers.",
         category: "model",
-        value: "small",
+        value: "default",
         choices: [
+          { value: "default", name: "Default (automatic)", description: null },
           { value: "small", name: "Small", description: "Quick and cheap." },
           { value: "large", name: "Large", description: "Slower and more capable." },
         ],
@@ -65,10 +66,14 @@ describe("a harness's own options", () => {
     expect((await client.agent(agent.id)).options[0]!.value).toBe("large");
   });
 
-  it("ignore a choice the harness does not offer", async () => {
+  it("never send an unavailable model or silently use the default", async () => {
     const agent = await client.createAgent();
     await choose(agent.id, { model: "enormous", unknown: "x" });
-    expect(await modelOf(agent.id)).toBe("small");
+    const thread = await client.newSession(agent.id);
+    expect(thread.modelPause).toMatchObject({ wanted: "enormous" });
+    await expect(client.prompt(agent.id, thread.id, "model")).rejects.toMatchObject({ status: 412 });
+    await setThreadOption(agent.id, thread.id, "model", "default");
+    expect(await client.ask(agent.id, thread.id, "model")).toBe("small");
   });
 
   it("carry over to a duplicate", async () => {
@@ -87,6 +92,19 @@ const threadOf = async (agentId: string, sessionId: string) =>
   (await client.call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`)).find((each) => each.id === sessionId)!;
 
 describe("choosing the model and effort from the chat", () => {
+
+  it("changes a thread's model for an agent of a workspace that runs on its program's own sign-in", async () => {
+    // Nothing is saved in its Model center, so the program's own models are the ones on offer. The service refused them
+    // and pointed to a list in the Model center that was empty.
+    const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Harbour Bakery" });
+    const agent = await client.createAgent({ groupId: group.id });
+    const session = await client.newSession(agent.id);
+    expect((await client.agent(agent.id)).modelPicks).toBeUndefined();
+    expect((await setThreadOption(agent.id, session.id, "model", "large")).choices).toMatchObject({ model: "large" });
+    expect(await client.ask(agent.id, session.id, "model")).toBe("large");
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    expect(await client.ask(agent.id, session.id, "model")).toBe("large");
+  });
 
   it("makes the agent's choice what new threads open with, and leaves open threads as they are", async () => {
     const agent = await client.createAgent();
@@ -140,9 +158,9 @@ describe("a model and an effort for each thread", () => {
     expect(await client.ask(agent.id, first.id, "model")).toBe("large");
     expect(await client.ask(agent.id, second.id, "model")).toBe("small");
     // The agent's own choice for new threads does not move.
-    expect((await client.agent(agent.id)).options.find((option) => option.id === "model")!.value).toBe("small");
+    expect((await client.agent(agent.id)).options.find((option) => option.id === "model")!.value).toBe("default");
     expect(await modelOf(agent.id)).toBe("small");
-    expect((await threadOf(agent.id, second.id)).choices?.model).toBe("small");
+    expect((await threadOf(agent.id, second.id)).choices?.model).toBe("default");
   });
 
   it("opens each thread again on its own model after a restart", async () => {
@@ -169,7 +187,7 @@ describe("a model and an effort for each thread", () => {
     await setThreadOption(agent.id, session.id, "model", "large");
     await client.call("POST", `/api/agents/${agent.id}/restart`);
     expect(await client.ask(agent.id, session.id, "model")).toBe("large");
-    expect((await client.agent(agent.id)).options.find((option) => option.id === "model")!.value).toBe("small");
+    expect((await client.agent(agent.id)).options.find((option) => option.id === "model")!.value).toBe("default");
     expect(await modelOf(agent.id)).toBe("small");
   });
 
@@ -190,4 +208,49 @@ describe("a model and an effort for each thread", () => {
     await expect(setThreadOption(agent.id, session.id, "model", "enormous")).rejects.toThrow();
     await expect(setThreadOption(agent.id, "ses_unknown", "model", "large")).rejects.toThrow();
   });
+});
+
+it("sends a named choice even when Default describes the same model", async () => {
+  const agent = await client.createAgent();
+  await choose(agent.id, { model: "small" });
+  const thread = await client.newSession(agent.id);
+  expect(await client.ask(agent.id, thread.id, "raw-model")).toBe("small");
+});
+
+it("holds a thread after a different reply model until an explicit choice, even across restart", async () => {
+  const agent = await client.createAgent();
+  const thread = await client.newSession(agent.id);
+  await setThreadOption(agent.id, thread.id, "model", "large");
+  await client.ask(agent.id, thread.id, "other-model");
+  expect((await threadOf(agent.id, thread.id)).choices?.model).toBe("large");
+  await expect(client.prompt(agent.id, thread.id, "model")).rejects.toThrow(/small/);
+  await client.call("POST", `/api/agents/${agent.id}/restart`);
+  await expect(client.prompt(agent.id, thread.id, "model")).rejects.toThrow(/small/);
+  await setThreadOption(agent.id, thread.id, "model", "small");
+  expect(await client.ask(agent.id, thread.id, "model")).toBe("small");
+});
+
+for (const message of ["usage-model", "reroute-model"]) {
+  it(`pauses on a different model from ${message} without changing the selection`, async () => {
+    const agent = await client.createAgent();
+    const thread = await client.newSession(agent.id);
+    await setThreadOption(agent.id, thread.id, "model", "large");
+    await client.ask(agent.id, thread.id, message);
+    expect((await threadOf(agent.id, thread.id)).modelPause).toMatchObject({ wanted: "large", reported: "small" });
+    await setThreadOption(agent.id, thread.id, "model", "large");
+    expect(await client.ask(agent.id, thread.id, "raw-model")).toBe("large");
+  });
+}
+
+it("withholds the next prompt if the program no longer confirms the model", async () => {
+  const agent = await client.createAgent();
+  const thread = await client.newSession(agent.id);
+  await setThreadOption(agent.id, thread.id, "model", "large");
+  await client.ask(agent.id, thread.id, "deny-next-choice");
+  await expect(client.prompt(agent.id, thread.id, "do not send")).rejects.toThrow(/confirm/);
+  expect((await threadOf(agent.id, thread.id)).modelPause).toMatchObject({ wanted: "large" });
+  expect((await client.events(agent.id)).some(({ event }) =>
+    event.type === "message.delta" && event.text === "do not send")).toBe(false);
+  await setThreadOption(agent.id, thread.id, "model", "large");
+  expect(await client.ask(agent.id, thread.id, "raw-model")).toBe("large");
 });

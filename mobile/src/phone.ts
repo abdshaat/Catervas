@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { ChatAnswer, StoredEvent, ThreadRequest, ThreadState } from "@catervas/core";
-import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, readPairing, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneArtifact, type PhoneGroup, type PhoneJob, type PhonePlan, type PhoneProgram, type PhoneReading, type PhoneService } from "@catervas/remote";
+import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, readPairing, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneArtifact, type PhoneCommands, type PhoneGroup, type PhoneJob, type PhonePlan, type PhoneProgram, type PhoneReading, type PhoneService } from "@catervas/remote";
 import { underAnotherKey, withAccountComputers, withComputer, type Held, type Keychain } from "./computers";
 import type { SignBack } from "./signBack";
 import { mergeEvents } from "./words";
@@ -58,6 +58,8 @@ export interface State {
   programs: PhoneProgram[] | null;
   /** The Catervas on the computer is from before phones could do more than talk to agents. */
   older: boolean;
+  /** What the "/" menu shows, by thread, or by agent where no thread is open. */
+  commands: Record<string, PhoneCommands>;
   /** By agent. */
   plans: Record<string, PhonePlan>;
   /** By workspace. */
@@ -71,7 +73,7 @@ export interface State {
   problem: string | null;
 }
 
-const EMPTY = { link: "connecting" as LinkState, loaded: false, groups: [], agents: [], threads: {}, chats: {}, sending: null, choices: NO_CHOICES, programs: null, older: false, plans: {}, services: {}, artifacts: {}, jobs: {} };
+const EMPTY = { link: "connecting" as LinkState, loaded: false, groups: [], agents: [], threads: {}, chats: {}, sending: null, choices: NO_CHOICES, programs: null, older: false, commands: {}, plans: {}, services: {}, artifacts: {}, jobs: {} };
 const NEW_CHAT: Chat = { events: [], more: false, loading: true, read: false };
 /** How many threads stay ready in memory, so that going back to one shows it at once. */
 const KEPT_CHATS = 8;
@@ -541,6 +543,22 @@ export class Phone {
     return sent;
   }
   private unsent: { sessionId: string; text: string; once: string; after: number } | null = null;
+
+  /** Read the commands for the "/" menu. Null, and no problem to tell, when the computer cannot give them. */
+  async readCommands(agentId: string, sessionId: string | null): Promise<PhoneCommands | null> {
+    const { link } = this;
+    const path = sessionId === null ? `/api/agents/${agentId}/commands` : `/api/agents/${agentId}/sessions/${sessionId}/commands`;
+    const read = (await link?.call<PhoneCommands>("GET", path).catch(() => null)) ?? null;
+    if (read && this.link === link) this.set({ commands: { ...this.state.commands, [chatKey(agentId, sessionId ?? "")]: read } });
+    return read;
+  }
+
+  /** Choose the model or the effort of one thread. True when the computer did it. */
+  async chooseOption(agentId: string, sessionId: string, what: "model" | "effort", value: string): Promise<boolean> {
+    const read = await this.attempt((link) => link.call<PhoneCommands>("PUT", `/api/agents/${agentId}/sessions/${sessionId}/choice`, { what, value }));
+    if (read) this.set({ commands: { ...this.state.commands, [chatKey(agentId, sessionId)]: read } });
+    return read !== null;
+  }
 
   stopReply(agentId: string, sessionId: string): Promise<unknown> {
     return this.attempt((link) => link.call("POST", `/api/agents/${agentId}/sessions/${sessionId}/cancel`));

@@ -120,7 +120,7 @@ export class ModelCenter {
     if (found === null) {
       throw new CatervasError(
         400,
-        "Catervas does not know this kind of key. It takes keys from Anthropic (sk-ant-), OpenAI (sk-), Google (AIza), xAI (xai-) and OpenRouter (sk-or-), and Claude subscription tokens (sk-ant-oat).",
+        "Catervas does not know this kind of key. It takes keys from Anthropic (sk-ant-), OpenAI (sk-), Google (AIza or AQ.), xAI (xai-) and OpenRouter (sk-or-), and Claude subscription tokens (sk-ant-oat).",
       );
     }
     const kind = input.kind ?? found;

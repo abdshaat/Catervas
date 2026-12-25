@@ -28,6 +28,9 @@ describe("a harness's slash commands", () => {
     expect(learned.commands).toEqual([
       { name: "hello", description: "Say hello without asking the model", hint: null },
       { name: "echo", description: "Repeat what follows", hint: "text to repeat" },
+      { name: "context", description: "Show what fills the context", hint: null },
+      { name: "quiet", description: "Do something and say nothing", hint: null },
+      { name: "logout", description: "Sign out of the program", hint: null },
       { name: "$tidy", description: "A skill, named the way Codex names skills", hint: null },
     ]);
   });
@@ -50,17 +53,23 @@ describe("a harness's slash commands", () => {
     // commands during that, when everything else the harness says is ignored.
     expect(await client.ask(agent.id, session.id, "/hello")).toBe("hello from a command");
     expect(await listsOf(agent.id)).toBe(before + 1);
-    expect((await client.agent(agent.id)).commands).toHaveLength(3);
+    expect((await client.agent(agent.id)).commands).toHaveLength(6);
   });
 
-  it("are not offered while the agent is stopped, and come back when it starts", async () => {
+  it("stay on offer while the agent is stopped, because a message wakes it, and after it starts", async () => {
     const agent = await client.createAgent();
     await client.newSession(agent.id);
     await client.waitForAgent(agent.id, (view) => view.commands.length > 0);
     await client.call("POST", `/api/agents/${agent.id}/stop`);
-    expect((await client.agent(agent.id)).commands).toEqual([]);
+    expect((await client.agent(agent.id)).commands).toHaveLength(6);
     await client.call("POST", `/api/agents/${agent.id}/start`);
     // The last list is offered at once, before a new conversation is opened.
-    expect((await client.waitForAgent(agent.id, (view) => view.state === "running")).commands).toHaveLength(3);
+    expect((await client.waitForAgent(agent.id, (view) => view.state === "running")).commands).toHaveLength(6);
+  });
+  it("are answered once, although Claude Code's bridge sends the answer of /context two times", async () => {
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    const answer = await client.ask(agent.id, session.id, "/context");
+    expect(answer.match(/Context Usage/g)).toHaveLength(1);
   });
 });

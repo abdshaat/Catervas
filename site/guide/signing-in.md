@@ -16,6 +16,7 @@ A Model center keeps any number of each kind:
 
 - For Claude Code: one sign-in to your Claude account, and API keys from Anthropic.
 - For Codex: ChatGPT plans, one for each ChatGPT account.
+- Gemini accepts a Gemini API key from Google AI Studio.
 
 The **Model** section of an agent's settings says which key it uses. **Open the Model center** opens the workspace's **Settings** on that agent's tab.
 
@@ -106,6 +107,21 @@ For Codex, the box has the button **Sign in with ChatGPT**, which adds your Chat
 The box closes when the agent's Model center has a model that the agent can use, and the message box takes its place. Until then, the message box on the workspace's Home does not send to the agent. Instead, it offers a button that opens the box.
 
 If you signed in to the agent program itself, for example in the agent's **Terminal**, press **I signed in another way**. The message box then shows. An agent that answered you before keeps its message box.
+
+## Gemini on this computer
+
+Gemini uses [Antigravity CLI](https://antigravity.google/docs/ide/extensions/acp/). Each agent uses its own key. Google charges any fees to the account for that key.
+
+1. Install Antigravity CLI on the computer that runs Catervas.
+2. In your workspace, choose **New agent**, then **Gemini**.
+3. Choose **On this computer**. Gemini does not support containers in Catervas yet.
+4. Create a Gemini API key in [Google AI Studio](https://aistudio.google.com/apikey).
+5. Paste the key in **Paste a Gemini API key**.
+6. Press **Connect**.
+
+Choose a Gemini model in each thread. The choices depend on your key. If the program lacks support for API keys over ACP, update Antigravity CLI.
+
+To replace a key, open **Settings**, then **Model center**. Select the agent and add the new key first. Remove the old key and restart the agent.
 
 ## A sign-in to Claude
 

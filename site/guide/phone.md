@@ -38,6 +38,7 @@ The code works once, for five minutes. Do not share it.
 
 - Read your threads and see new replies as the agent writes them.
 - Send a message, and stop an agent that works.
+- Run a command with `/`, and choose the model and the effort of a thread.
 - Answer a question, and approve or refuse an action.
 - Settle a thread, and start or stop an agent.
 - Read the artifacts of a workspace. Switch a job of its schedule on or off, or run it now.
@@ -46,6 +47,19 @@ The code works once, for five minutes. Do not share it.
 ### The first screen
 
 The app opens with a new thread in one of your workspaces. Write what must happen and press the arrow. The name of the agent is below the message box. Press the name to choose another agent of the same workspace.
+
+### Commands
+
+Press the `/` button in the message box, or type `/`. A list of commands opens above the box. Type more letters to make the list shorter, then press a command to run it.
+
+- `/new` and `/clear` start a new thread. `/resume` goes back to an earlier one.
+- `/model` and `/effort` show what you can choose. The choice holds in that thread only. On the first screen, it holds for the thread that your message starts.
+- `/copy` copies the last reply. `/status` shows the agent, the model and the effort.
+- The commands of Claude Code or Codex, and the skills of the agent, are in the same list.
+
+If the agent writes a reply, you cannot change the model of that thread. Choose the model when the reply ends. The list shows the models of the account or key that the agent uses now. Choose another account or key on your computer.
+
+Four commands work on your computer only: `/permissions`, `/plan`, `/export` and `/logout`.
 
 ### The sidebar
 

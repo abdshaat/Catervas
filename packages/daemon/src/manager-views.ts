@@ -1,3 +1,4 @@
+import { MODEL_CHECK, modelPause } from "./thread-model.js";
 import type { FirstReader, MemberView } from "@catervas/core";
 import {
   agentPaths,
@@ -167,7 +168,8 @@ export class ManagerViews {
           ? { ...marked, value: chosen }
           : marked;
       }),
-      commands: running ? this.host.liveState(spec.id).commands : [],
+      // A stopped agent offers the last list too: a message wakes it, and a command is a message.
+      commands: running ? this.host.liveState(spec.id).commands : this.store.lastCommands(spec.id),
       canSteer: running && this.host.live.get(spec.id)?.canSteer === true,
       state: record.state,
       activity,
@@ -199,6 +201,10 @@ export class ManagerViews {
     const hidden = getAdapter(record.spec.harness.id)?.hideOptions ?? [];
     const reported = running && current ? live?.threadOptions.get(session.id)?.filter((option) => !hidden.includes(option.id)) : undefined;
     const threadOptions = reported && reported.length > 0 ? reported : undefined;
+    const model = (threadOptions ?? record.options).find(option => option.category === "model" || option.id === "model");
+    const pause = choices[MODEL_CHECK] || ["claude-code", "codex"].includes(record.spec.harness.id)
+      ? modelPause(choices, model) : undefined;
+    const { [MODEL_CHECK]: _check, ...visible } = choices;
     return {
       status: asked ? "waiting" : working ? "working" : session.title !== null ? "done" : null,
       waitingForResult: waits && !writing,
@@ -212,7 +218,8 @@ export class ManagerViews {
       lastActiveAt: session.lastActiveAt ?? session.createdAt,
       job: fromRuns.get(session.id) ?? null,
       fromCatervas: fromCatervas.has(session.id),
-      ...(Object.keys(choices).length > 0 && { choices }),
+      ...(Object.keys(visible).length > 0 && { choices: visible }),
+      ...(pause && { modelPause: pause }),
       ...(threadOptions && { options: threadOptions }),
     };
   }

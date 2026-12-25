@@ -1,11 +1,13 @@
 import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { roleMay, type Right } from "@catervas/core";
+import { agentPaths, roleMay, type Right } from "@catervas/core";
 import { ROUTE_ACCESS, accessOf } from "../src/access.js";
-import { startDaemon, type AgentView, type Daemon, type GroupView } from "../src/index.js";
+import { startDaemon, type AgentView, type Daemon, type GroupView, type UsageView } from "../src/index.js";
 import { StandInPeople, STAND_IN_HEADER } from "../src/sockets.js";
 import { Client, tempHome } from "./helpers.js";
+import { requestLines } from "./usage-lines.js";
 
 /**
  * The one check for every call. Every route is walked as an Owner, as a Member and as a stranger, a signed-in
@@ -105,6 +107,20 @@ describe("what each person sees", () => {
     expect(omarSees).toContain(agent.id);
     expect(omarSees).not.toContain(ownAgent.id);
     expect(names(await owner.call<AgentView[]>("GET", "/api/agents"))).toEqual(expect.arrayContaining([agent.id, ownAgent.id]));
+  });
+
+  it("counts for each caller only the tokens of the agents they may talk to", async () => {
+    for (const [each, id] of [[agent, "r1"], [ownAgent, "r2"]] as const) {
+      const folder = path.join(agentPaths(each.id, home).home, ".claude", "projects", "-work");
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, "11111111-2222-4333-8444-555555555555.jsonl"), requestLines(id, { cacheRead: 100 }));
+    }
+    const tokens = async (client: Client) => (await client.call<UsageView>("GET", "/api/usage?days=0")).totals.tokens;
+    await owner.call("POST", "/api/usage/measure");
+    await expect.poll(() => tokens(owner)).toBe(200);
+    expect(await tokens(omar)).toBe(100);
+    expect(await tokens(mallory)).toBe(0);
+    expect((await omar.call<UsageView>("GET", `/api/usage?days=0&agent=${ownAgent.id}`)).threads).toEqual([]);
   });
 
   it("tells each caller who they are and their role in each workspace", async () => {

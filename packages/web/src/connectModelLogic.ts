@@ -63,5 +63,5 @@ export function needsModel(
 
 /** The kinds of access the panel can connect for this agent, by what its program takes. */
 export function connectableKinds(center: ModelCenterView | null | undefined): ModelSourceKind[] {
-  return (center?.agent.kinds ?? []).filter((kind) => kind === "anthropic" || kind === "claude" || kind === "chatgpt");
+  return (center?.agent.kinds ?? []).filter((kind) => kind === "anthropic" || kind === "claude" || kind === "chatgpt" || kind === "google");
 }

@@ -452,3 +452,33 @@ it("distinguishes a Catervas prompt from identical words a person sent", () => {
   expect(items[0]).not.toHaveProperty("automatic");
   expect(items[1]).toMatchObject({ automatic: "openRequests" });
 });
+
+describe("a command to the agent's program", () => {
+  const sent = (text: string): AgentEvent[] => [{ type: "message.delta", role: "user", text }, { type: "turn.start" }];
+  const notices = (events: AgentEvent[]) => buildTranscript(history("s1", events), "s1").items.flatMap((item) => (item.kind === "notice" ? [item.text] : []));
+
+  it("says that it is done when the program ends it with no words, so that it does not look lost", () => {
+    expect(notices([...sent("/rename Login"), { type: "turn.end", reason: "done" }])).toEqual(["Done."]);
+  });
+
+  it("says nothing more when the program answered, failed or was stopped", () => {
+    expect(notices([...sent("/context"), { type: "message.delta", role: "assistant", text: "12%" }, { type: "turn.end", reason: "done" }])).toEqual([]);
+    expect(notices([...sent("/compact"), { type: "error", message: "no" }, { type: "turn.end", reason: "error" }])).toEqual([]);
+    expect(notices([...sent("/compact"), { type: "turn.end", reason: "cancelled" }])).toEqual(["Stopped."]);
+  });
+
+  it("does not call an ordinary message with no answer done", () => {
+    expect(notices([...sent("hello"), { type: "turn.end", reason: "done" }])).toEqual([]);
+    expect(notices([...sent("/home/notes.md says no"), { type: "turn.end", reason: "done" }])).toEqual([]);
+  });
+});
+
+it("keeps model evidence on the reply that reported it", () => {
+  const { items } = buildTranscript(history("s", [
+    { type: "message.delta", role: "assistant", text: "one", replyModel: "opus" },
+    { type: "message.delta", role: "user", text: "next" },
+    { type: "message.delta", role: "assistant", text: "two" },
+  ]), "s");
+  expect(items[0]).toMatchObject({ replyModel: "opus" });
+  expect(items[2]).not.toHaveProperty("replyModel");
+});

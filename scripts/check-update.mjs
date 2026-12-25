@@ -66,7 +66,7 @@ try {
   git("checkout", "-qB", "main");
   publish("99.0.0");
   execFileSync("git", ["clone", "-q", "-b", "main", origin, copy], { stdio: "inherit" });
-  run("bash", ["scripts/start.sh", "--no-open"], copy);
+  execFileSync("bash", ["scripts/start.sh", "--no-open"], { cwd: copy, env, input: "y\n", stdio: ["pipe", "inherit", "inherit"] });
   const { agent, thread } = await check(call());
   must("Catervas 99.0.0 runs", versionThatRuns() === "99.0.0");
   await call()("POST", `/api/agents/${agent.id}/start`);

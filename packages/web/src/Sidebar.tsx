@@ -25,6 +25,7 @@ import {
   Palette,
   Repeat,
   Archive,
+  ChartNoAxesColumn,
   Stethoscope,
   MessagesSquare,
   X,
@@ -887,6 +888,7 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
 const GLOBAL_PARTS: { id: GlobalSection; label: string; icon: ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden /> },
   { id: "accounts", label: "Accounts", icon: <KeyRound size={15} aria-hidden /> },
+  { id: "usage", label: "Usage", icon: <ChartNoAxesColumn size={15} aria-hidden /> },
   { id: "loops", label: "Loops", icon: <Repeat size={15} aria-hidden /> },
   { id: "backups", label: "Backups", icon: <Archive size={15} aria-hidden /> },
   { id: "check", label: "Setup check", icon: <Stethoscope size={15} aria-hidden /> },

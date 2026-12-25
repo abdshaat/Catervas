@@ -68,6 +68,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/runtimes": signedIn,
   "GET /api/github": signedIn,
   "GET /api/agents": signedIn,
+  "GET /api/usage": signedIn,
+  "POST /api/usage/measure": signedIn,
   "GET /api/groups": signedIn,
   "GET /api/goals": signedIn,
   "GET /api/jobs": signedIn,
@@ -152,6 +154,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/sessions/:session/cancel": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/history": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/overview": at("agent", "converse"),
+  "GET /api/agents/:id/sessions/:session/usage": at("agent", "converse"),
   "GET /api/agents/:id/events": at("agent", "converse"),
   "GET /api/agents/:id/slack": at("agent", "converse"),
   "GET /api/agents/:id/connection-changes": at("agent", "converse"),
@@ -222,6 +225,10 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PUT /api/agents/:id/model-center/order": at("agent", "manage-agents"),
   "PUT /api/agents/:id/model-center/continue-after-limit": at("agent", "manage-agents"),
   "PUT /api/agents/:id/model-center/at-limit": at("agent", "manage-agents"),
+  // The "/" menu of a phone (phones/phone-commands.ts).
+  "GET /api/agents/:id/commands": at("agent", "converse"),
+  "GET /api/agents/:id/sessions/:session/commands": at("agent", "converse"),
+  "PUT /api/agents/:id/sessions/:session/choice": at("agent", "manage-agents"),
   // The same sign-ins and the workspace's connectors in the few steps that a phone may take (phones/phone-setup.ts).
   "GET /api/agents/:id/plan": at("agent", "manage-agents"),
   "POST /api/agents/:id/plan/sign-in": at("agent", "manage-agents"),

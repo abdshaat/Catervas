@@ -1,11 +1,13 @@
 import {
   AgentSpec,
-  withoutRecommendedTwin,
+  isCommandText,
+  withAutomaticModel,
   type AgentEvent,
   type AgentState,
   type HarnessOption,
   type LinkedPullRequest,
   type RequestState,
+  type SlashCommand,
   type StoredEvent,
   type ThreadRequest,
 } from "@catervas/core";
@@ -34,7 +36,7 @@ function toAgent(row: AgentRow): AgentRecord {
     error: row.error,
     epoch: row.epoch,
     // Lists saved before the recommended twin was dropped are cleaned as they are read.
-    options: row.options ? (JSON.parse(row.options) as HarnessOption[]).map(withoutRecommendedTwin) : [],
+    options: row.options ? (JSON.parse(row.options) as HarnessOption[]).map(withAutomaticModel) : [],
     modeChosenAt: row.mode_chosen_at ?? null,
     stoppedBy: row.stopped_by === "person" || row.stopped_by === "catervas" ? row.stopped_by : null,
     jobsEpoch: row.jobs_epoch ?? null,
@@ -66,6 +68,36 @@ function toEvent(row: EventRow): StoredEvent {
     ts: row.ts,
     event: JSON.parse(row.payload) as AgentEvent,
   };
+}
+
+/** Tokens of one day, one model and one kind of work. A request that worked on two kinds is half a request in each. */
+export interface UsageRow {
+  day: string;
+  model: string;
+  kind: string;
+  requests: number;
+  input: number;
+  cacheWrite: number;
+  cacheRead: number;
+  output: number;
+}
+
+export interface UsageSum extends Omit<UsageRow, "day"> {
+  recordId: string;
+  subAgentId: string;
+}
+
+/** What was read of one session record. */
+export interface UsagePart {
+  file: string;
+  recordId: string;
+  subAgentId: string;
+  requests: { id: string; rows: UsageRow[] }[];
+  /** The request that is read again next time. */
+  open: string | null;
+  readTo: number;
+  size: number;
+  context: number | null;
 }
 
 /**
@@ -784,6 +816,107 @@ export class AgentData {
     return total >= before ? total - before : total;
   }
 
+  /** How long each of an agent's session records was when it was last read to its end, and where to read on. A record that was read in part only has the size -1. */
+  usageFiles(agentId: string): Map<string, { size: number; readTo: number }> {
+    const rows = this.db.prepare(`SELECT file, size, read_to FROM usage_files WHERE agent_id = ?`).all(agentId) as { file: string; size: number; read_to: number }[];
+    return new Map(rows.map((row) => [row.file, { size: row.size, readTo: row.read_to }]));
+  }
+
+  /**
+   * Add the requests of a part of a session record to the sums. A request counts one time for a thread, also when a
+   * sub-agent's record repeats it. The last request of the part before was counted without its later lines, so its
+   * numbers are taken out first, and this part holds it again.
+   */
+  addUsage(agentId: string, part: UsagePart): void {
+    this.db.transaction(() => {
+      const add = this.db.prepare(
+        `INSERT INTO usage_days (agent_id, record_id, sub_agent_id, day, model, kind, requests, input, cache_write, cache_read, output) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(agent_id, record_id, sub_agent_id, day, model, kind) DO UPDATE SET
+           requests = requests + excluded.requests, input = input + excluded.input, cache_write = cache_write + excluded.cache_write,
+           cache_read = cache_read + excluded.cache_read, output = output + excluded.output`,
+      );
+      const count = (rows: UsageRow[], sign: 1 | -1) => {
+        for (const row of rows) {
+          add.run(agentId, part.recordId, part.subAgentId, row.day, row.model, row.kind, sign * row.requests, sign * row.input, sign * row.cacheWrite, sign * row.cacheRead, sign * row.output);
+        }
+      };
+      const before = this.db.prepare(`SELECT open_request, open_rows FROM usage_files WHERE agent_id = ? AND file = ?`).get(agentId, part.file) as
+        | { open_request: string | null; open_rows: string | null }
+        | undefined;
+      if (before?.open_request && before.open_rows) {
+        count(JSON.parse(before.open_rows) as UsageRow[], -1);
+        this.db.prepare(`DELETE FROM usage_requests WHERE agent_id = ? AND record_id = ? AND request_id = ?`).run(agentId, part.recordId, before.open_request);
+      }
+      const know = this.db.prepare(`INSERT OR IGNORE INTO usage_requests (agent_id, record_id, request_id) VALUES (?, ?, ?)`);
+      let open: UsageRow[] | null = null;
+      for (const request of part.requests) {
+        if (know.run(agentId, part.recordId, request.id).changes === 0) continue;
+        count(request.rows, 1);
+        if (request.id === part.open) open = request.rows;
+      }
+      this.db
+        .prepare(
+          `INSERT INTO usage_files (agent_id, file, record_id, read_to, size, open_request, open_rows, context) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(agent_id, file) DO UPDATE SET read_to = excluded.read_to, size = excluded.size, open_request = excluded.open_request,
+             open_rows = excluded.open_rows, context = COALESCE(excluded.context, context)`,
+        )
+        .run(agentId, part.file, part.recordId, part.readTo, part.size, open ? part.open : null, open ? JSON.stringify(open) : null, part.context);
+    });
+  }
+
+  setUsageSubAgent(agentId: string, recordId: string, subAgentId: string, name: string | null, model: string | null): void {
+    this.db
+      .prepare(
+        `INSERT INTO usage_subagents (agent_id, record_id, sub_agent_id, name, model) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(agent_id, record_id, sub_agent_id) DO UPDATE SET name = excluded.name, model = excluded.model`,
+      )
+      .run(agentId, recordId, subAgentId, name, model);
+  }
+
+  usageSubAgents(agentId: string, recordId: string): Map<string, { name: string | null; model: string | null }> {
+    const rows = this.db.prepare(`SELECT sub_agent_id, name, model FROM usage_subagents WHERE agent_id = ? AND record_id = ?`).all(agentId, recordId) as {
+      sub_agent_id: string;
+      name: string | null;
+      model: string | null;
+    }[];
+    return new Map(rows.map((row) => [row.sub_agent_id, { name: row.name, model: row.model }]));
+  }
+
+  /** An agent's sums from a day on, by thread, sub-agent, model and kind of work. */
+  usageSums(agentId: string, from: string, recordId?: string): UsageSum[] {
+    return this.db
+      .prepare(
+        `SELECT record_id AS recordId, sub_agent_id AS subAgentId, model, kind, SUM(requests) AS requests, SUM(input) AS input,
+           SUM(cache_write) AS cacheWrite, SUM(cache_read) AS cacheRead, SUM(output) AS output
+         FROM usage_days WHERE agent_id = ? AND day >= ?${recordId === undefined ? "" : " AND record_id = ?"} GROUP BY record_id, sub_agent_id, model, kind`,
+      )
+      .all(...[agentId, from, ...(recordId === undefined ? [] : [recordId])]) as UsageSum[];
+  }
+
+  /** The first day with counted tokens of an agent. */
+  usageSince(agentId: string): string | null {
+    return (this.db.prepare(`SELECT MIN(day) AS day FROM usage_days WHERE agent_id = ?`).get(agentId) as { day: string | null }).day;
+  }
+
+  /** How many tokens the last request of a thread sent, which is its context now. */
+  usageContext(agentId: string, recordId: string): number | null {
+    const row = this.db.prepare(`SELECT MAX(context) AS context FROM usage_files WHERE agent_id = ? AND record_id = ?`).get(agentId, recordId) as { context: number | null };
+    return row.context;
+  }
+
+  /** Add what a reply cost at API prices to its day. */
+  addUsageCost(agentId: string, day: string, usd: number): void {
+    this.db.prepare(`INSERT INTO usage_costs (agent_id, day, usd) VALUES (?, ?, ?) ON CONFLICT(agent_id, day) DO UPDATE SET usd = usd + excluded.usd`).run(agentId, day, usd);
+  }
+
+  /** What an agent cost at API prices from a day on, and the first day that Catervas noted. */
+  usageCost(agentId: string, from: string): { usd: number; since: string | null } {
+    const row = this.db
+      .prepare(`SELECT COALESCE(SUM(CASE WHEN day >= ? THEN usd ELSE 0 END), 0) AS usd, MIN(day) AS since FROM usage_costs WHERE agent_id = ?`)
+      .get(from, agentId) as { usd: number; since: string | null };
+    return row;
+  }
+
   teamConversation(agentId: string, peerId: string): string | null {
     const row = this.db
       .prepare(`SELECT session_id FROM team_conversations WHERE agent_id = ? AND peer_id = ?`)
@@ -881,16 +1014,27 @@ export class AgentData {
     return typeof text === "string" ? text : null;
   }
 
-  /** Whether anything has yet been said to the agent in a conversation. */
+  /**
+   * Whether anything has yet been said to the agent in a conversation. A command to its program, such as /model, does
+   * not count, because it carries none of the notes that Catervas adds to the first message.
+   */
   hasUserMessage(agentId: string, sessionId: string): boolean {
-    return (
+    const said = (slash: "LIKE" | "NOT LIKE", limit: string) =>
       this.db
         .prepare(
-          `SELECT 1 FROM events INDEXED BY events_session_type
-            WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND json_extract(payload, '$.role') = 'user' LIMIT 1`,
+          `SELECT json_extract(payload, '$.text') AS text FROM events INDEXED BY events_session_type
+            WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND json_extract(payload, '$.role') = 'user'
+              AND ltrim(json_extract(payload, '$.text')) ${slash} '/%' ${limit}`,
         )
-        .get(agentId, sessionId) !== undefined
-    );
+        .all(agentId, sessionId) as { text: string }[];
+    // Nearly every conversation has a message that starts with no slash, so the few that do are read only without one.
+    return said("NOT LIKE", "LIMIT 1").length > 0 || said("LIKE", "").some((each) => !isCommandText(each.text));
+  }
+
+  /** The commands that the agent's program last listed, or none when it never listed any. */
+  lastCommands(agentId: string): SlashCommand[] {
+    const event = this.recentEventsOfType(agentId, "commands.update", 1)[0]?.event;
+    return event?.type === "commands.update" ? event.commands : [];
   }
 
   ownerOfAgent(agentId: string): string | undefined {

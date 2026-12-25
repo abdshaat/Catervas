@@ -168,7 +168,7 @@ export interface AgentView {
   modelPicks?: ModelPicks;
   /**
    * The commands the harness understands when typed at the start of a message,
-   * as it last listed them. Empty while the agent is stopped.
+   * as it last listed them, also while the agent is stopped. Empty until it first listed them.
    */
   commands: SlashCommand[];
   /**
@@ -269,6 +269,7 @@ export interface SessionView {
    * agent's own choices.
    */
   choices?: Record<string, string>;
+  modelPause?: { option: string; wanted?: string; reported?: string; legacy: boolean };
   /**
    * The harness's options as this thread last reported them, while it is open: its model, its effort and the effort
    * levels that model offers. Left out for a thread that is not open or reported none.

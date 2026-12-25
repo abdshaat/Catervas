@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { ComputerLink, Initiator, PROLOGUE, beginSignIn, computersOf, finishSignIn, leaveAccount, makeKeyPair, pairWith, readPairing, utf8, type Connect, type LinkState, type LiveMessage, type PairedComputer, type PhoneAccount, type PhoneAgent } from "@catervas/remote";
+import { ComputerLink, Initiator, PROLOGUE, beginSignIn, computersOf, finishSignIn, leaveAccount, makeKeyPair, pairWith, readPairing, utf8, type Connect, type LinkState, type LiveMessage, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneCommands } from "@catervas/remote";
 import type { AgentView, PhonesView, SessionView } from "../src/index.js";
 import { MISSED_LIMIT } from "../src/phones/phone-session.js";
 import { FakeAccounts } from "./fake-accounts.js";
@@ -327,6 +327,36 @@ describe("a paired phone", () => {
     await expect(link.call("POST", "/api/phones/pairing")).rejects.toMatchObject({ status: 403 });
     await expect(link.call("GET", `/api/agents/${agent.id}/model-center`)).rejects.toMatchObject({ status: 403 });
     expect(await phones()).toMatchObject({ pairingUntil: null });
+  });
+
+  it("reads the commands for its / menu, and chooses the model and the effort of one thread", async () => {
+    const { link, online } = open(await pair());
+    await online();
+    const other = await client.newSession(agent.id);
+    const thread = `/api/agents/${agent.id}/sessions/${session.id}`;
+    const read = await link.call<PhoneCommands>("GET", `/api/agents/${agent.id}/commands`);
+    expect(read.listed).toContainEqual({ name: "hello", description: "Say hello without asking the model", hint: null });
+    expect(read.model!.choices.map((each) => each.name)).toEqual(["Default (automatic)", "Small", "Large"]);
+    expect(Object.keys(read).sort()).toEqual(["effort", "listed", "model"]);
+
+    const before = (await link.call<PhoneCommands>("GET", `${thread}/commands`)).model!.value;
+    const wanted = before === "large" ? "small" : "large";
+    expect((await link.call<PhoneCommands>("PUT", `${thread}/choice`, { what: "model", value: wanted })).model!.value).toBe(wanted);
+    // The other thread and the agent keep theirs.
+    expect((await link.call<PhoneCommands>("GET", `/api/agents/${agent.id}/sessions/${other.id}/commands`)).model!.value).toBe(before);
+    expect((await link.call<PhoneCommands>("GET", `/api/agents/${agent.id}/commands`)).model!.value).toBe(before);
+    expect((await link.call<PhoneCommands>("PUT", `${thread}/choice`, { what: "effort", value: "low" })).effort!.value).toBe("low");
+    await link.call("PUT", `${thread}/choice`, { what: "model", value: before });
+  });
+
+  it("cannot choose the agent's mode, a value that is not offered, or anything beside the two", async () => {
+    const { link, online } = open(await pair());
+    await online();
+    const choice = `/api/agents/${agent.id}/sessions/${session.id}/choice`;
+    for (const body of [{ what: "mode", value: "auto" }, { what: "model", value: "enormous" }, { what: "model", value: "large", option: "mode" }, {}]) {
+      await expect(link.call("PUT", choice, body)).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(link.call("GET", `/api/agents/${agent.id}/sessions/ses_none/commands`)).rejects.toMatchObject({ status: 404 });
   });
 
   it("gets Catervas's own words when a call fails", async () => {

@@ -1,5 +1,5 @@
 import { Chooser } from "./Chooser";
-import { ArrowUp, FileText, MessageSquare, Plus, X } from "lucide-react";
+import { ArrowUp, FileText, MessageSquare, Plus, SquareSlash, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
 import { acceptedExtensions, acceptedKinds, attachmentSize } from "@catervas/core";
@@ -16,8 +16,10 @@ import {
   rememberAgent,
   rememberedAgent,
 } from "./homePromptLogic";
+import type { ChatItem } from "./chatLogic";
 import { useNeedsModel } from "./ConnectModel";
 import { CONNECT_WORDS } from "./connectModelLogic";
+import { useSlashMenu } from "./SlashMenu";
 import { store, useCatervas } from "./store";
 import { Button, LogoMark } from "./ui";
 import { ScheduleSymbol } from "./placeSymbols";
@@ -57,6 +59,9 @@ export function HomeHero({ agents, workspaceName, newAgent }: { agents: AgentVie
   );
 }
 
+/** Home has no thread, so nothing was said yet. */
+const NOTHING_SAID: ChatItem[] = [];
+
 /**
  * A message box at the top of Home, so that the person can write to an agent without opening it first (idea 13 on
  * the page "Product Ideas", 25 November 2026). The person picks the agent beside the Send button; a stopped agent
@@ -70,6 +75,12 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
   const { offers } = useCatervas();
   const candidates = promptableAgents(agents);
   const [chosen, setChosen] = useState<string | null>(rememberedAgent);
+  const agent = offeredAgent(candidates, chosen);
+  if (!offers.agents || agent === null) return null;
+  return <HomeBox agent={agent} candidates={candidates} onChosen={setChosen} />;
+}
+
+function HomeBox({ agent, candidates, onChosen }: { agent: AgentView; candidates: AgentView[]; onChosen: (id: string) => void }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState<null | "starting" | "sending">(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -83,11 +94,23 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
   // The files themselves stay in the browser while the page is open, so that they can be uploaded again when
   // the person picks another agent.
   const fileOf = useRef(new Map<string, File>());
-  const agent = offeredAgent(candidates, chosen);
-  const active = offers.agents && agent !== null;
-  const agentId = active ? agent.id : null;
+  const agentId = agent.id;
+  const box = useRef<HTMLTextAreaElement>(null);
   // An agent with no model cannot answer, so the box points to the panel in its chat instead.
-  const needsModel = useNeedsModel(active ? agent : null);
+  const needsModel = useNeedsModel(agent);
+  // Only words for the agent itself can be a command. A page and a job have a line of Catervas's before them.
+  const slash = useSlashMenu({
+    agent,
+    session: null,
+    sessionId: null,
+    items: NOTHING_SAID,
+    place: "home",
+    on: mode === "ask" && sending === null,
+    text,
+    setText,
+    box,
+    send: (message) => void send(message),
+  });
 
   const upload = (chosen: { attached: Attached; file: File }[], forAgent: string) =>
     uploadChosen(chosen, (file) => store.uploadAttachment(forAgent, file), {
@@ -98,7 +121,6 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
       },
     });
   const takeChosen = (files: File[]) => {
-    if (agentId === null) return;
     const { chosen, refused } = chooseFiles(files, attached);
     for (const each of chosen) fileOf.current.set(each.attached.key, each.file);
     setAttached((current) => [...current, ...chosen.map((each) => each.attached)]);
@@ -114,7 +136,7 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
   // Picking another agent uploads the files in the box again, for that agent.
   const uploadedFor = useRef(agentId);
   useEffect(() => {
-    if (agentId === null || uploadedFor.current === agentId) return;
+    if (uploadedFor.current === agentId) return;
     uploadedFor.current = agentId;
     if (attached.length === 0) return;
     const { attached: next, again } = forAnotherAgent(attached, (key) => fileOf.current.get(key));
@@ -128,7 +150,6 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
   // Files dragged from the computer can be dropped anywhere on the page while Home shows. A place on the page that
   // takes a drop of its own keeps it.
   useEffect(() => {
-    if (agentId === null) return;
     const carriesFiles = (event: DragEvent) => !event.defaultPrevented && dragHoldsFiles(event.dataTransfer?.types);
     const enter = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
@@ -167,11 +188,16 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
     };
   }, [agentId]);
 
-  if (!active) return null;
   const canSend = (text.trim() !== "" || attached.length > 0) && allUploaded(attached) && sending === null;
 
-  async function send() {
-    if (!agent || !canSend) return;
+  async function send(message: string) {
+    if (!canSend) return;
+    if (mode === "ask" && attached.length > 0 && !slash.takesFiles(message)) {
+      // Home closes when a message goes, so files that a command cannot take would be lost with it.
+      setRefusal("A command takes no files. Remove the files, or write a message.");
+      setText(message);
+      return;
+    }
     if (needsModel) {
       setProblem(CONNECT_WORDS.home(agent.name));
       return;
@@ -179,7 +205,7 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
     setProblem(null);
     setRefusal(null);
     setSending("sending");
-    const failed = await store.promptFromHome(agent.id, messageFor(mode, text.trim()), () => setSending("starting"), attached);
+    const failed = await store.promptFromHome(agent.id, messageFor(mode, message), () => setSending("starting"), attached);
     setSending(null);
     if (failed === null) {
       setText("");
@@ -198,13 +224,15 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
           Drop files here to send them to {agent.name}: {acceptedKinds()}
         </div>
       )}
-      <div>
+      {slash.answer}
+      <div className="relative">
+      {slash.list}
     <form
       aria-label="Write to an agent"
       className="home-prompt rounded-2xl border border-line bg-surface px-4 pt-3.5 pb-2.5 shadow-[0_2px_6px_rgb(20_22_26/0.04),0_12px_32px_-16px_rgb(20_22_26/0.18)] transition-colors focus-within:border-line-strong"
       onSubmit={(event) => {
         event.preventDefault();
-        void send();
+        if (canSend) slash.submit();
       }}
     >
       {attached.length > 0 && (
@@ -241,6 +269,8 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
       </label>
       <textarea
         id={boxId}
+        ref={box}
+        {...slash.aria}
         rows={3}
         value={text}
         maxLength={20000}
@@ -249,9 +279,10 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
         className="bare block max-h-60 min-h-18 w-full resize-none bg-transparent text-[16px] leading-6 outline-none placeholder:text-ink-3 [field-sizing:content]"
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
+          if (slash.onKeyDown(event)) return;
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            void send();
+            if (canSend) slash.submit();
           }
         }}
       />
@@ -279,6 +310,19 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
         >
           <Plus size={16} aria-hidden />
         </Button>
+        <Button
+          iconOnly
+          type="button"
+          variant="quiet"
+          aria-label="Commands"
+          title="Show the commands and skills. You can also type /."
+          aria-pressed={slash.button.pressed}
+          disabled={slash.button.disabled}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={slash.button.press}
+        >
+          <SquareSlash size={16} aria-hidden />
+        </Button>
         <Chooser
           label="Which agent"
           look="field"
@@ -292,7 +336,7 @@ export function HomePrompt({ agents }: { agents: AgentView[] }) {
             description: each.state === "running" ? null : "Stopped",
           }))}
           onChange={(id) => {
-            setChosen(id);
+            onChosen(id);
             rememberAgent(id);
           }}
         />

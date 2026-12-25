@@ -146,7 +146,7 @@ export function WithBox({ children, box }: { children: ReactNode; box: ReactNode
  * The message box. While the agent works and the box is empty, Stop takes the place of Send. `below` stands under the
  * box, such as the choice of the agent.
  */
-export function MessageBox({ label, placeholder, text, onText, onSend, sending, disabled, onStop, below, tall }: { label: string; placeholder: string; text: string; onText: (text: string) => void; onSend: () => Promise<void>; sending: boolean; disabled: boolean; onStop?: (() => void) | undefined; below?: ReactNode; /** Two lines high while it is empty, on the first screen. */ tall?: boolean }) {
+export function MessageBox({ label, placeholder, text, onText, onSend, sending, disabled, onStop, onCommands, below, tall }: { label: string; placeholder: string; text: string; onText: (text: string) => void; onSend: () => Promise<void>; sending: boolean; disabled: boolean; onStop?: (() => void) | undefined; /** Opens the "/" menu. */ onCommands: () => void; below?: ReactNode; /** Two lines high while it is empty, on the first screen. */ tall?: boolean }) {
   const colours = useColours();
   const insets = useSafeAreaInsets();
   const box = useRef<ComponentRef<typeof TextInput>>(null);
@@ -159,8 +159,26 @@ export function MessageBox({ label, placeholder, text, onText, onSend, sending, 
       <Pressable
         accessible={false}
         onPress={() => box.current?.focus()}
-        style={{ flexDirection: "row", alignItems: "flex-end", gap: 6, padding: 6, paddingLeft: 18, borderRadius: 26, borderCurve: "continuous", backgroundColor: colours.raised, boxShadow: `0 0 0 1px ${focused ? colours.lineStrong : colours.line}, 0 4px 20px ${colours.boxShade}` }}
+        style={{ flexDirection: "row", alignItems: "flex-end", gap: 4, padding: 6, borderRadius: 26, borderCurve: "continuous", backgroundColor: colours.raised, boxShadow: `0 0 0 1px ${focused ? colours.lineStrong : colours.line}, 0 4px 20px ${colours.boxShade}` }}
       >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Commands"
+          accessibilityState={{ disabled: disabled || !(empty || text === "/") }}
+          disabled={disabled || !(empty || text === "/")}
+          hitSlop={6}
+          onPress={() => {
+            // Pressed again, it closes the menu.
+            if (text === "/") onText("");
+            else onCommands();
+            box.current?.focus();
+          }}
+          style={({ pressed }) => ({ ...button, backgroundColor: pressed || text === "/" ? colours.active : "transparent" })}
+        >
+          <Words size={18} tone="ink3" style={{ fontFamily: FONT.mono, opacity: disabled || !(empty || text === "/") ? 0.4 : 1 }}>
+            /
+          </Words>
+        </Pressable>
         <TextInput
           ref={box}
           accessibilityLabel={label}

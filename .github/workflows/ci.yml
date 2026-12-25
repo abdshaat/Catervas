@@ -169,7 +169,7 @@ jobs:
         with:
           node-version: 24
       - name: Build and start Catervas as the guide says
-        run: scripts/start.sh --no-open
+        run: printf "y\n" | scripts/start.sh --no-open
       - name: The dashboard answers, and so does an agent
         run: node scripts/check-started.mjs
       - name: Catervas installs Claude Code and Codex
@@ -183,6 +183,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: ubuntu:24.04
+    strategy:
+      matrix:
+        node: [absent, system]
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
@@ -194,23 +197,34 @@ jobs:
           useradd -m -s /bin/bash sam
           echo "sam ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/sam
       - uses: actions/checkout@v4
-      - name: Install Node.js as the guide says
+      - name: Also cover an existing system installation of Node.js
+        if: matrix.node == 'system'
+        run: su - sam -c "curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - && sudo apt-get install -y nodejs"
+      - name: No answer or a refusal leaves the computer alone
         run: |
           cp -r "$GITHUB_WORKSPACE" /home/sam/Catervas
           chown -R sam:sam /home/sam/Catervas
-          su - sam -c "curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - && sudo apt-get install -y nodejs"
-      - name: Without the build tools, Catervas says which ones it needs
+          for answer in n "" yesplease; do
+            if printf '%s\n' "$answer" | su - sam -c "cd Catervas && scripts/start.sh --no-open" > first.log 2>&1; then exit 1; fi
+            cat first.log
+            if [ "${{ matrix.node }}" = absent ]; then
+              grep -q 'Node.js 24' first.log
+            elif grep -q 'install-node.sh' first.log; then exit 1; fi
+            grep -q 'sudo apt-get update && sudo apt-get install -y python3 make g++' first.log
+            test ! -e /home/sam/Catervas/node_modules
+            test ! -e /home/sam/.local/share/catervas/node
+            if command -v make; then exit 1; fi
+          done
+      - name: One approval installs the tools and starts Catervas
         run: |
-          if su - sam -c "cd Catervas && scripts/start.sh --no-open" > first.log 2>&1 < /dev/null; then echo "It did not ask for the tools."; exit 1; fi
-          cat first.log
-          grep -q "One more step: Catervas needs make and g++." first.log
-          grep -q "sudo apt-get update && sudo apt-get install -y python3 make g++" first.log
-      - name: With them, it builds and starts
+          su - sam -c "cd Catervas && printf 'y\n' | scripts/start.sh --no-open"
+          su - sam -c 'cd Catervas && export PATH="$HOME/.local/share/catervas/node/bin:$PATH" && node scripts/check-started.mjs'
+      - name: The next start needs no installer or answer
         run: |
-          su - sam -c "sudo apt-get update -qq && sudo apt-get install -y -qq python3 make g++"
-          su - sam -c "cd Catervas && scripts/start.sh --no-open && node scripts/check-started.mjs"
+          su - sam -c "cd Catervas && scripts/start.sh --no-open" </dev/null > second.log
+          if grep -q 'pnpm\|install' second.log; then exit 1; fi
       - name: Catervas installs Claude Code and Codex
-        run: su - sam -c "cd Catervas && node scripts/check-installs.mjs"
+        run: su - sam -c 'cd Catervas && export PATH="$HOME/.local/share/catervas/node/bin:$PATH" && node scripts/check-installs.mjs'
   # The branch rules in .github/rulesets/ require a check named "test", so this job keeps that name and passes only
   # when every part above passed. It runs even when one of them failed or was skipped, because GitHub counts a
   # skipped required check as passed.

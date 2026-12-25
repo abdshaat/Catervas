@@ -14,9 +14,9 @@ import { AcpConnection } from "../src/acp.js";
 const FAKE = fileURLToPath(new URL("../assets/fake-agent.mjs", import.meta.url));
 const started: { child: ChildProcess; home: string }[] = [];
 
-async function open(harnessId: string) {
+async function open(harnessId: string, namedOnly = false) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-subagents-"));
-  const child = spawn(process.execPath, [FAKE], { env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude") }, stdio: ["pipe", "pipe", "ignore"] });
+  const child = spawn(process.execPath, [FAKE], { env: { ...process.env, ...(namedOnly && { FAKE_NAMED_ONLY: "1" }), HOME: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude") }, stdio: ["pipe", "pipe", "ignore"] });
   started.push({ child, home });
   const events: AgentEvent[] = [];
   const connection = new AcpConnection(child.stdout!, child.stdin!, (_session, event) => events.push(event), harnessId);
@@ -81,9 +81,36 @@ describe("Claude Code compaction", () => {
     expect(events.filter((event) => event.type === "waiting.update" || event.type === "tool.call" || event.type === "tool.update")).toEqual([]);
   });
 
+  // After the bridge compacted the owner's idle conversation, Claude Code printed a warning. Catervas read the warning as
+  // work that the agent began by itself, and nothing ended that state: the chat showed "Working" for more than seven hours.
+  it.each(["informational", "mcpServerStatus"])("keeps a finished conversation idle when the bridge adds a notice of its own (%s)", async (kind) => {
+    const { connection, sessionId, events } = await open("claude-code");
+    await connection.prompt(sessionId, `idle-compact 25 notice ${kind}`);
+    // The person still reads the notice in the chat.
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: "message.delta", role: "assistant", text: expect.stringContaining("**Warning:**") })));
+    expect(events.filter((event) => event.type === "waiting.update")).toEqual([]);
+  });
+
+  it("still marks work that Claude Code begins by itself after the bridge's own compaction", async () => {
+    const { connection, sessionId, events } = await open("claude-code");
+    await connection.prompt(sessionId, "idle-compact 25 notice");
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: "message.delta", text: expect.stringContaining("**Warning:**") })));
+    await connection.prompt(sessionId, "wakeup 25");
+    await vi.waitFor(() => expect(events.filter((event) => event.type === "waiting.update").map((event) => event.items.map((item) => item.kind))).toEqual([["wakeup"], ["own-turn"], []]));
+  });
+
   it("shows a requested compaction and keeps it complete when the token counts arrive", async () => {
     const { connection, sessionId, events } = await open("claude-code");
     await connection.prompt(sessionId, "/compact");
     expect(events.filter((event) => event.type === "tool.update").map((event) => event.status)).toEqual(["running", "ok", "ok"]);
   });
+});
+
+it("restores Codex's opening model for Default without sending a fictitious model ID", async () => {
+  const { connection, sessionId, events } = await open("codex", true);
+  const options = await connection.setOption(sessionId, "model", "large");
+  expect(options.find(option => option.id === "model")?.choices.map(choice => choice.value)).toContain("default");
+  await connection.setOption(sessionId, "model", "default");
+  await connection.prompt(sessionId, "raw-model");
+  expect(events).toContainEqual({ type: "message.delta", role: "assistant", text: "small" });
 });

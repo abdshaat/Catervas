@@ -9,6 +9,7 @@ import { useNav } from "../../src/nav";
 import { usePart } from "../../src/phone";
 import { byDay, threadsOfAgent } from "../../src/places";
 import { Away, Bar, Connection, MessageBox, NeedsComputer, Problem, useAway, WithBox } from "../../src/screen";
+import { useSlash } from "../../src/Slash";
 import { ThreadRow } from "../../src/ThreadRow";
 import { Heading, IconButton, Words } from "../../src/ui";
 import { agentState } from "../../src/words";
@@ -30,6 +31,20 @@ export default function Agent() {
   const made = useRef<string | null>(null);
   const days = useMemo(() => byDay(threadsOfAgent(list ?? [], id), Date.now(), (each) => each.lastActiveAt).map(({ label, threads }) => ({ label, data: threads })), [list, id]);
 
+  const send = async (words: string) => {
+    if (sending || !agent) return;
+    setSending(true);
+    made.current ??= await phone.newThread(agent.id);
+    const session = made.current;
+    if (session && (await apply(session)) && (await phone.send(agent.id, session, words))) {
+      made.current = null;
+      setText("");
+      router.push({ pathname: "/thread/[agent]/[session]", params: { agent: agent.id, session, back: "1" } });
+    }
+    setSending(false);
+  };
+  const { submit, onCommands, apply, above } = useSlash({ agent, session: null, text, setText, send });
+
   if (!agent) {
     return (
       <NeedsComputer>
@@ -41,22 +56,9 @@ export default function Agent() {
   const runs = agent.state === "running" || agent.state === "starting";
   const state = agentState(agent);
   const trouble = agent.retired ?? agent.error;
-  const send = async () => {
-    const words = text.trim();
-    if (words === "" || sending) return;
-    setSending(true);
-    made.current ??= await phone.newThread(agent.id);
-    const session = made.current;
-    if (session && (await phone.send(agent.id, session, words))) {
-      made.current = null;
-      setText("");
-      router.push({ pathname: "/thread/[agent]/[session]", params: { agent: agent.id, session, back: "1" } });
-    }
-    setSending(false);
-  };
   return (
     <NeedsComputer>
-      <WithBox box={agent.retired === null && <MessageBox label="Message for a new thread" placeholder={`Ask ${agent.name}…`} text={text} onText={setText} onSend={send} sending={sending} disabled={link !== "online"} />}>
+      <WithBox box={agent.retired === null && <>{above}<MessageBox label="Message for a new thread" placeholder={`Ask ${agent.name}…`} text={text} onText={setText} onSend={submit} onCommands={onCommands} sending={sending} disabled={link !== "online"} /></>}>
         <Bar
           title={agent.name}
           below={

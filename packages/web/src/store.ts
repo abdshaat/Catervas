@@ -46,6 +46,9 @@ import type {
   OldDays,
   OldKind,
   StorageView,
+  UsageDays,
+  UsageThreadView,
+  UsageView,
   CatalogEntry,
   DiscordStatus,
   Finding,
@@ -71,7 +74,7 @@ import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
-import type { ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
+import type { ChoiceRoute, ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
 import { NOT_ANSWERING, readLink, retryDelay, startWith, whyNotReceived } from "./connection";
 import { typesNow, updateRuns } from "./updateNoticeLogic";
 import { afterSuccess, nameOf, raised } from "./problems";
@@ -1164,7 +1167,7 @@ class Store {
   }
 
   /** Read an agent's thread list again. True when this reading was kept, false when it failed or a newer one overtook it. */
-  private async loadSessions(agentId: string, quiet = false): Promise<boolean> {
+  async loadSessions(agentId: string, quiet = false): Promise<boolean> {
     const read = this.nextRead(agentId);
     const get = () => call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`);
     const list = quiet ? await get().catch(() => undefined) : await this.attempt(get);
@@ -1264,16 +1267,17 @@ class Store {
 
   /** Change one of the harness's options, such as the model, at once and for new conversations too. */
   /** Choose a model from the Model center's list under the chat's message box. A running agent starts again on it. */
-  async pickModel(agentId: string, value: string, sessionId?: string): Promise<void> {
+  async pickModel(agentId: string, value: string, sessionId?: string): Promise<boolean> {
     // In an open thread the choice is that thread's: another model of the same key changes only it.
     const route = sessionId ? `/api/agents/${agentId}/sessions/${sessionId}/model-pick` : `/api/agents/${agentId}/model-pick`;
     const view = await this.attempt(() => call<AgentView>("PUT", route, { value }));
     if (view) this.set({ agents: this.state.agents.map((other) => (other.id === agentId ? { ...other, ...view } : other)) });
     if (sessionId) await this.loadSessions(agentId);
+    return view !== undefined;
   }
 
-  /** Change the model or the effort of one thread alone. */
-  async setSessionOption(agentId: string, sessionId: string, optionId: string, value: string): Promise<void> {
+  /** Change the model or the effort of one thread alone. True when the change was made. */
+  async setSessionOption(agentId: string, sessionId: string, optionId: string, value: string): Promise<boolean> {
     const view = await this.edit("options:" + sessionId, state => ({
       sessions: { ...state.sessions, [agentId]: (state.sessions[agentId] ?? []).map(row =>
         row.id === sessionId ? { ...row, choices: { ...row.choices, [optionId]: value } } : row) },
@@ -1284,10 +1288,69 @@ class Store {
       const list = this.state.sessions[agentId];
       if (list) this.set({ sessions: { ...this.state.sessions, [agentId]: list.map((each) => (each.id === sessionId ? view : each)) } });
     }
+    if (view && !view.modelPause) this.sendWaiting(agentId, sessionId);
+    if (!view) await this.loadSessions(agentId);
+    return view !== undefined;
   }
 
-  async setOption(agentId: string, optionId: string, value: string): Promise<void> {
-    await this.attempt(() => call("PUT", `/api/agents/${agentId}/options/${encodeURIComponent(optionId)}`, { value }));
+  async setOption(agentId: string, optionId: string, value: string): Promise<boolean> {
+    const done = await this.attempt(async () => {
+      await call("PUT", `/api/agents/${agentId}/options/${encodeURIComponent(optionId)}`, { value });
+      return true;
+    });
+    return done ?? false;
+  }
+
+  /** The model and the effort chosen with a command while a thread's reply was written, until the reply has ended. */
+  private heldChoices = new Map<string, { route: ChoiceRoute; value: string }[]>();
+
+  /**
+   * Make a choice that was typed as a command, such as /model. The service refuses another model or effort while the
+   * thread's reply is written, so then the choice is held, and made before the next waiting message goes.
+   */
+  async makeChoice(agentId: string, sessionId: string | null, route: ChoiceRoute, value: string): Promise<"done" | "held" | "failed"> {
+    if (sessionId !== null && route.kind !== "agent") {
+      const key = `${agentId} ${sessionId}`;
+      if (this.sending.has(key) || this.state.submitting[key] || !freeFor(this.state.events[agentId] ?? [], sessionId, this.sentAt.get(key) ?? null)) {
+        const same = (other: ChoiceRoute) => other.kind === route.kind && (other.kind !== "thread" || route.kind !== "thread" || other.option === route.option);
+        this.heldChoices.set(key, [...(this.heldChoices.get(key) ?? []).filter((each) => !same(each.route)), { route, value }]);
+        return "held";
+      }
+    }
+    return (await this.giveChoice(agentId, sessionId, route, value)) ? "done" : "failed";
+  }
+
+  private giveChoice(agentId: string, sessionId: string | null, route: ChoiceRoute, value: string): Promise<boolean> {
+    if (route.kind === "pick") return this.pickModel(agentId, value, sessionId ?? undefined);
+    if (route.kind === "thread" && sessionId !== null) return this.setSessionOption(agentId, sessionId, route.option, value);
+    return this.setOption(agentId, route.option, value);
+  }
+
+  /** The whole of a thread from its first message, for /export. The chat itself goes on with the turns it holds. */
+  async wholeThread(agentId: string, sessionId: string): Promise<StoredEvent[] | null> {
+    let events: StoredEvent[] = [];
+    let before: number | null = null;
+    for (;;) {
+      const address: string = `/api/agents/${agentId}/sessions/${sessionId}/history${before === null ? "" : `?before=${before}`}`;
+      const part = await this.attempt(() => call<HistoryPart>("GET", address), "export");
+      if (!part) return null;
+      events = mergeEvents(events, part.events);
+      const oldest = part.events[0]?.seq;
+      if (!part.more || oldest === undefined || oldest === before) return events;
+      before = oldest;
+    }
+  }
+
+  /** Give the person a text as a file. */
+  saveText(name: string, text: string): void {
+    const address = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+    const link = document.createElement("a");
+    link.href = address;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(address), 1000);
   }
 
   /** Change an agent's setup. True when the change was made. */
@@ -1563,6 +1626,7 @@ class Store {
     const sessions = this.state.sessions[agentId] ?? [];
     const selected = sessions.find((session) => session.id === sessionId);
     // A conversation from before a restart is carried on where the harness can pick it up again.
+    if (selected?.modelPause) return null;
     const target =
       selected?.live || selected?.resumable ? selected.id : await this.newSession(agentId);
     if (!target) return null;
@@ -1765,12 +1829,27 @@ class Store {
   private sendWaiting(agentId: string, sessionId: string): void {
     const key = `${agentId} ${sessionId}`;
     if (this.isLocal(sessionId) || this.deleting.has(sessionId)) return;
+    if (this.state.sessions[agentId]?.find(row => row.id === sessionId)?.modelPause) return;
     const first = this.state.waiting[key]?.[0];
-    if (!first || this.sending.has(key) || this.state.submitting[key]) return;
+    const held = this.heldChoices.get(key);
+    if ((!first && !held) || this.sending.has(key) || this.state.submitting[key]) return;
     if (this.state.agents.find((agent) => agent.id === agentId)?.state !== "running") return;
     if (this.waking.has(agentId)) return;
     const events = this.state.events[agentId] ?? [];
     if (!freeFor(events, sessionId, this.sentAt.get(key) ?? null)) return;
+    if (held) {
+      this.sending.add(key);
+      // A choice that is refused shows why, and holds no message back.
+      this.heldChoices.delete(key);
+      void (async () => {
+        for (const each of held) await this.giveChoice(agentId, sessionId, each.route, each.value);
+      })().finally(() => {
+        this.sending.delete(key);
+        this.sendWaiting(agentId, sessionId);
+      });
+      return;
+    }
+    if (!first) return;
     this.sending.add(key);
     this.sentAt.set(key, lastSeq(events));
     this.setWaiting(key, (this.state.waiting[key] ?? []).filter((each) => each.id !== first.id));
@@ -2250,6 +2329,21 @@ class Store {
 
   measureStorage(): Promise<StorageView | undefined> {
     return this.attempt(() => call<StorageView>("POST", "/api/storage/measure"));
+  }
+
+  /** How many tokens the threads of a workspace or an agent drew in a period, and on what. */
+  tokenUsage({ days, group, agent }: { days: UsageDays; group: string; agent: string }): Promise<UsageView | { error: string }> {
+    const query = new URLSearchParams({ days: String(days), ...(group && { group }), ...(agent && { agent }) });
+    return this.fetchForPage<UsageView>(`/api/usage?${query}`);
+  }
+
+  /** Read what is new in the session records. The answer comes before the reading ends. */
+  measureUsage(): Promise<void> {
+    return call<void>("POST", "/api/usage/measure").catch(() => undefined);
+  }
+
+  threadUsage(agentId: string, sessionId: string, days: UsageDays): Promise<UsageThreadView | { error: string }> {
+    return this.fetchForPage<UsageThreadView>(`/api/agents/${agentId}/sessions/${sessionId}/usage?days=${days}`);
   }
 
   /** Delete what is older than so many days, of these kinds. It is gone for good. */

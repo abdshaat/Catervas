@@ -9,15 +9,17 @@
  * angle brackets first (workspace-context.ts in the daemon).
  */
 
+import { isCommandText } from "./commands.js";
+
 export const WORKSPACE_NOTE_START = "<catervas-workspace>";
 export const WORKSPACE_NOTE_END = "</catervas-workspace>";
 
 /**
- * Whether a first message may carry the note. A message that starts with "/" is a command to the agent's program, such
- * as /compact or a skill, whose words after the name are read as its arguments, so nothing is added to it.
+ * Whether a first message may carry the note. A command to the agent's program, such as /compact or a skill, may not:
+ * its words after the name are read as its arguments, so nothing is added to it.
  */
 export function takesWorkspaceNote(text: string): boolean {
-  return !text.trimStart().startsWith("/");
+  return !isCommandText(text);
 }
 
 /** A message with the note at its end. An empty note leaves the message as it was. */

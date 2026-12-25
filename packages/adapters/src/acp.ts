@@ -1,8 +1,9 @@
 import type { Readable, Writable } from "node:stream";
 import {
   CONVERSATION_PLACEHOLDER,
+  isCommandText,
   onLines,
-  withoutRecommendedTwin,
+  withAutomaticModel,
   writeLine,
   type AutomaticMessage, type AgentEvent,
   type HarnessOption,
@@ -36,6 +37,9 @@ interface PendingPermission {
   rpcId: RpcId;
   sessionId: string | null;
 }
+
+/** A piece of text at least this long is a whole answer, and not one of the short pieces a reply is written in. */
+const WHOLE_ANSWER = 80;
 
 const TOOL_KINDS = new Set<string>([
   "read",
@@ -105,7 +109,7 @@ function readOptions(raw: unknown): HarnessOption[] {
         description: typeof item.description === "string" ? item.description : null,
       }));
     if (choices.length === 0) continue;
-    options.push(withoutRecommendedTwin({
+    options.push(withAutomaticModel({
       id: entry.id,
       name: String(entry.name ?? entry.id),
       description: typeof entry.description === "string" ? entry.description : null,
@@ -167,6 +171,13 @@ export class AcpConnection implements HarnessConnection {
   private readonly permissions = new Map<string, PendingPermission>();
   /** Conversations in which a message from Catervas is being answered now. */
   private readonly prompting = new Set<string>();
+  /**
+   * The conversations whose turn began with a command and has said nothing yet but, at most, one whole answer. Claude
+   * Code's bridge (claude-agent-acp 0.116.0) sends the answer of a command such as /context two times, one after the
+   * other, and the second, which differs only in the empty lines at its end, must not show. Any other step of the turn
+   * ends the watch.
+   */
+  private readonly commandAnswers = new Map<string, string | null>();
   /** What each conversation still waits on once its reply has ended. */
   private readonly waiting: WaitingTracker;
   /**
@@ -201,6 +212,7 @@ export class AcpConnection implements HarnessConnection {
       clientCapabilities: {
         fs: { readTextFile: false, writeTextFile: false },
         terminal: false,
+        ...(this.harnessId === "codex" && { session: { notices: {} } }),
       },
       clientInfo: { name: "catervas", version: "0.0.0" },
     });
@@ -211,6 +223,14 @@ export class AcpConnection implements HarnessConnection {
     this.supportsSystemPrompt =
       typeof sessionCapabilities === "object" && sessionCapabilities !== null && "systemPrompt" in sessionCapabilities;
     const methods = Array.isArray(result?.authMethods) ? result.authMethods : [];
+    if (this.harnessId === "gemini") {
+      if (!methods.some((method: any) => method?.id === "gemini-api-key")) {
+        throw new Error("Update Antigravity CLI to a version that supports Gemini API keys over ACP.");
+      }
+      // Never offer a personal account or let the daemon retry a rejected key with another method.
+      await this.request("authenticate", { methodId: "gemini-api-key" });
+      return;
+    }
     this.methods = methods
       .filter((method: any) => method && typeof method.id === "string")
       .map((method: any) => ({
@@ -231,6 +251,7 @@ export class AcpConnection implements HarnessConnection {
   }
 
   async signIn(methodId: string, request?: { method: string; params: Record<string, unknown> }): Promise<void> {
+    if (this.harnessId === "gemini") throw new Error("Use the Gemini API key in the Model center.");
     if (!request) {
       await this.request("authenticate", { methodId });
       return;
@@ -344,6 +365,48 @@ export class AcpConnection implements HarnessConnection {
     };
   }
 
+  /** Apply the same Gemini restriction to new, restored and asynchronously updated model lists. */
+  private options(raw: unknown): HarnessOption[] {
+    const options = readOptions(raw);
+    if (this.harnessId !== "gemini") return options;
+    for (const option of options) {
+      if (option.id === "thought_level") option.category = "thought_level";
+      if (option.id !== "model" && option.category !== "model") continue;
+      option.category = "model";
+      option.choices = option.choices.filter(({ value }) => /^(?:models\/)?gemini[-.\d]/i.test(value));
+    }
+    return options;
+  }
+
+  private checkModel(options: HarnessOption[], wanted?: string): void {
+    if (this.harnessId !== "gemini") return;
+    const model = options.find(option => option.id === "model");
+    if (!model || !model.choices.some(choice => choice.value === (wanted ?? model.value))) {
+      throw new Error("This Gemini model is unavailable. Choose another Gemini model in the thread.");
+    }
+  }
+
+  // Codex offers only named models. Automatic means the model Codex supplied at open or resume.
+  // Keep this per session and translate only at the protocol boundary.
+  private readonly openingModel = new Map<string, string>();
+
+  private modelValue(sessionId: string, id: string, value: string): string {
+    return id === "model" && value === "default" ? this.openingModel.get(sessionId) ?? value : value;
+  }
+
+  private withOpeningChoice(sessionId: string, options: HarnessOption[], wanted?: string): HarnessOption[] {
+    const opening = this.openingModel.get(sessionId);
+    if (!opening) return options;
+    return options.map(option => option.id !== "model" ? option : {
+      ...option,
+      value: wanted === "default" && option.value === opening ? "default" : option.value,
+      choices: [
+        { value: "default", name: "Default (automatic)", description: "Use the model that Codex chose when this thread opened." },
+        ...option.choices.filter(choice => choice.value !== "default"),
+      ],
+    });
+  }
+
   /** Apply the agent's chosen options to a conversation, and report the options as they then are. */
   private async applySettings(
     sessionId: string,
@@ -351,15 +414,25 @@ export class AcpConnection implements HarnessConnection {
     settings: Record<string, string>,
     force: readonly string[] = [],
   ): Promise<HarnessOption[]> {
-    let options = readOptions(reported);
+    let options = this.options(reported);
+    this.checkModel(options, settings.model);
+    if (this.harnessId === "codex") {
+      const model = options.find(option => option.id === "model");
+      this.openingModel.delete(sessionId);
+      if (model?.value && !model.choices.some(choice => choice.value === "default")) {
+        this.openingModel.set(sessionId, model.value);
+      }
+    }
     // Apply the agent's chosen options where the harness offers that choice. Each option is read again from the
     // latest list, because one choice can change another's: model choices can follow a service, so a
     // conversation moved to another service is given a model of that service.
     for (const id of options.map((each) => each.id)) {
       const option = options.find((each) => each.id === id);
       if (!option) continue;
-      const wanted = settings[option.id];
-      if (wanted === undefined || wanted === option.value) continue;
+      const saved = settings[option.id];
+      const wanted = saved === undefined ? undefined : this.modelValue(sessionId, option.id, saved);
+      const model = option.category === "model" || option.id === "model";
+      if (wanted === undefined || (!model && wanted === option.value)) continue;
       // An option in `force` is given even a value it does not list: a conversation moved to another service takes
       // that service's model, which the harness's own list may not hold.
       if (!option.choices.some((choice) => choice.value === wanted) && !force.includes(option.id)) continue;
@@ -369,7 +442,7 @@ export class AcpConnection implements HarnessConnection {
           configId: option.id,
           value: wanted,
         });
-        const updated = readOptions(changed?.configOptions);
+        const updated = this.options(changed?.configOptions);
         if (updated.length > 0) options = updated;
       } catch (error) {
         this.emit(sessionId, {
@@ -378,13 +451,33 @@ export class AcpConnection implements HarnessConnection {
         });
       }
     }
-    return options;
+    this.checkModel(options);
+    if (this.harnessId === "gemini" && settings.model && !options.some(o => o.id === "model" && o.value === settings.model)) {
+      throw new Error("Antigravity CLI did not confirm the selected Gemini model.");
+    }
+    return this.withOpeningChoice(sessionId, options, settings.model ?? "default");
   }
 
   /** Change one option in an open conversation, and report the options as they then are. */
   async setOption(sessionId: string, configId: string, value: string): Promise<HarnessOption[]> {
-    const changed = await this.request("session/set_config_option", { sessionId, configId, value });
-    return this.remember(sessionId, readOptions(changed?.configOptions));
+    if (this.harnessId === "gemini") {
+      const option = this.known.get(sessionId)?.find(each => each.id === configId);
+      if (!option?.choices.some(choice => choice.value === value)) throw new Error("Choose an available Gemini option.");
+    }
+    const opened = this.opened.get(sessionId);
+    const changed = await this.request("session/set_config_option", {
+      sessionId, configId, value: this.modelValue(sessionId, configId, value),
+    });
+    const wanted = configId === "model" ? value : opened?.settings.model ?? "default";
+    const options = this.withOpeningChoice(sessionId, this.options(changed?.configOptions), wanted);
+    if (this.harnessId === "gemini") {
+      this.known.set(sessionId, options);
+      this.checkModel(options);
+    }
+    if (opened && options.some(option => option.id === configId && option.value === value)) {
+      opened.settings = { ...opened.settings, [configId]: value };
+    }
+    return this.remember(sessionId, options);
   }
 
   /** Keep the options a conversation was last known to have, so a change the harness makes itself can be told apart. */
@@ -403,7 +496,7 @@ export class AcpConnection implements HarnessConnection {
     const before = this.known.get(sessionId) ?? [];
     let after: HarnessOption[];
     if (update.sessionUpdate === "config_option_update") {
-      after = readOptions(update.configOptions);
+      after = this.withOpeningChoice(sessionId, this.options(update.configOptions), this.opened.get(sessionId)?.settings.model ?? "default");
     } else {
       const mode = typeof update.currentModeId === "string" ? update.currentModeId : null;
       if (mode === null) return;
@@ -413,7 +506,7 @@ export class AcpConnection implements HarnessConnection {
           : option,
       );
     }
-    if (after.length === 0 || JSON.stringify(after) === JSON.stringify(before)) return;
+    if ((after.length === 0 && this.harnessId !== "gemini") || JSON.stringify(after) === JSON.stringify(before)) return;
     this.known.set(sessionId, after);
     this.emit(sessionId, { type: "options.update", options: after });
   }
@@ -422,7 +515,9 @@ export class AcpConnection implements HarnessConnection {
     this.emit(sessionId, { type: "message.delta", role: "user", text, ...(automatic && { automatic }) });
     this.emit(sessionId, { type: "turn.start" });
     this.prompting.add(sessionId);
+    if (isCommandText(text)) this.commandAnswers.set(sessionId, null);
     try {
+      this.checkModel(this.known.get(sessionId) ?? []);
       const result = await this.promptOrPickUp(sessionId, text);
       this.prompting.delete(sessionId);
       this.waiting.cycleEnded(sessionId);
@@ -436,6 +531,8 @@ export class AcpConnection implements HarnessConnection {
       this.waiting.cycleEnded(sessionId);
       if (!limited) this.emit(sessionId, { type: "error", message: (error as Error).message });
       this.emit(sessionId, { type: "turn.end", reason: "error" });
+    } finally {
+      this.commandAnswers.delete(sessionId);
     }
   }
 
@@ -452,9 +549,14 @@ export class AcpConnection implements HarnessConnection {
       return await send();
     } catch (error) {
       const opened = this.opened.get(sessionId);
-      if (!this.canLoad || !opened || !FORGOTTEN.test((error as Error).message)) throw error;
+      if (this.harnessId === "gemini" || !this.canLoad || !opened || !FORGOTTEN.test((error as Error).message)) throw error;
       try {
-        await this.loadSession(sessionId, opened.cwd, opened.settings, opened.conversation, opened.extraServers);
+        const model = this.known.get(sessionId)?.find(option => option.category === "model" || option.id === "model");
+        const loaded = await this.loadSession(sessionId, opened.cwd, opened.settings, opened.conversation, opened.extraServers);
+        if (model && opened.settings[model.id] && !loaded.options.some(option =>
+          option.id === model.id && option.value === opened.settings[model.id])) {
+          throw new Error("The program did not confirm the selected model.");
+        }
       } catch (loadError) {
         throw new Error(`This conversation was cut off, because the program behind it stopped, and it could not be picked up again: ${(loadError as Error).message}. Start a new conversation.`);
       }
@@ -649,11 +751,49 @@ export class AcpConnection implements HarnessConnection {
       if (update.sessionUpdate === "tool_call" && !this.prompting.has(sessionId)) return;
       if (update.sessionUpdate === "tool_call_update" && !this.statusKnown.has(String(update.toolCallId))) return;
     }
+    // Claude Code 0.116.0 identifies the main reply in the final usage report. The quota
+    // breakdown also counts subagents and cannot identify the model that answered.
+    if (sessionId && this.prompting.has(sessionId) && !update._meta?.claudeCode?.parentToolUseId) {
+      const model = update._meta?.["_claude/model"];
+      if (update.sessionUpdate === "usage_update" && update.cost && typeof model === "string" && model.length > 0 && model.length <= 200) {
+        this.emit(sessionId, { type: "model.report", model, source: "usage" });
+      }
+    }
+    if (sessionId && update.sessionUpdate === "notice") {
+      // codex-acp 2.6.0 sends this structured notice only to clients that request notices.
+      // Never parse the assistant's words as evidence of a switch.
+      const description = typeof update.description === "string" ? update.description : "";
+      const switched = update.title === "Model rerouted" && /^Switched from [^ ]+ to ([^ ]+) \(/.exec(description);
+      if (switched && switched[1] && this.prompting.has(sessionId)) {
+        this.emit(sessionId, { type: "model.report", model: switched[1], source: "reroute" });
+      }
+      this.emit(sessionId, { type: "thought.delta", text: [update.title, description].filter(Boolean).join(" · ") });
+      return;
+    }
+    if (sessionId !== null && this.repeatsAnswer(sessionId, update)) return;
     if (sessionId !== null) this.noteWaiting(sessionId, update);
     if (sessionId !== null) this.noteRateLimit(sessionId, update);
     const events = this.withParent(update, this.translate(update, sessionId));
     if (events.length === 0) this.raw(sessionId, update);
     for (const event of events) this.emit(sessionId, event);
+  }
+
+  /** Whether an update is a command's whole answer, sent a second time. */
+  private repeatsAnswer(sessionId: string, update: any): boolean {
+    const answer = this.commandAnswers.get(sessionId);
+    if (answer === undefined) return false;
+    const said = update.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string" ? (update.content.text as string) : null;
+    if (said === null) {
+      // The cost of a turn is no step of it.
+      if (update.sessionUpdate !== "usage_update") this.commandAnswers.delete(sessionId);
+      return false;
+    }
+    if (answer === null && said.length >= WHOLE_ANSWER) {
+      this.commandAnswers.set(sessionId, said.trim());
+      return false;
+    }
+    this.commandAnswers.delete(sessionId);
+    return answer === said.trim();
   }
 
   /** The subagent that made each tool call, by the call's id, for the most recent calls. */
@@ -704,7 +844,11 @@ export class AcpConnection implements HarnessConnection {
     if (kind === "tool_call_update" && claudeCode?.toolResponse !== undefined && typeof claudeCode.parentToolUseId !== "string") {
       this.waiting.toolResult(sessionId, typeof claudeCode.toolName === "string" ? claudeCode.toolName : null, claudeCode.toolResponse, update.rawInput ?? null);
     }
-    if (kind === "agent_message_chunk" || kind === "agent_thought_chunk" || kind === "tool_call") {
+    // A notice that the bridge writes itself (`_meta.claudeCode.kind`: "informational" for a warning of Claude Code,
+    // "mcpServerStatus" for a connector) is chat text with no model turn. It can come after the bridge compacted an idle
+    // conversation, and no usage update with a cost follows it, so nothing would end a turn that it opened.
+    const notice = kind === "agent_message_chunk" && typeof claudeCode?.kind === "string";
+    if ((kind === "agent_message_chunk" && !notice) || kind === "agent_thought_chunk" || kind === "tool_call") {
       this.waiting.activity(sessionId, this.prompting.has(sessionId));
     }
     if (kind === "usage_update" && update.cost !== undefined) {
@@ -776,7 +920,10 @@ export class AcpConnection implements HarnessConnection {
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
         const text = contentText(update.content);
-        return text === null ? [] : [{ type: "message.delta", role: "assistant", text }];
+        // Only structured evidence on this reply counts. Never infer a model from text or a menu.
+        const id = update._meta?.modelId ?? update._meta?.claudeCode?.modelId ?? update._meta?.codex?.modelId;
+        const replyModel = typeof id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,199}$/.test(id) ? id : null;
+        return text === null ? [] : [{ type: "message.delta", role: "assistant", text, ...(replyModel && { replyModel }) }];
       }
       case "user_message_chunk": {
         const text = contentText(update.content);

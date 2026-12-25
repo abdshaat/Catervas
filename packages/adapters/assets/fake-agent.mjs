@@ -161,6 +161,7 @@ let nextRequest = 1;
 const cancelled = new Set();
 const connectors = new Map();
 const models = new Map();
+const denyNextChoice = new Set();
 const efforts = new Map();
 // Like a real harness, this one decides by itself whether to use a tool unless it is told to ask.
 const modes = new Map();
@@ -171,7 +172,7 @@ let signedInWith = null;
  * else the "default" entry.
  */
 function startModel() {
-  return process.env.FAKE_MODEL || "default";
+  return process.env.FAKE_MODEL || (process.env.FAKE_NAMED_ONLY ? "small" : "default");
 }
 
 /** The model a conversation runs on; the "default" entry stands for the small one. */
@@ -226,7 +227,7 @@ function configOptions(sessionId) {
       // models listed after it, and whose description names that model loosely.
       currentValue: models.get(sessionId) ?? startModel(),
       options: [
-        { value: "default", name: "Default (recommended)", description: "small" },
+        ...(process.env.FAKE_NAMED_ONLY ? [] : [{ value: "default", name: "Default (recommended)", description: "small" }]),
         { value: "small", name: "Small", description: "Quick and cheap." },
         { value: "large", name: "Large", description: "Slower and more capable." },
       ],
@@ -308,6 +309,9 @@ function listCommands(sessionId) {
     availableCommands: [
       { name: "hello", description: "Say hello without asking the model", input: null },
       { name: "echo", description: "Repeat what follows", input: { hint: "text to repeat" } },
+      { name: "context", description: "Show what fills the context", input: null },
+      { name: "quiet", description: "Do something and say nothing", input: null },
+      { name: "logout", description: "Sign out of the program", input: null },
       { name: "$tidy", description: "A skill, named the way Codex names skills", input: null },
     ],
   });
@@ -823,6 +827,25 @@ async function runPrompt(sessionId, text) {
     case "/echo":
       say(sessionId, rest.join(" "));
       return "end_turn";
+    // Claude Code's bridge (claude-agent-acp 0.116.0) sends the whole answer of such a command two times, the second
+    // with two empty lines at its end. The word without the slash sends the same as an ordinary reply.
+    case "/context":
+    case "context": {
+      const answer = "## Context Usage\n\n| Category | Tokens |\n| --- | --- |\n| System prompt | 3.1k |\n| Messages | 1.2k |\n| Free space | 195k |";
+      say(sessionId, answer);
+      say(sessionId, `${answer}\n\n`);
+      return "end_turn";
+    }
+    // A reply that comes in short pieces, one for each word, as a skill's reply does.
+    case "/pieces":
+      for (const word of rest) say(sessionId, word);
+      return "end_turn";
+    // Like Codex's /rename, which does its work and answers with no words.
+    case "/quiet":
+      return "end_turn";
+    case "/logout":
+      say(sessionId, "Signed out.");
+      return "end_turn";
     case "background": {
       // Like Claude Code's Bash with run_in_background: the reply ends at once, the command goes on, and when it
       // ends the harness writes a notice into its record of the conversation and takes the conversation up by itself.
@@ -950,6 +973,13 @@ async function runPrompt(sessionId, text) {
           update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, rawOutput: { trigger: "idle", preTokens: 500, postTokens: 50 }, _meta });
         }
         update(sessionId, { sessionUpdate: "usage_update", used: 50, size: 100 });
+        // "notice": Claude Code then prints a notice of its own, which the bridge passes on as chat text with a mark
+        // and no model turn, so no usage update with a cost follows it (the owner's conversation of 24 December 2026).
+        if (rest[1] === "notice") {
+          const kind = rest[2] ?? "informational";
+          const mark = kind === "informational" ? { kind, level: "warning" } : { kind, server: "notes" };
+          update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\n\n> **Warning:** A tool of this conversation turns off soon.\n\n" }, _meta: { claudeCode: mark } });
+        }
       }, delay);
       return "end_turn";
     }
@@ -1259,6 +1289,24 @@ async function runPrompt(sessionId, text) {
     }
     case "whoami":
       say(sessionId, signedInWith ? `signed in with ${signedInWith}` : "not signed in");
+      return "end_turn";
+    case "deny-next-choice":
+      denyNextChoice.add(sessionId);
+      say(sessionId, "ready");
+      return "end_turn";
+    case "raw-model":
+      say(sessionId, models.get(sessionId) ?? startModel());
+      return "end_turn";
+    case "usage-model":
+      say(sessionId, "Reply with usage");
+      update(sessionId, { sessionUpdate: "usage_update", used: 1, size: 100, cost: { amount: 0, currency: "USD" }, _meta: { "_claude/model": "small" } });
+      return "end_turn";
+    case "reroute-model":
+      update(sessionId, { sessionUpdate: "notice", title: "Model rerouted", description: "Switched from large to small (capacity)." });
+      say(sessionId, "Reply after a switch");
+      return "end_turn";
+    case "other-model":
+      update(sessionId, { sessionUpdate: "agent_message_chunk", _meta: { modelId: "small" }, content: { type: "text", text: "Reply from small" } });
       return "end_turn";
     case "model":
       say(sessionId, model(sessionId));
@@ -1623,6 +1671,10 @@ async function handle(message) {
       send({ id, result: {} });
       return;
     case "session/set_config_option":
+      if (params.configId === "model" && denyNextChoice.delete(params.sessionId)) {
+        send({ id, result: { configOptions: [] } });
+        return;
+      }
       if (params.configId === "model") models.set(params.sessionId, params.value);
       if (params.configId === "provider") keepService(params.sessionId, params.value);
       if (params.configId === "mode") modes.set(params.sessionId, params.value);
