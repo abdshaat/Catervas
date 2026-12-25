@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findSection, nearestPassage, outlineOf, pageTextAnswer, PAGE_TEXT_HITS, searchPages, searchWords, sectionsOf, useWhenOf } from "../src/page-search.js";
+import { findSection, nearestPassage, outlineOf, pageTextAnswer, PAGE_TEXT_HITS, placeOfPassage, searchPages, searchWords, sectionsOf, useWhenOf, withPassage } from "../src/page-search.js";
 
 /*
  * Finding things in a workspace's pages, for agents (29 November 2026): plain word search, and reading one part of
@@ -133,5 +133,37 @@ describe("a page's \"Use when\" line, which makes it a knowledge page", () => {
     expect(useWhenOf("Use when:   ")).toBeNull();
     expect(useWhenOf("")).toBeNull();
     expect(useWhenOf("Used whenever we can")).toBeNull();
+  });
+});
+
+describe("the place of a passage", () => {
+  const page = "Top.\n\n| Step   | Who       |\n| ------ | :-------: |\n| 1      | The owner |\n\n    code  here\n\nEnd.";
+  const change = (find: string, replace: string) => {
+    const place = placeOfPassage(page, find);
+    return place === null || place === "many" ? place : withPassage(page, place, find, replace);
+  };
+
+  it("is found with other spaces inside its lines, and leaves everything around it", () => {
+    expect(change("| 1 | The owner |", "| 1 | You |")).toBe(page.replace("| 1      | The owner |", "| 1 | You |"));
+    expect(change("| Step | Who |\n| --- | :---: |\n| 1 |", "| 2 |")).toBe("Top.\n\n| 2 | The owner |\n\n    code  here\n\nEnd.");
+  });
+
+  it("keeps the blank lines around a passage that came with some of its own", () => {
+    expect(change("| 1 | The owner |\n", "| 1 | You |\n")).toBe(page.replace("| 1      | The owner |", "| 1 | You |"));
+    expect(change("\n| 1 | The owner |", "")).toBe(page.replace("\n| 1      | The owner |", ""));
+    expect(change("  | 1 | The owner |  ", "  | 1 | You |  ")).toBe(page.replace("| 1      | The owner |", "| 1 | You |"));
+  });
+
+  it("is not found with another line break or another start of a line", () => {
+    expect(change("Top. | Step", "x")).toBeNull();
+    expect(change("Top.\n| Step", "x")).toBeNull();
+    expect(change("End.\nMore", "x")).toBeNull();
+  });
+
+  it("takes little time on a long page", () => {
+    const long = `${page}\n`.repeat(4_000);
+    const began = performance.now();
+    expect(placeOfPassage(`${long}| last    | row |`, "| last | row |")).toMatchObject({ end: long.length + 17 });
+    expect(performance.now() - began).toBeLessThan(2_000);
   });
 });

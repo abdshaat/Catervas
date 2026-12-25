@@ -191,6 +191,72 @@ export function searchPages(pages: SearchablePage[], query: string): { words: st
   return { words, found };
 }
 
+/** Whether a line only divides the head of a table from its rows, such as "| --- | :---: |". */
+const dividesTable = (line: string) => line.includes("|") && line.includes("--") && /^[\s:|-]+$/.test(line);
+
+/**
+ * A text with each run of spaces inside a line as one space, no spaces at the ends of lines and short lines under the
+ * heads of tables, and where in the text each character came from. Line breaks and the spaces that start a line stay,
+ * because they carry meaning.
+ */
+function withoutFilling(text: string): { flat: string; from: number[]; to: number[] } {
+  let flat = "";
+  const from: number[] = [];
+  const to: number[] = [];
+  let lineStart = 0;
+  for (const line of text.split("\n")) {
+    if (lineStart > 0) {
+      flat += "\n";
+      from.push(lineStart - 1);
+      to.push(lineStart);
+    }
+    const rule = dividesTable(line);
+    for (const part of line.trimEnd().matchAll(rule ? /^\s+|\s+|-+|[^\s-]/g : /^\s+|\s+|\S/gu)) {
+      const start = lineStart + part.index;
+      const end = start + part[0].length;
+      const put = part.index > 0 && /^\s/.test(part[0]) ? " " : rule && part[0].startsWith("-") ? "-" : part[0];
+      for (let at = 0; at < put.length; at++) {
+        flat += put[at];
+        from.push(put.length === part[0].length ? start + at : start);
+        to.push(put.length === part[0].length ? start + at + 1 : end);
+      }
+    }
+    lineStart += line.length + 1;
+  }
+  return { flat, from, to };
+}
+
+/**
+ * Where a passage is, letter for letter or, when it is not there so, with other spaces inside its lines. Catervas fills
+ * the columns of a table with spaces, and an agent that names a row seldom copies them. "many" when it is there more
+ * than once, null when it is not there.
+ */
+export function placeOfPassage(markdown: string, find: string): { start: number; end: number } | "many" | null {
+  const exact = markdown.indexOf(find);
+  if (exact >= 0) return markdown.indexOf(find, exact + 1) >= 0 ? "many" : { start: exact, end: exact + find.length };
+  const wanted = withoutFilling(find.trim()).flat;
+  if (wanted === "") return null;
+  const page = withoutFilling(markdown);
+  const at = page.flat.indexOf(wanted);
+  if (at < 0) return null;
+  if (page.flat.indexOf(wanted, at + 1) >= 0) return "many";
+  return { start: page.from[at]!, end: page.to[at + wanted.length - 1]! };
+}
+
+/** A page with the passage at `place` replaced. A passage found with other spaces was found without the blanks around it. */
+export function withPassage(markdown: string, place: { start: number; end: number }, find: string, replace: string): string {
+  let { start, end } = place;
+  let text = replace;
+  if (markdown.slice(start, end) !== find) {
+    const [before, after] = [/^\s*/.exec(find)![0], /\s*$/.exec(find)![0]];
+    if (before !== "" && markdown.slice(0, start).endsWith(before)) start -= before.length;
+    else if (text.startsWith(before)) text = text.slice(before.length);
+    if (after !== "" && markdown.startsWith(after, end)) end += after.length;
+    else if (text.endsWith(after)) text = text.slice(0, text.length - after.length);
+  }
+  return markdown.slice(0, start) + text + markdown.slice(end);
+}
+
 /**
  * Where a passage an agent asked to replace most likely is, when it is not in the page exactly: the same words with
  * other spaces or quote marks, or else the line that starts as its first line does. Null when nothing is close.

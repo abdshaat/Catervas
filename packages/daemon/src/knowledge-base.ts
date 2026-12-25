@@ -1,6 +1,6 @@
 import { CatervasError } from "./errors.js";
 import type { WorkspaceItems } from "./items.js";
-import { sectionsOf, useWhenOf, type KnowledgePage } from "./page-search.js";
+import { sectionsOf, useWhenOf, type KnowledgePage, placeOfPassage, withPassage } from "./page-search.js";
 import { ABOUT_PAGE_EMOJI, ABOUT_PAGE_NAME, aboutPageMarkdown } from "./welcome-page.js";
 
 /*
@@ -334,11 +334,11 @@ export function addKnowledge(items: WorkspaceItems, caller: LessonCaller, input:
   }
   let next: { markdown: string; section: string | null };
   if (input.replaces !== undefined && input.replaces.trim() !== "") {
-    const at = read.markdown.indexOf(input.replaces);
-    if (at < 0) throw new CatervasError(404, `The passage in "replaces" is not in "${target.path}". Read the page again and copy the passage exactly.`);
-    if (read.markdown.indexOf(input.replaces, at + 1) >= 0) throw new CatervasError(409, `The passage in "replaces" appears more than once in "${target.path}". Include more of the text around it.`);
+    const place = placeOfPassage(read.markdown, input.replaces);
+    if (place === null) throw new CatervasError(404, `The passage in "replaces" is not in "${target.path}". Read the page again and copy the passage exactly.`);
+    if (place === "many") throw new CatervasError(409, `The passage in "replaces" appears more than once in "${target.path}". Include more of the text around it.`);
     const replaced = input.replaces.trimStart().startsWith("- ") ? bullet : lesson;
-    next = { markdown: read.markdown.slice(0, at) + replaced + read.markdown.slice(at + input.replaces.length), section: null };
+    next = { markdown: withPassage(read.markdown, place, input.replaces, replaced), section: null };
   } else {
     next = withLesson(read.markdown, bullet, input.section);
   }

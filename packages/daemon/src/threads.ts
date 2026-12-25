@@ -224,10 +224,19 @@ export class Threads {
    */
   settle(agentId: string, sessionId: string, id: string, result: string, pullRequests: readonly string[] = []): ThreadRequest {
     const request = this.own(agentId, sessionId, id);
-    if (!requestIsOpen(request)) throw new CatervasError(409, `The request "${request.words}" is ${request.state} already.`);
+    // GitHub's merge can settle the request before the agent says what came of it. Its result is then still the better one.
+    const byMerge = request.state === "settled" && request.pullRequests.length > 0 &&
+      withPullRequests(request.pullRequests, pullRequests).every((pull) => pull.state === "merged");
+    if (!requestIsOpen(request) && !byMerge) throw new CatervasError(409, `The request "${request.words}" is ${request.state} already.`);
     const words = result.trim();
     if (words === "") throw new CatervasError(400, "Give the result: one or two sentences on what came of the request, with its links.");
     if (words.length > MAX_RESULT) throw new CatervasError(400, `Keep the result to ${MAX_RESULT} characters.`);
+    if (byMerge) {
+      const told = { ...request, result: words };
+      this.store.updateThreadRequest(told);
+      this.host.changed(agentId, sessionId);
+      return told;
+    }
     const facts = this.host.liveFacts(agentId, sessionId);
     if (facts.asking) {
       throw new CatervasError(409, "A question or an approval waits for the person in this thread. Settle the request after the person answers.");
