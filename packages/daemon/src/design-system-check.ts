@@ -1,3 +1,4 @@
+import { examplesOf, unknownImports } from "./design-system-react.js";
 import { designCss, fontFamilyName, isCodeEntry, slugOf, type DesignEntry } from "./design-system.js";
 
 /*
@@ -38,8 +39,11 @@ function namesOf(entries: DesignEntry[]): Set<string> {
   return names;
 }
 
-function unknownIn(entry: DesignEntry, names: Set<string>): string[] {
-  const html = words(entry.data.html);
+/** The markup of an item: its HTML, or its React code, and its examples. */
+const markupOf = (entry: DesignEntry): string => [words(entry.data.html), words(entry.data.react), ...examplesOf(entry.data).map((each) => each.code)].join("\n");
+
+function unknownIn(entry: DesignEntry, names: Set<string>, entries: DesignEntry[]): string[] {
+  const html = markupOf(entry);
   const code = [withoutNotes(words(entry.data.css)), html, words(entry.data.js)].join("\n");
   // A name the code gives a value itself is its own.
   const made = new Set([...code.matchAll(/(--ds-[\w-]+)["'`]?\s*[:,]\s*[^)]/g)].filter((match) => !/var\(\s*$/.test(code.slice(0, match.index))).map((match) => match[1]!));
@@ -48,12 +52,13 @@ function unknownIn(entry: DesignEntry, names: Set<string>): string[] {
   for (const match of code.matchAll(/var\(\s*(--ds-[\w-]+)\s*(,)?/g)) if (!match[2] && !names.has(match[1]!) && !made.has(match[1]!)) found.add(match[1]!);
   for (const match of code.matchAll(/(?<![\w-])(ds-text-[\w-]+)/g)) if (!names.has(match[1]!) && !code.includes(`.${match[1]!}`)) found.add(match[1]!);
   for (const match of html.matchAll(/\bsrc=(["'])\s*asset:([^"']+)\1/gi)) if (!names.has(`asset:${slugOf(match[2]!)}`)) found.add(`asset:${match[2]!.trim()}`);
+  for (const each of unknownImports(entry, entries)) found.add(each);
   return [...found].slice(0, 40);
 }
 
 /** The names an item's code uses that the design system does not have, each once. */
 export function unknownNames(entry: DesignEntry, entries: DesignEntry[]): string[] {
-  return unknownIn(entry, namesOf(entries));
+  return unknownIn(entry, namesOf(entries), entries);
 }
 
 /** A colour in one way of writing it, "r,g,b,a", or null when it is not written as numbers. */
@@ -87,9 +92,11 @@ export function namesOutside(entry: DesignEntry, entries: DesignEntry[]): { colo
     if (each.section === "typography") for (const family of words(each.data.family).split(",")) fonts.add((fontFamilyName(family) ?? "").toLowerCase());
     if (each.section === "assets" && each.data.kind === "font") fonts.add((fontFamilyName(each.data.family) ?? "").toLowerCase());
   }
-  const html = words(entry.data.html);
+  const html = markupOf(entry);
   const rules = [
     words(entry.data.css),
+    // The styles of React code, such as style={{ color: "#f00" }}.
+    words(entry.data.react),
     ...[...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]!),
     ...[...html.matchAll(/\bstyle\s*=\s*(["'])([\s\S]*?)\1/gi)].map((match) => match[2]!),
     // A drawing's own fields, such as fill="#f00".
@@ -110,7 +117,7 @@ export function namesOutside(entry: DesignEntry, entries: DesignEntry[]): { colo
         else colours.set(key, { value: colour.toLowerCase().length === 4 && colour.startsWith("#") ? `#${[...colour.slice(1).toLowerCase()].map((digit) => digit + digit).join("")}` : colour.toLowerCase(), count: 1 });
       }
     }
-    const list = /^font-family$/i.test(field!) ? value : /^font$/i.test(field!) ? (/[\d.]+(?:px|rem|em|%)(?:\s*\/\s*[\w.%]+)?\s+(.+)$/i.exec(value)?.[1] ?? "") : "";
+    const list = /^font-?family$/i.test(field!) ? value : /^font$/i.test(field!) ? (/[\d.]+(?:px|rem|em|%)(?:\s*\/\s*[\w.%]+)?\s+(.+)$/i.exec(value)?.[1] ?? "") : "";
     const family = list.startsWith("var(") ? null : fontFamilyName(list);
     if (family && !COMMON_FONTS.has(family.toLowerCase()) && !fonts.has(family.toLowerCase())) other.set(family.toLowerCase(), family);
   }
@@ -139,7 +146,7 @@ export function checksOf(entries: DesignEntry[]): DesignChecks {
   const broken: Record<string, string[]> = {};
   for (const entry of entries) {
     if (!isCodeEntry(entry)) continue;
-    const found = unknownIn(entry, names);
+    const found = unknownIn(entry, names, entries);
     if (found.length > 0) broken[entry.id] = found;
   }
   return { fonts: [...fonts.values()], names: broken };

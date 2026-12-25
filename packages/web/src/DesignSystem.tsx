@@ -37,6 +37,11 @@ import {
   fontFaces,
   inkOn,
   isEmpty,
+  examplesOf,
+  partsOf,
+  usersOf,
+  withShownAt,
+  type DesignExample,
   openCommentsOn,
   SECTIONS,
   sectionInfo,
@@ -119,7 +124,7 @@ function OneDesignSystem({ group, systemId, onBack }: { group: GroupView; system
       if (response.status === 404) return back.current(data?.error ?? "That design system is no longer in this workspace.", true);
       if (!response.ok) throw new Error(data?.error ?? "Something went wrong.");
       stamp.current = (data as DesignSystemView).stamp;
-      setView(data as DesignSystemView);
+      setView({ ...(data as DesignSystemView), entries: withShownAt((data as DesignSystemView).entries) });
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -1547,7 +1552,7 @@ function SheetHeader({ children, onClose }: { children: ReactNode; onClose: () =
 }
 
 /** A component, animation or mockup at full size: its look and width, comments on spots, its notes and its code. */
-function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose, onEdit, onLay, onChanged, onProblem, onAsk }: Shared & { entry: DesignEntry; onOpen: (entry: DesignEntry) => void; onClose: () => void; onEdit: () => void; onLay: () => void }) {
+function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose, onEdit, onLay, onChanged, onAsk }: Shared & { entry: DesignEntry; onOpen: (entry: DesignEntry) => void; onClose: () => void; onEdit: () => void; onLay: () => void }) {
   const [theme, setTheme] = useState<PreviewTheme>(startTheme);
   const [device, setDevice] = useState<DeviceWidth>("fit");
   const [run, setRun] = useState(entry.section === "animations" ? 0 : 1);
@@ -1558,6 +1563,8 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
   const [scale, setScale] = useState(1);
   const [panel, setPanel] = useState(true);
   const [scriptProblem, setScriptProblem] = useState<string | null>(null);
+  /** What did not work, said here, as this panel covers the place where the screen says it. */
+  const [problem, onProblem] = useState<string | null>(null);
   const canvas = canvasOf(entry);
   const open = view.comments.filter((comment) => comment.target === entry.id && comment.parentId === null && comment.state === "open");
   // What the item is comes first, and its comments where people left some.
@@ -1568,6 +1575,9 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
   // A mockup is made for a width of its own, such as a phone's, which Fit shows.
   const ownWidth = typeof entry.data.width === "number" ? entry.data.width : entry.section === "mockups" ? 1280 : null;
   const width = canvas ? canvas.width : (deviceWidth ?? ownWidth);
+  const examples = examplesOf(entry);
+  const [example, setExample] = useState<string | null>(null);
+  const oneExample = examples.some((each) => each.name === example) ? example : null;
   const fixedHeight = entry.section === "mockups" ? (typeof entry.data.height === "number" ? entry.data.height : 800) : null;
   const remove = async () => {
     try {
@@ -1628,6 +1638,9 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
             ))}
           </div>
         )}
+        {examples.length > 1 && (
+          <Chooser look="quiet" label="Example" value={oneExample ?? ""} onChange={(name) => setExample(name === "" ? null : name)} choices={[{ value: "", name: `All ${examples.length} examples` }, ...examples.map((each) => ({ value: each.name, name: each.name }))]} />
+        )}
         {resizable && (
           <Button dense variant="plain" aria-pressed={full} onClick={() => setFull(!full)} title={full ? "Shrink it to the space here" : "Show it at its full size, and scroll"}>
             {full ? "Fit" : `${Math.round(scale * 100)}%, show full size`}
@@ -1676,6 +1689,11 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
       </div>
       <div className="flex min-h-0 flex-1 max-md:flex-col">
         <div className="min-h-0 min-w-0 flex-1 overflow-auto bg-sunken p-4 md:p-8">
+          {problem && (
+            <p role="alert" className="mx-auto mb-3 max-w-3xl rounded-lg bg-fail-soft px-3 py-2 text-fail-ink">
+              {problem}
+            </p>
+          )}
           {scriptProblem && (
             <p role="alert" className="mx-auto mb-3 max-w-3xl rounded-lg bg-fail-soft px-3 py-2 text-fail-ink">
               The preview's script failed: {scriptProblem}
@@ -1696,7 +1714,7 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
               ) : canvas ? (
                 <CanvasView base={base} view={view} canvas={canvas} theme={theme} interactive={!commenting} full={full} onScale={full ? undefined : setScale} />
               ) : (
-                <PreviewFrame base={base} entry={entry} theme={theme} run={run} width={width} height={fixedHeight ?? "content"} fit={!full} grow={!full && entry.section !== "mockups"} onScale={full ? undefined : setScale} minHeight={160} onProblem={showProblem} interactive={!commenting} />
+                <PreviewFrame base={base} entry={entry} theme={theme} run={run} example={oneExample} width={width} height={fixedHeight ?? "content"} fit={!full} grow={!full && entry.section !== "mockups"} onScale={full ? undefined : setScale} minHeight={160} onProblem={showProblem} interactive={!commenting} />
               )}
             </div>
             {/* The layer of pins sits above the frame. While commenting, it takes the click to place a new pin. */}
@@ -1751,8 +1769,8 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
             {tab === "comments" && (
               <CommentThreads view={view} base={base} target={entry.id} spot={spot} onSpotUsed={() => setSpot(null)} highlighted={highlighted} onChanged={onChanged} onProblem={onProblem} />
             )}
-            {tab === "about" && <About entry={entry} view={view} />}
-            {tab === "code" && !canvas && <CodeEditor base={base} entry={entry} onChanged={onChanged} onProblem={onProblem} />}
+            {tab === "about" && <About entry={entry} view={view} onOpen={onOpen} />}
+            {tab === "code" && !canvas && <CodeEditor base={base} entry={entry} onChanged={onChanged} />}
           </div>
         </aside>
         )}
@@ -1761,8 +1779,20 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
   );
 }
 
-function About({ entry, view }: { entry: DesignEntry; view: DesignSystemView }) {
+function About({ entry, view, onOpen }: { entry: DesignEntry; view: DesignSystemView; onOpen: (entry: DesignEntry) => void }) {
   const d = entry.data;
+  const parts = partsOf(entry);
+  const madeOf = view.entries.filter((each) => parts?.uses?.includes(each.id));
+  const users = usersOf(entry, view.entries);
+  const links = (items: DesignEntry[]) => (
+    <span className="flex flex-wrap gap-x-3 gap-y-1">
+      {items.map((each) => (
+        <button key={each.id} type="button" className="text-left underline decoration-line-strong underline-offset-2 hover:decoration-ink" onClick={() => onOpen(each)}>
+          {each.name}
+        </button>
+      ))}
+    </span>
+  );
   const canvas = canvasOf(entry);
   const rows: [string, unknown][] = [
     ["Description", d.description],
@@ -1782,10 +1812,36 @@ function About({ entry, view }: { entry: DesignEntry; view: DesignSystemView }) 
             <dd className="whitespace-pre-wrap">{value as string}</dd>
           </div>
         ))}
-      {canvas && (
+      {parts?.props && parts.props.length > 0 && (
+        <div>
+          <dt className="mb-1 text-[12px] text-ink-3">What it takes (props)</dt>
+          <dd>
+            <ul className="divide-y divide-line rounded-lg border border-line">
+              {parts.props.map((prop) => (
+                <li key={prop.name} className="px-2.5 py-1.5">
+                  <span className="flex flex-wrap items-baseline gap-x-2">
+                    <code className="font-mono text-[12px] font-medium">{prop.name}</code>
+                    {prop.required && <span className="text-[11px] text-ink-3">needed</span>}
+                    {prop.default && <span className="text-[11px] text-ink-3">default {prop.default}</span>}
+                  </span>
+                  {prop.type && <code className="block font-mono text-[11px] break-words text-ink-2">{prop.type}</code>}
+                  {prop.about && <span className="block text-[12px] text-ink-2">{prop.about}</span>}
+                </li>
+              ))}
+            </ul>
+          </dd>
+        </div>
+      )}
+      {(canvas || madeOf.length > 0) && (
         <div>
           <dt className="text-[12px] text-ink-3">Made of</dt>
-          <dd>{[...new Set(canvas.placed.map((placed) => view.entries.find((each) => each.id === placed.entry)?.name).filter(Boolean))].join(", ") || "Nothing yet"}</dd>
+          <dd>{canvas ? (canvas.placed.length === 0 ? "Nothing yet" : links(view.entries.filter((each) => canvas.placed.some((placed) => placed.entry === each.id)))) : links(madeOf)}</dd>
+        </div>
+      )}
+      {users.length > 0 && (
+        <div>
+          <dt className="text-[12px] text-ink-3">Used in</dt>
+          <dd>{links(users)}</dd>
         </div>
       )}
       <div>
@@ -1799,26 +1855,65 @@ function About({ entry, view }: { entry: DesignEntry; view: DesignSystemView }) 
   );
 }
 
-const PART_WORDS = { html: "HTML", css: "CSS", js: "Script" } as const;
+const PART_WORDS = { react: "React", html: "HTML", css: "CSS", js: "Script" } as const;
+type CodePart = keyof typeof PART_WORDS;
 
-function CodeEditor({ base, entry, onChanged, onProblem }: { base: string; entry: DesignEntry; onChanged: () => void; onProblem: (words: string | null) => void }) {
-  const [code, setCode] = useState({ html: text(entry.data.html), css: text(entry.data.css), js: text(entry.data.js) });
+/** The examples of a component, each a name and the code that shows it. */
+function ExamplesEditor({ examples, onExamples }: { examples: DesignExample[]; onExamples: (examples: DesignExample[]) => void }) {
+  const change = (index: number, patch: Partial<DesignExample>) => onExamples(examples.map((each, at) => (at === index ? { ...each, ...patch } : each)));
+  return (
+    <fieldset className="space-y-2">
+      <legend className="mb-1 text-[12px] text-ink-3">Examples: its states and kinds, each shown with its name</legend>
+      {examples.map((example, index) => (
+        <div key={index} className="space-y-1.5 rounded-lg border border-line p-2">
+          <div className="flex items-center gap-1">
+            <input className="field h-7" placeholder="Name, such as Main" aria-label={`Name of example ${index + 1}`} value={example.name} onChange={(event) => change(index, { name: event.target.value })} />
+            {example.code !== "" && <CopyButton text={example.code} label={`Copy the code of ${example.name || `example ${index + 1}`}`} words="Copy" />}
+            <Button dense variant="quiet" iconOnly icon={<Trash2 size={13} aria-hidden />} aria-label={`Remove ${example.name || `example ${index + 1}`}`} title="Remove" onClick={() => onExamples(examples.filter((_, at) => at !== index))} />
+          </div>
+          <textarea className="field resize-y py-2 font-mono text-[12px] leading-5" aria-label={`Code of example ${index + 1}`} rows={Math.min(12, Math.max(2, example.code.split("\n").length))} spellCheck={false} value={example.code} onChange={(event) => change(index, { code: event.target.value })} />
+        </div>
+      ))}
+      <Button dense variant="plain" icon={<Plus size={13} aria-hidden />} onClick={() => onExamples([...examples, { name: "", code: "" }])}>
+        Add an example
+      </Button>
+    </fieldset>
+  );
+}
+const filled = (examples: DesignExample[]) => {
+  const kept = examples.filter((each) => each.code.trim() !== "" || each.name.trim() !== "");
+  return kept.length > 0 ? kept : null;
+};
+
+function CodeEditor({ base, entry, onChanged }: { base: string; entry: DesignEntry; onChanged: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const react = partsOf(entry) !== null;
+  // An item in React has no HTML, and seldom a script beside its code.
+  const parts: CodePart[] = react ? ["react", "css", ...(text(entry.data.js) ? (["js"] as const) : [])] : ["html", "css", "js"];
+  const held = () => Object.fromEntries(parts.map((part) => [part, text(entry.data[part])])) as Record<CodePart, string>;
+  const [code, setCode] = useState(held);
+  const [examples, setExamples] = useState(() => examplesOf(entry));
   const [saved, setSaved] = useState(false);
-  useEffect(() => setCode({ html: text(entry.data.html), css: text(entry.data.css), js: text(entry.data.js) }), [entry.changedAt, entry.data.html, entry.data.css, entry.data.js]);
+  // The item as it was read, so that a new reading with the same words does not undo what the person types.
+  useEffect(() => {
+    setCode(held());
+    setExamples(examplesOf(entry));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry.changedAt]);
   const save = async () => {
     try {
-      await call("PUT", `${base}/entries/${entry.id}`, { data: code });
+      await call("PUT", `${base}/entries/${entry.id}`, { data: entry.section === "components" ? { ...code, examples: filled(examples) } : code });
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
-      onProblem(null);
+      setProblem(null);
       onChanged();
     } catch (error) {
-      onProblem((error as Error).message);
+      setProblem((error as Error).message);
     }
   };
   return (
     <div className="space-y-3">
-      {(["html", "css", "js"] as const).map((part) => (
+      {parts.map((part) => (
         <div key={part}>
           <div className="mb-1 flex min-h-7 items-center gap-1 text-[12px] text-ink-3">
             <Code2 size={12} aria-hidden />
@@ -1840,7 +1935,14 @@ function CodeEditor({ base, entry, onChanged, onProblem }: { base: string; entry
           />
         </div>
       ))}
-      <div className="flex justify-end">
+      {entry.section === "components" && <ExamplesEditor examples={examples} onExamples={setExamples} />}
+      {/* Always in sight, with why the code did not save beside it. */}
+      <div className="sticky -bottom-3 -mx-3 -mb-3 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-panel px-3 py-2">
+        {problem && (
+          <p role="alert" className="basis-full rounded-lg bg-fail-soft px-3 py-2 text-fail-ink">
+            {problem}
+          </p>
+        )}
         <Button dense variant="primary" onClick={() => void save()}>
           {saved ? "Saved" : "Save and run"}
         </Button>
@@ -1858,6 +1960,7 @@ interface FieldSpec {
   options?: string[];
 }
 
+const REACT_FIELD: FieldSpec = { key: "react", label: "React", kind: "code", hint: "TSX or JSX, with its imports and exports. Leave it empty to write HTML." };
 const ENTRY_FIELDS: Partial<Record<DesignSection, FieldSpec[]>> = {
   colours: [
     { key: "light", label: "Light look", kind: "colour", hint: "A CSS colour, such as #1F6FEB" },
@@ -1899,7 +2002,8 @@ const ENTRY_FIELDS: Partial<Record<DesignSection, FieldSpec[]>> = {
   components: [
     { key: "description", label: "What it is", kind: "area" },
     { key: "usage", label: "When to use it", kind: "area" },
-    { key: "html", label: "HTML", kind: "code", hint: "Show its states side by side. Use var(--ds-color-NAME) and the other values." },
+    REACT_FIELD,
+    { key: "html", label: "HTML", kind: "code", hint: "Use var(--ds-color-NAME) and the other values." },
     { key: "css", label: "CSS", kind: "code" },
     { key: "js", label: "Script", kind: "code" },
   ],
@@ -1908,6 +2012,7 @@ const ENTRY_FIELDS: Partial<Record<DesignSection, FieldSpec[]>> = {
     { key: "duration", label: "Duration", kind: "text", hint: "Such as 240ms" },
     { key: "easing", label: "Easing", kind: "text", hint: "Such as cubic-bezier(0.2, 0, 0, 1)" },
     { key: "trigger", label: "What starts it", kind: "text" },
+    REACT_FIELD,
     { key: "html", label: "HTML", kind: "code" },
     { key: "css", label: "CSS", kind: "code" },
     { key: "js", label: "Script", kind: "code" },
@@ -1916,6 +2021,7 @@ const ENTRY_FIELDS: Partial<Record<DesignSection, FieldSpec[]>> = {
     { key: "description", label: "What screen it is", kind: "area" },
     { key: "width", label: "Width", kind: "number", hint: "In pixels, such as 1280 or 390" },
     { key: "height", label: "Height", kind: "number", hint: "In pixels" },
+    REACT_FIELD,
     { key: "html", label: "HTML", kind: "code" },
     { key: "css", label: "CSS", kind: "code" },
     { key: "js", label: "Script", kind: "code" },
@@ -1964,7 +2070,10 @@ function EditorSheet({ view, base, section, id, kind: newKind, onClose, onSaved,
   const entry = id ? view.entries.find((each) => each.id === id) : undefined;
   const form = section === "overview" || section === "voice";
   const kind = section === "animations" ? (entry ? motionKindOf(entry) : (newKind ?? null)) : null;
-  const fields = (form ? FORM_FIELDS[section] : kind ? MOTION_FIELDS[kind] : ENTRY_FIELDS[section]) ?? [];
+  const fields = ((form ? FORM_FIELDS[section] : kind ? MOTION_FIELDS[kind] : ENTRY_FIELDS[section]) ?? []).filter(
+    // An item keeps the one way it is written in: React, or HTML and a script.
+    (field) => !entry || !isCodeEntry(entry) || (partsOf(entry) ? field.key !== "html" && (field.key !== "js" || text(entry.data.js) !== "") : field.key !== "react"),
+  );
   const startValues = useMemo(() => {
     const source = form ? view.sections[section].data : (entry?.data ?? {});
     return Object.fromEntries(fields.map((field) => {
@@ -1979,6 +2088,7 @@ function EditorSheet({ view, base, section, id, kind: newKind, onClose, onSaved,
   const [examples, setExamples] = useState<{ poor: string; good: string; why: string }[]>(() =>
     section === "voice" ? ((view.sections.voice.data.examples as { poor?: string; good: string; why?: string }[] | undefined) ?? []).map((each) => ({ poor: each.poor ?? "", good: each.good, why: each.why ?? "" })) : [],
   );
+  const [shown, setShown] = useState<DesignExample[]>(() => (entry ? examplesOf(entry) : []));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const info = sectionInfo(section);
@@ -1993,6 +2103,7 @@ function EditorSheet({ view, base, section, id, kind: newKind, onClose, onSaved,
       else out[field.key] = value === "" ? null : value;
     }
     if (kind) out.kind = kind;
+    if (section === "components") out.examples = filled(shown);
     if (section === "voice") out.examples = examples.filter((each) => each.good.trim() !== "").map((each) => ({ poor: each.poor.trim(), good: each.good.trim(), why: each.why.trim() || null }));
     return out;
   };
@@ -2055,6 +2166,7 @@ function EditorSheet({ view, base, section, id, kind: newKind, onClose, onSaved,
           {fields.map((field) => (
             <FieldInput key={field.key} field={field} value={values[field.key] ?? ""} onChange={(value) => setValues({ ...values, [field.key]: value })} />
           ))}
+          {section === "components" && <ExamplesEditor examples={shown} onExamples={setShown} />}
           {section === "voice" && (
             <fieldset className="space-y-2">
               <legend className="mb-1 text-[12px] text-ink-3">Examples of poor and good text</legend>

@@ -159,7 +159,7 @@ describe("the Design System's tools", () => {
     });
     expect(canvas.data!.saved).toEqual(["Start screen"]);
     const missing = await tool("write_design_system", { section: "mockups", items: [{ name: "Empty" }] });
-    expect(missing.data!.problems).toEqual([expect.stringMatching(/needs its HTML, or components placed on a canvas/)]);
+    expect(missing.data!.problems).toEqual([expect.stringMatching(/needs its code, as react or html, or components placed on a canvas/)]);
     const read = await tool("read_design_system", { section: "components" });
     expect((read.data!.items as { html: string }[])[0]!.html).toContain("<button");
   });
