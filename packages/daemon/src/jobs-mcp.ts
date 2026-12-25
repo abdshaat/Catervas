@@ -46,8 +46,8 @@ const TOOLS: readonly McpTool[] = [
       properties: {
         loop_id: { type: "string", description: "The id of the loop to change, from list_loops. Leave it out to write a new loop." },
         name: { type: "string", description: "A short name, in a few words." },
-        work: { type: "string", description: 'What you do in one round, as an instruction to yourself, such as "Take the most urgent card in To do and do it."' },
-        go_on: { type: "string", description: 'The yes-or-no question you answer after each round, where yes means there is more to do, such as "Are there still cards in To do?"' },
+        work: { type: "string", description: 'What you do in one round, as an instruction to yourself, such as "Take the oldest open issue and fix it."' },
+        go_on: { type: "string", description: 'The yes-or-no question you answer after each round, where yes means there is more to do, such as "Is there still an open issue?"' },
         rounds: { type: "integer", description: "How many rounds it goes before it asks the person whether to go on. Leave it out to follow Settings." },
         minutes: { type: "integer", description: "How many minutes of work before it asks the person whether to go on. Leave it out to follow Settings." },
         conversations: { type: "string", enum: ["each", "one"], description: '"each" (the default for a new loop) gives each round a new conversation, "one" keeps all rounds in one. Leave it out to keep it.' },

@@ -22,7 +22,9 @@ describe("the second sidebar with the open agent's conversations", () => {
 
   it("lists the conversations as the header's menu does, with a search box, New chat and a way to hide it", () => {
     const column = read("ConversationSidebar.tsx");
-    expect(column).toContain("conversationGroups(all, query, new Date(), showOlder)");
+    expect(column).toContain("conversationGroups(folded.shown, query, new Date(), showOlder)");
+    // The rounds of a loop are folded, except in a search, which looks through all of them.
+    expect(column).toContain('query.trim() === "" ? foldRounds(all)');
     expect(column).toContain('aria-label={`Conversations with ${agent.name}`}');
     expect(column).toMatch(/aria-label=\{`New thread with \$\{agent\.name\}`\}[\s\S]*?newChatWith\(agent\)/);
     expect(column).toMatch(/aria-label="Hide the conversations" onClick=\{\(\) => chooseHistory\(false\)\}/);

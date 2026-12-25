@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buttonTitle, conversationGroups, isWorking, NEWEST_SHOWN, shownSessions, type ListedSession } from "../src/conversationMenu.js";
+import { buttonTitle, conversationGroups, foldRounds, isWorking, NEWEST_SHOWN, shownSessions, type ListedSession } from "../src/conversationMenu.js";
 
 const now = new Date(2026, 10, 25, 15, 0);
 const at = (day: number, hour = 12) => new Date(2026, 10, day, hour).getTime();
@@ -132,5 +132,27 @@ describe("the words on the button that opens the menu", () => {
   it("says New conversation for one without a title yet, or when none is open", () => {
     expect(buttonTitle([session("a", at(25), "done", null)], "a")).toBe("New conversation");
     expect(buttonTitle([session("a", at(25))], null)).toBe("New conversation");
+  });
+});
+
+describe("the rounds of a loop in the list of conversations", () => {
+  const round = (id: string, number: number, runId = "run_1", status: ListedSession["status"] = "done") => ({
+    ...session(id, at(25, number), status, `Fix the issues, round ${number} · 25 Nov`),
+    job: { runId, name: "Fix the issues" },
+  });
+
+  it("folds a run's earlier rounds under its newest one, and leaves every other conversation alone", () => {
+    const list = [session("chat", at(25)), round("r1", 1), round("r2", 2), round("r3", 3), round("other", 1, "run_2")];
+    const { shown, earlier } = foldRounds(list);
+    expect(shown.map((each) => each.id)).toEqual(["chat", "r3", "other"]);
+    expect(earlier.get("r3")!.map((each) => each.id)).toEqual(["r2", "r1"]);
+    expect(earlier.has("other")).toBe(false);
+  });
+
+  it("keeps the round that the agent is busy in on top, and does not fold the passes of a job", () => {
+    const { shown } = foldRounds([round("r1", 1, "run_1", "working"), round("r2", 2)]);
+    expect(shown.map((each) => each.id)).toEqual(["r1"]);
+    const passes = [1, 2].map((number) => ({ ...session(`p${number}`, at(25, number), "done", "Reports · 25 Nov"), job: { runId: "run_3", name: "Reports" } }));
+    expect(foldRounds(passes).shown).toHaveLength(2);
   });
 });

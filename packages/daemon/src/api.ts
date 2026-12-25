@@ -838,9 +838,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.post<{ Params: LoopParams }>("/api/agents/:id/loops/:loop/start", async (request, reply) =>
     reply.code(202).send(manager.loops.start(request.params.id, request.params.loop)),
   );
-  routes.post<{ Params: LoopParams }>("/api/agents/:id/loops/:loop/stop", async (request) =>
-    manager.loops.stop(request.params.id, request.params.loop, z.object({ now: z.boolean().optional() }).parse(request.body ?? {}).now === true),
-  );
+  // Stop after the round under way, at once with "now", or take a Stop back with "undo".
+  routes.post<{ Params: LoopParams }>("/api/agents/:id/loops/:loop/stop", async (request) => {
+    const { now, undo } = z.object({ now: z.boolean().optional(), undo: z.boolean().optional() }).parse(request.body ?? {});
+    if (undo) return manager.loops.keepGoing(request.params.id, request.params.loop);
+    return manager.loops.stop(request.params.id, request.params.loop, now === true);
+  });
+
   // Templates to start a loop from: the workspace's own, saved from a loop, and the built-in ones.
   type TemplateParams = { id: string; template: string };
   routes.get<{ Params: Params }>("/api/agents/:id/loop-templates", async (request) => manager.loops.templates(request.params.id));

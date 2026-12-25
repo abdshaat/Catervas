@@ -27,7 +27,7 @@ import type { GitHub, RepositoryCheck } from "./github.js";
 import { WorkspaceItems } from "./items.js";
 import { LoopBook } from "./loop-book.js";
 import { JobBook, type JobAccessNeed, type JobOwner, type JobShelf } from "./job-book.js";
-import { JobRunner, type CodeResult, type SessionChoices } from "./job-runs.js";
+import { JobRunner, type CodeResult, type RunThreadWords, type SessionChoices } from "./job-runs.js";
 import type { ManagerOptions } from "./manager.js";
 import type { GroupView, Holder, RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 import type { ManagerViews } from "./manager-views.js";
@@ -47,7 +47,7 @@ export interface WorkspaceAgents {
   /** Every thread of a workspace's agents with its requests, for its export (threads, 19 December 2026). */
   threadsOf?(groupId: string): ExportThread[];
   /** A run's conversation opened or ended, for its one request (job-runs.ts runThread). */
-  runThread?(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped"): void;
+  runThread?(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped", words?: RunThreadWords): void;
   /** Open a new thread with an agent and send it the first message, starting a stopped agent first; gives the thread's id. */
   startThread?(agentId: string, title: string, text: string): Promise<string>;
   start(agentId: string): Promise<unknown>;
@@ -220,7 +220,7 @@ export class WorkspaceManager {
           this.store.setSessionTitle(agentId, sessionId, title);
           agents.changed(agentId);
         },
-        ...(agents.runThread && { runThread: (agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped") => agents.runThread!(agentId, sessionId, name, moment) }),
+        ...(agents.runThread && { runThread: (agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped", words?: RunThreadWords) => agents.runThread!(agentId, sessionId, name, moment, words) }),
         prompt: (agentId, sessionId, text) => agents.prompt(agentId, sessionId, text),
         endTurn: (agentId, sessionId) => agents.endTurn(agentId, sessionId),
         say: (agentId, sessionId, message) => agents.append(agentId, sessionId, { type: "error", message }),

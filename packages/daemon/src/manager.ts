@@ -760,7 +760,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         threadsOf: (groupId) =>
           this.workspaceThreads(groupId).map((thread) => ({ agentName: thread.agentName, title: thread.title, createdAt: thread.createdAt, settled: thread.state.settled, requests: thread.requests })),
         startThread: (agentId, title, text) => this.startThread(agentId, title, text),
-        runThread: (agentId, sessionId, name, moment) => this.threads.runMoment(agentId, sessionId, name, moment),
+        runThread: (agentId, sessionId, name, moment, words) => this.threads.runMoment(agentId, sessionId, name, moment, words),
         start: (agentId) => this.start(agentId),
         stop: (agentId) => this.stop(agentId),
         restart: (agentId) => this.restart(agentId),

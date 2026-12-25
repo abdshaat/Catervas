@@ -667,6 +667,14 @@ function AgentPage({
   // push the last ones out of sight, so on a middling screen only the open tab and that one keep theirs.
   const tight = tab === "chat" && tabList.some(isAccountTab);
   const tabPill = useSlidingPill(tabs, tab);
+  // On a narrow screen the row of tabs scrolls, and the open tab must be in sight.
+  useEffect(() => {
+    const row = tabs.current;
+    const chosen = row?.querySelector<HTMLElement>(`#tab-${tab}`);
+    if (!row || !chosen) return;
+    const inSight = chosen.offsetLeft >= row.scrollLeft && chosen.offsetLeft + chosen.offsetWidth <= row.scrollLeft + row.clientWidth;
+    if (!inSight) row.scrollLeft = chosen.offsetLeft - (row.clientWidth - chosen.offsetWidth) / 2;
+  }, [tab]);
   const tabPanel = useFadeOnChange<HTMLDivElement>(tab);
   // An agent whose program refused a message for want of a sign-in says so, instead of a plain "Ready".
   const status: Status =
