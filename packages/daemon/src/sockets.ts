@@ -93,7 +93,8 @@ export function sessionValueFor(token: string): string {
 /**
  * The built-in Identity: the one owner of this Catervas, known by the secret the daemon made when it was first
  * started, in the `Authorization` header, or by the session value worked out from it, in one of the named cookies the
- * browser was given. A cookie that holds the secret itself is not taken.
+ * browser was given, together with the page's own proof (page-key.ts). A cookie that holds the secret itself is not
+ * taken, and a cookie without the proof is not either, because an agent's page on another port can receive it.
  */
 export class OwnerToken implements Identity {
   private readonly session: string;
@@ -101,6 +102,8 @@ export class OwnerToken implements Identity {
   constructor(
     private readonly token: string,
     private readonly cookieNames: string[],
+    /** Whether a call shows the proof that only the dashboard's own page can give. */
+    private readonly pageProven: (call: Call) => boolean,
   ) {
     this.session = sessionValueFor(token);
   }
@@ -108,7 +111,7 @@ export class OwnerToken implements Identity {
   async who(call: Call): Promise<Person | null> {
     const bearer = call.headers.authorization?.replace(/^Bearer\s+/i, "");
     if (sameToken(bearer, this.token)) return { id: DEFAULT_OWNER };
-    return this.cookieNames.some((name) => sameToken(call.cookies[name], this.session)) ? { id: DEFAULT_OWNER } : null;
+    return this.pageProven(call) && this.cookieNames.some((name) => sameToken(call.cookies[name], this.session)) ? { id: DEFAULT_OWNER } : null;
   }
 }
 
