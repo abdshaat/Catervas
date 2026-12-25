@@ -63,7 +63,7 @@ Ask “What needs to happen before release?” in either workspace. All agents i
 - **Schedules and approvals.** Schedule a weekly issue review for one project. Answer an agent’s approval request in the dashboard, on Slack or on Discord.
 - **Agent choice.** Choose Claude Code, Codex or Gemini through Antigravity CLI. Each agent has its own settings, and you can restart it independently.
 
-Catervas is free under the MIT License. Bring your own model key or plan and pay the model provider directly. Run agents as local programs or choose Docker for stronger isolation.
+Catervas is free under the MIT License. Bring your own model key or plan and pay the model provider directly. Gemini runs directly on your computer. Claude Code and Codex can also run in Docker.
 
 ## Get started
 

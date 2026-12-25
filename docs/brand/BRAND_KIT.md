@@ -41,11 +41,11 @@ Never call Catervas a "secure sandbox", never promise a perfect wall (where a wa
 | Umber | `#7A7262` | Cato's edge, around the body and tuft of every Cato on light pages: 4.3 to 1 on Paper and 4.8 on White. Not drawn on dark |
 | Link blue | `#2450C8` on light, `#7FA6FF` on dark | Focus ring and small coloured text |
 
-**Program colours: Cato's body.** Claude Code `#D97757` and Codex `#FFFFFF`. Yellow is Catervas's own and never an agent program's. On light pages every Cato has the Umber edge. A program without a colour of its own gets a quiet grey, `#C9C3B8`.
+**Program colours: Cato's body.** Claude Code `#D97757`, Codex `#FFFFFF` and Gemini `#C9C3B8`. Yellow is Catervas's own and never an agent program's. On light pages every Cato has the Umber edge. A program without a colour of its own gets a quiet grey, `#C9C3B8`.
 
 **Cato's tuft wears the workspace's colour** (see Workspace colours below). Until workspace colours were chosen, the tuft showed one of five agent colours: Mint `#2ECF9A`, Sky `#3FB6FF`, Lilac `#9C7BFF`, Moss `#5E8C1F` and Plum `#8E3B8F` (lightened to `#B76BB8` on dark pages).
 
-**How colour is used.** Places and kinds of things have colours: each place in the sidebar has its coloured symbol, each kind of thing a workspace keeps (pages, spreadsheets, whiteboards, folders) has a symbol in its own colour, and each workspace has its own colour. States keep their own colours, and a state always comes with a word. Catervas yellow belongs to Catervas alone. The main button of a view stays the strongest contrast on the page, Ink on light and Paper on dark, never a bright colour.
+**How colour is used.** Places and kinds of things have colours: each place in the sidebar has its coloured symbol, each kind of thing a workspace keeps (pages, sheets and design systems) has a symbol in its own colour, and each workspace has its own colour. States keep their own colours, and a state always comes with a word. Catervas yellow belongs to Catervas alone. The main button of a view stays the strongest contrast on the page, Ink on light and Paper on dark, never a bright colour.
 
 **Never colour alone.** Wherever a Cato marks an agent, the agent program's name is written beside it at least once, or is its label for the pointer and for screen readers. A workspace's colour always sits beside the workspace's name. The names tell things apart; the colours are a quick extra hint.
 

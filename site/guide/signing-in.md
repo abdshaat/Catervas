@@ -52,7 +52,7 @@ Each ChatGPT sign-in belongs to one agent. Catervas never copies a plan to a sec
 
 Beside each key in the order is a **Test** button. It asks the key's maker for two things, separately: whether the key signs in, and whether the model then calls a tool the way an agent needs. A key can sign in and still fail the second, so Catervas shows both. The result stays with the key until you test it again. A kind of access that Catervas has no test for yet says so, and is never shown as working. A key is only ever sent to its own maker, and it never appears in the result.
 
-An agent has no model key of its own. A request that gives one agent its own key, sign-in or endpoint is refused, however it is sent.
+Add a key or plan in the Model center of the agent that needs it. Other agents do not inherit it.
 
 ### The order, and what happens at a limit
 
