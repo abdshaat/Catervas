@@ -11,13 +11,14 @@ export const RUNNER_PROTOCOL_VERSION = 1;
 
 /**
  * Where an agent's runner can be reached. A local agent uses a Unix socket. An
- * agent in a container uses a network port published to this machine only,
- * and a secret that whoever connects must present first. A WebSocket is
+ * agent in a container uses a network port published to this machine only.
+ * Whoever connects must present a secret first. A WebSocket is
  * guarded by a secret in the same way; it is for a host that can reach a
- * container only over the web.
+ * container only over the web. A Unix socket without a secret is one of a
+ * runner that started before sockets asked for it, and still runs.
  */
 export type RunnerAddress =
-  | { kind: "unix"; path: string }
+  | { kind: "unix"; path: string; token?: string }
   | { kind: "tcp"; host: string; port: number; token: string }
   | { kind: "ws"; host: string; port: number; token: string };
 
@@ -34,7 +35,7 @@ export type McpServerSpec =
  */
 export const CONVERSATION_PLACEHOLDER = "{{catervas-conversation}}";
 
-/** Written by the daemon, read by the runner when it starts. */
+/** Written by the daemon, read by the runner when it starts. The runner then deletes it, because it holds secrets. */
 export interface RunnerLaunch {
   agentId: string;
   harnessId: string;
