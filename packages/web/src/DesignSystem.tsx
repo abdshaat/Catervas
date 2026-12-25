@@ -9,6 +9,7 @@ import { DesignSystemSymbol } from "./placeSymbols";
 import { PagePath } from "./PagePath";
 import { CopyButton } from "./CopyButton";
 import { ItemMenu } from "./ItemMenu";
+import { when } from "./pageVersions";
 import { store, useCatervas } from "./store";
 import { useThemeMode } from "./themeMode";
 import { artifactsOf } from "./workspaceItems";
@@ -1542,7 +1543,7 @@ function Layer({ label, wide = false, side = true, onClose, children }: { label:
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`sheet-in relative flex flex-col overflow-hidden bg-panel shadow-[var(--shadow-pop)] focus:outline-none ${
+        className={`sheet-in relative flex flex-col overflow-hidden bg-panel shadow-[var(--shadow-pop)] !outline-none ${
           side ? `h-full w-full border-l border-line ${wide ? "md:w-[min(760px,100vw)]" : "md:w-[min(460px,100vw)]"}` : "h-full w-full md:h-[min(92vh,960px)] md:max-w-[1400px] md:rounded-xl md:border md:border-line"
         }`}
       >
@@ -1637,7 +1638,7 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-2">
         <ThemeToggle theme={theme} onTheme={setTheme} />
         {!canvas && (
-          <div role="radiogroup" aria-label="Width" className="flex rounded-lg border border-line p-0.5">
+          <div role="radiogroup" aria-label="Width" className="flex max-sm:hidden rounded-lg border border-line p-0.5">
             {DEVICE_WIDTHS.map((each) => (
               <button
                 key={each.id}
@@ -1673,7 +1674,7 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
             setPanel(true);
           }}
         >
-          {commenting ? "Click a spot to comment" : "Comment on a spot"}
+          {commenting ? "Click a spot to comment" : <span className="max-sm:sr-only">Comment on a spot</span>}
         </Button>
         <span className="ml-auto flex items-center gap-1">
           {entry.section === "mockups" && (
@@ -1873,8 +1874,8 @@ function About({ entry, view, onOpen }: { entry: DesignEntry; view: DesignSystem
       <div>
         <dt className="text-[12px] text-ink-3">Last changed</dt>
         <dd>
-          {new Date(entry.changedAt).toLocaleString()}
-          {entry.changedBy ? ` by ${entry.changedBy}` : ""}
+          {when(entry.changedAt)}
+          {entry.changedBy ? `, by ${entry.changedBy}` : ""}
         </dd>
       </div>
     </dl>

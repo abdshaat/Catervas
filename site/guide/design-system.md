@@ -145,7 +145,7 @@ Each component and mockup shows a small live preview on its card. An animation s
 Press the arrows on a card to open it at full size. There you can:
 
 - Choose **Light** or **Dark**.
-- Choose the width: **Own size**, **Phone**, **Tablet** or **Desktop**. A preview that is wider than the space is made smaller to fit. Press the percentage to see it at full size.
+- Choose the width: **Own size**, **Phone**, **Tablet** or **Desktop**. A preview that is wider than the space is made smaller to fit. Press the percentage to see it at full size. On a phone, the preview has the width of the phone.
 - Hide the panel on the right to give the preview more room.
 - Go to the item before or after with the arrows at the top.
 - Read **About** for what the item is and when to use it.
