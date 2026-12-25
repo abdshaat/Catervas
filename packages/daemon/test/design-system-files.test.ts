@@ -129,7 +129,8 @@ describe("a file of the project that changed after its item was saved", () => {
     put("public/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>');
     put("public/shop.png", Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     put("src/index.css", ":root { --ink: #111; }");
-    await write("components", [{ name: "Button", files: { react: "src/ui/button.tsx", css: "src/ui/button.css" } }, { name: "Note", html: "<p>Note</p>" }]);
+    const saved = await write("components", [{ name: "Button", files: { react: "src/ui/button.tsx", css: "src/ui/button.css" }, examples: [{ name: "Main", code: "<Button />" }] }, { name: "Note", html: "<p>Note</p>" }]);
+    expect(saved.saved).toEqual(["Button", "Note"]);
     await write("assets", [{ name: "Logo", kind: "logo", files: { file: "public/logo.svg" } }, { name: "Shop", kind: "picture", files: { file: "public/shop.png" } }]);
     await tool("edit_artifact", { artifact: systemId, section: "overview", fields: { summary: "A shop.", files: { styles: "src/index.css" } } });
   };
@@ -163,7 +164,7 @@ describe("a file of the project that changed after its item was saved", () => {
     const parts = [1, 2, 3, 4, 5, 6, 7].map((n) => `part${n}`);
     for (const part of parts) put(`src/${part}.ts`, `export const ${part} = 1;\n`);
     put("src/All.tsx", `${parts.map((part) => `import { ${part} } from "./${part}";`).join("\n")}\nexport const All = () => <b>{${parts.join(" + ")}}</b>;\n`);
-    await write("components", [{ name: "All", files: { react: "src/All.tsx" } }]);
+    await write("components", [{ name: "All", files: { react: "src/All.tsx" }, examples: [{ name: "Main", code: "<All />" }] }]);
     for (const part of parts) put(`src/${part}.ts`, `export const ${part} = 2;\n`);
     expect((await read()).changedInProject).toEqual(["All: src/part1.ts, src/part2.ts, src/part3.ts, src/part4.ts, src/part5.ts and 2 more"]);
   });
