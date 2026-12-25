@@ -106,6 +106,32 @@ describe("a workspace's documents and spreadsheets in the dashboard", () => {
     expect(groups.find((g) => g.id === website.id)!.items).toEqual([]);
   });
 
+  it("rejects malformed editor blocks without changing the saved page", async () => {
+    const doc = await client.call<WorkspaceItem>("POST", `/api/groups/${billing.id}/items`, {
+      kind: "page",
+      name: "Editor draft",
+    });
+    const path = `/api/items/${doc.id}`;
+    const saved = await client.call<WorkspaceItem>("PUT", `${path}/content`, {
+      revision: 1,
+      content: { markdown: "Keep this", blocks: null },
+    });
+    for (const block of [
+      null,
+      { type: "paragraph", children: [null] },
+      { type: "paragraph", content: [null] },
+      { type: "table", content: { type: "tableContent", rows: [{ cells: [null] }] } },
+      { type: "paragraph", content: [{ type: "text", text: "Missing styles" }] },
+    ]) {
+      await expect(client.call("PUT", `${path}/content`, {
+        revision: saved.revision,
+        content: { markdown: "Invalid", blocks: [block] },
+      })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(await client.call("GET", path)).toMatchObject({ revision: saved.revision, content: saved.content });
+    await client.call("DELETE", path);
+  });
+
   it("refuses a save that started from an older revision", async () => {
     const doc = await client.call<WorkspaceItem>("POST", `/api/groups/${billing.id}/items`, {
       kind: "page",
