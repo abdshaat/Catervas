@@ -8,6 +8,7 @@
  */
 
 import { markdownHeading } from "@catervas/core";
+import { atOnce } from "./asker.js";
 
 /** One part of a page: a heading and everything under it until the next heading of the same or a higher level. */
 export interface PageSection {
@@ -156,13 +157,19 @@ function quote(text: string, words: string[]): string {
  * counts for more than one in its text, and a page whose lines hold several of the words together comes before one
  * where they are scattered. A word matches the start of a word in the page, so "invoice" finds "invoices".
  */
-export function searchPages(pages: SearchablePage[], query: string): { words: string[]; found: PageFound[] } {
+export function searchPages(pages: Iterable<SearchablePage>, query: string): { words: string[]; found: PageFound[] } {
+  return atOnce(searchSteps(pages, query));
+}
+
+/** The same search, one page for each step. */
+export function* searchSteps(pages: Iterable<SearchablePage>, query: string): Generator<undefined, { words: string[]; found: PageFound[] }> {
   const words = searchWords(query);
   if (words.length === 0) return { words, found: [] };
   const pattern = (word: string) => new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "iu");
   const patterns = words.map(pattern);
   const found: PageFound[] = [];
   for (const page of pages) {
+    yield;
     const inName = patterns.map((each) => each.test(page.name) || each.test(page.path));
     const hits: { at: number; text: string; count: number }[] = [];
     const inText = words.map(() => false);

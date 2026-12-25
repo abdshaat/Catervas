@@ -9,6 +9,7 @@ import { CatervasError } from "./errors.js";
 import { ARTIFACT_TOOL_NAMES, ARTIFACT_TOOLS, callArtifactTool, DESIGN_CODE_HELP, DESIGN_FIELDS_HELP, DESIGN_ITEMS_HELP, type ArtifactDesignSystem } from "./artifact-tools.js";
 import { fileSafe } from "./workspace-export.js";
 import { kindName, type WorkspaceItems } from "./items.js";
+import { inTurns } from "./asker.js";
 import { registerMcpServer, type McpTool } from "./mcp-server.js";
 import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
@@ -1085,7 +1086,7 @@ async function callTool(
     }
     case "search_pages": {
       const asked = text(args, "words", true) ?? text(args, "query", true) ?? "";
-      const { words, found } = items.searchPages(groupId, asked);
+      const { words, found } = await inTurns(items.searchSteps(groupId, asked));
       if (words.length === 0) throw new CatervasError(400, 'Say which words to look for, such as {"words": "refund policy"}.');
       const shown = found.slice(0, SEARCH_LIMITS.results);
       const systems = shown.some((each) => each.kind === "design_system");

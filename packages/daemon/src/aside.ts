@@ -30,7 +30,14 @@ export interface AsideOptions {
   waiting: number;
 }
 
+/** A thread of that program, which hears the time also while the work runs. It ends the program when Catervas is gone. */
+const WATCH = `setInterval(() => {
+  try { if (process.ppid === ${process.pid}) { process.kill(${process.pid}, 0); return; } } catch {}
+  process.kill(process.pid, "SIGKILL");
+}, 2000);`;
+
 const programOf = ({ module, work, most }: AsideOptions) => `
+new (require("node:worker_threads").Worker)(${JSON.stringify(WATCH)}, { eval: true, resourceLimits: { maxOldGenerationSizeMb: 16 } }).unref();
 const made = import(${JSON.stringify(pathToFileURL(fileURLToPath(module)).href)});
 made.catch(() => undefined);
 process.on("disconnect", () => process.exit(0));

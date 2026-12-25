@@ -1,7 +1,8 @@
+import { atOnce } from "./asker.js";
 import { EventEmitter } from "node:events";
 import { DEFAULT_OWNER } from "@catervas/core";
 import { CatervasError } from "./errors.js";
-import { holdsNothing, nearestPassage, searchPages, searchWords, useWhenOf, type KnowledgePage, type PageFound, type SearchablePage } from "./page-search.js";
+import { holdsNothing, nearestPassage, searchSteps, searchWords, useWhenOf, type KnowledgePage, type PageFound, type SearchablePage } from "./page-search.js";
 import { newId } from "./names.js";
 import type { ItemRecord, Store } from "./store.js";
 import type { PageChange, VersionInfo } from "./page-store.js";
@@ -1369,8 +1370,17 @@ export class WorkspaceItems extends EventEmitter<{
    * paths. Only each page's first two blocks are read, so this is quick enough for every conversation's first message:
    * about 50 milliseconds for 500 pages.
    */
-  /** How long each knowledge page is and whether it holds anything yet, as measured for one revision of it. */
-  private readonly knowledgeSizes = new Map<string, { stamp: string; characters: number; empty: boolean }>();
+  /** When to use each knowledge page, how long it is and whether it holds anything yet, as read for one revision of it. */
+  private readonly knowledgeSizes = new Map<string, { stamp: string; useWhen: string; characters: number; empty: boolean }>();
+
+  private markdownIfAny(id: string, blocks?: PageBlock[]): string | null {
+    try {
+      return blocksToMarkdown(blocks ?? this.store.pages.blocks(id));
+    } catch (error) {
+      console.error(`The page ${id} cannot be written as Markdown:`, error);
+      return null;
+    }
+  }
 
   knowledgePages(groupId: string): KnowledgePage[] {
     // Since 20 December 2026 the knowledge pages are the guides of the Context center; a guide with no "Use when"
@@ -1381,24 +1391,25 @@ export class WorkspaceItems extends EventEmitter<{
     const found: KnowledgePage[] = [];
     // Only a page whose first blocks hold the words "use when" can be a knowledge page, so only those are turned into
     // Markdown; and only the first line matters.
-    const first = this.store.pages.firstBlocksIn(groupId, 2);
+    let first: Map<string, PageBlock[]> | null = null;
     const read = this.store.pages.agentReadTimesIn(groupId);
     for (const record of records) {
-      const blocks = first.get(record.id) ?? [];
-      const useWhen = (/use[\s*_]*when/i.test(JSON.stringify(blocks)) ? useWhenOf(blocksToMarkdown(blocks)) : null) ?? "";
-      // Only knowledge pages are read whole to measure them, and each only once for each revision.
+      // This runs for each message of a thread, so each guide is read only once for each revision.
       const stamp = `${record.revision} ${record.updatedAt}`;
       let measured = this.knowledgeSizes.get(record.id);
       if (measured?.stamp !== stamp) {
-        const markdown = blocksToMarkdown(this.store.pages.blocks(record.id));
-        measured = { stamp, characters: markdown.length, empty: holdsNothing(markdown) };
+        first ??= this.store.pages.firstBlocksIn(groupId, 2);
+        const blocks = first.get(record.id) ?? [];
+        const useWhen = (/use[\s*_]*when/i.test(JSON.stringify(blocks)) ? useWhenOf(this.markdownIfAny(record.id, blocks) ?? "") : null) ?? "";
+        const markdown = this.markdownIfAny(record.id);
+        measured = { stamp, useWhen, characters: markdown?.length ?? 0, empty: markdown !== null && holdsNothing(markdown) };
         this.knowledgeSizes.set(record.id, measured);
       }
       found.push({
         id: record.id,
         name: record.name,
         path: tree.facts(record.id)?.path ?? record.name,
-        useWhen,
+        useWhen: measured.useWhen,
         revision: record.revision,
         changedAt: record.updatedAt,
         characters: measured.characters,
@@ -1417,6 +1428,11 @@ export class WorkspaceItems extends EventEmitter<{
    * and the address that opens it.
    */
   searchPages(groupId: string, query: string): { words: string[]; found: PageFound[] } {
+    return atOnce(this.searchSteps(groupId, query));
+  }
+
+  /** The same search, one page for each step, so that a search of many long pages gives other work its turn. */
+  *searchSteps(groupId: string, query: string): Generator<undefined, { words: string[]; found: PageFound[] }> {
     const records = this.artifactRows(groupId);
     const tree = this.pageTree(groupId);
     // A page whose name and stored text hold none of the words is never turned into Markdown at all.
@@ -1438,7 +1454,10 @@ export class WorkspaceItems extends EventEmitter<{
       }
       if (record.kind !== "page") continue;
       if (!holds(path) && !holds(stored.get(record.id) ?? "")) continue;
-      pages.push({ id: record.id, name: record.name, path, markdown: blocksToMarkdown(this.store.pages.blocks(record.id)) });
+      yield;
+      // A page can go away between two steps, or hold something that cannot be written. The others are still found.
+      const markdown = this.markdownIfAny(record.id);
+      if (markdown !== null) pages.push({ id: record.id, name: record.name, path, markdown });
     }
     const systems = new Set<string>();
     for (const system of designSystemSearchText(this.store, groupId)) {
@@ -1447,7 +1466,7 @@ export class WorkspaceItems extends EventEmitter<{
       systems.add(system.id);
       pages.push({ id: system.id, name: system.name, path, markdown: system.markdown });
     }
-    const result = searchPages(pages, query);
+    const result = yield* searchSteps(pages, query);
     const guides = this.store.workspaces.guideMarks(groupId);
     return {
       words: result.words,

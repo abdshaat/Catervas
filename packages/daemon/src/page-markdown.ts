@@ -218,13 +218,13 @@ function inline(nodes: PhrasingContent[], markdown: string, styles: Record<strin
         plain(links && node.value.includes("[[") ? withoutLinks(node.value, source(node, markdown)) : node.value);
         break;
       case "strong":
-        out.push(...joinTo(out, inline(node.children, markdown, { ...styles, bold: true }, links)));
+        for (const run of joinTo(out, inline(node.children, markdown, { ...styles, bold: true }, links))) out.push(run);
         break;
       case "emphasis":
-        out.push(...joinTo(out, inline(node.children, markdown, { ...styles, italic: true }, links)));
+        for (const run of joinTo(out, inline(node.children, markdown, { ...styles, italic: true }, links))) out.push(run);
         break;
       case "delete":
-        out.push(...joinTo(out, inline(node.children, markdown, { ...styles, strike: true }, links)));
+        for (const run of joinTo(out, inline(node.children, markdown, { ...styles, strike: true }, links))) out.push(run);
         break;
       case "inlineCode":
         // Code keeps no other style: the editor refuses a whole page whose code is also bold, italic or struck through.
@@ -346,7 +346,7 @@ function hasUnshown(nodes: PhrasingContent[]): boolean {
 const SIGNS = /[*_~[\]<>&`!$+\-|\\#=:@"'(){}^%;/?]|\d[.)]/g;
 /** With at most so many of them, a page of any kind is read in some tens of milliseconds. */
 const FEW_SIGNS = 1_000;
-const SHORT = 50_000;
+const SHORT = 20_000;
 
 function hasFewSigns(markdown: string): boolean {
   if (markdown.length > SHORT) return false;
@@ -355,16 +355,33 @@ function hasFewSigns(markdown: string): boolean {
   return true;
 }
 
-/** The most blocks of one text, those inside others too. A page of this length has some hundreds of sheets of paper. */
-const MOST_BLOCKS = 20_000;
+/**
+ * The most parts of one text: its blocks, those inside others too, its cells, and each run of words with a look of its
+ * own or on a line of its own. A page of this length has some hundreds of sheets of paper.
+ */
+const MOST_PARTS = 20_000;
+
+function partsIn(content: PageBlock["content"]): number {
+  if (typeof content !== "object") return 0;
+  if (!Array.isArray(content)) return content.rows.reduce((sum, row) => sum + cellsOf(row).reduce((all, cell) => all + 1 + partsIn(cell), 0), 0);
+  let count = content.length;
+  for (const run of content) {
+    if (run.type === "link") count += partsIn(run.content);
+    else if (run.type === "text") for (let at = run.text.indexOf("\n"); at !== -1; at = run.text.indexOf("\n", at + 1)) count += 1;
+  }
+  return count;
+}
 
 function refuseMany(blocks: PageBlock[]): PageBlock[] {
   let count = 0;
   const lists = [blocks];
   for (let list = lists.pop(); list; list = lists.pop()) {
     count += list.length;
-    if (count > MOST_BLOCKS) throw new CatervasError(400, "This text has too many lines and paragraphs for one page. Divide it into several pages.");
-    for (const { children } of list) if (children) lists.push(children);
+    for (const { type, content, children } of list) {
+      if (type !== "codeBlock") count += partsIn(content);
+      if (children) lists.push(children);
+    }
+    if (count > MOST_PARTS) throw new CatervasError(400, "This text has too many lines, links and other parts for one page. Divide it into several pages.");
   }
   return blocks;
 }
@@ -436,7 +453,7 @@ function phrasing(given: InlineContent[]): PhrasingContent[] {
       const latex = cleanLatex(run.props.latex);
       if (latex !== "") out.push({ type: "html", value: `$${latex}$` });
     } else if (run.type === "link") out.push({ type: "link", url: run.href, children: run.content.flatMap(styled) });
-    else if (run.type === "text") out.push(...styled(run));
+    else if (run.type === "text") for (const node of styled(run)) out.push(node);
     // A link to a page kept from before links left Catervas is the page's name in plain text.
     else if (run.type === "pageLink") {
       const name = run.props.name || run.props.ref;
@@ -498,9 +515,9 @@ function toNodes(blocks: PageBlock[]): RootContent[] {
       continue;
     }
     index += 1;
-    out.push(...nodesOf(block));
+    for (const node of nodesOf(block)) out.push(node);
     // What sits inside a block that is not a list item follows it.
-    if (block.children && block.children.length > 0) out.push(...toNodes(block.children));
+    for (const node of toNodes(block.children ?? [])) out.push(node);
   }
   return out;
 }

@@ -53,6 +53,7 @@ import { OwnerToken, StandInPeople, sameToken, sessionValueFor, type Call, type 
 import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
 import { signInPage, SIGN_IN_PAGE_RULES } from "./sign-in-page.js";
+import { inTurns } from "./asker.js";
 import { CatervasError, type AgentManager, type AgentView, type GroupView } from "./manager.js";
 import { MAX_ATTACHMENTS } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
@@ -1147,7 +1148,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The pages whose name or text holds the words, for the command bar's search.
   routes.get<{ Params: Params; Querystring: { words?: string } }>("/api/groups/:id/pages/search", async (request) => {
     manager.group(request.params.id);
-    return pageTextAnswer(manager.items.searchPages(request.params.id, String(request.query?.words ?? "").slice(0, 200)));
+    return pageTextAnswer(await inTurns(manager.items.searchSteps(request.params.id, String(request.query?.words ?? "").slice(0, 200))));
   });
   // The Design System (design-system.ts): the look and the voice of the workspace's project, under Apps.
   registerDesignSystemRoutes(routes, {

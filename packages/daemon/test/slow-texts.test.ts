@@ -105,6 +105,10 @@ describe("a page of very many lines", () => {
     expect(await soon(() => items.get(page.id).content.markdown.length)).toBeGreaterThan(20_000);
     await soon(() => keepUnchanged(markdownToBlocks("---\n".repeat(20_000)), markdownToBlocks("#\n".repeat(20_000))));
     expect(() => items.createPage("grp_a", "More lines", "Bot", "---\n".repeat(20_001))).toThrow("too many lines");
+    // One paragraph of very many lines was saved, and then nothing was able to read it, or any page beside it.
+    expect(() => items.createPage("grp_a", "One paragraph", "Bot", "a\\\n".repeat(80_000))).toThrow("too many lines");
+    const long = items.createPage("grp_a", "Long paragraph", "Bot", "a\\\n".repeat(9_000));
+    expect(items.get(long.id).content.markdown.length).toBeGreaterThan(9_000);
   });
 
   it("keeps each block that says the same, in order", () => {
