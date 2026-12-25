@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { askedBy, atOnce, held, inRow, inTurns } from "../src/asker.js";
+import { askedBy, atOnce, counted, fewAtOnce, held, inRow, inTurns } from "../src/asker.js";
 import { buildCodemap } from "../src/context/codemap/map.js";
 import { sizeOfItem } from "../src/design-system-modules.js";
 import { WorkspaceItems } from "../src/items.js";
@@ -66,6 +66,19 @@ describe("an agent that held Catervas for long", () => {
     expect(performance.now() - start).toBeGreaterThan(1_700);
   });
 
+  it("has the time of counted work inside other counted work counted one time", async () => {
+    const work = () => {
+      for (const end = performance.now() + 600; performance.now() < end; );
+    };
+    const start = performance.now();
+    await askedBy("ag_twice", async () => {
+      await inRow(() => counted(work));
+      await inRow(() => null);
+    });
+    // The rest after 600 ms is 400 ms. Counted two times it was 2.8 s.
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
   it("goes on with its next call when the one before ended, also after a wait, but not for one that waits for a person", async () => {
     const seen: string[] = [];
     const slow = async (name: string) => {
@@ -105,6 +118,27 @@ describe("artifacts inside each other", () => {
     expect(() => store.pages.place(short[0]!, long[15]!)).toThrow("at most 20 deep");
     store.pages.place(short[0]!, long[14]!);
     expect(store.pages.parentOf(short[0]!)).toBe(long[14]);
+  });
+});
+
+describe("questions to another service", () => {
+  it("go out a few at once, and go on after one that fails", async () => {
+    const few = fewAtOnce(3);
+    let now = 0;
+    let most = 0;
+    const all = await Promise.allSettled(
+      Array.from({ length: 20 }, (_, at) =>
+        few(async () => {
+          most = Math.max(most, ++now);
+          await new Promise((resolve) => setTimeout(resolve, 2));
+          now -= 1;
+          if (at % 5 === 0) throw new Error("no answer");
+          return at;
+        }),
+      ),
+    );
+    expect(most).toBe(3);
+    expect(all.filter((each) => each.status === "fulfilled")).toHaveLength(16);
   });
 });
 

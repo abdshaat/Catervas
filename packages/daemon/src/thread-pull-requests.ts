@@ -20,6 +20,13 @@ export function threadBranch(sessionId: string): string {
   return `catervas/${sessionId}`;
 }
 
+/**
+ * Whether Catervas may ask GitHub about a repository for a workspace. An agent can print any address, and the person's
+ * sign-in can also read repositories that the person did not connect to this workspace. null means that all are.
+ */
+export const mayAsk = (repositories: readonly string[] | null, repo: string): boolean =>
+  repositories === null || repositories.some((each) => each.toLowerCase() === repo.toLowerCase());
+
 /** The conversation that a branch belongs to, or null: the thread's own branch, or that name with an ending. */
 export function sessionOfBranch(branch: string): string | null {
   return /^catervas\/(ses_[a-z0-9]+)(?:[^a-z0-9].*)?$/i.exec(branch)?.[1] ?? null;
@@ -244,6 +251,8 @@ export class ThreadPullRequests {
     if (!session) return;
     const before = session.remote ?? null;
     const next = withPull(before, mark);
+    // The thread keeps so many newer ones that this one has no place.
+    if (!pullsOf(next).some((pull) => samePull(pull.url, mark.url))) return;
     if (next !== before) this.store.setSessionRemote(agentId, sessionId, next);
     // A request that the person opened again let go of its merged pull requests: only a new one, or one that still waits, counts.
     const isNew = !pullsOf(before).some((pull) => samePull(pull.url, mark.url));
@@ -268,7 +277,7 @@ export class ThreadPullRequests {
     if (this.closed) return;
     const account = groupId === null ? null : this.host.account(groupId);
     for (const { url, repo, number, existing } of found) {
-      const answer = account ? await this.get(account.accountId, `/repos/${repo}/pulls/${number}`) : null;
+      const answer = account && mayAsk(account.repositories, repo) ? await this.get(account.accountId, `/repos/${repo}/pulls/${number}`) : null;
       const pull = answer?.status === 200 && answer.body !== null && typeof answer.body === "object" ? answer.body : null;
       const openedAt = Date.parse(pull?.created_at);
       if (!existing && openedAt < since - CLOCK_MS) continue;
@@ -377,7 +386,7 @@ export class ThreadPullRequests {
     pulls = await Promise.all(
       pulls.map(async (pull) => {
         // A closed one is asked about again, because somebody can reopen it.
-        if (pull.state === "merged" && pull.checkedAt > 0) return pull;
+        if ((pull.state === "merged" && pull.checkedAt > 0) || !mayAsk(account.repositories, pull.repo)) return pull;
         const answer = await this.get(account.accountId, `/repos/${pull.repo}/pulls/${pull.number}`);
         if (answer.status !== 200 || answer.body === null || typeof answer.body !== "object") return pull;
         const state = stateFrom(answer.body);

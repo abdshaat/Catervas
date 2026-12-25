@@ -105,6 +105,7 @@ import { People } from "./people.js";
 import { Rights } from "./access.js";
 import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
 import type { GitHub } from "./github.js";
+import { fewAtOnce } from "./asker.js";
 import { afterCommand, pullRequestsIn, pullsOf, RemoteCommands, samePull, type PullRequestMark } from "./remote.js";
 import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
@@ -160,7 +161,7 @@ import { REST_TIMES, ThreadRest, type Memory, type OpenThread, type RestTimes } 
 import { otherPullRequests, Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
 import type { WorkspaceNotice } from "./store-workspace.js";
 import { isThreadToolName } from "./thread-tools.js";
-import { ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
+import { mayAsk, ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
 import { LoggedUsage, noLimits, sameToken, type Limits, type Usage } from "./sockets.js";
@@ -545,6 +546,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly resuming = new Map<string, Promise<SessionRecord>>();
   /** Questions to GitHub about a conversation's pull request that are under way, by "<agent id> <conversation id>". */
   private readonly pullRequestChecks = new Map<string, Promise<void>>();
+  /** At most ten questions to GitHub about pull requests at the same time. */
+  private readonly pullRequestTurn = fewAtOnce(10);
   /**
    * Restarts that bring in a new connection, by agent. While one runs, the
    * names of connectors that change in the meantime wait in `again` for one
@@ -1053,11 +1056,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const running = this.pullRequestChecks.get(key);
     if (running) return running;
     const known = () => pullsOf(this.store.getSession(agentId, sessionId)?.remote).find((pull) => samePull(pull.url, url));
-    const check = (async () => {
+    const check = this.pullRequestTurn(async () => {
+      if (this.detaching) return;
       const record = this.store.getAgent(agentId);
       const before = known();
       const account = record ? this.uses(record.spec).github : null;
       if (!before || !account) return;
+      const group = record?.spec.group ? this.workspaces.groupSpec(record.spec.group.groupId) : undefined;
+      if (group && !mayAsk(group.repositories ?? null, before.repo)) return;
       const state = await this.github.pullRequestState(account.accountId, before.repo, before.number).catch(() => null);
       // The conversation may have been deleted, or have opened another pull request, meanwhile.
       const now = known();
@@ -1074,7 +1080,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.changed(agentId);
         this.tellThreads(agentId, sessionId);
       }
-    })().finally(() => this.pullRequestChecks.delete(key));
+    }).finally(() => this.pullRequestChecks.delete(key));
     this.pullRequestChecks.set(key, check);
     return check;
   }

@@ -38,8 +38,12 @@ const shares = new Map<string, Share>();
 
 const heldNow = (share: Share): number => Math.max(0, share.held - (performance.now() - share.at) * SHARE);
 
+/** All that `held` was told, so that `counted` does not count the same time again. */
+let told = 0;
+
 /** The asker held Catervas's thread for so long. */
 export function held(ms: number): void {
+  told += ms;
   const id = askerNow();
   if (id === "") return;
   const share = shares.get(id) ?? { held: 0, at: 0, waiting: 0, last: Promise.resolve() };
@@ -86,13 +90,14 @@ export async function inRow<T>(work: () => T | Promise<T>, waits = false): Promi
   return done;
 }
 
-/** Do work of the asker that comes after a wait, and count its time. */
+/** Do work of the asker that comes after a wait, and count its time. Inside other counted work, it counts one time. */
 export function counted<T>(work: () => T): T {
   const from = performance.now();
+  const before = told;
   try {
     return work();
   } finally {
-    held(performance.now() - from);
+    held(Math.max(0, performance.now() - from - (told - before)));
   }
 }
 
@@ -108,6 +113,24 @@ export async function inTurns<T>(steps: Generator<unknown, T>): Promise<T> {
     await turn();
     from = performance.now();
   }
+}
+
+/** Runs at most `most` pieces of work at the same time. The others wait, and other work of Catervas gets its turn between them. */
+export function fewAtOnce(most: number): <T>(work: () => Promise<T>) => Promise<T> {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async (work) => {
+    if (running >= most) await new Promise<void>((resolve) => waiting.push(resolve));
+    else running += 1;
+    try {
+      await turn();
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else running -= 1;
+    }
+  };
 }
 
 /** The same work without a turn. */

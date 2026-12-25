@@ -40,7 +40,13 @@ export function samePull(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
 
-/** The marks with a pull request added, or with its news. Returns the same object when nothing but the time changed. */
+/** The most pull requests that a thread keeps, the newest ones. Each change reads and writes all of them. */
+export const MOST_KEPT = 100;
+
+/**
+ * The marks with a pull request added, or with its news. Returns the same object when nothing but the time changed, or
+ * when a full list holds only newer ones.
+ */
 export function withPull(before: SessionRemote | null, mark: PullRequestMark): SessionRemote {
   const pulls = pullsOf(before);
   const at = pulls.findIndex((pull) => samePull(pull.url, mark.url));
@@ -59,6 +65,8 @@ export function withPull(before: SessionRemote | null, mark: PullRequestMark): S
     pulls.push(mark);
   }
   pulls.sort((a, b) => (a.openedAt ?? 0) - (b.openedAt ?? 0));
+  if (before && !known && pulls.length > MOST_KEPT && pulls[0] === mark) return before;
+  pulls.splice(0, pulls.length - MOST_KEPT);
   const newest = pulls.pop()!;
   return { pushed: true, pullRequest: newest, ...(pulls.length > 0 && { earlier: pulls }) };
 }
@@ -157,8 +165,11 @@ const TOOL = /(?:^|[^a-z])create[_-]pull[_-]request$/im;
 
 const PULL_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
 /** The most pull requests that are read from what one command printed. */
-const MOST_PULLS = 200;
+const MOST_PULLS = MOST_KEPT;
 const URL_LINE = /^\s*https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?\s*$/;
+
+/** The most characters of a command, and of what it printed, that are read. The address of a pull request comes at the end. */
+const MOST_READ = 1_000_000;
 
 /** Every text inside a value, each whole. JSON would write a new line as the letters "\n", which hides where a word begins. */
 function textsIn(value: unknown, depth = 0): string[] {
@@ -172,7 +183,7 @@ function commandText(input: unknown): string {
   const command = input !== null && typeof input === "object" ? (input as { command?: unknown }).command : undefined;
   const text = Array.isArray(command) ? textsIn(command).join(" ") : typeof command === "string" ? command : textsIn(input).join("\n");
   // A line that ends in "\" goes on in the next one.
-  return text.replace(/\\\r?\n/g, " ");
+  return text.slice(0, MOST_READ).replace(/\\\r?\n/g, " ");
 }
 
 function readText(text: string, tool: boolean): RemoteCommand | null {
@@ -215,7 +226,13 @@ export interface NamedPull {
  * so when there are such lines, an address inside other text, such as a commit's message, does not count.
  */
 export function pullRequestsIn(output: unknown): NamedPull[] {
-  const lines = textsIn(output).flatMap((text) => text.replace(/\u001b\[[\d;]*m/g, "").split(/\r?\n/));
+  let left = MOST_READ;
+  const texts = textsIn(output).reverse().flatMap((text) => {
+    const read = left > 0 ? text.slice(-left) : "";
+    left -= read.length;
+    return read === "" ? [] : [read];
+  });
+  const lines = texts.reverse().flatMap((text) => text.replace(/\u001b\[[\d;]*m/g, "").split(/\r?\n/));
   const alone = lines.some((line) => URL_LINE.test(line));
   const found: NamedPull[] = [];
   lines.forEach((line, index) => {
