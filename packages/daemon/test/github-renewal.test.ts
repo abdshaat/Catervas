@@ -217,6 +217,56 @@ describe("renewing GitHub sign-ins made through Catervas's app", () => {
   });
 });
 
+describe("when a GitHub account is forgotten", () => {
+  /** An account whose removal is answered by GitHub as told. */
+  function forgetting(answer: () => Promise<Response>) {
+    const kept = new Map([["account/acc_1/token", "ghu_now"], ["account/acc_1/refresh", "ghr_now"], ["account/acc_2/token", "ghu_other"]]);
+    const vault: Secrets = {
+      get: (name) => kept.get(name),
+      has: (name) => kept.has(name),
+      set: (name, value) => void kept.set(name, value),
+      removePrefix: (prefix) => {
+        for (const name of [...kept.keys()]) if (name.startsWith(prefix)) kept.delete(name);
+      },
+    };
+    const sent: { url: string; init?: RequestInit }[] = [];
+    const accounts = [{ id: "acc_1", login: "a", name: "a", email: "a@example.org" }];
+    const github = new GitHub(
+      {
+        clientId: "relay-app",
+        webUrl: "http://github.invalid",
+        apiUrl: "http://api.github.invalid",
+        fetch: async (url, init) => {
+          sent.push({ url: String(url), init });
+          return answer();
+        },
+      },
+      { listAccounts: () => accounts, saveAccount: () => undefined, deleteAccount: () => void accounts.pop() },
+      vault,
+    );
+    return { github, kept, sent, accounts };
+  }
+
+  it("asks GitHub to end this sign-in and no other", () => {
+    const { github, kept, sent } = forgetting(async () => new Response(null, { status: 202 }));
+    github.remove("acc_1");
+    expect([...kept.keys()]).toEqual(["account/acc_2/token"]);
+    expect(sent.map((each) => each.url)).toEqual(["http://api.github.invalid/credentials/revoke"]);
+    expect(JSON.parse(String(sent[0]!.init?.body))).toEqual({ credentials: ["ghu_now", "ghr_now"] });
+    expect(new Headers(sent[0]!.init?.headers).has("authorization")).toBe(false);
+  });
+
+  it("forgets the account at once, also when GitHub cannot be reached", async () => {
+    const { github, kept, accounts } = forgetting(async () => {
+      throw new Error("no way there");
+    });
+    github.remove("acc_1");
+    await new Promise((settle) => setTimeout(settle, 10));
+    expect(accounts).toEqual([]);
+    expect(kept.has("account/acc_1/token")).toBe(false);
+  });
+});
+
 describe("when Catervas renews a GitHub sign-in", () => {
   /** A GitHub with a sign-in that ends at `ends`, on a clock the test moves, and a relay that answers as told. */
   function withSignIn(answer: () => Response | null) {

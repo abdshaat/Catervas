@@ -24,7 +24,7 @@ When you connect an account here, Catervas only knows about it. To let an agent 
 
 Under **Your own app**, Catervas signs you in to GitHub through catervas.com. In this section, you can use a free app of your own instead. **Set up…** shows the numbered steps to register an app. **Change…** replaces its ID, and **Forget…** removes it. See [Signing in to GitHub and email](/guide/own-apps).
 
-**Forget…** removes an account from Catervas. **Forget…** asks first, and says how many agents and workspaces use the account, because each of them loses the account at once. An agent that loses its model account has no saved sign-in until you choose one. An agent or workspace that loses its GitHub account stops acting as it until you connect one.
+**Forget…** removes an account from Catervas. **Forget…** asks first, and says how many agents and workspaces use the account, because each of them loses the account at once. Catervas also asks GitHub to end that sign-in, and GitHub can send you an email about it. If GitHub does not answer, the sign-in is still forgotten here. To be sure, remove the app in your GitHub settings, under **Applications**. An agent that loses its model account has no saved sign-in until you choose one. An agent or workspace that loses its GitHub account stops acting as it until you connect one.
 
 ## Usage
 

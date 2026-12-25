@@ -341,7 +341,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   }
   const signInRelay =
     relayAddress === null || relayAddress === "off" ? null : new SignInRelay(relayAddress.replace(/\/$/, ""), undefined, undefined, installation);
-  void signInRelay?.apps();
+  // The relay is not asked here: a start alone contacts nobody at Catervas. It is asked when a sign-in screen opens, and
+  // when a sign-in is renewed.
   // The optional Catervas account (owner, 21 December 2026). Making this calls nothing: only a linked copy, or a
   // person who selects Sign in, reaches the account service. "off" switches it off, as the tests do.
   const accountsAddress = options.accounts === undefined ? (setting("ACCOUNTS") ?? ACCOUNTS_URL) : options.accounts;
@@ -354,6 +355,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
         if (!ownApps.get("github")) await signInRelay?.apps();
       },
       settable: true,
+      relayed: signInRelay !== null,
       // Without an app of the person's own, the sign-in uses Catervas's, which everyone shares.
       sharedApp: () => !ownApps.get("github"),
       // Renewing needs the app's secret, which only the relay holds for Catervas's app. An app of the person's own is

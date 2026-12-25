@@ -798,7 +798,6 @@ class Store {
     });
     // A Catervas without one live connection shows changes when the page is read again.
     if (offers.live && this.socket === null && !this.reconnecting) this.connect();
-    if (offers.ownApps) void this.loadOwnApps();
     if (offers.updates) void this.loadUpdate();
     // The workspaces' goals are not needed to show the dashboard, and a host that keeps none leaves them empty.
     if (offered["/api/goals"]) void this.loadGoals();
@@ -2615,6 +2614,7 @@ class Store {
   /** Called when the steps for registering an app are closed: true once it was saved. */
   private appSetupDone: ((saved: boolean) => void) | null = null;
 
+  /** Read when a screen needs it, and not when the dashboard opens, because Catervas then asks catervas.com what it offers. */
   async loadOwnApps(): Promise<void> {
     const apps = await call<OwnAppView[]>("GET", "/api/own-apps").catch(() => null);
     if (apps) this.set({ ownApps: apps });
@@ -3787,7 +3787,7 @@ class Store {
   /** Begin a GitHub sign-in. The returned code is shown to the user. */
   async beginGitHubSignIn(): Promise<SignInAttempt | undefined> {
     // Where the person must register an app with GitHub first, the steps are shown, and the sign-in begins once it is saved.
-    if (this.needsApp("github")) await this.ownAppsAgain();
+    if (this.state.offers.ownApps && (this.state.ownApps === null || this.needsApp("github"))) await this.ownAppsAgain();
     if (this.needsApp("github") && !(await this.setUpApp("github"))) return undefined;
     return this.attempt(() => call<SignInAttempt>("POST", "/api/github/sign-in"));
   }

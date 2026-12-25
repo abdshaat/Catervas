@@ -62,6 +62,7 @@ export async function runChecks(
   }
 
   if (github.available) add("ok", "GitHub sign-in is set up.");
+  else if (github.asksFirst) add("ok", "GitHub sign-in goes through catervas.com when you press Connect GitHub.");
   else add("note", "GitHub sign-in has no app of your own yet. Catervas shows the steps for one the first time you press Connect GitHub.");
 
   const link = discord.status();

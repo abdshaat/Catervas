@@ -1624,8 +1624,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     });
   });
 
-  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", (request, reply) => {
+  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
     reply.header("cache-control", "no-store");
+    // Read without a thread by the screen that connects a mailbox, which offers what the relay offers now. The cards in
+    // a chat read it again and again, and ask the relay nothing.
+    if ((request.query as { thread?: string }).thread === undefined) await manager.mail.askWays(manager.rights.mayReachMachine(personOf(request).id));
     const status = (provider: "gmail" | "outlook") => {
       const person = personOf(request).id;
       const s = manager.mailScope(request.params.id, person, provider);
