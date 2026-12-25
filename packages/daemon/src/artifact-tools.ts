@@ -6,6 +6,7 @@
  * texts and running agents name them; for a document these tools reach the same code as the page tools.
  */
 import { CatervasError } from "./errors.js";
+import { READS } from "./mcp-server.js";
 import { DESIGN_SECTIONS, openAddress } from "./design-system.js";
 import { PACKAGE_WORDS } from "./design-system-packages.js";
 import { WHOLE_PAGE_LIMIT } from "./page-search.js";
@@ -86,6 +87,7 @@ const pinnedArg = (description: string) => ({ type: "boolean", description });
 export const ARTIFACT_TOOLS = [
   {
     name: "list_artifacts",
+    annotations: READS,
     description:
       'List the workspace\'s artifacts: its documents, sheets and design systems, in the order the sidebar shows them. Each comes with its id, its kind ("document", "sheet" or "design system"), its name, its emoji (documents only), its path through the artifacts it sits inside, and in "inside" the id of the one it sits inside (null at the top level). A document someone else changed since you last read it says "changedSinceYouRead". Give "kind" to list one kind only, and "words" to list only those whose name or path holds every word; to find what documents, sheets and design systems say, use search_pages. With "deleted", it also lists the Deleted list, from which delete_artifact with "restore" brings one back. A pinned one says "pinned": true. Example: {"kind": "design system"}.',
     inputSchema: {
@@ -117,6 +119,7 @@ export const ARTIFACT_TOOLS = [
   },
   {
     name: "read_artifact",
+    annotations: READS,
     description: `Read an artifact. The answer starts with its kind. A sheet gives columns, revision and up to 100 rows by default. Use "offset" and "limit" for more. A document comes as Markdown, with its emoji, its path, its version (the number artifact_versions uses) and its revision (the number rewrite_artifact takes); the documents inside it are listed under its text on lines such as "↳ Design", which are not part of the text. With "section" it reads one part of a document, under one heading, and a document longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters answers with its outline unless "whole" is true. A design system comes with its twelve sections in short (${DESIGN_SECTIONS.join(", ")}), every value as a CSS variable in "css", the sections still empty and the open comments of people; with "section", one section in full, the code of components, animations and mockups included, and with "item", one item. Read the design system before you design or build a website, an app, a screen or anything else people see, and follow it. Give the person the Markdown link in "open" when you talk about a design system. Example: {"artifact": "Plan/Brand", "section": "colours"}.`,
     inputSchema: {
       type: "object",

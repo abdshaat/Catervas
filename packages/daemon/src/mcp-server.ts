@@ -20,7 +20,16 @@ export interface McpTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** What the tool does, as MCP says it to the agent's program. */
+  annotations?: { readOnlyHint?: boolean };
 }
+
+/**
+ * The mark of a tool that only reads. Claude Code runs marked tools of one message at the same time, and any other
+ * tool alone, so that several reads without it wait for each other and for every command beside them (25 December
+ * 2026). Give it only to a tool that changes nothing with any of its options.
+ */
+export const READS = { readOnlyHint: true } as const;
 
 export interface McpServerSetup<Caller> {
   /** The address, with ":agentId" standing for the agent's id. */

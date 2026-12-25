@@ -1195,9 +1195,14 @@ export class WorkspaceItems extends EventEmitter<{
     );
   }
 
+  /** The Markdown of a page of this workspace by its id, its text alone, for a caller that just listed the page. */
+  textOf(pageId: string): string {
+    return this.store.pages.markdown(pageId);
+  }
+
   /** A page's Markdown as it is now: its text alone. */
   private markdownOf(record: ItemRecord): string {
-    return blocksToMarkdown(this.store.pages.blocks(record.id));
+    return this.store.pages.markdown(record.id);
   }
 
   /** A page's Markdown as read_page gives it: its text, and under it a line for each page inside. */
@@ -1390,7 +1395,7 @@ export class WorkspaceItems extends EventEmitter<{
       const stamp = `${record.revision} ${record.updatedAt}`;
       let measured = this.knowledgeSizes.get(record.id);
       if (measured?.stamp !== stamp) {
-        const markdown = blocksToMarkdown(this.store.pages.blocks(record.id));
+        const markdown = this.store.pages.markdown(record.id);
         measured = { stamp, characters: markdown.length, empty: holdsNothing(markdown) };
         this.knowledgeSizes.set(record.id, measured);
       }
@@ -1411,8 +1416,8 @@ export class WorkspaceItems extends EventEmitter<{
 
   /**
    * The artifacts of a workspace that hold some words, best first, as search_pages gives them. Those in
-   * the Deleted list are left out. Every page's Markdown is read for it, which is quick for the hundreds of pages a
-   * workspace holds. A design system is read as the words of its sections (`designSystemSearchText`): its name, its
+   * the Deleted list are left out. Every page's Markdown is read for it, and kept, so that only the first search after a
+   * start or a change writes it. A design system is read as the words of its sections (`designSystemSearchText`): its name, its
    * Overview, the notes of each section and the names, descriptions and uses of its items; it is found with its kind
    * and the address that opens it.
    */
@@ -1423,7 +1428,11 @@ export class WorkspaceItems extends EventEmitter<{
     const words = searchWords(query);
     if (!words.length) return { words, found: [] };
     const holds = (text: string) => words.some((word) => text.toLowerCase().includes(word));
-    const stored = this.store.pages.storedTextIn(groupId);
+    // A page whose Markdown is kept is looked through as it is, which costs less than reading its stored text.
+    const keys = this.store.pages.blockKeys({ groupId });
+    const isKept = (id: string) => this.store.pages.keepsMarkdown(id, keys.get(id) ?? "");
+    const kept = new Set(records.filter((record) => record.kind === "page" && isKept(record.id)).map((record) => record.id));
+    const stored = this.store.pages.storedTextIn(groupId, records.filter((record) => record.kind === "page" && !kept.has(record.id)).map((record) => record.id));
     const pages: SearchablePage[] = [];
     const sheets = new Set<string>();
     for (const record of records) {
@@ -1437,8 +1446,8 @@ export class WorkspaceItems extends EventEmitter<{
         continue;
       }
       if (record.kind !== "page") continue;
-      if (!holds(path) && !holds(stored.get(record.id) ?? "")) continue;
-      pages.push({ id: record.id, name: record.name, path, markdown: blocksToMarkdown(this.store.pages.blocks(record.id)) });
+      if (!kept.has(record.id) && !holds(path) && !holds(stored.get(record.id) ?? "")) continue;
+      pages.push({ id: record.id, name: record.name, path, markdown: this.store.pages.markdown(record.id, keys.get(record.id) ?? "") });
     }
     const systems = new Set<string>();
     for (const system of designSystemSearchText(this.store, groupId)) {
