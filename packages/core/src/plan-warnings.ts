@@ -19,6 +19,11 @@ export const PLAN_WARNINGS = {
     title: "A Claude token can break Anthropic's terms",
     text: "Anthropic does not let other programs keep or pass on a Claude token, and Catervas does both. Anthropic can limit or close your account without notice. Use Sign in to Claude or an Anthropic API key instead.",
   },
+  /** The same for an agent whose program cannot sign in to Claude itself, so that nobody looks for that button. */
+  claudeTokenOnly: {
+    title: "A Claude token can break Anthropic's terms",
+    text: "Anthropic does not let other programs keep or pass on a Claude token, and Catervas does both. Anthropic can limit or close your account without notice. Use an Anthropic API key instead.",
+  },
   /** Two subscriptions of one maker in the order, with a move to the next one at a limit. */
   secondPlan: {
     claude: {

@@ -658,7 +658,7 @@ export function PasteBox({
     <div className="space-y-1.5">
       <div aria-live="polite">
         {token && (
-          <PlanWarning warning={PLAN_WARNINGS.claudeToken}>
+          <PlanWarning warning={view.agent.claudeSignIn ? PLAN_WARNINGS.claudeToken : PLAN_WARNINGS.claudeTokenOnly}>
             {view.agent.claudeSignIn && !view.sources.some((source) => source.signIn) && (
               <Button
                 dense
@@ -797,7 +797,7 @@ function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; 
           onCancel={() => setAsking(false)}
         />
       )}
-      {kind === "claude" && sources.some((source) => !source.signIn) && <PlanWarning warning={PLAN_WARNINGS.claudeToken} />}
+      {kind === "claude" && sources.some((source) => !source.signIn) && <PlanWarning warning={signsIn ? PLAN_WARNINGS.claudeToken : PLAN_WARNINGS.claudeTokenOnly} />}
       {sources.length > 0 && (
         <ul className="divide-y divide-line">
           {sources.map((source) => (

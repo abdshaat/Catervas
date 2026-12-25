@@ -51,6 +51,14 @@ describe("a pasted Claude token", () => {
     expect(html).toContain("Sign in to Claude</button>");
   });
 
+  it("names no sign-in for an agent whose program cannot sign in to Claude", () => {
+    const view = center(["anthropic", "claude"], [source("token", "claude")]);
+    delete view.agent.claudeSignIn;
+    const html = section(view);
+    expect(html).toContain(written(PLAN_WARNINGS.claudeTokenOnly.text));
+    expect(html).not.toContain("Sign in to Claude");
+  });
+
   it("is not mentioned for an API key", () => {
     expect(box("anthropic")).not.toContain(written(PLAN_WARNINGS.claudeToken.text));
     expect(box(null)).not.toContain(written(PLAN_WARNINGS.claudeToken.text));
