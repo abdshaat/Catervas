@@ -38,6 +38,22 @@ The dashboard shows your main computer by name. You can open a thread, send mess
 
 If your first visit takes place in a browser, Catervas waits for your first installation. The browser cannot become your main computer.
 
+## Optional passkey
+
+A passkey adds a second check after the email code. Your device uses its screen lock or a security key. You can still work locally without a Catervas account.
+
+1. In the browser dashboard, open **Devices**.
+2. Select **Manage passkey**. Your account opens in another tab.
+3. If Catervas asks, confirm your email again.
+4. Select **Add a passkey** and follow the instructions on your device.
+5. Save the recovery code somewhere separate from this device.
+
+Warning: Keep the recovery code private. You need it and a new email code if you lose your passkey.
+
+On another device, enter your email code and select **Use passkey**. If your passkey lives on your phone, your browser can offer that phone. If you lose the passkey, select **Use recovery code**. This code works once and removes the old passkey. Add a new passkey after recovery.
+
+To return to email codes alone, select **Remove passkey** under **Manage passkey**. Confirm the change with your passkey. A change to passkey protection ends your other browser sessions.
+
 ## If the connection stops
 
 - If the main computer is offline, wake it and open Catervas. The dashboard will try again.

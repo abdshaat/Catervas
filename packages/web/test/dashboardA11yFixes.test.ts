@@ -32,3 +32,7 @@ describe("small accessibility fixes from the audit of 18 December 2026", () => {
     expect(tip).toMatch(/inline-flex size-6 items-center/);
   });
 });
+
+it("opens passkey protection on the account service without handing it the dashboard tab", () => {
+  expect(read("dashboard/workspace.tsx")).toContain('href="/passkey" target="_blank" rel="noopener noreferrer"');
+});

@@ -450,6 +450,11 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                 </button>
               </div>
             ))}
+            <h2>Account protection</h2>
+            <p>A passkey adds a second check after your email code.</p>
+            <a className="desk-passkey" href="/passkey" target="_blank" rel="noopener noreferrer">
+              Manage passkey <span aria-hidden>↗</span><span className="sr-only"> (opens in a new tab)</span>
+            </a>
             <h2>Appearance</h2>
             <button onClick={() => setThemeChoice(document.documentElement.dataset.theme === "dark" ? "light" : "dark")}>Switch theme</button>
             <button onClick={() => settings(false)}>Back to chat</button>
