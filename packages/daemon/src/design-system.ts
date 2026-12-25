@@ -140,7 +140,15 @@ const cssValue = (max = 200) =>
     .refine((value) => !/[<>{};\\]|\/\*/.test(value), "A value may not hold < > { } ; \\ or /*.");
 const optionalCss = (max = 200) => cssValue(max).optional().nullable();
 const text = (max = TEXT_MAX) => z.string().trim().max(max).optional().nullable();
-const number = (min: number, max: number) => z.coerce.number().min(min).max(max).optional().nullable();
+/**
+ * A width or a height that a frame is seen at, in pixels. Agents write "320px" too, and "100%" when they mean no size.
+ * A size outside the frame's own limits becomes the nearest one, because a badge of 32 pixels is no mistake.
+ */
+const pixels = (min: number, max: number) =>
+  z.preprocess((value) => {
+    const size = typeof value === "string" ? Number(/^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(value)?.[1] ?? NaN) : value;
+    return typeof size !== "number" ? size : Number.isFinite(size) && size > 0 ? Math.min(max, Math.max(min, size)) : undefined;
+  }, z.number().optional().nullable());
 
 const CANVAS = z.object({
   width: z.coerce.number().min(200).max(4000).default(1200),
@@ -250,8 +258,8 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
     /** The width it is seen at, in pixels. Left out, the frame gives it the room its content asks for. */
-    width: number(120, 4000),
-    height: number(40, 4000),
+    width: pixels(120, 4000),
+    height: pixels(40, 4000),
   }),
   animations: z.object({
     /**
@@ -272,8 +280,8 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     duration: text(40),
     easing: text(120),
     trigger: text(300),
-    width: number(120, 4000),
-    height: number(40, 4000),
+    width: pixels(120, 4000),
+    height: pixels(40, 4000),
   }),
   mockups: z.object({
     description: text(),
@@ -284,8 +292,8 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     modules: modules(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
-    width: number(240, 4000),
-    height: number(200, 6000),
+    width: pixels(240, 4000),
+    height: pixels(200, 6000),
     canvas: CANVAS.optional().nullable(),
     /** Whether this screen is the one to build (25 December 2026). Only a person approves one (saveEntry). */
     state: z.enum(MOCKUP_STATES).optional().nullable(),
@@ -970,7 +978,7 @@ export class DesignSystem {
       stamp: this.stamp(groupId),
       agent: agent?.name ?? null,
       agentId: agent?.id ?? null,
-      checks: checksOf(entries),
+      checks: checksOf(entries, this.stylesOf(groupId, systemId)),
       deleted: this.kept.deleted(groupId, systemId),
     };
   }
@@ -1058,15 +1066,25 @@ export class DesignSystem {
     return { knows: (from, names, tags) => knowsImport(from, names, tags, self, entries), styles: files?.styles ?? null };
   }
 
+  /** The files of the project that the components of a design system are, for `componentsLeft` (design-system-files.ts). */
+  componentFiles(groupId: string, systemId: string): string[] {
+    return this.entries(groupId, systemId).flatMap((entry) => {
+      const file = entry.section === "components" ? (entry.data.files as Record<string, string> | undefined)?.react : undefined;
+      return file ? [file] : [];
+    });
+  }
+
   /** The files of the project that the items of an agent's reading came from, for `changedFiles` (design-system-files.ts). */
   fromFiles(groupId: string, systemId: string, args: { section?: unknown; item?: unknown }): FromFiles[] {
     const section = given(args.section) ? sectionOf(args.section) : undefined;
     const one = given(args.item) ? this.findEntry(groupId, systemId, String(args.item), section).id : undefined;
+    // Where a file that came with an item is a component here, the item shows that component. Its own line names the file.
+    const components = new Set(this.componentFiles(groupId, systemId));
     const filesOf = (name: string, data: Record<string, unknown>): FromFiles => ({
       name,
       files: [
         ...Object.entries((data.files as Record<string, string> | undefined) ?? {}).map(([field, path]) => ({ path, code: String((field === "file" ? (data.svg ?? data.dataUrl) : data[field]) ?? "") })),
-        ...(modulesIn(data)?.files ?? []).map(({ path, code }) => ({ path, code })),
+        ...(modulesIn(data)?.files ?? []).flatMap(({ path, code }) => (components.has(path) ? [] : [{ path, code }])),
       ],
     });
     const overview = one === undefined && (section === undefined || section === "overview") ? [filesOf(SECTION_TITLES.overview, this.sections(groupId, systemId).overview.data)] : [];
@@ -1498,7 +1516,7 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
       rules ? `<style>${styleText(rules)}</style>` : "",
       "</head>",
       "<body>",
-      `<div id="ds-stage">${html}</div>`,
+      `<div id="ds-stage"${typeof entry.data.width === "number" ? " data-wide" : ""}>${html}</div>`,
       `<script>${report}</script>`,
       fault ? `<script>${scriptText(`parent.postMessage({dsFrame:"error",value:${JSON.stringify(fault.slice(0, 300))}},"*")`)}</script>` : "",
       made ? `<script>${made.library}</script>` : "",
@@ -1601,7 +1619,7 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
       const { id } = this.findEntry(groupId, systemId, args.item, section);
       // From the view, which has only the places of the files that came with the item.
       const entry = view.entries.find((each) => each.id === id)!;
-      return { system, open: link, section: SECTION_TITLES[entry.section], item: full(entry), ...others };
+      return { system, open: link, section: SECTION_TITLES[entry.section], item: full(entry), ...(agreed([entry]) && { nextStep: BUILD_STEP }), ...others };
     }
     if (args.section !== undefined && args.section !== null && args.section !== "") {
       const section = sectionOf(args.section);
@@ -1616,7 +1634,7 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
         notes: kept.notes,
         ...(FORM_SECTIONS.includes(section) ? { fields: kept.data } : { items: long ? listed.map((entry) => (isCodeEntry(entry) ? inShort(entry) : full(entry))) : listed.map(full) }),
         comments: commentsOn(`section:${section}`),
-        ...(long && { nextStep: "The code of this section is too long for one answer, so each item comes with its size in characters. Read the code one item at a time with item." }),
+        ...((long || agreed(listed)) && { nextStep: [long && LONG_STEP, agreed(listed) && BUILD_STEP].filter(Boolean).join(" ") }),
         ...others,
       };
     }
@@ -1699,7 +1717,7 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
           try {
             const approved = section === "mockups" ? new Set(this.entries(groupId, systemId).filter((each) => each.data.state === "approved").map((each) => each.id)) : null;
             const entry = this.saveEntry(groupId, systemId, section, { id, name, rename, data: dataFromAgent(section, rest, groupId, systemId, this) }, by);
-            if (approved?.has(entry.id) && entry.data.state !== "approved") approvalEnded.push(entry.name);
+            if (approved?.has(entry.id) && entry.data.state === "proposal") approvalEnded.push(entry.name);
             saved.push(entry.name);
             savedIds.push(entry.id);
           } catch (error) {
@@ -1730,14 +1748,17 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
     const outside = code.flatMap((entry) => motionOutside(entry, view.entries).map((line) => `${entry.name}: ${line}`));
     // Names that are not there, which show as black or as nothing, and colours and fonts written out (design-system-check.ts).
     const unknown = code.flatMap((entry) => {
-      const names = unknownNames(entry, view.entries);
+      const names = unknownNames(entry, view.entries, this.stylesOf(groupId, systemId));
       return names.length > 0 ? [`${entry.name}: ${names.join(", ")}`] : [];
     });
     const values = code.flatMap((entry) => outsideLine(entry, view.entries) ?? []);
     const styles = section === "overview" && args.fields !== null && typeof args.fields === "object" ? (args.fields as Record<string, unknown>).styles : undefined;
+    // A file that is a component here already needs no word: every item shows the component.
+    const have = new Set(view.entries.filter((each) => each.section === "components").map((each) => (each.data.files as Record<string, string> | undefined)?.react));
     const taken = code.flatMap((entry) => {
       const mine = (args.items as unknown[]).some((item) => item !== null && typeof item === "object" && (item as Record<string, unknown>).modules && String((item as Record<string, unknown>).rename ?? (item as Record<string, unknown>).name).trim().toLowerCase() === entry.name.toLowerCase());
-      return mine && modulesIn(entry.data) ? [`${entry.name}: ${modulesIn(entry.data)!.files.map((file) => file.path).join(", ")}`] : [];
+      const came = mine ? (modulesIn(entry.data)?.files ?? []).map((file) => file.path).filter((file) => !have.has(file)) : [];
+      return came.length > 0 ? [`${entry.name}: ${came.join(", ")}`] : [];
     });
     const bare = this.stylesOf(groupId, systemId) === "" ? code.flatMap((entry) => {
       const words = classesWithoutRules([entry.data.html, entry.data.react, ...examplesOf(entry.data).map((each) => each.code)].join("\n"), String(entry.data.css ?? ""));
@@ -1896,6 +1917,12 @@ function emptySections(view: DesignSystemView): string[] {
   ).map((section) => SECTION_TITLES[section]);
 }
 
+const LONG_STEP = "The code of this section is too long for one answer, so each item comes with its size in characters. Read the code one item at a time with item.";
+/** Whether a person approved a mockup that nobody built yet. */
+const agreed = (entries: DesignEntry[]): boolean => entries.some((entry) => entry.section === "mockups" && entry.data.state === "approved");
+/** Without it, a real agent built an approved screen and left it "approved", so nobody saw that the product has it. */
+const BUILD_STEP =
+  'When you build an approved mockup, copy its code into the project and add only what the screen needs to work. Then write the mockup again with state "built" and files that name the screen in the project, such as {"react": "src/screens/Orders.tsx"}, so that the design system shows what the product has.';
 const MOTION_OUTSIDE_STEP =
   "The movements in motionOutside use a time or an easing that is not a speed or an easing of this design system. Change them to var(--ds-motion-NAME) and var(--ds-ease-NAME), or add the value to Animations as a speed or an easing first and use its variable, then write the item again.";
 const TAKEN_STEP =
@@ -1905,7 +1932,7 @@ const BARE_STEP =
 const NOT_LOADED_STEP =
   "The previews cannot load what is in notLoaded, because the frame has no packages and no internet. Where an item needs the rules of a style sheet, write them in the css of the item. Give a font as an asset. A part that uses a package that is not there says so in the preview: when people see that part, write it without the package.";
 const UNKNOWN_STEP =
-  "The names in unknownNames are not in this design system, so the preview shows black or nothing there. Use a name that it has, or add the item first, then write the code again.";
+  'The names in unknownNames are not in this design system, so the preview shows black or nothing there. Use a name that it has, or add the item first, then write the code again. When a name comes from the project\'s own style sheet, give that file in the fields of overview: files {"styles": "src/index.css"}.';
 const OUTSIDE_STEP =
   "The values in outsideDesign are written out and are not in this design system. Use its variables and text classes in their place. Add a value to the design system only when the design needs it.";
 const APPROVAL_STEP =
@@ -2047,6 +2074,7 @@ function dataFromAgent(section: DesignSection, value: Record<string, unknown>, g
     const value = data.kind === "speed" ? (data.duration ?? data.time) : data.easing;
     if (value !== undefined) data.value = value;
   }
+  if (section === "strokes") Object.assign(data, strokeColours(data, system.entries(groupId, systemId)));
   if (section === "mockups" && data.canvas && typeof data.canvas === "object") {
     const canvas = data.canvas as { placed?: unknown };
     if (Array.isArray(canvas.placed)) {
@@ -2059,4 +2087,24 @@ function dataFromAgent(section: DesignSection, value: Record<string, unknown>, g
     }
   }
   return data;
+}
+
+/** A stroke's colours, where an agent gave the name of a colour of the design system, such as "Line", in place of its value. */
+function strokeColours(data: Record<string, unknown>, entries: DesignEntry[]): Record<string, unknown> {
+  const colours = entries.filter((entry) => entry.section === "colours");
+  const named = (value: unknown) => {
+    const words = typeof value === "string" ? value.trim().replace(/^var\(\s*--ds-color-([\w-]+)\s*\)$/, "$1") : "";
+    return words === "" ? undefined : colours.find((entry) => entry.name.toLowerCase() === words.toLowerCase() || entry.slug === words.toLowerCase());
+  };
+  const out: Record<string, unknown> = {};
+  const colour = named(data.colour);
+  if (colour) {
+    out.colour = colour.data.light;
+    // "Line (dark)" is no colour of CSS. It means the dark value of the same colour.
+    const dark = typeof data.dark === "string" ? data.dark.trim() : "";
+    if (dark === "" || (/\s/.test(dark) && !/^[\w-]+\(.*\)$/.test(dark))) out.dark = colour.data.dark ?? null;
+  }
+  const dark = named(data.dark);
+  if (dark) out.dark = dark === colour ? (dark.data.dark ?? dark.data.light) : dark.data.light;
+  return out;
 }

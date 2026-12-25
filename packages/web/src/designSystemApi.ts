@@ -343,6 +343,19 @@ export function valueWords(data: Record<string, unknown> | undefined): string | 
   return null;
 }
 
+/** The room that a preview keeps at the left and the right of a component, inside its frame (#ds-stage). */
+const STAGE_ROOM = 48;
+
+/**
+ * How wide the frame of an item is, or null when nothing says it. A component has its own width inside the frame's room,
+ * because a badge "120 wide" broke onto two lines in the 72 pixels that were left of it.
+ */
+export function seenWidth(entry: Pick<DesignEntry, "section" | "data">): number | null {
+  const own = typeof entry.data.width === "number" ? entry.data.width : null;
+  if (entry.section === "mockups") return own ?? 1280;
+  return own === null ? null : own + STAGE_ROOM;
+}
+
 export function mockupState(entry: DesignEntry): MockupState | null {
   if (entry.section !== "mockups") return null;
   return MOCKUP_STATES.find((state) => state.id === entry.data.state)?.id ?? null;

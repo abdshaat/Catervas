@@ -21,6 +21,8 @@ export interface ProjectFolder {
    * `what` names what the file is for in those sentences, such as "a picture".
    */
   read(file: string, options: { most: number; tooLarge: () => Error; what: string }): Promise<ReadFile>;
+  /** The names of the ordinary files in a folder of the project, or none when the folder is not there or leads outside. */
+  names(folder: string): Promise<string[]>;
 }
 
 /** An agent's project folder on this computer. `seen` is where the agent itself sees it, which differs in a container. */
@@ -29,6 +31,17 @@ export class DiskProjectFolder implements ProjectFolder {
     private readonly root: string,
     private readonly seen: string = root,
   ) {}
+
+  async names(folder: string): Promise<string[]> {
+    try {
+      const root = fs.realpathSync(this.root);
+      const real = fs.realpathSync(path.resolve(root, folder));
+      if (real !== root && !real.startsWith(root + path.sep)) return [];
+      return fs.readdirSync(real, { withFileTypes: true }).flatMap((each) => (each.isFile() ? [each.name] : [])).sort();
+    } catch {
+      return [];
+    }
+  }
 
   async read(file: string, { most, tooLarge, what }: { most: number; tooLarge: () => Error; what: string }): Promise<ReadFile> {
     let asked = file;

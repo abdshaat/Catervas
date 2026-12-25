@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DidNotRun } from "../src/DesignSystemPreview";
-import { changeWords, groundOf, valueWords,
+import { changeWords, groundOf, seenWidth, valueWords,
   barOf,
   colourGroups,
   contrast,
@@ -233,5 +233,14 @@ describe("the colour of a preview's page", () => {
     expect(groundOf("rgb(20, 22, 26)")).toBe("rgb(20, 22, 26)");
     expect(groundOf("oklch(0.145 0 0 / 0.5)")).toBe("oklch(0.145 0 0 / 0.5)");
     for (const none of ["rgba(0, 0, 0, 0)", "url(https://example.com/a.png)", "red; position: fixed", "var(--x)", 12, null]) expect(groundOf(none)).toBeNull();
+  });
+});
+
+describe("the width of a preview", () => {
+  it("gives a component its own width beside the room of the frame, and a mockup the width of its screen", () => {
+    expect(seenWidth({ section: "components", data: { width: 120 } })).toBe(168);
+    expect(seenWidth({ section: "components", data: {} })).toBeNull();
+    expect(seenWidth({ section: "mockups", data: { width: 390 } })).toBe(390);
+    expect(seenWidth({ section: "mockups", data: {} })).toBe(1280);
   });
 });

@@ -93,7 +93,7 @@ To take the whole design system to another tool, press the download symbol at th
 A design system tells you when a part of it cannot show as the agent meant it:
 
 - **A font is not in the design system.** Text shows in another font until you add the font's file. Press **Add the files**, or ask the agent.
-- **An item uses a name that the design system does not have**, such as a colour that somebody deleted. That part shows black or not at all. The notice names each item. Press the button that asks the agent to correct them.
+- **An item uses a name that the design system does not have**, such as a colour that somebody deleted, or a value from a style sheet that you did not add. That part shows black or not at all. The notice names each item. Press the button that asks the agent to correct them.
 
 The agent gets the same warnings when it saves an item.
 
@@ -164,7 +164,7 @@ When your project uses React, your agent writes the components, animations and m
 
 The code can import React and the other components of the same design system by their names, such as `import { Button } from "./Button"`. The icons of `lucide-react` work too, and so do the small packages that many projects use: `clsx`, `tailwind-merge`, `class-variance-authority`, Radix `Slot`, and the links and pictures of Next.js and React Router. It cannot load other packages, because the preview loads nothing from the internet. When the code is wrong, the message says which line to correct.
 
-Your agent can write a component as a file of your project, then name that file in the design system. So it writes the code one time. The files that the component imports, such as small helpers and pictures, come with it. **About** shows all these files. When a file changes later, Catervas tells the agent the next time that it reads the design system. The agent then brings the design system up to date. You can also ask for it.
+When your project has code, your agent names the files of your components, and Catervas reads the code from them. So the design system shows your real components, and nobody writes the code two times. For a new component, the agent writes the file in your project first. The files that the component imports, such as small helpers and pictures, come with it. **About** shows all these files. When a file changes later, Catervas tells the agent the next time that it reads the design system. The agent then brings the design system up to date. You can also ask for it.
 
 ### The style sheet of your project
 

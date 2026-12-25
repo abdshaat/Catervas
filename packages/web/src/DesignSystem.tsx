@@ -40,6 +40,7 @@ import {
   inkOn,
   isEmpty,
   examplesOf,
+  seenWidth,
   partsOf,
   usersOf,
   withShownAt,
@@ -984,8 +985,7 @@ function CodeCard({ view, base, groupId, theme, entry, onOpen }: Shared & { entr
   const canvas = canvasOf(entry);
   const comments = openCommentsOn(view, entry.id).length;
   const animation = entry.section === "animations";
-  const given = typeof entry.data.width === "number" ? entry.data.width : null;
-  const width = given ?? (mockup ? 1280 : CARD_WIDTH);
+  const width = seenWidth(entry) ?? CARD_WIDTH;
   const height = typeof entry.data.height === "number" ? entry.data.height : mockup ? 800 : "content";
   // A screen of a phone shows whole. A wider one fills the card, from its top.
   const tall = mockup && width <= 600 && typeof height === "number" && height > width;
@@ -1618,7 +1618,7 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
   const canvas = canvasOf(sized);
   const deviceWidth = DEVICE_WIDTHS.find((each) => each.id === device)!.width;
   // A mockup is made for a width of its own, such as a phone's, which Fit shows.
-  const ownWidth = typeof sized.data.width === "number" ? sized.data.width : entry.section === "mockups" ? 1280 : null;
+  const ownWidth = seenWidth(sized);
   const width = canvas ? canvas.width : (deviceWidth ?? ownWidth);
   const examples = examplesOf(entry);
   const [example, setExample] = useState<string | null>(null);

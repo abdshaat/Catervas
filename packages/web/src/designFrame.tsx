@@ -122,4 +122,11 @@ export function run(plan: Plan, code: Record<string, Module>): void {
       ),
     ),
   );
+  // A bar or a card that stands alone fills the width that its item is seen at, as it fills a page. A button keeps its size.
+  const alone = !plan.named && stage.hasAttribute("data-wide") && stage.childElementCount === 1 ? stage.firstElementChild! : null;
+  if (alone) {
+    // Inside a flex box every child counts as a block, so its own kind shows only without one.
+    stage.style.display = "block";
+    if (/^(inline|none|contents)/.test(getComputedStyle(alone).display)) stage.style.display = "";
+  }
 }
