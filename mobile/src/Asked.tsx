@@ -3,6 +3,7 @@ import { Pressable, TextInput, View } from "react-native";
 import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { phone } from "./app";
+import { plainPageNames } from "../../packages/web/src/markdownLogic";
 import { Markdown } from "./MarkdownText";
 import { FONT, useColours } from "./theme";
 import { Button, Dot, Words } from "./ui";
@@ -113,7 +114,7 @@ export function Questions({ agentId, sessionId, id, questions, onSaid }: { agent
             <Words size={17} bold>
               {question.question}
             </Words>
-            {question.details ? <Markdown text={question.details} /> : null}
+            {question.details ? <Markdown text={plainPageNames(question.details)} /> : null}
             {question.choices.map((choice) => {
               const on = answer.picked.includes(choice);
               return (

@@ -172,8 +172,8 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         // A message from the person begins after the files the agent gave before it.
         if (event.role === "user" && given.length > 0) showGiven();
         // A card the person did not use before writing in the chat is passed by: an old click would answer a
-        // conversation that has moved on. The answers sent from a card come in just before the card is marked.
-        if (event.role === "user") for (const card of cards.values()) if (card.answers === undefined) card.passed = true;
+        // conversation that has moved on. Answers from another card and notices of Catervas leave it open.
+        if (event.role === "user" && !event.keepsQuestions) for (const card of cards.values()) if (card.answers === undefined) card.passed = true;
         const latest = items[items.length - 1];
         // A message sent into the agent's work arrives whole, and is never part of the message before it.
         if (event.role === "user" && event.automatic) {

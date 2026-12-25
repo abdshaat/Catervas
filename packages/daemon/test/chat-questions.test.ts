@@ -129,6 +129,39 @@ describe("ask_in_chat", () => {
     expect(await waiting()).toEqual([]);
   });
 
+  it("keeps a second card open when the first is answered or Catervas writes to the agent, until the person answers it", async () => {
+    const waiting = async () => ((await client.call<AgentView>("GET", `/api/agents/${agent.id}`)).chatQuestions ?? []).map((each) => each.id);
+    const session = await client.newSession(agent.id);
+    const one = (question: string) => ({ tool: "ask_the_person", args: { question, kind: "yes-no" } });
+    await client.ask(agent.id, session.id, `steps ${JSON.stringify([one("Ship it today?"), one("Tell the customers?")])}`);
+    const [first, second] = ofType(await client.events(agent.id), session.id, "question.asked").map((card) => card.id);
+    expect(await waiting()).toEqual([first, second]);
+
+    const turns = (all: StoredEvent[]) => ofType(all, session.id, "turn.end").length;
+    expect((await answer(session.id, first!, [{ picked: ["Yes"] }])).status).toBe(200);
+    await client.waitForEvents(agent.id, (all) => userWords(all, session.id).includes("Ship it today?\nYes") && turns(all) === 2);
+    expect(await waiting()).toEqual([second]);
+
+    await client.daemon.manager.promptNotices(agent.id, session.id, "From Catervas:\nThe pull request is merged.", []);
+    await client.waitForEvents(agent.id, (all) => turns(all) === 3);
+    expect(await waiting()).toEqual([second]);
+
+    expect((await answer(session.id, second!, [{ picked: ["No"] }])).status).toBe(200);
+    await client.waitForEvents(agent.id, (all) => userWords(all, session.id).includes("Tell the customers?\nNo") && turns(all) === 4);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("closes the other cards when the person writes in the chat after an answer", async () => {
+    const session = await client.newSession(agent.id);
+    const one = (question: string) => ({ tool: "ask_the_person", args: { question, kind: "yes-no" } });
+    await client.ask(agent.id, session.id, `steps ${JSON.stringify([one("Ship it today?"), one("Tell the customers?")])}`);
+    const [first] = ofType(await client.events(agent.id), session.id, "question.asked").map((card) => card.id);
+    expect((await answer(session.id, first!, [{ picked: ["Yes"] }])).status).toBe(200);
+    await client.waitForEvents(agent.id, (all) => ofType(all, session.id, "turn.end").length === 2);
+    await client.ask(agent.id, session.id, "hello");
+    expect((await client.call<AgentView>("GET", `/api/agents/${agent.id}`)).chatQuestions ?? []).toEqual([]);
+  });
+
   it("takes the person's own words instead of a choice", async () => {
     const session = await client.newSession(agent.id);
     const { card } = await ask(session.id, [{ question: "Which supplier?", kind: "choice", choices: ["Catervas", "Globex"] }]);
