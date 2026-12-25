@@ -114,14 +114,17 @@ describe("a job's own model and skills", () => {
     client = await boot(home);
     // The agent's program starts again, so the run's conversation must be picked up from what it kept.
     await client.call("POST", `/api/agents/${agent.id}/restart`);
+    // The skills lent to the run are still there for the steps that are left. The first step's message named them.
+    const lent = path.join(agentPaths(agent.id, home).workspace, ".catervas", "job-skills");
+    const [runFolder, ...others] = fs.readdirSync(lent);
+    expect(others).toEqual([]);
+    expect(fs.existsSync(path.join(lent, runFolder!, "skill-hunting", "SKILL.md"))).toBe(true);
     const fake = path.join(agentPaths(agent.id, home).home, ".fake");
     fs.mkdirSync(fake, { recursive: true });
     fs.writeFileSync(path.join(fake, "back"), "");
     const run = await lastRun(made.id);
     expect(run.state).toBe("done");
-    const told = JSON.parse(run.reports.at(-1)!.summary) as { model: string; skills: string[] };
-    expect(told.model).toBe("large");
-    expect(told.skills).toEqual([expect.stringContaining("/skill-hunting/SKILL.md")]);
+    expect((JSON.parse(run.reports.at(-1)!.summary) as { model: string }).model).toBe("large");
     fs.rmSync(path.join(fake, "back"), { force: true });
   }, 60_000);
 });

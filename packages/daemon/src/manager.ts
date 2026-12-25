@@ -4968,11 +4968,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           if (this.offersChatGptConnectors(spec) && this.modelInUse.get(spec.id)?.kind === "chatgpt" && !fs.existsSync(this.codexStart(spec.id))) {
             this.restartForAccount(spec.id, "the connectors and skills of the person's ChatGPT account");
           }
-          // One that an older Catervas started still holds the connectors of Catervas, which no longer answer, and was not
-          // told how to connect services itself.
-          if (!connectorsLeft && formerConnections(spec, this.workspaces.groupOf(spec)).length > 0) {
-            this.restartForAccount(spec.id, "services through your own program");
-          }
+          // One that an older Catervas started still holds the connectors of Catervas, which no longer answer. And one
+          // without any would send the person to a page for connectors that is gone, because it was told of it.
+          if (!connectorsLeft) this.restartForAccount(spec.id, "services through your own program");
           const owed = this.store.hostSetting(accountRestartKey(spec.id));
           if (owed) this.restartForAccount(spec.id, owed);
           continue;

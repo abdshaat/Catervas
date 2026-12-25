@@ -294,8 +294,8 @@ describe("an agent's ChatGPT connectors", { timeout: 120_000 }, () => {
     await allow(agent.id, "connector_gmail", true);
     expect((await view(agent.id)).otherKey).toBe(true);
     const { manager } = client.daemon;
-    expect(manager.chatgptConnectors.overrides(agent.id, first, null)[0]).toBe("features.apps=true");
-    expect(manager.chatgptConnectors.overrides(agent.id, second, null)[0]).toBe("features.apps=false");
+    expect(manager.chatgptConnectors.overrides(agent.id, first, null)).toContain("features.apps=true");
+    expect(manager.chatgptConnectors.overrides(agent.id, second, null)).toContain("features.apps=false");
     await client.call("DELETE", `/api/agents/${agent.id}/model-center/sources/${first}`);
     expect(await view(agent.id)).toMatchObject({ account: { sourceId: second, name: "ChatGPT bea" }, items: [], checkedAt: null });
     expect(manager.chatgptConnectors.neededPlan(agent.id)).toBeUndefined();

@@ -345,7 +345,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // protects it instead.
   const needsSignIn = (path: string) =>
     path.startsWith("/api/") &&
-    !["/api/health", "/api/auth", "/api/oauth/callback", "/api/account/callback"].includes(path);
+    !["/api/health", "/api/auth", "/api/account/callback"].includes(path);
   // Who made a call. A person seen for the first time is kept, and their invitations become memberships.
   const caller = async (headers: Record<string, string | string[] | undefined>): Promise<Person | null> => {
     const person = await identity.who(callOf(headers));

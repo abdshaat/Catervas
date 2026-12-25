@@ -83,7 +83,7 @@ describe("an update from a Catervas with connectors of its own", () => {
   const starts = (id: string) => (client!.daemon.manager as unknown as { store: { getAgent(id: string): { epoch: number } } }).store.getAgent(id).epoch;
   const note = async (id: string) => client!.ask(id, (await client!.newSession(id)).id, "system-prompt");
 
-  it("starts each running agent that had some one time more, tells it what it had, and keeps what was saved", async () => {
+  it("starts each running agent one time more, tells it what it had, and keeps what was saved", async () => {
     home = tempHome();
     client = await boot(home);
     const group = await client.call<GroupView>("POST", "/api/groups", { name: "From before" });
@@ -120,17 +120,20 @@ describe("an update from a Catervas with connectors of its own", () => {
     // Its program is given Catervas's own tools only, and its conversation goes on.
     expect((await client.connectors(had.id)).map((each) => each.name)).toEqual(["catervas-workspace", "catervas-jobs"]);
     expect(await client.ask(had.id, talk.id, "recall")).toBe("the blue door");
-    // The agent that had none runs on, and is told of none.
-    expect(starts(never.id)).toBe(other);
-    expect(await note(never.id)).not.toContain("They no longer work");
+    // The agent that had none starts again too, because it was told of a page for connectors that is gone.
+    await vi.waitFor(() => expect(starts(never.id)).toBe(other + 1), { timeout: 10_000, interval: 50 });
+    await client.waitForAgent(never.id, (view) => view.state === "running");
+    const toldNever = await note(never.id);
+    expect(toldNever).toContain("You connect to outside services yourself");
+    expect(toldNever).not.toContain("They no longer work");
     for (const name of saved) expect(vault().get(name)).toBe(`value of ${name}`);
 
     // The next start of Catervas leaves both as they are.
-    const after = starts(had.id);
+    const after = [starts(had.id), starts(never.id)];
     await client.daemon.close();
     client = await boot(home);
     await new Promise((resolve) => setTimeout(resolve, 2_500));
-    expect([starts(had.id), starts(never.id)]).toEqual([after, other]);
+    expect([starts(had.id), starts(never.id)]).toEqual(after);
 
     // The saved sign-ins go with the agent and the workspace.
     await client.call<AgentView>("DELETE", `/api/agents/${had.id}`);
