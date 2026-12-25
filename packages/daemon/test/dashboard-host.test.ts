@@ -89,7 +89,13 @@ async function endOf(devices: typeof browsers | null): Promise<number> {
       newestEvent: () => undefined,
       browserAccess: { store: {}, group: () => true, agent: () => true },
     } as unknown as PhonesOptions,
-    { answer: async () => ({ status: 200, body: {} }), answerOnce: async () => ({ status: 200, body: {} }), live: () => ({ send() {}, close() {} }) },
+    {
+      answer: async () => ({ status: 200, body: {} }),
+      answerOnce: async () => ({ status: 200, body: {} }),
+      live: () => ({ send() {}, close() {} }),
+      askFirst: () => false,
+      news() {},
+    },
   );
   ends.push(() => host.close());
   told(`http://127.0.0.1:${(relay.address() as AddressInfo).port}`);
@@ -114,7 +120,6 @@ it("asks for the relay again when this computer started before its network", asy
   let asked = 0;
   const phones = new Phones({
     vault: memoryVault(),
-    relay: null,
     againMs: 10,
     account: {
       computer: "cmp_1",

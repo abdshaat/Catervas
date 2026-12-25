@@ -70,6 +70,10 @@ export interface PendingPermission {
   sessionId: string | null;
   tool: string;
   toolKind?: ToolKind;
+  /** What the call was given, when the program sent it with its question, for a screen that does not hold the thread. */
+  input?: string;
+  /** Set when `input` is only the start of it: nobody can say yes to a part. */
+  inputCut?: true;
   options: PermissionOption[];
   /** Set for a question about the person's email, which only its card in the chat can answer. */
   review?: "email" | "drafts";
@@ -77,6 +81,14 @@ export interface PendingPermission {
   askFirst?: FirstReader;
   /** When it was asked, in milliseconds, so that Waiting on you can list the newest first. */
   askedAt?: number;
+}
+
+const INPUT_LIMIT = 4_000;
+/** What a call was given, as its question shows it. A plan is left out, because the thread shows it as a text. */
+export function askedInput(event: { input?: unknown; toolKind?: ToolKind | undefined }): Pick<PendingPermission, "input" | "inputCut"> {
+  if (event.input === undefined || event.input === null || event.toolKind === "switch_mode") return {};
+  const text = typeof event.input === "string" ? event.input : JSON.stringify(event.input, null, 2);
+  return text.length > INPUT_LIMIT ? { input: text.slice(0, INPUT_LIMIT), inputCut: true } : { input: text };
 }
 
 /**

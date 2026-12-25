@@ -133,6 +133,7 @@ import { RequestRefused, RunnerClient } from "./runner-client.js";
 import { WorkspaceManager, type WorkspaceHost } from "./manager-workspaces.js";
 import { ManagerViews, waitingSessions, waitsOnResult } from "./manager-views.js";
 import {
+  askedInput,
   harnessKeyKey,
   type AgentUses,
   type AgentView,
@@ -6555,6 +6556,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           sessionId,
           tool: event.tool,
           toolKind: event.toolKind,
+          ...askedInput(event),
           options: event.options,
           ...(event.review && { review: event.review }),
           askFirst: this.firstReader(agentId, sessionId),

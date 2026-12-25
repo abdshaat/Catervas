@@ -80,7 +80,7 @@ function firstAnswer(socket: Socket, message: () => Uint8Array): Promise<Uint8Ar
 /** Pair this phone with the computer whose QR code was scanned. */
 export async function pairWith(text: string, me: { name: string; platform: PairAsk["platform"] }, connect: Connect): Promise<PairedComputer> {
   const pairing = readPairing(text);
-  if (!pairing) throw new RemoteError(400, "This is not a code from Catervas. On the computer, open Settings, Accounts, Phones, and select Add a phone with a code.");
+  if (!pairing) throw new RemoteError(400, "This is not a code from Catervas. On the computer, open Settings, Accounts, Phones and browsers, and select Add a phone with a code.");
   const own = makeKeyPair();
   const signing = makeSigningKey();
   const ask: PairAsk = { name: me.name, platform: me.platform, key: signing.publicJwk };

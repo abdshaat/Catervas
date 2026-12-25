@@ -1,14 +1,29 @@
 import type { StoredEvent } from "@catervas/core";
 import { dashboardCalls, visibleEvent } from "./dashboard-calls.js";
-import { fromBase64url, keyPairOf, CLOSED, makeKeyPair, toBase64url } from "@catervas/remote";
-import type { PhonesOptions } from "./phones.js";
+import { fromBase64url, keyCode, keyPairOf, CLOSED, makeKeyPair, toBase64url } from "@catervas/remote";
+import type { DeviceNews, PhonesOptions, PhoneView } from "./phones.js";
 import { PhoneSession, type SessionHost } from "./phone-session.js";
 import { RelayLink } from "./relay-link.js";
-import type { PairedPhone } from "./phone-book.js";
+import { BrowserBook, type PairedPhone } from "./phone-book.js";
 
-// A separate connection and key keep browser access independent of phone pairing and invitations.
+/** What Settings shows of the browsers that reach this computer. */
+export interface BrowsersView {
+  /** Whether a browser can reach this computer through the account at all. */
+  offered: boolean;
+  on: boolean;
+  /** Whether this computer is connected to the relay for browsers, or null when it needs no connection now. */
+  online: boolean | null;
+  known: PhoneView[];
+}
+
+// A separate connection and key keep browser access independent of phone pairing and invitations. The person's own
+// choices on this computer hold for browsers too: a switch, their yes to a new one, and Remove.
 export class DashboardHost {
+  /** The relay for browsers that the account service named last. */
+  private named: string | null = null;
+  /** The one this computer connects to now: null while the person's switch is off. */
   private relay: string | null = null;
+  private readonly book: BrowserBook;
   private readonly link: RelayLink;
   private identity = makeKeyPair();
   private closed = false;
@@ -16,48 +31,115 @@ export class DashboardHost {
   private check: ReturnType<typeof setInterval> | undefined;
   constructor(
     private readonly options: PhonesOptions,
-    private readonly calls: Pick<SessionHost, "answer" | "answerOnce" | "live">,
+    private readonly calls: Pick<SessionHost, "answer" | "answerOnce" | "live"> & {
+      /** Whether a new device waits for the person's yes on this computer. */
+      askFirst(): boolean;
+      /** A device came for the first time. */
+      news(news: DeviceNews): void;
+    },
   ) {
     const { account } = options;
-    this.link = new RelayLink({
-      admission: () => {
-        if (!account.computer || !this.relay) return null;
-        const url = this.relay + "/dashboard-host";
-        const proof = account.proof("GET", url);
-        return proof
-          ? { address: url.replace(/^http/, "ws"), headers: { "x-catervas-computer": account.computer, "x-catervas-proof": proof } }
-          : null;
+    this.book = new BrowserBook(options.vault);
+    this.link = new RelayLink(
+      {
+        admission: () => {
+          if (!account.computer || !this.relay) return null;
+          const url = this.relay + "/dashboard-host";
+          const proof = account.proof("GET", url);
+          return proof
+            ? { address: url.replace(/^http/, "ws"), headers: { "x-catervas-computer": account.computer, "x-catervas-proof": proof } }
+            : null;
+        },
+        pairing: () => null,
+        refused: () => {
+          void account.refresh();
+        },
+        removed: () => {
+          void this.review();
+        },
+        changed: () => {},
+        session: (kind, out, end) => this.session(kind, out, end),
       },
-      pairing: () => null,
-      refused: () => {
-        void account.refresh();
-      },
-      removed: () => {
-        void this.review();
-      },
-      changed: () => {},
-      session: (kind, out, end) => this.session(kind, out, end),
-    });
+      options.times,
+    );
     account.onDashboard((address) => {
-      if (this.closed || address === this.relay) return;
-      this.reset();
-      if (!address) return;
-      this.relay = address;
-      const saved = options.vault.get("dashboard/identity");
-      const previous = saved?.split(".");
-      if (previous?.[0] === account.computer && previous?.[1]) this.identity = keyPairOf(fromBase64url(previous[1]));
-      else {
-        this.identity = makeKeyPair();
-        options.vault.set("dashboard/identity", account.computer + "." + toBase64url(this.identity.secretKey));
-      }
-      void this.publish(this.identity);
+      this.named = address;
+      this.settle();
     });
   }
+
+  private get now(): number {
+    return (this.options.now ?? Date.now)();
+  }
+
+  /** Connect to the relay that the account service named, or to none. CATERVAS_PHONE_RELAY=off holds for browsers too. */
+  private settle(): void {
+    const wanted = !this.closed && this.options.relay !== null && this.book.on ? this.named : null;
+    if (wanted === this.relay) return;
+    this.reset();
+    if (!wanted) return;
+    const { account, vault } = this.options;
+    this.relay = wanted;
+    const saved = vault.get("dashboard/identity");
+    const previous = saved?.split(".");
+    if (previous?.[0] === account.computer && previous?.[1]) this.identity = keyPairOf(fromBase64url(previous[1]));
+    else {
+      this.identity = makeKeyPair();
+      vault.set("dashboard/identity", account.computer + "." + toBase64url(this.identity.secretKey));
+    }
+    void this.publish(this.identity);
+  }
+
+  view(): BrowsersView {
+    const { account, relay } = this.options;
+    const connected = new Set(this.link.connected());
+    return {
+      offered: relay !== null && account.view().dashboard === true,
+      on: this.book.on,
+      online: this.relay === null ? null : this.link.online,
+      known: this.book
+        .browsers(account.computer)
+        .map(({ id, name, key, allowed, addedAt, lastSeenAt }) => ({ id, name, platform: "web", way: "browser", allowed, addedAt, lastSeenAt, code: keyCode(key), connected: connected.has(id) })),
+    };
+  }
+
+  /** The person's switch. Off ends each open connection of a browser and lets no other in. */
+  switch(on: boolean): void {
+    this.book.switch(on);
+    this.settle();
+  }
+
+  /** The person says yes to a browser that waits. It connects at its next try. */
+  allow(id: string): boolean {
+    return this.book.allow(id);
+  }
+
+  /** Remove a browser: its connection ends now, and its key stays out also while the account service still lists it. */
+  remove(id: string): boolean {
+    if (!this.book.remove(id)) return false;
+    this.link.cut(id, CLOSED.refused);
+    return true;
+  }
+
+  /** The removed browsers whose sign-in to the account did not end yet. `Phones` tells the account service of them. */
+  get untold(): string[] {
+    return this.book.untold;
+  }
+
+  told(id: string): void {
+    this.book.told(id);
+  }
+
+  /** The account link ended: the browsers belonged to it. */
+  forget(): void {
+    this.book.forget();
+  }
+
   private async publish(identity: ReturnType<typeof makeKeyPair>) {
     const ok = await this.options.account.publishDashboard(toBase64url(identity.publicKey));
     if (this.closed || !this.relay || identity !== this.identity) return;
     if (!ok) {
-      this.timer = setTimeout(() => void this.publish(identity), 15000);
+      this.timer = setTimeout(() => void this.publish(identity), 15000).unref();
       return;
     }
     this.link.want(true);
@@ -77,7 +159,9 @@ export class DashboardHost {
     let commands: ReturnType<typeof dashboardCalls> | undefined;
     const permitted = async () => {
       const devices = await account.dashboardDevices().catch(() => null);
-      if (!active || !devices?.some((d) => d.id === active!.id && d.channel === active!.key) || account.computer !== computer) {
+      const listed = !!active && !!devices?.some((d) => d.id === active!.id && d.channel === active!.key) && account.computer === computer;
+      // Looked at after the answer came, because the person possibly removed this browser while it was on its way.
+      if (!listed || !this.book.admits(computer, active!.id, active!.key)) {
         end(devices ? CLOSED.refused : CLOSED.offline);
         throw new Error("This browser no longer has access.");
       }
@@ -92,16 +176,24 @@ export class DashboardHost {
         pairingSecret: () => null,
         pair: async () => ({ ok: false, words: "Sign in with your email." }),
         findPhone: async (key) => {
+          if (this.book.isRemoved(key)) return null;
           const devices = await account.dashboardDevices();
           // With no answer the browser is told to try again. A refusal would end its session for good.
           if (!devices) throw new Error("The account service gave no list.");
-          const known = devices.find((d) => d.channel === key);
-          if (!known || !access || computer !== account.computer) return null;
-          commands = dashboardCalls(access, known.id, this.calls.answer);
-          active = { id: known.id, key, name: known.name, way: "account", platform: "web", allowed: true, addedAt: Date.now(), lastSeenAt: null };
+          const listed = devices.find((d) => d.channel === key);
+          if (!listed || !access || !computer || computer !== account.computer || !this.book.on) return null;
+          const known = this.book.browsers(computer).some((each) => each.id === listed.id);
+          const met = this.book.meet(computer, { id: listed.id, name: listed.name, key }, !this.calls.askFirst(), this.now, this.link.connected());
+          if (!met) return null;
+          if (!known && !met.allowed) this.calls.news({ name: met.name, waits: true });
+          commands = dashboardCalls(access, met.id, this.calls.answer);
+          active = { ...met, way: "account", platform: "web" };
           return active;
         },
-        arrived: () => {},
+        arrived: (browser) => {
+          this.book.seen(browser.id, this.now);
+          if (browser.lastSeenAt === null) this.calls.news({ name: browser.name, waits: false });
+        },
         answer: async (...args) => {
           await permitted();
           return commands!.answer(...args);

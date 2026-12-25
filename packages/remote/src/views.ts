@@ -4,6 +4,10 @@ export interface PhonePermission {
   sessionId: string | null;
   tool: string;
   toolKind?: string;
+  /** What the call was given, when the agent's program sent it. A Catervas from before 25 December 2026 sends none. */
+  input?: string;
+  /** Set when `input` is only the start of it, so that nobody says yes on the phone to what they cannot see. */
+  inputCut?: true;
   options: { id: string; label: string; kind: "allow_once" | "allow_always" | "reject_once" | "reject_always" }[];
   askedAt?: number;
 }

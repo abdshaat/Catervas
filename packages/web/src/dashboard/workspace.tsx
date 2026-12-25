@@ -370,6 +370,8 @@ export function Workspace({ session, access, problem }: { session: Session; acce
                 ? "This session ended. Sign in again."
                 : state === "connecting"
                   ? "Connecting to " + computer + "…"
+                  : state === "waiting"
+                    ? "On " + computer + ", open Settings, Accounts, Phones and browsers. Select Allow only if it shows all of this code: " + access.code + "."
                   : !navigator.onLine
                     ? "This device is offline."
                     : "We cannot reach " + computer + ". Check that it is awake and Catervas is open.")}{" "}

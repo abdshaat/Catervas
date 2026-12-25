@@ -10,6 +10,7 @@ import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { cannotMoveInto, movedWords, placeOf, siblingsOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
 import type {
+  DeviceNews,
   PhonesView,
   WorkspaceRepositories,
   Ecosystem,
@@ -79,7 +80,7 @@ import { typesNow, updateRuns } from "./updateNoticeLogic";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
 import { firstPage, hostOffers, startReads } from "./hostOffers";
-import type { AccountView } from "./catervasAccountLogic";
+import { newDeviceWords, type AccountView } from "./catervasAccountLogic";
 import { needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
@@ -122,7 +123,7 @@ export interface State {
   ownApps: OwnAppView[] | null;
   /** This copy's optional Catervas account, or null until Settings read it. */
   account: AccountView | null;
-  /** The phones that reach this computer, or null until Settings read them. */
+  /** The phones and browsers that reach this computer, or null until Settings read them. */
   phones: PhonesView | null;
   /** Whether who is here and their account were asked for, so that the first start does not change under the person. */
   accountRead: boolean;
@@ -1028,6 +1029,10 @@ class Store {
       this.set({ groups });
     } else if (message.type === "first-use") {
       this.set({ firstUse: message.firstUse as FirstUseView });
+    } else if (message.type === "new-device") {
+      // It stays for a minute, because it can be a stranger's.
+      this.tell(newDeviceWords(message.device as DeviceNews), undefined, { ms: 60_000 });
+      if (this.state.phones) void this.loadPhones();
     } else if (message.type === "jobs") {
       this.set({ jobStatuses: message.jobs as JobStatus[] });
     } else if (message.type === "goal") {
@@ -2576,7 +2581,7 @@ class Store {
     if (view) this.set({ account: view });
   }
 
-  /* ---------- Phones that reach this computer ---------- */
+  /* ---------- Phones and browsers that reach this computer ---------- */
 
   /** Read the phones from this computer alone. A daemon from before phones has no such address, and shows none. */
   async loadPhones(): Promise<void> {
@@ -2584,12 +2589,12 @@ class Store {
     if (view) this.set({ phones: view });
   }
 
-  async choosePhones(choice: { on?: boolean; askFirst?: boolean }): Promise<void> {
+  async choosePhones(choice: { on?: boolean; askFirst?: boolean; browsers?: boolean }): Promise<void> {
     const view = await this.attempt(() => call<PhonesView>("PUT", "/api/phones", choice), "choosePhones");
     if (view) this.set({ phones: view });
   }
 
-  /** The person says yes to a phone that waits. */
+  /** The person says yes to a phone or a browser that waits. */
   async allowPhone(id: string): Promise<void> {
     const view = await this.attempt(() => call<PhonesView>("POST", `/api/phones/${id}/allow`), "allowPhone");
     if (view) this.set({ phones: view });

@@ -69,7 +69,7 @@ import { parseLoopSave, parseLoopSettings, parseLoopTemplateDetails } from "./lo
 import { parseJobSave } from "./job-book.js";
 import type { JobStatus } from "./job-runs.js";
 import type { GoalView } from "./notices.js";
-import type { Phones } from "./phones/phones.js";
+import type { DeviceNews, Phones } from "./phones/phones.js";
 
 const SESSION_COOKIE = "catervas_session";
 const REPLAY_PAGE = 500;
@@ -576,13 +576,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.post("/api/account/skip", async () => options.account?.skipWelcome() ?? NO_ACCOUNT);
   routes.post("/api/account/refresh", async () => (await options.account?.refresh()) ?? NO_ACCOUNT);
   routes.post("/api/account/sign-out", async () => (await options.account?.signOut()) ?? NO_ACCOUNT);
-  // The phones that control this computer from elsewhere (phones/phones.ts).
+  // The phones and browsers that control this computer from elsewhere (phones/phones.ts).
   const phones = (): Phones => {
     if (!options.phones) throw new CatervasError(404, "Phones are not available in this copy of Catervas.");
     return options.phones();
   };
   routes.get("/api/phones", async () => phones().view());
-  routes.put("/api/phones", async (request) => phones().choose(z.object({ on: z.boolean().optional(), askFirst: z.boolean().optional() }).parse(request.body)));
+  routes.put("/api/phones", async (request) => phones().choose(z.object({ on: z.boolean().optional(), askFirst: z.boolean().optional(), browsers: z.boolean().optional() }).parse(request.body)));
   // The code on the screen holds a secret, so no browser keeps the answer.
   routes.post("/api/phones/pairing", async (_request, reply) => {
     reply.header("cache-control", "no-store");
@@ -590,7 +590,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   routes.delete("/api/phones/pairing", async () => phones().endPairing());
   routes.delete<{ Params: Params }>("/api/phones/:id", async (request) => phones().remove(request.params.id));
-  // The person's yes to a new phone, where they asked to be asked.
+  // The person's yes to a new phone or browser, where they asked to be asked.
   routes.post<{ Params: Params }>("/api/phones/:id/allow", async (request) => phones().allow(request.params.id));
 
   // The browser is not signed in to a Catervas that the desktop app started, so a link there would lead nowhere.
@@ -1588,6 +1588,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (manager.rights.mayReachMachine(personId)) send({ type: "first-use", firstUse });
     };
     options.firstUse.on("changed", onFirstUse);
+    // A phone or a browser came to this computer for the first time. A phone's own stream leaves this out.
+    const onDevice = (device: DeviceNews) => {
+      if (manager.rights.mayReachMachine(personId)) send({ type: "new-device", device });
+    };
+    const devices = options.phones?.();
+    devices?.on("device", onDevice);
     socket.on("close", () => {
       manager.people.off("changed", onPeople);
       presence.off("changed", onPresence);
@@ -1596,6 +1602,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.jobs.off("jobs", onJobs);
       manager.notices.off("goal", onGoal);
       options.firstUse.off("changed", onFirstUse);
+      devices?.off("device", onDevice);
       manager.off("groups", onGroups);
       manager.off("spending", onSpending);
       manager.off("model-center", onModelCenter);

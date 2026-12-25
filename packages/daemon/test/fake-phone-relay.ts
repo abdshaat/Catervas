@@ -8,6 +8,9 @@ import type { FakeAccounts } from "./fake-accounts.js";
  * A stand-in for the phone relay (remote.catervas.com, catervas-ops `remote-relay/`), for the daemon's tests. It
  * speaks the same way: who may connect, the numbered frames, the control messages and the close codes. It keeps every
  * frame that passed, as somebody who took over the real relay could, so that a test can look for readable words.
+ *
+ * The same relay carries the browsers of the account, at addresses of their own: `new FakePhoneRelay(accounts,
+ * "browsers")` stands in for that part. Its ticket names the computer and the browser, because the real one keeps both.
  */
 const sha = (text: string) => createHash("sha256").update(text).digest("base64url");
 
@@ -37,24 +40,32 @@ export class FakePhoneRelay {
   private readonly server = http.createServer((_request, response) => response.writeHead(404).end());
   private port = 0;
 
-  constructor(private readonly accounts: FakeAccounts) {
+  constructor(
+    private readonly accounts: FakeAccounts,
+    private readonly part: "phones" | "browsers" = "phones",
+  ) {
     this.server.on("upgrade", (request, socket, head) => {
       const url = new URL(request.url ?? "/", this.origin);
       this.arrivals.push(url.pathname);
       const accept = (then: (ws: WebSocket) => void) => this.sockets.handleUpgrade(request, socket, head, then);
-      if (url.pathname === "/computer") {
+      const host = part === "phones" ? "/computer" : "/dashboard-host";
+      if (url.pathname === host) {
         const id = String(request.headers["x-catervas-computer"] ?? "");
-        const proven = this.accounts.verify(id, String(request.headers["x-catervas-proof"] ?? ""), { htm: "GET", htu: `${this.origin}/computer`, bh: sha("") });
+        const proven = this.accounts.verify(id, String(request.headers["x-catervas-proof"] ?? ""), { htm: "GET", htu: this.origin + host, bh: sha("") });
         if (proven !== "ok") return void socket.end("HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: 0\r\n\r\n");
         return accept((ws) => this.computer(id, ws));
       }
-      if (url.pathname === "/phone") {
+      if (part === "browsers" && url.pathname === "/dashboard") {
+        const [computer, id] = /, ?token\.(.+)$/.exec(String(request.headers["sec-websocket-protocol"] ?? ""))?.[1]?.split(".") ?? [];
+        return accept((ws) => (computer && id && (accounts.browsers.has(id) || this.letsAllIn) ? this.phone(computer, ws, id) : ws.close(4403)));
+      }
+      if (part === "phones" && url.pathname === "/phone") {
         const id = url.searchParams.get("id") ?? "";
         const computer = url.searchParams.get("computer") ?? "";
         const proven = this.accounts.verifyPhone(id, computer, url.searchParams.get("proof") ?? "", { htm: "GET", htu: `${this.origin}/phone`, bh: sha(`computer=${computer}&id=${id}`) });
         return accept((ws) => (proven || this.letsAllIn ? this.phone(computer, ws, id) : ws.close(4403)));
       }
-      if (url.pathname === "/pair") {
+      if (part === "phones" && url.pathname === "/pair") {
         const computer = url.searchParams.get("computer") ?? "";
         const pairing = this.meetings.get(computer)?.pairing;
         const known = pairing && pairing.until > Date.now() && pairing.hash === sha(url.searchParams.get("ticket") ?? "");
@@ -68,7 +79,8 @@ export class FakePhoneRelay {
     await new Promise<void>((resolve) => this.server.listen(this.port, "127.0.0.1", resolve));
     this.port = (this.server.address() as AddressInfo).port;
     this.origin = `http://127.0.0.1:${this.port}`;
-    this.accounts.relay = this.origin;
+    if (this.part === "phones") this.accounts.relay = this.origin;
+    else this.accounts.dashboardRelay = this.origin;
     return this;
   }
 

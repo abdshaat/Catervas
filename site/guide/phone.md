@@ -2,7 +2,7 @@
 
 You can talk to your agents from your phone. The agents, your files and your threads stay on your computer. The phone app is not in the app stores yet.
 
-Phones are open to a few accounts only for now. **Settings** shows **Phones** only on a computer that is signed in to such an account.
+Phones are open to a few accounts only for now. On a computer that is signed in to such an account, **Settings** shows the switch **Let phones reach this computer**.
 
 ## What you need
 
@@ -21,13 +21,24 @@ Your computer then shows in the app by itself. Each computer that signs in to th
 
 Warning: Keep your Catervas account safe. A person who signs in to it on a phone can control your agents, and your agents can run commands on your computer.
 
-You get an email for each phone that signs in. To give your own yes first, open **Settings**, then **Accounts**, then **Phones**, and switch on **Ask here before a new phone connects**. Your phone then shows a code of eight digits. Allow it only if your computer shows the same code. To let no phone in, switch off **Let phones reach this computer**.
+You get an email for each phone that signs in. When a new phone connects for the first time, an open Catervas on your computer shows a note.
+
+### Say yes to each new phone yourself
+
+1. On your computer, open **Settings**, then **Accounts**, then **Phones and browsers**.
+2. Switch on **Ask here before a new device connects**.
+
+A new phone then waits, and it shows a code of twenty digits in five groups. Your computer shows a code beside the name of the phone. Press **Allow** only if all twenty digits are the same. The switch does not change the phones and browsers that are in the list already.
+
+An older version of the app shows a code of eight digits. That code does not match the code on your computer. Update the app, then compare again.
+
+To let no phone in, switch off **Let phones reach this computer**. Browsers have a switch of their own. See [Catervas account](/guide/catervas-account#see-and-stop-other-devices).
 
 ## Use a code instead
 
 A phone can also reach one computer without a sign-in on the phone.
 
-1. On your computer, open **Settings**, then **Accounts**, then **Phones**.
+1. On your computer, open **Settings**, then **Accounts**, then **Phones and browsers**.
 2. Press **Add a phone with a code**. A code shows.
 3. In the app, press **Use a code from the computer**.
 4. Point the camera at the code.
@@ -39,7 +50,7 @@ The code works once, for five minutes. Do not share it.
 - Read your threads and see new replies as the agent writes them.
 - Send a message, and stop an agent that works.
 - Run a command with `/`, and choose the model and the effort of a thread.
-- Answer a question, and approve or refuse an action.
+- Answer a question, and approve or refuse an action. The phone shows what the agent wants to do. If the text is too long for the phone, you can refuse there, but you must approve on your computer.
 - Settle a thread, and start or stop an agent.
 - Read the artifacts of a workspace. Switch a job of its schedule on or off, or run it now.
 - Make a workspace, and sign its agent in to Claude or ChatGPT.
@@ -104,7 +115,7 @@ A phone cannot read or enter your keys. It cannot change a setting, export anyth
 
 ## Remove a phone
 
-1. Open **Settings**, then **Accounts**, then **Phones**.
+1. Open **Settings**, then **Accounts**, then **Phones and browsers**.
 2. Press **Remove…** beside the phone.
 3. Confirm.
 
@@ -116,14 +127,16 @@ Your phone and your computer do not connect directly. Both connect to a relay at
 
 The relay knows which phone and which computer connect, when they connect, and how much they send. Your account keeps the name of each phone and the public half of its key.
 
+The account service at catervas.com tells your computer which phones belong to your account, and your computer lets those phones in. So you trust catervas.com not to add a phone that is not yours. If you do not want to rely on that, switch on **Ask here before a new device connects**. Your computer then lets no new phone in before you compare the code and say yes.
+
 An agent that runs on your computer without a container works as your own user. Such an agent can reach what you can reach, and that includes this setting. Look at the list of phones now and then, and remove a phone that you do not know. An agent in a container cannot reach it. See [Where agents run](/guide/where-agents-run).
 
-A computer that is signed in keeps a connection to the relay, so that your phone finds it. With **Phones** switched off, or without a Catervas account, your computer makes no such connection.
+A computer that is signed in keeps a connection to the relay, so that your phone finds it. With **Let phones reach this computer** and **Let browsers reach this computer** switched off, or without a Catervas account, your computer makes no such connection. The setting `CATERVAS_PHONE_RELAY=off` does the same for both. See [Configuration](/guide/configuration).
 
 ## If something is wrong
 
 - **"Update Catervas first."** The Catervas on your computer is older than the app. Update it on the computer. Your threads work on the phone in the meantime.
 - **"The computer is away."** The computer is off, asleep or offline. Wake it. The phone connects again by itself.
 - **"Your computer does not let this phone in."** Somebody removed the phone on the computer or on the account page, you signed out of your account on the computer, or phones are switched off there. If phones are switched off, switch them on, then press **Try again**. If not, sign in on the phone again, or use a new code.
-- **"Allow this phone on the computer."** You asked to say yes first. On the computer, open **Phones** and press **Allow**.
+- **"Allow this phone on the computer."** You asked to say yes first. On the computer, open **Settings**, then **Accounts**, then **Phones and browsers**. Compare all of the code, then press **Allow**.
 - **"This code is used or too old."** Press **Add a phone with a code** again and scan the new code.
