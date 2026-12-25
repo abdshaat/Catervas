@@ -240,6 +240,27 @@ describe("the Design System's tools", () => {
     expect(fixed.data).not.toHaveProperty("outsideDesign");
   });
 
+  it("take a size as agents write it, and one that is too small for a frame as the smallest", async () => {
+    const saved = await tool("write_design_system", { section: "components", items: [{ name: "Sized", html: "<b>x</b>", width: "320px", height: 24 }, { name: "Wide", html: "<b>x</b>", width: "100%", height: "auto" }] });
+    expect(saved.data!.saved).toEqual(["Sized", "Wide"]);
+    const { entries } = await client.call<DesignSystemView>("GET", base());
+    expect(entries.find((each) => each.name === "Sized")!.data).toMatchObject({ width: 320, height: 40 });
+    expect(entries.find((each) => each.name === "Wide")!.data).not.toHaveProperty("width");
+    await tool("write_design_system", { section: "components", remove: ["Sized", "Wide"] });
+  });
+
+  it("take the name of a colour for a stroke as its value, in both looks", async () => {
+    await tool("write_design_system", { section: "colours", items: [{ name: "Edge", light: "#dcdccf", dark: "#313c34" }] });
+    await tool("write_design_system", { section: "strokes", items: [{ name: "Thin", width: "1px", colour: "Edge", dark: "Edge (dark)" }, { name: "Thick", width: "2px", colour: "var(--ds-color-edge)" }, { name: "Own", width: "1px", colour: "#eee", dark: "rgb(1 2 3)" }] });
+    const { entries } = await client.call<DesignSystemView>("GET", base());
+    const stroke = (name: string) => entries.find((each) => each.section === "strokes" && each.name === name)!.data;
+    expect(stroke("Thin")).toMatchObject({ colour: "#dcdccf", dark: "#313c34" });
+    expect(stroke("Thick")).toMatchObject({ colour: "#dcdccf", dark: "#313c34" });
+    expect(stroke("Own")).toMatchObject({ colour: "#eee", dark: "rgb(1 2 3)" });
+    await tool("write_design_system", { section: "strokes", remove: ["Thin", "Thick", "Own"] });
+    await tool("write_design_system", { section: "colours", remove: ["Edge"] });
+  });
+
   it("keep the state of a mockup, and leave approval to people", async () => {
     const proposed = await tool("write_design_system", { section: "mockups", items: [{ name: "Sign in", html: "<h1>Sign in</h1>", state: "proposal" }] });
     expect(proposed.data!.saved).toEqual(["Sign in"]);
@@ -263,6 +284,12 @@ describe("the Design System's tools", () => {
     const read = await tool("read_design_system", {});
     const items = (read.data!.sections as Record<string, { items: Record<string, unknown>[] }>).mockups.items;
     expect(items.find((item) => item.name === "Sign in")).toMatchObject({ state: "approved" });
+    // An agent that builds the screen says so, and that ends no approval.
+    for (const args of [{ section: "mockups" }, { item: "Sign in" }]) expect((await tool("read_design_system", args)).data!.nextStep).toMatch(/write the mockup again with state "built"/);
+    const built = await tool("write_design_system", { section: "mockups", items: [{ name: "Sign in", html: "<h1>Hello, you</h1>", state: "built" }] });
+    expect(built.data).not.toHaveProperty("approvalEnded");
+    expect((await find()).data.state).toBe("built");
+    expect((await tool("read_design_system", { item: "Sign in" })).data).not.toHaveProperty("nextStep");
     await tool("write_design_system", { section: "mockups", remove: ["Sign in"] });
   });
 

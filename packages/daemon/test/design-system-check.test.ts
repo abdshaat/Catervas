@@ -37,6 +37,22 @@ describe("names in code that the design system does not have", () => {
   });
 });
 
+describe("variables of the project's own", () => {
+  const rule = code("<p style='gap: var(--space-2)'>Hi</p>", ".a { padding: var(--space-3); color: var(--ink, #111); margin: var(--mine) } .b { --mine: 1px }");
+
+  it("are named when nothing sets them, because the project's style sheet is not there or lacks them", () => {
+    expect(unknownNames(rule, tokens)).toEqual(["--space-3", "--space-2"]);
+    expect(unknownNames(rule, tokens, ":root { --space-2: 8px }")).toEqual(["--space-3"]);
+    expect(checksOf([...tokens, rule], ":root { --space-2: 8px; }").names).toEqual({ [rule.id]: ["--space-3"] });
+  });
+
+  it("are left out when the style sheet, the code of another item, a script or a package sets them", () => {
+    expect(unknownNames(rule, [...tokens, entry("components", "Base", { html: "<i></i>", css: ":root{--space-3:16px}" })], "@property --space-2 { syntax: '*'; inherits: true }")).toEqual([]);
+    expect(unknownNames(code("", ".a { height: var(--tall); width: var(--radix-select-width) }", "el.style.setProperty('--tall', '3px')"), tokens)).toEqual([]);
+    expect(unknownNames(code("", ".a { color: var(--color-red-500); gap: var(--gap) }"), tokens, '@import "tailwindcss";')).toEqual(["--gap"]);
+  });
+});
+
 describe("values in code that are not from the design system", () => {
   it("are the colours and the fonts written out, with how often each stands there", () => {
     const outside = namesOutside(

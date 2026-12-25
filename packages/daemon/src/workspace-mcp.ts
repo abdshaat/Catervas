@@ -14,7 +14,7 @@ import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
 import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./knowledge-base.js";
 import { requiredGuide, workspaceOverview, type ProjectContext, type OverviewSources, type OverviewThread } from "./workspace-context.js";
-import { changedFiles, fieldsFromFiles, itemsFromFiles, type FromFiles, type ImportsOf } from "./design-system-files.js";
+import { changedFiles, componentsLeft, fieldsFromFiles, itemsFromFiles, type FromFiles, type ImportsOf } from "./design-system-files.js";
 import type { ProjectFolder } from "./project-folder.js";
 import { callJobTool, JOB_TOOL_NAMES, JOB_TOOLS } from "./workspace-jobs.js";
 import type { JobBook } from "./job-book.js";
@@ -421,6 +421,9 @@ const GOAL_TOOLS = [
  */
 const CHANGED_STEP =
   "The files in changedInProject are not as this design system has them. When the project is what people use now, bring the design system up to date: write each item again with the same files.";
+/** What an agent hears when components of the project stand beside those that it saved. */
+const LEFT_STEP =
+  "The files in componentsLeft are in the same folders as the components of this design system, and are not in it. Save each one that people see in Components too, before you make a mockup, so that the mockup imports it and nobody draws it again.";
 const DESIGN_SYSTEM_TOOLS = [
   {
     name: "read_design_system",
@@ -493,6 +496,7 @@ export interface WorkspaceDesignSystem extends ArtifactDesignSystem {
   checkStyles(groupId: string, named: unknown, fields: unknown): Promise<void>;
   importsOf(groupId: string, named: unknown, section: unknown, item: unknown): ImportsOf;
   fromFiles(groupId: string, systemId: string, args: { section?: unknown; item?: unknown }): FromFiles[];
+  componentFiles(groupId: string, systemId: string): string[];
   commentForAgent(groupId: string, agentName: string, args: Record<string, unknown>): unknown;
 }
 
@@ -1393,6 +1397,12 @@ export async function registerWorkspaceMcp(
           const changed = await changedFiles(designSystem.fromFiles(caller.groupId, system.id, args), caller.folder);
           if (changed.length > 0) Object.assign(read, { changedInProject: changed, nextStep: [CHANGED_STEP, read.nextStep].filter(Boolean).join(" ") });
         }
+      }
+      if (designSystem && (name === "write_design_system" || name === "edit_artifact") && args.section === "components" && Array.isArray(args.items)) {
+        const wrote = result as Args;
+        const system = wrote.system as { id?: unknown } | undefined;
+        const left = typeof system?.id === "string" ? await componentsLeft(designSystem.componentFiles(caller.groupId, system.id), caller.folder) : [];
+        if (left.length > 0) Object.assign(wrote, { componentsLeft: left, nextStep: [LEFT_STEP, wrote.nextStep].filter(Boolean).join(" ") });
       }
       // An agent that changed a guide it had read knows its text, so it need not read its own change.
       for (const [id, version] of readBefore ?? []) {

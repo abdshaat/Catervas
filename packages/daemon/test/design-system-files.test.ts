@@ -82,6 +82,58 @@ describe("an item from files of the project", () => {
     expect((await item("Card"))!.data.html).toBe("<article>Card</article>");
   });
 
+  it("takes the place of a file that stands where its code goes, as agents write it", async () => {
+    put("src/ui/button.tsx", BUTTON);
+    put("src/ui/button.css", ".btn { color: teal; }");
+    put("src/index.css", ":root { --ink: #111; }");
+    put("public/logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+    const saved = await write("components", [{ name: "Button", react: "src/ui/button.tsx", css: " ./src/ui/button.css ", examples: [{ name: "Main", code: "<Button>Save</Button>" }] }]);
+    expect(saved).toMatchObject({ saved: ["Button"] });
+    expect((await item("Button"))!.data).toMatchObject({ react: BUTTON, css: ".btn { color: teal; }", files: { react: "src/ui/button.tsx", css: "src/ui/button.css" } });
+    await write("assets", [{ name: "Logo", kind: "logo", svg: "public/logo.svg" }]);
+    expect((await item("Logo"))!.data).toMatchObject({ svg: expect.stringContaining("<svg"), files: { file: "public/logo.svg" } });
+    await tool("edit_artifact", { artifact: systemId, section: "overview", fields: { styles: "src/index.css" } });
+    const view = await client.call<DesignSystemView>("GET", `/api/groups/${group.id}/design-systems/${systemId}`);
+    expect(view.sections.overview.data).toMatchObject({ styles: ":root { --ink: #111; }", files: { styles: "src/index.css" } });
+    expect((await write("components", [{ name: "Gone", react: "src/gone.tsx" }])).error).toMatch(/"Gone": There is no file at "src\/gone.tsx"/);
+    // Code stays code.
+    await write("components", [{ name: "Tag", html: "<b>index.html</b>", css: ".a{}" }]);
+    expect((await item("Tag"))!.data).toMatchObject({ html: "<b>index.html</b>", css: ".a{}" });
+  });
+
+  it("does not ask for a file that is a component already", async () => {
+    put("src/ui/button.tsx", BUTTON);
+    put("src/ui/card.tsx", 'import { Button } from "./button";\nimport { words } from "./words";\nexport const Card = () => <Button>{words}</Button>;\n');
+    put("src/ui/words.ts", 'export const words = "Save";\n');
+    const saved = await write("components", [
+      { name: "Button", files: { react: "src/ui/button.tsx" }, examples: [{ name: "Main", code: "<Button>Save</Button>" }] },
+      { name: "Card", files: { react: "src/ui/card.tsx" }, examples: [{ name: "Main", code: "<Card />" }] },
+    ]);
+    expect(saved).toMatchObject({ saved: ["Button", "Card"], filesTaken: ["Card: src/ui/words.ts"] });
+  });
+
+  it("names the components beside it that the design system does not have yet", async () => {
+    put("shop/Button.tsx", BUTTON);
+    put("shop/Card.tsx", "export const Card = () => <p>Card</p>;\n");
+    put("shop/Card.test.tsx", "");
+    put("shop/words.ts", "");
+    const one = await write("components", [{ name: "Button", files: { react: "shop/Button.tsx" }, examples: [{ name: "Main", code: "<Button>Save</Button>" }] }]);
+    expect(one.componentsLeft).toEqual(["shop/Card.tsx"]);
+    expect(one.nextStep).toMatch(/^The files in componentsLeft/);
+    const all = await write("components", [{ name: "Card", files: { react: "shop/Card.tsx" }, examples: [{ name: "Main", code: "<Card />" }] }]);
+    expect(all).not.toHaveProperty("componentsLeft");
+  });
+
+  it("does not hold the style sheet of the project again", async () => {
+    put("src/index.css", ":root { --ink: #111; }");
+    put("src/ui/button.tsx", BUTTON);
+    await tool("edit_artifact", { artifact: systemId, section: "overview", fields: { files: { styles: "src/index.css" } } });
+    await write("components", [{ name: "Button", files: { react: "src/ui/button.tsx", css: "src/index.css" }, examples: [{ name: "Main", code: "<Button>Save</Button>" }] }]);
+    const { data } = (await item("Button"))!;
+    expect(data).not.toHaveProperty("css");
+    expect(data.files).toEqual({ react: "src/ui/button.tsx" });
+  });
+
   it("takes a font, a picture and a drawing", async () => {
     put("fonts/Inter.woff2", Buffer.from("wOF2 made up"));
     put("public/shop.png", Buffer.from([0x89, 0x50, 0x4e, 0x47]));
@@ -134,6 +186,17 @@ describe("a file of the project that changed after its item was saved", () => {
     await write("assets", [{ name: "Logo", kind: "logo", files: { file: "public/logo.svg" } }, { name: "Shop", kind: "picture", files: { file: "public/shop.png" } }]);
     await tool("edit_artifact", { artifact: systemId, section: "overview", fields: { summary: "A shop.", files: { styles: "src/index.css" } } });
   };
+
+  it("is named once, for the component that it is, and not for each item that imports it", async () => {
+    put("deck/Button.tsx", BUTTON);
+    put("deck/Card.tsx", 'import { Button } from "./Button";\nexport const Card = () => <Button>Save</Button>;\n');
+    await write("components", [
+      { name: "Button", files: { react: "deck/Button.tsx" }, examples: [{ name: "Main", code: "<Button>Save</Button>" }] },
+      { name: "Card", files: { react: "deck/Card.tsx" }, examples: [{ name: "Main", code: "<Card />" }] },
+    ]);
+    put("deck/Button.tsx", BUTTON.replace("btn", "button"));
+    expect((await read()).changedInProject).toEqual(["Button: deck/Button.tsx"]);
+  });
 
   it("is not named while every file is as it was", async () => {
     await all();
