@@ -112,7 +112,7 @@ import { CodemapCheck, githubTree } from "./context/codemap/check.js";
 import { timerWakeups } from "./wakeups.js";
 import { DiskProjectFolder } from "./project-folder.js";
 import type { LoopBook } from "./loop-book.js";
-import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type JobLimits, type SessionChoices } from "./job-runs.js";
+import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type AfterLimit, type JobLimits, type SessionChoices } from "./job-runs.js";
 import { Notices, chatAgentOf, turnNews, type NoticeLimits } from "./notices.js";
 import { JobBook, parseJobSave, type JobOwner } from "./job-book.js";
 import { MARKER, skillDescription, skillName, syncSkills, type Library, type SkillInfo } from "./library.js";
@@ -741,6 +741,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         hasQuestion: (agentId, id) => this.liveState(agentId).permissions.has(id),
         newSession: (agentId, choices) => this.newSession(agentId, choices),
         prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text),
+        afterLimit: (agentId) => this.runAfterLimit(agentId),
         promptNotices: (agentId, sessionId, text, messageIds) => this.promptNotices(agentId, sessionId, text, messageIds),
         acceptedNotices: (agentId, messageIds) => this.store.acceptedTeamMessages(agentId, messageIds),
         endTurn: (agentId, sessionId) => this.endTurn(agentId, sessionId),
@@ -3126,6 +3127,41 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
+  /**
+   * How an agent stands after a job's run was refused at a usage limit. Threads wait in `limitResumes`; a run waits by
+   * itself (job-runs.ts), because it must report its step, and asks here whether it can go on. When another source is
+   * ready and the person did not set the agent to stop, the agent moves to it first, unless that cuts other work short.
+   */
+  private async runAfterLimit(agentId: string): Promise<AfterLimit> {
+    const record = this.store.getAgent(agentId);
+    const adapter = record && getAdapter(record.spec.harness.id);
+    if (!record || !adapter) return "unknown";
+    const center = this.modelCenter.read(agentId);
+    if (!center.continueAfterLimit || !this.automaticEnabled(agentId, "limitReset")) return "off";
+    const inUse = record.state === "running" ? this.modelInUse.get(agentId) : undefined;
+    // An agent on its program's own sign-in, or one that does not run and has no key here.
+    if (!inUse && !this.modelCenterSource(record.spec, adapter, true)) return "unknown";
+    if (record.state === "running" && !inUse) return "unknown";
+    const rests = (id: string) => (center.sources.find((each) => each.id === id)?.limitedUntil ?? 0) > Date.now();
+    if (inUse && center.atLimit === "stop" && center.order.includes(inUse.sourceId)) return rests(inUse.sourceId) ? "wait" : "ready";
+    const next = this.modelCenterSource(record.spec, adapter);
+    if (!next) return "wait";
+    if (!inUse || next.source.id === inUse.sourceId) return "ready";
+    // The move starts the agent again, which cuts the replies of its other threads short.
+    const live = this.liveState(agentId);
+    if (this.modelMoving.has(agentId) || this.modelMoves.has(agentId) || live.busy.size > 0 || this.waitingAfterReply(agentId).length > 0) return "wait";
+    this.modelMoving.add(agentId);
+    try {
+      await this.moveModel(agentId);
+      return "ready";
+    } catch (error) {
+      console.error(`The move of agent ${agentId} to its next model source failed: ${(error as Error).message}`);
+      return "wait";
+    } finally {
+      this.modelMoved(agentId);
+    }
+  }
+
   /** The agent's move to another source is over: look at the refusals that arrived in the meantime. */
   private modelMoved(agentId: string): void {
     this.modelMoving.delete(agentId);
@@ -5387,7 +5423,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const model = options?.find(isModelOption) ?? record.options.find(isModelOption);
     if (!this.modelPicks(record.spec) && (model || choices.model || settings.model)) {
       const key = model?.id ?? "model";
-      const wanted = choices.model ?? settings[key] ?? model?.value;
+      // A job keeps its model when it goes to an agent whose program does not offer it. Its runs then open with that
+      // agent's own model: nobody reads along to choose one, and a thread that waits for a choice takes no message.
+      const offered = choices.model !== undefined && (model?.choices.some((item) => item.value === choices.model) ?? false);
+      const wanted = (offered ? choices.model : undefined) ?? settings[key] ?? model?.value;
       if (wanted) {
         this.store.setSessionChoice(agentId, id, key, wanted);
         const current = options?.find(isModelOption);
@@ -5810,6 +5849,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (permission.sessionId === sessionId) live.permissions.delete(id);
     }
     this.store.deleteSession(agentId, sessionId);
+    // The Schedule leads to the conversations of runs, so it must hear that this one is gone.
+    this.jobs.refresh();
     // The emails that wait in the conversation go with it. Without it nothing shows them, and they still went out.
     const { group, ownerId } = record.spec;
     if (group) for (const each of provider.options) this.mail.forgetThread({ agent: agentId, group: group.groupId, person: ownerId, provider: each }, sessionId);

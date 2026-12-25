@@ -2296,6 +2296,10 @@ export interface JobRunProgress {
   firstWaits?: boolean;
   /** A message of the run that could not go yet, because other threads used the computer's memory. It is sent as it is. */
   unsent?: string;
+  /** While the run waits for its agent's usage limit to end: when that is, by the model maker's words. */
+  limit?: { until: number };
+  /** How many times in a row the current step was refused at a usage limit, with no work of the agent between them. */
+  limitRefusals?: number;
   /**
    * How hard the agent thinks in this run: the job's effort when the run was made, where the agent's harness
    * offers it, or null to run as the agent is set. Runs made before efforts could be chosen have none, and
