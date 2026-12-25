@@ -112,6 +112,28 @@ describe("an item from files of the project", () => {
     expect(saved).toMatchObject({ saved: ["Button", "Card"], filesTaken: ["Card: src/ui/words.ts"] });
   });
 
+  it("names the components beside it that the design system does not have yet", async () => {
+    put("shop/Button.tsx", BUTTON);
+    put("shop/Card.tsx", "export const Card = () => <p>Card</p>;\n");
+    put("shop/Card.test.tsx", "");
+    put("shop/words.ts", "");
+    const one = await write("components", [{ name: "Button", files: { react: "shop/Button.tsx" }, examples: [{ name: "Main", code: "<Button>Save</Button>" }] }]);
+    expect(one.componentsLeft).toEqual(["shop/Card.tsx"]);
+    expect(one.nextStep).toMatch(/^The files in componentsLeft/);
+    const all = await write("components", [{ name: "Card", files: { react: "shop/Card.tsx" }, examples: [{ name: "Main", code: "<Card />" }] }]);
+    expect(all).not.toHaveProperty("componentsLeft");
+  });
+
+  it("does not hold the style sheet of the project again", async () => {
+    put("src/index.css", ":root { --ink: #111; }");
+    put("src/ui/button.tsx", BUTTON);
+    await tool("edit_artifact", { artifact: systemId, section: "overview", fields: { files: { styles: "src/index.css" } } });
+    await write("components", [{ name: "Button", files: { react: "src/ui/button.tsx", css: "src/index.css" }, examples: [{ name: "Main", code: "<Button>Save</Button>" }] }]);
+    const { data } = (await item("Button"))!;
+    expect(data).not.toHaveProperty("css");
+    expect(data.files).toEqual({ react: "src/ui/button.tsx" });
+  });
+
   it("takes a font, a picture and a drawing", async () => {
     put("fonts/Inter.woff2", Buffer.from("wOF2 made up"));
     put("public/shop.png", Buffer.from([0x89, 0x50, 0x4e, 0x47]));

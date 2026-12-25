@@ -16,6 +16,8 @@ const SVG_MAX = 300_000;
 const ASSET_MAX = 2_200_000;
 /** The most changed files that one line names. */
 const NAMED_MAX = 5;
+/** The most components that an answer names as left out. */
+const LEFT_MAX = 20;
 
 const CODE_FIELDS = ["react", "html", "css", "js"];
 const CODE_SECTIONS = ["components", "animations", "mockups"];
@@ -126,6 +128,8 @@ async function itemFromFiles(section: string, item: Record<string, unknown>, fol
   const files: Record<string, string> = {};
   for (const [field, value] of named) {
     const file = (value as string).trim();
+    // The style sheet of the Overview is in every preview already, so an item does not hold all of it again.
+    if (field === "css" && imports.styles !== null && placeOf(file) === imports.styles) continue;
     if (code) out[field] = await textOf(file, CODE_MAX, folder);
     else Object.assign(out, await assetOf(file, item.kind, folder));
     // A place that starts from the project folder is worth keeping. An absolute one names a folder of this computer.
@@ -159,6 +163,21 @@ async function assetOf(file: string, kind: unknown, folder: ProjectFolder): Prom
   if (!type) throw new CatervasError(400, `"${file}" is not a picture or a font. Give an SVG, PNG, JPEG, GIF, WebP, WOFF2, WOFF, TTF or OTF file.`);
   const { bytes } = await folder.read(file, { most: ASSET_MAX, tooLarge: () => new CatervasError(400, `"${file}" is larger than 2 MB. Give a smaller file, such as a WOFF2 font or a WebP picture.`), what: "an asset of a design system" });
   return { data_url: `data:${type};base64,${Buffer.from(bytes).toString("base64")}`, ...(kind === undefined && type.startsWith("font/") && { kind: "font" }) };
+}
+
+/**
+ * The components of the project that stand beside those of the design system and are not in it, for an agent that saves
+ * some of them. A real agent forgot two of four, and then drew one of them again in its mockup (25 December 2026).
+ */
+export async function componentsLeft(have: string[], folder: ProjectFolder): Promise<string[]> {
+  const left: string[] = [];
+  for (const place of new Set(have.map((file) => path.posix.dirname(file)))) {
+    for (const name of await folder.names(place)) {
+      const file = path.posix.join(place, name);
+      if (/\.[tj]sx$/.test(name) && !/\.(?:test|spec|stories|story)\.|^index\./.test(name) && !have.includes(file)) left.push(file);
+    }
+  }
+  return left.length > LEFT_MAX ? [...left.slice(0, LEFT_MAX), `and ${left.length - LEFT_MAX} more`] : left;
 }
 
 /** An item, or the Overview, with the files of the project that it came from and what each held when it was saved. */

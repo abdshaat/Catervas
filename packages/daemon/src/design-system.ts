@@ -1066,6 +1066,14 @@ export class DesignSystem {
     return { knows: (from, names, tags) => knowsImport(from, names, tags, self, entries), styles: files?.styles ?? null };
   }
 
+  /** The files of the project that the components of a design system are, for `componentsLeft` (design-system-files.ts). */
+  componentFiles(groupId: string, systemId: string): string[] {
+    return this.entries(groupId, systemId).flatMap((entry) => {
+      const file = entry.section === "components" ? (entry.data.files as Record<string, string> | undefined)?.react : undefined;
+      return file ? [file] : [];
+    });
+  }
+
   /** The files of the project that the items of an agent's reading came from, for `changedFiles` (design-system-files.ts). */
   fromFiles(groupId: string, systemId: string, args: { section?: unknown; item?: unknown }): FromFiles[] {
     const section = given(args.section) ? sectionOf(args.section) : undefined;
