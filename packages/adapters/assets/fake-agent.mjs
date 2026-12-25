@@ -1583,7 +1583,7 @@ async function handle(message) {
           agentCapabilities: {
             loadSession: canLoad,
             mcpCapabilities: { http: true },
-            ...(takesSystemPrompt && { sessionCapabilities: { systemPrompt: {} } }),
+            sessionCapabilities: { close: {}, ...(takesSystemPrompt && { systemPrompt: {} }) },
           },
           authMethods: [
             { id: "account", name: "Fake account", description: "Sign in with a pretend account" },
@@ -1647,6 +1647,11 @@ async function handle(message) {
       send({ id, result: { configOptions: configOptions(sessionId) } });
       return;
     }
+    case "session/close":
+      // As the real programs: the conversation leaves memory, and its record stays on disk for session/load.
+      openSessions.delete(params.sessionId);
+      send({ id, result: {} });
+      return;
     case "_fake/sign-in": {
       // A sign-in that the harness runs itself (HarnessAdapter.signIns, via "harness"): the harness opens
       // the sign-in page through the BROWSER program, after a page elsewhere that Catervas must not show, waits for
