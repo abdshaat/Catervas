@@ -16,7 +16,7 @@ import path from "node:path";
 import { AcpConnection, HarnessRefusal } from "@catervas/adapters/acp";
 import type { HarnessConnection } from "@catervas/adapters";
 import { ConnectorHost } from "./connector-host.js";
-import { claudePrograms } from "./own-programs.js";
+import { claudePrograms, codexFirstAlone } from "./own-programs.js";
 import {
   RUNNER_PROTOCOL_VERSION,
   onLines,
@@ -200,6 +200,7 @@ const connection: HarnessConnection = new AcpConnection(
   launch.programSettings,
   launch.programServers,
   connectors,
+  launch.harnessId === "codex" ? () => codexFirstAlone(launch.env, launch.cwd) : undefined,
 );
 
 function writePidFile(): void {

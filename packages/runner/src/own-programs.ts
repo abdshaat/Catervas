@@ -53,3 +53,22 @@ export function claudePrograms(env: Record<string, string>, cwd: string, taken: 
     return [{ name, command: run, args: rest as string[], env: Object.fromEntries(values) as Record<string, string> }];
   });
 }
+
+/** The time that Codex gets to learn the tools of the agent's own connectors from the first thread after a start. */
+const CODEX_LEARNS_MS = 3_000;
+
+/**
+ * For how long the first Codex thread after a start opens alone (see `inTurn` in the adapters' acp.ts): not at all
+ * when the agent added no connectors with `codex mcp add`, and the project folder names none.
+ */
+export function codexFirstAlone(env: Record<string, string>, cwd: string): number {
+  const folders = [env.CODEX_HOME ?? path.join(env.HOME ?? cwd, ".codex"), path.join(cwd, ".codex")];
+  const named = folders.some((folder) => {
+    try {
+      return /^\s*(\[\s*)?["']?mcp_servers["']?\s*[.=\]]/m.test(fs.readFileSync(path.join(folder, "config.toml"), "utf8"));
+    } catch {
+      return false;
+    }
+  });
+  return named ? CODEX_LEARNS_MS : 0;
+}

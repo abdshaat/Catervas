@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { McpServerSpec } from "@catervas/core";
 import { ConnectorHost } from "../../runner/src/connector-host.js";
-import { claudePrograms } from "../../runner/src/own-programs.js";
+import { claudePrograms, codexFirstAlone } from "../../runner/src/own-programs.js";
 import { isAlive, sleep, tempHome } from "./helpers.js";
 
 /**
@@ -207,4 +207,17 @@ describe("the programs that an agent added to Claude Code itself", () => {
     expect(found({ mcpServers: { web: { type: "http", url: "https://example.com" }, unknown: { ...x, timeout: 5 }, empty: { ...x, args: ["${NOWHERE}"] }, "catervas-jobs": x } }, ["catervas-jobs"])).toEqual([]);
     expect(found({ mcpServers: { a: x, b: x, c: x, d: x }, projects: { [home]: { mcpServers: { a: x }, disabledMcpServers: ["b"] } } }, [], { mcpServers: { c: x } }).map(({ name }) => name)).toEqual(["d"]);
   });
+});
+
+it("the first Codex thread opens alone only when Codex has connectors of its own", () => {
+  const home = tempHome();
+  const alone = () => codexFirstAlone({ CODEX_HOME: home }, home);
+  const file = path.join(home, "config.toml");
+  expect(alone()).toBe(0);
+  fs.writeFileSync(file, 'model = "x"\n# [mcp_servers.git]\n[model_providers.mine]\nname = "x"\n');
+  expect(alone()).toBe(0);
+  for (const text of ['[mcp_servers.git]\ncommand = "uvx"', 'mcp_servers.git = { command = "uvx" }', '[mcp_servers]\ngit = { command = "uvx" }']) {
+    fs.writeFileSync(file, 'model = "x"\n' + text + "\n");
+    expect(alone()).toBeGreaterThan(0);
+  }
 });

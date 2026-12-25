@@ -208,6 +208,8 @@ export class AcpConnection implements HarnessConnection {
     private readonly programServers: Record<string, unknown> = {},
     /** Where connectors that are programs on the computer are served from, for a harness that takes them over HTTP. */
     private readonly connectors: ConnectorServing | null = null,
+    /** For how long the first conversation after a start stays the only one, in milliseconds. Asked when it opens. */
+    private readonly firstAlone: () => number = () => 0,
   ) {
     this.waiting = new WaitingTracker((sessionId, items) => this.emit(sessionId, { type: "waiting.update", items }), recordsDir);
     onLines(input, (line) => this.onLine(line));
@@ -317,18 +319,41 @@ export class AcpConnection implements HarnessConnection {
     return Object.keys(options).length > 0 ? { _meta: { claudeCode: { options } } } : {};
   }
 
+  /** The first conversation after the start: true once the others may open, false when it did not open. */
+  private first: Promise<boolean> | null = null;
+
+  /**
+   * Codex starts the agent's connectors for each conversation, until it has learned their tools from one of them. After
+   * that a conversation starts a connector only when it calls it. Measured on 25 December 2026 with Codex 0.180.0 and
+   * three connectors: 41 conversations opened together took 7.7 GB, and with the first one a second ahead 0.5 GB.
+   */
+  private async inTurn<T>(open: () => Promise<T>): Promise<T> {
+    while (this.first) if (await this.first) return open();
+    const alone = this.firstAlone();
+    if (alone <= 0) return open();
+    const opened = open();
+    this.first = opened.then(
+      () => new Promise<boolean>((resolve) => setTimeout(resolve, alone, true).unref()),
+      () => {
+        this.first = null;
+        return false;
+      },
+    );
+    return opened;
+  }
+
   /** Open a conversation. */
   async newSession(
     cwd: string,
     settings: Record<string, string>,
     conversation?: string,
   ): Promise<{ sessionId: string; options: HarnessOption[] }> {
-    const result = await this.request("session/new", {
+    const result = await this.inTurn(() => this.request("session/new", {
       cwd,
       mcpServers: this.usableServers(conversation),
       ...this.systemPromptParams(),
       ...this.claudeCodeParams(),
-    });
+    }));
     if (!result || typeof result.sessionId !== "string") {
       throw new Error("The harness did not return a session id.");
     }
@@ -354,13 +379,13 @@ export class AcpConnection implements HarnessConnection {
     this.replaying.add(sessionId);
     let result: any;
     try {
-      result = await this.request("session/load", {
+      result = await this.inTurn(() => this.request("session/load", {
         sessionId,
         cwd,
         mcpServers: this.usableServers(conversation),
         ...this.systemPromptParams(),
         ...this.claudeCodeParams(),
-      });
+      }));
     } finally {
       this.replaying.delete(sessionId);
     }
