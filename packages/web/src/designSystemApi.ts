@@ -1,7 +1,7 @@
 import { request } from "./requestProgress";
-import type { DesignComment, DesignEntry as KeptEntry, DesignLibraryView, DesignSection, DesignSystemSummary, DesignSystemView } from "@catervas/daemon";
+import type { DesignComment, DesignDeleted, DesignEntry as KeptEntry, DesignLibraryView, DesignSection, DesignSystemSummary, DesignSystemView, DesignVersion } from "@catervas/daemon";
 
-export type { DesignComment, DesignLibraryView, DesignSection, DesignSystemSummary, DesignSystemView };
+export type { DesignComment, DesignDeleted, DesignLibraryView, DesignSection, DesignSystemSummary, DesignSystemView, DesignVersion };
 /** An item as the screen holds it, with when what it shows last changed (withShownAt). */
 export type DesignEntry = KeptEntry & { shownAt?: number };
 
@@ -295,6 +295,49 @@ export function withShownAt(entries: DesignEntry[]): DesignEntry[] {
 /** The items that use this one, in their React code or on their canvas. */
 export function usersOf(entry: DesignEntry, entries: DesignEntry[]): DesignEntry[] {
   return entries.filter((each) => each.id !== entry.id && (partsOf(each)?.uses?.includes(entry.id) || (each.data.canvas as { placed?: { entry: string }[] } | undefined)?.placed?.some((placed) => placed.entry === entry.id)));
+}
+
+/** What the fields of an item are called where the history names them. The others go by their own names. */
+const FIELD_WORDS: Record<string, string> = {
+  html: "HTML",
+  react: "React code",
+  css: "CSS",
+  js: "script",
+  light: "light value",
+  dark: "dark value",
+  on: "colour it sits on",
+  lineHeight: "line height",
+  letterSpacing: "letter spacing",
+  transform: "capital letters",
+  family: "font",
+  sample: "sample text",
+  usage: "use",
+  canvas: "layout",
+  svg: "drawing",
+  dataUrl: "file",
+  trigger: "start",
+  readingLevel: "reading level",
+  density: "amount of explanation",
+  use: "words to use",
+  avoid: "words to avoid",
+};
+
+/** What a version changed, as one line: "Changed the HTML and the CSS". */
+export function changeWords(changed: string[], number = 0): string {
+  if (changed.length === 0) return number === 1 ? "First version" : "Oldest version kept";
+  const words = changed.map((field) => `the ${FIELD_WORDS[field] ?? field}`);
+  return `Changed ${words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`}`;
+}
+
+/** A value of an earlier version in short, or null for what is no value, such as code. */
+export function valueWords(data: Record<string, unknown> | undefined): string | null {
+  if (!data) return null;
+  if (words(data.light) !== "") return [words(data.light), words(data.dark) && `dark ${words(data.dark)}`].filter(Boolean).join(", ");
+  if (words(data.family) !== "") return [words(data.family).split(",")[0]!.replace(/["']/g, "").trim(), words(data.size), words(data.weight)].filter(Boolean).join(", ");
+  if (words(data.value) !== "") return words(data.value);
+  if (words(data.notes) !== "") return words(data.notes).replace(/\s+/g, " ").slice(0, 160);
+  if (words(data.width) !== "") return [words(data.width), words(data.style) || "solid", words(data.colour)].filter(Boolean).join(" ");
+  return null;
 }
 
 export function mockupState(entry: DesignEntry): MockupState | null {

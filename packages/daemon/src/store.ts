@@ -1987,6 +1987,24 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY(device, action),
     FOREIGN KEY(device, action) REFERENCES browser_actions(device, action) ON DELETE CASCADE
   );`,
+  // The earlier versions of a design system's items and sections (25 December 2026, design-system-versions.ts).
+  `CREATE TABLE IF NOT EXISTS design_systems_versions (
+    system_id TEXT NOT NULL REFERENCES design_systems(id) ON DELETE CASCADE,
+    group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+    target TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    section TEXT NOT NULL,
+    name TEXT NOT NULL,
+    position REAL NOT NULL,
+    data TEXT NOT NULL,
+    made_at INTEGER NOT NULL,
+    made_by TEXT,
+    ended_at INTEGER NOT NULL,
+    ended_by TEXT,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (system_id, target, number)
+  );
+  CREATE INDEX IF NOT EXISTS design_systems_versions_group ON design_systems_versions(group_id);`,
 ];
 
 /** How many steps this version knows for the layout of the data. */
@@ -2645,6 +2663,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   design_systems_sections: "workspace",
   design_systems_entries: "workspace",
   design_systems_comments: "workspace",
+  design_systems_versions: "workspace",
   kanban_sub_cards: "workspace",
   kanban_card_waits: "workspace",
   kanban_epics: "workspace",

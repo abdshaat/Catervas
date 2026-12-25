@@ -111,6 +111,23 @@ To change the order of a section, drag an item to a new place. You can also sele
 
 To add assets, drop files on the dashed box in **Assets**, or press **Choose files**. A design system keeps SVG, PNG, JPEG, GIF and WebP pictures and WOFF, TTF and OTF fonts of up to 2 MB. A font that you add is used in the type samples and in every preview.
 
+## Going back to an earlier version
+
+Catervas keeps what each item was before a change, by you or by an agent. So a wrong change is easy to correct.
+
+1. Open the item.
+2. For a component, an animation or a mockup, open **History** in the panel on the right. For a colour or another value, open **History** at the foot of its panel.
+3. Press **Look at it** to see an earlier version of a component, an animation or a mockup in the preview.
+4. Press **Bring back** beside the version you want.
+
+The version comes back as a new one, and the versions after it stay in the list. The list says who made each version, when, and what it changed. Each item keeps its newest 30 versions. A very large item keeps fewer.
+
+The notes of a section have a history too, under **History of the notes**. In **Overview** and **Communication style**, **History of this section** covers the fields and the notes.
+
+When you delete an item, press **Undo** in the message at the foot of the screen. Later, open the section and press the line below its items, such as **2 deleted components**, then **Bring back**. The item returns without its comments.
+
+You can also ask the agent, for example "Bring back the button as it was yesterday".
+
 ## Speeds and easings for small movements
 
 A speed is how long a small movement takes, such as 120ms for a button that you press. An easing is how the movement starts and stops, such as fast at first and slow at the end. Your agent uses them for every hover, press and other small movement, so that the whole project moves in the same way.

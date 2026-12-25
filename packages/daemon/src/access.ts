@@ -306,6 +306,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "PUT /api/groups/:id/design-systems/:system/entries/:entry": at("group", "write"),
   "PUT /api/groups/:id/design-systems/:system/entries/:entry/place": at("group", "write"),
   "DELETE /api/groups/:id/design-systems/:system/entries/:entry": at("group", "write"),
+  "GET /api/groups/:id/design-systems/:system/versions/:target": at("group", "write"),
+  "POST /api/groups/:id/design-systems/:system/versions/:target/restore": at("group", "write"),
   "POST /api/groups/:id/design-systems/:system/comments": at("group", "write"),
   "PUT /api/groups/:id/design-systems/:system/comments/:comment": at("group", "write"),
   "DELETE /api/groups/:id/design-systems/:system/comments/:comment": at("group", "write"),

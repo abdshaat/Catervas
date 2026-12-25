@@ -26,8 +26,8 @@ export const canvasOf = (entry: DesignEntry): Canvas | null => (entry.data.canva
  * design system's values. The entry's last change is in the address, so a change shows at once. `still` holds an
  * animation at one picture.
  */
-export function frameAddress(base: string, entry: DesignEntry, theme: PreviewTheme, run = 0, { still = false, example, bare = false }: { still?: boolean; example?: string | null; bare?: boolean } = {}): string {
-  return `${base}/frame/${encodeURIComponent(entry.id)}?theme=${theme}&v=${entry.shownAt ?? entry.changedAt}${run > 0 ? `&run=${run}` : ""}${still ? "&still=1" : ""}${example ? `&example=${encodeURIComponent(example)}` : ""}${bare ? "&bare=1" : ""}`;
+export function frameAddress(base: string, entry: DesignEntry, theme: PreviewTheme, run = 0, { still = false, example, bare = false, version = null }: { still?: boolean; example?: string | null; bare?: boolean; version?: number | null } = {}): string {
+  return `${base}/frame/${encodeURIComponent(entry.id)}?theme=${theme}&v=${entry.shownAt ?? entry.changedAt}${run > 0 ? `&run=${run}` : ""}${still ? "&still=1" : ""}${example ? `&example=${encodeURIComponent(example)}` : ""}${bare ? "&bare=1" : ""}${version ? `&version=${version}` : ""}`;
 }
 
 /** The look of the stage behind a preview, so a component is seen on the page colour it is made for. */
@@ -54,6 +54,7 @@ export function PreviewFrame({
   still = false,
   example,
   bare = false,
+  version = null,
   maxHeight,
   leastScale = 0,
   onScale,
@@ -79,6 +80,8 @@ export function PreviewFrame({
   example?: string | null;
   /** No room around it, as on a canvas. */
   bare?: boolean;
+  /** An earlier version of the item to show. Left out, the item as it is now. */
+  version?: number | null;
   /** With fit, the most height the frame may take; it is scaled down further to stay within it. */
   maxHeight?: number;
   /** The least it is scaled down for `maxHeight`. What is taller than that is cut at its foot, not made too small to read. */
@@ -98,7 +101,7 @@ export function PreviewFrame({
   const [room, setRoom] = useState<number | null>(null);
 
   // In another room the content is measured again, as what filled a wide frame says that it is that wide.
-  useEffect(() => setAsked(0), [entry.id, entry.changedAt, width, example, room]);
+  useEffect(() => setAsked(0), [entry.id, entry.changedAt, width, example, version, room]);
 
   useEffect(() => {
     const heard = (event: MessageEvent) => {
@@ -120,7 +123,7 @@ export function PreviewFrame({
     return () => window.removeEventListener("message", heard);
   }, [onProblem, onHeight]);
 
-  useEffect(() => onProblem?.(null), [entry.changedAt, run, onProblem]);
+  useEffect(() => onProblem?.(null), [entry.changedAt, run, version, onProblem]);
 
   useLayoutEffect(() => {
     if (!fit || !holder.current) return;
@@ -145,9 +148,9 @@ export function PreviewFrame({
       {/* A scaled frame keeps its full size in the layout, so it is centred by moving it, not by the layout. */}
       <iframe
         ref={frame}
-        key={`${entry.id}-${theme}-${run}-${still}-${example ?? ""}`}
+        key={`${entry.id}-${theme}-${run}-${still}-${example ?? ""}-${version ?? ""}`}
         title={`Preview of ${entry.name}`}
-        src={frameAddress(base, entry, theme, run, { still, example, bare })}
+        src={frameAddress(base, entry, theme, run, { still, example, bare, version })}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         loading="lazy"

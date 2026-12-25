@@ -14,6 +14,7 @@ import { useThemeMode } from "./themeMode";
 import { artifactsOf } from "./workspaceItems";
 import { Copyable, DownloadButton, Notice, SearchBox, StateChip, StateChooser, ThreadLink } from "./DesignSystemParts";
 import { CommentThreads, pinNumbers } from "./DesignSystemComments";
+import { deleteItem, DeletedItems, History, HistoryLine } from "./DesignSystemHistory";
 import { AnimationPoster, CanvasEditor, CanvasView, canvasOf, PlayControl, PreviewFrame, stageClass, type Canvas, type PreviewTheme } from "./DesignSystemPreview";
 import {
   barOf,
@@ -48,6 +49,7 @@ import {
   type DesignEntry,
   type DesignSection,
   type DesignSystemView,
+  type DesignVersion,
   type DeviceWidth,
   type MockupState,
 } from "./designSystemApi";
@@ -639,6 +641,7 @@ function SectionView(
         </Reorderable>
       )}
       {section === "assets" && <AssetsView {...props} entries={entries} />}
+      <DeletedItems {...props} />
       <NotesBlock {...props} />
       <SectionComments {...props} />
     </>
@@ -1473,6 +1476,13 @@ function NotesBlock({ view, base, section, onChanged, onProblem }: Shared & { se
       ) : (
         <p className="mt-1 text-ink-3">Rules to follow and mistakes to avoid in this section.</p>
       )}
+      {view.sections[section].changedAt !== null && (
+        <div className="mt-3">
+          <HistoryLine key={section} label={section === "overview" || section === "voice" ? "History of this section" : "History of the notes"}>
+            {() => <History base={base} target={`section:${section}`} stamp={view.sections[section].changedAt ?? 0} onChanged={onChanged} />}
+          </HistoryLine>
+        </div>
+      )}
     </section>
   );
 }
@@ -1565,25 +1575,29 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
   const [scriptProblem, setScriptProblem] = useState<string | null>(null);
   /** What did not work, said here, as this panel covers the place where the screen says it. */
   const [problem, onProblem] = useState<string | null>(null);
-  const canvas = canvasOf(entry);
   const open = view.comments.filter((comment) => comment.target === entry.id && comment.parentId === null && comment.state === "open");
   // What the item is comes first, and its comments where people left some.
-  const [tab, setTab] = useState<"comments" | "about" | "code">(open.length > 0 ? "comments" : "about");
+  const [tab, setTab] = useState<"comments" | "about" | "code" | "history">(open.length > 0 ? "comments" : "about");
+  /** The earlier version that the preview shows, or null for the item as it is now. */
+  const [looking, setLooking] = useState<DesignVersion | null>(null);
+  // Somebody can change the item meanwhile. The versions have the same numbers then, so what shows stays correct.
+  const earlier = looking ? { ...entry, data: { ...entry.data, canvas: undefined, width: undefined, height: undefined, ...looking.data } } : null;
   const numbers = pinNumbers(open);
   const pins = open.filter((comment) => comment.x !== null && comment.y !== null);
+  const sized = earlier ?? entry;
+  const canvas = canvasOf(sized);
   const deviceWidth = DEVICE_WIDTHS.find((each) => each.id === device)!.width;
   // A mockup is made for a width of its own, such as a phone's, which Fit shows.
-  const ownWidth = typeof entry.data.width === "number" ? entry.data.width : entry.section === "mockups" ? 1280 : null;
+  const ownWidth = typeof sized.data.width === "number" ? sized.data.width : entry.section === "mockups" ? 1280 : null;
   const width = canvas ? canvas.width : (deviceWidth ?? ownWidth);
   const examples = examplesOf(entry);
   const [example, setExample] = useState<string | null>(null);
-  const oneExample = examples.some((each) => each.name === example) ? example : null;
-  const fixedHeight = entry.section === "mockups" ? (typeof entry.data.height === "number" ? entry.data.height : 800) : null;
+  const oneExample = !looking && examples.some((each) => each.name === example) ? example : null;
+  const fixedHeight = entry.section === "mockups" ? (typeof sized.data.height === "number" ? sized.data.height : 800) : null;
   const remove = async () => {
     try {
-      await call("DELETE", `${base}/entries/${entry.id}`);
+      await deleteItem(base, entry, onChanged);
       onClose();
-      onChanged();
     } catch (error) {
       onProblem((error as Error).message);
     }
@@ -1638,7 +1652,7 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
             ))}
           </div>
         )}
-        {examples.length > 1 && (
+        {examples.length > 1 && !looking && (
           <Chooser look="quiet" label="Example" value={oneExample ?? ""} onChange={(name) => setExample(name === "" ? null : name)} choices={[{ value: "", name: `All ${examples.length} examples` }, ...examples.map((each) => ({ value: each.name, name: each.name }))]} />
         )}
         {resizable && (
@@ -1652,6 +1666,7 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
           variant={commenting ? "primary" : "plain"}
           icon={<MessageSquarePlus size={14} aria-hidden />}
           aria-pressed={commenting}
+          disabled={looking !== null}
           onClick={() => {
             setCommenting(!commenting);
             setTab("comments");
@@ -1672,7 +1687,7 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
               <NewTabLink address={mockupTab(groupId, view, entry, theme)} name={entry.name} />
             </>
           )}
-          {canvas ? (
+          {canvasOf(entry) ? (
             <Button dense variant="plain" icon={<LayoutTemplate size={14} aria-hidden />} onClick={onLay}>
               Edit layout
             </Button>
@@ -1681,7 +1696,7 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
               Edit
             </Button>
           )}
-          <ConfirmButton dense variant="quiet" aria-label={`Delete ${entry.name}`} question={`Delete ${entry.name} and its comments?`} confirmLabel="Delete" onConfirm={() => void remove()}>
+          <ConfirmButton dense variant="quiet" aria-label={`Delete ${entry.name}`} question={`Delete ${entry.name}? Its comments do not come back.`} confirmLabel="Delete" onConfirm={() => void remove()}>
             <Trash2 size={14} aria-hidden />
           </ConfirmButton>
           <Button dense variant="quiet" iconOnly icon={panel ? <PanelRightClose size={15} aria-hidden /> : <PanelRightOpen size={15} aria-hidden />} aria-label={panel ? "Hide the panel" : "Show the panel"} title={panel ? "Hide the panel" : "Show the panel"} aria-expanded={panel} onClick={() => setPanel(!panel)} />
@@ -1699,7 +1714,15 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
               The preview's script failed: {scriptProblem}
             </p>
           )}
-          {view.checks.names[entry.id] && (
+          {looking && (
+            <p role="status" className="mx-auto mb-3 flex max-w-3xl flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2">
+              <span className="min-w-0 flex-1 basis-52">You look at version {looking.number}. It shows with the colours and the components of now.</span>
+              <Button dense onClick={() => setLooking(null)}>
+                Show the item as it is now
+              </Button>
+            </p>
+          )}
+          {view.checks.names[entry.id] && !looking && (
             <div className="mx-auto mb-3 max-w-3xl">
               <NamesNotice view={view} entries={[entry]} onAsk={onAsk} />
             </div>
@@ -1714,7 +1737,7 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
               ) : canvas ? (
                 <CanvasView base={base} view={view} canvas={canvas} theme={theme} interactive={!commenting} full={full} onScale={full ? undefined : setScale} />
               ) : (
-                <PreviewFrame base={base} entry={entry} theme={theme} run={run} example={oneExample} width={width} height={fixedHeight ?? "content"} fit={!full} grow={!full && entry.section !== "mockups"} onScale={full ? undefined : setScale} minHeight={160} onProblem={showProblem} interactive={!commenting} />
+                <PreviewFrame base={base} entry={entry} theme={theme} run={run} example={oneExample} version={looking?.number} width={width} height={fixedHeight ?? "content"} fit={!full} grow={!full && entry.section !== "mockups"} onScale={full ? undefined : setScale} minHeight={160} onProblem={showProblem} interactive={!commenting} />
               )}
             </div>
             {/* The layer of pins sits above the frame. While commenting, it takes the click to place a new pin. */}
@@ -1728,7 +1751,7 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
                 setTab("comments");
               }}
             >
-              {pins.map((comment) => (
+              {!looking && pins.map((comment) => (
                 <button
                   key={comment.id}
                   type="button"
@@ -1757,7 +1780,8 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
               [
                 ["about", "About"],
                 ["comments", `Comments${open.length > 0 ? ` (${open.length})` : ""}`],
-                ...(canvas ? [] : [["code", "Code"]]),
+                ...(canvasOf(entry) ? [] : [["code", "Code"]]),
+                ["history", "History"],
               ] as [typeof tab, string][]
             ).map(([id, label]) => (
               <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`h-7 rounded-md px-2.5 text-[12px] ${tab === id ? "bg-active font-medium text-ink" : "text-ink-2 hover:text-ink"}`}>
@@ -1770,7 +1794,8 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
               <CommentThreads view={view} base={base} target={entry.id} spot={spot} onSpotUsed={() => setSpot(null)} highlighted={highlighted} onChanged={onChanged} onProblem={onProblem} />
             )}
             {tab === "about" && <About entry={entry} view={view} onOpen={onOpen} />}
-            {tab === "code" && !canvas && <CodeEditor base={base} entry={entry} onChanged={onChanged} />}
+            {tab === "history" && <History base={base} target={entry.id} stamp={entry.changedAt} looking={looking?.number} onLook={setLooking} onChanged={onChanged} />}
+            {tab === "code" && !canvasOf(entry) && <CodeEditor base={base} entry={entry} onChanged={onChanged} />}
           </div>
         </aside>
         )}
@@ -2127,8 +2152,7 @@ function EditorSheet({ view, base, section, id, kind: newKind, onClose, onSaved,
   const remove = async () => {
     if (!entry) return;
     try {
-      await call("DELETE", `${base}/entries/${entry.id}`);
-      onChanged();
+      await deleteItem(base, entry, onChanged);
       onClose();
     } catch (error) {
       setProblem((error as Error).message);
@@ -2190,6 +2214,12 @@ function EditorSheet({ view, base, section, id, kind: newKind, onClose, onSaved,
               <h4 className="mb-2 text-[12px] font-medium text-ink-3">Comments</h4>
               <CommentThreads view={view} base={base} target={entry.id} onChanged={onChanged} onProblem={setProblem} />
             </section>
+          )}
+          {/* The form holds what the person types, so it closes when a version comes back. */}
+          {entry && !isCodeEntry(entry) && (
+            <div className="border-t border-line pt-3">
+              <HistoryLine>{() => <History base={base} target={entry.id} stamp={entry.changedAt} onChanged={() => (onChanged(), onClose())} />}</HistoryLine>
+            </div>
           )}
         </div>
         <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-line bg-panel px-4 py-3">
