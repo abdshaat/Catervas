@@ -30,7 +30,7 @@ describe("the dashboard's sign-in", () => {
     key = ((await signedIn.json()) as { page: string }).page;
     const { start } = (await (await fetch(url("/api/auth"))).json()) as { start: string };
     proof = pageProof(key, start);
-    look = lookProof(key, start);
+    look = lookProof(key, start, "file");
     // A code works once.
     expect((await post("/api/auth", { code })).status).toBe(401);
   });
@@ -46,6 +46,8 @@ describe("the dashboard's sign-in", () => {
     expect(await status({ cookie, "x-catervas-page": key })).toBe(401);
     expect(await status({ cookie, "x-catervas-page": look })).toBe(401);
     expect(await status({ cookie, "x-catervas-page": proof })).toBe(200);
+    // A page on another port of this address added a cookie of the same name, and the browser sends it first.
+    expect(await status({ cookie: `catervas_session=${"0".repeat(64)}; ${cookie}`, "x-catervas-page": proof })).toBe(200);
   });
 
   it("tells nobody the secret or the key without a code or the secret", async () => {
@@ -67,7 +69,10 @@ describe("the dashboard's sign-in", () => {
     expect((await fetch(url(`/api/groups/${group.id}/files/${id}?look=${look}`))).status).toBe(401);
     expect((await fetch(url(`/api/agents?look=${look}`), { headers: { cookie } })).status).toBe(401);
     expect((await fetch(url(`/api/groups/${group.id}?look=${look}`), { method: "DELETE", headers: { cookie } })).status).toBe(401);
-    for (const route of LOOK_ROUTES) expect(route.startsWith("/api/groups/:id/")).toBe(true);
+    // What the code of a design preview can see opens previews only.
+    for (const kind of ["frame", "export"] as const) expect((await picture(`?look=${lookProof(key, start, kind)}`)).status).toBe(401);
+    for (const wrong of [look, lookProof(key, start, "frame")]) expect((await fetch(url(`/api/groups/${group.id}/export/download?look=${wrong}`), { headers: { cookie } })).status).toBe(401);
+    for (const route of LOOK_ROUTES.keys()) expect(route.startsWith("/api/groups/:id/")).toBe(true);
   });
 
   it("opens the live connection only with the proof", async () => {
@@ -107,7 +112,7 @@ describe("the dashboard's sign-in", () => {
 describe("the proof of a page", () => {
   it("is of one start of Catervas only", () => {
     expect(pageProof("key", "one")).not.toBe(pageProof("key", "two"));
-    expect(pageProof("key", "one")).not.toBe(lookProof("key", "one"));
+    expect(pageProof("key", "one")).not.toBe(lookProof("key", "one", "file"));
   });
   it("is read from the header or from the protocols of a WebSocket, and never from the address", () => {
     expect(proofIn({ "x-catervas-page": "abc" })).toBe("abc");

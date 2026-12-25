@@ -314,7 +314,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The page's proof is over a number of this start, so that a proof given to another program is worth nothing later.
   const startNumber = randomBytes(24).toString("hex");
   const expectedProof = pageProof(pageKeyFor(token), startNumber);
-  const expectedLook = lookProof(pageKeyFor(token), startNumber);
+  const expectedLooks = new Map([...LOOK_ROUTES].map(([route, kind]) => [route, lookProof(pageKeyFor(token), startNumber, kind)]));
   const openCodes = new OpenCodes();
   const owner = new OwnerToken(token, [SESSION_COOKIE], (call) => sameToken(call.headers[PAGE_HEADER], expectedProof));
   // A test's stand-in people are asked first; a call that names none is the owner's, by the secret.
@@ -398,7 +398,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return reply.code(403).send({ error: "Requests from other sites are not allowed." });
     }
     if (!needsSignIn(path) && !needsSignIn(request.url.split("?")[0] ?? "")) return;
-    const looks = request.method === "GET" && LOOK_ROUTES.has(path) && sameToken(lookIn(request.url), expectedLook);
+    const look = request.method === "GET" ? expectedLooks.get(path) : undefined;
+    const looks = look !== undefined && sameToken(lookIn(request.url), look);
     const proof = looks ? expectedProof : proofIn(request.headers);
     if (proof !== undefined) request.headers[PAGE_HEADER] = proof;
     const person = await caller(request.headers);

@@ -9,8 +9,8 @@ const SAVED = "catervas.page";
 
 let held: string | null = null;
 let proof: string | null = null;
-/** The proof for addresses that the browser opens by itself, such as a picture. It opens only those. */
-let look: string | null = null;
+/** The proofs for addresses that the browser opens by itself, one for each kind. Each opens only its own kind. */
+let looks: Record<"file" | "export" | "frame", string> | null = null;
 let proving: Promise<void> | null = null;
 
 function savedKey(): string | null {
@@ -36,7 +36,11 @@ export function provePage(): Promise<void> {
     try {
       const response = await fetch("/api/auth", { cache: "no-store" });
       const { start } = (await response.json()) as { start?: unknown };
-      if (response.ok && typeof start === "string") [proof, look] = await Promise.all([over(key, start), over(key, `${start} look`)]);
+      if (response.ok && typeof start === "string") {
+        const [page, file, download, frame] = await Promise.all([over(key, start), over(key, `${start} look file`), over(key, `${start} look export`), over(key, `${start} look frame`)]);
+        proof = page;
+        looks = { file, export: download, frame };
+      }
     } catch {
       // Catervas does not answer. The next request asks again.
     }
@@ -81,5 +85,7 @@ export function liveProtocols(): string[] {
 
 /** An address that the browser itself opens: a picture, a download or a preview. */
 export function shownAddress(url: string): string {
-  return look === null ? url : `${url}${url.includes("?") ? "&" : "?"}look=${look}`;
+  if (looks === null) return url;
+  const kind = /\/export\/download(?:\?|$)/.test(url) ? "export" : /\/design-systems\/[^/]+\/frame\//.test(url) ? "frame" : "file";
+  return `${url}${url.includes("?") ? "&" : "?"}look=${looks[kind]}`;
 }

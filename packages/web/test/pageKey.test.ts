@@ -34,7 +34,9 @@ describe("the page's own key", () => {
     expect(saved.get("catervas.page")).toBe("key");
     expect((await page.ownFetch("/api/agents", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(200);
     expect(page.liveProtocols()).toEqual(["catervas", `page.${hmac("key", "one")}`]);
-    expect(page.shownAddress("/api/x?download")).toBe(`/api/x?download&look=${hmac("key", "one look")}`);
+    expect(page.shownAddress("/api/groups/g/files/f?download")).toBe(`/api/groups/g/files/f?download&look=${hmac("key", "one look file")}`);
+    expect(page.shownAddress("/api/groups/g/export/download")).toBe(`/api/groups/g/export/download?look=${hmac("key", "one look export")}`);
+    expect(page.shownAddress("/api/groups/g/design-systems/d/frame/e?theme=dark")).toBe(`/api/groups/g/design-systems/d/frame/e?theme=dark&look=${hmac("key", "one look frame")}`);
     expect(JSON.stringify(asked)).not.toContain('"key"');
   });
 

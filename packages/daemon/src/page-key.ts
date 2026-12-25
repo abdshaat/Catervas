@@ -22,13 +22,15 @@ export const pageProof = (key: string, start: string): string => createHmac("sha
 
 /**
  * The proof for the addresses that the browser opens by itself: a picture, a download or a design preview. An address
- * can be seen by more than the page, such as by the code inside a preview, so this proof opens only those.
+ * can be seen by more than the page, such as by the code inside a preview. So this proof opens only those, and each kind
+ * of them has its own: what a preview can see opens previews, and no file and no download of the workspace.
  */
-export const lookProof = (key: string, start: string): string => createHmac("sha256", key).update(`${start} look`).digest("hex");
-export const LOOK_ROUTES = new Set([
-  "/api/groups/:id/files/:fileId",
-  "/api/groups/:id/export/download",
-  "/api/groups/:id/design-systems/:system/frame/:entry",
+export const lookProof = (key: string, start: string, kind: LookKind): string => createHmac("sha256", key).update(`${start} look ${kind}`).digest("hex");
+export type LookKind = "file" | "export" | "frame";
+export const LOOK_ROUTES: ReadonlyMap<string, LookKind> = new Map([
+  ["/api/groups/:id/files/:fileId", "file"],
+  ["/api/groups/:id/export/download", "export"],
+  ["/api/groups/:id/design-systems/:system/frame/:entry", "frame"],
 ]);
 
 /** The proof of one call, in its header or in the protocols of a WebSocket. */

@@ -16,7 +16,7 @@ Catervas asks catervas.com which sign-ins it offers only when you open or use on
 
 If Catervas cannot reach catervas.com, you lose nothing. Catervas keeps your sign-in and tries again the next time it needs one.
 
-Your Catervas sends catervas.com a random number with each sign-in and renewal. Catervas chooses this number one time, when it first starts. The number names no person and no computer. catervas.com uses it only to count how often each copy of Catervas signs in and renews. This count stops one copy from using all that GitHub allows everyone.
+Your Catervas sends catervas.com a random number with each sign-in and renewal. Catervas chooses this number one time, when it first starts. The number itself names no person and no computer. catervas.com uses it to count how often each copy of Catervas signs in and renews. If you link this computer to a Catervas account, the account keeps the number too, to know your main computer. This count stops one copy from using all that GitHub allows everyone.
 
 ## How often Catervas calls each service
 
