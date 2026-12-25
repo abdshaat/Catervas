@@ -57,7 +57,7 @@ export async function keepPageKey(key: string): Promise<void> {
 
 /** `fetch` for Catervas's own addresses, with the page's proof. After a restart of Catervas, it proves the page again. */
 export async function ownFetch(url: string, options?: RequestInit): Promise<Response> {
-  if (!url.startsWith("/") || url.startsWith("//")) return fetch(url, options);
+  if (!url.startsWith("/") || url.startsWith("//") || savedKey() === null) return fetch(url, options);
   if (proof === null) await provePage();
   const send = () => {
     if (proof === null) return fetch(url, options);
@@ -67,7 +67,7 @@ export async function ownFetch(url: string, options?: RequestInit): Promise<Resp
   };
   const shown = proof;
   const response = await send();
-  if (response.status !== 401 || savedKey() === null) return response;
+  if (response.status !== 401) return response;
   const said = (await response.clone().json().catch(() => null)) as { signedOut?: unknown } | null;
   if (said?.signedOut !== true) return response;
   await provePage();
