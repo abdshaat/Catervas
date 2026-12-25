@@ -1940,7 +1940,13 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY(device, action)
   );
   CREATE INDEX IF NOT EXISTS browser_started ON browser_actions(started);`,
-  `ALTER TABLE browser_actions ADD COLUMN work TEXT;`,
+  `CREATE TABLE IF NOT EXISTS browser_work (
+    device TEXT NOT NULL,
+    action TEXT NOT NULL,
+    work TEXT NOT NULL,
+    PRIMARY KEY(device, action),
+    FOREIGN KEY(device, action) REFERENCES browser_actions(device, action) ON DELETE CASCADE
+  );`,
 ];
 
 /** How many steps this version knows for the layout of the data. */
@@ -2592,6 +2598,7 @@ export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
   artifact_order: "workspace",
   artifact_pins: "workspace",
   browser_actions: "account",
+  browser_work: "account",
   boards: "workspace",
   discord_workspace_channels: "workspace",
   deleted_seen: "workspace",
