@@ -1,4 +1,4 @@
-import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, SignInMethod, SteerOutcome } from "@catervas/core";
+import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, RestOutcome, SignInMethod, SteerOutcome } from "@catervas/core";
 import type { ContextSummary, ImportedConnector } from "./context.js";
 
 /**
@@ -297,6 +297,14 @@ export interface HarnessAdapter {
 
 export type EmitFn = (sessionId: string | null, event: AgentEvent) => void;
 
+/** Serves connectors that are programs on the computer, one place for all conversations (the runner's connector host). */
+export interface ConnectorServing {
+  /** The same connectors, in the form in which the harness reaches them there. */
+  serve(servers: McpServerSpec[]): McpServerSpec[];
+  /** A conversation was closed: its connectors' programs stop. */
+  endConversation(conversation: string): void;
+}
+
 /** A live conversation channel to a running harness. Lives inside the runner. */
 export interface HarnessConnection {
   /** Perform the opening handshake. */
@@ -337,6 +345,13 @@ export interface HarnessConnection {
    */
   steer(sessionId: string, text: string): Promise<SteerOutcome>;
   cancel(sessionId: string): void;
+  /** Whether the harness can close a conversation that it can pick up again later. */
+  canRest(): boolean;
+  /**
+   * Close a conversation in which nothing goes on, so that its programs stop and give their memory back. It is picked
+   * up again as after a restart. "busy" means something still goes on in it, and nothing was closed.
+   */
+  rest(sessionId: string): Promise<RestOutcome>;
   /** Answer a pending permission request. Returns false if it is not pending. */
   resolvePermission(id: string, optionId: string | null): boolean;
   pendingPermissions(): string[];

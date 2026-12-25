@@ -151,11 +151,13 @@ export async function registerConnectorProxy(
       "/agent/:agentId/connector-gate/:connector",
       async (request, reply) => {
         const { agentId, connector } = request.params;
-        manager.checkAgentSecret(agentId, request.headers.authorization?.replace(/^Bearer\s+/i, ""));
+        const { secret, conversation } = connectorCaller(request);
+        manager.checkAgentSecret(agentId, secret);
         const [message] = rpcMessages(request.body instanceof Buffer ? request.body : undefined) ?? [];
         const asked = message as { call?: { name?: unknown; arguments?: unknown }; list?: { tools?: unknown } } | undefined;
         if (asked?.call && typeof asked.call.name === "string") {
           const checked = await manager.connectorGate.call(agentId, connector, asked.call.name, asked.call.arguments, {
+            conversation,
             signal: givenUp(reply),
           });
           return checked.allowed ? { allow: true } : { allow: false, message: checked.message };

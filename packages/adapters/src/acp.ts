@@ -10,10 +10,11 @@ import {
   type McpServerSpec,
   type SignInMethod,
   type SlashCommand,
+  type RestOutcome,
   type SteerOutcome,
   type ToolKind,
 } from "@catervas/core";
-import type { EmitFn, HarnessConnection } from "./types.js";
+import type { ConnectorServing, EmitFn, HarnessConnection } from "./types.js";
 import { WaitingTracker } from "./waiting.js";
 
 /**
@@ -185,6 +186,10 @@ export class AcpConnection implements HarnessConnection {
    * claude-agent-acp 0.102.0 and codex-acp 2.6.0 offer and announce at the handshake.
    */
   private steering = false;
+  /** Whether the harness can close one conversation and give its memory back. */
+  private closing = false;
+  /** Schedules a conversation set inside the program, which live only while the conversation is open. */
+  private readonly schedules = new Map<string, Set<string>>();
 
   constructor(
     input: Readable,
@@ -201,6 +206,8 @@ export class AcpConnection implements HarnessConnection {
     private readonly programSettings?: Record<string, unknown>,
     /** Connections of the person's own account with the program's maker, which only the program itself can make. */
     private readonly programServers: Record<string, unknown> = {},
+    /** Where connectors that are programs on the computer are served from, for a harness that takes them over HTTP. */
+    private readonly connectors: ConnectorServing | null = null,
   ) {
     this.waiting = new WaitingTracker((sessionId, items) => this.emit(sessionId, { type: "waiting.update", items }), recordsDir);
     onLines(input, (line) => this.onLine(line));
@@ -220,6 +227,7 @@ export class AcpConnection implements HarnessConnection {
     this.canLoad = result?.agentCapabilities?.loadSession === true;
     this.steering = result?._meta?.steering?.supported === true;
     const sessionCapabilities = result?.agentCapabilities?.sessionCapabilities;
+    this.closing = typeof sessionCapabilities?.close === "object" && sessionCapabilities.close !== null;
     this.supportsSystemPrompt =
       typeof sessionCapabilities === "object" && sessionCapabilities !== null && "systemPrompt" in sessionCapabilities;
     const methods = Array.isArray(result?.authMethods) ? result.authMethods : [];
@@ -274,7 +282,8 @@ export class AcpConnection implements HarnessConnection {
     // A conversation's own connectors come after the agent's, and one of the same name as the agent's is left out.
     const own = extra.filter((server) => !this.mcpServers.some((each) => each.name === server.name));
     // A harness that cannot reach servers over the network is not given any.
-    return [...this.mcpServers, ...own]
+    const servers = [...this.mcpServers, ...own];
+    return (this.supportsHttpMcp && this.connectors ? this.connectors.serve(servers) : servers)
       .filter((server) => !("type" in server) || this.supportsHttpMcp)
       .map((server) => {
         if (!("type" in server) || !server.headers.some((header) => header.value === CONVERSATION_PLACEHOLDER)) return server;
@@ -568,6 +577,24 @@ export class AcpConnection implements HarnessConnection {
     }
   }
 
+  canRest(): boolean {
+    return this.closing && this.canLoad;
+  }
+
+  async rest(sessionId: string): Promise<RestOutcome> {
+    if (!this.canRest()) return "unsupported";
+    const opened = this.opened.get(sessionId);
+    const asked = [...this.permissions.values()].some((permission) => permission.sessionId === sessionId);
+    // What the program itself left running, such as a command in the background, would stop with the conversation.
+    if (this.prompting.has(sessionId) || asked || this.waiting.list(sessionId).length > 0 || (this.schedules.get(sessionId)?.size ?? 0) > 0) return "busy";
+    await this.request("session/close", { sessionId });
+    this.schedules.delete(sessionId);
+    this.opened.delete(sessionId);
+    this.known.delete(sessionId);
+    if (opened?.conversation !== undefined) this.connectors?.endConversation(opened.conversation);
+    return "rested";
+  }
+
   canSteer(): boolean {
     return this.steering;
   }
@@ -844,6 +871,7 @@ export class AcpConnection implements HarnessConnection {
     if (kind === "tool_call_update" && claudeCode?.toolResponse !== undefined && typeof claudeCode.parentToolUseId !== "string") {
       this.waiting.toolResult(sessionId, typeof claudeCode.toolName === "string" ? claudeCode.toolName : null, claudeCode.toolResponse, update.rawInput ?? null);
     }
+    if (kind === "tool_call_update" && claudeCode?.toolResponse) this.noteSchedule(sessionId, claudeCode.toolName, claudeCode.toolResponse, update.rawInput);
     // A notice that the bridge writes itself (`_meta.claudeCode.kind`: "informational" for a warning of Claude Code,
     // "mcpServerStatus" for a connector) is chat text with no model turn. It can come after the bridge compacted an idle
     // conversation, and no usage update with a cost follows it, so nothing would end a turn that it opened.
@@ -858,6 +886,15 @@ export class AcpConnection implements HarnessConnection {
       }
       if (!this.prompting.has(sessionId)) this.waiting.cycleEnded(sessionId);
     }
+  }
+
+  /** Claude Code's CronCreate starts a turn at set times, with no word of it in between, and only in an open conversation. */
+  private noteSchedule(sessionId: string, tool: unknown, response: any, input: any): void {
+    const id = String(response.id ?? input?.id ?? "");
+    if (tool === "CronDelete") this.schedules.get(sessionId)?.delete(id);
+    if (tool !== "CronCreate") return;
+    const known = this.schedules.get(sessionId) ?? new Set();
+    this.schedules.set(sessionId, known.add(id));
   }
 
   /** Conversations whose open turn Catervas cancelled because the usage limit refused it. */

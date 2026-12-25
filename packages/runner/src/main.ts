@@ -15,6 +15,7 @@ import path from "node:path";
 // build of the runner does not carry the rest of them.
 import { AcpConnection, HarnessRefusal } from "@catervas/adapters/acp";
 import type { HarnessConnection } from "@catervas/adapters";
+import { ConnectorHost } from "./connector-host.js";
 import {
   RUNNER_PROTOCOL_VERSION,
   onLines,
@@ -132,6 +133,29 @@ const child: ChildProcess = spawn(launch.command, launch.args, {
 });
 child.stderr?.pipe(fs.createWriteStream(path.join(launch.logDir, "harness.log"), { flags: "a" }));
 
+/**
+ * When the computer runs out of memory, Linux stops the program with the highest number here and leaves the others.
+ * A connector starts again at its next call and a conversation is picked up again, so they go before the runner and
+ * Catervas itself, whose end would stop every conversation.
+ */
+function firstToGo(pid: number | undefined, score: number): void {
+  if (process.platform !== "linux" || pid === undefined) return;
+  try {
+    fs.writeFileSync(`/proc/${pid}/oom_score_adj`, String(score));
+  } catch {
+    // The system does not allow it, and decides as it always did.
+  }
+}
+firstToGo(child.pid, 300);
+
+const connectors = new ConnectorHost({
+  env: launch.env,
+  cwd: launch.cwd,
+  logFile: path.join(launch.logDir, "connectors.log"),
+  onStart: (pid) => firstToGo(pid, 600),
+});
+const listening = connectors.listen().catch((error: Error) => log(`connectors are started by the harness itself: ${error.message}`));
+
 const connection: HarnessConnection = new AcpConnection(
   child.stdout!,
   child.stdin!,
@@ -143,6 +167,7 @@ const connection: HarnessConnection = new AcpConnection(
   launch.env.CLAUDE_CONFIG_DIR ? path.join(launch.env.CLAUDE_CONFIG_DIR, "projects") : null,
   launch.programSettings,
   launch.programServers,
+  connectors,
 );
 
 function writePidFile(): void {
@@ -183,6 +208,7 @@ function finish(code: number | null): void {
     if (!stopping && !turnsInProgress) emit(null, { type: "error", message: reason });
     // Anything the harness started and left behind goes with it.
     killHarness("SIGKILL");
+    connectors.close();
     broadcast({ t: "exit", code });
     log(`harness exited with code ${code}`);
     for (const link of attached) link.end();
@@ -202,6 +228,7 @@ child.on("exit", (code) => finish(code));
 const ready: Promise<boolean> = (async () => {
   let timer: NodeJS.Timeout | undefined;
   try {
+    await listening;
     await Promise.race([
       connection.start(),
       new Promise<never>((_, reject) => {
@@ -261,6 +288,12 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
       if (!busy.has(sessionId)) return { outcome: "idle" };
       return { outcome: await connection.steer(sessionId, text) };
     }
+    case "session.rest": {
+      await requireReady();
+      const { sessionId } = frame.params;
+      if (busy.has(sessionId)) return { outcome: "busy" };
+      return { outcome: await connection.rest(sessionId) };
+    }
     case "session.setOption": {
       await requireReady();
       const { sessionId, configId, value } = frame.params;
@@ -287,6 +320,7 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
         signInMethods: connection.signInMethods(),
         canResume: connection.canResume(),
         canSteer: connection.canSteer(),
+        canRest: connection.canRest(),
       };
       return status;
     }
