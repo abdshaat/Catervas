@@ -16,7 +16,7 @@ import { artifactsOf } from "./workspaceItems";
 import { Copyable, DownloadButton, Notice, SearchBox, StateChip, StateChooser, ThreadLink } from "./DesignSystemParts";
 import { CommentThreads, pinNumbers } from "./DesignSystemComments";
 import { deleteItem, DeletedItems, History, HistoryLine } from "./DesignSystemHistory";
-import { AnimationPoster, CanvasEditor, CanvasView, canvasOf, PlayControl, PreviewFrame, stageClass, type Canvas, type PreviewTheme } from "./DesignSystemPreview";
+import { AnimationPoster, CanvasEditor, CanvasView, canvasOf, DidNotRun, PlayControl, PreviewFrame, stageClass, type Canvas, type PreviewTheme } from "./DesignSystemPreview";
 import {
   barOf,
   call,
@@ -976,6 +976,9 @@ const CARD_WIDTH = 420;
 /** A component, animation or mockup as a card with its live preview. An animation shows one still picture until Play. */
 function CodeCard({ view, base, groupId, theme, entry, onOpen }: Shared & { entry: DesignEntry; onOpen: () => void }) {
   const [run, setRun] = useState(0);
+  const [failed, setFailed] = useState<string | null>(null);
+  // Of a component, its other examples still show, and its words are large enough to read.
+  const heard = useCallback((words: string | null, empty: boolean) => setFailed(empty ? words : null), []);
   const mockup = entry.section === "mockups";
   const tab = mockup ? mockupTab(groupId, view, entry, theme) : null;
   const canvas = canvasOf(entry);
@@ -990,7 +993,7 @@ function CodeCard({ view, base, groupId, theme, entry, onOpen }: Shared & { entr
   const preview = canvas ? (
     <CanvasView base={base} view={view} canvas={canvas} theme={theme} />
   ) : mockup ? (
-    <PreviewFrame base={base} entry={entry} theme={theme} width={width} height={height} fit maxHeight={tall ? 224 : undefined} interactive={false} />
+    <PreviewFrame base={base} entry={entry} theme={theme} width={width} height={height} fit maxHeight={tall ? 224 : undefined} onProblem={heard} interactive={false} />
   ) : (
     <PreviewFrame base={base} entry={entry} theme={theme} run={run} still={animation && run === 0} width={width} fit grow maxHeight={200} leastScale={0.7} minHeight={60} interactive={false} />
   );
@@ -1004,6 +1007,7 @@ function CodeCard({ view, base, groupId, theme, entry, onOpen }: Shared & { entr
         ) : (
           <>
             {preview}
+            {failed !== null && <DidNotRun words={failed} />}
             {/* A click on a mockup opens it alone in a new tab, at full size, to go through it as a visitor does. On a
                 component it opens the item, as its name does. The keyboard and screen readers use the buttons below. */}
             {tab ? (

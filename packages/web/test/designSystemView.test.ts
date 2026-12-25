@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { DidNotRun } from "../src/DesignSystemPreview";
 import { changeWords, groundOf, valueWords,
   barOf,
   colourGroups,
@@ -27,6 +30,14 @@ const entry = (section: DesignEntry["section"], name: string, data: Record<strin
   changedBy: null,
 });
 const view = (entries: DesignEntry[]) => ({ system: { id: "dsy_1", name: "Bakery" }, entries, comments: [], sections: {} }) as unknown as DesignSystemView;
+
+describe("the card of a screen that did not run", () => {
+  it("says so in words that can be read, with the reason", () => {
+    const card = renderToStaticMarkup(createElement(DidNotRun, { words: "plans is not defined" }));
+    expect(card).toContain("This screen did not run");
+    expect(card).toContain(">plans is not defined<");
+  });
+});
 
 describe("a preview in the room it has", () => {
   it("shrinks a wide screen to the room, and never makes a small one larger", () => {
