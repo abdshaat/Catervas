@@ -5,7 +5,7 @@ import { gfmFromMarkdown, gfmToMarkdown } from "mdast-util-gfm";
 import { toMarkdown } from "mdast-util-to-markdown";
 import { gfm } from "micromark-extension-gfm";
 import { CatervasError } from "./errors.js";
-import { limited, TooLong, type LimitedAnswer } from "./limited.js";
+import { limited, NoTimeLeft, TooLong, type LimitedAnswer } from "./limited.js";
 
 /*
  * Turning a page's Markdown into blocks and blocks into Markdown (connected pages, stage 1,
@@ -355,17 +355,32 @@ function hasFewSigns(markdown: string): boolean {
   return true;
 }
 
+/** The most blocks of one text, those inside others too. A page of this length has some hundreds of sheets of paper. */
+const MOST_BLOCKS = 20_000;
+
+function refuseMany(blocks: PageBlock[]): PageBlock[] {
+  let count = 0;
+  const lists = [blocks];
+  for (let list = lists.pop(); list; list = lists.pop()) {
+    count += list.length;
+    if (count > MOST_BLOCKS) throw new CatervasError(400, "This text has too many lines and paragraphs for one page. Divide it into several pages.");
+    for (const { children } of list) if (children) lists.push(children);
+  }
+  return blocks;
+}
+
 /** A page's Markdown as blocks. A long one is read with a limit of time (limited.ts), and refused when it takes more. */
 export function markdownToBlocks(markdown: string): PageBlock[] {
-  if (hasFewSigns(markdown)) return readMarkdown(markdown);
+  if (hasFewSigns(markdown)) return refuseMany(readMarkdown(markdown));
   let answer: LimitedAnswer;
   try {
     answer = limited("markdown", markdown);
   } catch (error) {
     if (error instanceof TooLong) throw new CatervasError(400, "This text takes too long to read. Use fewer marks, such as * and [, in one paragraph, or put the text in a code block.");
+    if (error instanceof NoTimeLeft) throw new CatervasError(429, error.message);
     throw error;
   }
-  if ("value" in answer) return answer.value as PageBlock[];
+  if ("value" in answer) return refuseMany(answer.value as PageBlock[]);
   if (answer.deep) throw new CatervasError(400, "The lists or quotes of this text are too deep to read.");
   throw new Error(answer.problem);
 }
@@ -588,17 +603,22 @@ function shape(block: PageBlock): unknown {
  * so a passage an agent moved is made anew.
  */
 export function keepUnchanged(before: PageBlock[], after: PageBlock[]): PageBlock[] {
-  const old = before.map((block) => ({ block, key: JSON.stringify(shape(block)) }));
+  // The places of each block of before, with those that are used up or passed taken off its end.
+  const places = new Map<string, number[]>();
+  for (let at = before.length - 1; at >= 0; at--) {
+    const key = JSON.stringify(shape(before[at]!));
+    const same = places.get(key);
+    if (same) same.push(at);
+    else places.set(key, [at]);
+  }
   let from = 0;
   return after.map((block) => {
-    const key = JSON.stringify(shape(block));
-    for (let at = from; at < old.length; at++) {
-      if (old[at]!.key === key) {
-        from = at + 1;
-        return old[at]!.block;
-      }
-    }
-    return block;
+    const same = places.get(JSON.stringify(shape(block)));
+    while (same && same.length > 0 && same[same.length - 1]! < from) same.pop();
+    const at = same?.pop();
+    if (at === undefined) return block;
+    from = at + 1;
+    return before[at]!;
   });
 }
 

@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { Aside, TooMuch } from "./aside.js";
+import { Aside, TooMany, TooMuch } from "./aside.js";
 import { CatervasError } from "./errors.js";
 import { downloadDisposition, type WorkspaceFiles } from "./files.js";
 import type { WorkspaceItems } from "./items.js";
@@ -119,6 +119,9 @@ export interface ExportedPage {
  * the 20 MB a file given to the person may hold, with room for the words.
  */
 const MOST_PICTURE_BYTES = 16 * 1024 * 1024;
+
+/** The most dots of all pictures together, about ten photos of a phone. */
+const MOST_PICTURE_DOTS = 120_000_000;
 
 const WEB_ADDRESS = /^(https?:|mailto:)/i;
 const webAddress = (href: string): string | undefined => (WEB_ADDRESS.test(href.trim()) ? href.trim() : undefined);
@@ -278,6 +281,7 @@ export async function pageForExport(items: WorkspaceItems, files: WorkspaceFiles
   if (page.deleted) throw new CatervasError(404, `The page "${page.name}" is in the Deleted list. Bring it back before you export it.`);
   const names = new Map(items.summaries(page.groupId).map((each) => [each.id, each.name]));
   let pictureBytes = 0;
+  let pictureDots = 0;
   const readers: Readers = {
     pageName: (id) => names.get(id) ?? null,
     picture: async (address) => {
@@ -293,6 +297,10 @@ export async function pageForExport(items: WorkspaceItems, files: WorkspaceFiles
         const file = files.get(decodeURIComponent(found[2]!), page.groupId);
         const type = file.type === "image/png" ? "png" : file.type === "image/jpeg" ? "jpg" : null;
         if (type === null || pictureBytes + file.bytes > MOST_PICTURE_BYTES) return null;
+        // A small file can say that it is a very large picture, and the writer then takes the memory for all of it.
+        const dots = (file.width ?? Infinity) * (file.height ?? Infinity);
+        if (!(pictureDots + dots <= MOST_PICTURE_DOTS)) return null;
+        pictureDots += dots;
         const stream = await files.open(file.id, page.groupId);
         const chunks: Uint8Array[] = [];
         const reader = stream.getReader();
@@ -332,22 +340,23 @@ function withoutPictures(page: PageForExport): PageForExport {
 
 /** Export a page of a workspace in a format. */
 export async function exportPage(items: WorkspaceItems, files: WorkspaceFiles, pageId: string, format: ExportFormat, groupId?: string): Promise<ExportedPage> {
-  const page = await pageForExport(items, files, pageId, groupId);
+  const { name } = items.get(pageId, groupId);
   let bytes: Uint8Array;
   try {
-    bytes = await beside.run<Uint8Array>(page, format);
+    bytes = await beside.run<Uint8Array>(async () => [await pageForExport(items, files, pageId, groupId), format]);
   } catch (error) {
-    if (error instanceof TooMuch) throw new CatervasError(400, `"${page.name}" takes too long to write as a file. Very long words and very long code blocks are slow. Divide the page, or put that part in a file.`);
+    if (error instanceof TooMany) throw new CatervasError(429, "Catervas still writes other files that you asked for. Try again when they are done.");
+    if (error instanceof TooMuch) throw new CatervasError(400, `"${name}" takes too long to write as a file. Very long words and very long code blocks are slow. Divide the page, or put that part in a file.`);
     throw error;
   }
-  return { name: exportFileName(page.name, format), type: EXPORT_FORMATS[format].type, bytes };
+  return { name: exportFileName(name, format), type: EXPORT_FORMATS[format].type, bytes };
 }
 
 /**
  * The writers run beside Catervas (aside.ts), because a page can hold something that takes them many minutes, such as one
  * very long word. The program starts from the built files, also when a test runs the source.
  */
-const beside = new Aside({ module: new URL("../dist/page-export.js", import.meta.url), work: "written", ms: 60_000, memory: 1536, most: 300 * 1024 * 1024, once: true });
+const beside = new Aside({ module: new URL("../dist/page-export.js", import.meta.url), work: "written", ms: 60_000, memory: 1536, most: 300 * 1024 * 1024, once: true, waiting: 3 });
 
 /** The page in a format. Only `exportPage` calls it, in the program beside Catervas. */
 export async function written(page: PageForExport, format: ExportFormat): Promise<Uint8Array> {

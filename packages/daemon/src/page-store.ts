@@ -175,7 +175,11 @@ export class PageStore {
     const group = this.groupOf(pageId);
     const contents = this.contents(group, [...new Set(rows.map((row) => row.hash))]);
     const byParent = new Map<string | null, BlockRow[]>();
-    for (const row of rows) byParent.set(row.parent_id, [...(byParent.get(row.parent_id) ?? []), row]);
+    for (const row of rows) {
+      const inside = byParent.get(row.parent_id);
+      if (inside) inside.push(row);
+      else byParent.set(row.parent_id, [row]);
+    }
     const build = (parent: string | null): PageBlock[] =>
       (byParent.get(parent) ?? []).map((row) => {
         const content = contents.get(row.hash) ?? { type: row.kind };

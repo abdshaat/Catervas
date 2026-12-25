@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { MessageChannel, receiveMessageOnPort, Worker, type MessagePort } from "node:worker_threads";
+import { askerNow } from "./asker.js";
 
 /*
  * Reads a text that an agent or a repository wrote, with a limit of time. The readers of Markdown and of React code are
@@ -14,19 +15,23 @@ export type LimitedAnswer = { value: unknown } | { problem: string; line?: numbe
 /** The text needs more time than one text gets. */
 export class TooLong extends Error {}
 
+/** Whoever asked used up the time for long texts. Nothing is wrong with this one. */
+export class NoTimeLeft extends Error {
+  constructor() {
+    super("Catervas read long texts for too much time in the last ten minutes. Try again in some minutes, or send a shorter text.");
+  }
+}
+
 /**
  * The most time for one text. The longest page that a request can hold, of usual words, takes about ten seconds. A long
  * file of React code takes less than one.
  */
 const MOST_MS: Record<LimitedTask, number> = { markdown: 15_000, react: 3_000 };
-/**
- * Somebody possibly sends one such text after the other, to keep Catervas busy. So after two of them, each text gets
- * less time, and after six, no long text is read until ten minutes have passed.
- */
-const LESS_MS = 2_000;
-const SOME = 2;
-const MANY = 6;
-const MANY_IN_MS = 10 * 60_000;
+/** Catervas waits during the reading. So each asker (asker.ts) gets only so much of its time in ten minutes. */
+const TOGETHER_MS = 30_000;
+const TOGETHER_IN_MS = 10 * 60_000;
+/** So much time for one text is usual work, and is not counted. */
+const USUAL_MS = 50;
 /** The thread ends after a text of so many characters, because it keeps the memory that the text needed. */
 const LARGE = 200_000;
 /** A thread that starts reads its libraries first. */
@@ -38,7 +43,7 @@ const MOST_MEMORY = 1024;
 const FILE = new URL("../dist/limited-worker.js", import.meta.url);
 
 let reader: { worker: Worker; port: MessagePort; signal: Int32Array } | null = null;
-let late: number[] = [];
+const used = new Map<string, { at: number; ms: number }[]>();
 
 function start(): NonNullable<typeof reader> {
   const signal = new Int32Array(new SharedArrayBuffer(4));
@@ -59,16 +64,37 @@ function start(): NonNullable<typeof reader> {
   return made;
 }
 
-/** What `task` makes of the text. Throws TooLong when it takes too much time. */
-export function limited(task: LimitedTask, text: string): LimitedAnswer {
+/** The time that an asker used in the last ten minutes. */
+function usedBy(id: string): number {
   const now = Date.now();
-  late = late.filter((at) => now - at < MANY_IN_MS);
-  if (late.length >= MANY) throw new TooLong();
+  for (const [each, times] of used) {
+    const left = times.filter(({ at }) => now - at < TOGETHER_IN_MS);
+    if (left.length > 0) used.set(each, left);
+    else used.delete(each);
+  }
+  return (used.get(id) ?? []).reduce((sum, { ms }) => sum + ms, 0);
+}
+
+/** What `task` makes of the text. Throws TooLong when it takes too much time, and NoTimeLeft when the asker had enough. */
+export function limited(task: LimitedTask, text: string): LimitedAnswer {
+  const id = askerNow();
+  const left = TOGETHER_MS - usedBy(id);
+  if (left <= 0) throw new NoTimeLeft();
+  const from = performance.now();
+  try {
+    return ask(task, text, Math.min(MOST_MS[task], Math.max(left, 1_000)));
+  } finally {
+    const ms = performance.now() - from - USUAL_MS;
+    if (ms > 0) used.set(id, [...(used.get(id) ?? []), { at: Date.now(), ms }]);
+  }
+}
+
+function ask(task: LimitedTask, text: string, most: number): LimitedAnswer {
   reader ??= start();
   const { worker, port, signal } = reader;
   Atomics.store(signal, 0, 0);
   port.postMessage({ task, text });
-  Atomics.wait(signal, 0, 0, late.length < SOME ? MOST_MS[task] : LESS_MS);
+  Atomics.wait(signal, 0, 0, most);
   let answer: { message: LimitedAnswer } | undefined;
   try {
     answer = receiveMessageOnPort(port) as { message: LimitedAnswer } | undefined;
@@ -76,15 +102,10 @@ export function limited(task: LimitedTask, text: string): LimitedAnswer {
     // The answer itself is nested too deep to be taken over.
     answer = { message: { problem: (error as Error).message, deep: true } };
   }
-  if (answer) {
-    if (text.length > LARGE) {
-      reader = null;
-      void worker.terminate();
-    }
-    return answer.message;
+  if (!answer || text.length > LARGE) {
+    reader = null;
+    void worker.terminate();
   }
-  reader = null;
-  late.push(Date.now());
-  void worker.terminate();
-  throw new TooLong();
+  if (!answer) throw new TooLong();
+  return answer.message;
 }

@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { askedBy } from "../src/asker.js";
+import { WorkspaceItems } from "../src/items.js";
+import { Store } from "../src/store.js";
 import { parseFiles } from "../src/context/codemap/read.js";
 import { treeSitterParser } from "../src/context/codemap/tree-sitter.js";
 import { reactCode } from "../src/react-code.js";
@@ -6,7 +9,7 @@ import { headingOf, markdownHeading } from "@catervas/core";
 import { checksOf, namesOutside } from "../src/design-system-check.js";
 import { modulesOf } from "../src/design-system-modules.js";
 import { motionOutside, withAssets, type DesignEntry } from "../src/design-system.js";
-import { blocksToMarkdown, markdownToBlocks } from "../src/page-markdown.js";
+import { blocksToMarkdown, keepUnchanged, markdownToBlocks } from "../src/page-markdown.js";
 import { findSection, outlineOf, searchPages, useWhenOf } from "../src/page-search.js";
 import { tomlProblem } from "../src/settings-text.js";
 import { toSlack } from "../src/slack-format.js";
@@ -89,6 +92,29 @@ describe("a hostile text does not stop Catervas", () => {
   });
 });
 
+describe("a page of very many lines", () => {
+  const pages = () => {
+    const store = new Store(":memory:");
+    store.saveGroup({ id: "grp_a", name: "A", ownerId: "owner", createdAt: 1 } as Parameters<Store["saveGroup"]>[0]);
+    return new WorkspaceItems(store);
+  };
+
+  it("is written, read and changed in a few seconds, up to a limit", { timeout: 60_000 }, async () => {
+    const items = pages();
+    const page = await soon(() => items.createPage("grp_a", "Lines", "Bot", "---\n".repeat(20_000)));
+    expect(await soon(() => items.get(page.id).content.markdown.length)).toBeGreaterThan(20_000);
+    await soon(() => keepUnchanged(markdownToBlocks("---\n".repeat(20_000)), markdownToBlocks("#\n".repeat(20_000))));
+    expect(() => items.createPage("grp_a", "More lines", "Bot", "---\n".repeat(20_001))).toThrow("too many lines");
+  });
+
+  it("keeps each block that says the same, in order", () => {
+    const before = markdownToBlocks("one\n\ntwo\n\none\n\nthree");
+    const ids = (text: string) => keepUnchanged(before, markdownToBlocks(text)).map((block) => before.findIndex(({ id }) => id === block.id));
+    expect(ids("one\n\nnew\n\none\n\none\n\nthree")).toEqual([0, -1, 2, -1, 3]);
+    expect(ids("three\n\none")).toEqual([3, -1]);
+  });
+});
+
 describe("the pictures of a preview", () => {
   it("are found in one pass, also with spaces in the name", async () => {
     const logo = { section: "assets", slug: "logo-mark", data: { dataUrl: "data:logo" } } as unknown as DesignEntry;
@@ -108,9 +134,32 @@ describe("a text that a library reads too slowly", () => {
 
     let nested = "class extends B{}";
     for (let level = 0; level < 20; level += 1) nested = `class extends B{constructor(private a){super(${nested})}}`;
-    expect(() => reactCode(`const a = ${nested};`)).toThrow("too long to read");
-    expect(reactCode("export const Card = () => <b>Card</b>;").exports).toEqual(["Card"]);
-    expect(() => reactCode("const a = 1;\nexport default () => <b>;")).toThrow("Line 2: <b> is not closed.");
+    // As another asker, because the texts before used up the time of this one.
+    askedBy("ag_react", () => {
+      expect(() => reactCode(`const a = ${nested};`)).toThrow("too long to read");
+      expect(reactCode("export const Card = () => <b>Card</b>;").exports).toEqual(["Card"]);
+      expect(() => reactCode("const a = 1;\nexport default () => <b>;")).toThrow("Line 2: <b> is not closed.");
+    });
+  });
+
+  it("uses up only the time of the agent that sends it", { timeout: 90_000 }, () => {
+    const slow = "*a_".repeat(60_000);
+    const start = performance.now();
+    askedBy("ag_one", () => {
+      for (let count = 0; count < 4; count += 1) expect(() => markdownToBlocks(slow)).toThrow();
+      expect(() => markdownToBlocks(slow)).toThrow("Try again in some minutes");
+      expect(markdownToBlocks("A **short** text.")).toHaveLength(1);
+    });
+    expect(performance.now() - start).toBeLessThan(45_000);
+    expect(askedBy("ag_two", () => markdownToBlocks("a **b** ".repeat(700)))).toHaveLength(1);
+  });
+
+  it("gives other work a turn while a code map is built", { timeout: 60_000 }, async () => {
+    const text = '<?php "'.repeat(6_000);
+    const files = Array.from({ length: 20 }, (_, at) => ({ path: `src/${at}.php`, size: text.length, text }));
+    let turns = 0;
+    await parseFiles(files, await treeSitterParser(), async () => void (turns += 1));
+    expect(turns).toBeGreaterThanOrEqual(10);
   });
 
   it("is left out of a code map", async () => {

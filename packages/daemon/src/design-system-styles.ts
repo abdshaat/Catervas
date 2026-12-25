@@ -1,4 +1,4 @@
-import { Aside, NoModule, TooMuch } from "./aside.js";
+import { Aside, NoModule, TooMany, TooMuch } from "./aside.js";
 import { CatervasError } from "./errors.js";
 import type { DesignEntry } from "./design-system.js";
 
@@ -17,13 +17,14 @@ const MOST_RULES = 2_000_000;
  * Tailwind runs beside Catervas (aside.ts). A style sheet can ask for very many rules in one short line, and the agent
  * or the repository that it comes from is not trusted. A usual one takes less than a second.
  */
-const beside = new Aside({ module: new URL("../../web/dist/design-frame/tailwind.js", import.meta.url), work: "tailwind", ms: 10_000, memory: 384, most: MOST_RULES });
+const beside = new Aside({ module: new URL("../../web/dist/design-frame/tailwind.js", import.meta.url), work: "tailwind", ms: 10_000, memory: 384, most: MOST_RULES, waiting: 1_000 });
 
 async function tailwind(styles: string, names: string[]): Promise<string> {
   try {
-    return await beside.run<string>(styles, names);
+    return await beside.run<string>(() => [styles, names]);
   } catch (error) {
     if (error instanceof NoModule) throw new CatervasError(500, MISSING);
+    if (error instanceof TooMany) throw new CatervasError(429, "Catervas already makes many previews. Try again in a minute.");
     if (error instanceof TooMuch) throw new Error("it asks for too many rules. Remove the rules that make many classes at the same time.");
     throw error;
   }

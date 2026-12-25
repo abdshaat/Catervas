@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { pathToFileURL, fileURLToPath } from "node:url";
+import { askerNow } from "./asker.js";
 
 /*
  * Work on a text or a page that is not trusted, in a program of its own beside Catervas, with a limit of time and of
@@ -9,6 +10,8 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 
 /** The work took too much time or memory, or its answer is too large. */
 export class TooMuch extends Error {}
+/** The same asker already waits for as much work as it can. */
+export class TooMany extends Error {}
 /** The module with the work is not there. */
 export class NoModule extends Error {}
 
@@ -23,6 +26,8 @@ export interface AsideOptions {
   most: number;
   /** True for work that leaves much memory behind: the program then ends after each answer. */
   once?: boolean;
+  /** How much work of one asker (asker.ts) can wait. */
+  waiting: number;
 }
 
 const programOf = ({ module, work, most }: AsideOptions) => `
@@ -40,16 +45,44 @@ process.on("message", async (given) => {
 
 type Answer = { value: unknown } | { problem: string } | { missing: string } | { tooMuch: true };
 
-/** One such program. It does one piece of work at a time, and starts again when it ended. */
+/** One such program. It does one piece of work at a time, in turns for each asker, and starts again when it ended. */
 export class Aside {
   private program: ChildProcess | null = null;
-  private before: Promise<unknown> = Promise.resolve();
+  /** The waiting work of each asker. The one whose turn is next comes first. */
+  private readonly waiting = new Map<string, (() => Promise<void>)[]>();
+  private busy = false;
   constructor(private readonly options: AsideOptions) {}
 
-  run<T>(...given: unknown[]): Promise<T> {
-    const next = this.before.then(() => this.ask(given));
-    this.before = next.catch(() => undefined);
-    return next as Promise<T>;
+  /** Do the work. `given` makes what the work gets when its turn comes, so that nothing large waits in memory. */
+  run<T>(given: () => unknown[] | Promise<unknown[]>): Promise<T> {
+    const asker = askerNow();
+    const own = this.waiting.get(asker) ?? [];
+    if (own.length >= this.options.waiting) return Promise.reject(new TooMany());
+    return new Promise<T>((resolve, reject) => {
+      own.push(async () => {
+        try {
+          resolve((await this.ask(await given())) as T);
+        } catch (error) {
+          reject(error as Error);
+        }
+      });
+      this.waiting.set(asker, own);
+      void this.next();
+    });
+  }
+
+  private async next(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    for (let first = this.waiting.entries().next().value; first; first = this.waiting.entries().next().value) {
+      const [asker, own] = first;
+      const work = own.shift()!;
+      this.waiting.delete(asker);
+      // After its turn, an asker goes to the end.
+      if (own.length > 0) this.waiting.set(asker, own);
+      await work();
+    }
+    this.busy = false;
   }
 
   private start(): ChildProcess {

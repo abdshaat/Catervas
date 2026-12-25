@@ -1,4 +1,5 @@
 import type { RouteTable } from "./routes.js";
+import { askedBy } from "./asker.js";
 import { CatervasError } from "./errors.js";
 
 /**
@@ -133,7 +134,7 @@ export async function registerMcpServer<Caller>(app: RouteTable, setup: McpServe
     const caller = setup.authorise(request.params.agentId, secret, conversation);
     // This server sends nothing of its own accord, so there is no stream to open.
     if (request.method !== "POST") return reply.code(405).header("allow", "POST").send();
-    const { status, answer: result } = await respond(setup, caller, request.body);
+    const { status, answer: result } = await askedBy(request.params.agentId, () => respond(setup, caller, request.body));
     return result === undefined ? reply.code(status).send() : reply.code(status).send(result);
   });
 }

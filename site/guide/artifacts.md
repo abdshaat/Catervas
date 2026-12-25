@@ -195,7 +195,7 @@ The file holds the page's name, its headings, its text with bold, italic and oth
 
 The PDF file cannot show emoji, and it leaves them out. It also cannot show Arabic, Chinese and some other scripts, and it shows each of their letters as �. If your page uses these scripts, export it as a Word file.
 
-Catervas stops an export that takes more than one minute, and tells you. Then divide the page. It also refuses a text with so many marks, such as `*` and `[`, that it takes too long to read.
+Catervas stops an export that takes more than one minute, and tells you. Then divide the page. It also refuses a text that takes too long to read, or that has more than 20,000 lines and paragraphs. An agent that sends many such texts must wait some minutes.
 
 ## When an agent changes what you have open
 

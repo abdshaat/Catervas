@@ -1,6 +1,6 @@
 import { Script } from "node:vm";
 import type { Node, Parser, Tree } from "@vscode/tree-sitter-wasm";
-import { limited, TooLong, type LimitedAnswer } from "./limited.js";
+import { limited, NoTimeLeft, TooLong, type LimitedAnswer } from "./limited.js";
 import { sitterParser } from "./context/codemap/tree-sitter.js";
 
 /*
@@ -106,6 +106,7 @@ export function reactCode(source: string): ReactCode {
     answer = limited("react", source);
   } catch (error) {
     if (error instanceof TooLong) throw new ReactCodeError("the code takes too long to read. Write it in smaller files.", 1);
+    if (error instanceof NoTimeLeft) throw new ReactCodeError(error.message, 1);
     throw error;
   }
   if ("value" in answer) return answer.value as ReactCode;
