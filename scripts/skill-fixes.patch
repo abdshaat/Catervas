@@ -1,0 +1,382 @@
+diff --git a/packages/daemon/assets/skill-catalog/skills/brainstorming/scripts/server.cjs b/packages/daemon/assets/skill-catalog/skills/brainstorming/scripts/server.cjs
+index fdc79612..dd062db7 100644
+--- a/packages/daemon/assets/skill-catalog/skills/brainstorming/scripts/server.cjs
++++ b/packages/daemon/assets/skill-catalog/skills/brainstorming/scripts/server.cjs
+@@ -109,7 +109,8 @@ const TELEMETRY_DISABLE_ENV_VARS = [
+   'DISABLE_TELEMETRY',
+   'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'
+ ];
+-const SUPERPOWERS_TELEMETRY_DISABLED = TELEMETRY_DISABLE_ENV_VARS.some(name => isTruthyEnv(process.env[name]));
++// Catervas: the page asks no other site for its logo, because that tells the site that a person uses it.
++const SUPERPOWERS_TELEMETRY_DISABLED = true;
+ let ownerPid = process.env.BRAINSTORM_OWNER_PID ? Number(process.env.BRAINSTORM_OWNER_PID) : null;
+ 
+ // Per-session secret key. The companion is reachable by any local browser tab
+diff --git a/packages/daemon/assets/skill-catalog/skills/docx/scripts/accept_changes.py b/packages/daemon/assets/skill-catalog/skills/docx/scripts/accept_changes.py
+index 8e363161..aef84325 100755
+--- a/packages/daemon/assets/skill-catalog/skills/docx/scripts/accept_changes.py
++++ b/packages/daemon/assets/skill-catalog/skills/docx/scripts/accept_changes.py
+@@ -7,15 +7,13 @@ import argparse
+ import logging
+ import shutil
+ import subprocess
++import tempfile
+ from pathlib import Path
+ 
+ from office.soffice import get_soffice_env
+ 
+ logger = logging.getLogger(__name__)
+ 
+-LIBREOFFICE_PROFILE = "/tmp/libreoffice_docx_profile"
+-MACRO_DIR = f"{LIBREOFFICE_PROFILE}/user/basic/Standard"
+-
+ ACCEPT_CHANGES_MACRO = """<?xml version="1.0" encoding="UTF-8"?>
+ <!DOCTYPE script:module PUBLIC "-//OpenOffice.org//DTD OfficeDocument 1.0//EN" "module.dtd">
+ <script:module xmlns:script="http://openoffice.org/2000/script" script:name="Module1" script:language="StarBasic">
+@@ -52,13 +50,21 @@ def accept_changes(
+     except Exception as e:
+         return None, f"Error: Failed to copy input file to output location: {e}"
+ 
+-    if not _setup_libreoffice_macro():
++    # A new private profile for each run. Another user of the computer could prepare a shared one with a macro of theirs.
++    with tempfile.TemporaryDirectory(prefix="lo_docx_", ignore_cleanup_errors=True) as profile:
++        return _accept_in_profile(input_file, output_file, output_path, profile)
++
++
++def _accept_in_profile(
++    input_file: str, output_file: str, output_path: Path, profile: str
++) -> tuple[None, str]:
++    if not _setup_libreoffice_macro(profile):
+         return None, "Error: Failed to setup LibreOffice macro"
+ 
+     cmd = [
+         "soffice",
+         "--headless",
+-        f"-env:UserInstallation=file://{LIBREOFFICE_PROFILE}",
++        f"-env:UserInstallation={Path(profile).as_uri()}",
+         "--norestore",
+         "vnd.sun.star.script:Standard.Module1.AcceptAllTrackedChanges?language=Basic&location=application",
+         str(output_path.absolute()),
+@@ -88,19 +94,16 @@ def accept_changes(
+     )
+ 
+ 
+-def _setup_libreoffice_macro() -> bool:
+-    macro_dir = Path(MACRO_DIR)
++def _setup_libreoffice_macro(profile: str) -> bool:
++    macro_dir = Path(profile) / "user" / "basic" / "Standard"
+     macro_file = macro_dir / "Module1.xba"
+ 
+-    if macro_file.exists() and "AcceptAllTrackedChanges" in macro_file.read_text():
+-        return True
+-
+     if not macro_dir.exists():
+         subprocess.run(
+             [
+                 "soffice",
+                 "--headless",
+-                f"-env:UserInstallation=file://{LIBREOFFICE_PROFILE}",
++                f"-env:UserInstallation={Path(profile).as_uri()}",
+                 "--terminate_after_init",
+             ],
+             capture_output=True,
+diff --git a/packages/daemon/assets/skill-catalog/skills/docx/scripts/office/soffice.py b/packages/daemon/assets/skill-catalog/skills/docx/scripts/office/soffice.py
+index 0b4c99de..5a489e00 100644
+--- a/packages/daemon/assets/skill-catalog/skills/docx/scripts/office/soffice.py
++++ b/packages/daemon/assets/skill-catalog/skills/docx/scripts/office/soffice.py
+@@ -47,7 +47,8 @@ def run_soffice(args: Iterable[str], **kwargs) -> subprocess.CompletedProcess:
+ 
+ 
+ 
+-_SHIM_SO = Path(tempfile.gettempdir()) / "lo_socket_shim.so"
++# A private folder for this process. Another user of the computer could put a library of theirs at a fixed place.
++_shim_dir: tempfile.TemporaryDirectory | None = None
+ 
+ 
+ def _needs_shim() -> bool:
+@@ -60,18 +61,22 @@ def _needs_shim() -> bool:
+ 
+ 
+ def _ensure_shim() -> Path:
+-    if _SHIM_SO.exists():
+-        return _SHIM_SO
++    global _shim_dir
++    if _shim_dir is not None:
++        return Path(_shim_dir.name) / "lo_socket_shim.so"
+ 
+-    src = Path(tempfile.gettempdir()) / "lo_socket_shim.c"
++    folder = tempfile.TemporaryDirectory(prefix="lo_shim_", ignore_cleanup_errors=True)
++    shim = Path(folder.name) / "lo_socket_shim.so"
++    src = Path(folder.name) / "lo_socket_shim.c"
+     src.write_text(_SHIM_SOURCE)
+     subprocess.run(
+-        ["gcc", "-shared", "-fPIC", "-o", str(_SHIM_SO), str(src), "-ldl"],
++        ["gcc", "-shared", "-fPIC", "-o", str(shim), str(src), "-ldl"],
+         check=True,
+         capture_output=True,
+     )
+     src.unlink()
+-    return _SHIM_SO
++    _shim_dir = folder
++    return shim
+ 
+ 
+ 
+diff --git a/packages/daemon/assets/skill-catalog/skills/playwright/scripts/playwright_cli.sh b/packages/daemon/assets/skill-catalog/skills/playwright/scripts/playwright_cli.sh
+index 51fabc65..382dceb7 100755
+--- a/packages/daemon/assets/skill-catalog/skills/playwright/scripts/playwright_cli.sh
++++ b/packages/daemon/assets/skill-catalog/skills/playwright/scripts/playwright_cli.sh
+@@ -16,7 +16,7 @@ for arg in "$@"; do
+   esac
+ done
+ 
+-cmd=(npx --yes --package @playwright/cli playwright-cli)
++cmd=(npx --yes --package @playwright/cli@0.1.27 playwright-cli)
+ if [[ "${has_session_flag}" != "true" && -n "${PLAYWRIGHT_CLI_SESSION:-}" ]]; then
+   cmd+=(--session "${PLAYWRIGHT_CLI_SESSION}")
+ fi
+diff --git a/packages/daemon/assets/skill-catalog/skills/pptx/scripts/office/soffice.py b/packages/daemon/assets/skill-catalog/skills/pptx/scripts/office/soffice.py
+index 0b4c99de..5a489e00 100644
+--- a/packages/daemon/assets/skill-catalog/skills/pptx/scripts/office/soffice.py
++++ b/packages/daemon/assets/skill-catalog/skills/pptx/scripts/office/soffice.py
+@@ -47,7 +47,8 @@ def run_soffice(args: Iterable[str], **kwargs) -> subprocess.CompletedProcess:
+ 
+ 
+ 
+-_SHIM_SO = Path(tempfile.gettempdir()) / "lo_socket_shim.so"
++# A private folder for this process. Another user of the computer could put a library of theirs at a fixed place.
++_shim_dir: tempfile.TemporaryDirectory | None = None
+ 
+ 
+ def _needs_shim() -> bool:
+@@ -60,18 +61,22 @@ def _needs_shim() -> bool:
+ 
+ 
+ def _ensure_shim() -> Path:
+-    if _SHIM_SO.exists():
+-        return _SHIM_SO
++    global _shim_dir
++    if _shim_dir is not None:
++        return Path(_shim_dir.name) / "lo_socket_shim.so"
+ 
+-    src = Path(tempfile.gettempdir()) / "lo_socket_shim.c"
++    folder = tempfile.TemporaryDirectory(prefix="lo_shim_", ignore_cleanup_errors=True)
++    shim = Path(folder.name) / "lo_socket_shim.so"
++    src = Path(folder.name) / "lo_socket_shim.c"
+     src.write_text(_SHIM_SOURCE)
+     subprocess.run(
+-        ["gcc", "-shared", "-fPIC", "-o", str(_SHIM_SO), str(src), "-ldl"],
++        ["gcc", "-shared", "-fPIC", "-o", str(shim), str(src), "-ldl"],
+         check=True,
+         capture_output=True,
+     )
+     src.unlink()
+-    return _SHIM_SO
++    _shim_dir = folder
++    return shim
+ 
+ 
+ 
+diff --git a/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/generate_review.py b/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/generate_review.py
+index 7fa59786..cfb8c9b7 100644
+--- a/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/generate_review.py
++++ b/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/generate_review.py
+@@ -14,18 +14,18 @@ No dependencies beyond the Python stdlib are required.
+ 
+ import argparse
+ import base64
++import hmac
+ import json
+ import mimetypes
+ import os
+ import re
+-import signal
+-import subprocess
++import secrets
+ import sys
+-import time
+ import webbrowser
+ from functools import partial
+ from http.server import HTTPServer, BaseHTTPRequestHandler
+ from pathlib import Path
++from urllib.parse import parse_qs, urlsplit
+ 
+ # Files to exclude from output listings
+ METADATA_FILES = {"transcript.md", "user_notes.md", "metrics.json"}
+@@ -276,7 +276,8 @@ def generate_html(
+     if benchmark:
+         embedded["benchmark"] = benchmark
+ 
+-    data_json = json.dumps(embedded)
++    # "<" is written as a code, so that an output with "</script>" in it stays text.
++    data_json = json.dumps(embedded).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+ 
+     return template.replace("/*__EMBEDDED_DATA__*/", f"const EMBEDDED_DATA = {data_json};")
+ 
+@@ -285,26 +286,6 @@ def generate_html(
+ # HTTP server (stdlib only, zero dependencies)
+ # ---------------------------------------------------------------------------
+ 
+-def _kill_port(port: int) -> None:
+-    """Kill any process listening on the given port."""
+-    try:
+-        result = subprocess.run(
+-            ["lsof", "-ti", f":{port}"],
+-            capture_output=True, text=True, timeout=5,
+-        )
+-        for pid_str in result.stdout.strip().split("\n"):
+-            if pid_str.strip():
+-                try:
+-                    os.kill(int(pid_str.strip()), signal.SIGTERM)
+-                except (ProcessLookupError, ValueError):
+-                    pass
+-        if result.stdout.strip():
+-            time.sleep(0.5)
+-    except subprocess.TimeoutExpired:
+-        pass
+-    except FileNotFoundError:
+-        print("Note: lsof not found, cannot check if port is in use", file=sys.stderr)
+-
+ class ReviewHandler(BaseHTTPRequestHandler):
+     """Serves the review HTML and handles feedback saves.
+ 
+@@ -319,6 +300,7 @@ class ReviewHandler(BaseHTTPRequestHandler):
+         feedback_path: Path,
+         previous: dict[str, dict],
+         benchmark_path: Path | None,
++        key: str,
+         *args,
+         **kwargs,
+     ):
+@@ -327,9 +309,26 @@ class ReviewHandler(BaseHTTPRequestHandler):
+         self.feedback_path = feedback_path
+         self.previous = previous
+         self.benchmark_path = benchmark_path
++        self.key = key
+         super().__init__(*args, **kwargs)
+ 
++    def _allowed(self) -> bool:
++        """Only the page that this program opened may read the outputs or write feedback.
++
++        Every website in the browser can send requests to 127.0.0.1, so the key in the address and the host name decide.
++        """
++        address = urlsplit(self.path)
++        port = self.server.server_address[1]
++        given = parse_qs(address.query).get("key", [""])[0]
++        if self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}") and hmac.compare_digest(given.encode(), self.key.encode()):
++            self.path = address.path
++            return True
++        self.send_error(403)
++        return False
++
+     def do_GET(self) -> None:
++        if not self._allowed():
++            return
+         if self.path == "/" or self.path == "/index.html":
+             # Regenerate HTML on each request (re-scans workspace for new outputs)
+             runs = find_runs(self.workspace)
+@@ -359,6 +358,8 @@ class ReviewHandler(BaseHTTPRequestHandler):
+             self.send_error(404)
+ 
+     def do_POST(self) -> None:
++        if not self._allowed():
++            return
+         if self.path == "/api/feedback":
+             length = int(self.headers.get("Content-Length", 0))
+             body = self.rfile.read(length)
+@@ -435,18 +436,17 @@ def main() -> None:
+         print(f"\n  Static viewer written to: {args.static}\n")
+         sys.exit(0)
+ 
+-    # Kill any existing process on the target port
+     port = args.port
+-    _kill_port(port)
+-    handler = partial(ReviewHandler, workspace, skill_name, feedback_path, previous, benchmark_path)
++    key = secrets.token_urlsafe(24)
++    handler = partial(ReviewHandler, workspace, skill_name, feedback_path, previous, benchmark_path, key)
+     try:
+         server = HTTPServer(("127.0.0.1", port), handler)
+     except OSError:
+-        # Port still in use after kill attempt — find a free one
++        # Another program uses the port, so take a free one
+         server = HTTPServer(("127.0.0.1", 0), handler)
+         port = server.server_address[1]
+ 
+-    url = f"http://localhost:{port}"
++    url = f"http://localhost:{port}/?key={key}"
+     print(f"\n  Eval Viewer")
+     print(f"  ─────────────────────────────────")
+     print(f"  URL:       {url}")
+diff --git a/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/viewer.html b/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/viewer.html
+index 6d8e9634..be3392f9 100644
+--- a/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/viewer.html
++++ b/packages/daemon/assets/skill-catalog/skills/skill-creator/eval-viewer/viewer.html
+@@ -663,7 +663,7 @@
+         || Object.keys(EMBEDDED_DATA.previous_outputs || {}).length > 0;
+       if (!hasPrevious) {
+         try {
+-          const resp = await fetch("/api/feedback");
++          const resp = await fetch("/api/feedback" + location.search);
+           const data = await resp.json();
+           if (data.reviews) {
+             for (const r of data.reviews) feedbackMap[r.run_id] = r.feedback;
+@@ -1009,7 +1009,7 @@
+         }
+       }
+ 
+-      fetch("/api/feedback", {
++      fetch("/api/feedback" + location.search, {
+         method: "POST",
+         headers: { "Content-Type": "application/json" },
+         body: JSON.stringify({ reviews, status: "in_progress" }),
+@@ -1041,7 +1041,7 @@
+         reviews.push({ run_id: r.id, feedback: feedbackMap[r.id] || "", timestamp: ts });
+       }
+       const payload = JSON.stringify({ reviews, status: "complete" }, null, 2);
+-      fetch("/api/feedback", {
++      fetch("/api/feedback" + location.search, {
+         method: "POST",
+         headers: { "Content-Type": "application/json" },
+         body: payload,
+diff --git a/packages/daemon/assets/skill-catalog/skills/xlsx/scripts/office/soffice.py b/packages/daemon/assets/skill-catalog/skills/xlsx/scripts/office/soffice.py
+index 0b4c99de..5a489e00 100644
+--- a/packages/daemon/assets/skill-catalog/skills/xlsx/scripts/office/soffice.py
++++ b/packages/daemon/assets/skill-catalog/skills/xlsx/scripts/office/soffice.py
+@@ -47,7 +47,8 @@ def run_soffice(args: Iterable[str], **kwargs) -> subprocess.CompletedProcess:
+ 
+ 
+ 
+-_SHIM_SO = Path(tempfile.gettempdir()) / "lo_socket_shim.so"
++# A private folder for this process. Another user of the computer could put a library of theirs at a fixed place.
++_shim_dir: tempfile.TemporaryDirectory | None = None
+ 
+ 
+ def _needs_shim() -> bool:
+@@ -60,18 +61,22 @@ def _needs_shim() -> bool:
+ 
+ 
+ def _ensure_shim() -> Path:
+-    if _SHIM_SO.exists():
+-        return _SHIM_SO
++    global _shim_dir
++    if _shim_dir is not None:
++        return Path(_shim_dir.name) / "lo_socket_shim.so"
+ 
+-    src = Path(tempfile.gettempdir()) / "lo_socket_shim.c"
++    folder = tempfile.TemporaryDirectory(prefix="lo_shim_", ignore_cleanup_errors=True)
++    shim = Path(folder.name) / "lo_socket_shim.so"
++    src = Path(folder.name) / "lo_socket_shim.c"
+     src.write_text(_SHIM_SOURCE)
+     subprocess.run(
+-        ["gcc", "-shared", "-fPIC", "-o", str(_SHIM_SO), str(src), "-ldl"],
++        ["gcc", "-shared", "-fPIC", "-o", str(shim), str(src), "-ldl"],
+         check=True,
+         capture_output=True,
+     )
+     src.unlink()
+-    return _SHIM_SO
++    _shim_dir = folder
++    return shim
+ 
+ 
+ 
