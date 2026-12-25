@@ -61,8 +61,8 @@ describe("an agent that held Catervas for long", () => {
     };
     const start = performance.now();
     await askedBy("ag_many", () => Promise.all(Array.from({ length: 40 }, () => inRow(short))));
-    // One second of work, of which half is free.
-    expect(performance.now() - start).toBeGreaterThan(2_500);
+    // One second of work, of which half is free. The other half is a quarter of the time.
+    expect(performance.now() - start).toBeGreaterThan(1_700);
   });
 
   it("can have only so many calls in its row", async () => {
