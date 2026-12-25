@@ -10,7 +10,7 @@ import { PACKAGES } from "./designLibraries.js";
  * daemon turns the item's code into plain functions first (react-code.ts and design-system-react.ts).
  */
 
-type Target = { item: string } | { library: string } | { icons: true } | { styles: true } | { picture: string } | { names: Record<string, string> };
+type Target = { item: string } | { library: string } | { missing: string } | { icons: true } | { styles: true } | { picture: string } | { names: Record<string, string> };
 interface Plan {
   modules: { id: string }[];
   links: Record<string, Record<string, Target>>;
@@ -19,6 +19,9 @@ interface Plan {
   pictures: Record<string, string>;
   icons: Record<string, Parameters<typeof createLucideIcon>[0]>;
 }
+// Code of a project asks where it runs. In a design system it runs as it does while somebody works on it.
+(globalThis as { process?: unknown }).process ??= { env: { NODE_ENV: "development" } };
+
 type Exports = Record<string, unknown>;
 type Module = (exports: Exports, need: (from: string) => unknown, h: typeof React.createElement, fragment: typeof React.Fragment) => void;
 
@@ -27,6 +30,16 @@ const LIBRARIES: Record<string, Exports> = {
   "react-dom": { createPortal: ReactDOM.createPortal, flushSync: ReactDOM.flushSync, default: ReactDOM },
   ...PACKAGES,
 };
+
+/** A package that is not here. Its names can be imported, and what uses one says that it is not here. */
+function hole(name: string): Exports {
+  const fail = () => {
+    throw new Error(`The package ${name} is not in the preview.`);
+  };
+  const quiet = new Set<string | symbol>(["$$typeof", "defaultProps", "contextType", "displayName", "name", "prototype", "then"]);
+  const each = new Proxy(fail, { get: (_, key) => (typeof key === "symbol" || quiet.has(key) ? undefined : fail()), construct: fail });
+  return new Proxy({}, { get: () => each, has: () => true });
+}
 
 function tell(error: unknown): string {
   const words = error instanceof Error ? error.message : String(error);
@@ -73,6 +86,7 @@ export function run(plan: Plan, code: Record<string, Module>): void {
   const find = (id: string, from: string): unknown => {
     const target = plan.links[id]?.[from];
     if (!target) throw new Error(`"${from}" is not in this design system.`);
+    if ("missing" in target) return hole(target.missing);
     if ("library" in target) return LIBRARIES[target.library];
     if ("icons" in target) return icons;
     if ("item" in target) return load(target.item);

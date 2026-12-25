@@ -31,6 +31,8 @@ export interface ReactCode {
   imports: ReactImport[];
   /** Every name it exports that is a value, with "default" for its default export. */
   exports: string[];
+  /** The modules that it exports everything of, as in export * from "./Button". */
+  stars: string[];
   /** Every name it exports that is a type, which nothing needs when it runs. */
   types: string[];
   /** For each exported component, the props its type names. */
@@ -158,6 +160,7 @@ class Writer {
   /** Each exported name with the name it has in the code. */
   private readonly out = new Map<string, string>();
   private readonly types = new Set<string>();
+  private readonly stars: string[] = [];
   private readonly tags = new Set<string>();
   private made = 0;
 
@@ -177,6 +180,7 @@ class Writer {
       code: `"use strict";${outs.length > 0 ? `Object.defineProperties(exports,{${outs.join(",")}});` : ""}${this.heads.join("")}${body}`,
       imports: this.imports,
       exports: [...this.out.keys()],
+      stars: this.stars,
       types: [...this.types],
       props: this.props(),
       tags: [...this.tags],
@@ -245,7 +249,7 @@ class Writer {
         if (node.children.some((child) => child?.type === "declare" || child?.type === "abstract")) return "";
         return this.without(node, ["?", "!", "readonly"]);
       case "method_definition":
-        return this.without(node, ["?"]);
+        return this.method(node);
       case "abstract_class_declaration":
         return this.without(node, ["abstract"]);
       case "import_statement":
@@ -257,8 +261,10 @@ class Writer {
       case "jsx_self_closing_element":
         return this.jsx(node);
       case "call_expression":
-        if (node.childForFieldName("function")?.type === "import") throw new ReactCodeError("import() cannot run here, because the frame loads nothing. Import it at the top.", lineAt(node));
-        return this.children(node);
+        return node.childForFieldName("function")?.type === "import" ? this.late(node) : this.children(node);
+      case "meta_property":
+        // What a project's builder puts there. The frame is no project, so it says only that it is one.
+        return /^import/.test(this.text(node)) ? '({env:{MODE:"development",DEV:true,PROD:false,SSR:false,BASE_URL:"/"},url:""})' : this.text(node);
       default:
         return node.childCount === 0 ? this.text(node) : this.children(node);
     }
@@ -278,9 +284,23 @@ class Writer {
   }
 
   private parameter(node: Node): string {
-    if (node.children.some((child) => child?.type === "accessibility_modifier" || child?.type === "readonly"))
-      throw new ReactCodeError("a constructor cannot make fields from its parameters here. Write the fields out.", lineAt(node));
-    return this.without(node, ["?"]);
+    return this.without(node, ["?", "readonly"]);
+  }
+
+  /** A method. A constructor's parameter with private or readonly before it is a field of the object too. */
+  private method(node: Node): string {
+    const body = node.childForFieldName("body");
+    const fields = (node.childForFieldName("parameters")?.namedChildren ?? []).flatMap((each) =>
+      each?.children.some((child) => child?.type === "accessibility_modifier" || child?.type === "readonly" || child?.type === "override_modifier") ? [this.text(each.childForFieldName("pattern")!)] : [],
+    );
+    const text = this.without(node, ["?"]);
+    if (!body || fields.length === 0) return text;
+    // After super(), before which the object is not there yet.
+    const above = body.namedChildren.find((child) => child && /^super\s*\(/.test(this.text(child)));
+    const inside = this.children(body);
+    const at = above ? inside.indexOf(this.node(above)) + this.node(above).length : 1;
+    const made = `${inside.slice(0, at)};${fields.map((name) => `this.${name}=${name};`).join("")}${inside.slice(at)}`;
+    return text.slice(0, text.length - inside.length) + made;
   }
 
   /** The parameters, without a first one called "this", which only TypeScript has. */
@@ -328,6 +348,15 @@ class Writer {
     this.imports.push({ from, names, line: lineAt(node) });
   }
 
+  /** import("./Late"), as in React's lazy: what it loads is in the frame already. */
+  private late(node: Node): string {
+    const given = node.childForFieldName("arguments")?.namedChildren.filter((child) => child && child.type !== "comment")[0];
+    if (given?.type !== "string") throw new ReactCodeError("import() can only load a file that it names, as in import(\"./Late\").", lineAt(node));
+    const from = this.source.slice(given.startIndex + 1, given.endIndex - 1);
+    this.imports.push({ from, names: ["*"], line: lineAt(node) });
+    return `Promise.resolve().then(()=>$need(${JSON.stringify(from)}))`;
+  }
+
   /** The two names of "a as b", or the one name twice. */
   private pair(node: Node): [string, string] {
     const parts = node.namedChildren.filter((child) => child && child.type !== "comment").map((child) => this.text(child!).replace(/^["']|["']$/g, ""));
@@ -358,7 +387,18 @@ class Writer {
       if (from !== null && names.length > 0) this.imports.push({ from, names, line: lineAt(node) });
       return ";";
     }
-    if (from !== null) throw new ReactCodeError("export * cannot run here. Name what it exports.", lineAt(node));
+    if (from !== null) {
+      const place = JSON.stringify(from);
+      const all = children.find((child) => child.type === "namespace_export");
+      this.imports.push({ from, names: ["*"], line: lineAt(node) });
+      if (all) this.out.set(this.text(all.namedChildren[0]!), `$need(${place})`);
+      else {
+        this.stars.push(from);
+        // Its own names come before those of the other module, and default is never one of them.
+        this.heads.push(`{const m=$need(${place});for(const k of Object.keys(m))if(k!=="default"&&!Object.hasOwn(exports,k))Object.defineProperty(exports,k,{enumerable:true,get(){return m[k]}})}`);
+      }
+      return ";";
+    }
     const declared = node.childForFieldName("declaration");
     if (has("default")) {
       const value = declared ?? node.childForFieldName("value") ?? children[2]!;

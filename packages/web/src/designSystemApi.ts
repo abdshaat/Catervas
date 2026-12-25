@@ -318,6 +318,7 @@ const FIELD_WORDS: Record<string, string> = {
   dataUrl: "file",
   trigger: "start",
   files: "files of the project",
+  modules: "files that came with it",
   readingLevel: "reading level",
   density: "amount of explanation",
   use: "words to use",

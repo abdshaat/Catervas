@@ -1736,9 +1736,14 @@ function Viewer({ view, base, groupId, theme: startTheme, entry, onOpen, onClose
             </p>
           )}
           {scriptProblem && (
-            <p role="alert" className="mx-auto mb-3 max-w-3xl rounded-lg bg-fail-soft px-3 py-2 text-fail-ink">
-              The preview's script failed: {scriptProblem}
-            </p>
+            <div role="alert" className="mx-auto mb-3 flex max-w-3xl flex-wrap items-center gap-2 rounded-lg bg-fail-soft px-3 py-2 text-fail-ink">
+              <span className="min-w-0 flex-1 basis-52 break-words">The preview's script failed: {scriptProblem}</span>
+              {onAsk && view.agent && !looking && (
+                <Button dense variant="plain" onClick={() => onAsk(`Correct "${entry.name}" (${sectionInfo(entry.section).title}). Its preview fails with: ${scriptProblem}`)}>
+                  Ask {view.agent}
+                </Button>
+              )}
+            </div>
           )}
           {looking && (
             <p role="status" className="mx-auto mb-3 flex max-w-3xl flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2">
@@ -1852,6 +1857,7 @@ function About({ entry, view, onOpen }: { entry: DesignEntry; view: DesignSystem
     ["Easing", d.easing],
     ["What starts it", d.trigger],
     ["Files of the project", d.files && typeof d.files === "object" ? Object.values(d.files).join("\n") : undefined],
+    ["Files that came with it", Array.isArray(d.modules) ? d.modules.join("\n") : undefined],
     ["Size", entry.section === "mockups" && (d.width || d.height) ? `${d.width ?? "?"} × ${d.height ?? "?"}` : undefined],
   ];
   return (
