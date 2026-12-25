@@ -373,19 +373,20 @@ export class CatervasAccount {
       if (!link || link.computer !== asked) return this.view();
       if (response.ok && answer?.account?.email) {
         const phoneRelay = typeof answer.phoneRelay === "string" && isRelayAddress(answer.phoneRelay) ? answer.phoneRelay : null;
+        const dashboardRelay = typeof answer.dashboardRelay === "string" && isRelayAddress(answer.dashboardRelay) ? answer.dashboardRelay : null;
         const next = JSON.stringify({
           ...link,
           email: answer.account.email,
           person: answer.account.name || null,
           name: answer.computer?.name ?? link.name,
           tester: answer.tester === true,
+          dashboard: dashboardRelay ? true : undefined,
           phoneRelay,
         });
         // The whole vault is written anew for each change, so an answer with no news writes nothing.
         if (next !== JSON.stringify(link)) this.vault.set(LINK_KEY, next);
         this.problem = null;
-        for (const listener of this.dashboardListeners)
-          listener(typeof answer.dashboardRelay === "string" && isRelayAddress(answer.dashboardRelay) ? answer.dashboardRelay : null);
+        for (const listener of this.dashboardListeners) listener(dashboardRelay);
         if (phoneRelay !== (link.phoneRelay ?? null)) for (const listener of this.relayListeners) listener();
         if (Array.isArray(answer.phones)) for (const listener of this.phoneListeners) listener(answer.phones.filter(isAccountPhone), askedAt);
         return this.view();

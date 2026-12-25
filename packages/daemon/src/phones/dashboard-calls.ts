@@ -22,6 +22,11 @@ export function dashboardCalls(scope: Access, device: string, local: Call) {
   const answer: Call = async (method, path, body) => {
     if (method === "GET" && path.startsWith("/api/dashboard/receipts/")) {
       const receipt = store.browserReceipt(device, path.split("/").at(-1)!);
+      // Enqueue and take are synchronous. Work still in the queue here never reached the agent.
+      if (receipt?.queued) {
+        store.finishBrowserAction(device, path.split("/").at(-1)!, 409, null);
+        return { status: 200, body: { found: true, status: 409, thread: null } };
+      }
       return { status: 200, body: receipt ? { found: true, status: receipt.status, thread: receipt.thread } : { found: false } };
     }
     if (method === "GET" && path === "/api/dashboard") {
@@ -72,14 +77,16 @@ export function dashboardCalls(scope: Access, device: string, local: Call) {
   };
   const answerOnce: SessionHost["answerOnce"] = async (id, once, method, path, body) => {
     if (device !== id) return refused;
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify([method, path, body]))
-      .digest("hex");
-    if (!store.claimBrowserAction(device, once, fingerprint)) {
+    const agent = path.split("/")[3];
+    if (!agent || !scope.agent(agent)) return refused;
+    const work = JSON.stringify([method, path, body]);
+    const fingerprint = createHash("sha256").update(work).digest("hex");
+    if (!store.claimBrowserAction(device, once, fingerprint, work)) {
       const receipt = store.browserReceipt(device, once);
       if (!receipt?.status || receipt.fingerprint !== fingerprint || receipt.status >= 300 || path.endsWith("/start")) return conflict;
       return { status: receipt.status, body: receipt.thread ? { id: receipt.thread } : { ok: true } };
     }
+    if (store.takeBrowserAction(device, once) !== work) return conflict;
     const result = await answer(method, path, body);
     const thread = result.status < 300 && path.endsWith("/sessions") ? (result.body as { id: string }).id : null;
     store.finishBrowserAction(device, once, result.status, thread);

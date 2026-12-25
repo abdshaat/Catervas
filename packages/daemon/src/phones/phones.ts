@@ -73,7 +73,7 @@ export interface PhonesView {
 
 export interface PhonesOptions {
   browserAccess?: {
-    store: Pick<import("../store-account.js").AccountData, "browserReceipt" | "claimBrowserAction" | "finishBrowserAction">;
+    store: Pick<import("../store-account.js").AccountData, "browserReceipt" | "claimBrowserAction" | "takeBrowserAction" | "finishBrowserAction">;
     group(id: string): boolean;
     agent(id: string): boolean;
   };

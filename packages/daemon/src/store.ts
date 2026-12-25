@@ -1940,6 +1940,7 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY(device, action)
   );
   CREATE INDEX IF NOT EXISTS browser_started ON browser_actions(started);`,
+  `ALTER TABLE browser_actions ADD COLUMN work TEXT;`,
 ];
 
 /** How many steps this version knows for the layout of the data. */

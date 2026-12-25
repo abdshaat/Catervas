@@ -30,25 +30,36 @@ import type {
 export class AccountData {
   constructor(private readonly db: SqlDatabase) {}
 
-  /** Reserve before dispatch. An interruption leaves a visible, unrepeated action. No conversation text is kept. */
-  claimBrowserAction(device: string, action: string, fingerprint: string): boolean {
+  /** One row holds both the receipt and the work that this computer accepted for dispatch. */
+  claimBrowserAction(device: string, action: string, fingerprint: string, work: string | null = null): boolean {
     const now = Date.now();
     return this.db.transaction(() => {
       // A device cannot outlive seven days.
       this.db.prepare(`DELETE FROM browser_actions WHERE started < ?`).run(now - 8 * 86400000);
-      return this.db.prepare(`INSERT OR IGNORE INTO browser_actions(device, action, fingerprint, started) VALUES (?, ?, ?, ?)`)
-        .run(device, action, fingerprint, now).changes === 1;
+      return this.db.prepare(`INSERT OR IGNORE INTO browser_actions(device, action, fingerprint, started, work) VALUES (?, ?, ?, ?, ?)`)
+        .run(device, action, fingerprint, now, work).changes === 1;
+    });
+  }
+
+  /** Only the original request can take work. A restart never replays an unconfirmed action. */
+  takeBrowserAction(device: string, action: string): string | null {
+    return this.db.transaction(() => {
+      const row = this.db.prepare(`SELECT work FROM browser_actions WHERE device = ? AND action = ? AND status IS NULL`)
+        .get(device, action) as { work: string | null } | undefined;
+      if (!row?.work) return null;
+      this.db.prepare(`UPDATE browser_actions SET work = NULL WHERE device = ? AND action = ?`).run(device, action);
+      return row.work;
     });
   }
 
   finishBrowserAction(device: string, action: string, status: number, thread: string | null): void {
-    this.db.prepare(`UPDATE browser_actions SET status = ?, thread = ? WHERE device = ? AND action = ? AND status IS NULL`)
+    this.db.prepare(`UPDATE browser_actions SET status = ?, thread = ?, work = NULL WHERE device = ? AND action = ? AND status IS NULL`)
       .run(status, thread, device, action);
   }
 
   browserReceipt(device: string, action: string) {
-    return this.db.prepare(`SELECT status, thread, fingerprint FROM browser_actions WHERE device = ? AND action = ?`)
-      .get(device, action) as { status: number | null; thread: string | null; fingerprint: string } | undefined;
+    return this.db.prepare(`SELECT status, thread, fingerprint, work IS NOT NULL AS queued FROM browser_actions WHERE device = ? AND action = ?`)
+      .get(device, action) as { status: number | null; thread: string | null; fingerprint: string; queued: number } | undefined;
   }
 
   listConnectors(): { id: string; config: ConnectorConfig }[] {
