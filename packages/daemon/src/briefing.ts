@@ -73,6 +73,11 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "  with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Documents and design",
     "  systems sit inside each other, and every document stands alone, so that it exports on its own:",
     "  name another document in plain words. The older page tools, such as create_page, still work.",
+    // An agent asked for a change sometimes made a second document beside the first (owner, 25 December 2026).
+    "- A change to a document that exists: change that same document, with edit_artifact for a part or",
+    "  rewrite_artifact for the whole text. Each change keeps the earlier version, so nothing is lost.",
+    "  Never make a new document or a copy for a change, unless the person asks for one. If you do not",
+    "  have its id, find it with list_artifacts or search_pages. If several fit, ask which one.",
     "- A list of things to keep track of: a table in a document, written with create_artifact,",
     "  only if the person asks for the list in a document. Otherwise use a sheet.",
     '- A sheet for data in rows: use create_artifact with kind "sheet", columns and rows. Use read_artifact',

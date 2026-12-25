@@ -111,6 +111,9 @@ describe("telling an agent it runs under Catervas", () => {
     expect(note).toContain("- A doc, a report, notes, a plan or a summary: a document artifact, with create_artifact.");
     expect(note).toContain("Read one with read_artifact, change it\n  with edit_artifact or rewrite_artifact, and see them all with list_artifacts.");
     expect(note).toContain("The older page tools, such as create_page, still work.");
+    // Owner, 25 December 2026: a change goes into the document that exists, which keeps its versions, not into a new one.
+    expect(note).toContain("- A change to a document that exists: change that same document");
+    expect(note).toContain("Never make a new document or a copy for a change, unless the person asks for one.");
     expect(note).toContain("read the design system with\n  read_artifact before you design or build it, and follow it.");
     expect(note).toContain("a scheduler of your own or of this\n  computer, or another service, unless the person asks for that.");
     expect(note).toContain("Documents and design\n  systems sit inside each other, and every document stands alone");
