@@ -140,7 +140,15 @@ const cssValue = (max = 200) =>
     .refine((value) => !/[<>{};\\]|\/\*/.test(value), "A value may not hold < > { } ; \\ or /*.");
 const optionalCss = (max = 200) => cssValue(max).optional().nullable();
 const text = (max = TEXT_MAX) => z.string().trim().max(max).optional().nullable();
-const number = (min: number, max: number) => z.coerce.number().min(min).max(max).optional().nullable();
+/**
+ * A width or a height that a frame is seen at, in pixels. Agents write "320px" too, and "100%" when they mean no size.
+ * A size outside the frame's own limits becomes the nearest one, because a badge of 32 pixels is no mistake.
+ */
+const pixels = (min: number, max: number) =>
+  z.preprocess((value) => {
+    const size = typeof value === "string" ? Number(/^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(value)?.[1] ?? NaN) : value;
+    return typeof size !== "number" ? size : Number.isFinite(size) && size > 0 ? Math.min(max, Math.max(min, size)) : undefined;
+  }, z.number().optional().nullable());
 
 const CANVAS = z.object({
   width: z.coerce.number().min(200).max(4000).default(1200),
@@ -250,8 +258,8 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
     /** The width it is seen at, in pixels. Left out, the frame gives it the room its content asks for. */
-    width: number(120, 4000),
-    height: number(40, 4000),
+    width: pixels(120, 4000),
+    height: pixels(40, 4000),
   }),
   animations: z.object({
     /**
@@ -272,8 +280,8 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     duration: text(40),
     easing: text(120),
     trigger: text(300),
-    width: number(120, 4000),
-    height: number(40, 4000),
+    width: pixels(120, 4000),
+    height: pixels(40, 4000),
   }),
   mockups: z.object({
     description: text(),
@@ -284,8 +292,8 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     modules: modules(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
-    width: number(240, 4000),
-    height: number(200, 6000),
+    width: pixels(240, 4000),
+    height: pixels(200, 6000),
     canvas: CANVAS.optional().nullable(),
     /** Whether this screen is the one to build (25 December 2026). Only a person approves one (saveEntry). */
     state: z.enum(MOCKUP_STATES).optional().nullable(),
@@ -970,7 +978,7 @@ export class DesignSystem {
       stamp: this.stamp(groupId),
       agent: agent?.name ?? null,
       agentId: agent?.id ?? null,
-      checks: checksOf(entries),
+      checks: checksOf(entries, this.stylesOf(groupId, systemId)),
       deleted: this.kept.deleted(groupId, systemId),
     };
   }
@@ -1492,13 +1500,15 @@ html, body { margin: 0; }
 @layer ds-frame { body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparent; } }
 ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#ds-stage { ${screen ? "min-height: 100vh;" : bare ? "display: flow-root;" : "display: flex; flex-wrap: wrap; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; box-sizing: border-box;"} }
 .ds-example { margin: 0; max-width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ds-example.ds-wide { display: block; width: 100%; }
+.ds-example.ds-wide > figcaption { margin-top: 8px; }
 .ds-example > figcaption { font: 500 11px/1.4 ui-sans-serif, system-ui, sans-serif; color: ${dark ? "#9aa1ab" : "#666d78"}; }
 .ds-failed { margin: 0; font: 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: ${dark ? "#ff9a9a" : "#a3202c"}; }
 </style>`,
       rules ? `<style>${styleText(rules)}</style>` : "",
       "</head>",
       "<body>",
-      `<div id="ds-stage">${html}</div>`,
+      `<div id="ds-stage"${typeof entry.data.width === "number" ? " data-wide" : ""}>${html}</div>`,
       `<script>${report}</script>`,
       fault ? `<script>${scriptText(`parent.postMessage({dsFrame:"error",value:${JSON.stringify(fault.slice(0, 300))}},"*")`)}</script>` : "",
       made ? `<script>${made.library}</script>` : "",
@@ -1730,14 +1740,17 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
     const outside = code.flatMap((entry) => motionOutside(entry, view.entries).map((line) => `${entry.name}: ${line}`));
     // Names that are not there, which show as black or as nothing, and colours and fonts written out (design-system-check.ts).
     const unknown = code.flatMap((entry) => {
-      const names = unknownNames(entry, view.entries);
+      const names = unknownNames(entry, view.entries, this.stylesOf(groupId, systemId));
       return names.length > 0 ? [`${entry.name}: ${names.join(", ")}`] : [];
     });
     const values = code.flatMap((entry) => outsideLine(entry, view.entries) ?? []);
     const styles = section === "overview" && args.fields !== null && typeof args.fields === "object" ? (args.fields as Record<string, unknown>).styles : undefined;
+    // A file that is a component here already needs no word: every item shows the component.
+    const have = new Set(view.entries.filter((each) => each.section === "components").map((each) => (each.data.files as Record<string, string> | undefined)?.react));
     const taken = code.flatMap((entry) => {
       const mine = (args.items as unknown[]).some((item) => item !== null && typeof item === "object" && (item as Record<string, unknown>).modules && String((item as Record<string, unknown>).rename ?? (item as Record<string, unknown>).name).trim().toLowerCase() === entry.name.toLowerCase());
-      return mine && modulesIn(entry.data) ? [`${entry.name}: ${modulesIn(entry.data)!.files.map((file) => file.path).join(", ")}`] : [];
+      const came = mine ? (modulesIn(entry.data)?.files ?? []).map((file) => file.path).filter((file) => !have.has(file)) : [];
+      return came.length > 0 ? [`${entry.name}: ${came.join(", ")}`] : [];
     });
     const bare = this.stylesOf(groupId, systemId) === "" ? code.flatMap((entry) => {
       const words = classesWithoutRules([entry.data.html, entry.data.react, ...examplesOf(entry.data).map((each) => each.code)].join("\n"), String(entry.data.css ?? ""));
@@ -1905,7 +1918,7 @@ const BARE_STEP =
 const NOT_LOADED_STEP =
   "The previews cannot load what is in notLoaded, because the frame has no packages and no internet. Where an item needs the rules of a style sheet, write them in the css of the item. Give a font as an asset. A part that uses a package that is not there says so in the preview: when people see that part, write it without the package.";
 const UNKNOWN_STEP =
-  "The names in unknownNames are not in this design system, so the preview shows black or nothing there. Use a name that it has, or add the item first, then write the code again.";
+  'The names in unknownNames are not in this design system, so the preview shows black or nothing there. Use a name that it has, or add the item first, then write the code again. When a name comes from the project\'s own style sheet, give that file in the fields of overview: files {"styles": "src/index.css"}.';
 const OUTSIDE_STEP =
   "The values in outsideDesign are written out and are not in this design system. Use its variables and text classes in their place. Add a value to the design system only when the design needs it.";
 const APPROVAL_STEP =
@@ -2047,6 +2060,7 @@ function dataFromAgent(section: DesignSection, value: Record<string, unknown>, g
     const value = data.kind === "speed" ? (data.duration ?? data.time) : data.easing;
     if (value !== undefined) data.value = value;
   }
+  if (section === "strokes") Object.assign(data, strokeColours(data, system.entries(groupId, systemId)));
   if (section === "mockups" && data.canvas && typeof data.canvas === "object") {
     const canvas = data.canvas as { placed?: unknown };
     if (Array.isArray(canvas.placed)) {
@@ -2059,4 +2073,24 @@ function dataFromAgent(section: DesignSection, value: Record<string, unknown>, g
     }
   }
   return data;
+}
+
+/** A stroke's colours, where an agent gave the name of a colour of the design system, such as "Line", in place of its value. */
+function strokeColours(data: Record<string, unknown>, entries: DesignEntry[]): Record<string, unknown> {
+  const colours = entries.filter((entry) => entry.section === "colours");
+  const named = (value: unknown) => {
+    const words = typeof value === "string" ? value.trim().replace(/^var\(\s*--ds-color-([\w-]+)\s*\)$/, "$1") : "";
+    return words === "" ? undefined : colours.find((entry) => entry.name.toLowerCase() === words.toLowerCase() || entry.slug === words.toLowerCase());
+  };
+  const out: Record<string, unknown> = {};
+  const colour = named(data.colour);
+  if (colour) {
+    out.colour = colour.data.light;
+    // "Line (dark)" is no colour of CSS. It means the dark value of the same colour.
+    const dark = typeof data.dark === "string" ? data.dark.trim() : "";
+    if (dark === "" || (/\s/.test(dark) && !/^[\w-]+\(.*\)$/.test(dark))) out.dark = colour.data.dark ?? null;
+  }
+  const dark = named(data.dark);
+  if (dark) out.dark = dark === colour ? (dark.data.dark ?? dark.data.light) : dark.data.light;
+  return out;
 }

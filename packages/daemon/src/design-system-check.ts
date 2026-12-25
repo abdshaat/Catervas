@@ -43,7 +43,24 @@ function namesOf(entries: DesignEntry[]): Set<string> {
 /** The markup of an item: its HTML, or its React code, and its examples. */
 const markupOf = (entry: DesignEntry): string => [words(entry.data.html), words(entry.data.react), ...examplesOf(entry.data).map((each) => each.code)].join("\n");
 
-function unknownIn(entry: DesignEntry, names: Set<string>, entries: DesignEntry[]): string[] {
+/** Variables that a package or Tailwind sets while the preview runs, so that no style sheet here has them. */
+const SET_LATER = /^--(?:ds|tw|radix)-/;
+const TAILWIND_THEME = /^--(?:color|text|font|font-weight|spacing|radius|shadow|inset-shadow|drop-shadow|text-shadow|blur|perspective|aspect|breakpoint|container|tracking|leading|ease|animate|default)(?:-|$)/;
+
+/** The variables of its own that the project gives a value: in its style sheet, and in the code of every item. */
+function ownVariables(entries: DesignEntry[], styles: string): { has: (name: string) => boolean } {
+  const names = new Set<string>();
+  const add = (text: string) => {
+    for (const match of text.matchAll(/(--[\w-]+)["'`]?\]?\s*[:,]/g)) if (!/var\(\s*$/.test(text.slice(Math.max(0, match.index - 12), match.index))) names.add(match[1]!);
+    for (const match of text.matchAll(/@property\s+(--[\w-]+)/g)) names.add(match[1]!);
+  };
+  add(withoutNotes(styles));
+  for (const entry of entries) if (isCodeEntry(entry)) for (const text of [withoutNotes(words(entry.data.css)), markupOf(entry), words(entry.data.js), ...(modulesIn(entry.data)?.files ?? []).filter((file) => isCodeFile(file.path) || isStyleFile(file.path)).map((file) => file.code)]) add(text);
+  const tailwind = /tailwindcss|@tailwind\b|@theme\b/.test(styles);
+  return { has: (name) => names.has(name) || SET_LATER.test(name) || (tailwind && TAILWIND_THEME.test(name)) };
+}
+
+function unknownIn(entry: DesignEntry, names: Set<string>, entries: DesignEntry[], own: { has: (name: string) => boolean }): string[] {
   const html = markupOf(entry);
   const files = (modulesIn(entry.data)?.files ?? []).filter((file) => isCodeFile(file.path) || isStyleFile(file.path));
   const code = [withoutNotes(words(entry.data.css)), html, words(entry.data.js), ...files.map((file) => (isStyleFile(file.path) ? withoutNotes(file.code) : file.code))].join("\n");
@@ -52,6 +69,8 @@ function unknownIn(entry: DesignEntry, names: Set<string>, entries: DesignEntry[
   const found = new Set<string>();
   // A name with a value to use in its place, such as var(--ds-color-line, #ddd), never leaves a hole.
   for (const match of code.matchAll(/var\(\s*(--ds-[\w-]+)\s*(,)?/g)) if (!match[2] && !names.has(match[1]!) && !made.has(match[1]!)) found.add(match[1]!);
+  // A variable of the project's own that nothing sets, because its style sheet is not here: the rule then does nothing.
+  for (const match of code.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)) if (!own.has(match[1]!)) found.add(match[1]!);
   for (const match of code.matchAll(/(?<![\w-])(ds-text-[\w-]+)/g)) if (!names.has(match[1]!) && !code.includes(`.${match[1]!}`)) found.add(match[1]!);
   for (const match of html.matchAll(/\bsrc=(["'])\s*asset:([^"']+)\1/gi)) if (!names.has(`asset:${slugOf(match[2]!)}`)) found.add(`asset:${match[2]!.trim()}`);
   for (const each of unknownImports(entry, entries)) found.add(each);
@@ -59,8 +78,8 @@ function unknownIn(entry: DesignEntry, names: Set<string>, entries: DesignEntry[
 }
 
 /** The names an item's code uses that the design system does not have, each once. */
-export function unknownNames(entry: DesignEntry, entries: DesignEntry[]): string[] {
-  return unknownIn(entry, namesOf(entries), entries);
+export function unknownNames(entry: DesignEntry, entries: DesignEntry[], styles = ""): string[] {
+  return unknownIn(entry, namesOf(entries), entries, ownVariables([...entries, entry], styles));
 }
 
 /** A colour in one way of writing it, "r,g,b,a", or null when it is not written as numbers. */
@@ -136,7 +155,7 @@ export function outsideLine(entry: DesignEntry, entries: DesignEntry[]): string 
 }
 
 /** What the screen shows of all this for a whole design system. */
-export function checksOf(entries: DesignEntry[]): DesignChecks {
+export function checksOf(entries: DesignEntry[], styles = ""): DesignChecks {
   const given = new Set(entries.filter((entry) => entry.section === "assets" && entry.data.kind === "font").map((entry) => (fontFamilyName(entry.data.family) ?? "").toLowerCase()));
   const fonts = new Map<string, string>();
   for (const entry of entries) {
@@ -145,10 +164,11 @@ export function checksOf(entries: DesignEntry[]): DesignChecks {
     if (family && !COMMON_FONTS.has(family.toLowerCase()) && !given.has(family.toLowerCase())) fonts.set(family.toLowerCase(), family);
   }
   const names = namesOf(entries);
+  const own = ownVariables(entries, styles);
   const broken: Record<string, string[]> = {};
   for (const entry of entries) {
     if (!isCodeEntry(entry)) continue;
-    const found = unknownIn(entry, names, entries);
+    const found = unknownIn(entry, names, entries, own);
     if (found.length > 0) broken[entry.id] = found;
   }
   return { fonts: [...fonts.values()], names: broken };

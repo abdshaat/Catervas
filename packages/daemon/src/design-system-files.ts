@@ -33,9 +33,41 @@ const TYPES: Record<string, string> = {
 
 const size = (value: number) => value.toLocaleString("en-US");
 
+/** A place of a file, where the words of the file itself belong: one line without spaces around, that ends as such a file does. */
+const PLACES: Record<string, RegExp> = {
+  react: /^[^\s<>{}();"'`][^\n<>{};"'`]*\.(?:tsx|jsx|ts|js|mjs)$/,
+  html: /^[^\s<>{}();"'`][^\n<>{};"'`]*\.html?$/,
+  css: /^[^\s<>{}();"'`][^\n<>{};"'`]*\.css$/,
+  js: /^[^\s<>{}();"'`][^\n<>{};"'`]*\.m?js$/,
+  svg: /^[^\s<>{}();"'`][^\n<>{};"'`]*\.svg$/i,
+  data_url: /^(?!data:|https?:)[^\s<>{}();"'`][^\n<>{};"'`]*\.(?:svg|png|jpe?g|gif|webp|woff2?|ttf|otf)$/i,
+};
+
+/**
+ * Agents often write {"react": "src/Button.tsx"}, with the place of the file where its code goes. No code reads like
+ * that, so it means the file (25 December 2026: a real agent typed its components again after such a call was refused).
+ */
+function withPlaces(section: unknown, item: unknown): unknown {
+  if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
+  const asset = String(section ?? "").trim().toLowerCase() === "assets";
+  const out: Record<string, unknown> = { ...(item as Record<string, unknown>) };
+  const found: Record<string, string> = {};
+  for (const field of asset ? ["svg", "data_url"] : CODE_FIELDS) {
+    const value = out[field];
+    if (typeof value !== "string" || !PLACES[field]!.test(value.trim())) continue;
+    found[asset ? "file" : field] = value.trim();
+    delete out[field];
+  }
+  if (Object.keys(found).length === 0) return item;
+  const given = out.files !== null && typeof out.files === "object" && !Array.isArray(out.files) ? (out.files as Record<string, unknown>) : {};
+  return { ...out, files: { ...found, ...given } };
+}
+
 /** The items of a call with what their `files` hold, read from the agent's project folder. Other items stay as they are. */
 export async function itemsFromFiles(section: unknown, items: unknown, folder: ProjectFolder, imports: (item: unknown) => ImportsOf): Promise<unknown> {
-  if (!Array.isArray(items) || !items.some((item: unknown) => hasFiles(item) || hasModules(item))) return items;
+  if (!Array.isArray(items)) return items;
+  items = items.map((item: unknown) => withPlaces(section, item));
+  if (!(items as unknown[]).some((item: unknown) => hasFiles(item) || hasModules(item))) return items;
   const out: unknown[] = [];
   for (const item of items as unknown[]) {
     if (!hasFiles(item)) {
@@ -56,6 +88,11 @@ export async function itemsFromFiles(section: unknown, items: unknown, folder: P
 
 /** The Overview's fields with the project's style sheet, read from its file. */
 export async function fieldsFromFiles(section: unknown, fields: unknown, folder: ProjectFolder): Promise<unknown> {
+  // The place of the style sheet where its rules go means the file, as in withPlaces.
+  if (fields !== null && typeof fields === "object" && !hasFiles(fields)) {
+    const { styles, ...others } = fields as Record<string, unknown>;
+    if (typeof styles === "string" && PLACES.css!.test(styles.trim())) fields = { ...others, files: { styles: styles.trim() } };
+  }
   if (!hasFiles(fields)) return fields;
   const { files, ...rest } = fields;
   const file = typeof files === "object" && !Array.isArray(files) ? (files as Record<string, unknown>).styles : undefined;
