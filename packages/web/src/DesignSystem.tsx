@@ -1082,7 +1082,7 @@ function Glimpse({ title, count, onAll, children }: { title: string; count: numb
 /** What the design looks like, before what is written about it: its colours, its type, its parts and its screens. */
 function OverviewView(props: Shared & { onSection: (section: DesignSection) => void; onOpen: (entry: DesignEntry) => void }) {
   const { view, onSection, onOpen } = props;
-  const d = view.sections.overview.data as { name?: string; summary?: string; audience?: string; personality?: string[]; principles?: string[] };
+  const d = view.sections.overview.data as { name?: string; summary?: string; audience?: string; personality?: string[]; principles?: string[]; styles?: string; files?: { styles?: string } };
   const of = (section: DesignSection) => view.entries.filter((entry) => entry.section === section);
   const colours = of("colours");
   const type = of("typography");
@@ -1187,6 +1187,7 @@ function OverviewView(props: Shared & { onSection: (section: DesignSection) => v
           </ol>
         </section>
       )}
+      {text(d.styles) !== "" && <StyleSheet styles={text(d.styles)} file={d.files?.styles} />}
       {empty.length > 0 && (
         <p className="text-ink-2">
           Still empty:{" "}
@@ -1202,6 +1203,30 @@ function OverviewView(props: Shared & { onSection: (section: DesignSection) => v
         </p>
       )}
     </div>
+  );
+}
+
+/** The project's own style sheet, closed until somebody wants to read it. */
+function StyleSheet({ styles, file }: { styles: string; file?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section aria-label="Style sheet">
+      <h4 className="mb-1 text-[13px] font-medium text-ink-2">Style sheet</h4>
+      <p className="text-ink-2">
+        {/@import\s+["']tailwindcss|@tailwind\s/.test(styles) ? "The project's own CSS, with Tailwind, is in every preview." : "The project's own CSS is in every preview."}
+        {file && (
+          <>
+            {" "}
+            It comes from <code className="font-mono text-[12px] break-all">{file}</code>.
+          </>
+        )}
+      </p>
+      <button type="button" className="mt-1.5 flex items-center gap-1 rounded text-[12px] font-medium text-ink-3 hover:text-ink pointer-coarse:min-h-11" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Hide the code" : "Show the code"}
+        <ChevronRight size={13} aria-hidden className={open ? "rotate-90" : ""} />
+      </button>
+      {open && <pre className="mt-2 max-h-96 overflow-auto rounded-lg border border-line bg-sunken p-3 font-mono text-[12px] leading-5" tabIndex={0}>{styles}</pre>}
+    </section>
   );
 }
 
@@ -2081,6 +2106,7 @@ const FORM_FIELDS: Partial<Record<DesignSection, FieldSpec[]>> = {
     { key: "audience", label: "Who it is for", kind: "area" },
     { key: "personality", label: "Personality", kind: "list", hint: "A few words, one a line, such as calm" },
     { key: "principles", label: "Principles", kind: "list", hint: "One a line" },
+    { key: "styles", label: "Style sheet of the project", kind: "code", hint: 'CSS that goes into every preview. With @import "tailwindcss" in it, Tailwind classes work too.' },
   ],
   voice: [
     { key: "density", label: "How much it says", kind: "select", options: ["", "1", "2", "3", "4", "5"], hint: "1 is symbols and a few words, 5 explains everything fully" },

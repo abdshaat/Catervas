@@ -62,7 +62,7 @@ To find one item, type in **Find an item** above the list. It looks through the 
 
 | Section | What it holds |
 |---|---|
-| Overview | The design system's name, what it is, who it is for, a few words for its personality, and its principles. |
+| Overview | The design system's name, what it is, who it is for, a few words for its personality, its principles, and the style sheet of your project. |
 | Colours | Each colour in the light and the dark look, in groups, with when to use it. When a colour names the colour it sits on, the card shows the contrast and whether text in it is easy to read. |
 | Typography | Each text style, shown as a sample: font, size, weight, line height and letter spacing. |
 | Spacing | The steps of space, drawn as bars. |
@@ -162,9 +162,21 @@ When your project uses React, your agent writes the components, animations and m
 - **What it takes.** **About** lists the props of the component, which are the settings that other code can give it. It also says which items the component is made of and where it is used. Press a name to open that item.
 - **Its code.** Open **Code** and press **Copy** to put the component into your project.
 
-The code can import React and the other components of the same design system by their names, such as `import { Button } from "./Button"`. It cannot load other packages, because the preview loads nothing from the internet. When the code is wrong, the message says which line to correct.
+The code can import React and the other components of the same design system by their names, such as `import { Button } from "./Button"`. The icons of `lucide-react` work too, and so do the small packages that many projects use: `clsx`, `tailwind-merge`, `class-variance-authority`, Radix `Slot`, and the links and pictures of Next.js and React Router. It cannot load other packages, because the preview loads nothing from the internet. When the code is wrong, the message says which line to correct.
 
 Your agent can write a component as a file of your project, then name that file in the design system. So it writes the code one time. **About** shows which files the item came from. After a change of the file, ask the agent to bring the design system up to date.
+
+### The style sheet of your project
+
+A project often has one style sheet with its basic rules, such as `src/index.css`. Your agent puts it into the **Overview**, and from then on it is in every preview. You can read it at the foot of the Overview, or change it with **Edit**.
+
+When the style sheet uses Tailwind, the Tailwind classes in your components work in the previews. The colours, spaces, corners and shadows of the design system are Tailwind names too. For example, the class `bg-leaf` gives the colour "Leaf". When your style sheet has the same name, your style sheet wins.
+
+::: tip Note
+A preview cannot run the plugins of Tailwind, or load a style sheet from another package or address. Catervas tells your agent which ones it left out.
+:::
+
+### A project without React
 
 A project that does not use React keeps its components in HTML and CSS. A component in HTML can have examples too.
 

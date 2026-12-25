@@ -8,6 +8,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { changedFields, DesignVersions, type DesignContent, type DesignDeleted, type DesignVersion } from "./design-system-versions.js";
 import { examplesOf, isReact, planReact, readReact } from "./design-system-react.js";
+import { checkStyles, classesWithoutRules, sheetOf, stylesFor } from "./design-system-styles.js";
 import { readyForReact } from "./react-code.js";
 
 /*
@@ -300,6 +301,9 @@ const OVERVIEW = z.object({
   audience: text(),
   personality: z.array(z.string().trim().min(1).max(60)).max(12).optional().nullable(),
   principles: z.array(z.string().trim().min(1).max(300)).max(20).optional().nullable(),
+  /** The project's own style sheet, which goes into every preview (design-system-styles.ts). */
+  styles: z.string().max(CODE_MAX).optional().nullable(),
+  files: files(),
 });
 
 const VOICE = z.object({
@@ -605,7 +609,7 @@ export function designSystemSearchText(store: Store, groupId: string): { id: str
           // A broken row adds no fields.
         }
         for (const [field, value] of Object.entries(data)) {
-          if (field === "name") continue;
+          if (field === "name" || field === "styles") continue;
           if (typeof value === "string" && value.trim() !== "") lines.push(value.trim());
           else if (Array.isArray(value)) {
             for (const each of value) {
@@ -642,17 +646,17 @@ const FRAME_LIBRARY = fileURLToPath(new URL("../../web/dist/design-frame/react.j
 let library: string | null = null;
 
 /** The scripts and the style sheet that draw an item in React. A fault in it shows in the frame, where the item is. */
-function reactFrame(entry: DesignEntry, entries: DesignEntry[], example: string | undefined): { library: string; start: string; css: string } {
+function reactFrame(entry: DesignEntry, entries: DesignEntry[], example: string | undefined): { library: string; start: string; css: string; code: string } {
   try {
     library ??= scriptText(fs.readFileSync(FRAME_LIBRARY, "utf8"));
     const { plan, css } = planReact(entry, entries, example);
     const code = plan.modules.map((each) => `${JSON.stringify(each.id)}:function(exports,$need,$h,$Fragment){${each.code}\n}`).join(",\n");
     const { modules: _modules, ...rest } = plan;
-    return { library, start: scriptText(`dsReact.run(${JSON.stringify(rest)},{${code}});`), css };
+    return { library, start: scriptText(`dsReact.run(${JSON.stringify(rest)},{${code}});`), css, code };
   } catch (error) {
     const words = error instanceof CatervasError ? error.message : "The part of Catervas that runs React is missing. Build Catervas again.";
     const start = `(function(m){document.getElementById("ds-stage").innerHTML='<p class="ds-failed"></p>';document.querySelector(".ds-failed").textContent=m;parent.postMessage({dsFrame:"error",value:m.slice(0,300)},"*")})(${JSON.stringify(words)});`;
-    return { library: "", start: scriptText(start), css: "" };
+    return { library: "", start: scriptText(start), css: "", code: "" };
   }
 }
 
@@ -992,6 +996,24 @@ export class DesignSystem {
     // The Overview's name is the design system's own, which its versions do not hold.
     const { name: _name, ...fields } = data;
     return changedAt === null ? null : { section, name: SECTION_TITLES[section], position: 0, data: sectionData(notes, section === "overview" ? fields : data), changedAt, changedBy };
+  }
+
+  /** The project's own style sheet, from the Overview, or "". */
+  private stylesOf(groupId: string, systemId: string): string {
+    const { styles } = this.sections(groupId, systemId).overview.data;
+    return typeof styles === "string" && styles.trim() !== "" ? styles : "";
+  }
+
+  /**
+   * Refuse a style sheet for the Overview that Tailwind cannot read. Every save of one waits for this first. The design
+   * system is named by its id, its name or its path, and one that is not there yet has no values of its own.
+   */
+  async checkStyles(groupId: string, named: unknown, fields: unknown): Promise<void> {
+    const rows = this.systemRows(groupId);
+    const name = typeof named === "string" ? named.trim() : "";
+    const last = name.split("/").at(-1)!.trim().toLowerCase();
+    const row = name === "" ? rows[0] : (rows.find((each) => each.id === name) ?? rows.find((each) => each.name.toLowerCase() === last));
+    await checkStyles(fields, row ? this.entries(groupId, row.id) : []);
   }
 
   /** Wait for the reader of React code, where a call is about to give or show some. Everything else starts without it. */
@@ -1345,7 +1367,7 @@ export class DesignSystem {
    * `still`, for an animation's card, nothing moves: the item is drawn once and held part of the way through. `example`
    * draws one example of a component, and `bare` puts no room around it, as on a canvas. `version` shows an earlier one.
    */
-  frameHtml(groupId: string, systemId: string, entryId: string, theme: string | undefined, { still = false, example, bare = false, version }: { still?: boolean; example?: string; bare?: boolean; version?: number } = {}): string {
+  async frameHtml(groupId: string, systemId: string, entryId: string, theme: string | undefined, { still = false, example, bare = false, version }: { still?: boolean; example?: string; bare?: boolean; version?: number } = {}): Promise<string> {
     let entries = this.entries(groupId, systemId);
     // An earlier version shows with the values and the components of now, as it does when it comes back.
     if (version !== undefined) {
@@ -1370,33 +1392,44 @@ export class DesignSystem {
     const html = made ? "" : withAssets(typeof drawn === "string" ? drawn : "", entries);
     const css = made ? made.css : typeof entry.data.css === "string" ? entry.data.css : "";
     const js = typeof entry.data.js === "string" ? entry.data.js : "";
+    const styles = this.stylesOf(groupId, systemId);
+    // The project's rules come before the item's own, so that the item's own win.
+    let rules = css;
+    let fault: string | null = null;
+    try {
+      if (styles) rules = await stylesFor(styles, entries, `${made?.code ?? ""}\n${html}\n${js}`, css);
+    } catch (error) {
+      fault = (error as Error).message;
+    }
     const screen = entry.section === "mockups";
     // The frame tells the screen how tall and how wide its content is, so a preview is as large as what it shows, and
-    // passes on a failure of the script so that the screen can say so. Only a number or a short text leaves the frame.
+    // passes on a failure of the script so that the screen can say so, and the colour of its page. Only a number or a short
+    // text leaves the frame.
     // A component whose own CSS hides all of it on a narrow screen asks for a computer's width, so its card is not empty.
     // CSS that gives the body room of its own makes the page taller than its stage. A screen fills its frame instead.
     const tall = screen ? "s.getBoundingClientRect().height" : "Math.max(s.getBoundingClientRect().height,document.body.offsetHeight)";
-    const report = `(function(){var s=document.getElementById("ds-stage");function w(){var n=Math.ceil(Math.max(s.scrollWidth,document.documentElement.scrollWidth));if(innerWidth<${WIDE_FRAME}){var a=s.querySelectorAll("svg,img,input,textarea,button,canvas,a,p,span,b,h1,h2,h3,li,label"),i=0;while(i<a.length&&!a[i].getClientRects().length)i++;if(a.length&&i===a.length)n=${WIDE_FRAME}}return n}function h(){try{parent.postMessage({dsFrame:"width",value:w()},"*");parent.postMessage({dsFrame:"height",value:Math.ceil(${tall})},"*")}catch(e){}}if(window.ResizeObserver)new ResizeObserver(h).observe(s);addEventListener("load",h);h();addEventListener("error",function(e){try{parent.postMessage({dsFrame:"error",value:String(e.message||"The script failed.").slice(0,300)},"*")}catch(x){}})})();`;
+    const report = `(function(){var s=document.getElementById("ds-stage");function w(){var n=Math.ceil(Math.max(s.scrollWidth,document.documentElement.scrollWidth));if(innerWidth<${WIDE_FRAME}){var a=s.querySelectorAll("svg,img,input,textarea,button,canvas,a,p,span,b,h1,h2,h3,li,label"),i=0;while(i<a.length&&!a[i].getClientRects().length)i++;if(a.length&&i===a.length)n=${WIDE_FRAME}}return n}function h(){try{parent.postMessage({dsFrame:"width",value:w()},"*");parent.postMessage({dsFrame:"height",value:Math.ceil(${tall})},"*")}catch(e){}}function g(){try{var c=getComputedStyle(document.body).backgroundColor,t=getComputedStyle(document.documentElement).backgroundColor;parent.postMessage({dsFrame:"ground",value:c==="rgba(0, 0, 0, 0)"?t:c},"*")}catch(e){}}if(window.ResizeObserver)new ResizeObserver(h).observe(s);addEventListener("load",h);addEventListener("load",g);h();g();addEventListener("error",function(e){try{parent.postMessage({dsFrame:"error",value:String(e.message||"The script failed.").slice(0,300)},"*")}catch(x){}})})();`;
     return [
       "<!doctype html>",
-      `<html lang="en" data-theme="${dark ? "dark" : "light"}">`,
+      `<html lang="en" data-theme="${dark ? "dark" : "light"}"${styles && dark ? ' class="dark"' : ""}>`,
       "<head>",
       '<meta charset="utf-8">',
       '<meta name="viewport" content="width=device-width, initial-scale=1">',
       `<style>${styleText(designCss(entries))}
 html { color-scheme: ${dark ? "dark" : "light"}; }
 html, body { margin: 0; }
-body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparent; }
-#ds-stage { ${screen ? "min-height: 100vh;" : bare ? "display: flow-root;" : "display: flex; flex-wrap: wrap; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; box-sizing: border-box;"} }
+@layer ds-frame { body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparent; } }
+${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#ds-stage { ${screen ? "min-height: 100vh;" : bare ? "display: flow-root;" : "display: flex; flex-wrap: wrap; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; box-sizing: border-box;"} }
 .ds-example { margin: 0; max-width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .ds-example > figcaption { font: 500 11px/1.4 ui-sans-serif, system-ui, sans-serif; color: ${dark ? "#9aa1ab" : "#666d78"}; }
 .ds-failed { margin: 0; font: 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: ${dark ? "#ff9a9a" : "#a3202c"}; }
 </style>`,
-      css ? `<style>${styleText(css)}</style>` : "",
+      rules ? `<style>${styleText(rules)}</style>` : "",
       "</head>",
       "<body>",
       `<div id="ds-stage">${html}</div>`,
       `<script>${report}</script>`,
+      fault ? `<script>${scriptText(`parent.postMessage({dsFrame:"error",value:${JSON.stringify(fault.slice(0, 300))}},"*")`)}</script>` : "",
       made ? `<script>${made.library}</script>` : "",
       still ? `<script>${STILL_BEFORE}</script>` : "",
       made ? `<script>${made.start}</script>` : "",
@@ -1531,7 +1564,7 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
           compact({
             title: SECTION_TITLES[section],
             notes: kept.notes,
-            ...(FORM_SECTIONS.includes(section) ? { fields: Object.keys(kept.data).length > 0 ? kept.data : undefined } : { items: items.map(short) }),
+            ...(FORM_SECTIONS.includes(section) ? { fields: Object.keys(kept.data).length > 0 ? fieldsInShort(kept.data) : undefined } : { items: items.map(short) }),
           }),
         ];
       }),
@@ -1628,6 +1661,12 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
       return names.length > 0 ? [`${entry.name}: ${names.join(", ")}`] : [];
     });
     const values = code.flatMap((entry) => outsideLine(entry, view.entries) ?? []);
+    const styles = section === "overview" && args.fields !== null && typeof args.fields === "object" ? (args.fields as Record<string, unknown>).styles : undefined;
+    const bare = this.stylesOf(groupId, systemId) === "" ? code.flatMap((entry) => {
+      const words = classesWithoutRules([entry.data.html, entry.data.react, ...examplesOf(entry.data).map((each) => each.code)].join("\n"), String(entry.data.css ?? ""));
+      return words.length > 0 ? [`${entry.name}: ${words.slice(0, 12).join(", ")}${words.length > 12 ? ` and ${words.length - 12} more` : ""}`] : [];
+    }) : [];
+    const notLoaded = typeof styles === "string" ? sheetOf(styles).notLoaded : [];
     return compact({
       system: view.system,
       created: created ? `A new design system "${view.system.name}" was made for this.` : undefined,
@@ -1639,9 +1678,11 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
       unknownNames: unknown,
       outsideDesign: values,
       approvalEnded,
+      classesWithoutRules: bare.length > 0 ? bare : undefined,
+      notLoaded: notLoaded.length > 0 ? notLoaded : undefined,
       emptySections: empty,
       open: link,
-      nextStep: `${outside.length > 0 ? `${MOTION_OUTSIDE_STEP} ` : ""}${unknown.length > 0 ? `${UNKNOWN_STEP} ` : ""}${values.length > 0 ? `${OUTSIDE_STEP} ` : ""}${approvalEnded.length > 0 ? `${APPROVAL_STEP} ` : ""}${
+      nextStep: `${bare.length > 0 ? `${BARE_STEP} ` : ""}${notLoaded.length > 0 ? `${NOT_LOADED_STEP} ` : ""}${outside.length > 0 ? `${MOTION_OUTSIDE_STEP} ` : ""}${unknown.length > 0 ? `${UNKNOWN_STEP} ` : ""}${values.length > 0 ? `${OUTSIDE_STEP} ` : ""}${approvalEnded.length > 0 ? `${APPROVAL_STEP} ` : ""}${
         empty.length > 0
           ? `When the person asked you to create the design system, fill each section in emptySections too: ${empty.join(", ")}. Make Animations and Mockups as code, and give Assets the logo as SVG.${speeds ? ` ${SPEEDS_STEP}` : ""} Give each call system "${systemId}". Then give the person the Markdown link in open, so that they can see the design system in their dashboard.`
           : `${speeds ? `${SPEEDS_STEP} ` : ""}When you finish, give the person the Markdown link in open, so that they can see the design system in their dashboard.`
@@ -1737,8 +1778,8 @@ const given = (value: unknown): boolean => typeof value === "string" && value.tr
 /** A section's notes beside its fields, as its versions hold them. */
 const sectionData = (notes: string, data: Record<string, unknown>): Record<string, unknown> => (notes === "" ? { ...data } : { ...data, notes });
 
-/** Whether what an item holds is too long for a list of versions: code, or a file. */
-const isLong = (each: DesignContent): boolean => each.section === "assets" || isCodeEntry({ section: sectionOf(each.section), data: each.data });
+/** Whether what an item holds is too long for a list of versions: code, a style sheet or a file. */
+const isLong = (each: DesignContent): boolean => each.section === "assets" || typeof each.data.styles === "string" || isCodeEntry({ section: sectionOf(each.section), data: each.data });
 
 /** The address of the library's cards in the dashboard. */
 function libraryAddress(groupId: string): string {
@@ -1778,6 +1819,10 @@ function emptySections(view: DesignSystemView): string[] {
 
 const MOTION_OUTSIDE_STEP =
   "The movements in motionOutside use a time or an easing that is not a speed or an easing of this design system. Change them to var(--ds-motion-NAME) and var(--ds-ease-NAME), or add the value to Animations as a speed or an easing first and use its variable, then write the item again.";
+const BARE_STEP =
+  'The Tailwind classes in classesWithoutRules do nothing yet, because this design system has no style sheet. Give the project\'s own in the fields of overview: styles with @import "tailwindcss", or files {"styles": "src/index.css"}.';
+const NOT_LOADED_STEP =
+  "The previews cannot load what is in notLoaded, because the frame has no packages and no internet. Where an item needs its rules, write them in the css of the item. Give a font as an asset.";
 const UNKNOWN_STEP =
   "The names in unknownNames are not in this design system, so the preview shows black or nothing there. Use a name that it has, or add the item first, then write the code again.";
 const OUTSIDE_STEP =
@@ -1897,6 +1942,11 @@ const AGENT_NAMES: Record<string, string> = {
 
 function renamed(value: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value).map(([key, each]) => [AGENT_NAMES[key] ?? key, each]));
+}
+
+/** A form's fields for the short answer. The style sheet can be long, so only its length is there. */
+function fieldsInShort(fields: Record<string, unknown>): Record<string, unknown> {
+  return typeof fields.styles === "string" && fields.styles !== "" ? { ...fields, styles: `${fields.styles.length} characters. Read section overview for them.` } : fields;
 }
 
 function fieldsFromAgent(value: unknown): unknown {

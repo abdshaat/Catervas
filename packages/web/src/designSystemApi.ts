@@ -302,6 +302,7 @@ const FIELD_WORDS: Record<string, string> = {
   html: "HTML",
   react: "React code",
   css: "CSS",
+  styles: "style sheet",
   js: "script",
   light: "light value",
   dark: "dark value",
@@ -344,6 +345,11 @@ export function valueWords(data: Record<string, unknown> | undefined): string | 
 export function mockupState(entry: DesignEntry): MockupState | null {
   if (entry.section !== "mockups") return null;
   return MOCKUP_STATES.find((state) => state.id === entry.data.state)?.id ?? null;
+}
+
+/** The colour of a frame's page as the frame tells it, or null when it has none or tells something else. */
+export function groundOf(value: unknown): string | null {
+  return typeof value === "string" && value.length < 100 && /^[a-z]+\([\w\s.,%/+-]+\)$/i.test(value) && !/^rgba\(.*,\s*0\)$/.test(value) && !/^(?:url|var|image)/i.test(value) ? value : null;
 }
 
 /** The @font-face rules of the design's fonts, which the dashboard may load because they are inside the page. */

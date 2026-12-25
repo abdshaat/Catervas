@@ -45,6 +45,7 @@ export function registerDesignSystemRoutes(routes: RouteTable, host: DesignSyste
   });
   routes.put<{ Params: InSystem & { section: string } }>("/api/groups/:id/design-systems/:system/sections/:section", async (request) => {
     const given = body(request);
+    if (request.params.section === "overview") await host.designSystem(request.params.id).checkStyles(request.params.id, request.params.system, given.data);
     return host
       .designSystem(request.params.id)
       .saveSection(request.params.id, request.params.system, request.params.section, { notes: given.notes, data: given.data }, author(request));
@@ -110,7 +111,7 @@ export function registerDesignSystemRoutes(routes: RouteTable, host: DesignSyste
     const designs = host.designSystem(id);
     const version = request.query.version ? Number(request.query.version) : undefined;
     await designs.ready(id, system, entry, undefined, version);
-    const html = designs.frameHtml(id, system, entry, request.query.theme, { still: request.query.still === "1", example: request.query.example, bare: request.query.bare === "1", version });
+    const html = await designs.frameHtml(id, system, entry, request.query.theme, { still: request.query.still === "1", example: request.query.example, bare: request.query.bare === "1", version });
     return reply
       .header("content-security-policy", FRAME_POLICY)
       .header("x-frame-options", "SAMEORIGIN")

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as Rea
 import { GripVertical, Play, Plus, RotateCcw, X } from "lucide-react";
 import { Button } from "./ui";
 import { Chooser } from "./Chooser";
-import { examplesOf, previewScale, type DesignEntry, type DesignSystemView } from "./designSystemApi";
+import { examplesOf, groundOf, previewScale, type DesignEntry, type DesignSystemView } from "./designSystemApi";
 
 /*
  * The Design System's previews (design-system.ts). Each component, animation or mockup runs inside a closed frame that
@@ -99,6 +99,7 @@ export function PreviewFrame({
   const [reported, setReported] = useState<number | null>(null);
   const [asked, setAsked] = useState(0);
   const [room, setRoom] = useState<number | null>(null);
+  const [ground, setGround] = useState<string | null>(null);
 
   // In another room the content is measured again, as what filled a wide frame says that it is that wide.
   useEffect(() => setAsked(0), [entry.id, entry.changedAt, width, example, version, room]);
@@ -117,6 +118,7 @@ export function PreviewFrame({
         // Only wider: the content of a frame that grew fills it, and says so.
         setAsked((was) => Math.max(was, wide));
       }
+      if (data?.dsFrame === "ground") setGround(groundOf(data.value));
       if (data?.dsFrame === "error" && typeof data.value === "string") onProblem?.(data.value.slice(0, 300));
     };
     window.addEventListener("message", heard);
@@ -144,7 +146,15 @@ export function PreviewFrame({
   told.current = onScale;
   useEffect(() => told.current?.(scale), [scale]);
   return (
-    <div ref={holder} className={`relative w-full overflow-hidden ${className}`} style={fit && frameWidth ? { height: frameHeight * scale } : undefined}>
+    <div
+      ref={holder}
+      className={`relative w-full overflow-hidden ${className}`}
+      style={{
+        height: fit && frameWidth ? frameHeight * scale : undefined,
+        // The colour that the item gives its page goes on around the frame, to the edge of the card that cuts it off.
+        ...(fit && ground && { background: ground, boxShadow: `0 0 0 100vmax ${ground}` }),
+      }}
+    >
       {/* A scaled frame keeps its full size in the layout, so it is centred by moving it, not by the layout. */}
       <iframe
         ref={frame}
