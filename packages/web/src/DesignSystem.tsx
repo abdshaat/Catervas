@@ -33,10 +33,11 @@ import {
   type DesignSystemView,
   type DeviceWidth,
 } from "./designSystemApi";
+import { useReadAgainOnChange } from "./DesignSystemLibrary";
 
 /*
  * A design system's screen (owner, 7 December 2026; design on the page "Design System app (design)").
- * A workspace holds several design systems (card kcard_9687894a43). Since 19 December 2026 they are artifacts beside
+ * A workspace holds several design systems. Since 19 December 2026 they are artifacts beside
  * the pages: the Artifacts place (PagesDashboard.tsx) lists them, and a card or a row of the sidebar's tree opens one
  * design system here, the look and the voice of a project in twelve
  * sections, which the person and the workspace's agents both fill. Components, animations and mockups run live in closed frames
@@ -47,14 +48,6 @@ import {
 
 /** What a dragged item of a section carries, so that only items of the same section land between each other. */
 const ENTRY_DRAG = "application/x-catervas-design-entry";
-
-/** The section the next open of the app shows, such as Mockups from a link; read once. */
-let sectionToOpen: DesignSection | null = null;
-
-/** Open a workspace's Design System on one section. */
-export function openDesignSystemAt(section: DesignSection): void {
-  sectionToOpen = section;
-}
 
 /**
  * The design system the person opened, which the address also names. Without one, which the store never leaves, it
@@ -86,11 +79,7 @@ function OneDesignSystem({ group, systemId, onBack }: { group: GroupView; system
   const base = `${library}/${encodeURIComponent(systemId)}`;
   const [view, setView] = useState<DesignSystemView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [section, setSection] = useState<DesignSection>(() => {
-    const asked = sectionToOpen ?? "overview";
-    sectionToOpen = null;
-    return asked;
-  });
+  const [section, setSection] = useState<DesignSection>("overview");
   const [theme, setTheme] = useState<PreviewTheme>("light");
   const [viewing, setViewing] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ section: DesignSection; id: string | null; kind?: MotionKind } | null>(null);
@@ -122,22 +111,7 @@ function OneDesignSystem({ group, systemId, onBack }: { group: GroupView; system
     void load();
   }, [load]);
 
-  // An agent may be filling the design system while the person watches: ask every three seconds whether anything
-  // changed, and read it all again only when it did. A hidden tab asks every fifteen.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const look = async () => {
-      try {
-        const { stamp: now } = await call<{ stamp: number }>("GET", `${library}/stamp`);
-        if (stamp.current !== null && now !== stamp.current) await load();
-      } catch {
-        // Asked again next time.
-      }
-      timer = setTimeout(() => void look(), document.hidden ? 15_000 : 3_000);
-    };
-    timer = setTimeout(() => void look(), 3_000);
-    return () => clearTimeout(timer);
-  }, [library, load]);
+  useReadAgainOnChange(library, stamp, load);
 
   if (!view) return <p className="text-[13px] text-ink-3">{problem ?? "Opening the design system…"}</p>;
 
@@ -457,7 +431,7 @@ function SectionView(
   const { view, section } = props;
   const info = sectionInfo(section);
   const entries = view.entries.filter((entry) => entry.section === section);
-  // Animations holds speeds and easings for small movements beside the animations of code (card kcard_2ba4a8ff5f).
+  // Animations holds speeds and easings for small movements beside the animations of code.
   const motion = entries.filter((entry) => motionKindOf(entry) !== null);
   const code = entries.filter((entry) => isCodeEntry(entry));
   const form = section === "overview" || section === "voice";
