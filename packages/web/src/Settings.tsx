@@ -2047,18 +2047,30 @@ function SlackSection({ agent }: { agent: AgentView }) {
   }
 
   if (status.state === "pairing") {
+    const newCode = () => void store.newSlackCode(agent.id).then((next) => next && setStatus(next));
     return (
       <div className="space-y-3 text-[13px]">
         <p>
           Connected to <span className="font-medium">{status.teamName}</span>. One step left: in Slack, open a direct
           message with <span className="font-medium">@{status.botName}</span> and send it this code.
         </p>
-        <p className="font-mono text-[28px] leading-none font-medium tracking-[0.2em]" aria-label={`Pairing code ${status.pairingCode?.split("").join(" ")}`}>
-          {status.pairingCode}
-        </p>
-        <p className="text-[12px] text-ink-3">
-          The first person to send it becomes the only one this agent listens to in Slack. This screen notices by itself.
-        </p>
+        {status.pairingCode === null ? (
+          <p role="status" className="notice px-3 py-2">
+            The code has ended. A code works for ten minutes, and stops after five wrong codes. Make a new one to pair.
+          </p>
+        ) : (
+          <>
+            <p className="font-mono text-[28px] leading-none font-medium tracking-[0.2em]" aria-label={`Pairing code ${status.pairingCode.split("").join(" ")}`}>
+              {status.pairingCode}
+            </p>
+            <p className="text-[12px] text-ink-3">
+              The first person to send it becomes the only one this agent listens to in Slack. It works for ten minutes. This screen notices by itself.
+            </p>
+          </>
+        )}
+        <Button variant={status.pairingCode === null ? "primary" : "plain"} onClick={newCode}>
+          Make a new code
+        </Button>{" "}
         <Button variant="quiet" onClick={() => void store.disconnectSlack(agent.id).then((next) => next && setStatus(next))}>
           Cancel
         </Button>

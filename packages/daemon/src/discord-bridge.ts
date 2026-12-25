@@ -15,7 +15,7 @@ export interface Outgoing {
   buttons?: { id: string; label: string; tone: "allow" | "reject" }[];
 }
 
-/** A Discord server the bot is in. In the one Catervas works in, only its owner is obeyed. */
+/** A Discord server the bot is in. In the one Catervas works in, only its owner is obeyed, once the person confirmed them. */
 export interface DiscordServer {
   id: string;
   name: string;
@@ -55,6 +55,8 @@ export interface Surface {
    * buttons and commands from other servers are never passed on.
    */
   choose(serverId: string | null): Promise<void>;
+  /** The name of the Discord account that owns a server the bot is in, or null when Discord does not say it. */
+  ownerName(serverId: string): Promise<string | null>;
   /** Make sure a channel exists, creating it if needed, and return its id. `topic` says what the channel is for. */
   ensureChannel(name: string, existingId: string | null, topic: string): Promise<string>;
   /**
@@ -73,10 +75,17 @@ export interface Surface {
 export type SurfaceFactory = (token: string, handlers: SurfaceHandlers) => Surface;
 
 export interface DiscordStatus {
-  /** "waiting" means the bot is signed in but has not been invited to a server yet. */
-  state: "off" | "connecting" | "waiting" | "on";
+  /**
+   * "waiting" means the bot is signed in but has not been invited to a server yet. "confirming" means it is in a
+   * server, and obeys nobody until the person confirms in the dashboard that the server's owner is them.
+   */
+  state: "off" | "connecting" | "waiting" | "confirming" | "on";
   botName: string | null;
   serverName: string | null;
+  /** The Discord account that owns the server: the one Catervas obeys, or while "confirming", the one it asks about. */
+  ownerId: string | null;
+  /** The name of that account, or null while Discord has not said it. */
+  ownerName: string | null;
   /** The link that invites the bot into a server. */
   inviteUrl: string | null;
   /** The last thing that went wrong, in words fit to show. */
@@ -97,6 +106,12 @@ export const COMMANDS: { name: string; description: string }[] = [
 const TOKEN_KEY = "discord/token";
 /** The server Catervas works in. It is the first one the bot was in, and it is kept until the owner disconnects. */
 const SERVER_KEY = "discord/server";
+/**
+ * The Discord account that the person confirmed as the server's owner, or NOBODY while the question waits. It sits
+ * under the server's key, so that it is forgotten together with the server.
+ */
+const OWNER_KEY = "discord/server/owner";
+const NOBODY = "nobody";
 /** The note that ends a text that was cut short to fit in a message. */
 const SHORTENED_TOOL = "… (shortened; the full text is in the dashboard)";
 /** How often a reply that is still being written is updated in Discord. */
@@ -155,6 +170,8 @@ interface Channel {
 function fitReply<T extends string | null>(text: T): T {
   return (text === null ? text : shorten(text, "… (shortened; see the dashboard for the rest)")) as T;
 }
+
+const OFF: DiscordStatus = { state: "off", botName: null, serverName: null, ownerId: null, ownerName: null, inviteUrl: null, problem: null };
 
 const emptyDraft = (): Draft => ({ messageId: null, text: "", shown: "" });
 
@@ -215,14 +232,11 @@ function describe(agent: AgentView): string {
  */
 export class DiscordLink {
   private surface: Surface | null = null;
+  /** The server Catervas works in, whose owner is confirmed. */
   private server: DiscordServer | null = null;
-  private current: DiscordStatus = {
-    state: "off",
-    botName: null,
-    serverName: null,
-    inviteUrl: null,
-    problem: null,
-  };
+  /** The server whose owner the person must confirm first. Nothing is read or written there meanwhile. */
+  private asked: DiscordServer | null = null;
+  private current: DiscordStatus = { ...OFF };
   /** Every place Catervas talks in, by its Discord id: agents' channels, workspaces' channels and chats' threads. */
   private readonly channels = new Map<string, Channel>();
   /** Setting up one agent's channel never overlaps with setting it up again. */
@@ -280,12 +294,27 @@ export class DiscordLink {
     return this.status();
   }
 
+  /**
+   * The person confirmed in the dashboard that this Discord account is theirs, so the bot obeys it from now on. The
+   * account is named, because the server can change hands while the person reads the question.
+   */
+  confirmOwner(ownerId: string): DiscordStatus {
+    const server = this.asked;
+    if (!server) throw new CatervasError(409, "There is no Discord server to confirm now.");
+    if (server.ownerId !== ownerId) {
+      throw new CatervasError(409, "The server has another owner now. Check the name again before you confirm it.");
+    }
+    this.vault.set(OWNER_KEY, ownerId);
+    this.enter(server);
+    return this.status();
+  }
+
   /** Stop talking to Discord. The bot stays remembered. */
   async close(): Promise<void> {
     const surface = this.surface;
     this.surface = null;
     this.leave();
-    this.current = { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null };
+    this.current = { ...OFF };
     await surface?.stop().catch(() => undefined);
   }
 
@@ -303,13 +332,7 @@ export class DiscordLink {
     this.surface = surface;
     const started = await surface.start();
     if (this.surface !== surface) return;
-    this.current = {
-      state: "waiting",
-      botName: started.botName,
-      serverName: null,
-      inviteUrl: started.inviteUrl,
-      problem: null,
-    };
+    this.current = { ...OFF, state: "waiting", botName: started.botName, inviteUrl: started.inviteUrl };
     this.enter(this.chooseServer(started.servers));
   }
 
@@ -326,18 +349,57 @@ export class DiscordLink {
     const first = servers[0];
     if (!first) return null;
     this.vault.set(SERVER_KEY, first.id);
+    this.vault.set(OWNER_KEY, NOBODY);
     return first;
+  }
+
+  /**
+   * Whether the person confirmed the account that owns the server now. A connection from before Catervas asked has a
+   * server and no answer: it goes on without a question, and the owner seen first is kept as the confirmed one.
+   */
+  private confirmed(server: DiscordServer): boolean {
+    const owner = this.vault.get(OWNER_KEY);
+    if (owner === undefined) this.vault.set(OWNER_KEY, server.ownerId);
+    return owner === undefined || owner === server.ownerId;
+  }
+
+  /**
+   * Stop work in the server and ask the person about its owner. The bot can be in a server of someone else, and a
+   * server can change hands: whoever owns it could command the agents, and could read their channels.
+   */
+  private ask(server: DiscordServer): void {
+    const same = this.asked?.id === server.id && this.asked.ownerId === server.ownerId;
+    if (!same) {
+      this.leave();
+      this.current = { ...this.current, state: "confirming", ownerId: server.ownerId, ownerName: null, problem: null };
+      void this.surface?.choose(null).catch(() => undefined);
+      this.nameOwner(server);
+    }
+    this.asked = server;
+    this.current = { ...this.current, serverName: server.name };
+  }
+
+  /** Learn the name of the server's owner, for the dashboard. */
+  private nameOwner(server: DiscordServer): void {
+    const surface = this.surface;
+    surface
+      ?.ownerName(server.id)
+      .then((name) => {
+        if (this.surface === surface && this.current.ownerId === server.ownerId) this.current = { ...this.current, ownerName: name };
+      })
+      .catch(() => undefined);
   }
 
   /** Begin, or stop, working in a server. */
   private enter(server: DiscordServer | null): void {
+    if (server && !this.confirmed(server)) return this.ask(server);
     if (server && this.server && server.id === this.server.id) {
-      // The same server, which may have changed owner or name. Whoever owns it now is obeyed.
+      // The same server and the same owner. Its name may be new.
       this.server = server;
       this.current = { ...this.current, serverName: server.name };
       return;
     }
-    if (!server && !this.server) return;
+    if (!server && !this.server && !this.asked) return;
     const surface = this.surface;
     this.leave();
     this.server = server;
@@ -345,9 +407,12 @@ export class DiscordLink {
       ...this.current,
       state: server ? "on" : "waiting",
       serverName: server?.name ?? null,
+      ownerId: server?.ownerId ?? null,
+      ownerName: null,
       problem: null,
     };
     if (!surface) return;
+    if (server) this.nameOwner(server);
     surface
       .choose(server?.id ?? null)
       .then(() => {
@@ -362,6 +427,7 @@ export class DiscordLink {
     this.channels.clear();
     this.settled.clear();
     this.server = null;
+    this.asked = null;
   }
 
   private stopTimers(channel: Channel): void {
@@ -793,7 +859,8 @@ export class DiscordLink {
   private enqueue(channel: Channel, task: (surface: Surface) => Promise<void>): void {
     channel.queue = channel.queue.then(async () => {
       const surface = this.surface;
-      if (!surface) return;
+      // Nothing more is written once Catervas left the server, such as when it has a new owner.
+      if (!surface || !this.server) return;
       try {
         await task(surface);
       } catch (error) {

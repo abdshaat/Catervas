@@ -34,7 +34,7 @@ import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { store, useCatervas } from "./store";
 import { canWrite } from "./agentState";
-import { clock, HOLD_MS, insertSpoken, isShortcut, SHORTCUT } from "./voice";
+import { clock, HOLD_MS, insertSpoken, isShortcut, keepToldWhereVoiceGoes, SHORTCUT, toldWhereVoiceGoes, WHERE_VOICE_GOES } from "./voice";
 import { Button, Cato, onSinglePress, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
 import { PersonMark } from "./PersonMark";
 import { answeredWords, firstReaderWords, isShared } from "./people";
@@ -1142,6 +1142,10 @@ function Composer({
   const unset = !(useCatervas().voice?.ready ?? false);
   // Pressing the microphone before voice typing is set up says how to set it up.
   const [ask, setAsk] = useState(false);
+  // The browser's own recognition is there without a choice, so the first press says where the voice goes.
+  const inBrowser = (useCatervas().voice?.service ?? "browser") === "browser";
+  const [told, setTold] = useState(toldWhereVoiceGoes);
+  const untold = !unset && inBrowser && !told;
   const recorder = useVoiceInput({
     onStart: () => {
       base.current = {
@@ -1177,6 +1181,13 @@ function Composer({
       <VoiceLine
         recorder={recorder}
         ask={ask && unset}
+        tell={ask && untold}
+        onTold={() => {
+          keepToldWhereVoiceGoes();
+          setTold(true);
+          setAsk(false);
+          void recorder.start();
+        }}
         onCloseAsk={() => setAsk(false)}
         onSetUp={() => store.showPage("voice")}
       />
@@ -1292,7 +1303,7 @@ function Composer({
         <VoiceButton
           recorder={recorder}
           disabled={!writable}
-          unset={unset}
+          unset={unset || untold}
           onUnset={() => setAsk(true)}
         />
         {later && (
@@ -1432,7 +1443,7 @@ function VoiceButton({
 }: {
   recorder: Recorder;
   disabled?: boolean;
-  /** Voice typing has no speech service yet. */
+  /** Voice typing has no speech service yet, or the person was not told yet where the voice goes. */
   unset: boolean;
   onUnset: () => void;
 }) {
@@ -1519,12 +1530,17 @@ function VoiceButton({
 function VoiceLine({
   recorder,
   ask,
+  tell,
+  onTold,
   onCloseAsk,
   onSetUp,
 }: {
   recorder: Recorder;
   /** The microphone was pressed before voice typing was set up. */
   ask: boolean;
+  /** The microphone was pressed for the first time, so this says where the voice goes. */
+  tell: boolean;
+  onTold: () => void;
   onCloseAsk: () => void;
   onSetUp: () => void;
 }) {
@@ -1536,6 +1552,20 @@ function VoiceLine({
           To speak instead of typing, choose a speech service once. It then works in every agent&rsquo;s chat.
         </span>
         <Button onClick={onSetUp}>Set up voice typing</Button>
+        <Button variant="quiet" iconOnly aria-label="Dismiss" title="Dismiss" onClick={onCloseAsk}>
+          <X size={14} aria-hidden />
+        </Button>
+      </div>
+    );
+  }
+  if (tell) {
+    return (
+      <div role="status" className="notice mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-[13px]">
+        <span className="min-w-0 flex-1">{WHERE_VOICE_GOES}</span>
+        <Button variant="primary" onClick={onTold}>
+          Start speaking
+        </Button>
+        <Button onClick={onSetUp}>Choose another service</Button>
         <Button variant="quiet" iconOnly aria-label="Dismiss" title="Dismiss" onClick={onCloseAsk}>
           <X size={14} aria-hidden />
         </Button>

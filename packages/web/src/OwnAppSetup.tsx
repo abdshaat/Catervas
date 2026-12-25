@@ -203,6 +203,7 @@ function SetupWindow({ provider, signsIn, app }: { provider: AppProvider; signsI
 /** Settings' list of the person's own apps, to set one up before it is needed, change it or forget it. */
 export function OwnAppsList() {
   const { ownApps } = useCatervas();
+  useEffect(() => void store.loadOwnApps(), []);
   if (!ownApps) return <p className="text-[13px] text-ink-3">Reading…</p>;
   return (
     <ul className="divide-y divide-line" aria-label="Your own apps">

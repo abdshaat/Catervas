@@ -367,6 +367,10 @@ export class FakeDiscord {
     choose: async (serverId) => {
       if (this.handlers === handlers) this.chosen = serverId;
     },
+    ownerName: async (serverId) => {
+      const owner = this.servers.find((each) => each.id === serverId)?.ownerId;
+      return owner === undefined ? null : `Name of ${owner}`;
+    },
     stop: async () => {
       if (this.handlers === handlers) this.handlers = null;
     },
