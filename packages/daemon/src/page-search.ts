@@ -267,7 +267,7 @@ export interface PageTextHit {
   kind?: "design_system" | "sheet";
 }
 
-/** The most pages the command bar's search answers with (card kcard_c288074ce2). */
+/** The most pages the command bar's search answers with. */
 export const PAGE_TEXT_HITS = 8;
 
 /** What GET /api/groups/:id/pages/search answers: the best pages of a search, each with one line to show. */

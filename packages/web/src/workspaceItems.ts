@@ -3,8 +3,6 @@ import type { GroupView, WorkspaceItemSummary } from "@catervas/daemon";
 /** An artifact kept in a workspace, as the daemon lists it. */
 export type { WorkspaceItemSummary };
 
-export type WorkspaceItemKind = WorkspaceItemSummary["kind"];
-
 /** Items that open at /items/:id. A host without an item list returns null. */
 export function itemsOf(group: GroupView): WorkspaceItemSummary[] | null {
   return Array.isArray(group.items) ? group.items.filter((item) => item.kind === "page" || item.kind === "sheet") : null;

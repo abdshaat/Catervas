@@ -8,7 +8,7 @@ import {
   type BoardScope,
   type GoalState,
 } from "@catervas/core";
-import type { SqlDatabase, SqlValue } from "./sql.js";
+import type { SqlDatabase } from "./sql.js";
 import type { ExportRecord, ExportSettings } from "./workspace-exports.js";
 import type { DesignCommentRow, DesignEntryRow, DesignSectionRow, DesignSystemRow } from "./design-system.js";
 import type {
@@ -33,10 +33,7 @@ import type {
   TeamMessageRecord,
   TeamMessageRow,
   TeamStateRecord,
-  TeamTaskRecord,
-  TeamTaskRow,
   StoredMessageKind,
-  StoredTaskState,
 } from "./store.js";
 
 interface WorkspaceExportRow {
@@ -229,26 +226,6 @@ function toTeamMessage(row: TeamMessageRow): TeamMessageRecord {
     thread: row.thread ?? null,
     createdAt: row.created_at,
     deliveredAt: row.delivered_at,
-  };
-}
-
-function toTeamTask(row: TeamTaskRow): TeamTaskRecord {
-  return {
-    id: row.id,
-    groupId: row.group_id,
-    number: row.number,
-    title: row.title,
-    details: row.details,
-    fromId: row.from_id,
-    fromName: row.from_name,
-    toId: row.to_id,
-    toName: row.to_name,
-    state: row.state as StoredTaskState,
-    summary: row.summary,
-    reminded: row.reminded,
-    toSession: row.to_session,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
   };
 }
 
@@ -483,12 +460,6 @@ export class WorkspaceData {
     return this.db
       .prepare(`SELECT system_id, COUNT(*) AS count FROM design_systems_comments WHERE group_id = ? AND parent_id IS NULL AND state = 'open' GROUP BY system_id`)
       .all(groupId) as { system_id: string; count: number }[];
-  }
-
-  /** The design system an entry or a comment is in, or null when it is not in this workspace. */
-  designSystemOfEntry(groupId: string, entryId: string): string | null {
-    const row = this.db.prepare(`SELECT system_id FROM design_systems_entries WHERE group_id = ? AND id = ?`).get(groupId, entryId) as { system_id: string } | undefined;
-    return row?.system_id ?? null;
   }
 
   designSystemOfComment(groupId: string, commentId: string): string | null {
@@ -772,14 +743,6 @@ export class WorkspaceData {
         )
         .run(id, board, (last.position ?? -1) + 1);
       this.touchBoardOf(id, now);
-    });
-  }
-
-  /** Take a job's drawing off its whiteboard. The job itself stays as it is, and goes on running. */
-  removeDrawing(id: string, now: number): void {
-    this.db.transaction(() => {
-      this.touchBoardOf(id, now);
-      this.db.prepare(`DELETE FROM job_drawings WHERE job_id = ?`).run(id);
     });
   }
 
@@ -1084,15 +1047,6 @@ export class WorkspaceData {
       .run(id, ownerId, groupId, now, name, now);
   }
 
-  renameBoard(id: string, name: string): void {
-    this.db.prepare(`UPDATE boards SET name = ? WHERE id = ? AND group_id IS NOT NULL`).run(name, id);
-  }
-
-  /** Delete one of a workspace's whiteboards for good. The jobs drawn on it stay, no longer drawn anywhere. */
-  deleteBoard(id: string): void {
-    this.db.prepare(`DELETE FROM boards WHERE id = ? AND group_id IS NOT NULL`).run(id);
-  }
-
   /** A whiteboard, with its workflows, or null if there is no row for it. */
   getBoard(scope: BoardScope): BoardRecord | null {
     const id = boardId(scope);
@@ -1114,88 +1068,6 @@ export class WorkspaceData {
       version: row.version,
       updatedAt: row.updated_at,
     };
-  }
-
-  /**
-   * Save a whiteboard, replacing what was there. The notes, shapes and arrows
-   * are kept as one document. Each workflow on it is the drawing of a job:
-   * the job is changed to what is drawn, or made, switched off, when it is
-   * new. A job that is no longer drawn here only loses its drawing: it is
-   * neither deleted nor switched off. A workflow whose id belongs to a job of
-   * another workspace or agent, as on a copied whiteboard, becomes a new job
-   * with an id of its own. Gives back the boards that lost a drawing because
-   * a job drawn there is now drawn here, and the jobs that were changed or made.
-   *
-   * An agent's own board gets its row on its first save. A workspace's board
-   * is never made by saving, only by createBoard, so that a save sent late by
-   * another tab cannot bring back a board that was just deleted.
-   */
-  saveBoard(scope: BoardScope, ownerId: string, doc: BoardDoc): BoardRecord & { movedFrom: string[]; jobs: string[] } {
-    const now = Date.now();
-    const id = boardId(scope);
-    const { workflows, ...drawing } = doc;
-    const movedFrom: string[] = [];
-    const jobs: string[] = [];
-    this.db.transaction(() => {
-      let groupId: string | null = null;
-      if (scope.kind === "board") {
-        const changed = this.db
-          .prepare(`UPDATE boards SET doc = ?, version = version + 1, updated_at = ? WHERE id = ? AND group_id IS NOT NULL`)
-          .run(JSON.stringify(drawing), now, id).changes;
-        if (changed === 0) throw new Error(`There is no whiteboard ${id}.`);
-        groupId = (this.db.prepare(`SELECT group_id FROM boards WHERE id = ?`).get(id) as { group_id: string }).group_id;
-      } else {
-        this.db
-          .prepare(
-            `INSERT INTO boards (id, owner_id, group_id, agent_id, doc, version, updated_at, name, created_at)
-             VALUES (?, ?, NULL, ?, ?, 1, ?, 'Whiteboard', ?)
-             ON CONFLICT(id) DO UPDATE SET doc = excluded.doc, version = boards.version + 1,
-               updated_at = excluded.updated_at`,
-          )
-          .run(id, ownerId, scope.id, JSON.stringify(drawing), now, now);
-      }
-      const owner = groupId !== null ? { groupId } : { agentId: scope.id };
-      const before = new Set(
-        (this.db.prepare(`SELECT job_id FROM job_drawings WHERE board_id = ?`).all(id) as { job_id: string }[]).map((row) => row.job_id),
-      );
-      const kept = new Set<string>();
-      const find = this.db.prepare(`SELECT group_id, agent_id, spec FROM jobs WHERE id = ?`);
-      const drawnOn = this.db.prepare(`SELECT board_id FROM job_drawings WHERE job_id = ?`);
-      const place = this.db.prepare(
-        `INSERT INTO job_drawings (job_id, board_id, position) VALUES (?, ?, ?)
-         ON CONFLICT(job_id) DO UPDATE SET board_id = excluded.board_id, position = excluded.position`,
-      );
-      workflows.forEach((workflow, position) => {
-        let jobId = workflow.id;
-        const existing = find.get(jobId) as { group_id: string | null; agent_id: string | null; spec: string } | undefined;
-        const ours =
-          existing !== undefined && ("groupId" in owner ? existing.group_id === owner.groupId : existing.agent_id === owner.agentId);
-        if (existing !== undefined && !ours) {
-          do jobId = newJobId();
-          while (this.jobIdTaken(jobId));
-        }
-        const spec = JSON.stringify({ ...workflow, id: jobId });
-        if (ours) {
-          if (existing!.spec !== spec) {
-            this.db.prepare(`UPDATE jobs SET spec = ?, version = version + 1, updated_at = ? WHERE id = ?`).run(spec, now, jobId);
-            jobs.push(jobId);
-          }
-          const other = (drawnOn.get(jobId) as { board_id: string } | undefined)?.board_id;
-          if (other !== undefined && other !== id) {
-            movedFrom.push(other);
-            this.db.prepare(`UPDATE boards SET version = version + 1, updated_at = ? WHERE id = ?`).run(now, other);
-          }
-        } else {
-          this.insertJob({ id: jobId, ownerId, owner, workflow: { ...workflow, id: jobId }, effort: DEFAULT_JOB_EFFORT, enabled: false, now });
-          jobs.push(jobId);
-        }
-        place.run(jobId, id, position);
-        kept.add(jobId);
-      });
-      const undraw = this.db.prepare(`DELETE FROM job_drawings WHERE job_id = ? AND board_id = ?`);
-      for (const jobId of before) if (!kept.has(jobId)) undraw.run(jobId, id);
-    });
-    return { ...this.getBoard(scope)!, movedFrom, jobs };
   }
 
   /** A workspace's pictures, oldest first. */
@@ -1393,14 +1265,6 @@ export class WorkspaceData {
     return this.getItem(item.id)!;
   }
 
-  /**
-   * Put an item in another folder, or at the top with null. Its revision does
-   * not change, so an editor that has it open can still save.
-   */
-  moveItem(id: string, folderId: string | null): void {
-    this.db.prepare(`UPDATE workspace_items SET folder_id = ? WHERE id = ?`).run(folderId, id);
-  }
-
   /** A workspace's folders, by name; or every workspace's when none is named. */
   listFolders(groupId?: string): FolderRecord[] {
     const rows = (
@@ -1425,26 +1289,6 @@ export class WorkspaceData {
       )
       .run(folder.id, ownerId, folder.groupId, folder.parentId, folder.name, Date.now());
     return this.getFolder(folder.id)!;
-  }
-
-  updateFolder(id: string, name: string, parentId: string | null): void {
-    this.db.prepare(`UPDATE workspace_folders SET name = ?, parent_id = ? WHERE id = ?`).run(name, parentId, id);
-  }
-
-  /**
-   * Delete a folder, after first moving what it held into its parent, all at
-   * once so that nothing is ever left pointing at a folder that is gone.
-   * `renames` gives new names for folders that would otherwise share a name
-   * with one already in the parent.
-   */
-  deleteFolder(id: string, parentId: string | null, renames: Map<string, string>): void {
-    this.db.transaction(() => {
-      const rename = this.db.prepare(`UPDATE workspace_folders SET name = ? WHERE id = ?`);
-      for (const [childId, name] of renames) rename.run(name, childId);
-      this.db.prepare(`UPDATE workspace_folders SET parent_id = ? WHERE parent_id = ?`).run(parentId, id);
-      this.db.prepare(`UPDATE workspace_items SET folder_id = ? WHERE folder_id = ?`).run(parentId, id);
-      this.db.prepare(`DELETE FROM workspace_folders WHERE id = ?`).run(id);
-    });
   }
 
   /**
@@ -1576,14 +1420,6 @@ export class WorkspaceData {
     return this.teamMessage(id)!;
   }
 
-  /** The last message one agent sent another before the message given, or null. */
-  lastTeamMessage(fromId: string, toId: string, before: number): TeamMessageRecord | null {
-    const row = this.db
-      .prepare(`SELECT team_messages.*, (SELECT thread FROM team_message_threads WHERE message_id = team_messages.id) AS thread FROM team_messages WHERE from_id = ? AND to_id = ? AND id < ? AND state != 'failed' ORDER BY id DESC LIMIT 1`)
-      .get(fromId, toId, before) as TeamMessageRow | undefined;
-    return row ? toTeamMessage(row) : null;
-  }
-
   teamMessage(id: number): TeamMessageRecord | null {
     const row = this.db.prepare(`SELECT team_messages.*, (SELECT thread FROM team_message_threads WHERE message_id = team_messages.id) AS thread FROM team_messages WHERE id = ?`).get(id) as TeamMessageRow | undefined;
     return row ? toTeamMessage(row) : null;
@@ -1603,21 +1439,8 @@ export class WorkspaceData {
     );
   }
 
-  /** How many messages wait for each agent of a workspace. */
-  waitingTeamCounts(groupId: string): Map<string, number> {
-    const rows = this.db
-      .prepare(`SELECT to_id, COUNT(*) AS count FROM team_messages WHERE group_id = ? AND state = 'waiting' GROUP BY to_id`)
-      .all(groupId) as { to_id: string; count: number }[];
-    return new Map(rows.map((row) => [row.to_id, row.count]));
-  }
-
   setTeamMessageDelivered(id: number, sessionId: string, at: number): void {
     this.db.prepare(`UPDATE team_messages SET state = 'delivered', to_session = ?, delivered_at = ? WHERE id = ?`).run(sessionId, at, id);
-  }
-
-  /** Keep a message for the person to read without handing it to anyone. */
-  setTeamMessageNoted(id: number, at: number): void {
-    this.db.prepare(`UPDATE team_messages SET state = 'noted', delivered_at = ? WHERE id = ?`).run(at, id);
   }
 
   setTeamMessageFailed(id: number, reason: string): void {
@@ -1629,35 +1452,6 @@ export class WorkspaceData {
     return (this.db.prepare(`SELECT attempts FROM team_messages WHERE id = ?`).get(id) as { attempts: number } | undefined)?.attempts ?? 0;
   }
 
-  /** The newest messages of a workspace, newest first. */
-  recentTeamMessages(groupId: string, limit: number, before?: number): TeamMessageRecord[] {
-    return (
-      this.db
-        .prepare(`SELECT team_messages.*, (SELECT thread FROM team_message_threads WHERE message_id = team_messages.id) AS thread FROM team_messages WHERE group_id = ? AND id < ? ORDER BY id DESC LIMIT ?`)
-        .all(groupId, before ?? Number.MAX_SAFE_INTEGER, limit) as TeamMessageRow[]
-    ).map(toTeamMessage);
-  }
-
-  /** One page of a workspace's messages, newest first, after skipping the newer ones. */
-  teamMessagesPage(groupId: string, skip: number, limit: number): TeamMessageRecord[] {
-    return (
-      this.db.prepare(`SELECT team_messages.*, (SELECT thread FROM team_message_threads WHERE message_id = team_messages.id) AS thread FROM team_messages WHERE group_id = ? ORDER BY id DESC LIMIT ? OFFSET ?`).all(groupId, limit, skip) as TeamMessageRow[]
-    ).map(toTeamMessage);
-  }
-
-  /** How many messages the agents of a workspace have sent each other since a moment, not counting Catervas's own. */
-  teamMessagesSince(groupId: string, since: number): number {
-    return (
-      this.db
-        .prepare(`SELECT COUNT(*) AS count FROM team_messages WHERE group_id = ? AND from_id IS NOT NULL AND created_at >= ?`)
-        .get(groupId, since) as { count: number }
-    ).count;
-  }
-
-  countTeamMessages(groupId: string): number {
-    return (this.db.prepare(`SELECT COUNT(*) AS count FROM team_messages WHERE group_id = ?`).get(groupId) as { count: number }).count;
-  }
-
   /** Keep only the newest messages of a workspace. One that is still waiting is never removed. */
   trimTeamMessages(groupId: string, keep: number): void {
     this.db
@@ -1667,55 +1461,6 @@ export class WorkspaceData {
          )`,
       )
       .run(groupId, groupId, keep);
-  }
-
-  insertTeamTask(task: TeamTaskRecord, ownerId: string): void {
-    this.db
-      .prepare(
-        `INSERT INTO team_tasks (id, owner_id, group_id, number, title, details, from_id, from_name, to_id, to_name, state, summary, reminded, to_session, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        task.id,
-        ownerId,
-        task.groupId,
-        task.number,
-        task.title,
-        task.details,
-        task.fromId,
-        task.fromName,
-        task.toId,
-        task.toName,
-        task.state,
-        task.summary,
-        task.reminded,
-        task.toSession,
-        task.createdAt,
-        task.updatedAt,
-      );
-  }
-
-  saveTeamTask(task: TeamTaskRecord): void {
-    this.db
-      .prepare(`UPDATE team_tasks SET state = ?, summary = ?, reminded = ?, to_session = ?, updated_at = ? WHERE id = ?`)
-      .run(task.state, task.summary, task.reminded, task.toSession, task.updatedAt, task.id);
-  }
-
-  /** Move the tasks an agent holds from a conversation that is gone to another, or to none. */
-  moveTeamTasks(agentId: string, fromSession: string, toSession: string | null): void {
-    this.db.prepare(`UPDATE team_tasks SET to_session = ? WHERE to_id = ? AND to_session = ?`).run(toSession, agentId, fromSession);
-  }
-
-  teamTask(id: string): TeamTaskRecord | null {
-    const row = this.db.prepare(`SELECT * FROM team_tasks WHERE id = ?`).get(id) as TeamTaskRow | undefined;
-    return row ? toTeamTask(row) : null;
-  }
-
-  /** A workspace's tasks, newest first. */
-  teamTasks(groupId: string, limit = 500): TeamTaskRecord[] {
-    return (
-      this.db.prepare(`SELECT * FROM team_tasks WHERE group_id = ? ORDER BY number DESC LIMIT ?`).all(groupId, limit) as TeamTaskRow[]
-    ).map(toTeamTask);
   }
 
   // ---- wake-ups ----------------------------------------------------------
@@ -1735,39 +1480,6 @@ export class WorkspaceData {
   }
 
   // ---- what the team engine would otherwise keep only in memory -----------
-
-  /** The replies under way that the team engine is following, each by its agent and conversation. */
-  teamTurns(): { agentId: string; sessionId: string; sent: number; at: number; begun: boolean }[] {
-    return (
-      this.db.prepare(`SELECT agent_id, session_id, sent, at, begun FROM team_turns ORDER BY at`).all() as {
-        agent_id: string;
-        session_id: string;
-        sent: number;
-        at: number;
-        begun: number;
-      }[]
-    ).map((row) => ({ agentId: row.agent_id, sessionId: row.session_id, sent: row.sent, at: row.at, begun: row.begun === 1 }));
-  }
-
-  teamTurn(agentId: string, sessionId: string): { sent: number; at: number; begun: boolean } | null {
-    const row = this.db.prepare(`SELECT sent, at, begun FROM team_turns WHERE agent_id = ? AND session_id = ?`).get(agentId, sessionId) as
-      | { sent: number; at: number; begun: number }
-      | undefined;
-    return row ? { sent: row.sent, at: row.at, begun: row.begun === 1 } : null;
-  }
-
-  saveTeamTurn(agentId: string, sessionId: string, turn: { sent: number; at: number; begun: boolean }): void {
-    this.db
-      .prepare(
-        `INSERT INTO team_turns (agent_id, session_id, sent, at, begun) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (agent_id, session_id) DO UPDATE SET sent = excluded.sent, at = excluded.at, begun = excluded.begun`,
-      )
-      .run(agentId, sessionId, turn.sent, turn.at, turn.begun ? 1 : 0);
-  }
-
-  dropTeamTurn(agentId: string, sessionId: string): void {
-    this.db.prepare(`DELETE FROM team_turns WHERE agent_id = ? AND session_id = ?`).run(agentId, sessionId);
-  }
 
   dropTeamTurnsOf(agentId: string): void {
     this.db.prepare(`DELETE FROM team_turns WHERE agent_id = ?`).run(agentId);
@@ -1789,15 +1501,6 @@ export class WorkspaceData {
     this.db.prepare(`DELETE FROM team_handovers WHERE message_id = ?`).run(messageId);
   }
 
-  /** When something last happened in a team, or null if nothing has been noted. */
-  teamStir(groupId: string): number | null {
-    return (this.db.prepare(`SELECT at FROM team_stirs WHERE group_id = ?`).get(groupId) as { at: number } | undefined)?.at ?? null;
-  }
-
-  setTeamStir(groupId: string, at: number): void {
-    this.db.prepare(`INSERT INTO team_stirs (group_id, at) VALUES (?, ?) ON CONFLICT (group_id) DO UPDATE SET at = excluded.at`).run(groupId, at);
-  }
-
   /** The Discord channel of each workspace, by the workspace's id. */
   discordWorkspaceChannels(): Map<string, string> {
     const rows = this.db.prepare(`SELECT group_id, channel_id FROM discord_workspace_channels`).all() as {
@@ -1815,47 +1518,6 @@ export class WorkspaceData {
       )
       .run(groupId, channelId);
   }
-}
-
-
-
-/** The health checks of one maintained application: the job that runs them, Stop, and the last check. */
-export interface HealthState {
-  groupId: string;
-  applicationId: string;
-  jobId: string | null;
-  /** When a person stopped the checks, or null while they run. */
-  stoppedAt: number | null;
-  stoppedBy: string | null;
-  /** The scheduled wake-up of the last check that ran, from which the next check counts the missed ones. */
-  lastSlotAt: number | null;
-  lastSuccessAt: number | null;
-  /** The release the last check that got an answer saw. */
-  lastRelease: string | null;
-}
-
-interface HealthRow {
-  group_id: string;
-  application_id: string;
-  job_id: string | null;
-  stopped_at: number | null;
-  stopped_by: string | null;
-  last_slot_at: number | null;
-  last_success_at: number | null;
-  last_release: string | null;
-}
-
-function toHealthState(row: HealthRow): HealthState {
-  return {
-    groupId: row.group_id,
-    applicationId: row.application_id,
-    jobId: row.job_id,
-    stoppedAt: row.stopped_at,
-    stoppedBy: row.stopped_by,
-    lastSlotAt: row.last_slot_at,
-    lastSuccessAt: row.last_success_at,
-    lastRelease: row.last_release,
-  };
 }
 
 /** A workspace's board as its archive page reads it (board-left.ts). */

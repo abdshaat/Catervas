@@ -2,7 +2,6 @@ import {
   limitResetsAt,
   limitRestsUntil,
   MODEL_SOURCE_INFO,
-  MODEL_SOURCE_KINDS,
   modelKindOfKey,
   modelOrderProblem,
   pickModelSource,
@@ -325,8 +324,4 @@ export class ModelCenter {
 
 function article(name: string): string {
   return /^[AEIOUx]/.test(name) ? "an" : "a";
-}
-
-export function isModelKind(value: unknown): value is ModelSourceKind {
-  return typeof value === "string" && (MODEL_SOURCE_KINDS as readonly string[]).includes(value);
 }

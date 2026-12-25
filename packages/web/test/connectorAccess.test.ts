@@ -9,7 +9,6 @@ import {
   firstDayShown,
   markFirstDayShown,
   showsFirstDayNote,
-  countsWords,
   differentWords,
   loosenedBy,
   looseningQuestion,
@@ -41,7 +40,6 @@ describe("the words of the Access screen", () => {
   it("says what the agent may do, written from the levels", () => {
     const connector = gmail(category("Read mail", "allow"), category("Send mail", "ask"), category("Delete mail", "denied"));
     expect(accessSentence(connector)).toBe("Goes ahead by itself with Read mail. Asks before Send mail. Never allowed: Delete mail.");
-    expect(countsWords(connector)).toBe("3 categories: 1 at Always allow, 1 at Ask, 1 Denied");
   });
 
   it("says that Ask runs without asking for an agent set to Allow everything, and Denied still refuses", () => {
@@ -51,7 +49,6 @@ describe("the words of the Access screen", () => {
 
   it("says when Catervas has seen no tools yet", () => {
     expect(accessSentence(gmail())).toMatch(/has not seen this connector's tools yet/);
-    expect(countsWords(gmail())).toBe("No categories yet");
   });
 
   it("shows one level for the whole connector only when every category has it", () => {

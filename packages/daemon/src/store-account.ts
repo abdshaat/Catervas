@@ -19,8 +19,6 @@ import type {
   HarnessAccount,
 } from "./store.js";
 
-
-
 /**
  * Account data: what belongs to the person and lists their workspaces, rather than to one workspace or one
  * agent. These are the connectors and named accounts of the shelf, and the workspaces themselves. On one machine it
@@ -65,14 +63,6 @@ export class AccountData {
          ON CONFLICT(id) DO UPDATE SET login = excluded.login, detail = excluded.detail`,
       )
       .run(account.id, account.login, JSON.stringify(account), Date.now());
-  }
-
-  /** Saved accounts for harnesses: a key or long-lived sign-in that any number of agents may use. */
-  listHarnessAccounts(): HarnessAccount[] {
-    const rows = this.db
-      .prepare(`SELECT detail FROM accounts WHERE kind = 'harness' ORDER BY created_at`)
-      .all() as { detail: string }[];
-    return rows.map((row) => JSON.parse(row.detail) as HarnessAccount);
   }
 
   saveHarnessAccount(account: HarnessAccount): void {
@@ -143,12 +133,6 @@ export class AccountData {
   /** A person by their id. */
   person(id: string): PersonRecord | undefined {
     const row = this.db.prepare(`SELECT * FROM people WHERE id = ?`).get(id) as PersonRow | undefined;
-    return row && personOf(row);
-  }
-
-  /** A person by their email address. */
-  personByEmail(email: string): PersonRecord | undefined {
-    const row = this.db.prepare(`SELECT * FROM people WHERE email = ?`).get(sameEmail(email)) as PersonRow | undefined;
     return row && personOf(row);
   }
 

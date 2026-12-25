@@ -1,16 +1,8 @@
 import {
   ChevronRight,
-  FileText,
-  Home as HomeIcon,
-  Inbox as InboxIcon,
   LoaderCircle,
-  MessagesSquare,
-  Moon,
   Play,
-  Search,
-  Settings as SettingsIcon,
   Square,
-  Sun,
   X,
   Menu as MenuIcon,
 } from "lucide-react";
@@ -20,7 +12,7 @@ import { updateRuns } from "./updateNoticeLogic";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { pending, watchRequests } from "./requestProgress";
 import { useFadeOnChange, useSlidingPill } from "./motion";
-import type { AgentView, DeletedPage, GroupView } from "@catervas/daemon";
+import type { AgentView, DeletedPage, GroupView, SkillCatalogEntry, SkillInfo } from "@catervas/daemon";
 import { Chat } from "./Chat";
 import { CommandBar } from "./CommandBar";
 import { ConversationBar } from "./Conversations";
@@ -43,18 +35,16 @@ import { Library } from "./Library";
 import { AgentMenuButton, AGENT_TAB_ICONS } from "./Menu";
 import { agentTabsFor, AGENT_TAB_LABELS, onAgentTabWanted, type AgentTab } from "./agentTabs";
 import { ItemMenu } from "./ItemMenu";
-import { COMMAND_KEY, waitingCount } from "./Rail";
-import { Connectors, Settings } from "./Settings";
+import { waitingCount } from "./Rail";
+import { Settings } from "./Settings";
 import { AgentJobsView } from "./JobsView";
 import { LoopsView } from "./LoopsView";
 import { SkillsPage } from "./Skills";
 import { startWords } from "./startWords";
 import { store, useCatervas, type SettingsSection } from "./store";
 import { Terminal } from "./Terminal";
-import { setThemeChoice, useThemeChoice } from "./theme";
-import { Button, buttonClass, LogoLockup, LogoMark, PageHeader, Seal, StatusPill, statusOf, useHarnessName, type Status } from "./ui";
+import { Button, LogoLockup, LogoMark, Seal, StatusPill, statusOf, type Status } from "./ui";
 import { needsSignIn } from "./chatLogic";
-import { HarnessLogo } from "./InstallPrograms";
 import { Welcome } from "./Welcome";
 import { isChanging } from "./agentState";
 import { AgentsOverview } from "./AgentsOverview";
@@ -350,7 +340,6 @@ export function App() {
             section={state.globalSection}
             agents={state.agents}
             groups={state.groups}
-            harnesses={state.harnesses}
             github={state.github}
             space={spaceGroupId}
             alwaysBack={noRail}
@@ -371,8 +360,6 @@ export function App() {
             tab={agentTab}
             onTab={(tab) => store.showAgentTab(tab)}
             onBack={() => setNarrow("list")}
-            connectors={state.connectors}
-            catalog={state.catalog}
           />
         ) : state.page === "agents" && !noAgents ? (
           <AgentsOverview agents={agentsHere} onOpen={openAgent} onBack={() => setNarrow("list")} />
@@ -470,7 +457,6 @@ function useRailHidden(): [boolean, (hidden: boolean) => void] {
     },
   ];
 }
-
 
 function Notice({ title, body }: { title: string; body: string }) {
   return (
@@ -636,15 +622,11 @@ function AgentPage({
   tab,
   onTab: setTab,
   onBack,
-  connectors,
-  catalog,
 }: {
   onBack: () => void;
-  connectors: React.ComponentProps<typeof Settings>["connectors"];
-  catalog: React.ComponentProps<typeof Settings>["catalog"];
   restartWaiting: boolean;
-  skills: React.ComponentProps<typeof Settings>["skills"];
-  skillCatalog: React.ComponentProps<typeof Settings>["skillCatalog"];
+  skills: SkillInfo[];
+  skillCatalog: SkillCatalogEntry[];
   /** The open tab, kept by the page above so Settings can lead to the Skills tab. */
   tab: Tab;
   onTab: (tab: Tab) => void;
@@ -654,7 +636,6 @@ function AgentPage({
   events: React.ComponentProps<typeof Chat>["events"];
 }) {
   const tabs = useRef<HTMLDivElement>(null);
-  const harnessName = useHarnessName();
   const picked = () => setTab("chat");
   const { offers } = useCatervas();
   // The Terminal tab left the header with the redesign of 16 December 2026 (the owner's decision of 28 November that
@@ -793,7 +774,6 @@ function AgentPage({
                 sessions={sessions}
                 sessionId={sessionId}
                 events={events}
-                onOpenSettings={(section) => store.openSettings(agent.id, section)}
               />
             </>
           )}
@@ -841,9 +821,6 @@ function CustomizePage({
       askedAt={ask.n}
       confirmDelete={ask.confirmDelete}
       toolchains={state.toolchains}
-      connectors={state.connectors}
-      skills={state.skills}
-      skillCatalog={state.skillCatalog}
       catalog={state.catalog}
       github={state.github}
       restartWaiting={restartWaiting}
@@ -852,7 +829,6 @@ function CustomizePage({
     />
   );
 }
-
 
 /**
  * The page a person with no workspace sees: the quick start, or the longer page that asks for the project's name, kind

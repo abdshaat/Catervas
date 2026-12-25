@@ -7,7 +7,7 @@ import type { CodemapSource } from "./github-source.js";
 import { parseFiles, readFromWire, slimRead, type RepositoryRead } from "./read.js";
 
 /*
- * "Build the code map" of one repository that the workspace connects (task kcard_ba01fb968f). Catervas reads the
+ * "Build the code map" of one repository that the workspace connects. Catervas reads the
  * repository at the tip of the base branch that the project description names, parses it with no model, and saves the
  * index and the "Structure" part of each area's note, each with the commit it describes. The agents' items in "Notes" stay
  * as they are. The job context-codemap-check (a later task) calls `build` after each merge.
@@ -156,7 +156,7 @@ export class CodemapBuilder {
     const source = this.host.source(accountId);
     const commit = await source.commitOf(repository, branch);
     // buildCodemap gets the slim read: the file list, the manifests' text and the parsed names, checked by readFromWire.
-    const { files, parsed } = readFromWire(slimRead(await this.read(accountId, repository, commit, source)));
+    const { files, parsed } = readFromWire(slimRead(await this.read(repository, commit, source)));
 
     const indexBudget = this.indexBudget(groupId, repository, connectedCount);
     const noteLimit = belowCleanup(this.limits.files["codemap-note"], this.limits);
@@ -207,7 +207,7 @@ export class CodemapBuilder {
   }
 
   /** The files of `commit` and what the parser read in them. */
-  private async read(accountId: string, repository: string, commit: string, source: CodemapSource): Promise<RepositoryRead> {
+  private async read(repository: string, commit: string, source: CodemapSource): Promise<RepositoryRead> {
     if (!this.host.parser) throw new CatervasError(500, "This Catervas has no parser for the code map.");
     const files = await source.files(repository, commit);
     // Parsing runs on the daemon's one thread, so other work gets a turn between every few files.

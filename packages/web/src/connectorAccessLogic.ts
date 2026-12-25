@@ -53,25 +53,6 @@ function levelsOf(connector: AccessConnectorView): AccessLevel[] {
   return connector.categories.map((category) => category.level);
 }
 
-/** How many categories are at each level. */
-export function countsOf(connector: AccessConnectorView): Record<AccessLevel, number> {
-  const counts: Record<AccessLevel, number> = { denied: 0, ask: 0, allow: 0 };
-  for (const level of levelsOf(connector)) counts[level] += 1;
-  return counts;
-}
-
-/** The counts read as words, for a screen reader: "2 categories at Always allow, 1 at Ask, 1 Denied". */
-export function countsWords(connector: AccessConnectorView): string {
-  const counts = countsOf(connector);
-  const parts: string[] = [];
-  if (counts.allow > 0) parts.push(`${counts.allow} at Always allow`);
-  if (counts.ask > 0) parts.push(`${counts.ask} at Ask`);
-  if (counts.denied > 0) parts.push(`${counts.denied} Denied`);
-  if (parts.length === 0) return "No categories yet";
-  const total = connector.categories.length;
-  return `${total} ${total === 1 ? "category" : "categories"}: ${parts.join(", ")}`;
-}
-
 /**
  * The sentence that says what the agent may do with a connector, written from the levels so that it always matches
  * them. For an agent set to Allow everything, Ask runs without asking.

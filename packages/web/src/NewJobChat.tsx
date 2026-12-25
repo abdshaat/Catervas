@@ -347,7 +347,6 @@ function JobConversation({
           sessionId={started.sessionId}
           events={events}
           embedded
-          onOpenSettings={(section) => store.openSettings(agent.id, section)}
         />
       </section>
       <JobSteps owner={owner} members={members} detail={detail} settings={started.settings} problem={fixProblem} fixed={fixedNote} />

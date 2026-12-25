@@ -26,12 +26,3 @@ export function stepWorkspace(ids: string[], moved: string, step: -1 | 1): strin
   if (from === -1 || to < 0 || to >= ids.length) return ids;
   return moveWorkspace(ids, moved, ids[to]!, step === 1 ? "after" : "before");
 }
-
-/** Whether a drop would change nothing, so the line that shows where it lands is not drawn. */
-export function dropChangesNothing(ids: string[], moved: string, target: string, place: DropPlace): boolean {
-  const next = moveWorkspace(ids, moved, target, place);
-  return next.every((id, index) => id === ids[index]);
-}
-
-/** The kind of data a dragged workspace carries, so that a drop of anything else is ignored. */
-export const WORKSPACE_DRAG_TYPE = "application/x-catervas-workspace";

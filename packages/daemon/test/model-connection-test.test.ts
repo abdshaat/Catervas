@@ -4,7 +4,7 @@ import type { HttpFetch, ModelCenterView } from "@catervas/core";
 import type { GroupView } from "../src/index.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
-// The Model center's connection test (MVP epic, card kcard_f6982c9a1b) against a fixture maker, and the refusal of
+// The Model center's connection test against a fixture maker, and the refusal of
 // an agent's own model credentials through direct requests.
 const GOOD = "sk-ant-api03-fixture-good-key-0000AAAA";
 // A second good key, which only the isolation test holds, so that no earlier test's agent holds it too.

@@ -9,7 +9,7 @@ import { FakeGoogle } from "./fakes.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 /*
- * The Search Console connector (card kcard_0366a13b5e): Catervas answers an agent's Search Console tools itself, with
+ * The Search Console connector: Catervas answers an agent's Search Console tools itself, with
  * the sign-in of the workspace that holds the connector, against a stand-in for Google.
  */
 

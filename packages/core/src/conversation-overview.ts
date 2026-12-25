@@ -27,9 +27,6 @@ export interface ConversationOverview {
   skills: string[];
 }
 
-/** The events the overview reads; every other kind can be left out when they are fetched. */
-export const OVERVIEW_EVENT_TYPES = ["tool.call", "tool.update", "item.changed", "file.given", "message.delta"] as const;
-
 /** Catervas's own connectors, which are how agents reach Catervas and are not counted as connectors used. */
 const OWN_CONNECTOR = /^catervas-/;
 

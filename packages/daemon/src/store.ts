@@ -1,8 +1,5 @@
-import { randomBytes } from "node:crypto";
-import fs from "node:fs";
 import { SheetStore } from "./sheet-store.js";
 import { PageStore } from "./page-store.js";
-import type { GitHubAccount } from "./github.js";
 import type { SessionRemote } from "./remote.js";
 import { openSqliteFile, type SqlDatabase } from "./sql.js";
 import { AccountData } from "./store-account.js";
@@ -16,15 +13,10 @@ import {
   AgentSpec,
   BoardDoc,
   Workflow,
-  ConnectorConfig,
-  GroupSpec,
-  type AgentEvent,
   type AgentState,
   type BoardScope,
   type HarnessOption,
-  type StoredEvent,
   type GoalState,
-  withAutomaticModel,
 } from "@catervas/core";
 
 /** A key or long-lived sign-in for a harness, saved once under a name. The key itself is in the vault. */
@@ -1129,9 +1121,9 @@ const MIGRATIONS: string[] = [
      what TEXT NOT NULL
    );
    CREATE INDEX IF NOT EXISTS visibility_spend_group ON visibility_spend(group_id, at);`,
-  // What each workspace's agents did, and as which account (card kcard_0ccf1ad774,
-  // 5 December 2026): pages and cards they changed, the services they used and their pushes to GitHub. Written when
-  // each action happens; the newest few thousand of each workspace are kept.
+  // What each workspace's agents did, and as which account (5 December 2026): pages and cards they changed, the
+  // services they used and their pushes to GitHub. Written when each action happens; the newest few thousand of each
+  // workspace are kept.
   `CREATE TABLE IF NOT EXISTS workspace_activity (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
@@ -1147,8 +1139,8 @@ const MIGRATIONS: string[] = [
      session_id TEXT
    );
    CREATE INDEX IF NOT EXISTS workspace_activity_group ON workspace_activity(group_id, id);`,
-  // What each workspace's agents spent on model use, by month, as the agent programs report it (card kcard_b5862c31bc,
-  // 6 December 2026), and the running total each conversation last reported, to work out each reply's part.
+  // What each workspace's agents spent on model use, by month, as the agent programs report it (6 December 2026), and
+  // the running total each conversation last reported, to work out each reply's part.
   `CREATE TABLE IF NOT EXISTS workspace_spending (
      group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
      agent_id TEXT NOT NULL,
@@ -1335,14 +1327,14 @@ const MIGRATIONS: string[] = [
      PRIMARY KEY (job_id, connector, category)
    );`,
   // The record of a workspace's agents' actions names, for a page an agent changed, the page's version just before the
-  // change, so that the person can open it (card kcard_401b4c21ac, 6 December 2026). A table of its own rather than a
+  // change, so that the person can open it (6 December 2026). A table of its own rather than a
   // column, so that the step makes a table only when it is missing, as every step since the early ones does.
   `CREATE TABLE IF NOT EXISTS workspace_activity_versions (
      activity_id INTEGER PRIMARY KEY REFERENCES workspace_activity(id) ON DELETE CASCADE,
      group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
      version_before INTEGER NOT NULL
    );`,
-  // The Design System app under Apps (card kcard_25bc602712, 7 December 2026): one design system for each workspace.
+  // The Design System app under Apps (7 December 2026): one design system for each workspace.
   // A section keeps its notes and, for the Overview and the communication style, its fields; an entry is one colour,
   // text style, component, mockup, asset or other item of a section; a comment sits on an entry or a section.
   `CREATE TABLE IF NOT EXISTS design_system_sections (
@@ -1391,7 +1383,7 @@ const MIGRATIONS: string[] = [
      person_name TEXT NOT NULL,
      on_at INTEGER NOT NULL
    );`,
-  // A library of design systems (owner, 7 December 2026, card kcard_9687894a43): a workspace holds several design
+  // A library of design systems (owner, 7 December 2026): a workspace holds several design
   // systems, each with its own twelve sections. The rows of each live in tables keyed by the design system. What a
   // workspace kept in the tables of the step above becomes its first design system, with an id made from the
   // workspace's, so that the step makes no second copy when it runs again; those tables are then left empty.
@@ -1668,7 +1660,7 @@ const MIGRATIONS: string[] = [
      (SELECT id FROM workspace_activity WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design'));
    DELETE FROM workspace_activity WHERE item_id IN (SELECT id FROM workspace_items WHERE kind = 'design');
    DELETE FROM workspace_items WHERE kind = 'design';`,
-  // The software factory's runs (MVP epic, card kcard_a1c469168f): one row for each run of an agent from an approved spec,
+  // The software factory's runs: one row for each run of an agent from an approved spec,
   // holding the validated record as JSON, and a table of the evidence of each run, so that evidence is listed
   // without reading the run. Both are the workspace's own, and a workspace's rows go with it.
   `CREATE TABLE IF NOT EXISTS factory_runs (
@@ -1690,17 +1682,17 @@ const MIGRATIONS: string[] = [
      last_check_at INTEGER,
      PRIMARY KEY (group_id, application_id)
    );`,
-  // The plan of a software factory epic (card kcard_42d4c62df9): the spec's requirements and which task covers which,
+  // The plan of a software factory epic: the spec's requirements and which task covers which,
   // as the validated record. It goes with its epic.
   // It is kept by the epic's card id, as the other tables of a card are, so that a move carries it with the epic.
   `CREATE TABLE IF NOT EXISTS factory_plans (
      card_id TEXT PRIMARY KEY REFERENCES kanban_cards(id) ON DELETE CASCADE,
      data TEXT NOT NULL
    );`,
-  // The Context center (epic kcard_00f632befa): each workspace's context files for its agents, their versions, the items of
+  // The Context center: each workspace's context files for its agents, their versions, the items of
   // the memory and the notes, and the changes agents propose. The statements are in context/schema.ts.
   CONTEXT_TABLES_STEP_SQL,
-  // The health checks of maintained applications (MVP epic, card kcard_1fe3900834). factory_health holds, for each
+  // The health checks of maintained applications. factory_health holds, for each
   // policy, the job that runs its checks, whether a person stopped them, and the scheduled wake-up of the last check,
   // from which the next check counts the wake-ups that were missed. factory_observations keeps what each check saw
   // and each gap, and only checks that ran are pruned, so that gaps stay; factory_incidents groups failed checks by application, release and symptom, and the unique index
@@ -1738,7 +1730,7 @@ const MIGRATIONS: string[] = [
    );
    CREATE UNIQUE INDEX IF NOT EXISTS factory_incidents_open ON factory_incidents(group_id, application_id, release, symptom) WHERE state = 'open';
    CREATE INDEX IF NOT EXISTS factory_incidents_app ON factory_incidents(group_id, application_id, last_at);`,
-  // The repairs of deployed regressions (MVP epic, card kcard_488bb74605): one row for each repair, and the unique
+  // The repairs of deployed regressions: one row for each repair, and the unique
   // index keeps one repair for each incident, so that a repeated alert or a second start gives the same repair back.
   `CREATE TABLE IF NOT EXISTS factory_repairs (
      id TEXT PRIMARY KEY,
@@ -1751,7 +1743,7 @@ const MIGRATIONS: string[] = [
    );
    CREATE UNIQUE INDEX IF NOT EXISTS factory_repairs_incident ON factory_repairs(group_id, incident_id);
    CREATE INDEX IF NOT EXISTS factory_repairs_app ON factory_repairs(group_id, application_id, updated_at);`,
-  // The improvements of a maintained application against its policy's targets (MVP epic, card kcard_9871f621fb): one
+  // The improvements of a maintained application against its policy's targets: one
   // row for each target of each policy revision, so that approving the same policy again gives the same rows back.
   `CREATE TABLE IF NOT EXISTS factory_improvements (
      id TEXT PRIMARY KEY,
@@ -1765,7 +1757,7 @@ const MIGRATIONS: string[] = [
    );
    CREATE UNIQUE INDEX IF NOT EXISTS factory_improvements_target ON factory_improvements(group_id, application_id, target_id, policy_revision);
    CREATE INDEX IF NOT EXISTS factory_improvements_app ON factory_improvements(group_id, application_id, updated_at);`,
-  // The rollouts of maintained applications to their test environment (MVP epic, card kcard_37a2fcc3ec): one row for
+  // The rollouts of maintained applications to their test environment: one row for
   // each delivered change rolled out, and one for each recovery of a failed rollout, so a second start gives it back.
   `CREATE TABLE IF NOT EXISTS factory_deployments (
      id TEXT PRIMARY KEY,
@@ -2163,7 +2155,7 @@ export type JobRunState = "waiting" | "running" | "asking" | "done" | "failed" |
 /** How a run began. "email" is only in the history of runs from before email left Catervas (16 December 2026). */
 export type JobRunTrigger = "schedule" | "catch-up" | "manual" | "email" | "card" | "pull-request-comment";
 
-/** The card that started a run of a job that wakes each time a card lands in a column (card kcard_716c18fa97). */
+/** The card that started a run of a job that wakes each time a card lands in a column. */
 export interface JobRunCard {
   id: string;
   title: string;
@@ -2171,7 +2163,7 @@ export interface JobRunCard {
 }
 
 /**
- * The pull request comments that started a run of a job that wakes for such comments (card kcard_716c18fa97): the new
+ * The pull request comments that started a run of a job that wakes for such comments: the new
  * comments on one pull request that one look at GitHub found, such as the comments of one review.
  */
 export interface JobRunPullRequestComment {
@@ -2449,8 +2441,6 @@ export interface JobSqlRow {
 /** A message between teammates, or one Catervas itself sent an agent about its team. */
 /** What a saved message is. Only "notice" is still written; the others were sent between the agents of a team. */
 export type StoredMessageKind = "message" | "task" | "report" | "notice";
-/** How a task stood, from when the agents of a workspace handed each other tasks. */
-export type StoredTaskState = "open" | "done" | "blocked" | "cancelled";
 
 export interface TeamMessageRecord {
   /** Numbered in the order they were sent, across every workspace. */
@@ -2493,33 +2483,6 @@ export interface TeamMessageRecord {
   deliveredAt: number | null;
 }
 
-/** A piece of work one agent handed to another, kept until it is reported. */
-export interface TeamTaskRecord {
-  id: string;
-  groupId: string;
-  /** Counted from 1 within the workspace; agents and the person name a task by it. */
-  number: number;
-  title: string;
-  details: string;
-  fromId: string;
-  fromName: string;
-  toId: string;
-  toName: string;
-  state: StoredTaskState;
-  /** What its holder last said about it. */
-  summary: string;
-  /**
-   * 0: nobody was reminded. 1: its holder was reminded to report it. 2: whoever
-   * handed it out was told it went unreported. 3: its holder has said how far it
-   * is, so it is not reminded again.
-   */
-  reminded: number;
-  /** The holder's conversation it was delivered into. */
-  toSession: string | null;
-  createdAt: number;
-  updatedAt: number;
-}
-
 /** What changes by itself while a team works. */
 export interface TeamStateRecord {
   groupId: string;
@@ -2560,24 +2523,6 @@ export interface TeamMessageRow {
   thread: string | null;
   created_at: number;
   delivered_at: number | null;
-}
-
-export interface TeamTaskRow {
-  id: string;
-  group_id: string;
-  number: number;
-  title: string;
-  details: string;
-  from_id: string;
-  from_name: string;
-  to_id: string;
-  to_name: string;
-  state: string;
-  summary: string;
-  reminded: number;
-  to_session: string | null;
-  created_at: number;
-  updated_at: number;
 }
 
 /** Where a table's rows will live once Catervas also runs in the cloud. */
@@ -2891,4 +2836,3 @@ for (const [field, part] of [
     });
   }
 }
-

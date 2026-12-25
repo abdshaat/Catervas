@@ -5,7 +5,7 @@ import { replyCheckpoints } from "../src/chatSteps.js";
 import { modelWords, subagentLetter, subagentThread, subagentsOf, took } from "../src/subagents.js";
 
 // The owner asked on 15 December 2026 for the subagents of a conversation in the Progress panel, each opening its own
-// thread beside the chat (card kcard_e92066c12f). The events are those Catervas stores for Claude Code's Agent tool.
+// thread beside the chat. The events are those Catervas stores for Claude Code's Agent tool.
 
 function history(events: AgentEvent[], session = "s1"): StoredEvent[] {
   return events.map((event, index) => ({ seq: index + 1, sessionId: session, ts: 1_000 * (index + 1), event }));
@@ -188,7 +188,7 @@ describe("the main chat and its subagents", () => {
   });
 });
 
-// Round 2 (owner, 16 December 2026, card kcard_f47c6ac7d5): a Cato helper as the adapter now reports it, a letter for
+// Round 2 (owner, 16 December 2026): a Cato helper as the adapter now reports it, a letter for
 // each subagent, and the model each runs on.
 describe("a Cato helper and telling subagents apart", () => {
   const cato = (end: AgentEvent[]): AgentEvent[] => [

@@ -29,10 +29,9 @@ import {
   type ContextListView,
   type Draft,
 } from "../src/ContextCenter";
-import { ALL_TABS } from "../src/tabRow";
 import { placeAt } from "../src/address";
 
-// The Context center screen (task kcard_15ba525201): the files Cato reads, the editor with its size against the
+// The Context center screen: the files Cato reads, the editor with its size against the
 // limit, the versions, the waiting proposals with approve and refuse, old code map notes and the repeat count.
 const plain = (html: string) => html.replaceAll("&#x27;", "'").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 const words = (html: string) => plain(html).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
@@ -116,7 +115,6 @@ const editor = (props: Partial<Parameters<typeof FileEditorView>[0]> & { file: C
 
 describe("the Context center tab", () => {
   it("is a workspace tab at /workspaces/:id/context", () => {
-    expect(ALL_TABS).toContain("context");
     expect(placeAt("/workspaces/grp_1/context")).toEqual({ page: "groups", groupId: "grp_1", tab: "context" });
   });
 });

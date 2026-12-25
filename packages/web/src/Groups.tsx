@@ -3,7 +3,7 @@ import { Archive, ShieldCheck, Bot, ChevronRight, Clock, Layers, Plus, Share2, T
 import { NewArtifactButton, PagesDashboard } from "./PagesDashboard";
 import { SettledView } from "./Settled";
 import { useState } from "react";
-import { useFadeOnChange, useSlidingPill } from "./motion";
+import { useFadeOnChange } from "./motion";
 import type {
   AgentView,
   CatalogEntry,
@@ -17,13 +17,13 @@ import type {
 import { GoalPanel } from "./GoalPanel";
 import { ConnectorAccess, FirstDayHomeNote } from "./ConnectorAccess";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
-import { Panel, PanelEmpty, RecentList, SharedAccess, StateBar, usePeek } from "./Dashboard";
+import { Panel, PanelEmpty, SharedAccess, StateBar, usePeek } from "./Dashboard";
 import { AgentListRow } from "./Home";
 import { HomeHero } from "./HomePrompt";
 import { PageMark } from "./PageMark";
 import { ArtifactsSymbol, ConnectorsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
-import { ago, groupJobCount, recentActivity, recentConversations, runningCount, type RecentEntry } from "./overview";
-import { NewAgent, WorkspaceMark, WorkspaceMenu } from "./Rail";
+import { ago, groupJobCount, recentActivity, recentConversations, type RecentEntry } from "./overview";
+import { NewAgent, WorkspaceMenu } from "./Rail";
 import { SETTINGS_TABS } from "./Sidebar";
 import { stepWorkspace } from "./workspaceOrder";
 import { artifactsOf, itemsOf, itemLabel, recentItems, recentWord, type WorkspaceItemSummary } from "./workspaceItems";
@@ -186,7 +186,6 @@ export function Groups({
   );
 }
 
-
 /**
  * One workspace's page. The overview comes first:
  * its agents and how they are doing, its jobs, what it shares and its newest
@@ -234,7 +233,6 @@ function Workspace({
   const groupPeople = people[group.id];
   const jobs = useListedJobs([group], []);
   const jobCount = groupJobCount(jobStatuses, group.id);
-  const recent = recentConversations(members, sessions, 6);
   const recentEntries = recentActivity(artifacts, recentConversations(members, sessions, 20), 5);
   const [hiddenCards, setHiddenCards] = useHiddenCards();
   useWorkspacePins(group);
@@ -276,15 +274,6 @@ function Workspace({
     return next === order ? undefined : () => void store.reorderGroups(next);
   };
   const placeLabel = tab === "overview" ? "Home" : tab === "settled" ? "Settled" : (tabs.find((each) => each.id === tab)?.label ?? "Home");
-  const running = runningCount(members);
-  const facts = [
-    offers.agents ? `${members.length} ${members.length === 1 ? "agent" : "agents"}` : null,
-    members.length > 0 ? `${running} running` : null,
-    jobCount > 0 ? `${jobCount} ${jobCount === 1 ? "job" : "jobs"}` : null,
-    artifacts.length > 0 ? `${artifacts.length} ${artifacts.length === 1 ? "artifact" : "artifacts"}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
   return (
     <main className="fade-in flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* One thin header, as in the redesign of 16 December 2026: where the person is, and the place's own actions.
@@ -378,7 +367,7 @@ function Workspace({
                 .filter((card) => !hiddenCards.includes(card))
                 .map((card) => (
                   <div key={card} className="grid min-w-0">
-                    {card === "waiting" && <WaitingCard members={members} groupId={group.id} />}
+                    {card === "waiting" && <WaitingCard members={members} />}
                     {card === "pinned" && <PinnedCard group={group} />}
                     {card === "agents" && (
                 <Panel

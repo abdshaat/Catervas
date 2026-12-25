@@ -6,7 +6,7 @@ import { FakeService } from "./fakes.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
- * Card kcard_0ccf1ad774: each workspace keeps a record of what its agents did, and as which account, so that a person
+ * Each workspace keeps a record of what its agents did, and as which account, so that a person
  * can see, and show a client, that the workspace's agent worked only with this workspace's own things.
  */
 let client: Client;
@@ -59,7 +59,7 @@ describe("the record of what a workspace's agents did", () => {
 });
 
 /*
- * Card kcard_401b4c21ac: the record also names the account an agent used on other services, where the service said
+ * The record also names the account an agent used on other services, where the service said
  * who signed in, and links each page change to the page's version just before it.
  */
 describe("the accounts and earlier versions the record names", () => {
