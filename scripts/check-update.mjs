@@ -75,6 +75,8 @@ try {
 
   told("an update to a good release, with an agent that runs");
   publish("99.0.1");
+  // Git leaves the ignored folders of a package that a release removed, as in every copy from before 0.1.10.
+  fs.mkdirSync(path.join(copy, "packages", "gone", "node_modules"), { recursive: true });
   newest = "99.0.1";
   must("scripts/update.sh ends well", (await later("bash", ["scripts/update.sh"], copy)) === 0);
   must("Catervas 99.0.1 runs", versionThatRuns() === "99.0.1");

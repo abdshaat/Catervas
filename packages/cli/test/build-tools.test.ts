@@ -87,6 +87,20 @@ describe.runIf(LINUX)("the tools that Catervas is built with", () => {
     expect(build()).toMatchObject({ code: 0, pnpm: ["install", "clean", "build"] });
   });
 
+  it("builds in a folder that still holds the libraries of a package that left Catervas", () => {
+    // Git leaves the ignored node_modules behind when a release removes a package. Such a folder stopped the update to
+    // 0.1.13 (25 December 2026).
+    for (const name of ["python3", "make", "g++"]) program(name);
+    fs.copyFileSync(path.join(REPOSITORY, "scripts", "build-key.mjs"), path.join(dir, "scripts", "build-key.mjs"));
+    for (const file of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.base.json", "site/package.json", "packages/core/package.json"]) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), "{}");
+    }
+    fs.mkdirSync(path.join(dir, "node_modules"));
+    fs.mkdirSync(path.join(dir, "packages", "gone", "node_modules"), { recursive: true });
+    expect(build()).toMatchObject({ code: 0, pnpm: ["install", "clean", "build"] });
+  });
+
   it("does not ask for them once Catervas is installed, unless the installation then fails", () => {
     fs.mkdirSync(path.join(dir, "node_modules"));
     expect(build()).toMatchObject({ code: 0 });
