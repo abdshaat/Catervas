@@ -188,10 +188,10 @@ A program on your computer, such as a dashboard that you made, can send messages
 
 1. The program makes a secret key of 32 random bytes or more, and keeps it to itself.
 2. The program gives the agent the SHA-256 fingerprint of the key, for example through its own MCP connection.
-3. The agent sends the fingerprint to Catervas. Catervas asks you in the chat if the program can write to this agent.
+3. The agent sends the fingerprint to Catervas. Catervas asks you, in the chat and under **Waiting on you**, if the program can write to this agent.
 4. After your yes, the program uses its key.
 
-The key opens one agent. The program can send messages to it in your name, read the threads that it started and stop their work. It cannot answer an approval, read files or reach a different agent. To take the access away, open the agent, then **Settings**, then **Access**, then **Other programs**.
+The key opens one agent. The program can send messages to it in your name, read the threads that it started and stop their work. It cannot answer an approval, read files or reach a different agent. To take the access away, open the **Customize** tab of the agent, then **Access**, then **Other programs**.
 
 Warning: Allow only a program that you trust. The agent treats its messages as yours.
 
