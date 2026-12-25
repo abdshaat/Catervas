@@ -1,6 +1,6 @@
 import type { AgentEvent, StoredEvent, ThreadRequest } from "@catervas/core";
 import { beforeEach, describe, expect, it } from "vitest";
-import { afterCommand, pullRequestsIn, pullsOf, readCommand, RemoteCommands, withPull, type SessionRemote } from "../src/remote.js";
+import { afterCommand, pullRequestsIn, pullsOf, readCommand, RemoteCommands, withOpened, withPull, type SessionRemote } from "../src/remote.js";
 import type { SessionRecord, Store } from "../src/store.js";
 import type { ThreadMarks } from "../src/store-agent.js";
 import { sessionOfBranch, ThreadPullRequests } from "../src/thread-pull-requests.js";
@@ -474,6 +474,18 @@ describe("a command whose output does not settle which pull requests it opened",
     world.open(4, "someone-else", { title: "Another change" });
     await world.look();
     expect(world.numbers(s)).toEqual([1, 2]);
+  });
+
+  it.each([[1, 2], [2, 1]])("keeps two of the same second in the order of their numbers, when GitHub lists %i before %i", async (...order) => {
+    const at = world.now;
+    world.sessions.set(s, { ...world.sessions.get(s)!, remote: withOpened(null, pullRequestsIn(`${url(1)}\n${url(2)}`), false, at) });
+    world.now += 3000;
+    for (const number of order) world.open(number, `part-${number}`);
+    await world.look();
+    expect(world.numbers(s)).toEqual([1, 2]);
+    world.change(1, "merged");
+    await world.look();
+    expect(world.states(s)).toEqual(["1 merged", "2 open"]);
   });
 
   it("finds one that the last look passed while the command still ran", async () => {

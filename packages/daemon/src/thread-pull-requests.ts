@@ -201,8 +201,10 @@ export class ThreadPullRequests {
         }
       }
     }
-    // Oldest first, so that the newest comes last in each thread.
-    for (const found of items.reverse()) {
+    // Oldest first, so that the newest comes last in each thread. Two that one command opened can share a second.
+    const opening = (found: any): number => Date.parse(found?.created_at) || 0;
+    items.sort((a, b) => opening(a) - opening(b) || (a?.number ?? 0) - (b?.number ?? 0));
+    for (const found of items) {
       if (typeof found?.html_url !== "string" || typeof found.number !== "number") continue;
       if (Date.parse(found.updated_at) < from) continue;
       const mark = markFrom(found, repository, this.now());

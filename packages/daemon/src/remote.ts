@@ -48,7 +48,13 @@ export function withPull(before: SessionRemote | null, mark: PullRequestMark): S
   if (before && known) {
     const next = { ...known, ...mark, url: known.url, repo: known.repo };
     if (next.state === known.state && next.openedAt === known.openedAt && next.confirmed === known.confirmed) return before;
-    pulls[at] = next;
+    // One that gets its time from GitHub goes after those with the same time, as a new one does.
+    if (next.openedAt === known.openedAt) {
+      pulls[at] = next;
+    } else {
+      pulls.splice(at, 1);
+      pulls.push(next);
+    }
   } else {
     pulls.push(mark);
   }
