@@ -4,6 +4,8 @@ import type { AgentView } from "@catervas/daemon";
 import type { ChatAnswer } from "@catervas/core";
 import type { ChatItem } from "./chatLogic";
 import { canSendAnswers, oneClickAnswer, answeredWords, type Draft } from "./chatQuestionsLogic";
+import { Markdown } from "./Markdown";
+import { plainPageNames } from "./markdownLogic";
 import { store } from "./store";
 import { Button } from "./ui";
 
@@ -101,7 +103,9 @@ function QuestionsCard({
                 // What the person needs to know to answer a question of ask_the_person, with the agent's recommendation.
                 <details className="mb-2 text-ink-2">
                   <summary className="cursor-pointer text-[12.5px] text-ink-3 hover:text-ink">Details</summary>
-                  <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{question.details}</p>
+                  <div className="mt-1.5">
+                    <Markdown text={plainPageNames(question.details)} small />
+                  </div>
                 </details>
               )}
               <div role={question.multiple ? "group" : "radiogroup"} aria-label={question.question} className="flex flex-wrap gap-1.5">

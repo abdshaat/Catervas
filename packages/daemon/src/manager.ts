@@ -587,7 +587,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Agents that are being moved to the next source, so that one refusal moves them once. */
   private readonly modelMoving = new Set<string>();
   /** The last message a person sent in each conversation, by "agent conversation", to send again after a move. */
-  private readonly lastPrompts = new Map<string, { text: string; author?: { personId: string }; automatic?: AutomaticMessage }>();
+  private readonly lastPrompts = new Map<string, { text: string; author?: { personId: string }; automatic?: AutomaticMessage; keepsQuestions?: boolean }>();
+  /** Conversations, by agent and conversation, whose next message to the agent keeps the open cards of questions. */
+  private readonly keepingQuestions = new Set<string>();
   private readonly loadTimeoutMs: number | undefined;
   private readonly containerBaseUrl: () => string | null;
   private readonly detections = new Map<string, { at: number; found: DetectedHarness | null }>();
@@ -3109,7 +3111,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (again) this.liveState(agentId).busy.delete(sessionId);
         // A late refusal of the source before this one finds the agent moved already.
         if (this.modelInUse.get(agentId)?.sourceId !== next.source.id) await this.moveModel(agentId);
-        if (again) await this.deliverPrompt(agentId, sessionId, again.text, again.author, [], again.automatic);
+        if (again) await this.deliverPrompt(agentId, sessionId, again.text, again.author, [], again.automatic, again === last && last.keepsQuestions);
       } catch (error) {
         console.error(`The move of agent ${agentId} to its next model source failed: ${(error as Error).message}`);
         // The thread would stop here without a word. The check on the timer starts the agent and continues it.
@@ -3231,7 +3233,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           this.continuingAfterLimit.add(sessionId);
           if (!this.limitResumes.claim(sessionId, this.store.maxSeq(agentId))) continue;
           this.lastPrompts.set(`${agentId} ${sessionId}`, { text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" });
-          await this.client(agentId).request("session.prompt", { sessionId: session.harnessSessionId, text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" });
+          await this.keepingOpenQuestions(agentId, sessionId, () =>
+            this.client(agentId).request("session.prompt", { sessionId: session.harnessSessionId, text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" }),
+          );
           this.limitResumes.delivered(sessionId);
         } catch (error) {
           if (this.detaching) return;
@@ -4154,7 +4158,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
       // A question of ask_the_person can be answered long after the agent stopped: the answer starts it again.
       if (asked.record && this.store.getAgent(agentId)?.state !== "running") await this.start(agentId);
-      await this.prompt(agentId, sessionId, text, by);
+      await this.promptBeside(agentId, sessionId, text, by);
       answered();
     } finally {
       this.answering.delete(key);
@@ -4206,7 +4210,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!waiting || waiting.length === 0) return;
     this.waitingAnswers.delete(key);
     const text = waiting.map((each) => each.text).join("\n\n");
-    void this.whenMemory(() => this.prompt(agentId, sessionId, text, waiting[0]!.by), () => this.store.getSession(agentId, sessionId) !== null).catch((error: unknown) => {
+    void this.whenMemory(() => this.promptBeside(agentId, sessionId, text, waiting[0]!.by), () => this.store.getSession(agentId, sessionId) !== null).catch((error: unknown) => {
       this.append(agentId, sessionId, {
         type: "error",
         message: `Your answers could not be sent: ${(error as Error).message} Write them in the chat instead.`,
@@ -4956,7 +4960,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The note is removed when the new turn starts, so a message is written once.
       // It waits as long as other threads use the memory, unless something else takes the thread up meanwhile.
       const still = () => this.store.getAgent(id)?.epoch === epoch && this.store.interruptedTurns(id, "catervas").some((each) => each.sessionId === sessionId);
-      this.whenMemory(() => this.prompt(id, sessionId, message ?? carryOnAfterStopMessage(false)), still).catch((error: Error) => {
+      this.whenMemory(() => this.promptBeside(id, sessionId, message ?? carryOnAfterStopMessage(false)), still).catch((error: Error) => {
         this.store.clearInterrupted(id, { sessionId });
         // It goes on already, such as with the message that is sent again after a limit.
         if (!this.store.getSession(id, sessionId) || this.live.get(id)?.busy.has(sessionId)) return;
@@ -5457,14 +5461,39 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     author?: { personId: string },
     uploads: readonly string[] = [],
     automatic?: AutomaticMessage,
+    keepsQuestions = false,
   ): Promise<void> {
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
     // This message goes on with the thread in place of the continuation after a limit, if it arrives.
     const waited = this.limitResumes.take(sessionId);
     try {
-      await this.deliverPrompt(agentId, sessionId, text, author, uploads, automatic);
+      await this.deliverPrompt(agentId, sessionId, text, author, uploads, automatic, keepsQuestions);
     } catch (error) {
       if (waited && this.store.getSession(agentId, sessionId) && !this.live.get(agentId)?.busy.has(sessionId)) this.limitResumes.restore(waited);
+      throw error;
+    }
+  }
+
+  /**
+   * Send a message that the person did not write in the chat, such as the answers from a card or a notice of
+   * Catervas. The other cards of questions in the conversation stay open; what the person writes closes them.
+   */
+  private promptBeside(agentId: string, sessionId: string, text: string, author?: { personId: string }): Promise<void> {
+    return this.prompt(agentId, sessionId, text, author, [], undefined, true);
+  }
+
+  /**
+   * Mark the message that `send` gives to the agent's runner as one that keeps the open cards of questions. The
+   * runner makes the message's event, and one from before this mark cannot carry it, so `ingest` adds it.
+   */
+  private async keepingOpenQuestions<T>(agentId: string, sessionId: string, send: () => Promise<T>): Promise<T> {
+    const key = `${agentId} ${sessionId}`;
+    this.keepingQuestions.add(key);
+    try {
+      return await send();
+    } catch (error) {
+      // The message did not go, so the mark must not stay for the next one, which the person can write.
+      this.keepingQuestions.delete(key);
       throw error;
     }
   }
@@ -5565,7 +5594,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return work;
   }
 
-  private async deliverNow(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = [], automatic?: AutomaticMessage): Promise<void> {
+  private async deliverNow(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = [], automatic?: AutomaticMessage, keepsQuestions = false): Promise<void> {
     await this.takeBetterModelSource(agentId);
     await this.goingToRest.get(`${agentId}/${sessionId}`);
     const record = this.record(agentId);
@@ -5618,13 +5647,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
     await this.checkModel(record, session);
-    this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }) });
-    await this.client(agentId)
-      .request("session.prompt", {
+    this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }), ...(keepsQuestions && { keepsQuestions }) });
+    const send = () =>
+      this.client(agentId).request("session.prompt", {
         sessionId: session.harnessSessionId,
         ...(automatic && { automatic }),
         text: sent,
-      })
+      });
+    await (keepsQuestions || automatic ? this.keepingOpenQuestions(agentId, sessionId, send) : send())
       .catch((error: Error) => {
         // Two windows can send at the same moment. The later message waits in its window for the end of this reply.
         if (error.message === STILL_WORKING) throw new CatervasError(STILL_WORKING_STATUS, `${record.spec.name} still works on the last message of this thread.`);
@@ -5704,7 +5734,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   async promptNotices(agentId: string, sessionId: string, text: string, messageIds: number[]): Promise<"accepted" | "repeat"> {
     const seen = this.store.acceptedTeamMessages(agentId, messageIds);
     if (messageIds.length > 0 && messageIds.every((id) => seen.has(id))) return "repeat";
-    await this.prompt(agentId, sessionId, text);
+    await this.promptBeside(agentId, sessionId, text);
     this.store.acceptTeamMessages(agentId, messageIds, sessionId, Date.now());
     return "accepted";
   }
@@ -6079,7 +6109,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         return;
       }
       if (this.store.getAgent(agentId)?.state !== "running") await this.start(agentId);
-      await this.whenMemory(() => this.prompt(agentId, sessionId, text, { personId }), () => this.store.getSession(agentId, sessionId) !== null);
+      await this.whenMemory(() => this.promptBeside(agentId, sessionId, text, { personId }), () => this.store.getSession(agentId, sessionId) !== null);
     } catch (error) {
       this.append(agentId, sessionId, { type: "error", message: `Your answer could not be sent: ${(error as Error).message}` });
     }
@@ -6190,7 +6220,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.waitingAnswers.set(key, [...(this.waitingAnswers.get(key) ?? []), { text }]);
         return;
       }
-      await this.whenMemory(() => this.prompt(toAgent, toSession, text), () => this.store.getSession(toAgent, toSession) !== null);
+      await this.whenMemory(() => this.promptBeside(toAgent, toSession, text), () => this.store.getSession(toAgent, toSession) !== null);
     })().catch((error: Error) => console.error(`The result of a handed thread could not be given back: ${error.message}`));
   }
 
@@ -6292,7 +6322,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * The cards of questions an agent asked in its chats with ask_in_chat that still wait for the person, oldest
-   * first: not answered, in a conversation that still exists, and not passed by with a message written in the chat
+   * first: not answered, in a conversation that still exists, and not passed by with a message the person wrote in the chat
    * after them, which the chat shows as "You replied in the chat instead". Waiting on you lists the same ones.
    */
   private chatQuestions(agentId: string): OpenChatQuestion[] {
@@ -6474,7 +6504,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // The runner numbers its events by itself. Each one is moved up by the
     // number of events Catervas has added to the history since the runner
     // started, so that the two never claim the same number.
-    const event: AgentEvent = raw.event.type === "permission.request" && this.answerOfCatervas(agentId, raw.event) ? { ...raw.event, auto: true } : raw.event;
+    let event: AgentEvent = raw.event.type === "permission.request" && this.answerOfCatervas(agentId, raw.event) ? { ...raw.event, auto: true } : raw.event;
+    if (event.type === "message.delta" && event.role === "user" && event.parent === undefined && this.keepingQuestions.delete(`${agentId} ${sessionId}`)) {
+      event = { ...event, keepsQuestions: true };
+    }
     this.commit(agentId, live, { ...raw, event, seq: raw.seq + this.store.seqOffset(agentId), sessionId });
     // A refusal may mean that a key of the workspace's Model center reached its limit. The reply's last words carry
     // the maker's reason, which the error alone often does not (such as only "Authentication required").

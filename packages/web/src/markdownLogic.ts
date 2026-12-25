@@ -103,6 +103,17 @@ export function pageMarkdown(source: string): string {
     .join("\n");
 }
 
+/** Code, which stays as written, or a page's name between double square brackets, with other words for it after a bar. */
+const PAGE_NAME = /(`{3,}[^]*?(?:`{3,}|$)|(`+)(?:[^`]|[^`].*?[^`])\2)|\[\[([^\s[\]|][^[\]|\n]*)(?:\|([^[\]|\n]+))?\]\](?!\()/g;
+
+/**
+ * The Markdown of a question's details with each [[Page name]] as the plain name. Pages hold no links to each other
+ * since December 2026, but agents still write names this way, and the brackets say nothing to the person.
+ */
+export function plainPageNames(source: string): string {
+  return source.replace(PAGE_NAME, (_whole, code: string | undefined, _marks, name: string | undefined, words: string | undefined) => code ?? (words ?? name)!.trim());
+}
+
 export function parseInline(source: string, files?: FindFile): Inline[] {
   return withCharacters(readInline(source, files));
 }
