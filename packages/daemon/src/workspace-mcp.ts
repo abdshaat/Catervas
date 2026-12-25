@@ -9,7 +9,7 @@ import { CatervasError } from "./errors.js";
 import { ARTIFACT_TOOL_NAMES, ARTIFACT_TOOLS, callArtifactTool, DESIGN_CODE_HELP, DESIGN_FIELDS_HELP, DESIGN_ITEMS_HELP, type ArtifactDesignSystem } from "./artifact-tools.js";
 import { fileSafe } from "./workspace-export.js";
 import { kindName, type WorkspaceItems } from "./items.js";
-import { registerMcpServer, type McpTool } from "./mcp-server.js";
+import { READS, registerMcpServer, type McpTool } from "./mcp-server.js";
 import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
 import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./knowledge-base.js";
@@ -178,6 +178,7 @@ const BASE_TOOLS = [
   },
   {
     name: "read_workspace_overview",
+    annotations: READS,
     description:
       "Read what is going on in the workspace right now, in a few lines: the goal, the threads that are not settled, and which jobs wake up today and tomorrow. Catervas gives it on the first message of a conversation too; read it again when you need it as it is now, such as before you plan a day.",
     inputSchema: { type: "object", properties: {} },
@@ -185,6 +186,7 @@ const BASE_TOOLS = [
   ...ARTIFACT_TOOLS,
   {
     name: "list_items",
+    annotations: READS,
     description:
       'List the workspace\'s pages, with their ids, and when and by whom each was last changed. Each page gives its emoji, the id of the page it sits inside (null at the top level) and its path through those pages, and "changedSinceYouRead" when someone else changed a page you have read since you last read it. With "deleted", it also lists the pages in the Deleted list, each with who deleted it and when. Same as list_artifacts; this older tool still works.',
     inputSchema: {
@@ -209,6 +211,7 @@ const BASE_TOOLS = [
   },
   {
     name: "read_page",
+    annotations: READS,
     description:
       `Read a page as Markdown, with its emoji, its path through the pages it sits inside, its version (the number list_page_versions and restore_page_version use) and its revision (the number write_page takes, to be refused if someone changed the page since). The pages inside it are listed under its text, each on a line such as "↳ Design". They are not part of the text, which stands alone: write_page and edit_page leave such lines out. With "version", it reads an earlier version instead: its text, name and emoji as they were then. With "section", it reads one part of the page, under one heading. A page longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters answers with its outline, its headings with their numbers and sizes, and no text: read it a part at a time with "section", or whole with "whole". Same as read_artifact; this older tool still works.`,
     inputSchema: {
@@ -227,6 +230,7 @@ const BASE_TOOLS = [
   },
   {
     name: "search_pages",
+    annotations: READS,
     description:
       `Search the workspace's pages for words, in their names, paths and text, and get the best pages first, each with its id, path, how many of the words it holds, and a few lines that hold them with the heading each line sits under. Use it to find what the workspace already says about something before you write about it or ask the person, and to find the part of a long page to read with read_page and "section". A word also finds longer words that start with it, so "invoice" finds "invoices". It also finds the workspace's design systems, by their names, Overview, section notes and the names and descriptions of their colours, type styles, components and mockups: such a result says it is a design system, and read_design_system reads it. Sheet results include matches in column names and cells. Read a sheet with read_artifact. The search skips deleted artifacts. Example: {"words": "client email tone"}.`,
     inputSchema: {
@@ -267,6 +271,7 @@ const BASE_TOOLS = [
   },
   {
     name: "list_guides",
+    annotations: READS,
     description:
       'List the guides of the Context center: the pages for agents, such as code maps, rules, runbooks, decision logs and the plans and specs agents build from (owner, 20 December 2026). Each comes with its id, name, emoji, path, its "Use when" line, its size and whether it is append-only. A guide is a page kept with every version: read it with read_artifact or read_page and change it with edit_artifact or edit_page, by its id. An append-only guide takes only text added at its end, with append_to_page. Guides are not in list_artifacts, which lists what is for people.',
     inputSchema: { type: "object", properties: {} },
@@ -302,6 +307,7 @@ const BASE_TOOLS = [
   },
   {
     name: "list_page_versions",
+    annotations: READS,
     description:
       "List a page's versions, newest first, each with its number, when it was made and who made it (an agent's name, or the owner). Every change to a page's text, name or emoji is a version. Same as artifact_versions; this older tool still works.",
     inputSchema: { type: "object", properties: { page: pageRef }, required: ["page"] },
@@ -395,6 +401,7 @@ const BASE_TOOLS = [
 const GOAL_TOOLS = [
   {
     name: "read_goal",
+    annotations: READS,
     description: "Read the goal the person set for this workspace, how it stands, and the last word you gave on it with report_goal.",
     inputSchema: { type: "object", properties: {} },
   },
@@ -427,6 +434,7 @@ const LEFT_STEP =
 const DESIGN_SYSTEM_TOOLS = [
   {
     name: "read_design_system",
+    annotations: READS,
     description:
       "Read a design system from the workspace's Design System, under Apps: the look and the voice of a project in twelve sections (overview, colours, typography, spacing, radius, shadows, strokes, components, animations, mockups, voice, assets). A workspace can hold several design systems; name one with system, by its id or name. Left out, it reads the first, and the answer lists the others in designSystems. Without section it gives every section in short, every value as a CSS variable in \"css\" (speeds and easings too), the sections still empty, and the open comments of people. With section it gives that section in full, the code of components, animations and mockups included; with item, one item. Read it before you design or build a website, an app, a screen or anything else people see, and follow it; when it is empty, fill it first with write_design_system. Give the person the Markdown link in \"open\" when you talk about it. Same as read_artifact; this older tool still works.",
     inputSchema: {

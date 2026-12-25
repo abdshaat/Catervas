@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import zlib from "node:zlib";
 import type { SqlDatabase } from "./sql.js";
-import { editorSafe, markdownToBlocks, newBlockId, standAlone, type NameOf, type PageBlock } from "./page-markdown.js";
+import { blocksToMarkdown, editorSafe, markdownToBlocks, newBlockId, standAlone, type NameOf, type PageBlock } from "./page-markdown.js";
 
 /*
  * Pages stored as blocks, with every version kept the way Git keeps files (connected pages, stage 1,
@@ -30,6 +30,12 @@ import { editorSafe, markdownToBlocks, newBlockId, standAlone, type NameOf, type
 export const LIST_EVERY = 50;
 /** The owner's own saves are gathered into one version until this long passes with no change. */
 export const SITTING_MS = 10 * 60 * 1000;
+
+/**
+ * The most characters of pages' Markdown kept in memory. Writing a page's Markdown from its blocks takes far longer
+ * than reading it, and a search needs that of every page that may hold its words.
+ */
+export const KEPT_MARKDOWN = 12_000_000;
 
 /** Props that every block has unless set otherwise, which are not stored, because the editor fills them in. */
 const DEFAULT_PROPS: Record<string, unknown> = { textColor: "default", backgroundColor: "default", textAlignment: "left", isToggleable: false };
@@ -160,6 +166,10 @@ export class PageStore {
 
   constructor(private readonly db: SqlDatabase) {}
 
+  /** The Markdown of pages read lately, the one used longest ago first, each with the key of the blocks it was written from. */
+  private readonly kept = new Map<string, { key: string; markdown: string }>();
+  private keptCharacters = 0;
+
   // ---- What a page is now ------------------------------------------------------------------------
 
   /** Whether a page is stored as blocks. Every page is, once the changeover has run. */
@@ -184,6 +194,50 @@ export class PageStore {
         return { id: row.id.slice(pageId.length + 1), ...content, ...(children.length > 0 && { children }) } as PageBlock;
       });
     return build(null);
+  }
+
+  /**
+   * A page's Markdown as it is now. It is kept until the page's blocks are others: the key comes from the stored blocks
+   * themselves, so a save, a save that was undone and a repair of the data all count.
+   */
+  markdown(pageId: string, key = this.blockKeys({ pageId }).get(pageId) ?? ""): string {
+    const had = this.kept.get(pageId);
+    if (had) {
+      this.kept.delete(pageId);
+      this.keptCharacters -= had.markdown.length;
+    }
+    const markdown = had?.key === key ? had.markdown : blocksToMarkdown(this.blocks(pageId));
+    this.kept.set(pageId, { key, markdown });
+    this.keptCharacters += markdown.length;
+    for (const [id, oldest] of this.kept) {
+      if (this.keptCharacters <= KEPT_MARKDOWN) break;
+      this.kept.delete(id);
+      this.keptCharacters -= oldest.markdown.length;
+    }
+    return markdown;
+  }
+
+  /** Whether the Markdown of a page is kept for these blocks, so that reading it costs nothing. */
+  keepsMarkdown(pageId: string, key: string): boolean {
+    return this.kept.get(pageId)?.key === key;
+  }
+
+  /** For one page, or for each page of a workspace that has blocks, a key that is another one when its blocks are others. */
+  blockKeys(of: { pageId: string } | { groupId: string }): Map<string, string> {
+    const read = `SELECT page_id, parent_id, hash FROM page_blocks`;
+    const rows = (
+      "pageId" in of
+        ? this.db.prepare(`${read} WHERE page_id = ? ORDER BY position`).all(of.pageId)
+        : this.db.prepare(`${read} WHERE page_id IN (SELECT id FROM workspace_items WHERE group_id = ?) ORDER BY page_id, position`).all(of.groupId)
+    ) as { page_id: string; parent_id: string | null; hash: string }[];
+    const lists = new Map<string, string[]>();
+    for (const row of rows) {
+      const list = lists.get(row.page_id);
+      const entry = `${row.parent_id ?? ""}:${row.hash}`;
+      if (list) list.push(entry);
+      else lists.set(row.page_id, [entry]);
+    }
+    return new Map([...lists].map(([id, list]) => [id, createHash("sha1").update(list.join("\n")).digest("base64")]));
   }
 
   /**
@@ -213,16 +267,17 @@ export class PageStore {
   }
 
   /**
-   * The stored text of every block of every page of a workspace, page by page, in lower case, read in one go: what a
+   * The stored text of every block of these pages of a workspace, page by page, in lower case, read in one go: what a
    * search looks through first, so that only a page that holds the words is turned into Markdown.
    */
-  storedTextIn(groupId: string): Map<string, string> {
+  storedTextIn(groupId: string, pageIds: string[]): Map<string, string> {
+    if (pageIds.length === 0) return new Map();
     const rows = this.db
       .prepare(
         `SELECT b.page_id, b.hash, o.data FROM page_blocks b JOIN page_objects o ON o.group_id = ? AND o.hash = b.hash
-         WHERE b.page_id IN (SELECT id FROM workspace_items WHERE group_id = ?)`,
+         WHERE b.page_id IN (SELECT value FROM json_each(?))`,
       )
-      .all(groupId, groupId) as { page_id: string; hash: string; data: Buffer }[];
+      .all(groupId, JSON.stringify(pageIds)) as { page_id: string; hash: string; data: Buffer }[];
     const unpacked = new Map<string, string>();
     const out = new Map<string, string>();
     for (const row of rows) {
