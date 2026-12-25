@@ -48,5 +48,5 @@ it("is asked only for files that a job of the workflow makes", () => {
   const jobs = new Map(workflow.slice(workflow.indexOf("\njobs:\n")).split(/\n(?=  [a-z-]+:\n)/).slice(1).map((text) => [text.trim().split(":")[0]!, text]));
   const waits = [...workflow.matchAll(/\bwait-for-artifact\.mjs ([\w-]+) ([\w-]+)\n|'([\w-]+) ([\w-]+)' (?:\|\||\}\})|archive: ([\w-]+), maker: ([\w-]+)/g)].map((found) => found.slice(1).filter(Boolean) as [string, string]);
   expect([...new Set(waits.map(([file]) => file))].sort()).toEqual(["Catervas-Setup", "Store-package", "built", "next-installer", "runtime-darwin-arm64", "runtime-linux-x64"]);
-  for (const [file, job] of waits) expect(jobs.get(job), `${job} makes ${file}`).toMatch(new RegExp(`upload-artifact@v4\\n(?: +#.*\\n)? +with: \\{ name: ${file},`));
+  for (const [file, job] of waits) expect(jobs.get(job), `${job} makes ${file}`).toMatch(new RegExp(`upload-artifact@[0-9a-f]{40} # v4[.\\d]*\\n(?: +#.*\\n)? +with: \\{ name: ${file},`));
 });

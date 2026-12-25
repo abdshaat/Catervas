@@ -8,22 +8,23 @@ describe("waiting before trying to connect again", () => {
 });
 
 describe("the link the dashboard is opened with", () => {
-  it("gives the secret when it is well formed", () => {
-    expect(readLink("#token=0123abcdef")).toEqual({ token: "0123abcdef", clear: true });
-    expect(readLink("#page=home&token=abc123")).toEqual({ token: "abc123", clear: true });
+  it("gives the code, or the secret of an older link, when it is well formed", () => {
+    expect(readLink("#code=0123abcdef")).toEqual({ given: { code: "0123abcdef" }, clear: true });
+    expect(readLink("#token=0123abcdef")).toEqual({ given: { token: "0123abcdef" }, clear: true });
+    expect(readLink("#page=home&token=abc123")).toEqual({ given: { token: "abc123" }, clear: true });
   });
 
   it("gives no secret, and still asks for the address to be cleared, when it is malformed", () => {
     // A secret cut short by a chat program, or with a stray character, is still most of a secret.
-    expect(readLink("#token=0123abcdefXYZ")).toEqual({ token: null, clear: true });
-    expect(readLink("#token=")).toEqual({ token: null, clear: true });
-    expect(readLink("#token=abc%20def")).toEqual({ token: null, clear: true });
+    expect(readLink("#token=0123abcdefXYZ")).toEqual({ given: null, clear: true });
+    expect(readLink("#token=")).toEqual({ given: null, clear: true });
+    expect(readLink("#token=abc%20def")).toEqual({ given: null, clear: true });
   });
 
   it("leaves an address without a secret alone", () => {
-    expect(readLink("")).toEqual({ token: null, clear: false });
-    expect(readLink("#section")).toEqual({ token: null, clear: false });
-    expect(readLink("#nottoken=abc")).toEqual({ token: null, clear: false });
+    expect(readLink("")).toEqual({ given: null, clear: false });
+    expect(readLink("#section")).toEqual({ given: null, clear: false });
+    expect(readLink("#nottoken=abc")).toEqual({ given: null, clear: false });
   });
 });
 

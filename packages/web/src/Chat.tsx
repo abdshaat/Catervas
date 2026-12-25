@@ -719,7 +719,7 @@ function Item({
           name={item.name}
           bytes={item.bytes}
           note={item.note}
-          href={`${store.fileUrl(item.groupId, item.fileId)}?download`}
+          href={store.fileUrl(item.groupId, item.fileId, true)}
           picture={item.picture ? store.fileUrl(item.groupId, item.fileId) : null}
         />
       );

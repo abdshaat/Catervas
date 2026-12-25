@@ -27,8 +27,8 @@ describeHost({
     const secret = "c".repeat(64);
     return {
       identity: {
-        identity: new OwnerToken(secret, ["catervas_session"]),
-        signedIn: { headers: {}, cookies: { catervas_session: sessionValueFor(secret) } },
+        identity: new OwnerToken(secret, ["catervas_session"], (call) => call.headers["x-catervas-page"] === "proof"),
+        signedIn: { headers: { "x-catervas-page": "proof" }, cookies: { catervas_session: sessionValueFor(secret) } },
         strangers: [{ headers: { authorization: `Bearer ${"d".repeat(64)}` }, cookies: { catervas_session: "short" } }],
       },
       limits: noLimits,
