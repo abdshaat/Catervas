@@ -1070,7 +1070,9 @@ export class DesignSystem {
       ],
     });
     const overview = one === undefined && (section === undefined || section === "overview") ? [filesOf(SECTION_TITLES.overview, this.sections(groupId, systemId).overview.data)] : [];
-    const entries = this.entries(groupId, systemId).filter((entry) => (one === undefined ? section === undefined || entry.section === section : entry.id === one));
+    const entries = this.entries(groupId, systemId)
+      .filter((entry) => (one === undefined ? section === undefined || entry.section === section : entry.id === one))
+      .sort((a, b) => DESIGN_SECTIONS.indexOf(a.section) - DESIGN_SECTIONS.indexOf(b.section));
     return [...overview, ...entries.map((entry) => filesOf(entry.name, entry.data))].filter((each) => each.files.length > 0);
   }
 
