@@ -112,7 +112,7 @@ Agents that run on your computer share its network. So if two agents each start 
 
 ### Catervas shows steps instead of signing in
 
-catervas.com is not ready yet to sign you in to that service. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
+catervas.com is not ready to sign you in to GitHub. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to GitHub and email](/guide/own-apps).
 
 ### "Catervas could not reach catervas.com to renew this sign-in"
 
