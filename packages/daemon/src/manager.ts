@@ -2,6 +2,7 @@ import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause } from "./thread-
 import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mail.js";
 import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
 import { conversationKey, type OldConversation } from "./storage.js";
+import { dayOf, type UsageSession } from "./usage.js";
 import { requestIsOpen } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -1144,6 +1145,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private noteSpending(agentId: string, sessionId: string, total: number): void {
     try {
       const added = this.store.takeSessionCost(agentId, sessionId, total);
+      if (added > 0) this.store.addUsageCost(agentId, dayOf(Date.now()), added);
       const record = this.store.getAgent(agentId);
       const groupId = record?.spec.group?.groupId;
       if (!record || !groupId || added <= 0) return;
@@ -1153,6 +1155,27 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The record of spending must never stop an agent's work.
       console.error(`The workspace's spending could not be written: ${(error as Error).message}`);
     }
+  }
+
+  /** An agent's threads, as Usage in Settings lists them (usage.ts). */
+  usageSessions(agentId: string): UsageSession[] {
+    const record = this.record(agentId);
+    const fromRuns = this.store.runSessions(agentId);
+    const live = record.state === "running" ? this.live.get(agentId) : undefined;
+    return this.store.listSessions(agentId).map((session) => ({
+      sessionId: session.id,
+      programId: session.harnessSessionId,
+      title: session.title,
+      createdAt: session.createdAt,
+      lastActiveAt: session.lastActiveAt ?? session.createdAt,
+      working: live?.busy.has(session.id) === true,
+      job: fromRuns.get(session.id)?.name ?? null,
+    }));
+  }
+
+  /** Whether nothing is left to do in a thread. */
+  threadSettled(agentId: string, sessionId: string): boolean {
+    return this.threads.view(agentId, sessionId).state.settled;
   }
 
   /** What a workspace's agents spent on model use, this month first and then the months before, as their programs reported it. */

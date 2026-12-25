@@ -1,7 +1,7 @@
 import type { AgentView, BackupState, Finding, GroupView, OldKind, OldThings, StoragePart, StorageView } from "@catervas/daemon";
 
 /** The sections of the Settings page for the whole of Catervas. */
-export type GlobalSection = "appearance" | "accounts" | "loops" | "backups" | "check";
+export type GlobalSection = "appearance" | "accounts" | "usage" | "loops" | "backups" | "check";
 
 /** "Ada", "Ada and Bo", "Ada, Bo and Cy", "Ada, Bo and 3 more". */
 export function namesInWords(names: string[], shown = 3): string {

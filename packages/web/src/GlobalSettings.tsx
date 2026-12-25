@@ -2,6 +2,7 @@ import { useGitHubSignIn } from "./GitHubSignIn";
 import { GitHubMark } from "./WorkspaceGitHub";
 import {
   Archive,
+  ChartNoAxesColumn,
   Check,
   Copy,
   Info,
@@ -38,6 +39,7 @@ import {
 } from "./globalSettingsLogic";
 import { Section } from "./Settings";
 import { StorageSection } from "./StorageSection";
+import { Usage } from "./Usage";
 import { store, useCatervas, type State } from "./store";
 import { choiceOf } from "./firstUseLogic";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
@@ -49,6 +51,7 @@ import { HarnessLogo } from "./InstallPrograms";
 const SECTIONS: { id: GlobalSection; label: string; icon: React.ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "accounts", label: "Accounts", icon: <KeyRound size={15} aria-hidden className="max-sm:hidden" /> },
+  { id: "usage", label: "Usage", icon: <ChartNoAxesColumn size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "loops", label: "Loops", icon: <Repeat size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "backups", label: "Backups", icon: <Archive size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "check", label: "Setup check", icon: <Stethoscope size={15} aria-hidden className="max-sm:hidden" /> },
@@ -68,6 +71,7 @@ export function GlobalSettings({
   groups,
   harnesses,
   github,
+  space,
   onBack,
   alwaysBack = false,
 }: {
@@ -76,6 +80,8 @@ export function GlobalSettings({
   groups: GroupView[];
   harnesses: HarnessView[];
   github: State["github"];
+  /** The workspace that Settings were opened from. */
+  space: string | null;
   onBack: () => void;
   alwaysBack?: boolean;
 }) {
@@ -144,6 +150,7 @@ export function GlobalSettings({
             {section === "accounts" && (
               <Accounts agents={agents} groups={groups} github={github} />
             )}
+            {section === "usage" && <Usage agents={agents} groups={groups} space={space} />}
             {section === "loops" && offers.loops && <LoopLimits />}
             {section === "backups" && <Backups loaded={backups} onReload={() => void listBackups()} />}
             {section === "check" && <SetupCheck loaded={check} onRun={() => void runCheck()} />}

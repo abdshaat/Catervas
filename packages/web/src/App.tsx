@@ -352,6 +352,7 @@ export function App() {
             groups={state.groups}
             harnesses={state.harnesses}
             github={state.github}
+            space={spaceGroupId}
             alwaysBack={noRail}
             onBack={() => (noRail ? store.showPage("agents") : setNarrow("list"))}
           />

@@ -46,6 +46,9 @@ import type {
   OldDays,
   OldKind,
   StorageView,
+  UsageDays,
+  UsageThreadView,
+  UsageView,
   CatalogEntry,
   DiscordStatus,
   Finding,
@@ -2326,6 +2329,21 @@ class Store {
 
   measureStorage(): Promise<StorageView | undefined> {
     return this.attempt(() => call<StorageView>("POST", "/api/storage/measure"));
+  }
+
+  /** How many tokens the threads of a workspace or an agent drew in a period, and on what. */
+  tokenUsage({ days, group, agent }: { days: UsageDays; group: string; agent: string }): Promise<UsageView | { error: string }> {
+    const query = new URLSearchParams({ days: String(days), ...(group && { group }), ...(agent && { agent }) });
+    return this.fetchForPage<UsageView>(`/api/usage?${query}`);
+  }
+
+  /** Read what is new in the session records. The answer comes before the reading ends. */
+  measureUsage(): Promise<void> {
+    return call<void>("POST", "/api/usage/measure").catch(() => undefined);
+  }
+
+  threadUsage(agentId: string, sessionId: string, days: UsageDays): Promise<UsageThreadView | { error: string }> {
+    return this.fetchForPage<UsageThreadView>(`/api/agents/${agentId}/sessions/${sessionId}/usage?days=${days}`);
   }
 
   /** Delete what is older than so many days, of these kinds. It is gone for good. */
