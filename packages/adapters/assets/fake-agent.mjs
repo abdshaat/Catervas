@@ -1164,6 +1164,17 @@ async function runPrompt(sessionId, text) {
       update(sessionId, { sessionUpdate: "session_info_update", title: rest.join(" ") });
       say(sessionId, "named it");
       return "end_turn";
+    case "shell-late": {
+      // "shell-late {"command": …, "output": …}": as Claude Code reports a command: the call starts with no input, the
+      // command comes with a later update, and what it printed with the last one. `fails` ends it as failed.
+      const { command: line, output = "", fails = false } = JSON.parse(rest.join(" "));
+      const toolCallId = `call-${Date.now()}-${++nextRequest}`;
+      update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: "Terminal", kind: "execute", status: "pending", rawInput: {} });
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, title: line, rawInput: { command: line, description: "Open the pull request" } });
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: fails ? "failed" : "completed", rawOutput: output });
+      say(sessionId, "ran it");
+      return "end_turn";
+    }
     case "shell":
     case "shell-fails": {
       // "shell <command> => <what it prints>": a command run in a terminal, as a real harness reports one.
