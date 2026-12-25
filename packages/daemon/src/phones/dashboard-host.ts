@@ -171,7 +171,7 @@ export class DashboardHost {
         findPhone: async (key) => {
           if (this.book.isRemoved(key)) return null;
           const devices = await account.dashboardDevices();
-          // A browser that waits tries again and again. No answer must not tell it that it was removed.
+          // With no answer the browser is told to try again. A refusal would end its session for good.
           if (!devices) throw new Error("The account service gave no list.");
           const listed = devices.find((d) => d.channel === key);
           if (!listed || !access || !computer || computer !== account.computer || !this.book.on) return null;

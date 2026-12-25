@@ -144,7 +144,7 @@ If the agent has a ChatGPT plan already, for example from its chat, the tab show
 Everything is off at first. Switch on what this agent needs. A connector of one ChatGPT account belongs to one workspace only. Another workspace on the same account shows **Used by** and the name of that workspace. For a separate connector, sign in there with another ChatGPT account. After a change, the agent starts again and its task carries on.
 
 - **Before this tab existed, a Codex agent on a ChatGPT plan had every connector and plugin of that account.** Now it has none until you switch one on.
-- **While something is on, the agent thinks with this ChatGPT plan first.** If the plan reaches its limit, the agent goes on with its next plan, without these connectors and skills. If an agent has two ChatGPT plans, the tab shows the first one.
+- **While something is on, the agent thinks with this ChatGPT plan first.** If the plan reaches its limit, the agent goes on with its next plan, without these connectors and skills. If an agent has two ChatGPT plans, the tab shows the first one. A second plan has [a risk for your account](./signing-in.md#risks-for-your-account).
 - **Codex asks you before it changes or sends something with a connector**, unless the agent's mode or approvals let it act alone. It can read without a question.
 - **Skills that you wrote in ChatGPT itself, outside a plugin, do not come along.** OpenAI keeps those apart from Codex.
 - **To read the list, Catervas asks the installed Codex.** No model is used for that.
