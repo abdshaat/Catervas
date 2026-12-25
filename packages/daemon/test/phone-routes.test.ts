@@ -166,3 +166,31 @@ describe("the / menu of a phone", () => {
     expect(read.model).toBeNull();
   });
 });
+
+it("grants a browser only the conversation operations of the main computer", async () => {
+  const routes = await import("../src/phones/phone-routes.js");
+  expect(routes).toHaveProperty("dashboardRoute");
+  const allowed = routes.dashboardRoute;
+  expect(allowed("GET", "/api/groups")).toBeTruthy();
+  expect(allowed("POST", "/api/agents/a/sessions/b/prompt")).toBeTruthy();
+  expect(allowed("POST", "/api/groups/g/services/mail/sign-in")).toBeNull();
+  expect(allowed("GET", "/api/agents/a/plan")).toBeNull();
+  expect(allowed("GET", "/api/groups/g/jobs")).toBeNull();
+  expect(allowed("GET", "/api/account")).toBeNull();
+});
+
+it("keeps the private workspace briefing out of remote messages and history", () => {
+  const stored = { seq: 1, ts: 1, sessionId: "s", event: { type: "message.delta" as const, role: "user" as const, text: "Check links\n\n<catervas-workspace>\nOnly the agent needs this\n</catervas-workspace>" } };
+  expect(phoneEvent(stored).event).toMatchObject({text:"Check links"});
+  expect(phoneLive({...stored,type:"event",agentId:"a"})?.event).toMatchObject({text:"Check links"});
+});
+
+it("restricts dashboard messages to text and decisions to their exact action", async () => {
+  const { dashboardBody } = await import("../src/phones/phone-routes.js");
+  const prompt = "POST /api/agents/:id/sessions/:session/prompt";
+  expect(dashboardBody(prompt, {text:"Hello"})).toBe(true);
+  expect(dashboardBody(prompt, {text:"Hello", files:["file"]})).toBe(false);
+  expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no"})).toBe(true);
+  expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no", remember:true})).toBe(false);
+  expect(dashboardBody("POST /api/agents/:id/sessions", {mode:"auto"})).toBe(false);
+});

@@ -2516,9 +2516,9 @@ class Store {
    * Sign in to a Catervas account: the account service's page opens in a new tab, and the person confirms the link
    * there. The tab is opened at once, while the press still counts as the person's.
    */
-  async signInAccount(): Promise<boolean> {
+  async signInAccount(replace = false): Promise<boolean> {
     const tab = newSignInTab();
-    const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in"), "signInAccount");
+    const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in", replace ? { replace } : undefined), "signInAccount");
     if (!started) {
       tab?.close();
       return false;
@@ -2544,6 +2544,7 @@ class Store {
       void call<AccountView>("GET", "/api/account")
         .then(async (view) => {
           this.set({ account: view });
+          if (view.remote) return this.stopAccountWatch();
           if (!view.linked) return;
           this.stopAccountWatch();
           comeBackToApp();
@@ -2556,6 +2557,12 @@ class Store {
   private stopAccountWatch(): void {
     if (this.accountWatch) clearInterval(this.accountWatch);
     this.accountWatch = null;
+  }
+
+  async skipWelcome(): Promise<void> {
+    this.stopAccountWatch();
+    const account = await this.attempt(() => call<AccountView>("POST", "/api/account/skip"));
+    if (account) this.set({ account });
   }
 
   /** Sign out of the Catervas account on this computer. */
