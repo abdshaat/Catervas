@@ -180,30 +180,8 @@ export function workspaceToWelcome<G extends { id: string }>(
   );
 }
 
-/** Whom a board shows cards for: everyone, the reader, the agents, or one person by id. */
-export type Whose = "everyone" | "me" | "agents" | { personId: string };
-
 /** Who holds a card, as the board gives it. "owner" is the person of a one-person workspace, or the Owners of a shared one. */
 export type Holder = { kind: "owner" } | { kind: "agent"; id: string; name: string } | { kind: "person"; id: string; name: string } | null;
-
-/** Whether a card is shown under this filter. A card given to the Owners counts as the reader's when they are an Owner. */
-export function heldBy(holder: Holder, whose: Whose, you: { personId: string; role: "owner" | "member" | null } | null): boolean {
-  if (whose === "everyone") return true;
-  if (whose === "agents") return holder?.kind === "agent";
-  if (whose === "me") {
-    if (!you || !holder) return false;
-    return (holder.kind === "person" && holder.id === you.personId) || (holder.kind === "owner" && you.role === "owner");
-  }
-  return holder?.kind === "person" && holder.id === whose.personId;
-}
-
-/** The words for who holds a card, in a shared workspace. */
-export function holderWords(holder: Holder, youId: string | null): string {
-  if (holder === null) return "Nobody";
-  if (holder.kind === "owner") return "The Owners";
-  if (holder.kind === "person" && holder.id === youId) return "You";
-  return holder.name;
-}
 
 /** A person who has a page open, as the live stream and `GET /api/items/:id/viewers` give them. */
 export interface PageViewer {
@@ -268,19 +246,6 @@ export function membersFromStream(
 export function addAgentRefusal(people: Members | undefined, workspace: string): string | null {
   if (!people || people.you.role === "owner") return null;
   return `Only an Owner of ${workspace} can add agents to it. Ask an Owner to add the agent, or to make you an Owner.`;
-}
-
-/**
- * The people a card of a workspace's board can be given to: the workspace's members, which the dashboard keeps, or
- * the board's own list where it still sends one (the cloud). The installed Catervas leaves the people out of a board
- * read a page at a time, because at 1,000 people the list made every read of the board long.
- */
-export function boardPeople(
-  board: { people?: { id: string; name: string; role: Role }[] } | null | undefined,
-  members: Members | undefined,
-): { id: string; name: string; role: Role }[] {
-  if (members && members.members.length > 0) return members.members.map((member) => ({ id: member.personId, name: member.name, role: member.role }));
-  return board?.people ?? [];
 }
 
 /**

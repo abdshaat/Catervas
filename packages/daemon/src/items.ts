@@ -960,11 +960,6 @@ export class WorkspaceItems extends EventEmitter<{
     this.emit("list", groupId);
   }
 
-  /** How many artifacts sit inside an artifact, to any depth. */
-  countInside(id: string): number {
-    return this.pagesInside(id).length;
-  }
-
   // ---- Pages inside pages ----------------------------------------------------
 
   private pageRecord(id: string, groupId?: string, deleted = false): ItemRecord {

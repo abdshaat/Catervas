@@ -2,7 +2,7 @@ import type { GitHubComment } from "./github.js";
 import type { JobRunPullRequestComment } from "./store.js";
 
 /**
- * The watch for pull request comments (card kcard_716c18fa97). A job of a workspace can wake each time someone
+ * The watch for pull request comments. A job of a workspace can wake each time someone
  * comments on a pull request of the workspace's repositories. Catervas on a person's own computer has no address that
  * GitHub can call, so the watch asks GitHub once a minute for the comments made since it last asked, only for the
  * repositories that a switched-on job watches.

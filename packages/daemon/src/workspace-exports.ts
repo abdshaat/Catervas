@@ -167,7 +167,7 @@ export class WorkspaceExports {
   }
 
   /**
-   * The whole workspace as one zip file for its client, when the work ends (card kcard_81607cadb1): the same export as
+   * The whole workspace as one zip file for its client, when the work ends: the same export as
    * the scheduled one, made now, never locked and written to no storage, sent as it is made (`clientExport`). It
    * holds no key, password or sign-in.
    */
@@ -244,6 +244,5 @@ export class WorkspaceExports {
       for (const object of objects.filter((each) => each.key.startsWith(`${base}/${old}/`))) await bucket.delete(object.key);
     }
   }
-
 
 }

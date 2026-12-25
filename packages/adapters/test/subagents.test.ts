@@ -9,7 +9,7 @@ import { AcpConnection } from "../src/acp.js";
 
 // Claude Code's helper sends every step of a subagent in the main conversation, each marked with the Agent call that
 // started it (claude-agent-acp 0.102.0, _meta.claudeCode.parentToolUseId). Catervas dropped the mark, so the person saw
-// a subagent's steps as the main agent's (card kcard_e92066c12f). The stand-in sends the same shape.
+// a subagent's steps as the main agent's. The stand-in sends the same shape.
 
 const FAKE = fileURLToPath(new URL("../assets/fake-agent.mjs", import.meta.url));
 const started: { child: ChildProcess; home: string }[] = [];

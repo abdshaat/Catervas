@@ -70,7 +70,6 @@ const formula = createReactInlineContentSpec(
 // pages inside left with them on 18 December 2026; `editorSafe` turns any kept from before into plain text.
 const { image: _image, video: _video, audio: _audio, file: _file, ...blockSpecs } = defaultBlockSpecs;
 const schema = BlockNoteSchema.create({ blockSpecs, inlineContentSpecs: { ...defaultInlineContentSpecs, formula } });
-type Editor = BlockNoteEditor<typeof schema.blockSchema, typeof schema.inlineContentSchema, typeof schema.styleSchema>;
 
 /**
  * The editor's English words, with the check list renamed "Checklist" (2 December 2026). BlockNote calls it "Check

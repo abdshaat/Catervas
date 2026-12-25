@@ -24,7 +24,6 @@ import {
   Power,
   Settings2,
   ShieldCheck,
-  SlidersHorizontal,
   Tag,
   Eye,
   EyeOff,
@@ -32,7 +31,6 @@ import {
   Wrench,
   Hash,
   ExternalLink,
-  LoaderCircle,
   Plus,
   X,
 } from "lucide-react";
@@ -114,12 +112,9 @@ export function Settings({
   agent,
   startSection = "general",
   toolchains,
-  connectors,
-  skills,
   catalog,
   github,
   restartWaiting,
-  skillCatalog,
   onOpenSkills,
   onOpenConnectors,
   askedAt = 0,
@@ -133,10 +128,6 @@ export function Settings({
   github: State["github"];
   toolchains: Toolchain[];
   catalog: CatalogEntry[];
-  connectors: LibraryConnector[];
-  skills: SkillInfo[];
-  /** The ready-made skills that ship with Catervas. */
-  skillCatalog: SkillCatalogEntry[];
   /** Opens the agent's Skills tab. */
   onOpenSkills: () => void;
   /** Opens the agent's Connectors tab, where connectors are added, signed in and removed. */

@@ -15,7 +15,7 @@ import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-
 import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./knowledge-base.js";
 import { requiredGuide, workspaceOverview, type ProjectContext, type OverviewSources, type OverviewThread } from "./workspace-context.js";
 import type { ProjectFolder } from "./project-folder.js";
-import { callJobTool, JOB_STEPS_SCHEMA, JOB_TOOL_NAMES, JOB_TOOLS, type JobCaller } from "./workspace-jobs.js";
+import { callJobTool, JOB_TOOL_NAMES, JOB_TOOLS } from "./workspace-jobs.js";
 import type { JobBook } from "./job-book.js";
 import type { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_TOOL_NAMES, CONTEXT_TOOLS, proposeContextChange, type ProposalOrigin } from "./context/proposals.js";

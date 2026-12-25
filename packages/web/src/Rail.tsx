@@ -246,7 +246,7 @@ export function NewAgent({
   group?: GroupView;
 }) {
   const [open, setOpen] = useState(false);
-  const { offers, people, agents } = useCatervas();
+  const { offers, people } = useCatervas();
   // A workspace's "+" first asks what to make once Catervas keeps pages: an agent or a page.
   const offersItems = !agentOnly && variant === "row" && group !== undefined && itemsOf(group) !== null;
   const firstStep = offersItems ? "choose" : "agent";

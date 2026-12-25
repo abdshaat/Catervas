@@ -370,7 +370,7 @@ export class FakeGitHub {
     });
   }
 
-  /** Comments on pull requests, as GitHub lists them, by repository (card kcard_716c18fa97). */
+  /** Comments on pull requests, as GitHub lists them, by repository. */
   private readonly comments = new Map<string, Record<string, unknown>[]>();
 
   /** Someone comments on a pull request on "GitHub", now. */

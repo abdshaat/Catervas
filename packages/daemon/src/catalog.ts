@@ -72,10 +72,10 @@ export function catalogOffered(googleReady: boolean, microsoftReady = false, sla
 }
 
 /**
- * The library connector an agent may ask the person to add and sign in to from the chat, with ask_to_sign_in (card
- * kcard_8d973d82e8, 11 December 2026), or undefined. Only a service that signs in through the browser and needs no
- * key qualifies. Google's, Microsoft's and Slack's are left out, because they work only once Catervas's own app
- * there is registered; the person adds those on the Connectors tab.
+ * The library connector an agent may ask the person to add and sign in to from the chat, with ask_to_sign_in (11
+ * December 2026), or undefined. Only a service that signs in through the browser and needs no key qualifies.
+ * Google's, Microsoft's and Slack's are left out, because they work only once Catervas's own app there is registered;
+ * the person adds those on the Connectors tab.
  */
 export function addableBySignIn(name: string): CatalogEntry | undefined {
   const found = CATALOG.find((entry) => entry.name === name);
@@ -314,7 +314,7 @@ export const CATALOG: CatalogEntry[] = [
   entry("Payments", "paddle", "Paddle", "https://mcp.paddle.com/mcp", "Products, prices, subscriptions and revenue reports."),
   entry("Payments", "revenuecat", "RevenueCat", "https://mcp.revenuecat.ai/mcp", "In-app subscriptions, products and offerings."),
 
-  // Catervas's own connector for Google Search Console (card kcard_0366a13b5e), answered by Catervas itself
+  // Catervas's own connector for Google Search Console, answered by Catervas itself
   // (search-console.ts) because Google runs no connector of its own. Added to a workspace, every agent there uses
   // the workspace's one sign-in; a workspace that was signed in for the Visibility app, which left on 13 December 2026,
   // is given it with that sign-in at Catervas's start.

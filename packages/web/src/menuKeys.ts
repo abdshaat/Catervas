@@ -21,21 +21,3 @@ export function menuMove(key: string, now: number, labels: string[]): number | n
   }
   return null;
 }
-
-/** The element that opened the last menu, so a panel opened from that menu can give the keyboard back to it. */
-let lastOpener: HTMLElement | null = null;
-
-export function rememberOpener(element: HTMLElement | null): void {
-  if (element) lastOpener = element;
-}
-
-/**
- * Give the keyboard back to the button that opened the menu a panel was opened
- * from, if it is still on the page. Until 2026-11-17 closing the Settings panel
- * left the keyboard on the page itself, and a keyboard user had to start again
- * from the top.
- */
-export function returnFocusToOpener(fallback?: HTMLElement | null): void {
-  const target = lastOpener && lastOpener.isConnected ? lastOpener : fallback;
-  target?.focus();
-}

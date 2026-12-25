@@ -3,7 +3,7 @@ import { startDaemon } from "../src/index.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
- * Card kcard_713cfb9efa: on 12 December 2026 the owner's Claude 5-hour limit ran out while a helper of the agent
+ * On 12 December 2026 the owner's Claude 5-hour limit ran out while a helper of the agent
  * still waited for a download in the background. Claude Code kept the turn open, so the chat showed "working" for
  * many minutes after no model call could succeed. Claude Code's bridge said so in a usage update; Catervas now
  * reads it, says that the usage limit was reached and ends the turn.

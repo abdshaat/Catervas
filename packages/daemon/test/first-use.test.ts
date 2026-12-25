@@ -80,7 +80,7 @@ describe("an answer kept from the earlier question", () => {
   it("counts as the kind of project that took its place", () => {
     expect(kept("writing").use).toBe("content");
     expect(kept("tools").use).toBe("finance");
-    // The kinds of 6 December 2026 that the ready-made spaces replaced (card kcard_f85a081cd1).
+    // The kinds of 6 December 2026 that the ready-made spaces replaced.
     expect(kept("business").use).toBe("finance");
     expect(kept("research").use).toBe("content");
     expect(kept("schedule").use).toBe("marketing");

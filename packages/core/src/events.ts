@@ -81,7 +81,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
     steer: z.literal(true).optional(),
     /**
      * The id of the tool call that started the subagent that said or did this, when a subagent did: Claude Code marks
-     * every step of a subagent with its Agent call (card kcard_e92066c12f). Left out for the main agent.
+     * every step of a subagent with its Agent call. Left out for the main agent.
      */
     parent: z.string().optional(),
   }),
@@ -164,7 +164,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
   /**
    * What the conversation's model use has cost so far, in US dollars, as the agent program reports it at the end of
    * a reply, as Claude Code's bridge does from Claude Code's own result. A running total for the
-   * conversation, which starts again when the program does; Catervas works out each reply's part (card kcard_b5862c31bc).
+   * conversation, which starts again when the program does; Catervas works out each reply's part.
    */
   z.object({ type: z.literal("model.report"), model: z.string(), source: z.enum(["usage", "reroute"]) }),
   z.object({ type: z.literal("cost.total"), usd: z.number() }),

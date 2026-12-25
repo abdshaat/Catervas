@@ -21,7 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { CatervasAccountSection } from "./CatervasAccount";
 import { PhonesSection } from "./Phones";
 import { OwnAppsList } from "./OwnAppSetup";
-import type { AgentView, BackupInfo, BackupState, Finding, GroupView, HarnessView } from "@catervas/daemon";
+import type { AgentView, BackupInfo, BackupState, Finding, GroupView } from "@catervas/daemon";
 import {
   backupEndWords,
   backupProgressWords,
@@ -31,7 +31,6 @@ import {
   gitHubAccountUsers,
   ownCommandFrom,
   restoreCommand,
-  sizeWords,
   sortFindings,
   usedByWords,
   whenWords,
@@ -46,7 +45,6 @@ import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
 import { Button, ConfirmButton, FIELD, PageHeader, ROW, rowTone } from "./ui";
 import { hoursText, limitsOf } from "./loops";
 import { CopyButton } from "./CopyButton";
-import { HarnessLogo } from "./InstallPrograms";
 
 const SECTIONS: { id: GlobalSection; label: string; icon: React.ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden className="max-sm:hidden" /> },
@@ -69,7 +67,6 @@ export function GlobalSettings({
   section,
   agents,
   groups,
-  harnesses,
   github,
   space,
   onBack,
@@ -78,7 +75,6 @@ export function GlobalSettings({
   section: GlobalSection;
   agents: AgentView[];
   groups: GroupView[];
-  harnesses: HarnessView[];
   github: State["github"];
   /** The workspace that Settings were opened from. */
   space: string | null;

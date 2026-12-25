@@ -105,7 +105,7 @@ interface Tokens {
   scope?: string;
   /**
    * Who signed in, as the service's own answer to the sign-in named them, such as an email address, for the
-   * workspace's record of its agents' actions (card kcard_401b4c21ac). Left out when the service did not say, and for
+   * workspace's record of its agents' actions. Left out when the service did not say, and for
    * a sign-in kept before 6 December 2026. Never looked up later or guessed.
    */
   account?: string;
