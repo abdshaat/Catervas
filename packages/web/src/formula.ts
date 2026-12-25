@@ -26,7 +26,7 @@ export function typedFormula(before: string): { latex: string; length: number } 
 
 /** A formula's LaTeX as it is kept: on one line, without spaces at its ends, with a dollar sign inside as `\$`. */
 export function cleanLatex(latex: string): string {
-  return latex.replace(/\s*\n\s*/g, " ").trim().replace(/(?<!\\)\$/g, "\\$");
+  return latex.replace(/\s+/g, (space) => (space.includes("\n") ? " " : space)).trim().replace(/(?<!\\)\$/g, "\\$");
 }
 
 type Katex = typeof import("katex").default;

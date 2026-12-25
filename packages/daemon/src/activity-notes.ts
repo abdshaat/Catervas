@@ -86,6 +86,6 @@ export class ActivityNotes {
 export function toolOfName(name: string): { connector: string; tool: string } | null {
   const named = connectorTool(name);
   if (named) return named;
-  const titled = /^([\w-]+):\s+(.+)$/.exec(name.trim());
+  const titled = /^([\w-]+):\s+(\S.*)$/.exec(name.trim());
   return titled ? { connector: titled[1]!, tool: titled[2]!.trim().toLowerCase().replaceAll(/\s+/g, "_") } : null;
 }

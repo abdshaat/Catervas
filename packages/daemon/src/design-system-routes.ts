@@ -105,7 +105,8 @@ export function registerDesignSystemRoutes(routes: RouteTable, host: DesignSyste
   });
   // The closed frame that runs one component, animation or mockup. Its own protective policy replaces the dashboard's,
   // which the hook in api.ts keeps: the frame may sit only inside Catervas's own pages, and gets a sandbox without
-  // Catervas's address, so its code reaches neither the person's sign-in nor Catervas nor the internet.
+  // Catervas's address, so its code reaches neither the person's sign-in nor Catervas. It cannot load anything from the internet. A browser still
+  // lets such code open a direct connection (WebRTC), so the frame must never hold anything that is private.
   routes.get<{ Params: InSystem & { entry: string }; Querystring: { theme?: string; still?: string; example?: string; bare?: string; version?: string } }>("/api/groups/:id/design-systems/:system/frame/:entry", async (request, reply) => {
     const { id, system, entry } = request.params;
     const designs = host.designSystem(id);

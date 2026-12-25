@@ -105,6 +105,7 @@ import { People } from "./people.js";
 import { Rights } from "./access.js";
 import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
 import type { GitHub } from "./github.js";
+import { fewAtOnce } from "./asker.js";
 import { afterCommand, pullRequestsIn, pullsOf, RemoteCommands, samePull, type PullRequestMark } from "./remote.js";
 import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
@@ -161,7 +162,7 @@ import { REST_TIMES, ThreadRest, type Memory, type OpenThread, type RestTimes } 
 import { otherPullRequests, Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
 import type { WorkspaceNotice } from "./store-workspace.js";
 import { isThreadToolName } from "./thread-tools.js";
-import { ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
+import { mayAsk, ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
 import { LoggedUsage, noLimits, sameToken, type Limits, type Usage } from "./sockets.js";
@@ -185,6 +186,8 @@ export interface HomeSkill {
 export const FILE_SKILLS = ["pdf", "docx", "xlsx", "pptx"] as const;
 /** The mark, beside an agent's own skills, that says it has been given them. */
 const FILE_SKILLS_GIVEN = ".catervas-file-skills";
+/** The most folders in one skills folder of an agent that are read as skills, by name. An agent can make very many. */
+const MOST_HOME_SKILLS = 500;
 /** How long a restart to connect something waits for the agent's open turns to stop. */
 const TURN_END_WAIT_MS = 5_000;
 /** How long an agent program has to close a quiet thread. */
@@ -544,6 +547,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly resuming = new Map<string, Promise<SessionRecord>>();
   /** Questions to GitHub about a conversation's pull request that are under way, by "<agent id> <conversation id>". */
   private readonly pullRequestChecks = new Map<string, Promise<void>>();
+  /** At most ten questions to GitHub about pull requests at the same time. */
+  private readonly pullRequestTurn = fewAtOnce(10);
   /**
    * Restarts that bring in a new connection, by agent. While one runs, the
    * names of connectors that change in the meantime wait in `again` for one
@@ -1052,11 +1057,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const running = this.pullRequestChecks.get(key);
     if (running) return running;
     const known = () => pullsOf(this.store.getSession(agentId, sessionId)?.remote).find((pull) => samePull(pull.url, url));
-    const check = (async () => {
+    const check = this.pullRequestTurn(async () => {
+      if (this.detaching) return;
       const record = this.store.getAgent(agentId);
       const before = known();
       const account = record ? this.uses(record.spec).github : null;
       if (!before || !account) return;
+      if (!mayAsk(account.repositories, before.repo)) return;
       const state = await this.github.pullRequestState(account.accountId, before.repo, before.number).catch(() => null);
       // The conversation may have been deleted, or have opened another pull request, meanwhile.
       const now = known();
@@ -1073,7 +1080,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.changed(agentId);
         this.tellThreads(agentId, sessionId);
       }
-    })().finally(() => this.pullRequestChecks.delete(key));
+    }).finally(() => this.pullRequestChecks.delete(key));
     this.pullRequestChecks.set(key, check);
     return check;
   }
@@ -1986,12 +1993,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         folder = fs.realpathSync(root);
         own = [paths.home, paths.workspace].filter((each) => fs.existsSync(each)).map((each) => fs.realpathSync(each));
         if (!isInside(fs.realpathSync(paths.home), folder)) continue;
-        names = listAgentFolder(paths.home, folder).map((each) => each.name).sort();
+        names = listAgentFolder(paths.home, folder).flatMap((each) => (each.name.startsWith(".") ? [] : [each.name])).sort();
       } catch {
         continue;
       }
-      for (const name of names) {
-        if (name.startsWith(".") || found.has(name)) continue;
+      for (const name of names.slice(0, MOST_HOME_SKILLS)) {
+        if (found.has(name)) continue;
         // Under the real folder, so that a folder changed for a link later does not lead a deletion elsewhere.
         const entry = path.join(folder, name);
         try {
@@ -3821,8 +3828,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     } catch (error) {
       // The agent put something else in the place of one of its files. That is this agent's loss alone, and stops
       // neither its start nor the same work for the other agents.
-      if (!(error instanceof UnsafePlace)) throw error;
-      console.warn(`catervas: ${spec.name} did not get its Git settings: ${error.message}`);
+      // An agent can also make its home folder read-only.
+      const refused = (error as NodeJS.ErrnoException).code;
+      if (!(error instanceof UnsafePlace) && refused !== "EACCES" && refused !== "EPERM") throw error;
+      console.warn(`catervas: ${spec.name} did not get its Git settings: ${(error as Error).message}`);
     }
   }
 
@@ -6713,9 +6722,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Store one event from a runner, under Catervas's own session id. */
+  /**
+   * Whether an event is one that only Catervas makes, such as the answer of a person or one of its own questions. A
+   * runner sends none. An agent in a container that writes one tries to show something that did not happen.
+   */
+  private onlyFromCatervas(event: AgentEvent): boolean {
+    if (MADE_BY_CATERVAS.has(event.type)) return true;
+    if (event.type !== "permission.request" && event.type !== "permission.resolved") return false;
+    if (typeof event.id !== "string" || [JOB_QUESTION, OWNER_QUESTION, MAIL_DRAFTS].some((start) => event.id.startsWith(start))) return true;
+    return event.type === "permission.request" && event.review !== undefined;
+  }
+
   private ingest(record: AgentRecord, raw: StoredEvent): void {
     const agentId = record.spec.id;
     const live = this.liveState(agentId);
+    if (this.onlyFromCatervas(raw.event)) return;
     let sessionId: string | null = null;
     if (raw.sessionId !== null) {
       if (live.deleted.has(raw.sessionId)) return;
@@ -6934,17 +6955,26 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       } catch (error) {
         console.warn(`catervas: the last events of ${record.spec.name} could not be read: ${(error as Error).message}`);
       }
-      for (const line of linesOf(bytes)) {
-        const stored = eventOfLine(line);
-        // What the runner had already sent is in the history, perhaps under a
-        // number further on than the one it would be given now.
-        if (!stored || stored.seq <= this.runnerSeq(agentId) || stored.seq > this.runnerSeq(agentId) + JOURNAL_EVENTS) continue;
-        try {
-          this.ingest(record, stored);
-        } catch (error) {
-          console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
+      // Written together, because one write for each event is slow. An agent in a container can also write a journal
+      // of millions of events, so this ends after a time that no real journal needs.
+      const until = Date.now() + JOURNAL_MS;
+      this.store.saveTogether(() => {
+        for (const line of linesOf(bytes)) {
+          if (Date.now() > until) {
+            console.warn(`catervas: the last events of ${record.spec.name} are too many, so the rest is left out.`);
+            break;
+          }
+          const stored = eventOfLine(line);
+          // What the runner had already sent is in the history, perhaps under a
+          // number further on than the one it would be given now.
+          if (!stored || stored.seq <= this.runnerSeq(agentId) || stored.seq > this.runnerSeq(agentId) + JOURNAL_EVENTS) continue;
+          try {
+            this.ingest(record, stored);
+          } catch (error) {
+            console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
+          }
         }
-      }
+      });
       try {
         if (agentPlace(run, journal) !== null) {
           removeAgentPlace(run, journal);
@@ -7001,8 +7031,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       runtime.address(record.spec),
       this.runnerSeq(agentId),
       (connected) => {
-        connected.on("event", (stored) => {
-          this.ingest(record, stored);
+        connected.on("event", (sent) => {
+          // An agent in a container is not trusted, and an event that cannot be read must not stop Catervas.
+          const stored = storedEvent(sent);
+          if (stored === null) return;
+          try {
+            this.ingest(record, stored);
+          } catch (error) {
+            console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
+          }
           if (!live.ackPending) {
             live.ackPending = true;
             setImmediate(() => {
@@ -7041,6 +7078,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 /** The most that is read of a journal, and the most events that a runner can be ahead of the history by. */
 const JOURNAL_LIMIT = 500 * 1024 * 1024;
 const JOURNAL_EVENTS = 10_000_000;
+/** The most time that the events of one journal take when an agent has stopped. */
+const JOURNAL_MS = 5_000;
 
 /** The lines of a file that hold something, one at a time, so that a file of nothing but line ends costs no memory. */
 function* linesOf(bytes: Buffer | null): Generator<string> {
@@ -7060,15 +7099,23 @@ function* linesOf(bytes: Buffer | null): Generator<string> {
 function eventOfLine(line: string): StoredEvent | null {
   if (line.trim() === "") return null;
   try {
-    const stored = JSON.parse(line) as Partial<StoredEvent> | null;
-    if (typeof stored !== "object" || stored === null || !Number.isSafeInteger(stored.seq)) return null;
-    if (typeof stored.event !== "object" || stored.event === null || typeof stored.event.type !== "string") return null;
-    if (stored.sessionId !== null && typeof stored.sessionId !== "string") return null;
-    return stored as StoredEvent;
+    return storedEvent(JSON.parse(line));
   } catch {
     return null;
   }
 }
+
+/** What a runner sent or wrote as an event, or null when it does not have the shape of one. */
+function storedEvent(sent: unknown): StoredEvent | null {
+  const stored = sent as Partial<StoredEvent> | null;
+  if (typeof stored !== "object" || stored === null || !Number.isSafeInteger(stored.seq)) return null;
+  if (typeof stored.event !== "object" || stored.event === null || typeof stored.event.type !== "string") return null;
+  if (stored.sessionId !== null && typeof stored.sessionId !== "string") return null;
+  return stored as StoredEvent;
+}
+
+/** The events that only Catervas makes. */
+const MADE_BY_CATERVAS: ReadonlySet<string> = new Set(["message.author", "permission.answered", "question.asked", "question.answered", "file.given", "card.asked"]);
 
 /** Whether any port of a block is in use on this machine, found by trying to listen on each one for a moment. */
 async function anyInUse(start: number, count: number): Promise<boolean> {

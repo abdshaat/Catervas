@@ -1,4 +1,4 @@
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { Aside, NoModule, TooMany, TooMuch } from "./aside.js";
 import { CatervasError } from "./errors.js";
 import type { DesignEntry } from "./design-system.js";
 
@@ -9,19 +9,25 @@ import type { DesignEntry } from "./design-system.js";
  * (packages/web/src/designTailwind.ts): it loads no file, no plugin and nothing from the internet.
  */
 
-const TAILWIND = pathToFileURL(fileURLToPath(new URL("../../web/dist/design-frame/tailwind.js", import.meta.url))).href;
-type Tailwind = (styles: string, names: string[]) => Promise<string>;
-let loaded: Promise<Tailwind> | null = null;
+const MISSING = "The part of Catervas that reads Tailwind is missing. Build Catervas again.";
+/** The most characters of rules for one item. A usual item has some thousands. */
+const MOST_RULES = 2_000_000;
 
-function tailwind(): Promise<Tailwind> {
-  loaded ??= (import(TAILWIND) as Promise<{ tailwind: Tailwind }>).then(
-    (made) => made.tailwind,
-    () => {
-      loaded = null;
-      throw new CatervasError(500, "The part of Catervas that reads Tailwind is missing. Build Catervas again.");
-    },
-  );
-  return loaded;
+/*
+ * Tailwind runs beside Catervas (aside.ts). A style sheet can ask for very many rules in one short line, and the agent
+ * or the repository that it comes from is not trusted. A usual one takes less than a second.
+ */
+const beside = new Aside({ module: new URL("../../web/dist/design-frame/tailwind.js", import.meta.url), work: "tailwind", ms: 10_000, memory: 384, most: MOST_RULES, waiting: 1_000 });
+
+async function tailwind(styles: string, names: string[]): Promise<string> {
+  try {
+    return await beside.run<string>(() => [styles, names]);
+  } catch (error) {
+    if (error instanceof NoModule) throw new CatervasError(500, MISSING);
+    if (error instanceof TooMany) throw new CatervasError(429, "Catervas already makes many previews. Try again in a minute.");
+    if (error instanceof TooMuch) throw new Error("it asks for too many rules. Remove the rules that make many classes at the same time.");
+    throw error;
+  }
 }
 
 interface Sheet {
@@ -155,7 +161,20 @@ export function classesWithoutRules(code: string, css: string): string[] {
 
 // A section shows many previews at the same time, and each asks again when anything changes.
 const KEPT = 150;
+/** The most characters of all kept rules together. */
+const KEPT_LENGTH = 50_000_000;
 const kept = new Map<string, string>();
+let keptLength = 0;
+
+function keep(key: string, css: string): void {
+  kept.set(key, css);
+  keptLength += key.length + css.length;
+  for (const [oldest, rules] of kept) {
+    if (kept.size <= KEPT && keptLength <= KEPT_LENGTH) return;
+    kept.delete(oldest);
+    keptLength -= oldest.length + rules.length;
+  }
+}
 
 const TAILWIND_CSS = /@(?:apply|variant|reference)\b|--(?:spacing|alpha|theme)\(|\btheme\(/;
 
@@ -167,11 +186,13 @@ export async function stylesFor(styles: string, entries: DesignEntry[], code: st
   const sheet = sheetOf(styles);
   if (!sheet.tailwind) return `${sheet.css}\n${own}`;
   const mixed = TAILWIND_CSS.test(own);
-  const rules = await made(ownNames(entries) + sheet.css + (mixed ? `\n${withoutReferences(own)}` : ""), code, mixed);
+  const rules = await made(ownNames(entries) + sheet.css + (mixed ? `\n${withoutReferences(withoutComments(own))}` : ""), code, mixed);
   return mixed ? rules : `${rules}\n${own}`;
 }
 
 async function made(whole: string, code: string, mixed: boolean): Promise<string> {
+  // Whatever the readings above left of it: a source makes names by itself, and a preview needs none.
+  if (/@source\b/i.test(whole)) throw new CatervasError(400, "A preview cannot use the rule @source. Remove it from the style sheet of Overview, or from the CSS of this item.");
   const words = classWords(code);
   const key = `${whole}\0${words.join(" ")}`;
   const known = kept.get(key);
@@ -180,15 +201,14 @@ async function made(whole: string, code: string, mixed: boolean): Promise<string
     kept.set(key, known);
     return known;
   }
-  const make = await tailwind();
   let css: string;
   try {
-    css = await make(whole, words);
+    css = await tailwind(whole, words);
   } catch (error) {
+    if (error instanceof CatervasError) throw error;
     throw new CatervasError(400, `Tailwind cannot read ${mixed ? "the CSS of this item, or " : ""}the style sheet of Overview: ${(error as Error).message}`);
   }
-  kept.set(key, css);
-  if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+  keep(key, css);
   return css;
 }
 

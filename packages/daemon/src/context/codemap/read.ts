@@ -18,16 +18,22 @@ export interface RepositoryReadWire {
   parsed: [string, ParsedFile][];
 }
 
-/** Parse each code file that the parser has a grammar for. `pause` gives other work a turn between every few files. */
+/** After so much work, other work gets a turn. */
+const TURN_MS = 50;
+
+/** Parse each code file that the parser has a grammar for. `pause` gives other work a turn. */
 export async function parseFiles(files: readonly RepoFile[], parser: CodeParser, pause?: () => Promise<void>): Promise<Map<string, ParsedFile>> {
   const parsed = new Map<string, ParsedFile>();
   try {
-    let since = 0;
+    let since = Date.now();
     for (const file of files) {
       if (file.text === null || !isSource(file.path) || parser.grammarOf(file.path) === null) continue;
       const result = await parser.parse(file.path, file.text);
       if (result) parsed.set(file.path, result);
-      if (pause && ++since % 50 === 0) await pause();
+      if (pause && Date.now() - since >= TURN_MS) {
+        await pause();
+        since = Date.now();
+      }
     }
   } finally {
     parser.close?.();

@@ -40,7 +40,13 @@ export function samePull(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
 
-/** The marks with a pull request added, or with its news. Returns the same object when nothing but the time changed. */
+/** The most pull requests that a thread keeps, the newest ones. Each change reads and writes all of them. */
+export const MOST_KEPT = 100;
+
+/**
+ * The marks with a pull request added, or with its news. Returns the same object when nothing but the time changed, or
+ * when a full list holds only newer ones.
+ */
 export function withPull(before: SessionRemote | null, mark: PullRequestMark): SessionRemote {
   const pulls = pullsOf(before);
   const at = pulls.findIndex((pull) => samePull(pull.url, mark.url));
@@ -59,6 +65,8 @@ export function withPull(before: SessionRemote | null, mark: PullRequestMark): S
     pulls.push(mark);
   }
   pulls.sort((a, b) => (a.openedAt ?? 0) - (b.openedAt ?? 0));
+  if (before && !known && pulls.length > MOST_KEPT && pulls[0] === mark) return before;
+  pulls.splice(0, pulls.length - MOST_KEPT);
   const newest = pulls.pop()!;
   return { pushed: true, pullRequest: newest, ...(pulls.length > 0 && { earlier: pulls }) };
 }
@@ -79,22 +87,89 @@ export interface RemoteCommand {
   text: string;
 }
 
-// Options of gh can stand anywhere, such as "gh -R catervas/site pr create".
-const FLAGS = String.raw`(?:\s+-{1,2}[\w-]+(?:(?:=|\s+)(?!pr\b|create\b|new\b)[^\s-]\S*)?)*`;
-// "git push", also with options between the two words, but not "git stash push".
-const PUSH = /\bgit\b(?![^|;&\n]*\bstash\b)[^|;&\n]*?\spush\b/;
-const OPEN = new RegExp(String.raw`\bgh${FLAGS}\s+pr${FLAGS}\s+(?:create|new)\b`, "g");
+/**
+ * Whether a text holds "git push", also with options between the two words, but not "git stash push". Each command of
+ * the text is looked at one time. One pattern for the whole tried each "git" with all that follows it, and a long
+ * command stopped Catervas for minutes.
+ */
+function hasPush(text: string): boolean {
+  // A line that ends in a backslash goes on in the next one.
+  return text.replace(/\\\r?\n/g, " ").split(/[|;&\n]/).some((command) => {
+    let after = 0;
+    for (const stash of command.matchAll(/\bstash\b/g)) after = stash.index + stash[0].length;
+    const rest = command.slice(after);
+    const git = /\bgit\b/.exec(rest);
+    return git !== null && /\spush\b/.test(rest.slice(git.index + 3));
+  });
+}
+
+/** An option of a command, such as "--repo" or "--repo=catervas/site". */
+const FLAG = /^--?[\w-]+(=\S*)?$/;
+const OPENS = /^(?:create|new)\b/;
+
+/**
+ * Each "gh pr create" of a text, with what follows it in the same command. Options of gh can stand anywhere, such as
+ * "gh -R catervas/site pr create". The words are looked at one after the other: a pattern for the options tried them in
+ * every way that they can be read, so a command with forty of them stopped Catervas for hours.
+ */
+function openings(text: string): string[] {
+  const found: string[] = [];
+  for (const command of text.split(/[|;&\n]/)) {
+    const words = command.split(/\s+/);
+    let first = true;
+    const afterFlags = (at: number) => {
+      for (let flag = FLAG.exec(words[at] ?? ""); flag; flag = FLAG.exec(words[at] ?? "")) {
+        at += 1;
+        const value = words[at];
+        // The word after an option is its value, unless it is the next word of "gh pr create".
+        if (flag[1] === undefined && value && !value.startsWith("-") && !/^(?:pr|create|new)\b/.test(value)) at += 1;
+      }
+      return at;
+    };
+    for (let at = 0; at < words.length; at += 1) {
+      if (!/\bgh$/.test(words[at]!)) continue;
+      const pr = afterFlags(at + 1);
+      const create = words[pr] === "pr" ? afterFlags(pr + 1) : pr;
+      if (create > pr && OPENS.test(words[create] ?? "")) {
+        // The first one of a command has all the options after it.
+        found.push(first ? words.slice(at).join(" ") : "");
+        first = false;
+      }
+      // The words up to here are read, and none of them begins another one.
+      at = Math.max(at, create - 1);
+    }
+  }
+  return found;
+}
 const DRAFT = /\s(?:--draft|-d)\b/;
 const CHANGE = /\bgh\s+pr\s+(?:ready|merge|close|reopen)\b/;
 // GitHub's API, straight: a POST to a repository's pulls, and not to one pull request, which "/pulls/" names.
-const API = /\b(?:gh\s+api|curl)\b[^|;&\n]*\/pulls(?![\w/?])[^\n]*/g;
+const API = /\b(?:gh\s+api|curl)\b/;
+const API_PULLS = /\/pulls(?![\w/?])/;
 const API_SENDS = /\s(?:-f|-F|-d|--field|--raw-field|--input|--json|--data(?:-\w+)?)\b|(?:-X|--method|--request)[=\s]*["']?POST\b/i;
 const API_OTHER = /(?:-X|--method|--request)[=\s]*["']?(?:GET|PATCH|PUT|DELETE)\b/i;
+/** Each line that calls GitHub's API for a repository's pulls, from that call to the end of the line. */
+function apiCalls(text: string): string[] {
+  return text.split("\n").flatMap((line) => {
+    let start = 0;
+    for (const command of line.split(/[|;&]/)) {
+      const tool = API.exec(command);
+      if (tool && API_PULLS.test(command.slice(tool.index))) return [line.slice(start + tool.index)];
+      start += command.length + 1;
+    }
+    return [];
+  });
+}
 /** A connector's own tool that opens one, such as GitHub's create_pull_request. */
 const TOOL = /(?:^|[^a-z])create[_-]pull[_-]request$/im;
 
 const PULL_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
+/** The most pull requests that are read from what one command printed. */
+const MOST_PULLS = MOST_KEPT;
 const URL_LINE = /^\s*https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?\s*$/;
+
+/** The most characters of a command, and of what it printed, that are read. The address of a pull request comes at the end. */
+const MOST_READ = 1_000_000;
 
 /** Every text inside a value, each whole. JSON would write a new line as the letters "\n", which hides where a word begins. */
 function textsIn(value: unknown, depth = 0): string[] {
@@ -108,20 +183,20 @@ function commandText(input: unknown): string {
   const command = input !== null && typeof input === "object" ? (input as { command?: unknown }).command : undefined;
   const text = Array.isArray(command) ? textsIn(command).join(" ") : typeof command === "string" ? command : textsIn(input).join("\n");
   // A line that ends in "\" goes on in the next one.
-  return text.replace(/\\\r?\n/g, " ");
+  return text.slice(0, MOST_READ).replace(/\\\r?\n/g, " ");
 }
 
 function readText(text: string, tool: boolean): RemoteCommand | null {
-  const opened = [...text.matchAll(OPEN)];
-  const sent = [...text.matchAll(API)].filter(([line]) => API_SENDS.test(line) && !API_OTHER.test(line));
+  const opened = openings(text);
+  const sent = apiCalls(text).filter((line) => API_SENDS.test(line) && !API_OTHER.test(line));
   const asked = text.match(/\bcreatePullRequest\s*\(/g) ?? [];
   const creates = opened.length + sent.length + asked.length + (tool ? 1 : 0);
   const command: RemoteCommand = {
-    pushes: PUSH.test(text) || creates > 0,
+    pushes: hasPush(text) || creates > 0,
     opens: creates > 0,
     creates,
     // Only the options of the command itself: another command on a later line has its own "-d".
-    draft: opened.some((found) => DRAFT.test(/^[^\n;|&]*/.exec(text.slice(found.index))![0])),
+    draft: opened.some((found) => DRAFT.test(found)),
     changes: CHANGE.test(text),
     text,
   };
@@ -135,7 +210,7 @@ function readText(text: string, tool: boolean): RemoteCommand | null {
 export function readCommand(event: { name: string; kind: ToolKind; input?: unknown }): RemoteCommand | null {
   if (event.kind !== "execute" && event.kind !== "other") return null;
   // Harnesses put the command in different places: its name, or somewhere in its input.
-  return readText(commandText(event.input), TOOL.test(event.name.trim())) ?? readText(event.name.replace(/\\\r?\n/g, " "), false);
+  return readText(commandText(event.input), TOOL.test(event.name.slice(0, 1_000).trim())) ?? readText(event.name.slice(0, MOST_READ).replace(/\\\r?\n/g, " "), false);
 }
 
 export interface NamedPull {
@@ -151,16 +226,23 @@ export interface NamedPull {
  * so when there are such lines, an address inside other text, such as a commit's message, does not count.
  */
 export function pullRequestsIn(output: unknown): NamedPull[] {
-  const lines = textsIn(output).flatMap((text) => text.replace(/\u001b\[[\d;]*m/g, "").split(/\r?\n/));
+  let left = MOST_READ;
+  const texts = textsIn(output).reverse().flatMap((text) => {
+    const read = left > 0 ? text.slice(-left) : "";
+    left -= read.length;
+    return read === "" ? [] : [read];
+  });
+  const lines = texts.reverse().flatMap((text) => text.replace(/\u001b\[[\d;]*m/g, "").split(/\r?\n/));
   const alone = lines.some((line) => URL_LINE.test(line));
   const found: NamedPull[] = [];
   lines.forEach((line, index) => {
     if (alone && !URL_LINE.test(line)) return;
+    let existing: boolean | null = null;
     for (const [url, repo, number] of line.matchAll(PULL_URL)) {
-      const existing = /already exists/i.test(`${lines[index - 1] ?? ""}\n${line}`);
+      existing ??= /already exists/i.test(`${lines[index - 1] ?? ""}\n${line}`);
       const known = found.find((pull) => samePull(pull.url, url));
       if (known) known.existing ||= existing;
-      else found.push({ url, repo: repo!, number: Number(number), existing });
+      else if (found.length < MOST_PULLS) found.push({ url, repo: repo!, number: Number(number), existing });
     }
   });
   return found;

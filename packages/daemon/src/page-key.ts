@@ -10,7 +10,8 @@ import { sameToken } from "./sockets.js";
  *
  * The key itself is never sent again. The page sends a proof: the key over a random number that this daemon made when
  * it started. If another program takes Catervas's port while Catervas is stopped, an open page can give it only a proof
- * over a number that the next start no longer takes.
+ * over a number that the next start no longer takes. A page that is opened at that moment is that program's own page and
+ * can read the key. Such a program runs on this computer already, and on Linux only as the same user or as the system.
  */
 export const PAGE_HEADER = "x-catervas-page";
 /** The start of the WebSocket protocol that carries the proof, because a page cannot set a header there. */
@@ -21,13 +22,15 @@ export const pageProof = (key: string, start: string): string => createHmac("sha
 
 /**
  * The proof for the addresses that the browser opens by itself: a picture, a download or a design preview. An address
- * can be seen by more than the page, such as by the code inside a preview, so this proof opens only those.
+ * can be seen by more than the page, such as by the code inside a preview. So this proof opens only those, and each kind
+ * of them has its own: what a preview can see opens previews, and no file and no download of the workspace.
  */
-export const lookProof = (key: string, start: string): string => createHmac("sha256", key).update(`${start} look`).digest("hex");
-export const LOOK_ROUTES = new Set([
-  "/api/groups/:id/files/:fileId",
-  "/api/groups/:id/export/download",
-  "/api/groups/:id/design-systems/:system/frame/:entry",
+export const lookProof = (key: string, start: string, kind: LookKind): string => createHmac("sha256", key).update(`${start} look ${kind}`).digest("hex");
+export type LookKind = "file" | "export" | "frame";
+export const LOOK_ROUTES: ReadonlyMap<string, LookKind> = new Map([
+  ["/api/groups/:id/files/:fileId", "file"],
+  ["/api/groups/:id/export/download", "export"],
+  ["/api/groups/:id/design-systems/:system/frame/:entry", "frame"],
 ]);
 
 /** The proof of one call, in its header or in the protocols of a WebSocket. */

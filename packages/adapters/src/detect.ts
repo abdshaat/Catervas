@@ -59,7 +59,7 @@ function readVersion(binary: string, args: string[], host: HostInfo): Promise<st
       { timeout: VERSION_TIMEOUT_MS, env: host.env },
       (error, stdout, stderr) => {
         if (error) return resolve(null);
-        const match = /\d+\.\d+\.\d+[\w.-]*/.exec(`${stdout}\n${stderr}`);
+        const match = /(?<!\d)\d+\.\d+\.\d+[\w.-]*/.exec(`${stdout}\n${stderr}`);
         resolve(match ? match[0] : null);
       },
     );

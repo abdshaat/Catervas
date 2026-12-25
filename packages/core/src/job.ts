@@ -199,7 +199,7 @@ export function buildWorkflow(
   steps.push(wake);
   for (const each of listed) {
     // Code keeps its own spacing: only the empty lines around it go.
-    const words = each.kind === "code" ? (each.instructions ?? "").replace(/^\s*\n|\s+$/g, "") : (each.instructions?.trim() ?? "");
+    const words = each.kind === "code" ? (each.instructions ?? "").replace(/^\s*\n/, "").trimEnd() : (each.instructions?.trim() ?? "");
     const step = make(each.kind, each.title?.trim() ?? "", words, each.allowChanges ?? false, each.timeoutMinutes);
     ids.set(each.key, step.id);
     steps.push(step);

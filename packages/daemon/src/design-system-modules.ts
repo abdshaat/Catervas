@@ -24,6 +24,15 @@ export interface ItemModules {
   files: ModuleFile[];
 }
 
+/** The characters of code and files that an item holds, with the files that came with it. */
+export function sizeOfItem(data: Record<string, unknown>): number {
+  let size = 0;
+  for (const value of Object.values(data)) if (typeof value === "string") size += value.length;
+  const came = (data.modules as ItemModules | null | undefined)?.files;
+  if (Array.isArray(came)) for (const file of came) size += file.code.length;
+  return size;
+}
+
 const FILES_MAX = 80;
 const ALL_MAX = 700_000;
 const FILE_MAX = 120_000;
@@ -50,7 +59,7 @@ async function aliasesOf(folder: ProjectFolder): Promise<Aliases> {
     const text = await textIn(file, folder);
     if (text === null) continue;
     try {
-      const plain = text.replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, words?: string) => words ?? "").replace(/,(\s*[}\]])/g, "$1");
+      const plain = text.replace(/("(?:[^"\\]|\\.)*(?:"|$))|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (_, words?: string) => words ?? "").replace(/,(\s*[}\]])/g, "$1");
       const { compilerOptions } = JSON.parse(plain) as { compilerOptions?: { baseUrl?: unknown; paths?: unknown } };
       const base = typeof compilerOptions?.baseUrl === "string" ? compilerOptions.baseUrl : null;
       const paths = Object.entries((compilerOptions?.paths ?? {}) as Record<string, unknown>).filter((each): each is [string, string[]] => Array.isArray(each[1]) && each[1].every((to) => typeof to === "string"));

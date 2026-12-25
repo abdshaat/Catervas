@@ -3,6 +3,7 @@ import { request } from "./requestProgress";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowLeft, BookOpen, Check, ChevronDown, FileCode, FileText, GitBranch, History, Inbox, ListChecks, Lock, Pencil, Plus, RefreshCw, ScrollText, Search, Trash2, X } from "lucide-react";
 import {
+  headingOf,
   ALWAYS_LOADED_KINDS,
   DEFAULT_WORKFLOWS,
   ITEM_KINDS_OF_FILE,
@@ -345,9 +346,9 @@ export function readingText(text: string, title: string): string {
   const lines = text.split("\n");
   for (const [at, line] of lines.entries()) {
     if (/^\s*(```|~~~)/.test(line)) break;
-    const heading = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)?.[1];
-    if (heading === undefined) continue;
-    if (heading.trim().toLowerCase() !== title.trim().toLowerCase()) break;
+    const heading = headingOf(line);
+    if (heading === null) continue;
+    if (heading.toLowerCase() !== title.trim().toLowerCase()) break;
     const before = lines.slice(0, at).join("\n").trimEnd();
     const after = lines.slice(at + 1).join("\n").trimStart();
     return before && after ? `${before}\n\n${after}` : before || after;

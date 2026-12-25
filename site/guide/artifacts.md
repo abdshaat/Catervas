@@ -106,7 +106,7 @@ To find a page, open the Artifacts place, choose the chip **Documents** and type
 
 ### Artifacts inside artifacts
 
-An artifact can hold other artifacts, and those can hold more, as deep as you like. A page can hold pages, sheets and design systems. A design system can also hold pages and other design systems. In the Artifacts place, a card says how many artifacts are inside it, and each row says which artifacts it sits inside.
+An artifact can hold other artifacts, and those can hold more, up to 20 deep. A page can hold pages, sheets and design systems. A design system can also hold pages and other design systems. In the Artifacts place, a card says how many artifacts are inside it, and each row says which artifacts it sits inside.
 
 - **To make a page inside another artifact**, open that artifact's **⋯** menu, in the Artifacts place or at the top right of a page. Then choose **New page inside**. Catervas makes a page named "New page" at the end of the pages inside it. The new page opens, ready for a new name.
 - **To make a page inside the one you are on**, type **/** and choose **Page inside**. Catervas makes a page named "New page" at the end of the pages inside, and opens it.
@@ -194,6 +194,8 @@ Your browser saves the file under the page's name. You can also ask an agent, fo
 The file holds the page's name, its headings, its text with bold, italic and other styles, and its lists and checklists. It also holds quotes, code, tables, formulas and links to websites. Pictures that you added to the workspace are in the file too. Other pictures show as their caption or their address. The pages inside the page are not in the file. A link to another page shows as its words only. The PDF file is US Letter size, with a page number at the bottom of each sheet.
 
 The PDF file cannot show emoji, and it leaves them out. It also cannot show Arabic, Chinese and some other scripts, and it shows each of their letters as �. If your page uses these scripts, export it as a Word file.
+
+Catervas stops an export that takes more than one minute, and tells you. Then divide the page. It also refuses a text that takes too long to read, or that has more than 20,000 lines and paragraphs. An agent that sends many such texts must wait some minutes.
 
 ## When an agent changes what you have open
 

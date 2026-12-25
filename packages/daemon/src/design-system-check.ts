@@ -51,7 +51,7 @@ const TAILWIND_THEME = /^--(?:color|text|font|font-weight|spacing|radius|shadow|
 function ownVariables(entries: DesignEntry[], styles: string): { has: (name: string) => boolean } {
   const names = new Set<string>();
   const add = (text: string) => {
-    for (const match of text.matchAll(/(--[\w-]+)["'`]?\]?\s*[:,]/g)) if (!/var\(\s*$/.test(text.slice(Math.max(0, match.index - 12), match.index))) names.add(match[1]!);
+    for (const match of text.matchAll(/(?<![\w-])(--[\w-]+)["'`]?\]?\s*[:,]/g)) if (!/var\(\s*$/.test(text.slice(Math.max(0, match.index - 12), match.index))) names.add(match[1]!);
     for (const match of text.matchAll(/@property\s+(--[\w-]+)/g)) names.add(match[1]!);
   };
   add(withoutComments(styles));
@@ -65,7 +65,7 @@ function unknownIn(entry: DesignEntry, names: Set<string>, entries: DesignEntry[
   const files = (modulesIn(entry.data)?.files ?? []).filter((file) => isCodeFile(file.path) || isStyleFile(file.path));
   const code = [withoutComments(words(entry.data.css)), html, words(entry.data.js), ...files.map((file) => (isStyleFile(file.path) ? withoutComments(file.code) : file.code))].join("\n");
   // A name the code gives a value itself is its own.
-  const made = new Set([...code.matchAll(/(--ds-[\w-]+)["'`]?\s*[:,]\s*[^)]/g)].filter((match) => !/var\(\s*$/.test(code.slice(0, match.index))).map((match) => match[1]!));
+  const made = new Set([...code.matchAll(/(?<![\w-])(--ds-[\w-]+)["'`]?\s*[:,]\s*[^)]/g)].filter((match) => !/var\(\s*$/.test(code.slice(Math.max(0, match.index - 40), match.index))).map((match) => match[1]!));
   const found = new Set<string>();
   // A name with a value to use in its place, such as var(--ds-color-line, #ddd), never leaves a hole.
   for (const match of code.matchAll(/var\(\s*(--ds-[\w-]+)\s*(,)?/g)) if (!match[2] && !names.has(match[1]!) && !made.has(match[1]!)) found.add(match[1]!);
@@ -99,7 +99,7 @@ function colourKey(value: string): string | null {
   return `${Number(parts[0])},${Number(parts[1])},${Number(parts[2])},${Math.round(alpha * 100) / 100}`;
 }
 
-const COLOUR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi;
+const COLOUR = /#[0-9a-f]{3,8}\b|rgba?\((?:(?!rgba?\()[^)])*\)/gi;
 
 /**
  * The colours and fonts written out in an item's code that the design system does not have. Black and white are left
@@ -118,7 +118,7 @@ export function namesOutside(entry: DesignEntry, entries: DesignEntry[]): { colo
     words(entry.data.css),
     // The styles of React code, such as style={{ color: "#f00" }}.
     words(entry.data.react),
-    ...[...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]!),
+    ...[...html.matchAll(/<style[^>]*(?:>([\s\S]*?)(?:<\/style>|$)|$)/gi)].map((match) => match[1] ?? ""),
     ...[...html.matchAll(/\bstyle\s*=\s*(["'])([\s\S]*?)\1/gi)].map((match) => match[2]!),
     // A drawing's own fields, such as fill="#f00".
     ...[...html.matchAll(/\b(fill|stroke|color|stop-color)\s*=\s*(["'])([^"']*)\2/gi)].map((match) => `${match[1]!}: ${match[3]!}`),
@@ -126,8 +126,8 @@ export function namesOutside(entry: DesignEntry, entries: DesignEntry[]): { colo
   const colours = new Map<string, { value: string; count: number }>();
   const other = new Map<string, string>();
   for (const [, field, given] of withoutComments(rules.join(";\n"))
-    .replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, " ")
-    .matchAll(/([\w-]+)\s*:\s*([^;{}]+)/g)) {
+    .replace(/url\((?:"[^"]*"|'[^']*'|(?:(?!url\()[^)])*)\)/gi, " ")
+    .matchAll(/(?<![\w-])([\w-]+)\s*:\s*([^;{}]+)/g)) {
     const value = given!.trim();
     if (!/shadow|filter/i.test(field!)) {
       for (const [colour] of value.matchAll(COLOUR)) {
@@ -138,7 +138,7 @@ export function namesOutside(entry: DesignEntry, entries: DesignEntry[]): { colo
         else colours.set(key, { value: colour.toLowerCase().length === 4 && colour.startsWith("#") ? `#${[...colour.slice(1).toLowerCase()].map((digit) => digit + digit).join("")}` : colour.toLowerCase(), count: 1 });
       }
     }
-    const list = /^font-?family$/i.test(field!) ? value : /^font$/i.test(field!) ? (/[\d.]+(?:px|rem|em|%)(?:\s*\/\s*[\w.%]+)?\s+(.+)$/i.exec(value)?.[1] ?? "") : "";
+    const list = /^font-?family$/i.test(field!) ? value : /^font$/i.test(field!) ? (/(?<![\d.])[\d.]+(?:px|rem|em|%)(?:\s*\/\s*[\w.%]+)?\s+([\s\S]+)$/i.exec(value)?.[1] ?? "") : "";
     const family = list.startsWith("var(") ? null : fontFamilyName(list);
     if (family && !COMMON_FONTS.has(family.toLowerCase()) && !fonts.has(family.toLowerCase())) other.set(family.toLowerCase(), family);
   }

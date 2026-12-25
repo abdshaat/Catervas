@@ -127,7 +127,7 @@ interface Mail {
 /** The sender of the newest sent email among these. A thread also holds what others wrote, so only the label counts. */
 function senderOf(messages: Mail[]): string | null {
   const sent = messages.filter((each) => Array.isArray(each.labelIds) && each.labelIds.includes("SENT")).at(-1);
-  return typeof sent?.sender === "string" ? (/[^\s<>"]+@[^\s<>"]+/.exec(sent.sender)?.[0] ?? null) : null;
+  return typeof sent?.sender === "string" ? (/(?<![^\s<>"])[^\s<>"]+@[^\s<>"]+/.exec(sent.sender)?.[0] ?? null) : null;
 }
 
 /**

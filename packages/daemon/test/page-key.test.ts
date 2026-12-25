@@ -15,6 +15,7 @@ describe("the dashboard's sign-in", () => {
   let key: string;
   let proof: string;
   let look: string;
+  let start: string;
   const url = (route: string) => `${client.daemon.url}${route}`;
   const post = (route: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(url(route), { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -28,9 +29,9 @@ describe("the dashboard's sign-in", () => {
     expect(signedIn.status).toBe(200);
     cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
     key = ((await signedIn.json()) as { page: string }).page;
-    const { start } = (await (await fetch(url("/api/auth"))).json()) as { start: string };
+    ({ start } = (await (await fetch(url("/api/auth"))).json()) as { start: string });
     proof = pageProof(key, start);
-    look = lookProof(key, start);
+    look = lookProof(key, start, "file");
     // A code works once.
     expect((await post("/api/auth", { code })).status).toBe(401);
   });
@@ -46,6 +47,8 @@ describe("the dashboard's sign-in", () => {
     expect(await status({ cookie, "x-catervas-page": key })).toBe(401);
     expect(await status({ cookie, "x-catervas-page": look })).toBe(401);
     expect(await status({ cookie, "x-catervas-page": proof })).toBe(200);
+    // A page on another port of this address added a cookie of the same name, and the browser sends it first.
+    expect(await status({ cookie: `catervas_session=${"0".repeat(64)}; ${cookie}`, "x-catervas-page": proof })).toBe(200);
   });
 
   it("tells nobody the secret or the key without a code or the secret", async () => {
@@ -67,7 +70,10 @@ describe("the dashboard's sign-in", () => {
     expect((await fetch(url(`/api/groups/${group.id}/files/${id}?look=${look}`))).status).toBe(401);
     expect((await fetch(url(`/api/agents?look=${look}`), { headers: { cookie } })).status).toBe(401);
     expect((await fetch(url(`/api/groups/${group.id}?look=${look}`), { method: "DELETE", headers: { cookie } })).status).toBe(401);
-    for (const route of LOOK_ROUTES) expect(route.startsWith("/api/groups/:id/")).toBe(true);
+    // What the code of a design preview can see opens previews only.
+    for (const kind of ["frame", "export"] as const) expect((await picture(`?look=${lookProof(key, start, kind)}`)).status).toBe(401);
+    for (const wrong of [look, lookProof(key, start, "frame")]) expect((await fetch(url(`/api/groups/${group.id}/export/download?look=${wrong}`), { headers: { cookie } })).status).toBe(401);
+    for (const route of LOOK_ROUTES.keys()) expect(route.startsWith("/api/groups/:id/")).toBe(true);
   });
 
   it("opens the live connection only with the proof", async () => {
@@ -107,7 +113,7 @@ describe("the dashboard's sign-in", () => {
 describe("the proof of a page", () => {
   it("is of one start of Catervas only", () => {
     expect(pageProof("key", "one")).not.toBe(pageProof("key", "two"));
-    expect(pageProof("key", "one")).not.toBe(lookProof("key", "one"));
+    expect(pageProof("key", "one")).not.toBe(lookProof("key", "one", "file"));
   });
   it("is read from the header or from the protocols of a WebSocket, and never from the address", () => {
     expect(proofIn({ "x-catervas-page": "abc" })).toBe("abc");
@@ -138,20 +144,45 @@ describe("the user at the other end of a connection", () => {
     "   1: 0100007F:C350 0100007F:12A9 01 00000000:00000000 00:00000000 00000000  1001        0 2",
     "   2: 0100007F:C351 0100007F:12A9 06 00000000:00000000 00:00000000 00000000     0        0 0",
   ].join("\n");
+  const here = { address: "127.0.0.1", port: 0x12a9 };
   it("is read from Linux's table of connections", () => {
-    expect(connectionIn(table, 0xc350, 0x12a9)).toEqual({ uid: 1001, state: "01" });
-    expect(connectionIn(table, 0xc399, 0x12a9)).toBeNull();
+    expect(connectionIn(table, { address: "127.0.0.1", port: 0xc350 }, here)).toEqual({ uid: 1001, state: "01" });
+    expect(connectionIn(table, { address: "::ffff:127.0.0.1", port: 0xc350 }, here)).toEqual({ uid: 1001, state: "01" });
+    expect(connectionIn(table, { address: "127.0.0.1", port: 0xc399 }, here)).toBeNull();
   });
-  it("is another user, unless it is this one, the system or not known", () => {
+  it("is found from every address of this computer, not only from 127.0.0.1", () => {
+    const others = [
+      table,
+      "   3: 0200007F:C352 0100007F:12A9 01 00000000:00000000 00:00000000 00000000  1001        0 4",
+      "   4: 0500A8C0:C353 0100007F:12A9 01 00000000:00000000 00:00000000 00000000  1002        0 5",
+      "   5: 0000000000000000FFFF00000300007F:C354 0000000000000000FFFF00000100007F:12A9 01 00000000:00000000 00:00000000 00000000  1003        0 6",
+    ].join("\n");
+    expect(connectionIn(others, { address: "127.0.0.2", port: 0xc352 }, here)?.uid).toBe(1001);
+    expect(connectionIn(others, { address: "192.168.0.5", port: 0xc353 }, here)?.uid).toBe(1002);
+    expect(connectionIn(others, { address: "127.0.0.3", port: 0xc354 }, here)?.uid).toBe(1003);
+    // The same port of another address is another connection.
+    expect(connectionIn(others, { address: "127.0.0.1", port: 0xc352 }, here)).toBeNull();
+  });
+  it("is another user, unless it is this one or the system", () => {
     expect(isForeign({ uid: 1001, state: "01" }, 1000)).toBe(true);
     expect(isForeign({ uid: 1000, state: "01" }, 1000)).toBe(false);
     expect(isForeign({ uid: 0, state: "01" }, 1000)).toBe(false);
-    expect(isForeign(connectionIn(table, 0xc351, 0x12a9), 1000)).toBe(true);
-    expect(isForeign(null, 1000)).toBe(false);
+    expect(isForeign(connectionIn(table, { address: "127.0.0.1", port: 0xc351 }, here), 1000)).toBe(true);
+  });
+  it.skipIf(process.platform !== "linux")("counts as another user when Linux does not name them", () => {
+    const socket = () => ({ remoteAddress: "127.0.0.9", remotePort: 0xc399, localAddress: "127.0.0.1", localPort: 0x12a9 }) as never;
+    expect(fromAnotherUser(socket(), () => table, false)).toBe(true);
+    // Under Windows, a browser can reach Linux without a program of Linux in between.
+    expect(fromAnotherUser(socket(), () => table, true)).toBe(false);
+    // A Linux that gives no table says nothing of anybody.
+    const none = () => {
+      throw new Error("no such file");
+    };
+    expect(fromAnotherUser(socket(), none, false)).toBe(false);
   });
   it.skipIf(process.platform !== "linux")("is asked once for each connection", () => {
     let reads = 0;
-    const socket = { remotePort: 0xc350, localPort: 0x12a9 } as never;
+    const socket = { remoteAddress: "127.0.0.1", remotePort: 0xc350, localAddress: "127.0.0.1", localPort: 0x12a9 } as never;
     const read = () => (reads++, table.replace(" 1001 ", ` ${process.getuid!() + 1} `));
     expect(fromAnotherUser(socket, read)).toBe(true);
     expect(fromAnotherUser(socket, read)).toBe(true);

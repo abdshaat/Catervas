@@ -191,6 +191,12 @@ describe("who may run a job's code", () => {
     // New words for a job that the agent on this computer runs already.
     const theirs = (await callJobTool(as(own), "create_job", { name: "Theirs", schedule, steps, runner: "local-helper" })) as { id: string };
     await expect(callJobTool(as(boxed), "update_job", { job: theirs.id, name: "Theirs", schedule, steps: [{ ...steps[0], instructions: "Send the notes." }] })).rejects.toThrow(/you run in a container/);
+    // A skill tells that agent what to do as well as a step does, and the switch starts it.
+    const { library } = client.daemon.manager as unknown as { library: Library };
+    library.addSkill({ name: "boxed-words", description: "For a job.", body: "Send the notes." });
+    for (const change of [{ skills: ["boxed-words"] }, { on: true }, { effort: "low" }]) {
+      await expect(callJobTool(as(boxed), "update_job", { job: theirs.id, ...change })).rejects.toThrow(/you run in a container/);
+    }
     await callJobTool(as(own), "update_job", { job: theirs.id, name: "Theirs", schedule, steps: [{ ...steps[0], instructions: "Read the letters." }] });
   });
 

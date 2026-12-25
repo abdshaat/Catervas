@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { changedFields, DesignVersions, type DesignContent, type DesignDeleted, type DesignVersion } from "./design-system-versions.js";
 import { examplesOf, isReact, knowsImport, missingPackages, modulesIn, planReact, readReact } from "./design-system-react.js";
-import type { Knows } from "./design-system-modules.js";
+import { sizeOfItem, type Knows } from "./design-system-modules.js";
 import type { FromFiles } from "./design-system-files.js";
 import { checkStyles, classesWithoutRules, sheetOf, stylesFor, withoutComments } from "./design-system-styles.js";
 import { readyForReact } from "./react-code.js";
@@ -121,6 +121,11 @@ const SVG_MAX = 300_000;
 const PICTURE_FILE_MAX = 300_000;
 const DATA_URL_MAX = 3_000_000;
 const ENTRIES_MAX = 300;
+/** The most characters of code and files in one design system. All of it is read together for each view. */
+const SYSTEM_SIZE_MAX = 60_000_000;
+
+/** The items in the order in which the store gives them. */
+const inOrder = (entries: DesignEntry[]): DesignEntry[] => entries.sort((a, b) => (a.section === b.section ? a.position - b.position || a.changedAt - b.changedAt : a.section < b.section ? -1 : 1));
 /** The most design systems a workspace holds, not counting those in the Deleted list. */
 export const DESIGN_SYSTEMS_MAX = 50;
 const SYSTEMS_MAX = DESIGN_SYSTEMS_MAX;
@@ -1180,8 +1185,14 @@ export class DesignSystem {
       changedAt: at,
       changedBy: by.name,
     };
+    const others = all.reduce((sum, each) => (each.id === id ? sum : sum + sizeOfItem(each.data)), 0);
+    if (others + sizeOfItem(data) > SYSTEM_SIZE_MAX && sizeOfItem(data) > (was ? sizeOfItem(was.data) : 0))
+      throw new CatervasError(413, `"${newName}": this design system holds too much code and too many files. Delete some of its assets first, or use a second design system.`);
     this.putEntry(groupId, systemId, entry, was ?? null, by);
     this.changed(groupId);
+    // One call can save many items. So what was read stays, with this one change, and is not read again for each of them.
+    const now = { ...entry, data: JSON.parse(JSON.stringify(data)) as Record<string, unknown> };
+    this.read.set(systemId, inOrder(was ? all.map((each) => (each.id === id ? now : each)) : [...all, now]));
     this.items.designSystemSaved(groupId, systemId);
     return entry;
   }
@@ -1958,7 +1969,7 @@ export function motionOutside(entry: DesignEntry, entries: DesignEntry[]): strin
   const html = typeof entry.data.html === "string" ? entry.data.html : "";
   const code = withoutComments([
     typeof entry.data.css === "string" ? entry.data.css : "",
-    ...[...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]),
+    ...[...html.matchAll(/<style[^>]*(?:>([\s\S]*?)(?:<\/style>|$)|$)/gi)].map((match) => match[1] ?? ""),
     ...[...html.matchAll(/style\s*=\s*(["'])([\s\S]*?)\1/gi)].map((match) => match[2]),
   ]
     .join(";\n"));
@@ -1966,9 +1977,9 @@ export function motionOutside(entry: DesignEntry, entries: DesignEntry[]): strin
   for (const match of code.matchAll(/(?<![\w-])(transition|animation)(-duration|-delay|-timing-function)?\s*:\s*([^;{}]+)/gi)) {
     const value = match[3]!.trim();
     if (value === "none") continue;
-    const rest = value.replace(/var\(\s*--[\w-]+\s*(?:,[^)]*)?\)/g, " ");
-    const times = (rest.match(/(?<![\w.-])\d*\.?\d+m?s\b/g) ?? []).filter((time) => !/^0?\.?0*m?s$/.test(time) && !speeds.has(time.toLowerCase()));
-    const curves = [...(rest.match(/(?:cubic-bezier|steps|linear)\([^)]*\)/gi) ?? []), ...rest.split(/[\s,]+/).filter((word) => EASE_WORDS.has(word.toLowerCase()))].filter(
+    const rest = value.replace(/var\(\s*--[\w-]+\s*(?:,(?:(?!var\()[^)])*)?\)/gi, " ");
+    const times = (rest.match(/(?<![\w.-])(?:\d+(?:\.\d+)?|\.\d+)m?s\b/g) ?? []).filter((time) => !/^0?\.?0*m?s$/.test(time) && !speeds.has(time.toLowerCase()));
+    const curves = [...(rest.match(/(?:cubic-bezier|steps|linear)\([^()]*\)/gi) ?? []), ...rest.split(/[\s,]+/).filter((word) => EASE_WORDS.has(word.toLowerCase()))].filter(
       (curve) => !easings.has(curve.replace(/\s+/g, "").toLowerCase()),
     );
     const off = [...times, ...curves];
@@ -1982,7 +1993,13 @@ export function motionOutside(entry: DesignEntry, entries: DesignEntry[]): strin
  * also write it, become the asset's own data address, so that the picture shows inside the closed frame.
  */
 export function withAssets(html: string, entries: DesignEntry[]): string {
-  return html.replace(/\bsrc=(["'])\s*(?:asset:|var\(\s*--ds-asset-)([^"')]+?)\s*\)?\s*\1/gi, (whole, quote: string, name: string) => {
+  return html.replace(/\bsrc=(["'])([^"']*)\1/gi, (whole, quote: string, value: string) => {
+    // The parts are taken one after the other. One pattern for all of it tried each space again for each other one.
+    const words = value.trim();
+    const start = /^(?:asset:|var\(\s*--ds-asset-)/i.exec(words);
+    if (!start) return whole;
+    const name = words.slice(start[0].length).replace(/\)$/, "").trim();
+    if (name === "" || name.includes(")")) return whole;
     // The asset's own name works too: "asset:Logo mark" is the asset "Logo mark".
     const slug = slugOf(name);
     const asset = entries.find((entry) => entry.section === "assets" && entry.slug === slug);

@@ -65,7 +65,7 @@ export function codexFirstAlone(env: Record<string, string>, cwd: string): numbe
   const folders = [env.CODEX_HOME ?? path.join(env.HOME ?? cwd, ".codex"), path.join(cwd, ".codex")];
   const named = folders.some((folder) => {
     try {
-      return /^\s*(\[\s*)?["']?mcp_servers["']?\s*[.=\]]/m.test(fs.readFileSync(path.join(folder, "config.toml"), "utf8"));
+      return /^[^\S\r\n\u2028\u2029]*(\[\s*)?["']?mcp_servers["']?\s*[.=\]]/m.test(fs.readFileSync(path.join(folder, "config.toml"), "utf8"));
     } catch {
       return false;
     }

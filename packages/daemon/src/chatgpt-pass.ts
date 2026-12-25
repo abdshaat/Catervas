@@ -140,7 +140,7 @@ export function chatGptAccount(file: string | undefined): string | null {
  * holds OpenAI's tokens; the ID token's middle part names the account. Null when it cannot be read.
  */
 export function chatGptAccountName(file: string): string | null {
-  for (const part of file.match(/eyJ[\w-]+\.([\w-]+)\.[\w-]*/g) ?? []) {
+  for (const part of file.match(/(?<![\w-])eyJ[\w-]+\.([\w-]+)\.[\w-]*/g) ?? []) {
     try {
       const body = JSON.parse(atob(part.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
       if (typeof body.email === "string") return `ChatGPT ${body.email}`;

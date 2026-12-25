@@ -54,6 +54,7 @@ import { OwnerToken, StandInPeople, sameToken, sessionValueFor, type Call, type 
 import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
 import { signInPage, SIGN_IN_PAGE_RULES } from "./sign-in-page.js";
+import { inTurns } from "./asker.js";
 import { CatervasError, type AgentManager, type AgentView, type GroupView } from "./manager.js";
 import { MAX_ATTACHMENTS } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
@@ -316,7 +317,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The page's proof is over a number of this start, so that a proof given to another program is worth nothing later.
   const startNumber = randomBytes(24).toString("hex");
   const expectedProof = pageProof(pageKeyFor(token), startNumber);
-  const expectedLook = lookProof(pageKeyFor(token), startNumber);
+  const expectedLooks = new Map([...LOOK_ROUTES].map(([route, kind]) => [route, lookProof(pageKeyFor(token), startNumber, kind)]));
   const openCodes = new OpenCodes();
   const owner = new OwnerToken(token, [SESSION_COOKIE], (call) => sameToken(call.headers[PAGE_HEADER], expectedProof));
   // A test's stand-in people are asked first; a call that names none is the owner's, by the secret.
@@ -400,7 +401,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return reply.code(403).send({ error: "Requests from other sites are not allowed." });
     }
     if (!needsSignIn(path) && !needsSignIn(request.url.split("?")[0] ?? "")) return;
-    const looks = request.method === "GET" && LOOK_ROUTES.has(path) && sameToken(lookIn(request.url), expectedLook);
+    const look = request.method === "GET" ? expectedLooks.get(path) : undefined;
+    const looks = look !== undefined && sameToken(lookIn(request.url), look);
     const proof = looks ? expectedProof : proofIn(request.headers);
     if (proof !== undefined) request.headers[PAGE_HEADER] = proof;
     const person = await caller(request.headers);
@@ -1148,7 +1150,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The pages whose name or text holds the words, for the command bar's search.
   routes.get<{ Params: Params; Querystring: { words?: string } }>("/api/groups/:id/pages/search", async (request) => {
     manager.group(request.params.id);
-    return pageTextAnswer(manager.items.searchPages(request.params.id, String(request.query?.words ?? "").slice(0, 200)));
+    return pageTextAnswer(await inTurns(manager.items.searchSteps(request.params.id, String(request.query?.words ?? "").slice(0, 200))));
   });
   // The Design System (design-system.ts): the look and the voice of the workspace's project, under Apps.
   registerDesignSystemRoutes(routes, {

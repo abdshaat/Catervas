@@ -1,5 +1,6 @@
 import { Script } from "node:vm";
 import type { Node, Parser, Tree } from "@vscode/tree-sitter-wasm";
+import { limited, NoTimeLeft, TooLong, type LimitedAnswer } from "./limited.js";
 import { sitterParser } from "./context/codemap/tree-sitter.js";
 
 /*
@@ -48,13 +49,16 @@ export class ReactCodeError extends Error {
     readonly line: number,
   ) {
     super(`Line ${line}: ${message}`);
+    this.said = message;
   }
+  /** What is wrong, without the line. */
+  readonly said: string;
 }
 
 let parser: Parser | null = null;
 let loading: Promise<void> | null = null;
 
-/** Load the parser once. `reactCode` needs it, and everything that calls `reactCode` waits for this first. */
+/** Load the parser once, before `readReactCode`. */
 export function readyForReact(): Promise<void> {
   loading ??= sitterParser("tsx").then(
     (made) => {
@@ -92,8 +96,26 @@ const REFUSED: Record<string, string> = {
   import_require_clause: 'write import x from "…" instead of import x = require("…").',
 };
 
-/** The body of a function that runs the code. Throws a ReactCodeError when the code cannot run in the frame. */
+/**
+ * The body of a function that runs the code. Throws a ReactCodeError when the code cannot run in the frame. The code is
+ * read with a limit of time (limited.ts), because some short hostile code needs minutes.
+ */
 export function reactCode(source: string): ReactCode {
+  let answer: LimitedAnswer;
+  try {
+    answer = limited("react", source);
+  } catch (error) {
+    if (error instanceof TooLong) throw new ReactCodeError("the code takes too long to read. Write it in smaller files.", 1);
+    if (error instanceof NoTimeLeft) throw new ReactCodeError(error.message, 1);
+    throw error;
+  }
+  if ("value" in answer) return answer.value as ReactCode;
+  if (answer.line !== undefined) throw new ReactCodeError(answer.problem, answer.line);
+  throw new Error(answer.problem);
+}
+
+/** The reading itself, in its thread. */
+export function readReactCode(source: string): ReactCode {
   if (!parser) throw new Error("The reader of React code is not ready.");
   const tree = parsed(parser, source);
   if (!tree) throw new ReactCodeError("the code could not be read.", 1);
@@ -191,7 +213,7 @@ class Writer {
   private tagsClose(): void {
     const open: { name: string; line: number }[] = [];
     const see = (node: Node) => {
-      const name = () => this.text(node.childForFieldName("name") ?? node).replace(/^<\/?>?$/, "").replace(/^<\/?\s*|\s*>$/g, "");
+      const name = () => this.text(node.childForFieldName("name") ?? node).replace(/^<\/?>?$/, "").replace(/^<\/?\s*|(?<!\s)\s*>$/g, "");
       if (node.type === "jsx_opening_element") open.push({ name: name(), line: lineAt(node) });
       if (node.type === "jsx_closing_element") {
         const last = open.pop();
@@ -582,7 +604,7 @@ class Writer {
     for (const child of node.namedChildren) {
       if (!child) continue;
       if (child.type === "comment") {
-        const words = this.text(child).replace(/^\/\*+|\*+\/$|^\/\//g, "").replace(/^\s*\*\s?/gm, "").replace(/\s+/g, " ").trim();
+        const words = this.text(child).replace(/^\/\*+|(?<!\*)\*+\/$|^\/\//g, "").replace(/^[^\S\r\n\u2028\u2029]*\*\s?/gm, "").replace(/\s+/g, " ").trim();
         // A note on the same line as a prop is about that prop. One on a line of its own is about the next.
         const last = list.at(-1);
         if (child.startPosition.row === ended && last && !last.about) last.about = words.slice(0, 300);
@@ -638,7 +660,7 @@ function jsxText(raw: string): string {
     .map((line, index) => {
       let text = line;
       if (index > 0) text = text.replace(/^[ \t]+/, "");
-      if (index < lines.length - 1) text = text.replace(/[ \t]+$/, "");
+      if (index < lines.length - 1) text = text.replace(/(?<![ \t])[ \t]+$/, "");
       return text;
     })
     .filter((line) => line !== "")

@@ -111,7 +111,11 @@ export class OwnerToken implements Identity {
   async who(call: Call): Promise<Person | null> {
     const bearer = call.headers.authorization?.replace(/^Bearer\s+/i, "");
     if (sameToken(bearer, this.token)) return { id: DEFAULT_OWNER };
-    return this.pageProven(call) && this.cookieNames.some((name) => sameToken(call.cookies[name], this.session)) ? { id: DEFAULT_OWNER } : null;
+    // A page on another port of this address can set a cookie of the same name, and the browser then sends both. So each
+    // one is looked at. One that takes the place of the correct one does sign the person out, and opens nothing.
+    const sent = (call.headers.cookie ?? "").split(";").map((each) => each.trim());
+    const signedIn = this.cookieNames.some((name) => sameToken(call.cookies[name], this.session) || sent.some((each) => each.startsWith(`${name}=`) && sameToken(each.slice(name.length + 1), this.session)));
+    return this.pageProven(call) && signedIn ? { id: DEFAULT_OWNER } : null;
   }
 }
 

@@ -187,7 +187,7 @@ export function stepsToSave(draft: Pick<Draft, "steps">): JobStepInput[] {
     const out: JobStepInput = { key: step.key, kind: step.kind };
     if (step.title.trim()) out.title = step.title.trim();
     // Code keeps its own spacing: only the empty lines around it go.
-    if (step.instructions.trim()) out.instructions = step.kind === "code" ? step.instructions.replace(/^\s*\n|\s+$/g, "") : step.instructions.trim();
+    if (step.instructions.trim()) out.instructions = step.kind === "code" ? step.instructions.replace(/^\s*\n/, "").trimEnd() : step.instructions.trim();
     if (step.kind === "ask") out.allowChanges = step.allowChanges;
     if (step.kind === "code" && step.timeoutMinutes !== undefined) out.timeoutMinutes = step.timeoutMinutes;
     const repeat: NonNullable<JobStepInput["repeat"]> = [];

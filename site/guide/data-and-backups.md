@@ -20,7 +20,7 @@ When the key is in your keyring, start Catervas from your desktop session. If yo
 
 ## What leaves your computer
 
-Your data stays in that folder, but Catervas also contacts other services for its work. For example, what an agent reads goes to the AI model that you chose. Two connections happen without a question to you: once a day, Catervas asks GitHub for the newest release, and it asks GitHub for news of open pull requests. The [privacy policy](https://catervas.com/privacy#computer) lists every connection, what goes out and how to stop it.
+Your data stays in that folder, but Catervas also contacts other services for its work. For example, what an agent reads goes to the AI model that you chose. Two connections happen without a question to you: once a day, Catervas asks GitHub for the newest release, and it asks GitHub for news of open pull requests. The desktop app also fetches the helper programs of the agent programs that it finds, at its first start, from npm. The [privacy policy](https://catervas.com/privacy#computer) lists every connection, what goes out and how to stop it.
 
 ## Making a backup
 
@@ -134,7 +134,7 @@ Each export is a folder. The name of the folder is the moment that Catervas made
 
 Catervas checks that every file arrived before it counts an export as done. If an export fails, Catervas tries it again an hour later. The failure and its reason show in the section **Export** of the workspace's **Settings**. If Catervas misses an export because the computer was off, it makes the export at the next start.
 
-**A passphrase** locks the exports. Nobody can open them without the passphrase, and that includes Catervas. Catervas does not keep the passphrase. So if you lose the passphrase, nobody can open the exports. To open a locked export:
+**A passphrase** locks the exports. Nobody can open them without the passphrase, and that includes Catervas. The storage also does not see the name of the workspace, only its random id. Catervas does not keep the passphrase. So if you lose the passphrase, nobody can open the exports. To open a locked export:
 
 1. Copy its folder from your storage onto your computer.
 2. Run this command:

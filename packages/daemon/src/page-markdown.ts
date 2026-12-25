@@ -4,6 +4,8 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown, gfmToMarkdown } from "mdast-util-gfm";
 import { toMarkdown } from "mdast-util-to-markdown";
 import { gfm } from "micromark-extension-gfm";
+import { CatervasError } from "./errors.js";
+import { limited, NoTimeLeft, TooLong, type LimitedAnswer } from "./limited.js";
 
 /*
  * Turning a page's Markdown into blocks and blocks into Markdown (connected pages, stage 1,
@@ -153,7 +155,7 @@ function withFormulas(value: string): ({ text: string } | { latex: string })[] {
  * any dollar sign inside written as `\$`.
  */
 export function cleanLatex(latex: string): string {
-  return latex.replace(/\s*\n\s*/g, " ").trim().replace(/(?<!\\)\$/g, "\\$");
+  return latex.replace(/\s+/g, (space) => (space.includes("\n") ? " " : space)).trim().replace(/(?<!\\)\$/g, "\\$");
 }
 
 // ---- Markdown into blocks --------------------------------------------------------------------------------
@@ -216,13 +218,13 @@ function inline(nodes: PhrasingContent[], markdown: string, styles: Record<strin
         plain(links && node.value.includes("[[") ? withoutLinks(node.value, source(node, markdown)) : node.value);
         break;
       case "strong":
-        out.push(...joinTo(out, inline(node.children, markdown, { ...styles, bold: true }, links)));
+        for (const run of joinTo(out, inline(node.children, markdown, { ...styles, bold: true }, links))) out.push(run);
         break;
       case "emphasis":
-        out.push(...joinTo(out, inline(node.children, markdown, { ...styles, italic: true }, links)));
+        for (const run of joinTo(out, inline(node.children, markdown, { ...styles, italic: true }, links))) out.push(run);
         break;
       case "delete":
-        out.push(...joinTo(out, inline(node.children, markdown, { ...styles, strike: true }, links)));
+        for (const run of joinTo(out, inline(node.children, markdown, { ...styles, strike: true }, links))) out.push(run);
         break;
       case "inlineCode":
         // Code keeps no other style: the editor refuses a whole page whose code is also bold, italic or struck through.
@@ -340,8 +342,68 @@ function hasUnshown(nodes: PhrasingContent[]): boolean {
   return nodes.some((node) => !SHOWN.has(node.type) || ("children" in node && hasUnshown(node.children as PhrasingContent[])));
 }
 
-/** A page's Markdown as blocks. */
+/** The signs that Markdown looks at. The reader's time grows with the square of their number, and of nothing else. */
+const SIGNS = /[*_~[\]<>&`!$+\-|\\#=:@"'(){}^%;/?]|\d[.)]/g;
+/** With at most so many of them, a page of any kind is read in some tens of milliseconds. */
+const FEW_SIGNS = 1_000;
+const SHORT = 20_000;
+
+function hasFewSigns(markdown: string): boolean {
+  if (markdown.length > SHORT) return false;
+  let count = 0;
+  for (const _sign of markdown.matchAll(SIGNS)) if (++count > FEW_SIGNS) return false;
+  return true;
+}
+
+/**
+ * The most parts of one text: its blocks, those inside others too, its cells, and each run of words with a look of its
+ * own or on a line of its own. A page of this length has some hundreds of sheets of paper.
+ */
+const MOST_PARTS = 20_000;
+
+function partsIn(content: PageBlock["content"]): number {
+  if (typeof content !== "object") return 0;
+  if (!Array.isArray(content)) return content.rows.reduce((sum, row) => sum + cellsOf(row).reduce((all, cell) => all + 1 + partsIn(cell), 0), 0);
+  let count = content.length;
+  for (const run of content) {
+    if (run.type === "link") count += partsIn(run.content);
+    else if (run.type === "text") for (let at = run.text.indexOf("\n"); at !== -1; at = run.text.indexOf("\n", at + 1)) count += 1;
+  }
+  return count;
+}
+
+function refuseMany(blocks: PageBlock[]): PageBlock[] {
+  let count = 0;
+  const lists = [blocks];
+  for (let list = lists.pop(); list; list = lists.pop()) {
+    count += list.length;
+    for (const { type, content, children } of list) {
+      if (type !== "codeBlock") count += partsIn(content);
+      if (children) lists.push(children);
+    }
+    if (count > MOST_PARTS) throw new CatervasError(400, "This text has too many lines, links and other parts for one page. Divide it into several pages.");
+  }
+  return blocks;
+}
+
+/** A page's Markdown as blocks. A long one is read with a limit of time (limited.ts), and refused when it takes more. */
 export function markdownToBlocks(markdown: string): PageBlock[] {
+  if (hasFewSigns(markdown)) return refuseMany(readMarkdown(markdown));
+  let answer: LimitedAnswer;
+  try {
+    answer = limited("markdown", markdown);
+  } catch (error) {
+    if (error instanceof TooLong) throw new CatervasError(400, "This text takes too long to read. Use fewer marks, such as * and [, in one paragraph, or put the text in a code block.");
+    if (error instanceof NoTimeLeft) throw new CatervasError(429, error.message);
+    throw error;
+  }
+  if ("value" in answer) return refuseMany(answer.value as PageBlock[]);
+  if (answer.deep) throw new CatervasError(400, "The lists or quotes of this text are too deep to read.");
+  throw new Error(answer.problem);
+}
+
+/** The reading itself. Only `markdownToBlocks` and its thread call it. */
+export function readMarkdown(markdown: string): PageBlock[] {
   const masked = maskFormulas(markdown);
   try {
     return parse(masked).children.flatMap((node) => blocksOf(node, masked));
@@ -364,7 +426,7 @@ function textOf(content: PageBlock["content"]): InlineContent[] {
 function withoutEndSpaces(content: InlineContent[]): InlineContent[] {
   const last = content[content.length - 1];
   if (last?.type !== "text" || last.styles.code === true || !/[ \t]$/.test(last.text)) return content;
-  const text = last.text.replace(/[ \t]+$/, "");
+  const text = last.text.replace(/(?<![ \t])[ \t]+$/, "");
   return text === "" ? withoutEndSpaces(content.slice(0, -1)) : [...content.slice(0, -1), { ...last, text }];
 }
 
@@ -391,7 +453,7 @@ function phrasing(given: InlineContent[]): PhrasingContent[] {
       const latex = cleanLatex(run.props.latex);
       if (latex !== "") out.push({ type: "html", value: `$${latex}$` });
     } else if (run.type === "link") out.push({ type: "link", url: run.href, children: run.content.flatMap(styled) });
-    else if (run.type === "text") out.push(...styled(run));
+    else if (run.type === "text") for (const node of styled(run)) out.push(node);
     // A link to a page kept from before links left Catervas is the page's name in plain text.
     else if (run.type === "pageLink") {
       const name = run.props.name || run.props.ref;
@@ -453,9 +515,9 @@ function toNodes(blocks: PageBlock[]): RootContent[] {
       continue;
     }
     index += 1;
-    out.push(...nodesOf(block));
+    for (const node of nodesOf(block)) out.push(node);
     // What sits inside a block that is not a list item follows it.
-    if (block.children && block.children.length > 0) out.push(...toNodes(block.children));
+    for (const node of toNodes(block.children ?? [])) out.push(node);
   }
   return out;
 }
@@ -519,7 +581,7 @@ export function blocksToMarkdown(blocks: PageBlock[]): string {
   const root: Root = { type: "root", children: toNodes(blocks) };
   if (root.children.length === 0) return "";
   // Without the line break the writer puts at the end, as a document's Markdown was kept before.
-  return toMarkdown(root, { extensions: [gfmToMarkdown()], bullet: "-", listItemIndent: "one", fences: true, rule: "-" }).replace(/\n+$/, "");
+  return toMarkdown(root, { extensions: [gfmToMarkdown()], bullet: "-", listItemIndent: "one", fences: true, rule: "-" }).replace(/(?<!\n)\n+$/, "");
 }
 
 // ---- Keeping what an agent did not change ----------------------------------------------------------------
@@ -558,17 +620,22 @@ function shape(block: PageBlock): unknown {
  * so a passage an agent moved is made anew.
  */
 export function keepUnchanged(before: PageBlock[], after: PageBlock[]): PageBlock[] {
-  const old = before.map((block) => ({ block, key: JSON.stringify(shape(block)) }));
+  // The places of each block of before, with those that are used up or passed taken off its end.
+  const places = new Map<string, number[]>();
+  for (let at = before.length - 1; at >= 0; at--) {
+    const key = JSON.stringify(shape(before[at]!));
+    const same = places.get(key);
+    if (same) same.push(at);
+    else places.set(key, [at]);
+  }
   let from = 0;
   return after.map((block) => {
-    const key = JSON.stringify(shape(block));
-    for (let at = from; at < old.length; at++) {
-      if (old[at]!.key === key) {
-        from = at + 1;
-        return old[at]!.block;
-      }
-    }
-    return block;
+    const same = places.get(JSON.stringify(shape(block)));
+    while (same && same.length > 0 && same[same.length - 1]! < from) same.pop();
+    const at = same?.pop();
+    if (at === undefined) return block;
+    from = at + 1;
+    return before[at]!;
   });
 }
 

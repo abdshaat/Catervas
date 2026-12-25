@@ -150,7 +150,7 @@ export function firstLine(result: string | null): string | null {
   if (!result) return null;
   const line = result.split(/\r?\n/).map((each) => each.trim()).find((each) => each !== "");
   if (!line) return null;
-  return line.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  return line.replace(/\[([^[\]]+)\]\((?:(?!\]\()[^)])*\)/g, "$1");
 }
 
 /** What a settled request says it came to: its result's first line, "Closed by you" for one closed, or nothing. */

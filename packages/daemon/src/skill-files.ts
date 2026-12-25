@@ -86,6 +86,7 @@ export function listSkillFiles(folder: SkillFolder): { files: SkillFile[]; more:
   const { dir: root, within } = typeof folder === "string" ? { dir: folder, within: null } : folder;
   const files: SkillFile[] = [];
   let more = false;
+  let folders = 0;
   const walk = (dir: string, prefix: string, depth: number) => {
     let entries: fs.Dirent[];
     try {
@@ -97,7 +98,7 @@ export function listSkillFiles(folder: SkillFolder): { files: SkillFile[]; more:
       if (!partOfSkill(entry.name)) continue;
       const relative = prefix + entry.name;
       if (entry.isDirectory()) {
-        if (depth < MOST_DEPTH) walk(path.join(dir, entry.name), `${relative}/`, depth + 1);
+        if (depth < MOST_DEPTH && ++folders <= MOST_FILES) walk(path.join(dir, entry.name), `${relative}/`, depth + 1);
         else more = true;
       } else if (entry.isFile()) {
         if (files.length >= MOST_FILES) {

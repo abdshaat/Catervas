@@ -87,8 +87,8 @@ Every connector of your Claude account is off at first. Switch on the ones that 
 - **While a connector is on, the agent thinks with your Claude plan** before the other keys in its Model center. If the plan reaches its limit, the agent moves to the next key, and the connectors pause until the limit ends.
 - **Claude Code asks you before it uses a connector**, unless the agent's mode or approvals let it act alone.
 - **The plugins and skills of your Claude account stay out.** Only connectors reach the agent.
-- **Claude Code keeps the sign-in** in the agent's own folder on this computer. Catervas reads your email address, your plan and the names of your connectors, and not the sign-in.
-- **To show the address of a Gmail account**, Catervas looks at one conversation with an email that you sent, and keeps only the sender's address. It does this without a model. If you use Gmail with several addresses, it shows the one of that email.
+- **Claude Code keeps the sign-in** in the agent's own folder on this computer. Catervas reads your email address, your plan and the names of your connectors, and not the sign-in. It asks for these names when you open the list of connectors and when you come back to it.
+- **To show the address of a Gmail account**, Catervas looks at one conversation with an email that you sent, and keeps only the sender's address. It does this for each Gmail account that is on. If your Claude account has two or more, it does this for each of them, so that you can tell them apart. It does this without a model. If you use Gmail with several addresses, it shows the one of that email.
 
 ### Remove a connector from the list
 

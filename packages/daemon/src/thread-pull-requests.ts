@@ -1,3 +1,4 @@
+import { fewAtOnce } from "./asker.js";
 import { requestIsOpen, type LinkedPullRequest } from "@catervas/core";
 import { pullRequestsIn, pullsOf, RemoteCommands, samePull, stateFrom, withOpened, withPull, type NamedPull, type PullRequestMark } from "./remote.js";
 import type { Store } from "./store.js";
@@ -19,6 +20,13 @@ import type { Threads } from "./threads.js";
 export function threadBranch(sessionId: string): string {
   return `catervas/${sessionId}`;
 }
+
+/**
+ * Whether Catervas may ask GitHub about a repository for a workspace. An agent can print any address, and the person's
+ * sign-in can also read repositories that the person did not connect to this workspace. null means that all are.
+ */
+export const mayAsk = (repositories: readonly string[] | null, repo: string): boolean =>
+  repositories === null || repositories.some((each) => each.toLowerCase() === repo.toLowerCase());
 
 /** The conversation that a branch belongs to, or null: the thread's own branch, or that name with an ending. */
 export function sessionOfBranch(branch: string): string | null {
@@ -69,6 +77,8 @@ export class ThreadPullRequests {
   private timer: NodeJS.Timeout | null = null;
   private going = false;
   private closed = false;
+  /** At most ten questions to GitHub about the pull requests of requests at the same time. */
+  private readonly few = fewAtOnce(10);
   /** How far each workspace read each repository's pull requests, in GitHub's own time. */
   private readonly scanned = new Map<string, number>();
   private expected: Expected[] = [];
@@ -244,6 +254,8 @@ export class ThreadPullRequests {
     if (!session) return;
     const before = session.remote ?? null;
     const next = withPull(before, mark);
+    // The thread keeps so many newer ones that this one has no place.
+    if (!pullsOf(next).some((pull) => samePull(pull.url, mark.url))) return;
     if (next !== before) this.store.setSessionRemote(agentId, sessionId, next);
     // A request that the person opened again let go of its merged pull requests: only a new one, or one that still waits, counts.
     const isNew = !pullsOf(before).some((pull) => samePull(pull.url, mark.url));
@@ -268,6 +280,8 @@ export class ThreadPullRequests {
     if (this.closed) return;
     const account = groupId === null ? null : this.host.account(groupId);
     for (const { url, repo, number, existing } of found) {
+      // Its age cannot be learned, and an agent of this workspace cannot open one there with this sign-in.
+      if (account && !mayAsk(account.repositories, repo)) continue;
       const answer = account ? await this.get(account.accountId, `/repos/${repo}/pulls/${number}`) : null;
       const pull = answer?.status === 200 && answer.body !== null && typeof answer.body === "object" ? answer.body : null;
       const openedAt = Date.parse(pull?.created_at);
@@ -375,9 +389,9 @@ export class ThreadPullRequests {
     if (!pulls.length) return;
     // Each linked pull request that is not merged or closed yet, or that GitHub was never asked about.
     pulls = await Promise.all(
-      pulls.map(async (pull) => {
+      pulls.map((pull) => this.few(async () => {
         // A closed one is asked about again, because somebody can reopen it.
-        if (pull.state === "merged" && pull.checkedAt > 0) return pull;
+        if ((pull.state === "merged" && pull.checkedAt > 0) || !mayAsk(account.repositories, pull.repo)) return pull;
         const answer = await this.get(account.accountId, `/repos/${pull.repo}/pulls/${pull.number}`);
         if (answer.status !== 200 || answer.body === null || typeof answer.body !== "object") return pull;
         const state = stateFrom(answer.body);
@@ -390,7 +404,7 @@ export class ThreadPullRequests {
           checkedAt: this.now(),
           ...(failedChecks.length > 0 && { failedChecks }),
         };
-      }),
+      })),
     );
     // Do not lose a new link or resurrect old links if the request changed during the check.
     const current = this.store.threadRequest(agentId, requestId);

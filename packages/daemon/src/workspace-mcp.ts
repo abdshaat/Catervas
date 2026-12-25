@@ -9,6 +9,7 @@ import { CatervasError } from "./errors.js";
 import { ARTIFACT_TOOL_NAMES, ARTIFACT_TOOLS, callArtifactTool, DESIGN_CODE_HELP, DESIGN_FIELDS_HELP, DESIGN_ITEMS_HELP, type ArtifactDesignSystem } from "./artifact-tools.js";
 import { fileSafe } from "./workspace-export.js";
 import { kindName, type WorkspaceItems } from "./items.js";
+import { counted, inTurns } from "./asker.js";
 import { READS, registerMcpServer, type McpTool } from "./mcp-server.js";
 import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
@@ -197,7 +198,7 @@ const BASE_TOOLS = [
   {
     name: "create_page",
     description:
-      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions. A page can hold other pages inside it, to any depth, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you. Same as create_artifact; this older tool still works.",
+      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions. A page can hold other pages inside it, up to 20 deep, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you. Same as create_artifact; this older tool still works.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1093,7 +1094,7 @@ async function callTool(
     }
     case "search_pages": {
       const asked = text(args, "words", true) ?? text(args, "query", true) ?? "";
-      const { words, found } = items.searchPages(groupId, asked);
+      const { words, found } = await inTurns(items.searchSteps(groupId, asked));
       if (words.length === 0) throw new CatervasError(400, 'Say which words to look for, such as {"words": "refund policy"}.');
       const shown = found.slice(0, SEARCH_LIMITS.results);
       const systems = shown.some((each) => each.kind === "design_system");
@@ -1356,6 +1357,7 @@ export async function registerWorkspaceMcp(
     tools: (caller) => caller.personalMail && !caller.inRun ? workspaceTools(offers) : workspaceTools(offers).filter((tool) => tool !== mailTool),
     removed: REMOVED_TOOLS,
     authorise,
+    waits: new Set([mailTool.name, ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job"]),
     call: async (caller, name, args) => {
       if (name === mailTool.name && caller.personalMail && !caller.inRun) return caller.personalMail(args);
       // A section, an outline or an older version is not a receipt for the current guide.
@@ -1390,12 +1392,12 @@ export async function registerWorkspaceMcp(
             : designSystem && name === "read_design_system"
               ? designSystem.forAgent(caller.groupId, { system: args.system, section: args.section, item: args.item })
               : designSystem && name === "write_design_system"
-                ? designSystem.writeForAgent(caller.groupId, caller.agentName, args)
+                ? counted(() => designSystem.writeForAgent(caller.groupId, caller.agentName, args))
                 : designSystem && name === "comment_on_design_system"
                   ? designSystem.commentForAgent(caller.groupId, caller.agentName, args)
             : name === "read_workspace_overview"
               ? workspaceOverview({ ...overviewSources(items, caller.groupId, caller.book, notices && (() => notices.readGoal(caller)), caller.unsettledThreads), projectContext: caller.projectContext }, caller)
-              : await callTool(items, files, caller, name, args, designSystem);
+              : await counted(() => callTool(items, files, caller, name, args, designSystem));
       if ((name === "read_page" || name === "read_artifact") && caller.guideReads) {
         const read = result as Args;
         if (typeof read.id === "string" && typeof read.version === "number" && typeof read.markdown === "string" &&

@@ -97,7 +97,7 @@ export function stepWords(tool: Pick<ToolItem, "name" | "toolKind">): string {
   if (Object.hasOwn(OWN_TOOL_WORDS, name)) return OWN_TOOL_WORDS[name]!;
   const skill = /^(?:Load skill|Skill):\s*(.+)$/i.exec(name);
   if (skill) return `Used the skill ${skill[1]}`;
-  const search = /^Search\s+"?(.+?)"?$/i.exec(name);
+  const search = /^Search\s+"?(\S.*?)"?$/i.exec(name);
   if (tool.toolKind === "fetch" && search) return `Searched the web for "${search[1]}"`;
   if (tool.toolKind === "fetch" && /^web search$/i.test(name)) return "Searched the web";
   const fetched = /^Fetch\s+(\S+)/i.exec(name);

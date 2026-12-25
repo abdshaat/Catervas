@@ -381,15 +381,18 @@ export class DockerRuntime implements RuntimeDriver {
 
         const args = ["build", "--quiet", "-t", tag];
         let loopbackProxy = false;
+        const proxies: Record<string, string> = {};
         for (const name of PROXY_VARIABLES) {
           const value = this.hostEnv[name];
           if (!value) continue;
-          args.push("--build-arg", `${name}=${value}`);
+          // Only the name: every user of this computer can read the words of the command, and a proxy can have a password.
+          args.push("--build-arg", name);
+          proxies[name] = value;
           if (isLoopback(value)) loopbackProxy = true;
         }
         // A proxy on this machine's own address is only reachable from the machine's own network.
         if (loopbackProxy) args.push("--network", "host");
-        const built = await docker([...args, context], BUILD_TIMEOUT_MS);
+        const built = await docker([...args, context], BUILD_TIMEOUT_MS, proxies);
         if (built.code !== 0) {
           const reason = built.stderr.trim().split("\n").slice(-3).join(" ");
           throw new Error(`The agent's container image could not be built. ${reason}`);

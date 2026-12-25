@@ -1,4 +1,5 @@
 import type { RouteTable } from "./routes.js";
+import { askedBy, inRow, turn } from "./asker.js";
 import { CatervasError } from "./errors.js";
 
 /**
@@ -46,6 +47,8 @@ export interface McpServerSetup<Caller> {
    */
   authorise: (agentId: string, secret: string | undefined, conversation: string | undefined) => Caller;
   call: (caller: Caller, name: string, args: Record<string, unknown>) => Promise<unknown>;
+  /** Tools that can wait for a person or for another service. The next call of the agent does not wait for their end. */
+  waits?: ReadonlySet<string>;
   /** Tools that were removed, each with the sentence that says what to use instead. */
   removed?: Readonly<Record<string, string>>;
 }
@@ -58,7 +61,7 @@ interface RpcMessage {
 }
 
 async function answer<Caller>(
-  setup: Pick<McpServerSetup<Caller>, "name" | "title" | "instructions" | "tools" | "call" | "removed">,
+  setup: Pick<McpServerSetup<Caller>, "name" | "title" | "instructions" | "tools" | "call" | "waits" | "removed">,
   caller: Caller, message: RpcMessage): Promise<unknown | null> {
   // A message with no id is a notification, which gets no answer.
   if (message.id === undefined || message.id === null) return null;
@@ -87,7 +90,7 @@ async function answer<Caller>(
           const instead = setup.removed && Object.hasOwn(setup.removed, name) ? setup.removed[name] : undefined;
           throw new CatervasError(404, instead ?? `There is no tool named "${name}".`);
         }
-        const result = await setup.call(caller, name, args);
+        const result = await inRow(() => setup.call(caller, name, args), setup.waits?.has(name));
         // A tool that answers in words is given as the words themselves, which read better than quoted text.
         return reply({ content: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(result, null, 1) }] });
       } catch (error) {
@@ -101,9 +104,16 @@ async function answer<Caller>(
   }
 }
 
+/** The most calls in one list, and the most characters of their answers together. */
+const MOST_CALLS = 20;
+const MOST_ANSWERS = 10_000_000;
+
+const tooLong = (message: RpcMessage) =>
+  message?.id === undefined || message.id === null ? null : { jsonrpc: "2.0", id: message.id, error: { code: -32600, message: "The answers of this list are too long together. Send this call alone." } };
+
 /** What to send back for one request's body: a status, and the answer to send, if any. */
 export async function respond<Caller>(
-  setup: Pick<McpServerSetup<Caller>, "name" | "title" | "instructions" | "tools" | "call" | "removed">,
+  setup: Pick<McpServerSetup<Caller>, "name" | "title" | "instructions" | "tools" | "call" | "waits" | "removed">,
   caller: Caller,
   body: unknown,
 ): Promise<{ status: number; answer?: unknown }> {
@@ -111,7 +121,17 @@ export async function respond<Caller>(
     return { status: 400, answer: { jsonrpc: "2.0", id: null, error: { code: -32700, message: "The request was not JSON." } } };
   }
   if (Array.isArray(body)) {
-    const answers = (await Promise.all(body.map((each: RpcMessage) => answer(setup, caller, each)))).filter((each) => each !== null);
+    if (body.length > MOST_CALLS) return { status: 400, answer: { jsonrpc: "2.0", id: null, error: { code: -32600, message: `A list can hold at most ${MOST_CALLS} calls.` } } };
+    // One after the other, with a turn for other work between them.
+    const answers: unknown[] = [];
+    let size = 0;
+    for (const each of body as RpcMessage[]) {
+      const made = size > MOST_ANSWERS ? tooLong(each) : await answer(setup, caller, each);
+      if (made === null) continue;
+      answers.push(made);
+      size += JSON.stringify(made).length;
+      await turn();
+    }
     return answers.length === 0 ? { status: 202 } : { status: 200, answer: answers };
   }
   const result = await answer(setup, caller, body as RpcMessage);
@@ -142,7 +162,7 @@ export async function registerMcpServer<Caller>(app: RouteTable, setup: McpServe
     const caller = setup.authorise(request.params.agentId, secret, conversation);
     // This server sends nothing of its own accord, so there is no stream to open.
     if (request.method !== "POST") return reply.code(405).header("allow", "POST").send();
-    const { status, answer: result } = await respond(setup, caller, request.body);
+    const { status, answer: result } = await askedBy(request.params.agentId, () => respond(setup, caller, request.body));
     return result === undefined ? reply.code(status).send() : reply.code(status).send(result);
   });
 }

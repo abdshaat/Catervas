@@ -201,3 +201,20 @@ describe("the Markdown of a page, which the page editor writes with escapes", ()
     expect(parseBlocks(pageMarkdown("```sh\nls \\*.ts\n```"))).toEqual([{ kind: "code", language: "sh", text: "ls \\*.ts" }]);
   });
 });
+
+describe("a hostile text", () => {
+  it("does not stop the browser", () => {
+    // With one pattern over the whole line, each of these took from half a minute to days.
+    for (const line of ["`".repeat(100_000), `# a${" ".repeat(100_000)}b`, "**a ".repeat(25_000), "[a](".repeat(25_000), "a_".repeat(50_000)]) {
+      const start = performance.now();
+      expect(parseBlocks(pageMarkdown(line)).length).toBeGreaterThan(0);
+      expect(performance.now() - start).toBeLessThan(5_000);
+    }
+  });
+
+  it("keeps each word of a very long line", () => {
+    const words = Array.from({ length: 3_000 }, (_, at) => `word${at}`).join(" ");
+    const text = parseInline(`${words} **end**`).map((node) => (node.kind === "text" ? node.text : node.kind === "bold" ? "end" : "?")).join("");
+    expect(text).toBe(`${words} end`);
+  });
+});

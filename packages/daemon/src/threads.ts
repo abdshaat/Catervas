@@ -12,7 +12,7 @@ import {
 import { CatervasError, TooLittleMemory } from "./errors.js";
 import { newId } from "./names.js";
 import type { Store } from "./store.js";
-import { pullRequestIn, samePull, type PullRequestMark } from "./remote.js";
+import { MOST_KEPT, pullRequestIn, samePull, type PullRequestMark } from "./remote.js";
 
 /**
  * Threads (owner, 19 December 2026; design "Threads: settled and unsettled work (design)"). Each conversation keeps
@@ -471,6 +471,7 @@ export function withPullRequests(
 ): LinkedPullRequest[] {
   const next = [...list];
   for (const url of urls) {
+    if (next.length >= MOST_KEPT) break;
     const named = pullRequestIn(url);
     if (!named || next.some((pull) => samePull(pull.url, named.url))) continue;
     next.push({ ...named, state, title: null, checkedAt: 0 });

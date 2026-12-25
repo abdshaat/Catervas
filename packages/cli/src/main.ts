@@ -5,11 +5,13 @@
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { catervasHome, daemonPaths, setting } from "@catervas/core";
 import { readAgentTextIfSafe } from "@catervas/core/agent-files";
 import {
+  bootId,
   bringBack,
   codeMark,
   createBackup,
@@ -33,7 +35,7 @@ import {
   type UpdateNews,
   type UpdateRun,
 } from "@catervas/daemon";
-import { commandLineOf, desktop } from "./desktop.js";
+import { commandLineOf, desktop, stillCatervas } from "./desktop.js";
 import { runsOldCode } from "./outdated.js";
 import { freeRoom, startProblem } from "./start-problem.js";
 import { update } from "./update.js";
@@ -44,10 +46,21 @@ const daemonEntry = fileURLToPath(import.meta.resolve("@catervas/daemon/main"));
 const own = (args: string) => ownCommand(ownInstall(), args);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The process that was found to be Catervas, so that this is asked once for each. */
+let checked: number | null = null;
+
+/**
+ * What the running Catervas wrote about itself, or null when none runs. After a crash the file is still there, and its
+ * number and its port can belong to other programs by now. They must get neither the secret nor a signal to stop.
+ */
 function readInfo(): DaemonInfo | null {
   try {
     const info = JSON.parse(fs.readFileSync(paths.info, "utf8")) as DaemonInfo;
     process.kill(info.pid, 0);
+    if (checked !== info.pid) {
+      if (!stillCatervas(info, commandLineOf(info.pid), Date.now() - os.uptime() * 1_000, bootId())) return null;
+      checked = info.pid;
+    }
     return info;
   } catch {
     return null;
@@ -407,14 +420,23 @@ function unlock(folder: string | undefined): void {
     const files = new Map<string, Uint8Array>();
     for (const entry of manifest.files) files.set(entry.path, fs.readFileSync(path.join(folder, entry.path)));
     const opened = unlockExport(files, manifest, passphrase);
-    const out = `${folder.replace(/[\\/]+$/, "")}-opened`;
+    const out = `${folder.replace(/(?<![\\/])[\\/]+$/, "")}-opened`;
+    const renamed: string[] = [];
     for (const [name, bytes] of opened) {
-      const target = path.join(out, name);
+      // Exports from before 25 December 2026 can hold a page named "..", which leads to another folder. It gets another
+      // name, so that the rest of the export still opens.
+      let inside = name.split(/[\\/]/).map((part) => (/^\.*$/.test(part) ? "_".repeat(Math.max(1, part.length)) : part)).join("/");
+      if (inside !== name) {
+        for (let count = 2; opened.has(inside) || renamed.includes(inside); count++) inside = inside.replace(/( \(\d+\))?(\.[^./]*)?$/, (_all, _count, ending) => ` (${count})${ending ?? ""}`);
+        renamed.push(inside);
+      }
+      const target = path.join(out, inside);
       if (!path.resolve(target).startsWith(path.resolve(out) + path.sep)) throw new Error(`The export names a file outside its folder: ${name}`);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, bytes);
     }
     console.log(`Opened ${opened.size} files into ${out}`);
+    if (renamed.length > 0) console.log(`These files got another name, because their own led out of the folder: ${renamed.join(", ")}`);
   } catch (error) {
     console.log((error as Error).message);
     process.exitCode = 1;

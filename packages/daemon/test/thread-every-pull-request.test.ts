@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { afterCommand, pullRequestsIn, pullsOf, readCommand, RemoteCommands, withOpened, withPull, type SessionRemote } from "../src/remote.js";
 import type { SessionRecord, Store } from "../src/store.js";
 import type { ThreadMarks } from "../src/store-agent.js";
-import { sessionOfBranch, ThreadPullRequests } from "../src/thread-pull-requests.js";
+import { mayAsk, sessionOfBranch, ThreadPullRequests } from "../src/thread-pull-requests.js";
 import { Threads, type ThreadLiveFacts } from "../src/threads.js";
 
 /** Every way in which a thread can open a pull request, and what the thread then keeps and says (owner, 25 December 2026). */
@@ -50,6 +50,45 @@ describe("which commands open a pull request", () => {
     expect(read("gh pr create -R a/b --fill\ngh pr create -R a/c --fill")).toMatchObject({ creates: 2 });
     expect(read("git checkout -d main\ngh pr create --fill\nls -d x")?.draft).toBe(false);
     expect(read("git push\ngh pr create --draft --fill")?.draft).toBe(true);
+  });
+});
+
+describe("a hostile command", () => {
+  // Each of these took from some seconds to hours before.
+  it.each([
+    ["with many options", `gh${" --aa".repeat(50_000)} x`],
+    ["with many options after pr", `gh pr${" --aa".repeat(50_000)} x`],
+    ["with many calls", "curl ".repeat(100_000)],
+    ["with many openings", "gh pr create ".repeat(100_000)],
+    ["with many pushes", "git ".repeat(100_000)],
+  ])("%s is read at once", (_name, command) => {
+    const start = performance.now();
+    read(command);
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
+  it("names at most 100 pull requests", () => {
+    const start = performance.now();
+    expect(pullRequestsIn(Array.from({ length: 20_000 }, (_, at) => url(at + 1)).join(" "))).toHaveLength(100);
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
+  it("leaves a thread with its hundred newest pull requests", () => {
+    let marks: SessionRemote | null = null;
+    for (let at = 1; at <= 150; at += 1) marks = withPull(marks, { url: url(at), repo: "catervas/site", number: at, state: "open", checkedAt: 0, openedAt: at });
+    expect(pullsOf(marks).map((pull) => pull.number)).toEqual(Array.from({ length: 100 }, (_, at) => at + 51));
+    // An older one has no place any more, and changes nothing.
+    expect(withPull(marks, { url: url(3), repo: "catervas/site", number: 3, state: "merged", checkedAt: 0, openedAt: 3 })).toBe(marks);
+  });
+
+  it("reads the end of a very long output, where the address is", () => {
+    expect(pullRequestsIn(["x".repeat(3_000_000), `${"y\n".repeat(1_000_000)}${url(7)}\n`]).map((pull) => pull.number)).toEqual([7]);
+  });
+
+  it("does not make Catervas ask GitHub about a repository that the person did not connect", () => {
+    expect(mayAsk(["Catervas/Site"], "catervas/site")).toBe(true);
+    expect(mayAsk(["catervas/site"], "catervas/secret")).toBe(false);
+    expect(mayAsk(null, "catervas/secret")).toBe(true);
   });
 });
 
@@ -519,6 +558,12 @@ describe("a command whose output does not settle which pull requests it opened",
     for (const number of [2, 3, 4]) world.open(number, `loop-${number}`);
     await world.watch.sortOut("alice", s, "launch", pullRequestsIn([1, 2, 3, 4].map((number) => url(number)).join("\n")), since);
     expect(world.numbers(s)).toEqual([2, 3, 4]);
+  });
+
+  it("leaves out one of a repository that is not connected, whose age it cannot learn", async () => {
+    world.open(1, "fresh");
+    await world.watch.sortOut("alice", s, "launch", pullRequestsIn(`${url(1)}\n${url(9, "catervas/secret")}`), world.now);
+    expect(world.numbers(s)).toEqual([1]);
   });
 
   it("keeps all of them when GitHub does not answer", async () => {

@@ -71,6 +71,8 @@ export const STRUCTURE_MAX = 3500;
 
 export class CodemapBuilder {
   private readonly running = new Set<string>();
+  /** The end of the last build that somebody asked for. */
+  private last: Promise<void> = Promise.resolve();
   private readonly limits: ContextLimits;
 
   constructor(private readonly host: CodemapHost) {
@@ -143,9 +145,15 @@ export class CodemapBuilder {
     const key = `${groupId}\n${name.toLowerCase()}`;
     if (this.running.has(key)) throw new CatervasError(409, `The code map of ${name} is being built already. Wait for it to finish.`);
     this.running.add(key);
+    // One build at a time in all of Catervas, because the files of a large repository take much memory.
+    const before = this.last;
+    let done = () => {};
+    this.last = new Promise<void>((resolve) => (done = resolve));
     try {
+      await before;
       return await this.buildNow(groupId, accountId, name, all.length);
     } finally {
+      done();
       this.running.delete(key);
     }
   }

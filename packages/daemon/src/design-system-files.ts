@@ -1,6 +1,6 @@
 import path from "node:path";
 import { CatervasError } from "./errors.js";
-import { modulesOf, type Knows } from "./design-system-modules.js";
+import { modulesOf, sizeOfItem, type Knows } from "./design-system-modules.js";
 import type { ProjectFolder } from "./project-folder.js";
 
 /*
@@ -65,12 +65,16 @@ function withPlaces(section: unknown, item: unknown): unknown {
   return { ...out, files: { ...found, ...given } };
 }
 
+/** The most characters of files that one call can bring. */
+const CALL_MAX = 30_000_000;
+
 /** The items of a call with what their `files` hold, read from the agent's project folder. Other items stay as they are. */
 export async function itemsFromFiles(section: unknown, items: unknown, folder: ProjectFolder, imports: (item: unknown) => ImportsOf): Promise<unknown> {
   if (!Array.isArray(items)) return items;
   items = items.map((item: unknown) => withPlaces(section, item));
   if (!(items as unknown[]).some((item: unknown) => hasFiles(item) || hasModules(item))) return items;
   const out: unknown[] = [];
+  let size = 0;
   for (const item of items as unknown[]) {
     if (!hasFiles(item)) {
       // Only Catervas says which files came with an item. An answer that an agent read has their places alone.
@@ -79,7 +83,10 @@ export async function itemsFromFiles(section: unknown, items: unknown, folder: P
       continue;
     }
     try {
-      out.push(await itemFromFiles(String(section ?? "").trim().toLowerCase(), item, folder, imports(item.name)));
+      const made = await itemFromFiles(String(section ?? "").trim().toLowerCase(), item, folder, imports(item.name));
+      size += sizeOfItem(made);
+      if (size > CALL_MAX) throw new CatervasError(413, "the files of this call are too large together. Save them in several calls.");
+      out.push(made);
     } catch (error) {
       if (!(error instanceof CatervasError)) throw error;
       throw new CatervasError(error.status, `"${String(item.name ?? "An item")}": ${error.message} Nothing of this call was saved.`);
