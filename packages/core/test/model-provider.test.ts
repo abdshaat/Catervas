@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ProviderRegistry,
   cleanOfSecret,
-  compatibilityTable,
   runCapabilityChecks,
   type AdapterOutcome,
   type ProviderAdapter,
@@ -61,24 +59,5 @@ describe("provider capability checks", () => {
   it("hides a shortened echo of a key and any other key-like text", () => {
     expect(cleanOfSecret(`bad key ${SECRET.slice(0, 12)}… and sk-live-abcdefghijk`, SECRET)).not.toMatch(/sk-ant-api0|sk-live/);
     expect(cleanOfSecret("x".repeat(500), SECRET)).toHaveLength(240);
-  });
-});
-
-describe("the registry and the compatibility table", () => {
-  it("takes one adapter for each protocol, and a new protocol joins without other changes", () => {
-    const registry = new ProviderRegistry();
-    registry.register(adapter());
-    expect(() => registry.register(adapter())).toThrow(/already registered/);
-    registry.register(adapter({ protocol: "openai-compatible-custom" }));
-    expect(registry.protocols()).toEqual(["anthropic-messages", "openai-compatible-custom"]);
-  });
-
-  it("claims nothing before a real check ran, and marks the subscription that a provider forbids", async () => {
-    const empty = compatibilityTable();
-    expect(empty.every((row) => Object.values(row.results).every((status) => status === "untested"))).toBe(true);
-    expect(empty.find((row) => row.integration === "Claude subscription")?.subscriptionBlocked).toBe(true);
-    const capability = await runCapabilityChecks(adapter(), input);
-    const table = compatibilityTable({ "Anthropic API key": capability });
-    expect(table.find((row) => row.integration === "Anthropic API key")?.results.toolUse).toBe("passed");
   });
 });

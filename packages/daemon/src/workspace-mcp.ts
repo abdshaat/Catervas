@@ -1,6 +1,6 @@
 import type { SkillInfo } from "./library.js";
 import { mailTool } from "./mail-provider.js";
-import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool } from "./thread-tools.js";
+import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool, type HandedOver } from "./thread-tools.js";
 import type { Threads } from "./threads.js";
 import type { RouteTable } from "./routes.js";
 import { GOAL_REPORT_LIMIT, attachmentSize, readChatQuestions, sheetExcel, type ChatQuestion, type ToolKind } from "@catervas/core";
@@ -9,13 +9,15 @@ import { CatervasError } from "./errors.js";
 import { ARTIFACT_TOOL_NAMES, ARTIFACT_TOOLS, callArtifactTool, DESIGN_CODE_HELP, DESIGN_FIELDS_HELP, DESIGN_ITEMS_HELP, type ArtifactDesignSystem } from "./artifact-tools.js";
 import { fileSafe } from "./workspace-export.js";
 import { kindName, type WorkspaceItems } from "./items.js";
-import { registerMcpServer, type McpTool } from "./mcp-server.js";
+import { counted, inTurns } from "./asker.js";
+import { READS, registerMcpServer, type McpTool } from "./mcp-server.js";
 import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
 import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./knowledge-base.js";
 import { requiredGuide, workspaceOverview, type ProjectContext, type OverviewSources, type OverviewThread } from "./workspace-context.js";
+import { changedFiles, componentsLeft, fieldsFromFiles, itemsFromFiles, type FromFiles, type ImportsOf } from "./design-system-files.js";
 import type { ProjectFolder } from "./project-folder.js";
-import { callJobTool, JOB_STEPS_SCHEMA, JOB_TOOL_NAMES, JOB_TOOLS, type JobCaller } from "./workspace-jobs.js";
+import { callJobTool, JOB_TOOL_NAMES, JOB_TOOLS } from "./workspace-jobs.js";
 import type { JobBook } from "./job-book.js";
 import type { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_TOOL_NAMES, CONTEXT_TOOLS, proposeContextChange, type ProposalOrigin } from "./context/proposals.js";
@@ -50,7 +52,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     "",
     "Which tools for which request:",
     // The artifact tools come first (plan "Artifacts", 19 December 2026); the older page tools still work.
-    "- A doc, a report, notes, a plan or a summary: a document artifact. Make it with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change it with edit_artifact or rewrite_artifact, and see them all with list_artifacts. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
+    "- A doc, a report, notes, a plan or a summary: a document artifact. Make it with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change it with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
     // Agent-facing text goes to the Context center (owner, 20 December 2026), not to the artifacts.
     "- Text for agents, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from: a guide of the Context center, never an artifact. See them with list_guides, make one with create_guide, move one with move_guide. read_artifact and edit_artifact read and change a guide by its id.",
     // Where the Context center is offered, a lesson about the code goes there and add_knowledge keeps the workspace's
@@ -63,8 +65,8 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     ...(offers.threads ? [`- ${THREAD_INSTRUCTIONS}`] : []),
     // The questions' line went with the board's instructions on 19 December 2026 by mistake; ask_the_person stays.
     offers.threads
-      ? "- Questions for the person go on Waiting on you, never inside a page. A decision, a question, or something only they can do: ask_the_person, one question per call, then end your reply. A quick question while they are talking with you in this chat: ask_in_chat. A connector sign-in: ask_to_sign_in."
-      : "- A quick question for the person while they are talking with you in this chat, never inside a page: ask_in_chat. A connector sign-in: ask_to_sign_in.",
+      ? "- Questions for the person go on Waiting on you, never inside a page. A decision, a question, or something only they can do: ask_the_person, one question per call, then end your reply. A quick question while they are talking with you in this chat: ask_in_chat."
+      : "- A quick question for the person while they are talking with you in this chat, never inside a page: ask_in_chat.",
     "- A skill you made that other agents can use too: add_skill.",
     "- Anything that should happen on a schedule, cron jobs too: a job, with create_job. Change one with update_job.",
     ...(offers.goal ? ["- The goal the person set for the workspace: read_goal, and report_goal to say how it stands."] : []),
@@ -164,22 +166,9 @@ const BASE_TOOLS = [
     },
   },
   {
-    name: "ask_to_sign_in",
-    description:
-      'Ask the person to sign in to one of your connectors, as a card in this chat with a Sign in button that opens the service\'s own sign-in page. Use it when a connector you hold needs a sign-in, or its tools refuse because nobody signed in or the sign-in ended. Name the connector as your Connectors list names it, such as "notion", and say in "reason" in one plain sentence what you will do with it. Waiting on you lists the card too until it is answered. When the person finishes, "I signed in" or "Not now" comes back as their next message in this conversation, so end your reply after asking. The connector works at once after the sign-in. You may also name a service from Catervas Skills & Connectors that you do not hold yet, if it signs in through the browser and needs no key: the card then adds it and signs in, and its tools reach you after your next start. For any other new service, ask the person to add it in your Connectors tab. In a run of a job, use ask_the_person.',
-    inputSchema: {
-      type: "object",
-      properties: {
-        connector: { type: "string", description: 'The connector\'s name, as your Connectors list or Catervas Skills & Connectors names it, such as "notion".' },
-        reason: { type: "string", description: 'One plain sentence on why, shown on the card, such as "Sign in to Notion so that I can read your meeting notes." Left out, the card only asks to sign in.' },
-      },
-      required: ["connector"],
-    },
-  },
-  {
     name: "add_skill",
     description:
-      'Put a skill you made in Catervas Skills & Connectors, with all its files, so that the person sees it there and can give it to other agents. A skill is a folder with a file SKILL.md, whose top gives its name and a description of when to use it; its other files, such as scripts, references and pictures, go with it. Use it when you made or finished a skill and the person asked for one to keep or to share. Every workspace of this Catervas can be given it, so first take out what belongs to one project or client: names, addresses, keys and paths of your own folders. It gives the skill to no agent: the person does that. It never replaces a skill that is there already; for a newer one, tell the person to open your Skills tab and press Update on the skill. Example: {"skill": "cut-a-film"}.',
+      'Put a skill you made in Catervas Skills, with all its files, so that the person sees it there and can give it to other agents. A skill is a folder with a file SKILL.md, whose top gives its name and a description of when to use it; its other files, such as scripts, references and pictures, go with it. Use it when you made or finished a skill and the person asked for one to keep or to share. Every workspace of this Catervas can be given it, so first take out what belongs to one project or client: names, addresses, keys and paths of your own folders. It gives the skill to no agent: the person does that. It never replaces a skill that is there already; for a newer one, tell the person to open your Skills tab and press Update on the skill. Example: {"skill": "cut-a-film"}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -190,6 +179,7 @@ const BASE_TOOLS = [
   },
   {
     name: "read_workspace_overview",
+    annotations: READS,
     description:
       "Read what is going on in the workspace right now, in a few lines: the goal, the threads that are not settled, and which jobs wake up today and tomorrow. Catervas gives it on the first message of a conversation too; read it again when you need it as it is now, such as before you plan a day.",
     inputSchema: { type: "object", properties: {} },
@@ -197,6 +187,7 @@ const BASE_TOOLS = [
   ...ARTIFACT_TOOLS,
   {
     name: "list_items",
+    annotations: READS,
     description:
       'List the workspace\'s pages, with their ids, and when and by whom each was last changed. Each page gives its emoji, the id of the page it sits inside (null at the top level) and its path through those pages, and "changedSinceYouRead" when someone else changed a page you have read since you last read it. With "deleted", it also lists the pages in the Deleted list, each with who deleted it and when. Same as list_artifacts; this older tool still works.',
     inputSchema: {
@@ -207,7 +198,7 @@ const BASE_TOOLS = [
   {
     name: "create_page",
     description:
-      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. A page can hold other pages inside it, to any depth, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you. Same as create_artifact; this older tool still works.",
+      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions. A page can hold other pages inside it, up to 20 deep, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you. Same as create_artifact; this older tool still works.",
     inputSchema: {
       type: "object",
       properties: {
@@ -221,6 +212,7 @@ const BASE_TOOLS = [
   },
   {
     name: "read_page",
+    annotations: READS,
     description:
       `Read a page as Markdown, with its emoji, its path through the pages it sits inside, its version (the number list_page_versions and restore_page_version use) and its revision (the number write_page takes, to be refused if someone changed the page since). The pages inside it are listed under its text, each on a line such as "↳ Design". They are not part of the text, which stands alone: write_page and edit_page leave such lines out. With "version", it reads an earlier version instead: its text, name and emoji as they were then. With "section", it reads one part of the page, under one heading. A page longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters answers with its outline, its headings with their numbers and sizes, and no text: read it a part at a time with "section", or whole with "whole". Same as read_artifact; this older tool still works.`,
     inputSchema: {
@@ -239,6 +231,7 @@ const BASE_TOOLS = [
   },
   {
     name: "search_pages",
+    annotations: READS,
     description:
       `Search the workspace's pages for words, in their names, paths and text, and get the best pages first, each with its id, path, how many of the words it holds, and a few lines that hold them with the heading each line sits under. Use it to find what the workspace already says about something before you write about it or ask the person, and to find the part of a long page to read with read_page and "section". A word also finds longer words that start with it, so "invoice" finds "invoices". It also finds the workspace's design systems, by their names, Overview, section notes and the names and descriptions of their colours, type styles, components and mockups: such a result says it is a design system, and read_design_system reads it. Sheet results include matches in column names and cells. Read a sheet with read_artifact. The search skips deleted artifacts. Example: {"words": "client email tone"}.`,
     inputSchema: {
@@ -279,6 +272,7 @@ const BASE_TOOLS = [
   },
   {
     name: "list_guides",
+    annotations: READS,
     description:
       'List the guides of the Context center: the pages for agents, such as code maps, rules, runbooks, decision logs and the plans and specs agents build from (owner, 20 December 2026). Each comes with its id, name, emoji, path, its "Use when" line, its size and whether it is append-only. A guide is a page kept with every version: read it with read_artifact or read_page and change it with edit_artifact or edit_page, by its id. An append-only guide takes only text added at its end, with append_to_page. Guides are not in list_artifacts, which lists what is for people.',
     inputSchema: { type: "object", properties: {} },
@@ -314,6 +308,7 @@ const BASE_TOOLS = [
   },
   {
     name: "list_page_versions",
+    annotations: READS,
     description:
       "List a page's versions, newest first, each with its number, when it was made and who made it (an agent's name, or the owner). Every change to a page's text, name or emoji is a version. Same as artifact_versions; this older tool still works.",
     inputSchema: { type: "object", properties: { page: pageRef }, required: ["page"] },
@@ -407,6 +402,7 @@ const BASE_TOOLS = [
 const GOAL_TOOLS = [
   {
     name: "read_goal",
+    annotations: READS,
     description: "Read the goal the person set for this workspace, how it stands, and the last word you gave on it with report_goal.",
     inputSchema: { type: "object", properties: {} },
   },
@@ -431,9 +427,15 @@ const GOAL_TOOLS = [
 /**
  * The Design System's tools (design-system.ts), which only a host with the Design System answers.
  */
+const CHANGED_STEP =
+  "The files in changedInProject are not as this design system has them. When the project is what people use now, bring the design system up to date: write each item again with the same files.";
+/** What an agent hears when components of the project stand beside those that it saved. */
+const LEFT_STEP =
+  "The files in componentsLeft are in the same folders as the components of this design system, and are not in it. Save each one that people see in Components too, before you make a mockup, so that the mockup imports it and nobody draws it again.";
 const DESIGN_SYSTEM_TOOLS = [
   {
     name: "read_design_system",
+    annotations: READS,
     description:
       "Read a design system from the workspace's Design System, under Apps: the look and the voice of a project in twelve sections (overview, colours, typography, spacing, radius, shadows, strokes, components, animations, mockups, voice, assets). A workspace can hold several design systems; name one with system, by its id or name. Left out, it reads the first, and the answer lists the others in designSystems. Without section it gives every section in short, every value as a CSS variable in \"css\" (speeds and easings too), the sections still empty, and the open comments of people. With section it gives that section in full, the code of components, animations and mockups included; with item, one item. Read it before you design or build a website, an app, a screen or anything else people see, and follow it; when it is empty, fill it first with write_design_system. Give the person the Markdown link in \"open\" when you talk about it. Same as read_artifact; this older tool still works.",
     inputSchema: {
@@ -449,7 +451,6 @@ const DESIGN_SYSTEM_TOOLS = [
     name: "write_design_system",
     description: [
       "Fill or change one section of a design system in the workspace's Design System, a project's look and voice. People see each change at once in the Design System under Apps. Call it once for each section. A workspace can hold several design systems: give system, its id or name, when it has more than one. With none yet, the first call makes one. To make a new design system, give system a new name and create true; its name is also the overview's name. When the person asks you to create the design system, fill all twelve: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. An item is added, or changed when its section already has one of that name; give only the fields that change. The fields of each section are in the description of items and fields.",
-      DESIGN_CODE_HELP,
       "When you finish, give the person the Markdown link in the answer's \"open\". Same as edit_artifact, and create_artifact for a new design system; this older tool still works.",
     ].join("\n"),
     inputSchema: {
@@ -463,7 +464,7 @@ const DESIGN_SYSTEM_TOOLS = [
         },
         items: {
           type: "array",
-          description: DESIGN_ITEMS_HELP,
+          description: `${DESIGN_ITEMS_HELP} ${DESIGN_CODE_HELP}`,
           items: { type: "object", properties: { name: { type: "string" }, rename: { type: "string", description: "A new name for an item that has one already." } }, required: ["name"] },
         },
         remove: { type: "array", items: { type: "string" }, description: "Names of items of this section to delete." },
@@ -499,6 +500,12 @@ export const DESIGN_SYSTEM_TOOL_NAMES: ReadonlySet<string> = new Set(DESIGN_SYST
  * the artifact tools (artifact-tools.ts).
  */
 export interface WorkspaceDesignSystem extends ArtifactDesignSystem {
+  /** Wait for what reads React code, when the items of a call hold some. */
+  ready(groupId: string, systemId: string | null, entryId: string | null, given?: unknown): Promise<void>;
+  checkStyles(groupId: string, named: unknown, fields: unknown): Promise<void>;
+  importsOf(groupId: string, named: unknown, section: unknown, item: unknown): ImportsOf;
+  fromFiles(groupId: string, systemId: string, args: { section?: unknown; item?: unknown }): FromFiles[];
+  componentFiles(groupId: string, systemId: string): string[];
   commentForAgent(groupId: string, agentName: string, args: Record<string, unknown>): unknown;
 }
 
@@ -567,7 +574,7 @@ const DESIGNS_LEFT_TOOLS = [
   "add_picture",
 ];
 const DESIGNS_LEFT =
-  "Slides and creatives left Catervas, and their tools went with them. To make slides, a deck or a creative, write a PowerPoint file (.pptx) in your project folder with the pptx skill, then hand it to the person with give_file. If you do not have the pptx skill, ask an Owner to add it from Catervas Skills & Connectors.";
+  "Slides and creatives left Catervas, and their tools went with them. To make slides, a deck or a creative, write a PowerPoint file (.pptx) in your project folder with the pptx skill, then hand it to the person with give_file. If you do not have the pptx skill, ask an Owner to add it from Catervas Skills.";
 /** The tools of spreadsheets, which left Catervas. A job, a skill or an agent's memory may still name one. */
 const SHEETS_LEFT_TOOLS = ["create_spreadsheet", "read_table", "add_records", "update_records", "delete_records", "add_field", "change_field", "add_table"];
 const SHEETS_LEFT =
@@ -584,18 +591,16 @@ const WHITEBOARDS_LEFT_TOOLS = ["list_whiteboards", "read_whiteboard", "create_w
 const WHITEBOARDS_LEFT =
   "Whiteboards left Catervas, and their tools went with them. Describe a plan in a page instead: write its parts and how they hand work to each other with create_page, then ask the person whether to go ahead. A job needs no whiteboard: make and change it with create_job and update_job.";
 /**
- * The name the whiteboard connection had. It stays kept from the connectors people add, so that a skill or job
- * that still names it never reaches someone else's server.
- */
-export const WHITEBOARD_LEFT_CONNECTOR = "catervas-whiteboard";
-/**
  * The tool that listed what a page was connected to, which left Catervas with links between pages (owner,
  * 18 December 2026): every page stands alone, so that it exports on its own.
  */
 const CONNECTIONS_LEFT =
   "Links between pages left Catervas, and read_page_connections went with them: every page stands alone. Find a page by name with search_pages or list_items; read_page lists the pages inside a page under its text.";
+/** The tool that asked for a sign-in to a connector of Catervas, which left on 25 December 2026. */
+const CONNECTORS_LEFT =
+  "Catervas's own connectors left, and ask_to_sign_in went with them. Connect the service with your own program instead, as the section \"Accounts and connections\" of your instructions says, and give the person the sign-in link in the chat.";
 const VISIBILITY_LEFT =
-  "Visibility left Catervas, and its tools went with it. To read how Google finds the site, use the Google Search Console connector (list_sites, query_search_analytics, list_sitemaps, inspect_url), which an Owner adds from Catervas Skills & Connectors; write drafts as pages, and make jobs with create_job.";
+  "Visibility left Catervas, and its tools went with it. To read how Google finds the site, ask the person for an export from Google Search Console; write drafts as pages, and make jobs with create_job.";
 
 /**
  * The tools of the board, its cards and epics, and of the software factory, which left Catervas with threads
@@ -666,7 +671,7 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
     .concat(SHEETS_LEFT_TOOLS.map((old): [string, string] => [old, SHEETS_LEFT]))
     .concat(FOLDERS_LEFT_TOOLS.map((old): [string, string] => [old, FOLDERS_LEFT]))
     .concat(WHITEBOARDS_LEFT_TOOLS.map((old): [string, string] => [old, WHITEBOARDS_LEFT]))
-    .concat([["read_page_connections", CONNECTIONS_LEFT]])
+    .concat([["read_page_connections", CONNECTIONS_LEFT], ["ask_to_sign_in", CONNECTORS_LEFT]])
 );
 
 /** Who is asking: an agent, in the workspace it belongs to. */
@@ -696,14 +701,7 @@ export interface WorkspaceCaller {
    */
   askPerson?: (question: ChatQuestion) => Promise<{ id: string; thread: "this" | "new" }>;
   /** Give work to another agent of the workspace in a new thread (hand_to_agent). Left out where the host cannot. */
-  handToAgent?: (to: string, words: string) => Promise<{ sessionId: string; agentName: string }>;
-  /**
-   * Show a card in the conversation this call came from that asks the person to sign in to one of the agent's
-   * connectors, with ask_to_sign_in, and give the connector's title. Refuses with a CatervasError that tells the agent
-   * what to do when the agent holds no such connector, or it signs in with no browser page. A sentence instead when
-   * the card cannot be shown at all, as for askInChat. Left out where the host cannot show such a card.
-   */
-  askToSignIn?: ((connector: string, reason: unknown) => Promise<string>) | string;
+  handToAgent?: (to: string, words: string) => Promise<HandedOver>;
   /** Put a skill the agent made on this Catervas's shelf, with add_skill. Left out where there is no shelf. */
   addSkill?: (skill: string) => SkillInfo;
   /** Show a question asked with ask_the_person in the conversation this call came from too. Left out where it cannot. */
@@ -986,14 +984,6 @@ async function callTool(
       askInChat(questions);
       return `The person sees ${questions.length === 1 ? "the question" : "the questions"} as a card in the chat. End your reply now. Their answers come as their next message in this conversation.`;
     }
-    case "ask_to_sign_in": {
-      const askToSignIn = caller.askToSignIn ?? "A sign-in card cannot be shown here. Ask the person with ask_the_person to sign in from your Connectors tab instead.";
-      if (typeof askToSignIn === "string") throw new CatervasError(409, askToSignIn);
-      const name = text(args, "connector")?.trim();
-      if (!name) throw new CatervasError(400, 'Give "connector": the name of the connector to sign in to, as your Connectors list names it.');
-      const title = await askToSignIn(name, args.reason);
-      return `The person sees a card in the chat with a button to sign in to ${title}. End your reply now. "I signed in" or "Not now" comes as their next message in this conversation.`;
-    }
     case "add_skill": {
       if (!caller.addSkill) throw new CatervasError(409, "This Catervas keeps no skills to share. Tell the person where the skill is in your project folder instead.");
       const skill = text(args, "skill")?.trim();
@@ -1005,7 +995,7 @@ async function callTool(
         if (!(error instanceof CatervasError) || error.status !== 409 || !/already has the skill/.test(error.message)) throw error;
         throw new CatervasError(409, `${error.message} It stays as it is. If yours is newer, tell the person to open your Skills tab and press Update on the skill.`);
       }
-      return `The skill "${added.name}" is in Catervas Skills & Connectors, under Yours. No other agent has it yet: tell the person that they can give it to one from there.`;
+      return `The skill "${added.name}" is in Catervas Skills, under Yours. No other agent has it yet: tell the person that they can give it to one from there.`;
     }
     case "list_items": {
       // Only a page this agent has read can be changed since it read it; a page it never read is simply new to it.
@@ -1104,7 +1094,7 @@ async function callTool(
     }
     case "search_pages": {
       const asked = text(args, "words", true) ?? text(args, "query", true) ?? "";
-      const { words, found } = items.searchPages(groupId, asked);
+      const { words, found } = await inTurns(items.searchSteps(groupId, asked));
       if (words.length === 0) throw new CatervasError(400, 'Say which words to look for, such as {"words": "refund policy"}.');
       const shown = found.slice(0, SEARCH_LIMITS.results);
       const systems = shown.some((each) => each.kind === "design_system");
@@ -1308,6 +1298,7 @@ function guidesReadNow(items: WorkspaceItems, groupId: string, reads: ReadonlyMa
  */
 export function requiredGuidesUnread(items: WorkspaceItems, groupId: string, reads: Map<string, number>, name: string): string | null {
   const changed: { id: string; version: number; text: string }[] = [];
+  const unread: string[] = [];
   for (const page of items.knowledgePages(groupId)) {
     if (!requiredGuide(page) || page.empty) continue;
     const version = items.pageVersionOf(groupId, page.id)?.version;
@@ -1321,8 +1312,12 @@ export function requiredGuidesUnread(items: WorkspaceItems, groupId: string, rea
         // An earlier version that cannot be read: the whole guide is asked for.
       }
     }
-    if (changes === null) return `Read the required guide ${page.id} in full with read_artifact (whole: true), then retry ${name}.`;
-    changed.push({ id: page.id, version: version!, text: `The required guide "${page.name}" (${page.id}) changed since you read it.\n${changes}` });
+    if (changes === null) unread.push(page.id);
+    else changed.push({ id: page.id, version: version!, text: `The required guide "${page.name}" (${page.id}) changed since you read it.\n${changes}` });
+  }
+  // All of them at once: named one by one, each cost the agent one more refused call.
+  if (unread.length > 0) {
+    return `Read the required ${unread.length === 1 ? "guide" : "guides"} ${unread.join(", ")} in full with read_artifact (whole: true), then retry ${name}.`;
   }
   // Only now, because an answer that asks for another guide in full shows none of these changes.
   for (const { id, version } of changed) reads.set(id, version);
@@ -1362,6 +1357,7 @@ export async function registerWorkspaceMcp(
     tools: (caller) => caller.personalMail && !caller.inRun ? workspaceTools(offers) : workspaceTools(offers).filter((tool) => tool !== mailTool),
     removed: REMOVED_TOOLS,
     authorise,
+    waits: new Set([mailTool.name, ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job"]),
     call: async (caller, name, args) => {
       if (name === mailTool.name && caller.personalMail && !caller.inRun) return caller.personalMail(args);
       // A section, an outline or an older version is not a receipt for the current guide.
@@ -1372,6 +1368,14 @@ export async function registerWorkspaceMcp(
       }
       const readBefore = caller.guideReads && !caller.inRun && changesItem(name, args) ? guidesReadNow(items, caller.groupId, caller.guideReads) : null;
       const before = pageBefore(items, caller, name, args);
+      if (designSystem && (name === "write_design_system" || name === "edit_artifact")) {
+        if (Array.isArray(args.items)) args = { ...args, items: await itemsFromFiles(args.section, args.items, caller.folder, (item) => designSystem.importsOf(caller.groupId, args.system ?? args.artifact, args.section, item)) };
+        if (args.fields !== undefined) {
+          args = { ...args, fields: await fieldsFromFiles(args.section, args.fields, caller.folder) };
+          await designSystem.checkStyles(caller.groupId, args.system ?? args.artifact, args.fields);
+        }
+        await designSystem.ready(caller.groupId, null, null, args.items);
+      }
       const result =
         name === ASK_PERSON_TOOL.name && caller.askPerson
           ? await callAskPerson(caller.askPerson, args)
@@ -1388,18 +1392,32 @@ export async function registerWorkspaceMcp(
             : designSystem && name === "read_design_system"
               ? designSystem.forAgent(caller.groupId, { system: args.system, section: args.section, item: args.item })
               : designSystem && name === "write_design_system"
-                ? designSystem.writeForAgent(caller.groupId, caller.agentName, args)
+                ? counted(() => designSystem.writeForAgent(caller.groupId, caller.agentName, args))
                 : designSystem && name === "comment_on_design_system"
                   ? designSystem.commentForAgent(caller.groupId, caller.agentName, args)
             : name === "read_workspace_overview"
               ? workspaceOverview({ ...overviewSources(items, caller.groupId, caller.book, notices && (() => notices.readGoal(caller)), caller.unsettledThreads), projectContext: caller.projectContext }, caller)
-              : await callTool(items, files, caller, name, args, designSystem);
+              : await counted(() => callTool(items, files, caller, name, args, designSystem));
       if ((name === "read_page" || name === "read_artifact") && caller.guideReads) {
         const read = result as Args;
         if (typeof read.id === "string" && typeof read.version === "number" && typeof read.markdown === "string" &&
             !read.section && !read.currentVersion && items.isGuide(read.id)) {
           caller.guideReads.set(read.id, read.version);
         }
+      }
+      if (designSystem && (name === "read_design_system" || name === "read_artifact")) {
+        const read = result as Args;
+        const system = read.system as { id?: unknown } | undefined;
+        if (typeof system?.id === "string") {
+          const changed = await changedFiles(designSystem.fromFiles(caller.groupId, system.id, args), caller.folder);
+          if (changed.length > 0) Object.assign(read, { changedInProject: changed, nextStep: [CHANGED_STEP, read.nextStep].filter(Boolean).join(" ") });
+        }
+      }
+      if (designSystem && (name === "write_design_system" || name === "edit_artifact") && args.section === "components" && Array.isArray(args.items)) {
+        const wrote = result as Args;
+        const system = wrote.system as { id?: unknown } | undefined;
+        const left = typeof system?.id === "string" ? await componentsLeft(designSystem.componentFiles(caller.groupId, system.id), caller.folder) : [];
+        if (left.length > 0) Object.assign(wrote, { componentsLeft: left, nextStep: [LEFT_STEP, wrote.nextStep].filter(Boolean).join(" ") });
       }
       // An agent that changed a guide it had read knows its text, so it need not read its own change.
       for (const [id, version] of readBefore ?? []) {

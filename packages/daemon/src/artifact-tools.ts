@@ -6,33 +6,32 @@
  * texts and running agents name them; for a document these tools reach the same code as the page tools.
  */
 import { CatervasError } from "./errors.js";
+import { READS } from "./mcp-server.js";
 import { DESIGN_SECTIONS, openAddress } from "./design-system.js";
+import { PACKAGE_WORDS } from "./design-system-packages.js";
 import { WHOLE_PAGE_LIMIT } from "./page-search.js";
 import type { ItemRecord } from "./store.js";
 import type { ItemKind, SheetItem, WorkspaceItem, WorkspaceItems, WorkspaceItemSummary } from "./items.js";
 
 /** What a design system's Overview and Voice keep, as an agent gives them. Shared with write_design_system. */
 export const DESIGN_FIELDS_HELP =
-  "For overview and voice only. overview: name (the design system's own name, as the library shows it; give it only to rename the design system), summary, audience, personality (a list of words), principles (a list). voice, how the product talks to its users: density (1 for few words and more symbols, up to 5 for explaining everything fully), tone, reading_level, symbols (when to use symbols or emoji), use (a list of words to use), avoid (a list), examples (a list of {poor, good, why}).";
+  "For overview and voice only. overview: name (the design system's own name, as the library shows it; give it only to rename the design system), summary, audience, personality (a list of words), principles (a list), styles (the project's own style sheet, which goes into every preview before an item's css; when it has @import \"tailwindcss\", the Tailwind classes of each item work, and each colour, space, radius and shadow of the design system is a Tailwind name too, such as bg-NAME), or files {\"styles\": \"src/index.css\"} to read it from a file of the project. voice, how the product talks to its users: density (1 for few words and more symbols, up to 5 for explaining everything fully), tone, reading_level, symbols (when to use symbols or emoji), use (a list of words to use), avoid (a list), examples (a list of {poor, good, why}).";
 
 /** The fields of the items of each section of a design system. Shared with write_design_system. */
 export const DESIGN_ITEMS_HELP = [
   "For every other section: the items to add or change, each with name and the fields of its section.",
+  'files comes first when the project has code: the code, picture or font of an item from files of your project folder, so that nobody types it two times. {"name": "Button", "files": {"react": "src/Button.tsx", "css": "src/button.css"}, "examples": […]}, or for an asset {"file": "fonts/Inter.woff2"}. Give the real component of the project and not a copy: the files that it imports inside the project come with it. Write a new component in the project first, then name its files here, and name them again after you change them.',
   "colours: light (a CSS colour such as #1F6FEB), dark (its value in the dark look), usage, on (the name of the colour it sits on, to check contrast), group (such as Brand, Neutral or State).",
   "typography: family (a CSS font list), size, weight, line_height, letter_spacing, transform, usage, sample (a line of example text).",
-  "spacing and radius: value (such as 8px), usage. shadows: value (a CSS box-shadow), dark, usage. strokes: width, style (solid, dashed, dotted), colour, usage.",
-  "components: description, usage, html, css, js, height. animations: the same, and duration, easing, trigger; or kind speed with value (such as 120ms, used as var(--ds-motion-NAME)) or kind easing with value (such as cubic-bezier(0.2, 0, 0, 1), used as var(--ds-ease-NAME)), for hover, press and other small movements.",
-  "mockups, a whole screen: description, html, css, js, width, height; or canvas {width, height, placed: [{component, x, y, w, h}]} to lay out components by name.",
+  "spacing and radius: value (such as 8px), usage. shadows: value (a CSS box-shadow), dark, usage. strokes: width, style (solid, dashed, dotted), colour, dark (its colour in the dark look), usage.",
+  "components: description, usage, files or react, and examples (or html, css, js), css, width (the width it is seen at), height. animations: description, usage, react or html, css, js, and duration, easing, trigger; or kind speed with value (such as 120ms, used as var(--ds-motion-NAME)) or kind easing with value (such as cubic-bezier(0.2, 0, 0, 1), used as var(--ds-ease-NAME)), for hover, press and other small movements.",
+  "mockups, a whole screen: description, files or react or html, css, js, width, height, state (proposal for an idea, built for a screen that the product has, old for one that no longer counts; only a person sets approved, and an approved screen is the one to build); or canvas {width, height, placed: [{component, x, y, w, h, example}]} to lay out components by name, each with the one example to show.",
   "assets: kind (logo, icon, picture, font, other), svg (the SVG text) or data_url (a base64 data address), family (for a font), usage, background.",
 ].join(" ");
 
 /** How the code of components, animations and mockups is written. Shared with write_design_system. */
 export const DESIGN_CODE_HELP =
-  'Components, animations and mockups are HTML, CSS and a script that run in a closed frame. It loads nothing from the internet, so use no outside files, fonts or pictures. Use the design\'s values as CSS variables: var(--ds-color-NAME), var(--ds-space-NAME), var(--ds-radius-NAME), var(--ds-shadow-NAME), var(--ds-stroke-NAME), var(--ds-asset-NAME), var(--ds-motion-NAME) and var(--ds-ease-NAME) for the time and easing of every transition and animation, and the class ds-text-NAME, where NAME is the item\'s name in small letters with dashes. Show an asset as a picture with <img src="asset:NAME">. The frame\'s <html> has data-theme light or dark. Show a component\'s states side by side in one html. An animation plays when the person presses Play, so start it when the frame loads, and loop it when that helps to see it.';
-
-/** What a call says when it asks about a design system's versions. The plan gives no date for them, so none is given. */
-export const NO_DESIGN_SYSTEM_VERSIONS =
-  "Design systems have no versions yet, and no date is set for them: an earlier state of a design system cannot be read or brought back. Read it as it is now with read_artifact.";
+  'Components, animations and mockups are code that runs in a closed frame. When the project is in React, or has no code yet, write them in React, so that the same code goes into the product: react is a TSX or JSX module with its imports and exports, as the project keeps it, and css holds its rules. Example: {"name": "Button", "react": "export function Button({ kind = \\"main\\", children }: { kind?: \\"main\\" | \\"plain\\"; children: React.ReactNode }) { return <button className={`btn ${kind}`}>{children}</button>; }", "css": ".btn { … }", "examples": [{"name": "Main", "code": "<Button>Save</Button>"}, {"name": "Plain", "code": "<Button kind=\\"plain\\">Cancel</Button>"}]}. Examples are the states and kinds people see, each with its name under it. Make each part once, then build mockups from them: import { Button } from "./Button" finds the component of this design system by its name or export, wherever the project keeps it. For a project with Tailwind or a style sheet of its own, first give styles in the fields of overview. These packages can be imported, and no other: ' + PACKAGE_WORDS + '. For a project that is not in React, write html, css and js. The frame loads nothing from the internet, so use no outside files, fonts or pictures. Use the design\'s values as CSS variables: var(--ds-color-NAME), var(--ds-space-NAME), var(--ds-radius-NAME), var(--ds-shadow-NAME), var(--ds-stroke-NAME), var(--ds-asset-NAME), var(--ds-motion-NAME) and var(--ds-ease-NAME) for the time and easing of every transition and animation, and the class ds-text-NAME, where NAME is the item\'s name in small letters with dashes. Show an asset as a picture with <img src="asset:NAME">. The frame\'s <html> has data-theme light or dark. In HTML too, give a component\'s states as examples, with code in HTML. An animation plays when the person presses Play, so start it when the frame loads, and loop it when that helps to see it.';
 
 const artifact = {
   type: "string",
@@ -88,6 +87,7 @@ const pinnedArg = (description: string) => ({ type: "boolean", description });
 export const ARTIFACT_TOOLS = [
   {
     name: "list_artifacts",
+    annotations: READS,
     description:
       'List the workspace\'s artifacts: its documents, sheets and design systems, in the order the sidebar shows them. Each comes with its id, its kind ("document", "sheet" or "design system"), its name, its emoji (documents only), its path through the artifacts it sits inside, and in "inside" the id of the one it sits inside (null at the top level). A document someone else changed since you last read it says "changedSinceYouRead". Give "kind" to list one kind only, and "words" to list only those whose name or path holds every word; to find what documents, sheets and design systems say, use search_pages. With "deleted", it also lists the Deleted list, from which delete_artifact with "restore" brings one back. A pinned one says "pinned": true. Example: {"kind": "design system"}.',
     inputSchema: {
@@ -102,7 +102,7 @@ export const ARTIFACT_TOOLS = [
   {
     name: "create_artifact",
     description:
-      'Make a new artifact: a document, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, a sheet for rows of data (give "columns" and "rows"), or a design system, the look and voice of a project. Use it rather than a file in your project folder or another service. Put it inside any other artifact with "inside", by its id, name or path; left out, it goes at the top level. A document takes an emoji, so that the person finds it at a glance, and its first text in Markdown. In the Markdown, name another document in plain words, as each stands alone and exports on its own; write a formula as LaTeX between single dollar signs, such as $E = mc^2$ (\\$ for a dollar sign that must never start a formula), and a checklist the person ticks off as lines such as "- [ ] Send the invoice". A design system is made empty: fill it with edit_artifact, one section for each call, and read_artifact shows the sections still empty. Do not put open questions or decisions for the person in a document: ask each one with ask_the_person. When the person asks you to pin it, give "pinned": true. Example: {"kind": "document", "name": "Launch plan", "inside": "Plan", "emoji": "🚀", "markdown": "# Launch plan\\n\\nWe launch in May."}.',
+      'Make a new artifact: a document, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, a sheet for rows of data (give "columns" and "rows"), or a design system, the look and voice of a project. Use it rather than a file in your project folder or another service. Never use it to change a document that exists: use edit_artifact or rewrite_artifact, which keep its earlier versions. Put it inside any other artifact with "inside", by its id, name or path; left out, it goes at the top level. A document takes an emoji, so that the person finds it at a glance, and its first text in Markdown. In the Markdown, name another document in plain words, as each stands alone and exports on its own; write a formula as LaTeX between single dollar signs, such as $E = mc^2$ (\\$ for a dollar sign that must never start a formula), and a checklist the person ticks off as lines such as "- [ ] Send the invoice". A design system is made empty: fill it with edit_artifact, one section for each call, and read_artifact shows the sections still empty. Do not put open questions or decisions for the person in a document: ask each one with ask_the_person. When the person asks you to pin it, give "pinned": true. Example: {"kind": "document", "name": "Launch plan", "inside": "Plan", "emoji": "🚀", "markdown": "# Launch plan\\n\\nWe launch in May."}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -119,6 +119,7 @@ export const ARTIFACT_TOOLS = [
   },
   {
     name: "read_artifact",
+    annotations: READS,
     description: `Read an artifact. The answer starts with its kind. A sheet gives columns, revision and up to 100 rows by default. Use "offset" and "limit" for more. A document comes as Markdown, with its emoji, its path, its version (the number artifact_versions uses) and its revision (the number rewrite_artifact takes); the documents inside it are listed under its text on lines such as "↳ Design", which are not part of the text. With "section" it reads one part of a document, under one heading, and a document longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters answers with its outline unless "whole" is true. A design system comes with its twelve sections in short (${DESIGN_SECTIONS.join(", ")}), every value as a CSS variable in "css", the sections still empty and the open comments of people; with "section", one section in full, the code of components, animations and mockups included, and with "item", one item. Read the design system before you design or build a website, an app, a screen or anything else people see, and follow it. Give the person the Markdown link in "open" when you talk about a design system. Example: {"artifact": "Plan/Brand", "section": "colours"}.`,
     inputSchema: {
       type: "object",
@@ -138,7 +139,7 @@ export const ARTIFACT_TOOLS = [
   {
     name: "edit_artifact",
     description:
-      'Change part of an artifact, with the steps of its kind. For a sheet, give "revision" and a range with values or clear, or changes by ID (columns, rows, removeRows, removeColumns, rowOrder, columnOrder). Example: {"artifact":"Costs","revision":2,"range":"B2:B3","values":[[10],[15]]}. A document, which makes a new version of it: "find" an exact passage that appears once (include enough of the text around it) and "replace" it, empty to remove it, or "append" Markdown at its end. To tick a checklist item, replace "- [ ] Send the invoice" with "- [x] Send the invoice". A design system, which people see change at once in the Design System: one "section" for each call, with "items" to add or change by name (give only the fields that change), "fields" for overview and voice, "notes" for the section\'s notes, and "remove" for the names of items to delete. When the person asks you to create the design system, fill all twelve sections: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. Steps of the other kind are refused. To pin an artifact of any kind when the person asks, give "pinned": true. To replace a whole document, use rewrite_artifact. Examples: {"artifact": "Launch plan", "find": "in May", "replace": "in June"}; {"artifact": "Brand", "section": "colours", "items": [{"name": "Primary", "light": "#1F6FEB", "dark": "#58A6FF"}]}.',
+      'Change part of an artifact, with the steps of its kind. For a sheet, give "revision" and a range with values or clear, or changes by ID (columns, rows, removeRows, removeColumns, rowOrder, columnOrder). Example: {"artifact":"Costs","revision":2,"range":"B2:B3","values":[[10],[15]]}. A document, which makes a new version of it: "find" an exact passage that appears once (include enough of the text around it) and "replace" it, empty to remove it, or "append" Markdown at its end. To tick a checklist item, replace "- [ ] Send the invoice" with "- [x] Send the invoice". A design system, which people see change at once in the Design System: one "section" for each call, with "items" to add or change by name (give only the fields that change), "fields" for overview and voice, "notes" for the section\'s notes, and "remove" for the names of items to delete. When the project has code, never type that code again: name its files, first the style sheet with "fields" {"files": {"styles": "src/index.css"}}, then each component with "items" [{"name": "Button", "files": {"react": "src/Button.tsx"}, "examples": […]}]. When the person asks you to create the design system, fill all twelve sections: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. Steps of the other kind are refused. To pin an artifact of any kind when the person asks, give "pinned": true. To replace a whole document, use rewrite_artifact. Examples: {"artifact": "Launch plan", "find": "in May", "replace": "in June"}; {"artifact": "Brand", "section": "colours", "items": [{"name": "Primary", "light": "#1F6FEB", "dark": "#58A6FF"}]}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -156,7 +157,7 @@ export const ARTIFACT_TOOLS = [
         },
         fields: { type: "object", description: `A design system only. ${DESIGN_FIELDS_HELP}` },
         notes: { type: "string", description: "A design system only: the section's notes in Markdown, such as rules to follow and mistakes to avoid. Replaces its notes." },
-        remove: { type: "array", items: { type: "string" }, description: "A design system only: names of items of the section to delete." },
+        remove: { type: "array", items: { type: "string" }, description: "A design system only: names of items of the section to delete. artifact_versions brings one back." },
         pinned: pinnedArg('Any kind: true to pin it to the top of Artifacts and to the workspace\'s Home, alone or beside another change. To take the pin away, give false with "artifact" and nothing else. Only when the person asks for it. A sheet needs no "revision" for this.'),
       },
       required: ["artifact"],
@@ -212,13 +213,15 @@ export const ARTIFACT_TOOLS = [
   {
     name: "artifact_versions",
     description:
-      'The versions of a document or sheet. For a sheet, read rows with "offset" and "limit". To restore a sheet, include its current "revision". Without more, it lists them, newest first, each with its number, when it was made and who made it (an agent\'s name, or the owner). With "version", it reads that version: its name and content as they were then. With "restore", it brings that version back as a new version; the versions after it are kept, and the documents inside stay where they are, so nothing is lost and nobody is asked. Design systems have no versions yet. Example: {"artifact": "Launch plan", "restore": 3}.',
+      'The versions of a document, a sheet or an item of a design system. For a sheet, read rows with "offset" and "limit". To restore a sheet, include its current "revision". Without more, it lists them, newest first, each with its number, when it was made and who made it (an agent\'s name, or the owner). With "version", it reads that version: its name and content as they were then. With "restore", it brings that version back as a new version; the versions after it are kept, and the documents inside stay where they are, so nothing is lost and nobody is asked. In a design system each item has versions of its own: give "item", or "section" for the notes and fields of a section. Without either, it lists the deleted items that can come back with "item" and "restore". Examples: {"artifact": "Launch plan", "restore": 3}; {"artifact": "Brand", "item": "Button"}.',
     inputSchema: {
       type: "object",
       properties: {
         artifact,
         ...sheetRange,
         revision: sheetRevision,
+        item: { type: "string", description: "A design system only: the item, by its name or id. A deleted one too." },
+        section: { type: "string", enum: [...DESIGN_SECTIONS], description: "A design system only: the section whose notes and fields to look at, or the section of the item when two items have one name." },
         version: { type: "integer", description: "The number of a version to read." },
         restore: { type: "integer", description: "The number of a version to bring back." },
       },
@@ -236,6 +239,7 @@ export interface ArtifactDesignSystem {
   writeForAgent(groupId: string, agentName: string, args: Record<string, unknown>): unknown;
   createSystem(groupId: string, input: { name?: unknown }, by: { name: string; agent: boolean }): { id: string; name: string };
   renameSystem(groupId: string, systemId: string, name: unknown): { id: string; name: string };
+  versionsForAgent(groupId: string, agentName: string, args: { system: string; item?: unknown; section?: unknown; version?: number; restore?: number }): Record<string, unknown>;
 }
 
 /** What a call of an artifact tool works with. */
@@ -488,7 +492,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
       if (pinned) items.setPinned(made.id, true, groupId);
       return {
         ...systemAnswer(made.id),
-        message: `The design system "${made.name}" was made ${placeWords(inside)}. It is empty: fill it with edit_artifact, one section for each call, and give the person the link in "open".`,
+        message: `The design system "${made.name}" was made ${placeWords(inside)}. It is empty: fill it with edit_artifact, one section for each call, and give the person the link in "open". When the project has code, Catervas reads it from its files: give overview the fields {"files": {"styles": "src/index.css"}}, and each component {"name": "Button", "files": {"react": "src/Button.tsx"}, "examples": […]}. Do not type that code again.`,
       };
     }
     case "read_artifact": {
@@ -608,6 +612,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
     }
     case "artifact_versions": {
       const record = named();
+      if (record.kind !== "design_system" && (given(args, "item") || given(args, "section"))) throw new CatervasError(400, `"item" and "section" are for a design system, and "${record.name}" is a ${artifactKindWord(record.kind)}.`);
       const version = wholeNumber(args, "version");
       const restore = wholeNumber(args, "restore");
       if (version !== undefined && restore !== undefined) throw new CatervasError(400, 'Give "version" to read one, or "restore" to bring one back, not both.');
@@ -617,8 +622,8 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
         return { kind: "sheet", id: record.id, name: record.name, versions: items.sheetVersions(record.id, groupId) };
       }
       if (record.kind !== "page") {
-        if (version !== undefined || restore !== undefined) throw new CatervasError(400, `"${record.name}" is a design system. ${NO_DESIGN_SYSTEM_VERSIONS}`);
-        return { kind: "design system", id: record.id, name: record.name, versions: [], message: NO_DESIGN_SYSTEM_VERSIONS };
+        const answer = designSystem().versionsForAgent(groupId, agentName, { system: record.id, item: args.item, section: args.section, version, restore });
+        return { kind: "design system", id: record.id, name: record.name, ...answer };
       }
       if (restore !== undefined) return { kind: "document", ...(inArtifactWords(await host.pageTool("restore_page_version", { page: record.id, version: restore })) as object) };
       if (version !== undefined) return { kind: "document", ...(inArtifactWords(await host.pageTool("read_page", { page: record.id, version })) as object) };

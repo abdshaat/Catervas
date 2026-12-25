@@ -3,6 +3,7 @@ import { request } from "./requestProgress";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowLeft, BookOpen, Check, ChevronDown, FileCode, FileText, GitBranch, History, Inbox, ListChecks, Lock, Pencil, Plus, RefreshCw, ScrollText, Search, Trash2, X } from "lucide-react";
 import {
+  headingOf,
   ALWAYS_LOADED_KINDS,
   DEFAULT_WORKFLOWS,
   ITEM_KINDS_OF_FILE,
@@ -30,7 +31,7 @@ import { guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
 import { Button, EmptyNote, FIELD, ROW, rowTone, Switch } from "./ui";
 
 /*
- * The Context center (epic kcard_00f632befa, task kcard_15ba525201), the workspace tab "Context" at
+ * The Context center, the workspace tab "Context" at
  * /workspaces/:id/context. It shows the files the agents read in each conversation of the workspace: the project
  * description, the memory, the three workflows and the code map of each connected repository. The person edits a
  * file and saves it as a new version, reads its earlier versions, and approves or refuses the changes that agents and
@@ -345,9 +346,9 @@ export function readingText(text: string, title: string): string {
   const lines = text.split("\n");
   for (const [at, line] of lines.entries()) {
     if (/^\s*(```|~~~)/.test(line)) break;
-    const heading = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)?.[1];
-    if (heading === undefined) continue;
-    if (heading.trim().toLowerCase() !== title.trim().toLowerCase()) break;
+    const heading = headingOf(line);
+    if (heading === null) continue;
+    if (heading.toLowerCase() !== title.trim().toLowerCase()) break;
     const before = lines.slice(0, at).join("\n").trimEnd();
     const after = lines.slice(at + 1).join("\n").trimStart();
     return before && after ? `${before}\n\n${after}` : before || after;

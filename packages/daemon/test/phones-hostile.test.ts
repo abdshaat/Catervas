@@ -177,7 +177,7 @@ describe("the account service", () => {
       const key = toBase64url(makeKeyPair().publicKey);
       accounts.falsePhones.push(phone("phn_waits", key));
       await refresh();
-      expect((await phones()).phones[0]).toMatchObject({ id: "phn_waits", allowed: false, code: expect.stringMatching(/^\d{4} \d{4}$/) });
+      expect((await phones()).phones[0]).toMatchObject({ id: "phn_waits", allowed: false, code: expect.stringMatching(/^\d{4}( \d{4}){4}$/) });
     } finally {
       await client.call("PUT", "/api/phones", { askFirst: false });
     }

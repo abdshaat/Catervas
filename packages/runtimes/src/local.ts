@@ -1,4 +1,5 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -7,6 +8,7 @@ import readline from "node:readline";
 import { NODE_COMMAND, type LaunchSpec } from "@catervas/adapters";
 import {
   agentPaths,
+  SOCKET_PATH_LIMIT,
   type AgentPaths,
   type AgentSpec,
   type RunnerAddress,
@@ -114,6 +116,22 @@ function canConnect(socketPath: string): Promise<boolean> {
   });
 }
 
+/**
+ * A socket whose usual path is too long is in a folder under the computer's temporary folder, where every user of the
+ * computer can make a folder of that name first and then answer in the runner's place. So that folder must be a real
+ * one, of this user, that nobody else can open. `make` makes it where it is not there yet.
+ */
+export function checkSocketFolder(folder: string, make = false): void {
+  if (make) fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const found = fs.lstatSync(folder, { throwIfNoEntry: false });
+  if (!found) return;
+  const mine = typeof process.getuid !== "function" || found.uid === process.getuid();
+  if (!found.isDirectory() || !mine) {
+    throw new Error(`Catervas cannot use the folder ${folder}, because another user of this computer made it. Remove it, or choose another folder with TMPDIR, then restart Catervas.`);
+  }
+  if ((found.mode & 0o077) !== 0) fs.chmodSync(folder, 0o700);
+}
+
 /** Runs agents as ordinary processes on this machine, each with its own profile. */
 export class LocalRuntime implements RuntimeDriver {
   private readonly catervasHome: string;
@@ -131,7 +149,15 @@ export class LocalRuntime implements RuntimeDriver {
   }
 
   address(agent: AgentSpec): RunnerAddress {
-    return { kind: "unix", path: this.paths(agent).socket };
+    const paths = this.paths(agent);
+    if (path.dirname(paths.socket) !== paths.run) checkSocketFolder(path.dirname(paths.socket));
+    let token: string | undefined;
+    try {
+      token = (JSON.parse(fs.readFileSync(path.join(paths.kept, "address.json"), "utf8")) as { token?: string }).token;
+    } catch {
+      // An older Catervas started this runner, which asks for no secret.
+    }
+    return { kind: "unix", path: paths.socket, ...(token !== undefined && { token }) };
   }
 
   journalPath(agent: AgentSpec): string {
@@ -259,8 +285,15 @@ export class LocalRuntime implements RuntimeDriver {
 
   async start(agent: AgentSpec, launch: LaunchSpec, options: StartOptions): Promise<void> {
     if (this.alive(agent)) return;
-    await this.prepare(agent);
     const paths = this.paths(agent);
+    if (Buffer.byteLength(paths.socket) > SOCKET_PATH_LIMIT) {
+      throw new Error("Catervas cannot start this agent because the temporary folder path is too long. Choose a shorter path for TMPDIR, then restart Catervas.");
+    }
+    await this.prepare(agent);
+    if (path.dirname(paths.socket) !== paths.run) checkSocketFolder(path.dirname(paths.socket), true);
+    const token = randomBytes(24).toString("hex");
+    fs.mkdirSync(paths.kept, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(paths.kept, "address.json"), JSON.stringify({ kind: "unix", path: paths.socket, token }), { mode: 0o600 });
     // A fresh journal for this run. The daemon has already taken in the old one.
     fs.writeFileSync(paths.journal, "");
     const runnerLaunch: RunnerLaunch = {
@@ -271,7 +304,7 @@ export class LocalRuntime implements RuntimeDriver {
       args: launch.args,
       env: pathFirst({ ...this.buildEnv(agent), ...launch.env }, launch.pathFirst),
       cwd: launch.cwd,
-      listen: { kind: "unix", path: paths.socket },
+      listen: { kind: "unix", path: paths.socket, token },
       journal: paths.journal,
       pidFile: paths.pid,
       logDir: paths.logs,
@@ -364,6 +397,7 @@ export class LocalRuntime implements RuntimeDriver {
     for (const pid of leftovers) if (isAlive(pid)) signal(pid, "SIGKILL");
     fs.rmSync(paths.pid, { force: true });
     fs.rmSync(paths.socket, { force: true });
+    fs.rmSync(path.join(paths.kept, "address.json"), { force: true });
   }
 
   /**
@@ -573,7 +607,6 @@ export class LocalRuntime implements RuntimeDriver {
       child.on("close", (code) => finish({ code: timedOut || options.signal?.aborted ? null : code, output }));
     });
   }
-
 
   /** Remove the agent's whole folder: its home, its skills, its logs and the files it worked on. */
   async destroy(agent: AgentSpec): Promise<void> {

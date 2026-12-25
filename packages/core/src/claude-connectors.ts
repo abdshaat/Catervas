@@ -36,15 +36,20 @@ export interface ClaudeConnectorsView {
     /** The agent of another workspace that has this connection on. A connection belongs to one workspace only. */
     usedBy: { agent: string; workspace: string | null } | null;
   })[];
+  /** The ones that the person took off this agent's list. Claude still has them, so each can be put back. */
+  removed: { id: string; name: string; service: string; address: string | null }[];
   /** When the list was last read. */
   checkedAt: number | null;
   /** The account or the list is read right now. */
   checking: boolean;
   /**
    * A sign-in that waits for the person, with Anthropic's pages once they are known. `page` hands the sign-in back by
-   * itself to a program on this computer. `codePage` shows a code instead, for a browser on another computer.
+   * itself to a program on this computer. `codePage` shows a code instead, for a browser on another computer. With
+   * `byCode`, the agent's program cannot take the answer of a page, as in a container: `page` is the page that shows
+   * a code, and the person pastes that code. `codeProblem` holds the program's words when it asked again for the
+   * code, for example for one that is not whole: the sign-in goes on, and the person pastes once more.
    */
-  signingIn: { page: string | null; codePage: string | null } | null;
+  signingIn: { page: string | null; codePage: string | null; byCode?: true; codeProblem?: string } | null;
   /** What went wrong last, in words for the person. */
   problem: string | null;
   /** The connectors that the person's last visit to claude.ai from this tab switched on, by the names of their services. */

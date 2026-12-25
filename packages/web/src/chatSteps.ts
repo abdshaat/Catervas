@@ -97,7 +97,7 @@ export function stepWords(tool: Pick<ToolItem, "name" | "toolKind">): string {
   if (Object.hasOwn(OWN_TOOL_WORDS, name)) return OWN_TOOL_WORDS[name]!;
   const skill = /^(?:Load skill|Skill):\s*(.+)$/i.exec(name);
   if (skill) return `Used the skill ${skill[1]}`;
-  const search = /^Search\s+"?(.+?)"?$/i.exec(name);
+  const search = /^Search\s+"?(\S.*?)"?$/i.exec(name);
   if (tool.toolKind === "fetch" && search) return `Searched the web for "${search[1]}"`;
   if (tool.toolKind === "fetch" && /^web search$/i.test(name)) return "Searched the web";
   const fetched = /^Fetch\s+(\S+)/i.exec(name);
@@ -253,7 +253,7 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
   }
   // The calls that started a subagent: those that a later step names as its subagent's.
   const subagentIds = new Set(reply.flatMap(({ event }) => ("parent" in event && event.parent !== undefined ? [event.parent] : [])));
-  // Each subagent by its letter and task, as the Progress panel names it (card kcard_f47c6ac7d5).
+  // Each subagent by its letter and task, as the Progress panel names it.
   const subagentNamed = new Map(subagentsOf(events, sessionId, busy, false).map((subagent) => [subagent.id, subagent]));
   const finished = [...tools.entries()].filter(([, tool]) => tool.status === "ok" || tool.status === "failed" || !busy);
   const steps: CheckpointStep[] = [];

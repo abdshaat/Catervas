@@ -177,7 +177,7 @@ describe("the values of a command", () => {
   });
 });
 
-describe("the / button", () => {
+describe("the / button of the phone app", () => {
   it("opens the menu in an empty box and keeps what is written in another", () => {
     expect(startMenu("")).toBe("/");
     expect(startMenu("  ")).toBe("/");

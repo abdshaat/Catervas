@@ -1,8 +1,8 @@
-import { PanelLeftClose, Search, SquarePen } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronRight, PanelLeftClose, Search, SquarePen } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import { chooseHistory } from "./conversationSidebarChoice";
-import { conversationGroups } from "./conversationMenu";
+import { conversationGroups, foldRounds, roundOf } from "./conversationMenu";
 import { newChatWith } from "./Menu";
 import { ConversationSideRow } from "./Sidebar";
 import { useCatervas } from "./store";
@@ -15,18 +15,49 @@ import { FIELD, Seal } from "./ui";
  * narrower one there is no room for two columns and the chat, so the conversations stay under the agent's row there.
  *
  * The list is the same as the menu of conversations in the agent's header: the ones the agent is busy in at the top,
- * then the rest by the day they were last written in, the newest 20 until "Show older", and a search box.
+ * then the rest by the day they were last written in, the newest 20 until "Show older", and a search box. The rounds
+ * of one run of a loop take one row here, with the earlier rounds folded under it; a search looks through all of them.
  */
 export function ConversationSidebar({ agent, onShown, className = "" }: { agent: AgentView; onShown: () => void; className?: string }) {
   const { sessions, selectedSession, agentTab } = useCatervas();
   const [query, setQuery] = useState("");
   const [showOlder, setShowOlder] = useState(false);
   const all: SessionView[] = sessions[agent.id] ?? [];
-  const groups = useMemo(() => conversationGroups(all, query, new Date(), showOlder), [all, query, showOlder]);
+  const folded = useMemo(() => (query.trim() === "" ? foldRounds(all) : { shown: all, earlier: new Map<string, SessionView[]>() }), [all, query]);
+  const groups = useMemo(() => conversationGroups(folded.shown, query, new Date(), showOlder), [folded, query, showOlder]);
+  /** The runs whose earlier rounds the person opened or closed, by the run's id. */
+  const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
   const current = selectedSession[agent.id] ?? null;
-  const row = (session: SessionView) => (
-    <ConversationSideRow key={session.id} agent={agent} session={session} active={agentTab === "chat" && session.id === current} onShown={onShown} nested={false} />
+  const line = (session: SessionView, label?: string) => (
+    <ConversationSideRow
+      key={session.id}
+      agent={agent}
+      session={session}
+      active={agentTab === "chat" && session.id === current}
+      onShown={onShown}
+      nested={label !== undefined}
+      {...(label !== undefined && { label })}
+    />
   );
+  const row = (session: SessionView) => {
+    const earlier = folded.earlier.get(session.id);
+    if (!earlier) return line(session);
+    // A round that is on screen is never hidden in a closed fold, unless the person closed it.
+    const run = session.job!.runId;
+    const open = unfolded[run] ?? (agentTab === "chat" && earlier.some((each) => each.id === current));
+    return (
+      <Fragment key={session.id}>
+        {line(session)}
+        <li>
+          <button type="button" className="side-row side-row-sub" aria-expanded={open} onClick={() => setUnfolded({ ...unfolded, [run]: !open })}>
+            <ChevronRight size={13} aria-hidden className={`shrink-0 transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`} />
+            {earlier.length === 1 ? "1 earlier round" : `${earlier.length} earlier rounds`}
+          </button>
+        </li>
+        {open && earlier.map((each) => line(each, `Round ${roundOf(each.title)}`))}
+      </Fragment>
+    );
+  };
   return (
     <nav aria-label={`Conversations with ${agent.name}`} className={`h-full w-[240px] shrink-0 flex-col border-r border-line bg-sidebar ${className}`}>
       <div className="flex h-12 shrink-0 items-center gap-1 pt-1 pr-2 pl-3">

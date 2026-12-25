@@ -80,8 +80,14 @@ export const AgentEvent = z.discriminatedUnion("type", [
     /** A person's message that reached the agent in the middle of its work, which it read without stopping. */
     steer: z.literal(true).optional(),
     /**
+     * Catervas's own, on a message to the agent: the person did not write it in the chat, so the cards of questions
+     * that wait in the conversation stay open. The answers from another card come this way, and so do Catervas's
+     * notices. Left out in events from before 25 December 2026, when every message closed the cards.
+     */
+    keepsQuestions: z.literal(true).optional(),
+    /**
      * The id of the tool call that started the subagent that said or did this, when a subagent did: Claude Code marks
-     * every step of a subagent with its Agent call (card kcard_e92066c12f). Left out for the main agent.
+     * every step of a subagent with its Agent call. Left out for the main agent.
      */
     parent: z.string().optional(),
   }),
@@ -164,7 +170,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
   /**
    * What the conversation's model use has cost so far, in US dollars, as the agent program reports it at the end of
    * a reply, as Claude Code's bridge does from Claude Code's own result. A running total for the
-   * conversation, which starts again when the program does; Catervas works out each reply's part (card kcard_b5862c31bc).
+   * conversation, which starts again when the program does; Catervas works out each reply's part.
    */
   z.object({ type: z.literal("model.report"), model: z.string(), source: z.enum(["usage", "reroute"]) }),
   z.object({ type: z.literal("cost.total"), usd: z.number() }),
@@ -282,8 +288,8 @@ export const AgentEvent = z.discriminatedUnion("type", [
     name: z.string().nullable(),
   }),
   /**
-   * Catervas refused a connector tool call because the person set its category to Denied. The person sees one
-   * quiet line saying so; the agent is told in the tool's answer.
+   * Catervas refused a tool call of one of its own connectors because the person set its category to Denied. Those
+   * connectors left on 25 December 2026, so this is only in conversations from before. The person sees one quiet line.
    */
   z.object({
     type: z.literal("access.refused"),

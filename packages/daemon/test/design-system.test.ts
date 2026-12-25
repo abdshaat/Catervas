@@ -140,6 +140,17 @@ describe("the Design System's tools", () => {
     expect(view.css).toMatch(/\[data-theme="dark"\] \{\n {2}--ds-color-paper: #111111;/);
   });
 
+  it("keep the order of the items and each change, when one call saves many", async () => {
+    const names = Array.from({ length: 12 }, (_, at) => `Row ${12 - at}`);
+    await tool("write_design_system", { section: "spacing", items: names.map((name) => ({ name, value: "4px" })) });
+    await tool("write_design_system", { section: "spacing", items: [{ name: "Row 7", value: "9px" }, { name: "Row 7", usage: "Between rows" }] });
+    const rows = async () => (await client.call<DesignSystemView>("GET", base())).entries.filter((entry) => entry.section === "spacing");
+    expect((await rows()).map((entry) => entry.name)).toEqual(names);
+    expect((await rows()).find((entry) => entry.name === "Row 7")!.data).toMatchObject({ value: "9px", usage: "Between rows" });
+    await tool("write_design_system", { section: "spacing", remove: names });
+    expect(await rows()).toEqual([]);
+  });
+
   it("refuse a value that could break out of its own variable, and say why", async () => {
     const answer = await tool("write_design_system", { section: "colours", items: [{ name: "Bad", light: "red; } body { display: none" }] });
     expect(answer.data!.problems).toEqual([expect.stringMatching(/"Bad": light: A value may not hold/)]);
@@ -159,7 +170,7 @@ describe("the Design System's tools", () => {
     });
     expect(canvas.data!.saved).toEqual(["Start screen"]);
     const missing = await tool("write_design_system", { section: "mockups", items: [{ name: "Empty" }] });
-    expect(missing.data!.problems).toEqual([expect.stringMatching(/needs its HTML, or components placed on a canvas/)]);
+    expect(missing.data!.problems).toEqual([expect.stringMatching(/needs its code, as react or html, or components placed on a canvas/)]);
     const read = await tool("read_design_system", { section: "components" });
     expect((read.data!.items as { html: string }[])[0]!.html).toContain("<button");
   });
@@ -227,6 +238,86 @@ describe("the Design System's tools", () => {
     await raw("DELETE", `${library()}/${all.systems.find((each) => each.name === "Motion only")!.id}`);
   });
 
+  it("name the colours, fonts and names in saved code that the design system does not have", async () => {
+    const answer = await tool("write_design_system", { section: "components", items: [{ name: "Loose tag", html: "<b class='t'>New</b>", css: ".t { color: var(--ds-color-gone); background: #ff00aa; font-family: Lobster }" }] });
+    expect(answer.data!.unknownNames).toEqual(["Loose tag: --ds-color-gone"]);
+    expect(answer.data!.outsideDesign).toEqual(["Loose tag: colour #ff00aa, font Lobster"]);
+    expect(answer.data!.nextStep).toMatch(/names in unknownNames are not in this design system/);
+    const view = await client.call<DesignSystemView>("GET", base());
+    const loose = view.entries.find((entry) => entry.name === "Loose tag")!;
+    expect(view.checks.names[loose.id]).toEqual(["--ds-color-gone"]);
+    const fixed = await tool("write_design_system", { section: "components", items: [{ name: "Loose tag", css: ".t { color: var(--ds-color-ink) }" }] });
+    expect(fixed.data).not.toHaveProperty("unknownNames");
+    expect(fixed.data).not.toHaveProperty("outsideDesign");
+  });
+
+  it("take a size as agents write it, and one that is too small for a frame as the smallest", async () => {
+    const saved = await tool("write_design_system", { section: "components", items: [{ name: "Sized", html: "<b>x</b>", width: "320px", height: 24 }, { name: "Wide", html: "<b>x</b>", width: "100%", height: "auto" }] });
+    expect(saved.data!.saved).toEqual(["Sized", "Wide"]);
+    const { entries } = await client.call<DesignSystemView>("GET", base());
+    expect(entries.find((each) => each.name === "Sized")!.data).toMatchObject({ width: 320, height: 40 });
+    expect(entries.find((each) => each.name === "Wide")!.data).not.toHaveProperty("width");
+    await tool("write_design_system", { section: "components", remove: ["Sized", "Wide"] });
+  });
+
+  it("take the name of a colour for a stroke as its value, in both looks", async () => {
+    await tool("write_design_system", { section: "colours", items: [{ name: "Edge", light: "#dcdccf", dark: "#313c34" }] });
+    await tool("write_design_system", { section: "strokes", items: [{ name: "Thin", width: "1px", colour: "Edge", dark: "Edge (dark)" }, { name: "Thick", width: "2px", colour: "var(--ds-color-edge)" }, { name: "Own", width: "1px", colour: "#eee", dark: "rgb(1 2 3)" }] });
+    const { entries } = await client.call<DesignSystemView>("GET", base());
+    const stroke = (name: string) => entries.find((each) => each.section === "strokes" && each.name === name)!.data;
+    expect(stroke("Thin")).toMatchObject({ colour: "#dcdccf", dark: "#313c34" });
+    expect(stroke("Thick")).toMatchObject({ colour: "#dcdccf", dark: "#313c34" });
+    expect(stroke("Own")).toMatchObject({ colour: "#eee", dark: "rgb(1 2 3)" });
+    await tool("write_design_system", { section: "strokes", remove: ["Thin", "Thick", "Own"] });
+    await tool("write_design_system", { section: "colours", remove: ["Edge"] });
+  });
+
+  it("keep the state of a mockup, and leave approval to people", async () => {
+    const proposed = await tool("write_design_system", { section: "mockups", items: [{ name: "Sign in", html: "<h1>Sign in</h1>", state: "proposal" }] });
+    expect(proposed.data!.saved).toEqual(["Sign in"]);
+    const refused = await tool("write_design_system", { section: "mockups", items: [{ name: "Sign in", state: "approved" }] });
+    expect(refused.data!.problems).toEqual([expect.stringMatching(/"Sign in": only a person approves a mockup/)]);
+    const find = async () => (await client.call<DesignSystemView>("GET", base())).entries.find((entry) => entry.name === "Sign in")!;
+    const mockup = await find();
+    expect(mockup.data.state).toBe("proposal");
+    await client.call("PUT", `${base()}/entries/${mockup.id}`, { data: { state: "approved" } });
+    expect((await find()).data.state).toBe("approved");
+    // Words about the screen leave the approval. A change of the screen itself needs a new one.
+    await tool("write_design_system", { section: "mockups", items: [{ name: "Sign in", description: "The first screen", html: "<h1>Sign in</h1>" }] });
+    expect((await find()).data.state).toBe("approved");
+    const changed = await tool("write_design_system", { section: "mockups", items: [{ name: "Sign in", html: "<h1>Welcome</h1>" }] });
+    expect((await find()).data.state).toBe("proposal");
+    expect(changed.data!.approvalEnded).toEqual(["Sign in"]);
+    // A person's own change keeps the state they gave.
+    await client.call("PUT", `${base()}/entries/${mockup.id}`, { data: { state: "approved" } });
+    await client.call("PUT", `${base()}/entries/${mockup.id}`, { data: { html: "<h1>Hello</h1>" } });
+    expect((await find()).data.state).toBe("approved");
+    const read = await tool("read_design_system", {});
+    const items = (read.data!.sections as Record<string, { items: Record<string, unknown>[] }>).mockups.items;
+    expect(items.find((item) => item.name === "Sign in")).toMatchObject({ state: "approved" });
+    // An agent that builds the screen says so, and that ends no approval.
+    for (const args of [{ section: "mockups" }, { item: "Sign in" }]) expect((await tool("read_design_system", args)).data!.nextStep).toMatch(/write the mockup again with state "built"/);
+    const built = await tool("write_design_system", { section: "mockups", items: [{ name: "Sign in", html: "<h1>Hello, you</h1>", state: "built" }] });
+    expect(built.data).not.toHaveProperty("approvalEnded");
+    expect((await find()).data.state).toBe("built");
+    expect((await tool("read_design_system", { item: "Sign in" })).data).not.toHaveProperty("nextStep");
+    await tool("write_design_system", { section: "mockups", remove: ["Sign in"] });
+  });
+
+  it("list a section of code that is too long for one answer, with the size of each item", async () => {
+    const long = `<p>${"x".repeat(30_000)}</p>`;
+    await tool("write_design_system", { system: "Long one", create: true, section: "components", items: [{ name: "First", description: "The first", html: long }, { name: "Second", html: long }] });
+    const read = await tool("read_design_system", { system: "Long one", section: "components" });
+    const items = read.data!.items as Record<string, unknown>[];
+    expect(items.map((item) => [item.name, item.description, item.characters])).toEqual([["First", "The first", long.length], ["Second", undefined, long.length]]);
+    expect(items[0]).not.toHaveProperty("html");
+    expect(read.data!.nextStep).toMatch(/one item at a time with item/);
+    const one = await tool("read_design_system", { system: "Long one", item: "First" });
+    expect((one.data!.item as { html: string }).html).toBe(long);
+    const all = await client.call<DesignLibraryView>("GET", library());
+    await raw("DELETE", `${library()}/${all.systems.find((each) => each.name === "Long one")!.id}`);
+  });
+
   it("remove items by name", async () => {
     await tool("write_design_system", { section: "spacing", items: [{ name: "Small", value: "4px" }, { name: "Large", value: "24px" }] });
     const answer = await tool("write_design_system", { section: "spacing", remove: ["Large"] });
@@ -251,6 +342,25 @@ describe("the closed frame", () => {
     expect(html).toContain("<button class='b'>Go</button>");
   });
 
+  it("tells how wide its content is, and holds an animation still on its card", async () => {
+    const view = await client.call<DesignSystemView>("GET", base());
+    const button = view.entries.find((entry) => entry.name === "Primary button")!;
+    const fade = view.entries.find((entry) => entry.name === "Fade in")!;
+    const html = await (await raw("GET", `${base()}/frame/${button.id}`)).text();
+    expect(html).toContain('dsFrame:"width"');
+    // Content that its own CSS hides on a narrow screen asks for a computer's width.
+    expect(html).toContain("innerWidth<1024");
+    // Room that the item's CSS gives the body counts, so its foot is not cut.
+    expect(html).toContain("document.body.offsetHeight");
+    // Content wider than the frame starts at its left edge, so that none of it is out of reach.
+    expect(html).toContain("justify-content: safe center");
+    expect(html).not.toContain("getAnimations");
+    const still = await (await raw("GET", `${base()}/frame/${fade.id}?still=1`)).text();
+    expect(still).toContain("getAnimations");
+    // The timers stop before the item's own script runs.
+    expect(still.indexOf("requestAnimationFrame=")).toBeLessThan(still.indexOf("getAnimations"));
+  });
+
   it("never lets an agent's script end its own tag early", async () => {
     const saved = await client.call<DesignEntry>("POST", `${base()}/entries`, {
       section: "components",
@@ -266,10 +376,10 @@ describe("the closed frame", () => {
     const saved = await client.call<DesignEntry>("POST", `${base()}/entries`, {
       section: "components",
       name: "Header",
-      data: { html: `<img src="asset:logo" alt="a"><img src='var(--ds-asset-logo)' alt="b"><img src="asset:missing" alt="c">` },
+      data: { html: `<img src="asset:logo" alt="a"><img src='var(--ds-asset-logo)' alt="b"><img src="asset:missing" alt="c"><img src="asset:Logo " alt="d">` },
     });
     const html = await (await raw("GET", `${base()}/frame/${saved.id}`)).text();
-    expect(html.match(/src="data:image\/svg\+xml;charset=utf-8,/g)).toHaveLength(1);
+    expect(html.match(/src="data:image\/svg\+xml;charset=utf-8,/g)).toHaveLength(2);
     expect(html.match(/src='data:image\/svg\+xml;charset=utf-8,/g)).toHaveLength(1);
     expect(html).toContain('src="asset:missing"');
   });
@@ -312,6 +422,9 @@ describe("people in the app", () => {
     const comment = await client.call<DesignComment>("POST", `${base()}/comments`, { target: "section:colours", kind: "suggestion", text: "Add a warning colour." });
     const sent = await client.call<{ threadId: string; agent: string }>("POST", `${base()}/ask`, { commentId: comment.id });
     expect(sent.agent).toBe("alice");
+    // The screen opens the thread with these.
+    expect(sent).toMatchObject({ agentId: agent.id, threadId: expect.any(String) });
+    expect((await client.call<DesignSystemView>("GET", base())).agentId).toBe(agent.id);
     // Since threads (19 December 2026) the request opens a thread named after it, not a card; threadId is the thread's id.
     const thread = await threadOf(sent.threadId);
     expect(thread.title).toBe("Design System: Add a warning colour.");

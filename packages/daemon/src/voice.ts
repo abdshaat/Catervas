@@ -136,6 +136,12 @@ export function fileName(contentType: string): string {
   return `speech.${found}`;
 }
 
+/** Whether a service answers on this computer itself, where nothing travels over a network. */
+function onThisComputer(url: string): boolean {
+  const host = URL.parse(url)?.hostname ?? "";
+  return host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host);
+}
+
 /** The message a service put in its refusal, if it said one. */
 async function reason(response: Response): Promise<string> {
   const text = await response.text().catch(() => "");
@@ -198,9 +204,12 @@ export class Voice {
       this.vault.removePrefix(KEY_KEY);
       return this.status();
     }
-    const url = (input.url?.trim() || service.url).replace(/\/+$/, "");
+    const url = (input.url?.trim() || service.url).replace(/(?<!\/)\/+$/, "");
     if (!/^https?:\/\//.test(url)) {
       throw new CatervasError(400, "The service's address must begin with http:// or https://.");
+    }
+    if (url.startsWith("http://") && !onThisComputer(url)) {
+      throw new CatervasError(400, "A speech service on another computer needs an address that begins with https://. Otherwise your key and your voice travel in the open.");
     }
     const settings: VoiceSettings = {
       service: service.id,

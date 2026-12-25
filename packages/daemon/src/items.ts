@@ -1,7 +1,9 @@
+import { atOnce } from "./asker.js";
 import { EventEmitter } from "node:events";
+import { z } from "zod";
 import { DEFAULT_OWNER } from "@catervas/core";
 import { CatervasError } from "./errors.js";
-import { holdsNothing, nearestPassage, searchPages, searchWords, useWhenOf, type KnowledgePage, type PageFound, type SearchablePage } from "./page-search.js";
+import { holdsNothing, nearestPassage, placeOfPassage, searchSteps, searchWords, useWhenOf, withPassage, type KnowledgePage, type PageFound, type SearchablePage } from "./page-search.js";
 import { newId } from "./names.js";
 import type { ItemRecord, Store } from "./store.js";
 import type { PageChange, VersionInfo } from "./page-store.js";
@@ -188,7 +190,9 @@ function pagePositions(
   for (const page of pages) {
     const parent = places.get(page.id)?.parentId ?? null;
     const key = parent !== null && ids.has(parent) ? parent : null;
-    bySiblings.set(key, [...(bySiblings.get(key) ?? []), page.id]);
+    const beside = bySiblings.get(key);
+    if (beside) beside.push(page.id);
+    else bySiblings.set(key, [page.id]);
   }
   const out = new Map<string, number>();
   for (const siblings of bySiblings.values()) {
@@ -227,6 +231,36 @@ function full(record: ItemRecord, store: Store): WorkspaceItem {
     ...(deleted && { deleted: { by: deleted.deletedBy, at: deleted.deletedAt, rootId: deleted.rootId } }),
     content: pageContent(record, store),
   };
+}
+
+// Check the shapes used by the Markdown writer before any revision is stored.
+// Keep the original blocks so editor-specific formatting survives the check.
+const EditorText = z.object({ type: z.literal("text"), text: z.string(), styles: z.record(z.string(), z.unknown()) });
+const EditorLine = z.array(z.union([
+  EditorText,
+  z.object({ type: z.literal("link"), href: z.string(), content: z.array(EditorText) }),
+  z.object({ type: z.literal("formula"), props: z.object({ latex: z.string() }) }),
+  z.object({
+    type: z.literal("pageLink"),
+    props: z.object({ pageId: z.string(), name: z.string().optional(), ref: z.string().optional() }),
+  }),
+]));
+const EditorCell = z.union([EditorLine, z.object({ type: z.literal("tableCell"), content: EditorLine })]);
+const EditorTable = z.object({ type: z.literal("tableContent"), rows: z.array(z.object({ cells: z.array(EditorCell) })) });
+const EditorBlock = z.object({
+  type: z.string().min(1),
+  id: z.string().optional(),
+  raw: z.string().optional(),
+  props: z.record(z.string(), z.unknown()).optional(),
+  content: z.union([z.string(), EditorLine, EditorTable]).optional(),
+  children: z.array(z.unknown()).optional(),
+});
+
+function validBlocks(blocks: unknown[]): blocks is PageBlock[] {
+  return blocks.every((block) => {
+    const result = EditorBlock.safeParse(block);
+    return result.success && (!result.data.children || validBlocks(result.data.children));
+  });
 }
 
 /**
@@ -960,11 +994,6 @@ export class WorkspaceItems extends EventEmitter<{
     this.emit("list", groupId);
   }
 
-  /** How many artifacts sit inside an artifact, to any depth. */
-  countInside(id: string): number {
-    return this.pagesInside(id).length;
-  }
-
   // ---- Pages inside pages ----------------------------------------------------
 
   private pageRecord(id: string, groupId?: string, deleted = false): ItemRecord {
@@ -1152,11 +1181,14 @@ export class WorkspaceItems extends EventEmitter<{
       if (typeof page?.markdown !== "string" || !(page.blocks === null || Array.isArray(page.blocks))) {
         throw new CatervasError(400, "A page is saved as its Markdown and its blocks.");
       }
+      if (page.blocks !== null && !validBlocks(page.blocks)) {
+        throw new CatervasError(400, "The page contains an invalid block. The last saved version is unchanged.");
+      }
       // The editor's own blocks are kept as they are; without them the blocks are built from the Markdown. Either way
       // the page store makes them stand alone.
       const before = this.store.pages.blocks(record.id);
       const blocks =
-        page.blocks !== null && page.blocks.length > 0 ? stillKeptLines(before, page.blocks as PageBlock[]) : markdownToBlocks(page.markdown);
+        page.blocks !== null && page.blocks.length > 0 ? stillKeptLines(before, page.blocks) : markdownToBlocks(page.markdown);
       return this.savePage(record, blocks, null, baseRevision);
     }
     // Every item given out is a page (see `record`), so nothing else reaches this.
@@ -1192,17 +1224,22 @@ export class WorkspaceItems extends EventEmitter<{
    */
   private refuseUnlessAppended(record: ItemRecord, next: string): void {
     if (this.store.workspaces.guideMark(record.id)?.appendOnly !== true) return;
-    const before = this.markdownOf(record).replace(/\s+$/, "");
-    if (next.replace(/\s+$/, "").startsWith(before)) return;
+    const before = this.markdownOf(record).trimEnd();
+    if (next.trimEnd().startsWith(before)) return;
     throw new CatervasError(
       409,
       `"${record.name}" is an append-only guide of the Context center: only text added at its end is kept. Add your text at its end with edit_artifact and \"append\", or with append_to_page.`,
     );
   }
 
+  /** The Markdown of a page of this workspace by its id, its text alone, for a caller that just listed the page. */
+  textOf(pageId: string): string {
+    return this.store.pages.markdown(pageId);
+  }
+
   /** A page's Markdown as it is now: its text alone. */
   private markdownOf(record: ItemRecord): string {
-    return blocksToMarkdown(this.store.pages.blocks(record.id));
+    return this.store.pages.markdown(record.id);
   }
 
   /** A page's Markdown as read_page gives it: its text, and under it a line for each page inside. */
@@ -1374,8 +1411,17 @@ export class WorkspaceItems extends EventEmitter<{
    * paths. Only each page's first two blocks are read, so this is quick enough for every conversation's first message:
    * about 50 milliseconds for 500 pages.
    */
-  /** How long each knowledge page is and whether it holds anything yet, as measured for one revision of it. */
-  private readonly knowledgeSizes = new Map<string, { stamp: string; characters: number; empty: boolean }>();
+  /** When to use each knowledge page, how long it is and whether it holds anything yet, as read for one revision of it. */
+  private readonly knowledgeSizes = new Map<string, { stamp: string; useWhen: string; characters: number; empty: boolean }>();
+
+  private markdownIfAny(id: string, write = () => this.store.pages.markdown(id)): string | null {
+    try {
+      return write();
+    } catch (error) {
+      console.error(`The page ${id} cannot be written as Markdown:`, error);
+      return null;
+    }
+  }
 
   knowledgePages(groupId: string): KnowledgePage[] {
     // Since 20 December 2026 the knowledge pages are the guides of the Context center; a guide with no "Use when"
@@ -1386,24 +1432,25 @@ export class WorkspaceItems extends EventEmitter<{
     const found: KnowledgePage[] = [];
     // Only a page whose first blocks hold the words "use when" can be a knowledge page, so only those are turned into
     // Markdown; and only the first line matters.
-    const first = this.store.pages.firstBlocksIn(groupId, 2);
+    let first: Map<string, PageBlock[]> | null = null;
     const read = this.store.pages.agentReadTimesIn(groupId);
     for (const record of records) {
-      const blocks = first.get(record.id) ?? [];
-      const useWhen = (/use[\s*_]*when/i.test(JSON.stringify(blocks)) ? useWhenOf(blocksToMarkdown(blocks)) : null) ?? "";
-      // Only knowledge pages are read whole to measure them, and each only once for each revision.
+      // This runs for each message of a thread, so each guide is read only once for each revision.
       const stamp = `${record.revision} ${record.updatedAt}`;
       let measured = this.knowledgeSizes.get(record.id);
       if (measured?.stamp !== stamp) {
-        const markdown = blocksToMarkdown(this.store.pages.blocks(record.id));
-        measured = { stamp, characters: markdown.length, empty: holdsNothing(markdown) };
+        first ??= this.store.pages.firstBlocksIn(groupId, 2);
+        const blocks = first.get(record.id) ?? [];
+        const useWhen = (/use[\s*_]*when/i.test(JSON.stringify(blocks)) ? useWhenOf(this.markdownIfAny(record.id, () => blocksToMarkdown(blocks)) ?? "") : null) ?? "";
+        const markdown = this.markdownIfAny(record.id);
+        measured = { stamp, useWhen, characters: markdown?.length ?? 0, empty: markdown !== null && holdsNothing(markdown) };
         this.knowledgeSizes.set(record.id, measured);
       }
       found.push({
         id: record.id,
         name: record.name,
         path: tree.facts(record.id)?.path ?? record.name,
-        useWhen,
+        useWhen: measured.useWhen,
         revision: record.revision,
         changedAt: record.updatedAt,
         characters: measured.characters,
@@ -1416,43 +1463,57 @@ export class WorkspaceItems extends EventEmitter<{
 
   /**
    * The artifacts of a workspace that hold some words, best first, as search_pages gives them. Those in
-   * the Deleted list are left out. Every page's Markdown is read for it, which is quick for the hundreds of pages a
-   * workspace holds. A design system is read as the words of its sections (`designSystemSearchText`): its name, its
+   * the Deleted list are left out. Every page's Markdown is read for it, and kept, so that only the first search after a
+   * start or a change writes it. A design system is read as the words of its sections (`designSystemSearchText`): its name, its
    * Overview, the notes of each section and the names, descriptions and uses of its items; it is found with its kind
    * and the address that opens it.
    */
   searchPages(groupId: string, query: string): { words: string[]; found: PageFound[] } {
+    return atOnce(this.searchSteps(groupId, query));
+  }
+
+  /** The same search, one page for each step, so that a search of many long pages gives other work its turn. */
+  *searchSteps(groupId: string, query: string): Generator<undefined, { words: string[]; found: PageFound[] }> {
     const records = this.artifactRows(groupId);
     const tree = this.pageTree(groupId);
     // A page whose name and stored text hold none of the words is never turned into Markdown at all.
     const words = searchWords(query);
     if (!words.length) return { words, found: [] };
     const holds = (text: string) => words.some((word) => text.toLowerCase().includes(word));
-    const stored = this.store.pages.storedTextIn(groupId);
-    const pages: SearchablePage[] = [];
+    // A page whose Markdown is kept is looked through as it is, which costs less than reading its stored text.
+    const keys = this.store.pages.blockKeys({ groupId });
+    const isKept = (id: string) => this.store.pages.keepsMarkdown(id, keys.get(id) ?? "");
     const sheets = new Set<string>();
-    for (const record of records) {
-      const path = tree.facts(record.id)?.path ?? record.name;
-      if (record.kind === "sheet") {
-        const markdown = sheetSearchText(this.store.sheets.read(record).content);
-        if (holds(path) || holds(markdown)) {
-          sheets.add(record.id);
-          pages.push({ id: record.id, name: record.name, path, markdown });
-        }
-        continue;
-      }
-      if (record.kind !== "page") continue;
-      if (!holds(path) && !holds(stored.get(record.id) ?? "")) continue;
-      pages.push({ id: record.id, name: record.name, path, markdown: blocksToMarkdown(this.store.pages.blocks(record.id)) });
-    }
     const systems = new Set<string>();
-    for (const system of designSystemSearchText(this.store, groupId)) {
-      const path = tree.facts(system.id)?.path ?? system.name;
-      if (!holds(path) && !holds(system.markdown)) continue;
-      systems.add(system.id);
-      pages.push({ id: system.id, name: system.name, path, markdown: system.markdown });
+    const { pages: store, sheets: sheetStore } = this.store;
+    // Something can go away between two steps, or hold what cannot be written. The others are still found.
+    const ifAny = (id: string, read: () => string) => this.markdownIfAny(id, read);
+    const designSystems = () => designSystemSearchText(this.store, groupId);
+    // One text at a time, which goes again before the next one is read. All texts together can be more than the memory.
+    function* texts(): Generator<SearchablePage | null> {
+      for (const record of records) {
+        yield null;
+        const { id, name } = record;
+        const path = tree.facts(id)?.path ?? name;
+        if (record.kind === "sheet") {
+          const markdown = ifAny(id, () => sheetSearchText(sheetStore.read(record).content));
+          if (markdown === null || (!holds(path) && !holds(markdown))) continue;
+          sheets.add(id);
+          yield { id, name, path, markdown };
+        } else if (record.kind === "page") {
+          if (!isKept(id) && !holds(path) && !holds(store.storedTextIn(groupId, [id]).get(id) ?? "")) continue;
+          const markdown = ifAny(id, () => store.markdown(id, keys.get(id) ?? ""));
+          if (markdown !== null) yield { id, name, path, markdown };
+        }
+      }
+      for (const system of designSystems()) {
+        const path = tree.facts(system.id)?.path ?? system.name;
+        if (!holds(path) && !holds(system.markdown)) continue;
+        systems.add(system.id);
+        yield { id: system.id, name: system.name, path, markdown: system.markdown };
+      }
     }
-    const result = searchPages(pages, query);
+    const result = yield* searchSteps(texts(), query);
     const guides = this.store.workspaces.guideMarks(groupId);
     return {
       words: result.words,
@@ -1471,14 +1532,15 @@ export class WorkspaceItems extends EventEmitter<{
 
   /**
    * Replace one exact passage with another, on the newest version, as read_page gives it, so that a passage copied
-   * with the lines of the pages inside is found too; those lines are left out again when it is saved.
+   * with the lines of the pages inside is found too; those lines are left out again when it is saved. A passage that
+   * differs only in the spaces inside its lines, as a row of a table does, is found as well.
    */
   editPage(groupId: string, idOrName: string, find: string, replace: string, by: string): WorkspaceItem {
     const record = this.resolve(groupId, idOrName, "page");
     const markdown = this.readMarkdownOf(record);
     if (find === "") throw new CatervasError(400, "Say which passage to replace.");
-    const first = markdown.indexOf(find);
-    if (first < 0) {
+    const place = placeOfPassage(markdown, find);
+    if (place === null) {
       const near = nearestPassage(markdown, find);
       const hint =
         near === null
@@ -1488,18 +1550,17 @@ export class WorkspaceItems extends EventEmitter<{
             : ` The nearest line is: "${near.passage}". Read the page again and copy the passage exactly.`;
       throw new CatervasError(404, `That passage is not in "${record.name}".${hint}`);
     }
-    if (markdown.indexOf(find, first + 1) >= 0) {
+    if (place === "many") {
       throw new CatervasError(409, `That passage appears more than once in "${record.name}". Include more of the text around it so it appears only once.`);
     }
-    const next = markdown.slice(0, first) + replace + markdown.slice(first + find.length);
-    return this.saveMarkdown(record, next, by, record.revision);
+    return this.saveMarkdown(record, withPassage(markdown, place, find, replace), by, record.revision);
   }
 
   /** Add Markdown at the end of a page's text. */
   appendToPage(groupId: string, idOrName: string, text: string, by: string): WorkspaceItem {
     const record = this.resolve(groupId, idOrName, "page");
     const markdown = this.markdownOf(record);
-    const joined = markdown.trim() === "" ? text : `${markdown.replace(/\s+$/, "")}\n\n${text}`;
+    const joined = markdown.trim() === "" ? text : `${markdown.trimEnd()}\n\n${text}`;
     return this.saveMarkdown(record, joined, by, record.revision);
   }
 

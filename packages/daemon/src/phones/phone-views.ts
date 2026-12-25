@@ -1,8 +1,8 @@
-import type { StoredEvent } from "@catervas/core";
+import { withoutWorkspaceNote, type StoredEvent } from "@catervas/core";
 import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneJob, PhonePage, PhoneProgram, PhoneSheet } from "@catervas/remote";
 import type { WorkspaceItem, WorkspaceItemSummary } from "../items.js";
 import type { JobDetail, JobSummary } from "../job-book.js";
-import type { AgentView, GroupView, HarnessView } from "../manager.js";
+import type { AgentView, GroupView, HarnessView, SessionView } from "../manager.js";
 import type { SheetItem } from "../sheet-store.js";
 
 /**
@@ -23,11 +23,13 @@ export function phoneAgent(agent: AgentView): PhoneAgent {
     jobsOnly: agent.jobsOnly,
     retired: agent.retired?.why ?? null,
     canSteer: agent.canSteer === true,
-    pendingPermissions: agent.pendingPermissions.map(({ id, sessionId, tool, toolKind, options, askedAt }) => ({
+    pendingPermissions: agent.pendingPermissions.map(({ id, sessionId, tool, toolKind, input, inputCut, options, askedAt }) => ({
       id,
       sessionId,
       tool,
       ...(toolKind !== undefined && { toolKind }),
+      ...(input !== undefined && { input }),
+      ...(inputCut && { inputCut }),
       options,
       ...(askedAt !== undefined && { askedAt }),
     })),
@@ -55,6 +57,9 @@ const phoneSheet = ({ id, name, content }: SheetItem): PhoneSheet => ({
   total: content.rows.length,
 });
 
+/** What a list of threads needs. The choices, the options and the job of a thread stay on the computer. */
+const phoneSession = ({ id, title, live, resumable, createdAt, lastActiveAt, status, waitingForResult }: SessionView) => ({ id, title, live, resumable, createdAt, lastActiveAt, status, waitingForResult });
+
 const phoneJob = ({ id, name, on, ready, agent, scheduleWords, nextWake, lastRun }: JobSummary): PhoneJob => ({ id, name, on, ready, agentId: agent?.id ?? null, scheduleWords, nextWake, lastRun: { result: lastRun.result, words: lastRun.words, at: lastRun.at } });
 
 /** The longest input or output of a tool that a phone is sent, in letters. */
@@ -71,6 +76,11 @@ function shortened(value: unknown, limit = TOOL_TEXT_LIMIT): unknown {
 
 export function phoneEvent(stored: StoredEvent): StoredEvent {
   const { event } = stored;
+  // Something of the agent's program that no screen shows. Its number still goes, so that the phone misses no event.
+  if (event.type === "raw") return { ...stored, event: { ...event, payload: null } };
+  if (event.type === "message.delta" && event.role === "user") {
+    return { ...stored, event: { ...event, text: withoutWorkspaceNote(event.text).body } };
+  }
   if (event.type === "tool.call" || event.type === "permission.request") {
     const kind = event.type === "tool.call" ? event.kind : event.toolKind;
     return event.input === undefined ? stored : { ...stored, event: { ...event, input: shortened(event.input, kind === "switch_mode" ? PLAN_LIMIT : TOOL_TEXT_LIMIT) } };
@@ -96,6 +106,10 @@ export function phoneAnswer(route: string, body: unknown): unknown {
     case "POST /api/agents/:id/start":
     case "POST /api/agents/:id/stop":
       return phoneAgent(body as AgentView);
+    case "GET /api/agents/:id/sessions":
+      return (body as SessionView[]).map(phoneSession);
+    case "POST /api/agents/:id/sessions":
+      return { id: (body as SessionView).id };
     case "GET /api/agents/:id/sessions/:session/history": {
       const history = body as { events: StoredEvent[]; more: boolean };
       return { events: history.events.map(phoneEvent), more: history.more };

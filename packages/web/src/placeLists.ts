@@ -1,25 +1,9 @@
 import { useEffect, useState } from "react";
 
-/**
- * The lists of the Pages column beside the rail (the owner's wish of 22 November): the column names a list, and the
- * dashboard beside it shows that list. The Sheets and Whiteboards columns had lists too, until spreadsheets and
- * whiteboards left Catervas in December 2026.
- */
-export type PagesList = "all" | "mine" | "pinned" | "recent";
-
-/** How recent a change must be for a page to be in the Recent list. */
-export const RECENT_DAYS = 7;
-
-let pagesList: PagesList = "all";
 const listeners = new Set<() => void>();
 
 function tell(): void {
   for (const listener of listeners) listener();
-}
-
-export function setPagesList(list: PagesList): void {
-  pagesList = list;
-  tell();
 }
 
 function useShared<T>(read: () => T): T {
@@ -32,13 +16,6 @@ function useShared<T>(read: () => T): T {
     };
   }, [read]);
   return value;
-}
-
-const readPages = () => pagesList;
-
-/** The list the Pages column has chosen. */
-export function usePagesList(): PagesList {
-  return useShared(readPages);
 }
 
 /**
@@ -80,9 +57,9 @@ export function pageExcerpt(markdown: string, max = 220, name?: string): string 
         .replace(/^#{1,6}\s+/, "")
         .replace(/^>\s?/, "")
         .replace(/^([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/, "")
-        .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-        .replace(/\[\[([^\]|]+)(\|[^\]]*)?\]\]/g, (_, name: string) => name.split("/").pop() ?? name)
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/!\[((?:(?!!\[)[^\]])*)\]\((?:(?!\]\()[^)])*\)/g, "$1")
+        .replace(/\[\[([^[\]|]+)(\|[^[\]]*)?\]\]/g, (_, name: string) => name.split("/").pop() ?? name)
+        .replace(/\[([^[\]]+)\]\((?:(?!\]\()[^)])*\)/g, "$1")
         .replace(/(\*\*|__|\*|_|~~|`)(.+?)\1/g, "$2")
         .replace(/\$([^$]+)\$/g, "$1")
         .replace(/\|/g, " ")

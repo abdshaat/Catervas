@@ -219,6 +219,8 @@ interface Project {
   packages: Map<string, string>;
   goModule: string | null;
   manager: "pnpm" | "yarn" | "npm";
+  /** Whether the repository says that it tests with pytest. */
+  pytest: boolean;
 }
 
 function json(text: string | null): Record<string, unknown> | null {
@@ -240,6 +242,7 @@ function project(files: readonly RepoFile[]): Project {
     const name = json(file.text)?.name;
     if (typeof name === "string" && /^[@\w./-]+$/.test(name)) packages.set(name, folderOf(file.path));
   }
+  const pytest = ["pyproject.toml", "setup.cfg", "pytest.ini", "tox.ini"].some((file) => byPath.has(file) && (file === "pytest.ini" || /pytest/.test(text(file) ?? "")));
   const goModule = /^module\s+(\S+)/m.exec(text("go.mod") ?? "")?.[1] ?? null;
   return {
     files: new Set(byPath.keys()),
@@ -248,6 +251,7 @@ function project(files: readonly RepoFile[]): Project {
     packages,
     goModule,
     manager: byPath.has("pnpm-lock.yaml") ? "pnpm" : byPath.has("yarn.lock") ? "yarn" : "npm",
+    pytest,
   };
 }
 
@@ -369,8 +373,7 @@ function testCommand(area: Area, repo: Project): string | null {
     if (folder === "") return "go test .";
     if (SAFE_NAME.test(folder)) return `go test ./${folder}/...`;
   }
-  const pytest = ["pyproject.toml", "setup.cfg", "pytest.ini", "tox.ini"].some((file) => repo.files.has(file) && (file === "pytest.ini" || /pytest/.test(repo.text(file) ?? "")));
-  if (pytest && area.files.some((file) => /(^|\/)(test_[^/]*|[^/]*_test)\.py$/.test(file))) {
+  if (repo.pytest && area.files.some((file) => /(^|\/)(test_[^/]*|[^/]*_test)\.py$/.test(file))) {
     if (folder === "") return "pytest";
     if (SAFE_NAME.test(folder)) return `pytest ${folder}`;
   }
@@ -577,62 +580,76 @@ export function buildCodemap(input: CodemapInput): CodemapResult {
     for (const target of targets) incoming.set(target, (incoming.get(target) ?? 0) + 1);
   }
 
+  // The first source file inside each folder, by which an import of a whole folder finds its area.
+  const firstIn = new Map<string, string>([["", repo.sources[0] ?? ""]]);
+  for (const file of repo.sources) {
+    for (let folder = folderOf(file); folder !== "" && !firstIn.has(folder); folder = folderOf(folder)) firstIn.set(folder, file);
+  }
+
   const factsFor = (areas: Area[]): AreaFacts[] => {
     const areaOfFile = new Map<string, string>();
     for (const area of areas) for (const file of area.files) areaOfFile.set(file, area.name);
-    const folderAreas = new Map<string, string | null>();
-    const areaOfFolder = (folder: string) => {
-      if (!folderAreas.has(folder)) {
-        const file = repo.sources.find((each) => folder === "" || each.startsWith(`${folder}/`));
-        folderAreas.set(folder, file ? (areaOfFile.get(file) ?? null) : null);
-      }
-      return folderAreas.get(folder)!;
-    };
+    const areaOfFolder = (folder: string) => areaOfFile.get(firstIn.get(folder) ?? "") ?? null;
     const uses = new Map<string, Set<string>>();
+    const usedBy = new Map<string, Set<string>>();
     for (const edge of fileEdges) {
       const from = areaOfFile.get(edge.from);
       const to = edge.to === null ? null : "file" in edge.to ? (areaOfFile.get(edge.to.file) ?? null) : areaOfFolder(edge.to.folder);
       if (!from || !to || from === to) continue;
       if (!uses.has(from)) uses.set(from, new Set());
       uses.get(from)!.add(to);
+      if (!usedBy.has(to)) usedBy.set(to, new Set());
+      usedBy.get(to)!.add(from);
     }
+    const order = new Map(areas.map((area, at) => [area.name, at]));
     return areas.map((area) => ({
       area,
       entry: entryOf(area, repo),
       test: testCommand(area, repo),
       uses: [...(uses.get(area.name) ?? [])].sort(),
-      usedBy: areas.filter((other) => uses.get(other.name)?.has(area.name)).map((other) => other.name),
+      usedBy: [...(usedBy.get(area.name) ?? [])].sort((a, b) => order.get(a)! - order.get(b)!),
     }));
   };
 
-  let areas = named(areasOf(root, split));
-  let facts = factsFor(areas);
+  // Its line in the index does not depend on the other areas, only on its name.
+  const lineLength = (area: Area) => 1 + indexLine({ area, entry: entryOf(area, repo), test: testCommand(area, repo), uses: [], usedBy: [] }, input.notePath(area.name)).length;
+  const headLength = indexText(input, [], 0).length;
+  const fits = (areas: readonly Area[]): boolean => {
+    let length = headLength;
+    for (const area of areas) if ((length += lineLength(area)) > input.indexBudget) return false;
+    return length <= input.indexBudget;
+  };
+
+  // The deepest division is undone first. A repository can hold many thousands of folders, and this runs on the thread
+  // that answers everybody, so the fewest divisions to undo are found by halves and not one by one.
+  const undone = [...split].map((folder) => ({ folder, depth: folder.split("/").length })).sort((a, b) => b.depth - a.depth || b.folder.localeCompare(a.folder));
+  const without = (count: number) => named(areasOf(root, new Set(undone.slice(count).map((each) => each.folder))));
+  let areas = without(0);
+  if (!fits(areas)) {
+    let low = 1;
+    let high = undone.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (fits(without(middle))) high = middle;
+      else low = middle + 1;
+    }
+    areas = without(high);
+  }
   let left: Area[] = [];
-  while (indexText(input, facts, 0).length > input.indexBudget && split.size > 0) {
-    const undo = [...split].sort((a, b) => b.split("/").length - a.split("/").length || b.localeCompare(a))[0]!;
-    for (const each of [...split]) if (each === undo || each.startsWith(`${undo}/`)) split.delete(each);
-    areas = named(areasOf(root, split));
-    facts = factsFor(areas);
-  }
-  if (indexText(input, facts, 0).length > input.indexBudget) {
+  if (!fits(areas)) {
     // Leave out the smallest areas until the index fits, with a line that says how many were left out.
-    const kept = [...areas].sort((a, b) => b.files.length - a.files.length || a.folder.localeCompare(b.folder));
-    while (kept.length > 0) {
-      const dropped = areas.filter((area) => !kept.includes(area));
-      const keptFacts = factsFor(areas.filter((area) => kept.includes(area)));
-      // The line that says how many were left out is kept when it fits, and left out when only it is too long.
-      if (indexText(input, keptFacts, dropped.length).length <= input.indexBudget || indexText(input, keptFacts, 0).length <= input.indexBudget) {
-        left = dropped;
-        facts = keptFacts;
-        break;
-      }
-      kept.pop();
+    const bySize = [...areas].sort((a, b) => b.files.length - a.files.length || a.folder.localeCompare(b.folder));
+    const kept = new Set<Area>();
+    let length = headLength;
+    for (const area of bySize) {
+      length += lineLength(area);
+      if (length > input.indexBudget) break;
+      kept.add(area);
     }
-    if (kept.length === 0) {
-      left = areas;
-      facts = [];
-    }
+    left = areas.filter((area) => !kept.has(area));
+    areas = areas.filter((area) => kept.has(area));
   }
+  const facts = factsFor(areas);
 
   const notes = facts.map((each) => ({
     area: each.area.name,

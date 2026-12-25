@@ -203,7 +203,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
   const systems = useMemo(() => new Map((library?.systems ?? []).map((system) => [system.id, system])), [library]);
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
   const now = Date.now();
-  const view = artifactsDashboard(shownItems, { pins, agentNames, myPersonId: me?.personId ?? null, query, kind, now });
+  const view = artifactsDashboard(shownItems, { pins, agentNames, myPersonId: me?.personId ?? null, query, kind });
   const lines = useExcerpts([...view.pinned, ...view.recent].map((entry) => entry.page));
   const insideCount = (id: string) => shownItems.filter((item) => item.parentId === id).length;
   const chips = CHIPS.filter((chip) => chip.id !== "design_system" || offers.designSystem);

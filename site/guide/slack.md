@@ -16,7 +16,9 @@ Each agent can have a Slack app of its own, so you can talk to the agent from Sl
 10. Open **Install App**, and install the app to your Slack workspace.
 11. Copy the **Bot User OAuth Token**. It begins with `xoxb-`.
 12. Paste both tokens into the Slack card and press **Connect**. Catervas keeps the tokens encrypted on your computer.
-13. Catervas shows a six-digit code. In Slack, open a direct message with the agent's bot and send it that code. The card notices the code by itself and shows who the agent now listens to.
+13. Catervas shows a code of eight letters and numbers. In Slack, open a direct message with the agent's bot and send it that code. The card notices the code by itself and shows who the agent now listens to.
+
+The code works for ten minutes. It also stops after five wrong codes, whoever sent them. Then press **Make a new code** on the card and send the new one.
 
 ## Who the agent listens to
 

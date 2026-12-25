@@ -23,7 +23,7 @@ const sub = (letter: string, state: Subagent["state"], started: number, ended: n
 });
 
 // The owner asked on 19 December 2026 for the Progress panel's subagents in two parts: those at work, then those that
-// finished (card kcard_ca0d0e6ec4, mockup "Proposal: Subagents split into Working and Finished").
+// finished (mockup "Proposal: Subagents split into Working and Finished").
 describe("subagents in two groups", () => {
   it("lists the working ones in the order they started, and the finished ones newest end first", () => {
     const { working, finished } = subagentGroups([

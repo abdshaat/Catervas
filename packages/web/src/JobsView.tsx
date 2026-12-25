@@ -16,9 +16,10 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AgentView, GroupView, JobAccessNeed, JobDetail, JobRunEntry, JobSummary } from "@catervas/daemon";
-import { accessNeedWords } from "./connectorAccessLogic";
+import { PLAN_WARNINGS } from "@catervas/core";
+import type { AgentView, GroupView, JobDetail, JobRunEntry, JobSummary } from "@catervas/daemon";
 import { firstRunner } from "./newJobChatLogic";
+import { PlanWarning } from "./PlanWarning";
 import {
   addStep,
   changeStep,
@@ -57,7 +58,7 @@ import { runStats } from "./scheduleLogic";
 import { FloatingMenu, MenuItem, MenuSeparator, anchorBelow } from "./Menu";
 import { ago, wakeWords } from "./overview";
 import { HttpError, store, useCatervas } from "./store";
-import { Button, EmptyNote, FIELD, Seal } from "./ui";
+import { Button, EmptyNote, FIELD } from "./ui";
 
 /** What each kind of step is, in a sentence, as "Add a step" explains it. */
 const KIND_HELP: Record<EditKind, string> = {
@@ -157,7 +158,7 @@ function useAnnounce(): [string, (words: string) => void] {
 
 /** One job, made or changed in full: its steps on the left, its settings and earlier runs on the right. */
 function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentView[]; jobId: string | null }) {
-  const { harnesses, jobStatuses, offers } = useCatervas();
+  const { harnesses, jobStatuses } = useCatervas();
   const members = agents.filter((agent) => owner.members.includes(agent.id));
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [gone, setGone] = useState<string | null>(null);
@@ -239,7 +240,6 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
         runner: draft.runner,
         effort: draft.effort,
         model: draft.model,
-        connectors: draft.connectors,
         skills: draft.skills,
         ...(detail && { version: detail.version }),
       });
@@ -305,11 +305,10 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
         />
       </label>
       )}
-      {detail?.agent && detail.accessNeeds.length > 0 && <AccessNeeds agentId={detail.agent.id} needs={detail.accessNeeds} />}
-      <WakesUp draft={draft} onChange={update} problems={problems.wake} inWorkspace={owner.kind === "group"} groupId={owner.kind === "group" ? owner.id : null} />
+      <WakesUp draft={draft} onChange={update} problems={problems.wake} inWorkspace={owner.kind === "group"} />
       {codeOnlyDraft(draft) ? (
         // A job made only of code steps calls no AI model, so the model's settings mean nothing for it.
-        <p className="text-[12px] text-ink-2">This job only runs code, so it uses no AI model, effort or connectors. It runs even when no model credit is left.</p>
+        <p className="text-[12px] text-ink-2">This job only runs code, so it uses no AI model, effort or skills. It runs even when no model credit is left.</p>
       ) : (
       <>
       <div className="space-y-1">
@@ -343,9 +342,7 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
         draft={draft}
         update={update}
         detail={detail}
-        jobId={jobId}
         runner={owner.kind === "agent" ? agents.find((agent) => agent.id === owner.id) : runner}
-        onDetail={setDetail}
       />
       </>
       )}
@@ -509,18 +506,16 @@ function JobHeader({
   );
 }
 
-function WakesUp({
+export function WakesUp({
   draft,
   onChange,
   problems,
   inWorkspace,
-  groupId,
 }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   problems: string[];
   inWorkspace: boolean;
-  groupId: string | null;
 }) {
   const choice = dayChoice(draft.days);
   const [own, setOwn] = useState(choice === "chosen");
@@ -541,7 +536,7 @@ function WakesUp({
             On a schedule
           </label>
           {/* A comment on a pull request wakes a job since 6 December 2026, only where Catervas signs in to GitHub from
-              the computer (card kcard_41b154077c). */}
+              the computer. */}
           {(offers.github || onComment) && (
             <label className="flex items-center gap-1.5">
               <input
@@ -569,6 +564,7 @@ function WakesUp({
           <p className="text-[12px] text-ink-3">
             Only comments from the repository&apos;s owner, its organisation&apos;s members and people invited to work on it wake the job, and never a comment from this workspace&apos;s own GitHub account. Catervas looks for new comments once a minute.
           </p>
+          <PlanWarning warning={PLAN_WARNINGS.otherPeople} />
         </div>
       ) : (
         <>
@@ -1057,6 +1053,7 @@ function EarlierRuns({ jobId, stamp }: { jobId: string; stamp: string }) {
             <li key={run.id}>
               <button
                 disabled={!run.sessionId && run.reports.length === 0}
+                title={run.chatDeleted ? "The conversation of this run was deleted." : undefined}
                 aria-expanded={!run.sessionId && run.reports.length > 0 ? shown === run.id : undefined}
                 onClick={() => open(run)}
                 className="block w-full rounded-md p-1.5 text-left hover:bg-hover disabled:hover:bg-transparent"
@@ -1068,6 +1065,7 @@ function EarlierRuns({ jobId, stamp }: { jobId: string; stamp: string }) {
                 </span>
                 {run.atStep && run.result !== "done" && <span className="block text-[12px] text-ink-2">Ended at step {run.atStep.number}</span>}
                 {run.reason && <span className="line-clamp-2 block text-[12px] text-ink-2">{run.reason}</span>}
+                {run.chatDeleted && <span className="block text-[12px] text-ink-3">Its conversation was deleted.</span>}
               </button>
               {shown === run.id && (
                 <ol className="mt-1 space-y-2 pl-1.5">
@@ -1225,26 +1223,6 @@ export function JobsComingUp({ jobs, limit = 5, showOwner = true }: { jobs: List
         );
       })}
       {jobs.length > limit && <li className="border-t border-line px-4 py-2 text-[12px] text-ink-3">{jobs.length - limit} more</li>}
-    </ul>
-  );
-}
-
-/**
- * Under the agent that runs a job, a line for each category of a connector its runs had to ask about and that is
- * still at Ask, with a link to the level (the screen design of levels of access, section "Jobs"). Catervas writes
- * it after the first run that asked, and it goes once the level is no longer Ask.
- */
-function AccessNeeds({ agentId, needs }: { agentId: string; needs: JobAccessNeed[] }) {
-  return (
-    <ul className="space-y-1" aria-label="Levels of access this job waits on">
-      {needs.map((need) => (
-        <li key={`${need.connector}/${need.category}`} className="text-[12px] text-wait-ink">
-          {accessNeedWords(need)}{" "}
-          <button type="button" className="font-medium underline underline-offset-2" onClick={() => store.openSettings(agentId, "access")}>
-            Change the level
-          </button>
-        </li>
-      ))}
     </ul>
   );
 }

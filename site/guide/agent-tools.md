@@ -13,6 +13,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | The person asks for | The agent uses |
 | --- | --- |
 | A doc, a report, notes, a plan or a summary | A document, with `create_artifact` |
+| A change to a document that exists | The same document, with `edit_artifact` or `rewrite_artifact`. Catervas keeps the earlier versions |
 | A list of things to track in rows | A table in a document, with `create_artifact` and `edit_artifact` |
 | A website, an app or a screen | The design system: the agent reads it with `read_artifact` first, and fills it with `edit_artifact` |
 | Slides or a deck | A PowerPoint file, made with the `pptx` skill and given with `give_file` |
@@ -21,7 +22,6 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | Anything, in a conversation | A request in the thread, with `add_request`, settled with `settle_request` |
 | Work on a schedule | A job, with `create_job` |
 | A decision that only the person can make | `ask_the_person` on Waiting on you, or `ask_in_chat` in the open chat |
-| A sign-in to a connector that the agent holds, or a new service from Catervas Skills & Connectors that needs no key | `ask_to_sign_in`, a **Sign in** button in the open chat |
 
 ## catervas-workspace
 
@@ -34,24 +34,23 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `report_goal` | Reports how the goal stands: done, blocked or still in work. |
 | `ask_the_person` | Asks the person one question, decision or task. It waits in the thread that asked it, on Waiting on you and in the chat. |
 | `ask_in_chat` | Asks the person one to four short questions as a card in the open chat. |
-| `ask_to_sign_in` | Asks the person to sign in to one of the agent's connectors, as a card with a **Sign in** button in the open chat. For a service from Catervas Skills & Connectors that the agent does not have yet, and that needs no key, the button is **Add and sign in**: it gives the agent the service, then opens the sign-in page. The agent can use the new service after its next start. |
 | `give_file` | Gives the person a file from the project folder, with a download button in the chat. |
 
-### Documents and design systems
+### Documents, sheets and design systems
 
-Documents (the pages of the Artifacts place) and design systems are both artifacts. One set of nine tools works for both kinds. The agent names an artifact by its id, by its name when only one artifact has it, or by its path through the artifacts that it sits inside, such as `Plan/Brand`. Catervas reads the kind from the artifact itself.
+The Artifacts place holds documents, sheets and design systems. The agent names an artifact by its id, by its name when only one artifact has it, or by its path through the artifacts that it sits inside, such as `Plan/Brand`. Catervas reads the kind from the artifact itself.
 
 | Tool | What it does |
 | --- | --- |
-| `list_artifacts` | Lists the documents and design systems of the workspace, with the kind, name, path and place of each. It can list one kind only, or only those whose name holds given words. |
-| `create_artifact` | Makes a document or a design system, at the top level or inside another artifact. A new design system is empty. With `pinned`, it also pins the artifact, when the person asks for that. |
-| `read_artifact` | Reads a document as Markdown, or one part of it. Reads a design system in short, or one section or item in full. |
-| `edit_artifact` | Changes part of an artifact. In a document, it replaces one exact passage or adds text at the end. In a design system, it changes one section. With `pinned`, it pins an artifact or takes its pin away. |
+| `list_artifacts` | Lists the documents, sheets and design systems of the workspace, with the kind, name, path and place of each. It can list one kind only, or only those whose name holds given words. |
+| `create_artifact` | Makes a document, a sheet or a design system, at the top level or inside another artifact. A new design system is empty. With `pinned`, it also pins the artifact, when the person asks for that. |
+| `read_artifact` | Reads a document as Markdown, or one part of it. Reads the columns, rows and revision of a sheet. Reads a design system in short, or one section or item in full. |
+| `edit_artifact` | Changes part of an artifact. In a document, it replaces one exact passage or adds text at the end. In a sheet, it uses the current revision to change cells, rows or columns. In a design system, it changes one section. With `pinned`, it pins an artifact or takes its pin away. |
 | `rewrite_artifact` | Replaces the whole text of a document. A design system has no whole text, so the agent changes it with `edit_artifact`. |
-| `rename_artifact` | Gives a document or a design system a new name. |
+| `rename_artifact` | Gives a document, a sheet or a design system a new name. |
 | `move_artifact` | Puts an artifact inside another artifact, or at the top level. A document can sit inside a design system, and a design system inside a document. |
-| `delete_artifact` | Puts a document or a design system in the Deleted list, with everything inside it. With `restore`, it brings one back. |
-| `artifact_versions` | Lists, reads or brings back the earlier versions of a document. Design systems have no versions yet. |
+| `delete_artifact` | Puts a document, a sheet or a design system in the Deleted list, with everything inside it. With `restore`, it brings one back. |
+| `artifact_versions` | Lists, reads or brings back the earlier versions of a document, a sheet or one item of a design system. It also brings back an item that someone deleted. |
 
 ### Other tools for documents
 
@@ -60,7 +59,7 @@ Documents (the pages of the Artifacts place) and design systems are both artifac
 | `search_pages` | Finds the documents and design systems that hold given words, best first. |
 | `export_page` | Makes a Word file or a PDF file of one document, and gives it to the person with a download button in the chat. |
 | `show_in_chat` | Shows a document as a card in the open chat. |
-| `add_skill` | Puts a skill that the agent made in Catervas Skills & Connectors, with all its files. It gives the skill to no agent, and it never replaces a skill that is there already. |
+| `add_skill` | Puts a skill that the agent made in Catervas Skills, with all its files. It gives the skill to no agent, and it never replaces a skill that is there already. Agents of other workspaces do not see the skill until you give it to them. |
 | `add_knowledge` | Writes down a fact about the workspace or its people, such as where something is, in a guide of the Context center. A lesson about a project's code goes to `propose_context_change` instead. |
 | `list_guides` | Lists the guides of the [Context center](./context-center.md#guides): the pages for agents, with the first line of each and whether it is append-only. |
 | `create_guide` | Makes a guide: a page for agents, such as rules, a code map, a runbook or a decision log. It can be append-only. |
@@ -115,7 +114,7 @@ Each conversation is a thread. The agent records each request of the person, and
 | `no_new_request` | Says that the person's newest message asks for nothing new, such as "thanks". |
 | `read_requests` | Reads the thread's requests, their states and results, and whether the thread is settled. |
 | `link_pull_request` | Links a pull request to a request by hand, only when Catervas did not find it by itself. |
-| `hand_to_agent` | Gives a piece of work to another agent of the workspace. Catervas opens a new thread in that agent with the work as its request, and gives the result back to the first thread once the new thread is settled. A handed thread cannot hand work on again, and at most five handed threads can be open in a workspace at once. |
+| `hand_to_agent` | Gives a piece of work to another agent of the workspace. Catervas opens a new thread in that agent with the work as its request, and gives the result back to the first thread once the new thread is settled. A handed thread cannot hand work on again, and at most five handed threads can be open in a workspace at once. When an agent in a container gives work to an agent on your computer, Catervas asks you first. |
 
 ### Jobs
 

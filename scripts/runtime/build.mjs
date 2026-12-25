@@ -6,7 +6,7 @@
 //   node/    the official Node.js, checked against the SHA-256 in node.json
 //   app/     Catervas, already built, with its libraries at the versions of pnpm-lock.yaml
 //   bin/     the `catervas` command
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -80,12 +80,13 @@ if (process.env.CATERVAS_PACKED !== "yes") execFileSync(process.execPath, [path.
 execFileSync("tar", ["-xzf", packed, "-C", stage, "--strip-components", "1", "package/THIRD_PARTY_NOTICES.md"]);
 
 // The helper programs that connect Catervas to Claude Code and Codex, at the versions and checksums of the lock files
-// in helpers/. A package whose licence does not let others hand it out stays out. Catervas fetches it from its makers.
+// in packages/adapters/assets/helpers/. A package whose licence does not let others hand it out stays out. Catervas fetches it from its makers.
 const FREE = /^\(?(MIT|ISC|Apache-2\.0|BSD-2-Clause|BSD-3-Clause|0BSD|BlueOak-1\.0\.0|Unlicense|CC0-1\.0)( (OR|AND) [\w.-]+)*\)?$/;
-for (const helper of fs.readdirSync(path.join(here, "helpers"))) {
+const locked = path.join(root, "packages", "adapters", "assets", "helpers");
+for (const helper of fs.readdirSync(locked)) {
   const work = path.join(release, "helpers", helper);
   fs.rmSync(work, { recursive: true, force: true });
-  fs.cpSync(path.join(here, "helpers", helper), work, { recursive: true });
+  fs.cpSync(path.join(locked, helper), work, { recursive: true });
   execFileSync(path.join(stage, "node", "bin", "npm"), ["ci", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: work, stdio: "inherit" });
   const [[name, helperVersion]] = Object.entries(read(path.join(work, "package.json")).dependencies);
   const lock = read(path.join(work, "package-lock.json")).packages;
@@ -136,9 +137,16 @@ fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }
 if (!fs.existsSync(path.join(stage, "cache"))) throw new Error("Node.js kept no prepared code.");
 
 const file = path.join(release, `catervas-runtime-${version}-${target}.tar.gz`);
-execFileSync("tar", ["-czf", file, "-C", stage, "node", "app", "bin", "cache", "helpers", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"], {
-  env: { ...process.env, GZIP: "-9", COPYFILE_DISABLE: "1" },
-});
+const parts = ["node", "app", "bin", "cache", "helpers", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"];
+if (spawnSync("pigz", ["--version"]).status === 0) {
+  // The same format and size, made on every core at once.
+  const plain = `${file}.tar`;
+  execFileSync("tar", ["-cf", plain, "-C", stage, ...parts], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+  const to = fs.openSync(file, "w");
+  execFileSync("pigz", ["-9", "-c", plain], { stdio: ["ignore", to, "inherit"] });
+  fs.closeSync(to);
+  fs.rmSync(plain);
+} else execFileSync("tar", ["-czf", file, "-C", stage, ...parts], { env: { ...process.env, GZIP: "-9", COPYFILE_DISABLE: "1" } });
 const about = { version, target, node: node.version, sha256: sha256(file), bytes: fs.statSync(file).size };
 fs.writeFileSync(`${file}.json`, `${JSON.stringify(about, null, 2)}\n`);
 console.log(`${file}\n${JSON.stringify(about)}`);

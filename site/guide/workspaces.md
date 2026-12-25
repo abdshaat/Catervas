@@ -1,14 +1,14 @@
 # Workspaces
 
-A **workspace** keeps the work for one project in a place of its own. It holds the project's GitHub account, its connectors with their sign-ins, its skills, its files and its history. Nothing crosses from one workspace to another. The agents of a workspace use everything that the workspace holds. You sign in once, on the workspace, and then its agents are signed in.
+A **workspace** keeps the work for one project in a place of its own. It holds the project's GitHub account, its skills, its agents, its files and its history. Nothing crosses from one workspace to another. The agents of a workspace use everything that the workspace holds. You sign in to GitHub once, on the workspace, and then its agents are signed in. Each agent keeps its own connections to other services, such as Notion.
 
 ## Several agents in one workspace
 
 A workspace can hold several agents that you talk to. For example, on your own computer you can add a Codex agent beside a Claude Code agent and talk to each one in its own chat. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them.
 
-The agents of a workspace share its pages, threads, guides and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connectors, conversations and folder. The skills and connectors that you give to the whole workspace go to every agent in it.
+The agents of a workspace share its pages, threads, guides and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connections to services, conversations and folder. The skills that you give to the whole workspace go to every agent in it.
 
-The agents work independently. Catervas does not make them a team, and they do not send messages to each other. Each agent sees which threads of the workspace are not settled, so that it does not ask you the same question again.
+The agents work independently. An agent can give another agent in the workspace a task. Catervas opens a separate thread for the task and returns the result to the first thread. Each agent sees which threads of the workspace are not settled, so that it does not ask you the same question again.
 
 To change the agent program of a workspace, add a new agent on the program that you want. Then delete the old agent. You can talk to the new agent the whole time.
 
@@ -19,7 +19,7 @@ The workspace switcher is at the top of the sidebar, and it shows the name of th
 1. **Name**: the name of the workspace.
 2. **Colour**: the colour of the workspace's tile and of its agents' tufts. The card first offers the colour that the fewest workspaces have. Two workspaces can have the same colour. You can change the colour later in the workspace's **Settings**, under **General**.
 3. **What it is for**: Software product, Financial management, Content generation, Marketing, Client work or Something else. The first four start the workspace as a ready-made space. Client work and Something else start an empty workspace. The section "Ready-made spaces" below describes the spaces.
-4. **Its agent**: Claude Code, Codex or **No agent for now**. If neither program is on your computer, the card offers to install one.
+4. **Its agent**: **Claude Code**, **Codex**, **Gemini** or **No agent for now**. If you need the program, choose **Install**.
 
 Press **Make workspace**. If Catervas refuses the name, the card says why. On your own computer, two workspaces cannot have the same name. Press **Cancel** or Escape to close the card.
 
@@ -48,11 +48,11 @@ A ready-made space starts a workspace set up for one kind of work, so that it is
 | **Content generation** | Content brief, Style guide | Writing | Weekly content ideas, Mondays at 09:00 |
 | **Marketing** | Marketing brief, Brand voice | Marketing | Weekly content plan, Mondays at 09:00 |
 
-Fill in the starter pages with the agent first, because the agent reads them before it works. The workspace's agent gets the connectors and skills of one ready-made set from **Catervas Skills & Connectors** that work without a sign-in. You can add the rest of the set from **Catervas Skills & Connectors**.
+Fill in the starter pages with the agent first, because the agent reads them before it works. The workspace's agent gets the skills of one ready-made set from **Catervas Skills**. You can add more from there.
 
 The job is switched off. It does nothing until you switch it on in **Schedule**. You can change its time and its words first. A workspace with no agent gets the pages, but no ready-made set and no job.
 
-To connect GitHub, add connectors and add skills for everything inside the workspace, open **Settings** in the sidebar. Then choose **Shared access**.
+To connect GitHub and add skills for everything inside the workspace, open **Settings** in the sidebar. Then choose **Shared access**.
 
 Catervas shows one workspace at a time. To move to another workspace, open the switcher and pick it. Then the sidebar and the page change to that workspace. A pink dot on the switcher means that an agent in another workspace waits for you, and the menu shows which one. Agents that belong to no workspace show in the menu as **Agents in no workspace**. Catervas opens on the Home of the workspace that you looked at last.
 
@@ -65,7 +65,7 @@ The sidebar on the left holds every place of Catervas. From the top down, it has
 - **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New thread** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent. When that agent is stopped, **New thread** starts it first.
 - **The places**, always in this order: **Home**, **Waiting on you**, **Settled**, **[Artifacts](/guide/artifacts)** and **Schedule**. **Waiting on you** shows a pink count: the number of unsettled threads in the workspace. **Settled** lists the threads that are finished. [Threads](/guide/threads) explains both. **Schedule** shows the number of jobs.
 - **Agents**, with a row for each agent of the workspace.
-- **At the foot**: **First steps** while the checklist is on, then **Catervas Skills & Connectors**, **Settings** and your own row, with your initial, your name and your email.
+- **At the foot**: **First steps** while the checklist is on, then **Catervas Skills**, **Settings** and your own row, with your initial, your name and your email.
 
 The sidebar does not show a place that this Catervas does not offer. For agents in no workspace, only **Home** and **Waiting on you** show.
 
@@ -102,7 +102,7 @@ Press **Settings** at the foot of the sidebar, or **Workspace settings** in the 
 - **Goal**: the workspace's goal, which the section "Give the workspace's agent a goal" below describes
 - **Context**: the [Context center](/guide/context-center)
 - **Members**: the people of the workspace, only where several people share it
-- **Shared access**: the GitHub account, connectors and skills of the whole workspace, where this Catervas offers it
+- **Shared access**: the GitHub account and skills of the whole workspace, where this Catervas offers it
 - **Activity**: what the workspace's agents did.
 
 Under the heading **Catervas** come the parts for the whole of Catervas: **Appearance**, **Accounts**, **Loops**, **Backups**, **Setup check**, **Voice typing** and **Discord**. Each part shows only where this Catervas offers it. [Settings for all of Catervas](/guide/settings) describes them. On a phone, these parts also show as a row at the top of the page.
@@ -111,7 +111,7 @@ Under the heading **Catervas** come the parts for the whole of Catervas: **Appea
 
 Every screen has one thin bar at the top. In a place of a workspace, the bar shows the workspace's name, then **›** and the place, such as "Catervas › Pages". At its right end are GitHub's **Connect** button and the workspace's **⋯** menu. When the workspace has a GitHub account, the account's name shows in place of **Connect**. On **Home**, the bar also shows the model use of this month.
 
-An agent's bar shows its Cato, its name and its state, such as **Ready** or **Stopped**. A phone does not show the state. On the **Chat** tab, the bar also shows the name of the open conversation. Press this name to see the agent's other conversations or to search them. The buttons beside it start a new conversation and show the progress panel. Then come the agent's parts as small tabs: **Chat**, **Connectors**, **Skills**, **Loops** and **Customize**. An agent on Claude Code also has **Claude Connectors**, and an agent on Codex has **ChatGPT Connectors**. On a screen narrower than 1280 pixels, the tabs show only their symbols. On the **Chat** tab, some tabs of an agent on Claude Code show only their symbols on a wider screen too. **Start** or **Stop** is at the right end. To see the agent's program, point at its Cato. The agent's **⋯** menu also opens its **Terminal**, where this Catervas offers it.
+An agent's bar shows its Cato, its name and its state, such as **Ready** or **Stopped**. A phone does not show the state. On the **Chat** tab, the bar also shows the name of the open conversation. Press this name to see the agent's other conversations or to search them. The buttons beside it start a new conversation and show the progress panel. Then come the agent's parts as small tabs: **Chat**, **Skills**, **Loops** and **Customize**. An agent on Claude Code also has **Claude Connectors**, and an agent on Codex has **ChatGPT Connectors**. On a screen narrower than 1280 pixels, the tabs show only their symbols. On the **Chat** tab, some tabs of an agent on Claude Code show only their symbols on a wider screen too. **Start** or **Stop** is at the right end. To see the agent's program, point at its Cato. The agent's **⋯** menu also opens its **Terminal**, where this Catervas offers it.
 
 ### On a phone
 
@@ -172,10 +172,10 @@ The sidebar lists the workspace's agents under the heading **Agents**. Press the
 
 - the agent's name, and what it does now
 - its agent program
-- how many connectors and skills it can use
+- how many skills it can use
 - the ready-made sets that it has, such as Writing or Research
 
-If an agent has no sets, its row shows **Add a set**. **Add a set** opens the ready-made sets at the top of **Catervas Skills & Connectors**. Press an agent to open its chat.
+If an agent has no sets, its row shows **Add a set**. **Add a set** opens the ready-made sets at the top of **Catervas Skills**. Press an agent to open its chat.
 
 ## The workspace's Home
 
@@ -189,7 +189,7 @@ To send a message to an agent from Home, do these steps:
 
 The message opens a new thread with that agent, and Catervas takes you to it. If the agent is stopped, Catervas starts it first, which takes a few seconds. The box offers the agent that you chose last time.
 
-To give the agent files with your message, drag them from your computer anywhere onto the page. Or press the **+** button in the box and choose them. While you hold files over the page, a dashed frame says which agent they will go to. Each file shows above your words, and the message goes after all the files arrive.
+To give the agent files with your message, drag them from your computer anywhere onto the page. Or press the **+** button in the box and choose them. You can also copy a picture, such as a screenshot, and press Ctrl+V. While you hold files over the page, a dashed frame says which agent they will go to. Each file shows above your words, and the message goes after all the files arrive.
 
 You can send files without words. The files are the same kinds that a chat accepts, listed in [Giving an agent a file](/guide/chat-and-approvals#giving-an-agent-a-file). If you choose another agent after you attach files, the files go to that agent instead.
 
@@ -209,7 +209,7 @@ The **Customise** button (the sliders symbol), above the cards, removes a card f
 - **Artifacts** shows the five artifacts that changed most recently, newest change first. A new artifact counts as changed when someone makes it. An old one moves to the top when you or an agent edits it. Each row shows its kind and when it was made or changed. A page shows its own emoji when it has one. Press one to open it. **Open all** opens the Artifacts place, with every artifact of the workspace. [Artifacts](/guide/artifacts) describes this place.
 - **Coming up on the schedule** lists the workspace's jobs, soonest wake-up first, with how each last run went. Press one to open it in **Schedule**. The section "Schedule" below describes this place.
 - **Agents** lists every agent in the workspace with what it does now, and **See all** opens the full list of agents. A workspace can have more than four agents. Then a thin bar above the list shows how many agents are in each state: waiting for you, working, ready or stopped.
-- **Shared access** summarises the GitHub account, connectors and skills that the workspace shares. **Manage** opens the full controls.
+- **Shared access** summarises the GitHub account and skills that the workspace shares. **Manage** opens the full controls.
 - **Pinned** keeps what you open often. To add an artifact, choose **Pin to Home** in its **⋯** menu, or ask an agent to pin it. To add a link to any website, press **Pin a link**. To remove a pin, point at it and press its pin mark. The workspace keeps the pinned artifacts, so every browser shows them. This browser keeps the links. If the **Pinned** card is off, Catervas puts it on Home when you or an agent pins an artifact.
 
 Your choice holds for every workspace and stays after Catervas restarts.
@@ -243,14 +243,14 @@ You cannot move an existing agent into a workspace, take it out of one or move i
 | What | For an agent in a workspace |
 | --- | --- |
 | GitHub account, and the name on its commits | Its own account if it has one, otherwise the workspace's |
-| Connectors, with their keys and sign-ins | Its own, plus the workspace's. Where both have a connector of the same name, the agent uses its own |
+| Connections to services, such as Notion | Its own only. The agent program keeps them in the agent's own folder |
 | Skills | Its own, plus the workspace's |
 | Project folder, conversations, agent program and its options | The agent's own alone |
 | The account behind the agent program | The agent's own choice |
 
 In an agent's Settings, everything that comes from the workspace shows the workspace's name. You change these items in the workspace's own **Settings**, such as **Shared access**.
 
-One agent can reach a service as a different account from the rest of the workspace. To do this, add the same connector in that agent's own Settings. Then sign in there. Only that agent uses this connector.
+Each agent connects services itself, so two agents can use the same service with two different accounts. See [Connect a service](/guide/connectors-and-skills#connect-a-service).
 
 ## Schedule
 
@@ -311,9 +311,7 @@ Changes wait in a bar at the bottom, **You changed this job**, until you press *
 - **Wakes up**: every day, weekdays, weekends, one day of the week or days you choose, and a time. Times are on the clock of the computer that Catervas runs on. A job made only of code steps can also wake every few minutes.
 - **Effort**: how hard the agent thinks on each step, where its program offers a choice. The line under it says what the chosen level means. **Low** is the default and suits most jobs. A higher level thinks longer, so each run takes longer and costs more. This setting is for the job only, and the agent's own conversations keep their own setting. When the agent's program has no effort setting, the panel says so.
 - **Model**: which model the job's runs use. **Same as the agent** is the default. The other choices are the models that the agent's program offers. When you change **Runs as**, the list changes at once. If the new agent does not list the selected model, the job uses **Same as the agent**. The models appear after the agent's first conversation. Like the effort, the model is for the job only.
-- **Only for this job**: connectors and skills from **Catervas Skills & Connectors** that the job's runs get, on top of the agent's own. Choose them from **Add a connector or skill…**. Each run gets them when it begins and loses them when it ends. So the agent's ordinary chats never see them. As a result, the cost of a paid connector, such as a search service, stays with this one job.
-
-  If a connector needs a key, it asks for the key here after you save the job. Catervas keeps the key for this job alone. You can give a connector that you sign in to through the browser only to an agent, not to a job.
+- **Only for this job**: skills from **Catervas Skills** that the job's runs get, on top of the agent's own. Each run gets them when it begins and loses them when it ends. So the agent's ordinary chats never see them. For services, a run uses the connections of the job's agent.
 
 **Runs** starts with how many of the job's runs ended well and how long one run usually takes. A bar for each of the last 14 runs shows its length, red for a run that failed. Under them, the newest five runs show how each one ended, when, and how long it took. **Show all** shows the rest. Press a run to open its conversation. Each run is a thread of its own, and [Threads](/guide/threads#jobs-and-loops) tells when a run counts as settled.
 
@@ -334,6 +332,8 @@ Catervas looks for new comments once a minute. The new comments on one pull requ
 
 - Only a comment from the repository's owner, a member of the organisation that owns it, or a person invited to work on it wakes the job. On a public repository anyone can comment, and a stranger's comment starts no run.
 - A comment from the workspace's own GitHub account never wakes the job. The workspace's agents comment as that account, so one run cannot start the next one. If you comment as the same account, your comment starts no run either.
+
+If the agent uses your Claude or ChatGPT plan, the comments of other people use that plan. This can break the maker's rules. See [Risks for your account](/guide/signing-in#risks-for-your-account).
 
 Comments made while Catervas is off start no run. A job starts at most 20 runs in an hour, and one run at a time.
 
@@ -377,7 +377,7 @@ The agent has no chat of its own. While a run goes, the run's conversation shows
 
 The agent's past runs are on its **Schedule** tab, under each job's **Runs**. To chat with the agent again, switch **Only run jobs** off in its settings, or press **Chat with** on its chat page.
 
-A good use is an agent with paid connectors that only one job needs. An example is a "skills researcher" that searches the web once a week. Give the connectors to the job under **Only for this job**, and their cost stays with that job.
+If only one job needs a paid service, such as a search service, make a separate agent for that job. Connect the service to that agent only.
 
 ### Making a job
 
@@ -426,6 +426,9 @@ A few things to know:
 - **Catervas must be running at the wake-up time.** If the computer was off or asleep, the job runs once when Catervas is back, if the wake-up is less than twelve hours old. Catervas lists an older wake-up as **Missed**.
 - **One run at a time.** While a run of a job still goes or waits for your answer, Catervas lists the job's next wake-up as **Skipped**. An agent with two jobs does them one after the other.
 - **A run has limits**: 30 steps in one pass, 20 passes, and 4 hours of the agent's work. Time spent waiting for you does not count. When a run reaches a limit, Catervas stops it. The run then says which limit it reached.
+- **A run waits for a usage limit.** When the agent's plan is at its limit, the run waits for the reset and then goes on with the same step. The Schedule says from what time. If the agent has another key that is ready, the run goes on with that key at once. The run ends with the reason in these cases: the reset is more than twelve hours away, the model's maker names no time, or one step meets a limit three times in a row. It also ends if **Continue after reset** or the agent's **Continue after a limit** is off.
+- **You can give the job to another agent.** If a run waits for the agent before, that run ends. Press **Run now** to start the job with the new agent. If the new agent does not offer the job's model, the run uses the agent's own model.
+- **When you delete the conversation of a run, the run stays in the list** with its result, but nothing opens the conversation any more.
 - **A job that has something to fix does not run**, even when it is switched on. Its page says what to fix.
 - **Jobs that were set up before Catervas could run them are switched off.** Switch each one on in the **Schedule** list.
 - **Changing a job does not change a run that is already going.** The run finishes with the steps it began with.
@@ -434,13 +437,13 @@ Only agents in a workspace can make jobs this way.
 
 ## Artifacts
 
-A workspace can also hold artifacts that you and its agents share: pages and design systems. Artifacts can sit inside each other, as in Notion. Catervas keeps every change to a page as a version. To add an artifact, press **Artifacts** in the sidebar, then **New artifact**. [Artifacts](/guide/artifacts) explains how they work.
+A workspace can also hold artifacts that you and its agents share: pages, sheets and design systems. Artifacts can sit inside each other, as in Notion. Catervas keeps every change to a page as a version. To add an artifact, press **Artifacts** in the sidebar, then **New artifact**. [Artifacts](/guide/artifacts) explains how they work.
 
 ## When a change takes effect
 
-- When you sign a workspace's connector in or out, or change its GitHub account, the change works at once for every agent in the workspace. This includes the agents that run now.
-- A new connector or a finished sign-in restarts the agents that run, without your help. A task in progress continues after the restart.
-- When you remove a connector, or add or remove a skill, the change takes effect the next time each agent starts. The page offers **Restart now** for the agents that run.
+- When you change the GitHub account of a workspace, the change works at once for every agent in the workspace. This includes the agents that run now.
+- When an agent connects a service itself, the new tools are there in its next thread.
+- When you add or remove a skill, the change takes effect the next time each agent starts. The page offers **Restart now** for the agents that run.
 
 ## What the workspace's agents did
 
@@ -450,12 +453,12 @@ The record notes these actions:
 
 - a page that an agent made or changed, with **Open** to see it;
 - a job that an agent made or changed, a question that it asked you, and a file that it gave you;
-- each use of an outside service's tool, such as Notion, with the account that the agent used;
+- each use of an outside service's tool, such as Notion;
 - each push to GitHub and each pull request that an agent opened, with the GitHub account that it used.
 
 When an agent changes a page, the entry also shows **Before the change**. This button opens the page's version from just before that change, so that you can compare it with the page now.
 
-For an outside service, the record names the account that the service gave when you signed in, such as an email address. Some services, and connectors that use a key, do not say whose account it is. Their entries name the service but no account. A sign-in made before 6 December 2026 also names no account until you sign in again.
+For an outside service, the record names the service but not the account, because the agent program keeps the sign-in. Entries from before 25 December 2026 can also name the account.
 
 When an agent only reads, the record notes nothing. You can show the record to a client, as proof that the workspace's agent worked only with this workspace's own pages and accounts. Each workspace keeps its newest 5,000 entries.
 
@@ -469,8 +472,8 @@ When the work for a client ends, you can give the client everything in the works
 
 If the workspace holds a very large amount of text in its pages and their versions, or more files than one zip file can hold, Catervas does not make the zip file. Then the download fails in your browser. Delete pages and files that the workspace no longer needs, and try again.
 
-Warning: Download the zip file before you close the workspace. Closing deletes the workspace's agents, with their folders, connectors, keys and sign-ins, and then the workspace itself. Catervas keeps nothing of it.
+Warning: Download the zip file before you close the workspace. Closing deletes the workspace's agents, with their folders, connections, keys and sign-ins, and then the workspace itself. Catervas keeps nothing of it.
 
 ## Deleting a workspace
 
-You can delete a workspace only when it has no agents in it. If it still has agents, Catervas lists them, and you delete those first. When you then delete the workspace, Catervas removes its pages, connectors, keys, sign-ins and skills for good. Catervas asks first, and the question lists what the workspace holds. When it holds pages, you type the workspace's name to confirm.
+You can delete a workspace only when it has no agents in it. If it still has agents, Catervas lists them, and you delete those first. When you then delete the workspace, Catervas removes its pages, keys, sign-ins and skills for good. Catervas asks first, and the question lists what the workspace holds. When it holds pages, you type the workspace's name to confirm.

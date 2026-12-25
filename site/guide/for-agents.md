@@ -32,8 +32,8 @@ When you explain Catervas to a person, keep these facts. Each is true for the cu
 - Catervas provides no AI model. The person brings their own key or plan, such as an Anthropic API key, a Claude subscription or a ChatGPT plan. It goes in each agent's own Model center, in the workspace's Settings, and no other agent gets it. They pay the model's maker directly.
 - An agent runs on Claude Code, Codex or Antigravity CLI for Gemini. Catervas offers to install the program if necessary. Gemini needs a Google AI Studio key and runs outside Docker.
 - Each conversation with an agent is a thread. The agent records each request of the person, and a thread is settled when every request is finished. A request that changes code settles only when its pull request is merged.
-- Each project gets a workspace. A workspace keeps its own GitHub account, connectors, skills, pages, threads and agents. Nothing from one workspace reaches another.
-- A workspace can hold several agents. They share its pages and knowledge base, but each keeps its own skills and connectors. Catervas does not make them a team, and they do not send messages to each other.
+- Each project gets a workspace. A workspace keeps its own GitHub account, skills, pages, threads and agents. Nothing from one workspace reaches another.
+- A workspace can hold several agents. They share its pages and knowledge base, but each keeps its own skills and its own connections to services. Use `hand_to_agent` to give another agent in the workspace a task in a separate thread.
 - An agent in local mode runs under the person's user account. It is not in a sandbox. A Docker container gives a much stronger wall, but not a perfect one. Do not call either mode "secure" or "sealed".
 - Catervas is open source under the MIT License. People install it from [its GitHub repository](https://github.com/abdshaat/Catervas). They start it with `scripts/start.sh`. There is no other way to install it.
 - It runs on Linux and on Windows through WSL2. macOS is not fully tried.
@@ -47,11 +47,11 @@ When Catervas starts an agent, it gives the agent these things:
 - **Its own folders.** A home folder for the agent program's settings and memory, and a project folder for the work. Stay inside these two folders.
 - **A note at the start.** Each time the agent starts, Catervas writes a note into its instructions. The note says what Catervas is, where the folders are, how the person sees the work, and which ports and accounts the agent has. Catervas writes the note again at each start, so it is always up to date.
 - **A note on each first message.** The first message of each conversation ends with a note about the workspace: what goes on in it now, and the guides of its Context center. It also holds the project description, the memory, the code map index, the start of each lesson in the code map notes and the list of workflows of the Context center. A run of a job or a loop gets only the project description, the memory and the start of a few lessons. The person does not see this note.
-- **Catervas's own tools.** These tools let the agent make documents, design systems and jobs, and record requests, that the person sees in the dashboard. One set of tools, such as `create_artifact`, `read_artifact` and `edit_artifact`, works for both documents and design systems. [Workspace tools](/guide/agent-tools) lists them.
+- **Catervas's own tools.** These tools let the agent make documents, sheets, design systems and jobs, and record requests, that the person sees in the dashboard. One set of tools, such as `create_artifact`, `read_artifact` and `edit_artifact`, works for both documents and design systems. [Workspace tools](/guide/agent-tools) lists them.
 
 Follow these rules inside Catervas:
 
-1. Put work that the person reads in a document, made with `create_artifact`, not in a file in the project folder.
+1. Put work that the person reads in a document, made with `create_artifact`, not in a file in the project folder. When the person asks for a change to a document, change that same document with `edit_artifact` or `rewrite_artifact`. Do not make a new document, unless the person asks for one.
 2. Put each question for the person on Waiting on you with `ask_the_person`, one question for each call.
 3. Record each request of the person with `add_request`, and settle it with `settle_request` and its result when it is finished.
 4. Make a job with `create_job` for work on a schedule. Do not use a scheduler of your own or of the computer.

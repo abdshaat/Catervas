@@ -1,19 +1,13 @@
 /**
- * Ecosystems: ready-made bundles of connectors and skills from the library,
- * one for each kind of work, that a person gives to an agent in one step.
+ * Ecosystems: ready-made bundles of skills from the library, one for each kind
+ * of work, that a person gives to an agent in one step, with instructions that
+ * tell the agent what it is for.
  *
- * Each bundle names connectors from CATALOG and skills from the ready-made
- * skills, and nothing else; test/ecosystems.test.ts checks that every name is
- * still in the library. The core part is ticked when the person opens the
- * bundle, and the optional part is left for them to tick, because it depends on
- * which services they already use.
- *
- * Every connector in the core part works the moment it is given: it needs no
- * sign-in, no key and no account, so an agent with only the core part can do
- * the bundle's work at once. A service that needs the person's own account,
- * often a paid one, is in the optional part, and the screen says so beside it.
- * A test checks this, because a bundle whose ticked parts sit unused until
- * someone signs in looks complete but does nothing.
+ * Each bundle names ready-made skills and nothing else; test/ecosystems.test.ts
+ * checks that every name is still in the library. The core part is ticked when
+ * the person opens the bundle, and the optional part is left for them to tick.
+ * Services are not part of a bundle: the agent connects them itself, through
+ * its own program (see briefing.ts).
  *
  * The four file skills (pdf, docx, xlsx, pptx) are left out: every agent has them.
  */
@@ -31,17 +25,7 @@ export interface Ecosystem {
    * a heading of its own, so that the agent knows what it is for.
    */
   instructions: string;
-  connectors: { core: string[]; optional: string[] };
   skills: { core: string[]; optional: string[] };
-}
-
-/**
- * An ecosystem as a host lists it in `GET /api/ecosystems`. A host that cannot give some of its parts yet, as the
- * cloud cannot run a program that needs uv, names each such part with why, in words for the person; the screen
- * shows it unticked with those words, and the host refuses it if it is sent anyway.
- */
-export interface EcosystemOffer extends Ecosystem {
-  notHere?: { connectors: Record<string, string>; skills: Record<string, string> };
 }
 
 export const ECOSYSTEMS: Ecosystem[] = [
@@ -53,37 +37,11 @@ export const ECOSYSTEMS: Ecosystem[] = [
     instructions: [
       "You are a marketing agent. Plan before you write, write for one reader, and check every piece against the brand.",
       "Make slides and decks as PowerPoint files with the pptx skill, hand each over with give_file, and say in each reply what you made.",
-      "Use an outside service for pictures or video, such as Canva or Replicate, only when you have its connector signed in and the person asked for it; otherwise write the words, describe the picture, or write the script and the shot list.",
+      "Use an outside service for pictures or video, such as Canva or Replicate, only when you are connected to it and the person asked for it; otherwise write the words, describe the picture, or write the script and the shot list.",
       "Never publish, send or spend money without the person's go-ahead: write drafts, and leave new campaigns paused.",
       "Ask before you install a program on the computer, such as ffmpeg or a browser for recording.",
       "Before each piece of work, open the skill that matches it with your Skill tool and follow it: social for a post, image for a picture, video for a video or its script, copywriting for a page or an advert, email-sequence for emails and campaign-plan for a campaign.",
     ].join("\n"),
-    connectors: {
-      core: ["exa", "fetch", "markitdown"],
-      optional: [
-        "canva",
-        "replicate",
-        "cloudinary",
-        "buffer",
-        "semrush",
-        "elevenlabs",
-        "hootsuite",
-        "meta-ads",
-        "klaviyo",
-        "brevo",
-        "customerio",
-        "resend",
-        "wordpress",
-        "webflow",
-        "framer",
-        "wix",
-        "posthog",
-        "mixpanel",
-        "bitly",
-        "apify",
-        "huggingface",
-      ],
-    },
     skills: {
       core: [
         "content-strategy",
@@ -127,29 +85,6 @@ export const ECOSYSTEMS: Ecosystem[] = [
       "Check your work by running it before you say it is done, and change code only through pull requests.",
       "Before you change code, open the skill test-driven-development with your Skill tool and follow it; for a bug, open systematic-debugging first; and before you say the work is done, open verification-before-completion.",
     ].join("\n"),
-    connectors: {
-      core: ["context7", "deepwiki", "grep", "git", "playwright", "chrome-devtools"],
-      optional: [
-        "sentry",
-        "linear",
-        "atlassian",
-        "gitlab",
-        "vercel",
-        "netlify",
-        "cloudflare",
-        "railway",
-        "flyio",
-        "supabase",
-        "neon",
-        "dbhub",
-        "semgrep",
-        "posthog",
-        "postman",
-        "circleci",
-        "buildkite",
-        "shadcn",
-      ],
-    },
     skills: {
       core: [
         "writing-plans",
@@ -199,10 +134,6 @@ export const ECOSYSTEMS: Ecosystem[] = [
       "Write in Catervas pages unless you are asked for another place.",
       "Before you write, open the skill that matches the piece with your Skill tool and follow it: doc-coauthoring for a long document and bluf for a short one. Before you hand in a draft, open avoid-ai-writing and copy-editing.",
     ].join("\n"),
-    connectors: {
-      core: ["fetch", "markitdown", "exa"],
-      optional: ["notion", "gitbook", "wordpress", "webflow", "contentful", "sanity", "dropbox", "granola", "gamma"],
-    },
     skills: {
       core: [
         "doc-coauthoring",
@@ -240,20 +171,6 @@ export const ECOSYSTEMS: Ecosystem[] = [
       "Say how sure you are of each finding, and link every finding to its evidence.",
       "Before you start on a research question, open the skill research with your Skill tool and follow it. Open fact-checking-explainers before you state a finding, and build-evidence-map when your sources disagree.",
     ].join("\n"),
-    connectors: {
-      core: ["exa", "fetch", "markitdown", "deepwiki", "wolfram", "sequential-thinking", "memory"],
-      optional: [
-        "tavily",
-        "huggingface",
-        "firecrawl",
-        "perplexity",
-        "brave-search",
-        "apify",
-        "microsoft-learn",
-        "aws-knowledge",
-        "notion",
-      ],
-    },
     skills: {
       core: [
         "research",
@@ -298,10 +215,6 @@ export const ECOSYSTEMS: Ecosystem[] = [
       "You are not a licensed accountant. Pass tax questions, and whether a cost passed on to a client counts as the firm's own revenue, to the person's accountant with the figures ready.",
       "Before each piece of work, open the skill that matches it with your Skill tool and follow it: billing-run for invoicing, invoice-chase for late payers, close-management, reconciliation and journal-entry for the month-end close, unbilled-work-and-retainers for work not yet billed and retainers, project-profitability for margins and utilization, pass-through-costs for costs billed back to clients, contractor-payments for freelancers, and cash-flow-snapshot for a cash forecast.",
     ].join("\n"),
-    connectors: {
-      core: ["fetch", "markitdown", "exa"],
-      optional: ["harvest", "quickbooks", "stripe", "paypal", "square", "mercury", "ramp", "expensify", "airtable", "notion"],
-    },
     skills: {
       core: [
         "billing-run",
@@ -336,18 +249,11 @@ export const ECOSYSTEMS: Ecosystem[] = [
  * plain words for an ecosystem that does not exist or a part it does not offer. Used by every host, so that each
  * refuses the same things in the same words.
  */
-export function chosenEcosystem(ecosystemId: string, chosen: { connectors: string[]; skills: string[] }): Ecosystem {
+export function chosenEcosystem(ecosystemId: string, chosen: { skills: string[] }): Ecosystem {
   const ecosystem = ECOSYSTEMS.find((each) => each.id === ecosystemId);
   if (!ecosystem) throw new CatervasError(404, `There is no ecosystem named "${ecosystemId}".`);
-  const offered = {
-    connectors: [...ecosystem.connectors.core, ...ecosystem.connectors.optional],
-    skills: [...ecosystem.skills.core, ...ecosystem.skills.optional],
-  };
-  const strayConnector = chosen.connectors.find((name) => !offered.connectors.includes(name));
-  if (strayConnector) {
-    throw new CatervasError(400, `The ${ecosystem.title} ecosystem has no connector named "${strayConnector}".`);
-  }
-  const straySkill = chosen.skills.find((name) => !offered.skills.includes(name));
+  const offered = [...ecosystem.skills.core, ...ecosystem.skills.optional];
+  const straySkill = chosen.skills.find((name) => !offered.includes(name));
   if (straySkill) throw new CatervasError(400, `The ${ecosystem.title} ecosystem has no skill named "${straySkill}".`);
   return ecosystem;
 }

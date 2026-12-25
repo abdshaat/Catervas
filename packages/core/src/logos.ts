@@ -242,40 +242,7 @@ for (const logo of TECH_LOGOS) {
   }
 }
 
-/** The ids of every logo, in the order the chooser lists them. */
-export const LOGO_IDS: readonly string[] = TECH_LOGOS.map((logo) => logo.id);
-
 /** The logo a word names, by its id, its name or another way of writing it, such as "k8s" for Kubernetes. */
 export function findLogo(word: string): TechLogo | null {
   return BY_WORD.get(squash(word)) ?? null;
-}
-
-/** The logos whose ids or names come closest to a word that names none, for an agent to choose from. */
-export function nearestLogos(word: string, count = 5): string[] {
-  const asked = squash(word);
-  if (asked === "") return [];
-  const score = (logo: TechLogo): number => {
-    const words = [logo.id, logo.name, ...(logo.aliases ?? [])].map(squash);
-    if (words.some((each) => each.startsWith(asked) || asked.startsWith(each))) return 0;
-    if (words.some((each) => each.includes(asked) || asked.includes(each))) return 1;
-    return 2 + Math.min(...words.map((each) => distance(each, asked)));
-  };
-  return TECH_LOGOS.map((logo) => ({ id: logo.id, score: score(logo) }))
-    .filter((each) => each.score <= 4)
-    .sort((a, b) => a.score - b.score)
-    .slice(0, count)
-    .map((each) => each.id);
-}
-
-/** How many letters must change to turn one word into the other. */
-function distance(a: string, b: string): number {
-  let row = Array.from({ length: b.length + 1 }, (_, at) => at);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) {
-      next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
-    }
-    row = next;
-  }
-  return row[b.length]!;
 }

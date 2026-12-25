@@ -1,5 +1,5 @@
 ---
-description: Five steps from nothing to the first task done by your own agent. Each step says what to do, what you see, and where to read more.
+description: Four steps to your first task. Each step says what to do, what you see, and where to read more.
 ---
 
 # Quick start
@@ -31,15 +31,19 @@ cd Catervas
 scripts/start.sh
 ```
 
+If Catervas lists tools that you need, review the list. Type `y` and press Enter to approve the installation.
+
 **You see:** the terminal prints a link, and the dashboard opens in your browser.
 
-Warning: Do not share the dashboard link. It holds a secret that lets your browser in, so anyone with the link can use your dashboard.
+Warning: Do not share the link before you open it. It works once, and the first browser that opens it can use your dashboard.
 
 Read more in [Install Catervas](/guide/getting-started).
 
 ## 2. Say what your agent must do first
 
-Catervas opens with one question: **What should your agent do first?**
+On **Welcome to Catervas**, choose **Sign in or create an account** or **Continue without an account**. Your [Catervas account](/guide/catervas-account) lets you reach this computer from another device. Your agent needs a separate AI plan or key.
+
+On **What should your agent do first?**, give your agent a task.
 
 1. Type a task, such as "Write a page that lists the tasks of this project". Or press one of the ideas under the box.
 2. Beside **Project**, type the name of one product or one client. If you leave it empty, the project is called **My project**.
@@ -76,11 +80,11 @@ To use an API key from Anthropic, choose **Claude** and press **Use an API key i
 
 Read more in [Chat, approvals and previews](/guide/chat-and-approvals).
 
-To name the project, choose its kind and connect GitHub before the first task, press **Set up step by step** on the first page.
+To name the project, choose its kind and connect GitHub before the first task, press **Set up step by step** on Quick Start.
 
 ## What next
 
 - [Concepts](/guide/concepts) explains workspaces, agents, threads, jobs and the other ideas of Catervas.
 - [GitHub](/guide/github) connects the workspace to its own GitHub account.
-- [Connectors and skills](/guide/connectors-and-skills) gives the agent services such as Notion, and written instructions for tasks.
+- [Connectors and skills](/guide/connectors-and-skills) tells how an agent connects to services such as Notion, and how you give it written instructions for tasks.
 - [Threads](/guide/threads) explains how Catervas follows each request until it is finished.

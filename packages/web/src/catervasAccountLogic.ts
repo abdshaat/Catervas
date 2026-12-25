@@ -4,10 +4,14 @@
  * before. The daemon's side is `catervas-account.ts`.
  */
 
+import type { DeviceNews } from "@catervas/daemon";
 import type { Me } from "./people";
 
 /** What the daemon says about this copy's account, as `GET /api/account` gives it. */
 export interface AccountView {
+  skipped?: boolean;
+  remote?: boolean;
+  dashboard?: boolean;
   /** False where no account is offered: Settings then shows nothing about accounts. */
   offered: boolean;
   linked: boolean;
@@ -87,25 +91,19 @@ export function accountPerson(me: Me | null, account: AccountView | null, here =
   return { state: "person", name: "You", detail: null };
 }
 
-/** Whether the first start asks for an account, before the first project. The person may always continue without one. */
+/** Only the owner at this installation can start a sign-in. A skip leaves that option open. */
+export function canStartSignIn(me: Me | null, account: AccountView | null, here = true): boolean {
+  return here && me?.ownsThisCatervas === true && account?.offered === true && !account.linked;
+}
+
+/** The installation remembers the skip. Another installation can reuse the same browser address. */
 export function asksForAccount(me: Me | null, account: AccountView | null, later: boolean, here = true): boolean {
-  return here && me?.ownsThisCatervas === true && account !== null && account.offered && !account.linked && !later;
+  return canStartSignIn(me, account, here) && !later && (!account?.skipped || account.remote === true);
 }
 
-const LATER_KEY = "catervas-account-later";
-
-/** Whether the person chose to continue without an account in this browser. */
-export function readAccountLater(): boolean {
-  try {
-    return localStorage.getItem(LATER_KEY) === "yes";
-  } catch {
-    return false;
-  }
-}
-export function keepAccountLater(): void {
-  try {
-    localStorage.setItem(LATER_KEY, "yes");
-  } catch {
-    // A browser that keeps nothing asks again at the next start, while there is still no project.
-  }
+/** What the person at the computer reads when a device comes for the first time. */
+export function newDeviceWords({ name, waits }: DeviceNews): string {
+  return waits
+    ? `${name} asks to control this computer. Open Settings, Accounts, Phones and browsers to allow or remove it.`
+    : `${name} connected to this computer for the first time. If you do not know it, remove it in Settings, Accounts, Phones and browsers.`;
 }

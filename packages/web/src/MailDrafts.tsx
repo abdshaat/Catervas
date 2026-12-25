@@ -73,6 +73,11 @@ export function addressesIn(text: string): string[] {
     .filter(Boolean);
 }
 
+/** The copies of an email, open and hidden, for each place that shows who gets it. */
+function copiesOf(draft: MailDraft): Array<["Cc" | "Bcc", string]> {
+  return ([["Cc", draft.cc], ["Bcc", draft.bcc]] as const).flatMap(([name, list]) => (list && list.length > 0 ? [[name, list.join(", ")]] : []));
+}
+
 function Draft({ draft, open, busy, canSend, toggle, onEditing, acts }: { draft: MailDraft; open: boolean; busy: boolean; canSend: boolean; toggle: (() => void) | undefined; onEditing: (id: string, on: boolean) => void; acts: DraftActs }) {
   const [edit, setEdit] = useState<{ to: string; subject: string; body: string; version: number | undefined } | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -93,7 +98,13 @@ function Draft({ draft, open, busy, canSend, toggle, onEditing, acts }: { draft:
       {toggle && <ChevronRight size={14} aria-hidden className={`mt-0.5 shrink-0 text-ink-3 transition-transform ${open ? "rotate-90" : ""}`} />}
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium text-ink">{draft.subject}</span>
-        <span className="block truncate text-ink-3">{noAddress ? "No address yet" : recipients}</span>
+        {/* Never cut short: "Send all" sends an email that was not opened, so its row names every receiver. */}
+        <span className="block text-ink-3 [overflow-wrap:anywhere]">{noAddress ? "No address yet" : `To: ${recipients}`}</span>
+        {copiesOf(draft).map(([name, list]) => (
+          <span key={name} className="block text-ink [overflow-wrap:anywhere]">
+            {name}: {list}
+          </span>
+        ))}
       </span>
       {draft.state !== "waiting" && (
         <span className={`flex shrink-0 items-center gap-1 text-[12px] ${draft.state === "failed" ? "text-fail-ink" : "text-ink-2"}`}>
@@ -128,6 +139,16 @@ function Draft({ draft, open, busy, canSend, toggle, onEditing, acts }: { draft:
                 To
                 <input className={`${FIELD} mt-1 w-full`} required autoFocus={noAddress} placeholder="name@example.com" value={edit.to} onChange={(event) => setEdit({ ...edit, to: event.target.value })} />
               </label>
+              {copiesOf(draft).length > 0 && (
+                <div>
+                  <dl className="space-y-1">
+                    {copiesOf(draft).map(([name, list]) => (
+                      <Line key={name} name={name}>{list}</Line>
+                    ))}
+                  </dl>
+                  <p className="mt-1 text-[12px] text-ink-3">They get this email too. To change that, tell the agent, or discard the draft.</p>
+                </div>
+              )}
               <label className="block text-ink-3">
                 Subject
                 <input className={`${FIELD} mt-1 w-full`} value={edit.subject} onChange={(event) => setEdit({ ...edit, subject: event.target.value })} />
@@ -156,8 +177,9 @@ function Draft({ draft, open, busy, canSend, toggle, onEditing, acts }: { draft:
               <div className="rounded-lg bg-sunken px-3 py-2.5">
                 <dl className="space-y-1">
                   <Line name="To">{noAddress ? <span className="text-ink-3">No address yet</span> : recipients}</Line>
-                  {draft.cc && draft.cc.length > 0 && <Line name="Cc">{draft.cc.join(", ")}</Line>}
-                  {draft.bcc && draft.bcc.length > 0 && <Line name="Bcc">{draft.bcc.join(", ")}</Line>}
+                  {copiesOf(draft).map(([name, list]) => (
+                    <Line key={name} name={name}>{list}</Line>
+                  ))}
                   {draft.about && <Line name="Reply to">{draft.about}</Line>}
                   <Line name="Subject">
                     <span className="font-medium">{draft.subject}</span>
@@ -228,7 +250,7 @@ export function DraftsCard({ agentName, service, batch, address, canSend, busy, 
               <Button variant="primary" disabled={busy || !address} onClick={acts.allowSending}>
                 Allow sending…
               </Button>
-              <span className="min-w-0 flex-1 text-[12px] text-ink-3">{address ? `${service === "gmail" ? "Google" : "Microsoft"} asks you one time. The drafts stay here.` : `Connect ${NAMES[service]} under Catervas Skills & Connectors first. The drafts stay here.`}</span>
+              <span className="min-w-0 flex-1 text-[12px] text-ink-3">{address ? `${service === "gmail" ? "Google" : "Microsoft"} asks you one time. The drafts stay here.` : `Connect ${NAMES[service]} under Catervas Skills first. The drafts stay here.`}</span>
             </>
           ) : (
             !one && (
@@ -238,7 +260,7 @@ export function DraftsCard({ agentName, service, batch, address, canSend, busy, 
                     Send all {free.length}
                   </Button>
                 )}
-                <span className="min-w-0 flex-1 text-[12px] text-ink-3">{unsaved ? "Save or cancel your change before you send all." : "Press an email to read it. Nothing goes out before you choose Send."}</span>
+                <span className="min-w-0 flex-1 text-[12px] text-ink-3">{unsaved ? "Save or cancel your change before you send all." : "Each email shows everyone who gets it. Press one to read it. Nothing goes out before you choose Send."}</span>
               </>
             )
           )}
@@ -284,7 +306,7 @@ export function MailboxCard({ service, batch, mayDraft, address, busy, error, pa
         <>
           <p className="mt-1.5 pl-[26px] text-[13px] text-ink-2">
             {!address
-              ? `Connect ${NAMES[service]} under Catervas Skills & Connectors first. The emails stay here.`
+              ? `Connect ${NAMES[service]} under Catervas Skills first. The emails stay here.`
               : failed
                 ? failed.problem
                 : mayDraft

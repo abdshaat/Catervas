@@ -11,13 +11,21 @@ let github: FakeGitHub;
 let agent: AgentView;
 
 const call = (name: string, input?: unknown, kind: "execute" | "read" = "execute") =>
-  readCommand({ type: "tool.call", id: "c1", name, kind, input });
+  readCommand({ name, kind, input });
 
 describe("reading the commands an agent runs", () => {
   it("sees a push, wherever the harness puts the command", () => {
     expect(call("Terminal", { command: "git push -u origin fix-login" })?.pushes).toBe(true);
     expect(call("git -C site push origin HEAD:refs/heads/x")?.pushes).toBe(true);
     expect(call("Terminal", { command: "cd site && git add . && git commit -m x && git push" })?.pushes).toBe(true);
+  });
+
+  it("sees a push after a stash in the same command, and reads a very long command at once", () => {
+    expect(call("Terminal", { command: "git stash list git push" })?.pushes).toBe(true);
+    const start = performance.now();
+    expect(call("Terminal", { command: "git ".repeat(100_000) })).toBeNull();
+    expect(call("Terminal", { command: "git stash ".repeat(40_000) })).toBeNull();
+    expect(performance.now() - start).toBeLessThan(1_000);
   });
 
   it("does not take other commands for a push", () => {

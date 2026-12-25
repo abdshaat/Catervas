@@ -1,3 +1,4 @@
+import { markdownHeading } from "@catervas/core";
 import { splitMessage } from "./discord-format.js";
 import type { RelayStyle } from "./relay.js";
 
@@ -15,10 +16,13 @@ function escape(text: string): string {
 /** Markdown outside code, written the way Slack writes it. */
 function prose(text: string): string {
   return escape(text)
-    .replace(/^#{1,6}[ \t]+(.+?)[ \t]*#*$/gm, "*$1*")
+    .replace(/^#{1,6}[ \t].*$/gm, (line) => {
+      const heading = markdownHeading(line);
+      return heading ? `*${heading.text}*` : line;
+    })
     .replace(/\*\*(.+?)\*\*/g, "*$1*")
     .replace(/~~(.+?)~~/g, "~$1~")
-    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_all, label: string, url: string) => `<${url}|${label}>`);
+    .replace(/\[([^[\]\n]+)\]\((https?:\/\/(?:(?!\]\()[^)\s])+)\)/g, (_all, label: string, url: string) => `<${url}|${label}>`);
 }
 
 /**

@@ -56,7 +56,7 @@ const SIDEBAR = [
     items: [
       { text: "GitHub", link: "/guide/github", icon: "branch" },
       { text: "Connectors and skills", link: "/guide/connectors-and-skills", icon: "plug" },
-      { text: "Signing in to Microsoft, Google, Slack and GitHub", link: "/guide/own-apps", icon: "login" },
+      { text: "Signing in to GitHub and email", link: "/guide/own-apps", icon: "login" },
       { text: "Catervas account", link: "/guide/catervas-account", icon: "login" },
       { text: "Control your agents from your phone", link: "/guide/phone", icon: "chat" },
     ],
@@ -108,7 +108,7 @@ function writeAgentFiles(srcDir: string, outDir: string): void {
   const index: string[] = [
     "# Catervas docs",
     "",
-    "> Catervas is a free, open source program (MIT License) that runs on a person's own computer. It gives each project its own workspace, with its own AI agent, GitHub account, connections, skills and files, and nothing from one project reaches another. An agent runs on Claude Code or Codex. Catervas provides no AI model: people bring their own key or plan, keep it in the agent's own Model center, and pay the model's maker. Each conversation with an agent is a thread: the agent records each request, and Catervas follows the thread until every request is finished, a change to code only when its pull request is merged. The agents keep each project's context in the Context center. Catervas is released and is installed from its GitHub repository.",
+    "> Catervas is a free, open source program (MIT License) that runs on a person's own computer. It gives each project its own workspace, with its own AI agent, GitHub account, connections, skills and files, and nothing from one project reaches another. An agent runs on Claude Code, Codex or Antigravity CLI for Gemini. Gemini needs a Gemini API key and runs outside Docker. Catervas provides no AI model: people bring their own key or plan, keep it in the agent's own Model center, and pay the model's maker. Each conversation with an agent is a thread: the agent records each request, and Catervas follows the thread until every request is finished, a change to code only when its pull request is merged. The agents keep each project's context in the Context center. Catervas is released and is installed from its GitHub repository.",
     "",
     `Every page below is Markdown. The same pages as web pages are at the same addresses without .md. All pages in one file: ${site}/llms-full.txt. The product and the company: https://catervas.com/llms.txt. Source code: ${repo}.`,
     "",

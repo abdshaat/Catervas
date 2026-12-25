@@ -21,7 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { CatervasAccountSection } from "./CatervasAccount";
 import { PhonesSection } from "./Phones";
 import { OwnAppsList } from "./OwnAppSetup";
-import type { AgentView, BackupInfo, BackupState, Finding, GroupView, HarnessView } from "@catervas/daemon";
+import type { AgentView, BackupInfo, BackupState, Finding, GroupView } from "@catervas/daemon";
 import {
   backupEndWords,
   backupProgressWords,
@@ -31,7 +31,6 @@ import {
   gitHubAccountUsers,
   ownCommandFrom,
   restoreCommand,
-  sizeWords,
   sortFindings,
   usedByWords,
   whenWords,
@@ -46,7 +45,6 @@ import { setThemeChoice, useThemeChoice, type ThemeChoice } from "./theme";
 import { Button, ConfirmButton, FIELD, PageHeader, ROW, rowTone } from "./ui";
 import { hoursText, limitsOf } from "./loops";
 import { CopyButton } from "./CopyButton";
-import { HarnessLogo } from "./InstallPrograms";
 
 const SECTIONS: { id: GlobalSection; label: string; icon: React.ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden className="max-sm:hidden" /> },
@@ -69,7 +67,6 @@ export function GlobalSettings({
   section,
   agents,
   groups,
-  harnesses,
   github,
   space,
   onBack,
@@ -78,7 +75,6 @@ export function GlobalSettings({
   section: GlobalSection;
   agents: AgentView[];
   groups: GroupView[];
-  harnesses: HarnessView[];
   github: State["github"];
   /** The workspace that Settings were opened from. */
   space: string | null;
@@ -461,10 +457,10 @@ function Accounts({
 
       {offers.ownApps && (
         <Section
-          title="Your own apps"
+          title="Your own app"
           icon={<KeyRound size={15} aria-hidden />}
-          hint="Catervas signs you in to Microsoft, Google, Slack and GitHub through catervas.com. Here you can use an app of your own instead."
-          info="Catervas on your own computer carries no app of its own with these services. It signs you in through catervas.com, which holds Catervas's apps, finishes the sign-in, hands it back to this computer and keeps nothing. If you prefer, register a free app of your own with a service here, by numbered steps; Catervas keeps its ID on this computer only and uses it instead."
+          hint="Catervas signs you in to GitHub through catervas.com. Here you can use an app of your own instead."
+          info="Catervas on your own computer carries no app of its own with GitHub. It signs you in through catervas.com, which holds Catervas's app, finishes the sign-in, hands it back to this computer and keeps nothing. If you prefer, register a free app of your own with GitHub here, by numbered steps. Catervas keeps its ID on this computer only and uses it instead."
         >
           <OwnAppsList />
         </Section>
@@ -556,7 +552,7 @@ function Backups({ loaded, onReload }: { loaded: Loaded<BackupInfo[]> | null; on
         title="Backups"
         icon={<Archive size={15} aria-hidden />}
         hint="A copy of your agents, conversations, keys and settings, kept on this computer."
-        info="A backup holds the record of your agents and their conversations, the saved keys and sign-ins together with what unlocks them, the connectors and skills, and each agent's own folder. Project folders are not copied: they can be large, and the code in them belongs in its repository. The downloads that programs keep for themselves, such as the cache of npm, are not copied either. Because a backup can unlock your keys, it is kept inside Catervas's own folder and is as private as that folder."
+        info="A backup holds the record of your agents and their conversations, the saved keys and sign-ins together with what unlocks them, the skills, and each agent's own folder. Project folders are not copied: they can be large, and the code in them belongs in its repository. The downloads that programs keep for themselves, such as the cache of npm, are not copied either. Because a backup can unlock your keys, it is kept inside Catervas's own folder and is as private as that folder."
       >
         <div ref={place}>
           {running ? (

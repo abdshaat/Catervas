@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentPaths } from "@catervas/core";
 import type { AgentView, SessionView } from "../src/index.js";
+import { pageProof } from "../src/page-key.js";
 import { Client, boot, isAlive, reply, sleep, tempHome } from "./helpers.js";
 
 let home: string;
@@ -477,6 +478,14 @@ describe("approvals", () => {
     );
     expect(waiting.pendingPermissions).toHaveLength(1);
   });
+
+  it("asks before a page of the web when only reading is approved, because an address can carry out what was read", async () => {
+    const agent = await client.createAgent({ approvals: "auto-read" });
+    const session = await client.newSession(agent.id);
+    await client.prompt(agent.id, session.id, "tool fetch");
+    const waiting = await client.waitForAgent(agent.id, (view) => view.activity === "awaiting-approval");
+    expect(waiting.pendingPermissions).toHaveLength(1);
+  });
 });
 
 describe("duplicating an agent", () => {
@@ -532,7 +541,11 @@ describe("the dashboard", () => {
     const cookie = right.headers.get("set-cookie")!.split(";")[0]!;
     // The cookie never carries the daemon's secret itself (security audit of 26 November 2026).
     expect(cookie).not.toContain(client.daemon.token);
-    const agents = await fetch(`${client.daemon.url}/api/agents`, { headers: { cookie } });
+    // The cookie alone opens nothing. page-key.test.ts has the rest.
+    expect((await fetch(`${client.daemon.url}/api/agents`, { headers: { cookie } })).status).toBe(401);
+    const { start } = (await (await fetch(`${client.daemon.url}/api/auth`)).json()) as { start: string };
+    const proof = pageProof(((await right.json()) as { page: string }).page, start);
+    const agents = await fetch(`${client.daemon.url}/api/agents`, { headers: { cookie, "x-catervas-page": proof } });
     expect(agents.status).toBe(200);
   });
 

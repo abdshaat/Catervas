@@ -1,5 +1,5 @@
 /*
- * The plain logic of the Schedule list (redesign of 20 December 2026, card kcard_140f7dcf1d): which group each job
+ * The plain logic of the Schedule list (redesign of 20 December 2026): which group each job
  * stands in, the bars of its last runs, and the wake-ups of today for the Today strip. Kept apart from the screen so
  * that it can be tested without a browser.
  */

@@ -243,6 +243,8 @@ describe("the agents' tools, as the requirements name them", () => {
     const whiteboardsLeft = ["list_whiteboards", "read_whiteboard", "create_whiteboard", "rename_whiteboard", "draw_diagram", "redraw_diagram", "remove_diagram"];
     // Links between pages left Catervas on 18 December 2026, and the tool that listed them went with them.
     const linksLeft = ["read_page_connections"];
+    // Catervas's own connectors left on 25 December 2026, and the tool that asked for a sign-in to one went with them.
+    const connectorsLeft = ["ask_to_sign_in"];
     // The board, its cards and epics, and the software factory left Catervas with threads (owner, 19 December 2026).
     const boardLeft = [
       "create_board_card", "change_board_card", "move_board_card", "comment_on_board_card", "read_board_card", "read_task_board", "create_board_column",
@@ -253,7 +255,7 @@ describe("the agents' tools, as the requirements name them", () => {
       "get_run_context", "get_run_status", "record_evidence", "deliver_run", "start_repair", "finish_repair", "record_repair_evidence",
       "start_improvement", "finish_improvement", "record_improvement_evidence", "start_deployment", "verify_deployment", "start_recovery",
     ];
-    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft, ...sheetsLeft, ...foldersLeft, ...whiteboardsLeft, ...linksLeft, ...boardLeft, ...factoryLeft].sort());
+    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft, ...sheetsLeft, ...foldersLeft, ...whiteboardsLeft, ...linksLeft, ...connectorsLeft, ...boardLeft, ...factoryLeft].sort());
     for (const name of boardLeft) {
       expect(names).not.toContain(name);
       const answer = (await mcp.call(name, {})).error;

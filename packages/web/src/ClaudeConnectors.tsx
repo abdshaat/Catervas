@@ -1,11 +1,11 @@
 import type { ClaudeConnectorsView } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
-import { ExternalLink, Plus, RefreshCw } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { ChevronRight, ExternalLink, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useId, useRef, type RefObject } from "react";
 import { AccountMark, JustAdded, Note, PopularConnectors, Problem, SomeLogos, Steps } from "./AccountConnectors";
 import { ServiceLogo } from "./Catalog";
 import { ClaudeSignInButton, ClaudeSignInWaiting, Spinner } from "./ClaudeSignIn";
-import { wantAgentTab } from "./agentTabs";
+import { connectMessage } from "./connectService";
 import { CLAUDE_CONNECTORS_PAGE, CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, ownAccountWay, planWords, popularLeft, restEndWords, servicesOf, usedByWords, type Service } from "./claudeConnectorsLogic";
 import { claudeLogo } from "./claudeLogo";
 import { POPULAR_CONNECTORS } from "./claudePopular";
@@ -113,9 +113,18 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
   const ends = endsSoonWords(account.endsAt, Date.now());
   const services = servicesOf(view.connectors);
   const on = view.connectors.filter((each) => each.on).length;
-  const popular = popularLeft(services);
-  const { catalog } = useCatervas();
+  // What was removed is still in the account, so there is nothing to connect.
+  const popular = popularLeft([...services, ...view.removed.map((each) => ({ name: each.service }))]);
   const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const removedList = useRef<HTMLElement>(null);
+  // The pressed button leaves the page with its row, so the keyboard goes to where the connector went.
+  const remove = async (id: string) => {
+    if (await store.removeClaude(agent.id, id, true)) requestAnimationFrame(() => removedList.current?.focus());
+  };
+  const putBack = async (id: string) => {
+    if (await store.removeClaude(agent.id, id, false)) requestAnimationFrame(() => (removedList.current ?? heading.current)?.focus());
+  };
   return (
     <>
       <section aria-label="Claude account" className="panel flex flex-wrap items-center gap-x-3.5 gap-y-3 px-4 py-3">
@@ -161,7 +170,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
       <section aria-labelledby={headingId} className="space-y-3">
         <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
           <div className="min-w-0 flex-1 basis-64">
-            <h2 id={headingId} className="text-[15px] font-semibold">
+            <h2 ref={heading} id={headingId} tabIndex={-1} className="text-[15px] font-semibold outline-none">
               Connectors in this Claude account
             </h2>
             <p className="text-[12px] text-pretty text-ink-3">
@@ -186,16 +195,19 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
 
         {services.length === 0 ? (
           <div className="rounded-lg border border-dashed border-line-mid px-4 py-8 text-center">
-            <p className="text-[13px] font-medium">{view.checkedAt === null && view.checking ? "Reading the connectors…" : "No connectors in this Claude account yet"}</p>
+            <p className="text-[13px] font-medium">
+              {view.checkedAt === null && view.checking ? "Reading the connectors…" : view.removed.length > 0 ? "You removed every connector from this list" : "No connectors in this Claude account yet"}
+            </p>
             <p className="mt-1 text-[12px] text-pretty text-ink-3">What you connect at claude.ai from here is switched on for {agent.name}.</p>
           </div>
         ) : (
           <ul className="panel divide-y divide-line">
             {services.map((service) => (
-              <ServiceRow key={service.name} agent={agent} service={service} way={ownAccountWay(service, catalog)} onChoose={onChoose} />
+              <ServiceRow key={service.name} agent={agent} service={service} way={ownAccountWay(service)} onChoose={onChoose} onRemove={(id) => void remove(id)} />
             ))}
           </ul>
         )}
+        {view.removed.length > 0 && <Removed agent={agent} removed={view.removed} summary={removedList} onPutBack={(id) => void putBack(id)} />}
       </section>
 
       <PopularConnectors
@@ -219,10 +231,63 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
         )}
         {services.some((each) => each.name === "Gmail") && <Note>To show the address of a Gmail account, Catervas looks at one conversation with a sent email. It keeps only the address of the sender.</Note>}
         <Note>
-          Catervas's levels of access do not cover these connectors. Claude Code asks you before it uses one, unless {agent.name}'s mode or approvals let it act alone.
+          Claude Code asks you before it uses one of these connectors, unless {agent.name}'s mode or approvals let it act alone.
         </Note>
       </div>
     </>
+  );
+}
+
+/** What the person took off the list. Catervas cannot take it out of the Claude account, so this says where that is done. */
+function Removed({ agent, removed, summary, onPutBack }: { agent: AgentView; removed: ClaudeConnectorsView["removed"]; summary: RefObject<HTMLElement | null>; onPutBack: (id: string) => void }) {
+  return (
+    <details className="group">
+      <summary ref={summary} className="flex cursor-pointer list-none items-center gap-2 rounded-md py-1 text-[13px] text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+        <ChevronRight size={14} aria-hidden className="shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+        {removed.length === 1 ? "1 removed connector" : `${removed.length} removed connectors`}
+      </summary>
+      <ul className="panel mt-2 divide-y divide-line">
+        {removed.map((each) => {
+          // Without an address, only claude.ai's own name tells two accounts of one connector apart.
+          const name = each.address ? each.service : each.name;
+          return (
+            <li key={each.id} className="flex items-center gap-3.5 px-4 py-2">
+              <ServiceLogo name={each.service} src={claudeLogo(each.service)} size={28} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] leading-5" title={name}>
+                  {name}
+                </span>
+                {each.address && <span className="block text-[12px] leading-5 [overflow-wrap:anywhere] text-ink-3">{each.address}</span>}
+              </span>
+              <Button dense onClick={() => onPutBack(each.id)} aria-label={`Put ${accountWords(name, each.address)} back in the list of ${agent.name}`}>
+                Put back
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-2 text-[12px] text-pretty text-ink-3">
+        {agent.name} cannot use {removed.length === 1 ? "this connector. It is" : "these connectors. They are"} still in your Claude account. To delete a connector there too, open{" "}
+        <a href={CLAUDE_CONNECTORS_PAGE} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">
+          your connectors at claude.ai
+        </a>
+        .
+      </p>
+    </details>
+  );
+}
+
+/** "Gmail, one@example.com," so that the buttons of two accounts of one connector sound different. */
+function accountWords(name: string, which: string | null): string {
+  return which ? `${name}, ${which},` : name;
+}
+
+/** The small bin at the end of a row. Nothing is lost by it, so it asks nothing: the connector can be put back below the list. */
+function RemoveButton({ agent, account, name, which, onRemove }: { agent: AgentView; account: Service["accounts"][number]; name: string; which: string | null; onRemove: (id: string) => void }) {
+  return (
+    <Button variant="quiet" iconOnly dense title="Remove from this list" aria-label={`Remove ${accountWords(name, which)} from the list of ${agent.name}`} onClick={() => onRemove(account.id)}>
+      <Trash2 size={13} aria-hidden />
+    </Button>
   );
 }
 
@@ -230,7 +295,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
  * One service of the account. With one account it is a single row. With several, each account shows inside it with the
  * workspace it belongs to, because claude.ai gives a second one only a name such as "Gmail 1f2e3d4c".
  */
-function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; service: Service; way: ReturnType<typeof ownAccountWay>; onChoose: (page: string) => void }) {
+function ServiceRow({ agent, service, way, onChoose, onRemove }: { agent: AgentView; service: Service; way: ReturnType<typeof ownAccountWay>; onChoose: (page: string) => void; onRemove: (id: string) => void }) {
   const { name, accounts } = service;
   const only = accounts.length === 1 ? accounts[0]! : null;
   const here = agent.group?.name ?? agent.name;
@@ -256,12 +321,13 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
             Connect another account <ExternalLink size={12} aria-hidden />
           </Button>
         )}
-        {way === "catervas" && (
-          <Button dense onClick={() => wantAgentTab("connectors")} aria-label={`Connect another ${name} account in Catervas`}>
-            Connect in Catervas
+        {way === "agent" && (
+          <Button dense onClick={() => void store.promptFromHome(agent.id, connectMessage(name, here))} aria-label={`Ask ${agent.name} to connect another ${name} account`}>
+            Ask {agent.name}
           </Button>
         )}
         {only && <AccountSwitch agent={agent} account={only} label={`${name} for ${agent.name}`} />}
+        {only && <RemoveButton agent={agent} account={only} name={name} which={only.address} onRemove={onRemove} />}
       </div>
       {!only && (
         // A well of its own, a small logo and the connector's name in each row: without them the accounts read as connectors.
@@ -271,6 +337,7 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
             // claude.ai names the first account as the connector itself, which says nothing in a row inside that connector.
             const first = each.name === name;
             const title = each.address ?? owner ?? (each.on ? `Account of ${here}` : first ? "First account" : each.name);
+            const which = each.address ?? (owner ? `the account of ${each.usedBy!.workspace ?? each.usedBy!.agent}` : each.on ? `the account of ${here}` : first ? "the first account" : each.name);
             return (
               <li key={each.id} className="flex items-center gap-3 py-2">
                 {logo && <img src={logo} alt="" width={16} height={16} className="mt-0.5 shrink-0 self-start" />}
@@ -284,7 +351,8 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
                     <State agent={agent} account={each} of={name} />
                   )}
                 </span>
-                <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${each.address ?? (each.on ? `the account of ${here}` : first ? "the first account" : each.name)}`} />
+                <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${which}`} />
+                <RemoveButton agent={agent} account={each} name={name} which={which} onRemove={onRemove} />
               </li>
             );
           })}
@@ -294,9 +362,7 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
         <p className="mt-1 pl-[50px] text-[12px] text-pretty text-ink-3">
           {way === "claude"
             ? `At claude.ai, open ${name} and press "Add another account". Sign in with the account for ${agent.name}. It is on here when you come back.`
-            : way === "catervas"
-              ? `Claude has only one connection to ${name}. Catervas can connect another one, for ${agent.name} alone.`
-              : `Claude has only one connection to ${name}. For another one, sign ${agent.name} in to another Claude account.`}
+            : `Claude has only one connection to ${name}. ${agent.name} can connect another account itself, for this workspace alone.`}
         </p>
       )}
     </li>
@@ -315,7 +381,7 @@ function State({ agent, account, of }: { agent: AgentView; account: Service["acc
           ? `On for ${agent.name}`
           : "Off";
   // Who has it is what the person needs here, so on a phone it takes a second line.
-  const lines = account.usedBy ? "leading-4" : of ? "leading-5 text-pretty" : "truncate leading-5";
+  const lines = account.usedBy ? "leading-4" : "leading-5 text-pretty";
   return <span className={`block text-[12px] ${lines} ${account.state === "problem" ? "text-fail-ink" : "text-ink-3"}`}>{of ? `${of} account · ${words}` : words}</span>;
 }
 

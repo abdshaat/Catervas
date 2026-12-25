@@ -1,9 +1,11 @@
 import { KeyRound, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { PLAN_WARNINGS } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
 import { ClaudeSignInButton, ClaudeSignInState } from "./ClaudeSignIn";
 import { CONNECT_WORDS as WORDS, connectableKinds, needsModel, pastedKeyKind } from "./connectModelLogic";
 import { PlanSignIn } from "./PlanSignIn";
+import { PlanWarning } from "./PlanWarning";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal } from "./ui";
 
@@ -72,7 +74,7 @@ export function ConnectModel({
   const center = useCatervas().modelCenters[agent.id];
   const signingIn = center?.signingIn ?? null;
   const kinds = connectableKinds(center);
-  // An agent on this computer signs in to Claude itself. One in a container still takes a pasted token.
+  // An agent on Claude Code signs in to Claude itself, on this computer or in a container.
   const signsIn = center?.agent.claudeSignIn === true;
   const claudeWaits = useCatervas().claudeConnectors[agent.id]?.signingIn != null;
   const gemini = kinds.includes("google");
@@ -188,6 +190,7 @@ export function ConnectModel({
             void saveKey();
           }}
         >
+          <div aria-live="polite">{(pastedKeyKind(key) === "claude" || (!signsIn && kinds.includes("claude"))) && <PlanWarning warning={signsIn ? PLAN_WARNINGS.claudeToken : PLAN_WARNINGS.claudeTokenOnly} className="mb-2" />}</div>
           <label htmlFor={keyId} className="flex items-center gap-1.5 text-[13px] font-medium">
             <KeyRound size={14} aria-hidden className="text-ink-3" />
             {gemini ? "Paste a Gemini API key" : signsIn ? WORDS.apiKeyLabel : WORDS.keyLabel}

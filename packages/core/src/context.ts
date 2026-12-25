@@ -1,5 +1,5 @@
 /**
- * The Context center (epic kcard_00f632befa, spec "Context center: each project's context"): each
+ * The Context center (spec "Context center: each project's context"): each
  * workspace's own context for its agents, in four kinds of files that Catervas keeps, with every version. The project
  * description, the code map indexes and the memory load on every call to the model, so together they stay within
  * one shared limit; the code map notes and the workflows load only when an agent opens them.
@@ -188,11 +188,23 @@ export interface ContextSection {
   text: string;
 }
 
-const HEADING = /^#{1,6}\s+(.+?)\s*#*\s*$/;
+
+/**
+ * The level and the words of a line that is a Markdown heading, or null. It takes the marks at the end away in steps
+ * and not with one pattern: that pattern tried each space of a long line again for each other one, and took hours.
+ */
+export function markdownHeading(line: string): { level: number; text: string } | null {
+  const marks = /^(#{1,6})\s+(?=\S)/.exec(line);
+  if (!marks) return null;
+  const words = line.slice(marks[0].length).trimEnd();
+  const text = words.replace(/(?<!#)#+$/, "").trimEnd();
+  // "# #" is a heading whose only word is the mark itself.
+  return { level: marks[1]!.length, text: text === "" ? words : text };
+}
 
 /** The heading's words of a line that is a Markdown heading, or null. */
 export function headingOf(line: string): string | null {
-  return HEADING.exec(line)?.[1]?.trim() ?? null;
+  return markdownHeading(line)?.text ?? null;
 }
 
 /** The project description divided into its sections by their headings, in order. Headings inside code blocks are not headings. */
@@ -379,7 +391,7 @@ export const DEFAULT_BASE_BRANCH = "main";
 /** A branch name that is safe to write into a skill: letters, digits, dot, dash, underscore and slash, never "..". */
 function safeBranch(name: string | undefined): string | null {
   if (!name) return null;
-  const branch = name.replace(/^`+|`+$/g, "").replace(/[.,;:]+$/, "");
+  const branch = name.replace(/^`+|(?<!`)`+$/g, "").replace(/(?<![.,;:])[.,;:]+$/, "");
   if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(branch)) return null;
   if (branch.includes("..") || branch.includes("//") || branch.endsWith("/") || branch.endsWith(".lock")) return null;
   return branch;

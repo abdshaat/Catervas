@@ -48,8 +48,7 @@ import { Button, LogoMark, Seal, statusOf } from "./ui";
 import { artifactsOf, itemsOf } from "./workspaceItems";
 import { changedPages } from "./pageVersions";
 import { groupJobCount } from "./overview";
-import { conversationPulls, shownPullState, threadOf } from "./threadsLogic";
-import { PullRequestSymbol } from "./PullRequestSymbol";
+import { ConversationPulls } from "./ConversationPulls";
 import { UNTITLED } from "./conversationMenu";
 import { chooseHistory } from "./conversationSidebarChoice";
 import { accountPerson, onThisComputer } from "./catervasAccountLogic";
@@ -421,45 +420,6 @@ function AgentRow({ agent, open, onShown }: { agent: AgentView; open: boolean; o
   );
 }
 
-function ConversationPulls({ agent, session }: { agent: AgentView; session: SessionView }) {
-  const { threads } = useCatervas();
-  const thread = threadOf(agent.group ? threads[agent.group.id] : undefined, agent.id, session.id);
-  const pulls = conversationPulls(thread, session.pullRequest);
-  const opener = useRef<HTMLButtonElement>(null);
-  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
-  const first = pulls[0];
-  if (!first) return null;
-  const label = (pull: typeof first) => `${pull.url.split("/").slice(3, 5).join("/")} #${pull.number} · ${pull.state}`;
-  const style = "inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-[12px] text-ink-2 hover:bg-active hover:text-ink";
-  if (pulls.length === 1) {
-    return (
-      <a className={style} href={first.url} target="_blank" rel="noopener noreferrer" title={label(first)} aria-label={`Pull request ${label(first)}`}>
-        <PullRequestSymbol state={first.state} size={14} />#{first.number}
-      </a>
-    );
-  }
-  const name = `${pulls.length} pull requests for ${session.title ?? UNTITLED}`;
-  return (
-    <>
-      <button ref={opener} type="button" className={style} aria-label={name} title={name} aria-haspopup="menu" aria-expanded={!!at}
-        onClick={() => setAt(at ? null : anchorBelow(opener.current, 260))}>
-        <PullRequestSymbol state={shownPullState(pulls)} size={14} />{pulls.length}
-      </button>
-      {at && (
-        <FloatingMenu at={at} label={name} width={260} opener={opener} onClose={(focus) => { setAt(null); if (focus) opener.current?.focus(); }}>
-          {pulls.map(pull => (
-            <a key={pull.url} role="menuitem" tabIndex={-1} className={MENU_ITEM} href={pull.url} target="_blank" rel="noopener noreferrer"
-              title={label(pull)} onClick={() => setAt(null)}>
-              <PullRequestSymbol state={pull.state} size={14} />
-              <span className="truncate">{label(pull)}</span>
-            </a>
-          ))}
-        </FloatingMenu>
-      )}
-    </>
-  );
-}
-
 /**
  * A conversation under its agent in the sidebar, or in the second sidebar (`nested` false), where its row is as tall
  * as the sidebar's own rows. The "⋯" button shows when the pointer or the keyboard is on the row
@@ -472,12 +432,15 @@ export function ConversationSideRow({
   active,
   onShown,
   nested = true,
+  label,
 }: {
   agent: AgentView;
   session: SessionView;
   active: boolean;
   onShown: () => void;
   nested?: boolean;
+  /** Shown in place of the title, such as "Round 3" under the loop's newest round. The title stays as its tooltip. */
+  label?: string;
 }) {
   const title = session.title ?? UNTITLED;
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
@@ -502,7 +465,7 @@ export function ConversationSideRow({
           }}
           className="flex min-w-0 flex-1 items-center self-stretch text-left"
         >
-          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <span className="min-w-0 flex-1 truncate">{label ?? title}</span>
         </button>
         <ConversationPulls agent={agent} session={session} />
         <span className={`${at ? "flex" : "hidden"} group-focus-within/conv:flex group-hover/conv:flex [@media(hover:none)]:flex`}>
@@ -579,7 +542,7 @@ function lastActive(session: SessionView): number {
   return session.lastActiveAt ?? session.createdAt;
 }
 
-/** Catervas Skills & Connectors, Settings and the person, at the foot of the sidebar. */
+/** Catervas Skills, Settings and the person, at the foot of the sidebar. */
 function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView[]; onShown: () => void }) {
   const { offers, page, groups } = useCatervas();
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
@@ -589,7 +552,7 @@ function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView
       {(offers.shelf || offers.agents) && (
         <SideRow
           icon={<LibrarySymbol size={16} />}
-          label="Catervas Skills & Connectors"
+          label="Catervas Skills"
           active={page === "library"}
           onClick={() => {
             store.showPage("library");
@@ -749,7 +712,7 @@ function asking(agents: AgentView[]): number {
 
 /** The top of the sidebar: which workspace is on screen, and its menu of the others. */
 export function WorkspaceSwitcher({ space }: { space: string | null }) {
-  const { groups, agents, offers } = useCatervas();
+  const { groups, agents } = useCatervas();
   const opener = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const [find, setFind] = useState("");

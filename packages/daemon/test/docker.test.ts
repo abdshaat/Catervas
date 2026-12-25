@@ -10,10 +10,9 @@ import {
   type AgentUsage,
   type AgentView,
   type GroupView,
-  type LibraryConnector,
   type SignInAttempt,
 } from "../src/index.js";
-import { FakeGitHub, FakeService } from "./fakes.js";
+import { FakeGitHub } from "./fakes.js";
 import { Client, boot, reply, sleep, tempHome, turnsEnded } from "./helpers.js";
 
 // These tests run real containers. They are left out where Docker is not installed.
@@ -120,6 +119,21 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
 
     await client.call("POST", `/api/agents/${agent.id}/start`);
     expect(await ask(agent.id, "read keep.txt")).toBe("still-here");
+  }, 600_000);
+
+  it("cannot read the secret that answers their own questions, and have no special rights", async () => {
+    const agent = await inContainer();
+    const name = `catervas-${agent.id}`;
+    const inside = (script: string) => execFileSync("docker", ["exec", name, "sh", "-c", script]).toString();
+    expect(inside("ls /catervas/run")).not.toMatch(/launch|address/);
+    const { token } = JSON.parse(fs.readFileSync(path.join(agentPaths(agent.id, home).kept, "address.json"), "utf8")) as { token: string };
+    expect(token).toMatch(/^[0-9a-f]{48}$/);
+    // The first process is the one that Docker adds, and its child is Catervas's own program.
+    expect(inside("cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null; cat /catervas/run/* 2>/dev/null; true")).not.toContain(token);
+    const status = inside("cat /proc/1/status");
+    expect(status).toMatch(/CapBnd:\s+0+\n/);
+    expect(status).toMatch(/NoNewPrivs:\s+1/);
+    expect(execFileSync("docker", ["inspect", "-f", "{{.HostConfig.PidsLimit}}", name]).toString().trim()).toBe("4096");
   }, 600_000);
 
   it("can be given a limit on memory", async () => {
@@ -243,12 +257,10 @@ describe.skipIf(!hasDocker)("an agent in a container reaching Catervas", () => {
   let reachHome: string;
   let reach: Client;
   let github: FakeGitHub;
-  let service: FakeService;
 
   beforeAll(async () => {
     github = new FakeGitHub();
-    service = new FakeService();
-    await Promise.all([github.start(), service.start()]);
+    await github.start();
     reachHome = tempHome();
     reach = new Client(
       await startDaemon({
@@ -267,7 +279,7 @@ describe.skipIf(!hasDocker)("an agent in a container reaching Catervas", () => {
   afterAll(async () => {
     await reach.destroyAll();
     await reach.daemon.close();
-    await Promise.all([github.stop(), service.stop()]);
+    await github.stop();
     fs.rmSync(reachHome, { recursive: true, force: true });
   }, 120_000);
 
@@ -304,26 +316,6 @@ describe.skipIf(!hasDocker)("an agent in a container reaching Catervas", () => {
 
     expect(await askIn(agent.id, `git-credential ${github.origin}/boxed/billing.git`)).toContain("username=boxed");
     expect(await askIn(agent.id, `git-credential ${github.origin}/boxed/docs.git`)).not.toContain("password=");
-  }, 600_000);
-
-  it("uses a connector that was signed in through the browser", async () => {
-    const notes = await reach.call<LibraryConnector>("POST", "/api/connectors", {
-      kind: "http",
-      name: "notes",
-      url: `${service.origin}/mcp`,
-      signIn: true,
-    });
-    const agent = await reach.createAgent({ runtime: { type: "docker" }, start: false });
-    await reach.call("POST", `/api/agents/${agent.id}/connectors`, { connectorId: notes.id });
-    const { url } = await reach.call<{ url: string }>(
-      "POST",
-      `/api/agents/${agent.id}/connectors/notes/sign-in`,
-    );
-    const approve = await fetch(`${url}&login=alice`, { redirect: "manual" });
-    await fetch(approve.headers.get("location")!);
-    await reach.call("POST", `/api/agents/${agent.id}/start`);
-
-    expect(await askIn(agent.id, "use-connector")).toBe('200 {"account":"alice","received":"{}"}');
   }, 600_000);
 
   it("is not shown the dashboard or its data through that door", async () => {

@@ -1,6 +1,6 @@
 import { CatervasError } from "./errors.js";
 import type { WorkspaceItems } from "./items.js";
-import { sectionsOf, useWhenOf, type KnowledgePage } from "./page-search.js";
+import { sectionsOf, useWhenOf, type KnowledgePage, placeOfPassage, withPassage } from "./page-search.js";
 import { ABOUT_PAGE_EMOJI, ABOUT_PAGE_NAME, aboutPageMarkdown } from "./welcome-page.js";
 
 /*
@@ -111,7 +111,7 @@ export function withDecision(markdown: string, line: string, at: Date): string {
   const heading = `${MONTHS[at.getMonth()]} ${at.getFullYear()}`;
   const sections = sectionsOf(markdown).filter((section) => section.level === 2);
   const last = sections.at(-1);
-  const body = markdown.replace(/\s+$/, "");
+  const body = markdown.trimEnd();
   if (last && last.heading === heading && last.end >= body.length) return `${body}\n${line}\n`;
   return `${body}\n\n## ${heading}\n\n${line}\n`;
 }
@@ -221,7 +221,7 @@ const PLACEHOLDER = /^\s*(\*[^*\n]+\*|_[^_\n]+_)\s*$/;
  * italics if that is all the part holds; or at the end of the page, before the lines of the pages inside it.
  */
 export function withLesson(markdown: string, bullet: string, section?: string): { markdown: string; section: string | null } {
-  const lines = markdown.replace(/\s+$/, "").split("\n");
+  const lines = markdown.trimEnd().split("\n");
   const inner = (line: string) => /^\s*↳\s*\S/.test(line);
   // Where the page's own text ends: before its lines for the pages inside it.
   let end = lines.length;
@@ -231,16 +231,16 @@ export function withLesson(markdown: string, bullet: string, section?: string): 
   const tail = rest.length > 0 ? `\n\n${rest.join("\n\n")}\n` : "\n";
 
   const placed = (body: string, line: string) => {
-    const parts = body.replace(/\s+$/, "").split("\n");
+    const parts = body.trimEnd().split("\n");
     const filled = parts.filter((each) => each.trim() !== "");
     // A part holding only its heading and a placeholder gets the lesson in the placeholder's place.
     const only = filled.length > 0 && filled.every((each, index) => (index === 0 && /^#/.test(each)) || PLACEHOLDER.test(each));
     if (only && filled.some((each) => PLACEHOLDER.test(each))) {
       const kept = parts.filter((each) => !PLACEHOLDER.test(each));
-      return `${kept.join("\n").replace(/\s+$/, "")}\n\n${line}`;
+      return `${kept.join("\n").trimEnd()}\n\n${line}`;
     }
     const last = filled.at(-1) ?? "";
-    return `${body.replace(/\s+$/, "")}${/^\s*[-*] /.test(last) ? "\n" : "\n\n"}${line}`;
+    return `${body.trimEnd()}${/^\s*[-*] /.test(last) ? "\n" : "\n\n"}${line}`;
   };
 
   if (section !== undefined && section.trim() !== "") {
@@ -254,7 +254,7 @@ export function withLesson(markdown: string, bullet: string, section?: string): 
       const own = text.slice(found.start, stop);
       const after = text.slice(stop);
       const updated = `${before}${placed(own, bullet)}${after === "" ? "" : `\n\n${after.replace(/^\s+/, "")}`}`;
-      return { markdown: `${updated.replace(/\s+$/, "")}${tail}`, section: found.heading };
+      return { markdown: `${updated.trimEnd()}${tail}`, section: found.heading };
     }
     return { markdown: `${text}\n\n## ${wanted}\n\n${bullet}${tail}`, section: wanted };
   }
@@ -264,7 +264,7 @@ export function withLesson(markdown: string, bullet: string, section?: string): 
   if (lastSection === undefined) {
     const parts = text.split("\n");
     const hasPlaceholder = parts.some((each) => PLACEHOLDER.test(each));
-    const kept = hasPlaceholder ? parts.filter((each) => !PLACEHOLDER.test(each)).join("\n").replace(/\s+$/, "") : text;
+    const kept = hasPlaceholder ? parts.filter((each) => !PLACEHOLDER.test(each)).join("\n").trimEnd() : text;
     const last = kept.split("\n").filter((each) => each.trim() !== "").at(-1) ?? "";
     return { markdown: `${kept}${/^\s*[-*] /.test(last) ? "\n" : "\n\n"}${bullet}${tail}`, section: null };
   }
@@ -334,11 +334,11 @@ export function addKnowledge(items: WorkspaceItems, caller: LessonCaller, input:
   }
   let next: { markdown: string; section: string | null };
   if (input.replaces !== undefined && input.replaces.trim() !== "") {
-    const at = read.markdown.indexOf(input.replaces);
-    if (at < 0) throw new CatervasError(404, `The passage in "replaces" is not in "${target.path}". Read the page again and copy the passage exactly.`);
-    if (read.markdown.indexOf(input.replaces, at + 1) >= 0) throw new CatervasError(409, `The passage in "replaces" appears more than once in "${target.path}". Include more of the text around it.`);
+    const place = placeOfPassage(read.markdown, input.replaces);
+    if (place === null) throw new CatervasError(404, `The passage in "replaces" is not in "${target.path}". Read the page again and copy the passage exactly.`);
+    if (place === "many") throw new CatervasError(409, `The passage in "replaces" appears more than once in "${target.path}". Include more of the text around it.`);
     const replaced = input.replaces.trimStart().startsWith("- ") ? bullet : lesson;
-    next = { markdown: read.markdown.slice(0, at) + replaced + read.markdown.slice(at + input.replaces.length), section: null };
+    next = { markdown: withPassage(read.markdown, place, input.replaces, replaced), section: null };
   } else {
     next = withLesson(read.markdown, bullet, input.section);
   }
@@ -348,7 +348,7 @@ export function addKnowledge(items: WorkspaceItems, caller: LessonCaller, input:
   // contradiction. Only the knowledge pages are read, and only when a lesson is written.
   const others = items
     .knowledgePages(groupId)
-    .map((page) => ({ id: page.id, path: page.path, markdown: page.id === target.id ? next.markdown : items.readPage(groupId, page.id).markdown }));
+    .map((page) => ({ id: page.id, path: page.path, markdown: page.id === target.id ? next.markdown : items.textOf(page.id) }));
   const similar = similarLines(others, lesson, bullet);
   const size = next.markdown.length;
   const mention = caller.inRun

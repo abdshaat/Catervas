@@ -18,6 +18,10 @@ Catervas keeps the key that unlocks the vault apart from the vault. Where your c
 
 When the key is in your keyring, start Catervas from your desktop session. If you start Catervas over ssh or as a background service, possibly Catervas cannot reach the keyring. Then Catervas stops and says so. It does not start without your keys. Unlock the keyring, or start Catervas from the desktop. Then Catervas opens as before.
 
+## What leaves your computer
+
+Your data stays in that folder, but Catervas also contacts other services for its work. For example, what an agent reads goes to the AI model that you chose. Two connections happen without a question to you: once a day, Catervas asks GitHub for the newest release, and it asks GitHub for news of open pull requests. The desktop app also fetches the helper programs of the agent programs that it finds, at its first start, from npm. The [privacy policy](https://catervas.com/privacy#computer) lists every connection, what goes out and how to stop it.
+
 ## Making a backup
 
 1. In the dashboard, open **Settings** at the foot of the sidebar.
@@ -37,7 +41,7 @@ A backup holds these items:
 - your agents
 - your conversations
 - your keys and sign-ins
-- the shelf of connectors and skills
+- the shelf of skills
 - each agent's own folder.
 
 You can make a backup while agents work. Catervas makes one backup at a time.
@@ -130,7 +134,7 @@ Each export is a folder. The name of the folder is the moment that Catervas made
 
 Catervas checks that every file arrived before it counts an export as done. If an export fails, Catervas tries it again an hour later. The failure and its reason show in the section **Export** of the workspace's **Settings**. If Catervas misses an export because the computer was off, it makes the export at the next start.
 
-**A passphrase** locks the exports. Nobody can open them without the passphrase, and that includes Catervas. Catervas does not keep the passphrase. So if you lose the passphrase, nobody can open the exports. To open a locked export:
+**A passphrase** locks the exports. Nobody can open them without the passphrase, and that includes Catervas. The storage also does not see the name of the workspace, only its random id. Catervas does not keep the passphrase. So if you lose the passphrase, nobody can open the exports. To open a locked export:
 
 1. Copy its folder from your storage onto your computer.
 2. Run this command:

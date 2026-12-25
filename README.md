@@ -11,7 +11,7 @@
   <a href="https://catervas.com/products/catervas"><strong>Visit the Catervas website</strong></a>
 </p>
 
-<h3 align="center">Every project gets its own GitHub connection, connectors, skills and private context.</h3>
+<h3 align="center">Every project gets its own GitHub connection, service sign-ins, skills and private context.</h3>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-303840?labelColor=161A1E"></a>
@@ -63,7 +63,7 @@ Ask “What needs to happen before release?” in either workspace. All agents i
 - **Schedules and approvals.** Schedule a weekly issue review for one project. Answer an agent’s approval request in the dashboard, on Slack or on Discord.
 - **Agent choice.** Choose Claude Code, Codex or Gemini through Antigravity CLI. Each agent has its own settings, and you can restart it independently.
 
-Catervas is free under the MIT License. Bring your own model key or plan and pay the model provider directly. Run agents as local programs or choose Docker for stronger isolation.
+Catervas is free under the MIT License. Bring your own model key or plan and pay the model provider directly. Gemini runs directly on your computer. Claude Code and Codex can also run in Docker.
 
 ## Get started
 
@@ -75,7 +75,7 @@ cd Catervas
 scripts/start.sh
 ```
 
-Catervas opens the dashboard in your browser. Keep its link private, because anyone with the link can use your dashboard. To get the link again, run `scripts/start.sh` again. To stop Catervas, run `scripts/stop.sh`.
+Catervas opens the dashboard in your browser. The link signs in one browser and works once, so do not share a link that you did not open yet. To get a new link, run `scripts/start.sh` again. To stop Catervas, run `scripts/stop.sh`.
 
 ### Prepare a Mac
 

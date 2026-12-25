@@ -207,6 +207,14 @@ export function discordSurface(token: string, handlers: SurfaceHandlers): Surfac
       if (guild) await guild.commands.set(COMMANDS).catch(() => undefined);
     },
 
+    async ownerName(serverId) {
+      const owner = await client.guilds.cache.get(serverId)?.fetchOwner();
+      if (!owner) return null;
+      // The account's own name is unique in Discord. The name it shows is not, so it never stands alone.
+      const { username, displayName } = owner.user;
+      return displayName === username ? username : `${displayName} (${username})`;
+    },
+
     async stop() {
       await client.destroy();
     },
@@ -221,31 +229,36 @@ export function discordSurface(token: string, handlers: SurfaceHandlers): Surfac
       let category = guild.channels.cache.find(
         (channel) => channel.type === ChannelType.GuildCategory && channel.name === CATEGORY,
       );
-      // The agents' channels are private: only the server's owner and the bot
-      // see them, because what an agent writes may not be meant for others.
+      // The agents' channels are closed to everyone, because what an agent
+      // writes may not be meant for others. Discord still shows them to the
+      // server's owner and administrators, which no setting of a channel stops.
+      // Each channel is closed itself too, because the server possibly had an open category of this name already.
+      const closed = [
+        { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+        {
+          id: client.user!.id,
+          allow: [
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.AttachFiles,
+            PermissionFlagsBits.ReadMessageHistory,
+            PermissionFlagsBits.CreatePublicThreads,
+            PermissionFlagsBits.SendMessagesInThreads,
+            // Discord refuses a rule that gives the bot a right it does not have, such as one invited before threads.
+          ].filter((right) => guild!.members.me?.permissions.has(right) !== false),
+        },
+      ];
       category ??= await guild.channels.create({
         name: CATEGORY,
         type: ChannelType.GuildCategory,
-        permissionOverwrites: [
-          { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-          {
-            id: client.user!.id,
-            allow: [
-              PermissionFlagsBits.ViewChannel,
-              PermissionFlagsBits.SendMessages,
-              PermissionFlagsBits.AttachFiles,
-              PermissionFlagsBits.ReadMessageHistory,
-              PermissionFlagsBits.CreatePublicThreads,
-              PermissionFlagsBits.SendMessagesInThreads,
-            ],
-          },
-        ],
+        permissionOverwrites: closed,
       });
       const created = await guild.channels.create({
         name,
         type: ChannelType.GuildText,
         parent: category.id,
         topic,
+        permissionOverwrites: closed,
       });
       return created.id;
     },

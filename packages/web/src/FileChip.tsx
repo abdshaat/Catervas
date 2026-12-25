@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { Download, FileSpreadsheet, FileText, FileType, Film, Image, LoaderCircle, Presentation } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, FileType, Film, Image, LoaderCircle, Presentation, X } from "lucide-react";
 import { attachmentKind, attachmentSize, type AttachmentGroup } from "@catervas/core";
+import type { Attached } from "./attach";
 import { buttonClass } from "./ui";
 
 /** The icon for each group of files, so that a workbook and a picture are told apart at a glance. */
@@ -34,6 +35,35 @@ export function FileChip({
       <span className="shrink-0 text-[12px] text-ink-3">{sending ? "Sending…" : size}</span>
       {after}
     </li>
+  );
+}
+
+/** The files attached to a message that is not sent yet, each with a button that removes it. */
+export function AttachedFiles({ files, disabled = false, onRemove }: { files: Attached[]; disabled?: boolean; onRemove: (file: Attached) => void }) {
+  return (
+    <ul aria-label="Attached files" className="mb-2 flex flex-wrap gap-1.5">
+      {files.map((file) => (
+        <FileChip
+          key={file.key}
+          name={file.name}
+          size={attachmentSize(file.bytes)}
+          group={file.group}
+          sending={file.id === null}
+          after={
+            <button
+              type="button"
+              className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
+              aria-label={`Remove ${file.name}`}
+              title="Remove it, so it is not sent"
+              disabled={disabled}
+              onClick={() => onRemove(file)}
+            >
+              <X size={13} aria-hidden />
+            </button>
+          }
+        />
+      ))}
+    </ul>
   );
 }
 

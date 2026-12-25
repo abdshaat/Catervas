@@ -44,11 +44,11 @@ The dashboard opened, but it failed to read one of its lists. So possibly that l
 
 ### I lost the dashboard link
 
-Run `scripts/start.sh`. The dashboard opens only from Catervas's own link, because the link carries the secret that lets your browser in.
+Run `scripts/start.sh`. It prints a new link and opens the dashboard. A link works once, and only for 10 minutes, so an old link does not let a browser in.
 
 ### The dashboard asks for its link again after an update
 
-Since 27 November 2026, the browser keeps a sign-in of its own in place of Catervas's secret. As a result, the dashboard asks a browser that signed in before that date to open Catervas's link again, one time. Run `scripts/start.sh`.
+Catervas changed how a browser signs in on 25 December 2026. Before, a page that an agent showed on this computer was able to use the sign-in of the dashboard. As a result, each browser that signed in before that change must open a new link, one time. Run `scripts/start.sh`. The desktop app signs in by itself.
 
 ### An agent program is missing from the list
 
@@ -76,11 +76,19 @@ A Claude Code agent needs Claude Code 2.1.328 or newer on your computer. With an
 
 Your conversations stay as they were.
 
+### A thread pauses after a model change
+
+If a reply names a different model, Catervas pauses the next message. Choose **Retry** to keep your choice or **Use** to accept the other model for this thread. **Cancel** removes the messages in the queue. See [Model choices](/guide/chat-and-approvals#the-agent-program-s-own-options).
+
+### Gemini does not start
+
+Choose **On this computer**. Gemini cannot run in a Docker container. Check that the agent has a [Gemini API key](/guide/quick-start#gemini) in its **Model center**. If Antigravity CLI does not accept API keys, update it.
+
 ### An agent says that it has no model
 
 Add a key or a plan in the agent's Model center, in the workspace's **Settings**. Each agent takes its model only from its own Model center, so a sign-in to the program on your own computer does not give an agent a model. See [Giving agents a model](/guide/signing-in).
 
-Catervas puts the message that you sent back in the message box. When the workspace has a model, you can send the message again without typing it.
+Catervas puts the message that you sent back in the message box. When the agent has a model, you can send the message again without typing it.
 
 ### "This conversation was cut off, because the program behind it stopped"
 
@@ -112,7 +120,7 @@ Agents that run on your computer share its network. So if two agents each start 
 
 ### Catervas shows steps instead of signing in
 
-catervas.com is not ready yet to sign you in to that service. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
+catervas.com is not ready to sign you in to GitHub. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to GitHub and email](/guide/own-apps).
 
 ### "Catervas could not reach catervas.com to renew this sign-in"
 
@@ -124,7 +132,7 @@ catervas.com answered but did not renew the sign-in. The message gives the reaso
 
 ### "Usage limit reached: the model refuses more work for now"
 
-Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Send your message again after that time. If your plan pays for extra usage, the agent goes on working and you do not see this message.
+Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Catervas continues the conversation by itself after that time. If you switched **Continue after a limit** off, send your message again. If your plan pays for extra usage, the agent goes on working and you do not see this message.
 
 Claude Code can also say "You've hit your 5-hour limit", with the time of the reset on your computer's clock. Catervas takes both messages for a limit. If the agent's Model center has another key that it can use, the agent moves to it and sends your message again. See [The order, and what happens at a limit](/guide/signing-in#the-order-and-what-happens-at-a-limit).
 
@@ -138,7 +146,7 @@ Catervas limits how often it calls each service, so that one agent cannot use al
 
 ### "Catervas has started … GitHub sign-ins"
 
-GitHub allows Catervas's app only a few sign-ins an hour, for all users together. So each copy of Catervas starts at most 3 sign-ins an hour and 5 a day. Wait until the time that the message gives. Or use an app of your own with GitHub under **Settings › Your own apps**.
+GitHub allows Catervas's app only a few sign-ins an hour, for all users together. So each copy of Catervas starts at most 3 sign-ins an hour and 5 a day. Wait until the time that the message gives. Or use an app of your own with GitHub under **Settings › Accounts › Your own app**.
 
 ### "That does not look like a … Client ID"
 

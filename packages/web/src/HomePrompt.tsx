@@ -1,10 +1,10 @@
 import { Chooser } from "./Chooser";
-import { ArrowUp, FileText, MessageSquare, Plus, SquareSlash, X } from "lucide-react";
+import { ArrowUp, FileText, MessageSquare, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
-import { acceptedExtensions, acceptedKinds, attachmentSize } from "@catervas/core";
+import { acceptedExtensions, acceptedKinds } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, forAnotherAgent, uploadChosen, type Attached } from "./attach";
-import { FileChip } from "./FileChip";
+import { AttachedFiles } from "./FileChip";
 import {
   greetingFor,
   HOME_MODES,
@@ -19,6 +19,7 @@ import {
 import type { ChatItem } from "./chatLogic";
 import { useNeedsModel } from "./ConnectModel";
 import { CONNECT_WORDS } from "./connectModelLogic";
+import { usePastedFiles } from "./pastedFiles";
 import { useSlashMenu } from "./SlashMenu";
 import { store, useCatervas } from "./store";
 import { Button, LogoMark } from "./ui";
@@ -67,8 +68,8 @@ const NOTHING_SAID: ChatItem[] = [];
  * the page "Product Ideas", 25 November 2026). The person picks the agent beside the Send button; a stopped agent
  * is started first. The message opens a new conversation with that agent, and Catervas then shows it.
  *
- * Files go with the message as they do in a chat (owner, 26 November 2026): press + to choose them, or drag them
- * from the computer anywhere onto the page while Home shows. Each is uploaded for the chosen agent as soon as it
+ * Files go with the message as they do in a chat (owner, 26 November 2026): press + to choose them, drag them
+ * from the computer anywhere onto the page while Home shows, or paste them. Each is uploaded for the chosen agent as soon as it
  * is attached, and uploaded again when another agent is picked, because Catervas keeps an upload for one agent.
  */
 export function HomePrompt({ agents }: { agents: AgentView[] }) {
@@ -132,6 +133,9 @@ function HomeBox({ agent, candidates, onChosen }: { agent: AgentView; candidates
   takeLatest.current = takeChosen;
   const busy = useRef(false);
   busy.current = sending !== null;
+
+  // A screenshot or a file that was copied is attached with Ctrl+V.
+  usePastedFiles(box, sending === null, attached, takeChosen);
 
   // Picking another agent uploads the files in the box again, for that agent.
   const uploadedFor = useRef(agentId);
@@ -236,33 +240,15 @@ function HomeBox({ agent, candidates, onChosen }: { agent: AgentView; candidates
       }}
     >
       {attached.length > 0 && (
-        <ul aria-label="Attached files" className="mb-2 flex flex-wrap gap-1.5">
-          {attached.map((file) => (
-            <FileChip
-              key={file.key}
-              name={file.name}
-              size={attachmentSize(file.bytes)}
-              group={file.group}
-              sending={file.id === null}
-              after={
-                <button
-                  type="button"
-                  className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
-                  aria-label={`Remove ${file.name}`}
-                  title="Remove"
-                  disabled={sending !== null}
-                  onClick={() => {
-                    setAttached((current) => current.filter((each) => each.key !== file.key));
-                    fileOf.current.delete(file.key);
-                    setRefusal(null);
-                  }}
-                >
-                  <X size={13} aria-hidden />
-                </button>
-              }
-            />
-          ))}
-        </ul>
+        <AttachedFiles
+          files={attached}
+          disabled={sending !== null}
+          onRemove={(file) => {
+            setAttached((current) => current.filter((each) => each.key !== file.key));
+            fileOf.current.delete(file.key);
+            setRefusal(null);
+          }}
+        />
       )}
       <label htmlFor={boxId} className="sr-only">
         Message to {agent.name}
@@ -304,24 +290,11 @@ function HomeBox({ agent, candidates, onChosen }: { agent: AgentView; candidates
           iconOnly
           variant="quiet"
           aria-label="Attach a file"
-          title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the page.`}
+          title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the page, or paste a copied one.`}
           disabled={sending !== null}
           onClick={() => chooser.current?.click()}
         >
           <Plus size={16} aria-hidden />
-        </Button>
-        <Button
-          iconOnly
-          type="button"
-          variant="quiet"
-          aria-label="Commands"
-          title="Show the commands and skills. You can also type /."
-          aria-pressed={slash.button.pressed}
-          disabled={slash.button.disabled}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={slash.button.press}
-        >
-          <SquareSlash size={16} aria-hidden />
         </Button>
         <Chooser
           label="Which agent"

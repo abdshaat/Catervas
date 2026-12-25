@@ -6,7 +6,7 @@ export interface StartOptions {
   protocol: "acp";
   /** The agent's events continue from this number. */
   startSeq: number;
-  /** The agent's connectors, with their secret values filled in. */
+  /** Catervas's own tools for the agent, with their secret values filled in. */
   mcpServers: McpServerSpec[];
   /** The note that tells the harness it runs under Catervas, for a harness that takes it as a system prompt. */
   systemPrompt?: string;
@@ -47,6 +47,11 @@ export interface TerminalOptions {
    * setup. The terminal ends when the program does. The command may be NODE_COMMAND.
    */
   run?: { command: string; args: string[] };
+  /**
+   * For a container: the commands that install the harness into the agent's image, for a program of the harness
+   * that must run before the agent's first start. Without them, the terminal has the image the agent last ran on.
+   */
+  install?: string[];
 }
 
 /** How a command is run in an agent's environment. */
@@ -55,13 +60,15 @@ export interface RunOptions {
   env?: Record<string, string>;
   timeoutMs?: number;
   outputLimit?: number;
-  /** What the command reads, whole. Without it, it has nothing to read. Only for an agent on this computer. */
+  /** What the command reads, whole. Without it, it has nothing to read. */
   input?: string;
   /**
    * Keeps the input open after `input`, for a command that answers line by line: called with each line it prints, it
-   * gives what to write next, null to end the input, or undefined to wait for more. Only on this computer too.
+   * gives what to write next, null to end the input, or undefined to wait for more.
    */
   reply?: (line: string) => string | null | undefined;
+  /** For a container: see TerminalOptions.install. */
+  install?: string[];
   /** Stops the command and everything it started, as the time limit does. */
   signal?: AbortSignal;
 }

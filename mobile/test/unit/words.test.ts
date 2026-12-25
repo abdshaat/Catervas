@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PhoneAgent, PhonePermission } from "@catervas/remote";
 import { readAccount, readComputers, underAnotherKey, withAccountComputers, withComputer } from "../../src/computers";
 import type { PhoneThread } from "../../src/phone";
-import { ago, agentState, answered, answeredWords, cameTo, isPlan, linkWords, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, whenWords, withSteps, type ToolItem } from "../../src/words";
+import { ago, agentState, answered, answeredWords, cameTo, isPlan, linkWords, mayChoose, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, whenWords, withSteps, type ToolItem } from "../../src/words";
 
 const agent: PhoneAgent = { id: "ag_1", name: "Website-agent", program: "claude-code", groupId: "grp_1", state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [] };
 const permission: PhonePermission = {
@@ -50,7 +50,13 @@ describe("what the app says", () => {
   });
 
   it("names the code of a phone that waits", () => {
-    expect(linkWords("waiting", "Desk", "4831 0927")!.detail).toContain("4831 0927");
+    expect(linkWords("waiting", "Desk", "4831 0927 5512 7740 0318")!.detail).toContain("all of this code: 4831 0927 5512 7740 0318.");
+  });
+
+  it("takes no yes to a call that it shows only the start of, and still takes a no", () => {
+    const kinds = permission.options.map((each) => each.kind);
+    expect(kinds.filter((kind) => mayChoose(permission, kind))).toEqual(kinds);
+    expect(kinds.filter((kind) => mayChoose({ inputCut: true }, kind))).toEqual(["reject_once"]);
   });
 
   it("sends a card only when each question has an answer", () => {

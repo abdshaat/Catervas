@@ -2,14 +2,14 @@ import { AutomaticNotice } from "./AutomaticMessages";
 import { MailApproval } from "./MailApproval";
 import { MailDrafts } from "./MailDrafts";
 import { conversationNote } from "./agentWords";
-import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, SquareSlash, X, ArrowDown } from "lucide-react";
+import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { acceptedExtensions, acceptedKinds, attachmentKind, attachmentSize, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, sameSource } from "@catervas/core";
+import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, sameSource } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
-import { FileChip, GivenFileCard } from "./FileChip";
+import { AttachedFiles, FileChip, GivenFileCard } from "./FileChip";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
@@ -26,15 +26,16 @@ import {
 } from "./chatLogic";
 import { Chooser } from "./Chooser";
 import { Markdown } from "./Markdown";
+import { usePastedFiles } from "./pastedFiles";
 import { useSlashMenu } from "./SlashMenu";
 import { useVoiceInput, type VoiceInput } from "./speech";
+import { threadEvents } from "./arrivedEvents";
 import { historyKey } from "./history";
 import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { store, useCatervas } from "./store";
 import { canWrite } from "./agentState";
-import { connectorTitle } from "./connectorNames";
-import { clock, HOLD_MS, insertSpoken, isShortcut, SHORTCUT } from "./voice";
+import { clock, HOLD_MS, insertSpoken, isShortcut, keepToldWhereVoiceGoes, SHORTCUT, toldWhereVoiceGoes, WHERE_VOICE_GOES } from "./voice";
 import { Button, Cato, onSinglePress, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
 import { PersonMark } from "./PersonMark";
 import { answeredWords, firstReaderWords, isShared } from "./people";
@@ -47,8 +48,7 @@ export function Chat({
   agent,
   sessions,
   sessionId,
-  events,
-  onOpenSettings,
+  events: agentEvents,
   embedded = false,
 }: {
   agent: AgentView;
@@ -60,10 +60,9 @@ export function Chat({
    * page's own column takes the place of, and without the choices of the agent's conversations.
    */
   embedded?: boolean;
-  /** Opens this agent's Settings tab. */
-  /** Opens this agent's Settings, on the section that holds the fix. */
-  onOpenSettings: (section: "access") => void;
 }) {
+  const own = useRef<StoredEvent[]>([]);
+  const events = (own.current = threadEvents(agentEvents, sessionId, own.current));
   const transcript = useMemo(
     () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false }),
     [events, sessionId],
@@ -326,7 +325,7 @@ export function Chat({
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
               const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
-              return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} asker={asker} />;
+              return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} asker={asker} />;
             })}
             {submitting && !transcript.items.some(item => item.kind === "user" && item.key > submitting.after && item.text === submitting.text) && (
               <div role="status" className="ml-auto max-w-[85%] rounded-lg bg-active px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -364,7 +363,6 @@ export function Chat({
               Newest
             </Button>
           )}
-          <ConnectorNotices agent={agent} />
           {needsModel && (
             <ConnectModel
               key={agent.id}
@@ -419,7 +417,7 @@ export function Chat({
             events={events}
             sessionId={sessionId}
             agentName={agent.name}
-            renderItem={(item) => <Item item={item} agent={agent} sessionId={sessionId} onOpenSettings={onOpenSettings} shared={shared} youId={youId} />}
+            renderItem={(item) => <Item item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} />}
             onOpen={openThread}
             onClose={closeThread}
           />
@@ -460,48 +458,6 @@ function OpenModelCenter({ agent }: { agent: AgentView }) {
     <Button dense onClick={() => store.openModelCenter(groupId, agent.id)}>
       Open the Model center
     </Button>
-  );
-}
-
-/** Says so above the message box when a connector cannot work yet, and leads to the agent's Connectors tab, where it is fixed. */
-function ConnectorNotices({ agent }: { agent: AgentView }) {
-  const { catalog } = useCatervas();
-  const problems = agent.connectors.flatMap((connector) => {
-    const title = connectorTitle(connector.name, catalog);
-    if (connector.signedIn === false) {
-      return [
-        {
-          name: connector.name,
-          text: connector.signInLapsed
-            ? `Google ended ${title}'s sign-in after seven days, as it does while a Google app is in its test state. Connect it again on the Connectors tab.`
-            : `${title} is not signed in, so ${agent.name} cannot use it. Connect it on the Connectors tab.`,
-        },
-      ];
-    }
-    if (connector.missing.length > 0) {
-      return [
-        {
-          name: connector.name,
-          text: `${title} is missing a key, so ${agent.name} cannot use it. Add the key on the Connectors tab.`,
-        },
-      ];
-    }
-    return [];
-  });
-  if (problems.length === 0) return null;
-  return (
-    <div className="space-y-2">
-      {problems.map((problem) => (
-        <div
-          key={problem.name}
-          role="status"
-          className="notice flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-[13px]"
-        >
-          <span className="min-w-0 flex-1">{problem.text}</span>
-          <Button onClick={() => void store.selectAgent(agent.id, "connectors")}>Open Connectors</Button>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -563,7 +519,6 @@ function Item({
   item,
   agent,
   sessionId,
-  onOpenSettings,
   shared = false,
   youId = null,
   asker,
@@ -578,8 +533,6 @@ function Item({
   shared?: boolean;
   /** The id of the person reading, whose own messages stay on the right. */
   youId?: string | null;
-  /** Opens this agent's Settings, on the section that holds the fix. */
-  onOpenSettings: (section: "access") => void;
 }) {
   switch (item.kind) {
     case "user":
@@ -767,7 +720,7 @@ function Item({
           name={item.name}
           bytes={item.bytes}
           note={item.note}
-          href={`${store.fileUrl(item.groupId, item.fileId)}?download`}
+          href={store.fileUrl(item.groupId, item.fileId, true)}
           picture={item.picture ? store.fileUrl(item.groupId, item.fileId) : null}
         />
       );
@@ -822,7 +775,7 @@ function Permission({
   agent: AgentView;
   shared?: boolean;
   youId?: string | null;
-  /** The subagent that asks, when one asks (card kcard_f47c6ac7d5). */
+  /** The subagent that asks, when one asks. */
   asker?: Subagent | undefined;
 }) {
   if (isJobQuestion(item.id)) {
@@ -902,7 +855,6 @@ function Permission({
     </div>
   );
 }
-
 
 /**
  * The mode, the model and the effort, chosen from the chat. They are the
@@ -1012,12 +964,11 @@ function ModelPause({ agent, session, cancel }: { agent: AgentView; session: Ses
   return (
     <aside role="alert" className="mb-2 rounded-xl border border-line p-3 text-[13px] text-ink-2 [overflow-wrap:anywhere]">
       <strong className="text-ink">Message paused</strong>
-      <p className="my-1">{pause.legacy ? "Confirm the model for this older thread once." :
-        pause.reported ? `You chose ${requested?.name ?? pause.wanted}. The program reported ${reported?.name ?? pause.reported}.` :
+      <p className="my-1">{pause.reported ? `You chose ${requested?.name ?? pause.wanted}. The program reported ${reported?.name ?? pause.reported}.` :
         "The program did not confirm the model. Choose a model to continue."}</p>
       <div className="flex flex-wrap gap-2">
         {requested && <button className={button} disabled={disabled} onClick={() => void choose(requested.value)}>
-          {pause.legacy ? "Confirm" : "Retry"} {requested.name}
+          Retry {requested.name}
         </button>}
         {reported && reported.value !== requested?.value && <button className={button} disabled={disabled} onClick={() => void choose(reported.value)}>Use {reported.name}</button>}
         <button className={button} disabled={pending} onClick={cancel}>Cancel</button>
@@ -1107,6 +1058,8 @@ function Composer({
   useEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches && box.current && !box.current.disabled) box.current.focus({ preventScroll: true });
   }, [agent.id]);
+  // A screenshot or a file that was copied is attached with Ctrl+V.
+  usePastedFiles(box, writable, attached, onChosen);
   // Where the cursor was, so spoken words land there even if the box lost focus.
   const selection = useRef<[number, number] | null>(null);
 
@@ -1191,6 +1144,10 @@ function Composer({
   const unset = !(useCatervas().voice?.ready ?? false);
   // Pressing the microphone before voice typing is set up says how to set it up.
   const [ask, setAsk] = useState(false);
+  // The browser's own recognition is there without a choice, so the first press says where the voice goes.
+  const inBrowser = (useCatervas().voice?.service ?? "browser") === "browser";
+  const [told, setTold] = useState(toldWhereVoiceGoes);
+  const untold = !unset && inBrowser && !told;
   const recorder = useVoiceInput({
     onStart: () => {
       base.current = {
@@ -1226,6 +1183,13 @@ function Composer({
       <VoiceLine
         recorder={recorder}
         ask={ask && unset}
+        tell={ask && untold}
+        onTold={() => {
+          keepToldWhereVoiceGoes();
+          setTold(true);
+          setAsk(false);
+          void recorder.start();
+        }}
         onCloseAsk={() => setAsk(false)}
         onSetUp={() => store.showPage("voice")}
       />
@@ -1257,31 +1221,13 @@ function Composer({
         </p>
       )}
       {attached.length > 0 && (
-        <ul aria-label="Attached files" className="mb-2 flex flex-wrap gap-1.5">
-          {attached.map((file) => (
-            <FileChip
-              key={file.key}
-              name={file.name}
-              size={attachmentSize(file.bytes)}
-              group={file.group}
-              sending={file.id === null}
-              after={
-                <button
-                  type="button"
-                  className="shrink-0 rounded-md p-0.5 text-ink-3 hover:text-ink"
-                  aria-label={`Remove ${file.name}`}
-                  title="Remove it, so it is not sent"
-                  onClick={() => {
-                    setAttached((current) => current.filter((each) => each.key !== file.key));
-                    onRefusal(null);
-                  }}
-                >
-                  <X size={13} aria-hidden />
-                </button>
-              }
-            />
-          ))}
-        </ul>
+        <AttachedFiles
+          files={attached}
+          onRemove={(file) => {
+            setAttached((current) => current.filter((each) => each.key !== file.key));
+            onRefusal(null);
+          }}
+        />
       )}
       <div className="panel flex items-end gap-2 px-3 py-2 focus-within:border-focus focus-within:outline-2 focus-within:outline-focus">
         <input
@@ -1301,23 +1247,11 @@ function Composer({
           iconOnly
           variant="quiet"
           aria-label="Attach a file"
-          title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the chat.`}
+          title={`Attach a file: ${acceptedKinds()}. You can also drag one onto the chat, or paste a copied one.`}
           disabled={!writable}
           onClick={() => chooser.current?.click()}
         >
           <Plus size={16} aria-hidden />
-        </Button>
-        <Button
-          iconOnly
-          variant="quiet"
-          aria-label="Commands"
-          title="Show the commands and skills. You can also type /."
-          aria-pressed={slash.button.pressed}
-          disabled={slash.button.disabled}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={slash.button.press}
-        >
-          <SquareSlash size={16} aria-hidden />
         </Button>
         <label htmlFor="message" className="sr-only">
           Message to {agent.name}
@@ -1359,7 +1293,7 @@ function Composer({
         <VoiceButton
           recorder={recorder}
           disabled={!writable}
-          unset={unset}
+          unset={unset || untold}
           onUnset={() => setAsk(true)}
         />
         {later && (
@@ -1499,7 +1433,7 @@ function VoiceButton({
 }: {
   recorder: Recorder;
   disabled?: boolean;
-  /** Voice typing has no speech service yet. */
+  /** Voice typing has no speech service yet, or the person was not told yet where the voice goes. */
   unset: boolean;
   onUnset: () => void;
 }) {
@@ -1586,12 +1520,17 @@ function VoiceButton({
 function VoiceLine({
   recorder,
   ask,
+  tell,
+  onTold,
   onCloseAsk,
   onSetUp,
 }: {
   recorder: Recorder;
   /** The microphone was pressed before voice typing was set up. */
   ask: boolean;
+  /** The microphone was pressed for the first time, so this says where the voice goes. */
+  tell: boolean;
+  onTold: () => void;
   onCloseAsk: () => void;
   onSetUp: () => void;
 }) {
@@ -1603,6 +1542,20 @@ function VoiceLine({
           To speak instead of typing, choose a speech service once. It then works in every agent&rsquo;s chat.
         </span>
         <Button onClick={onSetUp}>Set up voice typing</Button>
+        <Button variant="quiet" iconOnly aria-label="Dismiss" title="Dismiss" onClick={onCloseAsk}>
+          <X size={14} aria-hidden />
+        </Button>
+      </div>
+    );
+  }
+  if (tell) {
+    return (
+      <div role="status" className="notice mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-[13px]">
+        <span className="min-w-0 flex-1">{WHERE_VOICE_GOES}</span>
+        <Button variant="primary" onClick={onTold}>
+          Start speaking
+        </Button>
+        <Button onClick={onSetUp}>Choose another service</Button>
         <Button variant="quiet" iconOnly aria-label="Dismiss" title="Dismiss" onClick={onCloseAsk}>
           <X size={14} aria-hidden />
         </Button>

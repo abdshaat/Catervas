@@ -69,6 +69,36 @@ async function connectWhenListening(address: RunnerAddress, onEvent: (event: Sto
   }
 }
 
+/** A path for a socket, short enough for every system. */
+const socketIn = (home: string) => path.join(home, "r.sock");
+
+describe.skipIf(process.platform === "win32")("a runner reached over a socket on this computer", () => {
+  it("answers only who presents the secret, and its launch file is gone before anybody can read it there", async () => {
+    const place = tempHome();
+    const address: RunnerAddress = { kind: "unix", path: socketIn(place), token: "secret-4" };
+    const home = startRunner(address);
+    const client = await connectWhenListening(address);
+    expect(await client.request("status", {})).toMatchObject({ ready: true });
+    expect(fs.existsSync(path.join(home, "launch.json"))).toBe(false);
+    await expect(RunnerClient.connect({ ...address, token: "wrong" }, 0, () => {})).rejects.toThrow();
+    await expect(RunnerClient.connect({ kind: "unix", path: address.path }, 0, () => {})).rejects.toThrow();
+    await expect(RunnerClient.connect(address, 0, () => {}, undefined, "ag_other")).rejects.toThrow(/belongs to another agent/);
+    (await RunnerClient.connect(address, 0, () => {}, undefined, "ag_ws")).close();
+    await client.request("shutdown", {});
+    fs.rmSync(place, { recursive: true, force: true });
+  }, 30_000);
+
+  it("is still reached when an older Catervas started it without a secret", async () => {
+    const place = tempHome();
+    const address: RunnerAddress = { kind: "unix", path: socketIn(place) };
+    startRunner(address);
+    const client = await connectWhenListening(address);
+    expect(await client.request("status", {})).toMatchObject({ ready: true });
+    await client.request("shutdown", {});
+    fs.rmSync(place, { recursive: true, force: true });
+  });
+});
+
 describe("a runner reached over a WebSocket", () => {
   it("speaks the same protocol as over a socket: a conversation, a reply and its events", async () => {
     const port = await freePort();

@@ -10,6 +10,7 @@
  */
 
 import { PR_SIGNATURE, SOUL } from "@catervas/core";
+import { formerConnectionLines, nativeConnectionGuide, type FormerConnection } from "./former-connections.js";
 
 /** The facts about one agent that the note is written from. */
 export interface BriefingFacts {
@@ -29,8 +30,10 @@ export interface BriefingFacts {
    * null when it may work on every repository the account reaches.
    */
   repositories?: string[] | null;
-  /** The names of the services the agent is connected to. */
-  connectors: string[];
+  /** The id of the agent's program, such as "claude-code", which connects it to outside services. */
+  program: string;
+  /** What Catervas once connected the agent to, before its own connectors left. */
+  formerConnections?: FormerConnection[];
   /**
    * For an agent in a workspace: how it should write the pages it makes
    * for the person. When its instructions still hold Catervas's way of writing, the
@@ -70,6 +73,11 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "  with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Documents and design",
     "  systems sit inside each other, and every document stands alone, so that it exports on its own:",
     "  name another document in plain words. The older page tools, such as create_page, still work.",
+    // An agent asked for a change sometimes made a second document beside the first (owner, 25 December 2026).
+    "- A change to a document that exists: change that same document, with edit_artifact for a part or",
+    "  rewrite_artifact for the whole text. Each change keeps the earlier version, so nothing is lost.",
+    "  Never make a new document or a copy for a change, unless the person asks for one. If you do not",
+    "  have its id, find it with list_artifacts or search_pages. If several fit, ask which one.",
     "- A list of things to keep track of: a table in a document, written with create_artifact,",
     "  only if the person asks for the list in a document. Otherwise use a sheet.",
     '- A sheet for data in rows: use create_artifact with kind "sheet", columns and rows. Use read_artifact',
@@ -102,14 +110,11 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
         ]
       : []),
     "- A skill you made that other agents can use too: add_skill, which puts it with all its files in",
-    "  Catervas Skills & Connectors, where the person can give it to other agents.",
+    "  Catervas Skills, where the person can give it to other agents.",
     "- A question, a decision or something only the person can do: ask_the_person, one question per call,",
     "  on Waiting on you. Never leave a question for the person inside a page, a report or a plan. A quick",
     "  question while they are talking with you in a chat: ask_in_chat. End your reply after asking; the",
     "  answer comes back in the same conversation.",
-    "- A connector you hold that needs a sign-in, or whose sign-in ended: ask_to_sign_in, which puts a",
-    "  Sign in button for the person in the chat. End your reply after asking. It also adds a service",
-    "  from Catervas Skills & Connectors that you lack, if it signs in through the browser and needs no key.",
   ];
 }
 
@@ -215,8 +220,8 @@ export function briefing(facts: BriefingFacts): string {
   if (facts.group) {
     add(
       `- You belong to the workspace "${facts.group}". It can hold other agents beside you. You share its`,
-      "  pages, knowledge base, GitHub account and the connections and skills given to the whole",
-      "  workspace. Each agent also has its own skills, connections, folders and history.",
+      "  pages, knowledge base, GitHub account and the skills given to the whole workspace. Each agent",
+      "  also has its own skills, connections to services, folders and history.",
       "- You and the other agents of the workspace work independently, not as a team, each in its own",
       "  threads. To give another agent work it is set up for, use hand_to_agent: its result comes back",
       "  to your thread.",
@@ -246,13 +251,7 @@ export function briefing(facts: BriefingFacts): string {
       "  agent's settings in Catervas.",
     );
   }
-  if (facts.connectors.length > 0) {
-    add(`- Catervas gives you these connections to other services as tools: ${facts.connectors.join(", ")}.`);
-  }
-  add(
-    "- If you need a service you have no connection to, ask the person to add it in Catervas, where they",
-    "  sign in through the browser. Never ask them to paste a password or a key into the chat.",
-  );
+  add(...nativeConnectionGuide(facts.program, facts.container), ...formerConnectionLines(facts.formerConnections ?? []));
 
   if (facts.notices && facts.group) {
     add(
@@ -282,7 +281,7 @@ export function briefing(facts: BriefingFacts): string {
     if (!facts.pages.styleInInstructions) {
       // Its own headings sit under this note's, one level down.
       const style = facts.pages.style
-        .replace(/<!--[^>]*-->\s*/g, "")
+        .replace(/<!--(?:(?!<!--)[^>])*-->\s*/g, "")
         .replace(/^(#+) /gm, (_, marks: string) => `${marks}## `)
         .trim();
       add("", style);

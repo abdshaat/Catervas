@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { daemonPaths } from "@catervas/core";
 import { type GroupView } from "../src/index.js";
-import { signingKey } from "../src/s3.js";
-import { unlockExport, type ExportManifest } from "../src/workspace-export.js";
+import { S3Bucket, signingKey } from "../src/s3.js";
+import { buildExport, fileSafe, unlockExport, type ExportManifest, type ExportSource } from "../src/workspace-export.js";
 import { Client, boot, oldSpreadsheet, tempHome } from "./helpers.js";
 import type { Store } from "../src/store.js";
 
@@ -185,6 +185,9 @@ describe("the workspace export", () => {
   it("locks an export with a passphrase it does not keep, which opens it again", async () => {
     await client.call("PUT", `/api/groups/${group.id}/export`, settings({ secretAccessKey: undefined, passphrase: "correct horse battery staple" }));
     const made = await run();
+    // The name of the workspace can be the name of a client, so the storage does not see it.
+    expect(made.folder).toContain(`/${group.id}/`);
+    expect(made.folder).not.toContain(`-${group.id}`);
     const files = s3.filesOf(made.folder);
     const manifest = JSON.parse(Buffer.from(files.get("manifest.json")!).toString("utf8")) as ExportManifest;
     expect(manifest.lock?.kind).toBe("x25519-aes256gcm");
@@ -252,4 +255,20 @@ describe("the workspace export", () => {
     await expect(client.call("PUT", `/api/groups/${other.id}/export`, settings({ secretAccessKey: undefined }))).rejects.toMatchObject({ status: 400 });
     await expect(client.call("PUT", `/api/groups/${other.id}/export`, settings({ passphrase: "short" }))).rejects.toMatchObject({ status: 400 });
   });
+});
+
+it("gives a page no name that leads to another folder", async () => {
+  expect(fileSafe("..", "Page")).toBe("__");
+  expect(fileSafe(" . . ", "Page")).toBe("___");
+  expect(fileSafe("Plan ..", "Page")).toBe("Plan ..");
+  const page = { id: "pg", content: "", emoji: null, updatedAt: 0, versions: [] };
+  const source = { workspace: { id: "grp", name: "Shop" }, pages: [{ ...page, path: "../../evil", name: "evil" }], threads: [], jobs: [], files: [], people: [] } as unknown as ExportSource;
+  const { files } = await buildExport(source, new Date(0));
+  for (const name of files.keys()) expect(name.split("/")).not.toContain("..");
+});
+
+it("sends an export without encryption only to a storage in the same home or office", () => {
+  const at = (endpoint: string) => () => new S3Bucket({ endpoint, region: "eu", bucket: "b", accessKeyId: "a", secretAccessKey: "s" } as never);
+  for (const near of ["https://s3.example.com", "http://127.0.0.1:9000", "http://192.168.1.20:9000", "http://nas.local", "http://localhost:9000"]) expect(at(near)).not.toThrow();
+  for (const far of ["http://s3.example.com", "http://8.8.8.8", "http://[2001:db8::1]", "http://10.example.com", "ftp://127.0.0.1", "http://"]) expect(at(far)).toThrow("https://");
 });

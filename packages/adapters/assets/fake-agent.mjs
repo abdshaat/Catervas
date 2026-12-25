@@ -156,6 +156,37 @@ const systemPrompts = new Map();
 const sessionCwds = new Map();
 const sessionMetas = new Map();
 const openSessions = new Set();
+/** The connections to connectors that the runner serves, by conversation and address. */
+const connections = new Map();
+
+/**
+ * A connection to a connector with an address. As a real harness does, one to a program that the runner serves opens
+ * with a greeting and lasts as long as the conversation. `hello` is what the program said about itself.
+ */
+async function connectTo(sessionId, server) {
+  const key = `${sessionId} ${server.url}`;
+  const known = connections.get(key);
+  let connection = known?.connection;
+  const post = async (message) => {
+    const response = await fetch(server.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])), ...(connection && { "mcp-session-id": connection }) },
+      body: JSON.stringify(message),
+    });
+    connection = response.headers.get("mcp-session-id") ?? connection;
+    // A connector may answer as a stream of events, with the JSON on a data line.
+    const text = await response.text();
+    const data = text.split("\n").find((line) => line.startsWith("data:"));
+    return JSON.parse(data ? data.slice(5) : text);
+  };
+  if (!server.url.includes("/connector/")) return { post, hello: null };
+  let hello = known?.hello;
+  if (!connection) {
+    hello = (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } } })).result;
+    connections.set(key, { connection, hello });
+  }
+  return { post, hello };
+}
 const sessionFile = (sessionId) => path.join(sessionsDir, sessionId);
 let nextRequest = 1;
 const cancelled = new Set();
@@ -429,7 +460,6 @@ async function runJobStep(sessionId, text, code) {
         model: model(sessionId),
         connectors: (connectors.get(sessionId) ?? []).map((each) => each.name),
         skills: [...text.matchAll(/^- [^:]+: (\S+SKILL\.md)/gm)].map((match) => match[1]),
-        keys: (connectors.get(sessionId) ?? []).flatMap((each) => (each.env ?? []).map((pair) => `${each.name}.${pair.name}=${pair.value}`)),
       };
       say(sessionId, await finishStep(sessionId, code, "done", JSON.stringify(told)));
       return "end_turn";
@@ -1115,17 +1145,7 @@ async function runPrompt(sessionId, text) {
       let answer;
       try {
         if ("url" in server) {
-          const post = async (message) => {
-            const response = await fetch(server.url, {
-              method: "POST",
-              headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])) },
-              body: JSON.stringify(message),
-            });
-            // A connector may answer as a stream of events, with the JSON on a data line.
-            const text = await response.text();
-            const data = text.split("\n").find((line) => line.startsWith("data:"));
-            return JSON.parse(data ? data.slice(5) : text);
-          };
+          const { post } = await connectTo(sessionId, server);
           await post(listing);
           answer = await post(call);
         } else {
@@ -1144,6 +1164,18 @@ async function runPrompt(sessionId, text) {
       update(sessionId, { sessionUpdate: "session_info_update", title: rest.join(" ") });
       say(sessionId, "named it");
       return "end_turn";
+    case "shell-late": {
+      // "shell-late {"command": …, "output": …}": as Claude Code reports a command: the call starts with no input, the
+      // command comes with a later update, and what it printed with the last one. `fails` ends it as failed.
+      // Only the first line: a note that Catervas added under the message is not part of it.
+      const { command: line, output = "", fails = false } = JSON.parse(text.trim().split("\n")[0].slice("shell-late".length));
+      const toolCallId = `call-${Date.now()}-${++nextRequest}`;
+      update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: "Terminal", kind: "execute", status: "pending", rawInput: {} });
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, title: line, rawInput: { command: line, description: "Open the pull request" } });
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: fails ? "failed" : "completed", rawOutput: output });
+      say(sessionId, "ran it");
+      return "end_turn";
+    }
     case "shell":
     case "shell-fails": {
       // "shell <command> => <what it prints>": a command run in a terminal, as a real harness reports one.
@@ -1465,7 +1497,7 @@ async function runPrompt(sessionId, text) {
       say(sessionId, `${port} ${helper.address().port}`);
       return "end_turn";
     }
-    // As Claude Code's bridge did when the owner's 5-hour limit ran out on 12 December 2026 (card kcard_713cfb9efa):
+    // As Claude Code's bridge did when the owner's 5-hour limit ran out on 12 December 2026:
     // a usage update that says the limit refused the call, the limit's words as an ordinary reply, and a turn that
     // stays open because a helper still works in the background, until the turn is cancelled.
     case "limit-hit": {
@@ -1583,7 +1615,7 @@ async function handle(message) {
           agentCapabilities: {
             loadSession: canLoad,
             mcpCapabilities: { http: true },
-            ...(takesSystemPrompt && { sessionCapabilities: { systemPrompt: {} } }),
+            sessionCapabilities: { close: {}, ...(takesSystemPrompt && { systemPrompt: {} }) },
           },
           authMethods: [
             { id: "account", name: "Fake account", description: "Sign in with a pretend account" },
@@ -1647,6 +1679,12 @@ async function handle(message) {
       send({ id, result: { configOptions: configOptions(sessionId) } });
       return;
     }
+    case "session/close":
+      // As the real programs: the conversation leaves memory, and its record stays on disk for session/load.
+      openSessions.delete(params.sessionId);
+      for (const key of [...connections.keys()]) if (key.startsWith(`${params.sessionId} `)) connections.delete(key);
+      send({ id, result: {} });
+      return;
     case "_fake/sign-in": {
       // A sign-in that the harness runs itself (HarnessAdapter.signIns, via "harness"): the harness opens
       // the sign-in page through the BROWSER program, after a page elsewhere that Catervas must not show, waits for
@@ -1671,6 +1709,11 @@ async function handle(message) {
       send({ id, result: {} });
       return;
     case "session/set_config_option":
+      // As the real programs: a conversation that is not open takes no choice.
+      if (!openSessions.has(params.sessionId)) {
+        send({ id, error: { code: -32002, message: `Session not found: ${params.sessionId}` } });
+        return;
+      }
       if (params.configId === "model" && denyNextChoice.delete(params.sessionId)) {
         send({ id, result: { configOptions: [] } });
         return;
@@ -1701,7 +1744,7 @@ async function handle(message) {
         send({ id, error: { code: -32603, message: "Internal error", data: { details: "The Claude Agent process exited unexpectedly. Please start a new session." } } });
         return;
       }
-      // "limit-then-fail": as the other conversation of 12 December 2026 (card kcard_713cfb9efa): the usage limit is
+      // "limit-then-fail": as the other conversation of 12 December 2026: the usage limit is
       // reported, then the reply ends with Claude Code's own error.
       if (text.startsWith("limit-then-fail")) {
         update(sessionId, {
@@ -1713,17 +1756,33 @@ async function handle(message) {
         send({ id, error: { code: -32603, message: "Internal error", data: { details: "You've hit your 5-hour limit" } } });
         return;
       }
+      // A file named "at-limit" in its folder: every message is refused with the file's words, whatever it says, as a
+      // subscription at its limit refuses each key's next message too. With "at-limit-works", it first uses a tool.
+      const atLimit = path.join(fakeHome, "at-limit");
+      if (fs.existsSync(atLimit)) {
+        if (fs.existsSync(path.join(fakeHome, "at-limit-works"))) {
+          const toolCallId = `call-${Date.now()}`;
+          update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: "run ls", kind: "execute", status: "pending" });
+          update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+        }
+        send({ id, error: { code: -32603, message: "Internal error", data: { details: fs.readFileSync(atLimit, "utf8") } } });
+        return;
+      }
+      // "limited-after MS NAME": works for that long first, and is then refused as "limited-if NAME" is.
+      const later = /^limited-after (\d+) /.exec(text);
+      if (later) await sleep(Number(later[1]));
       // "limited-if NAME": as a model's maker at its limit, when the variable NAME is set: the reply is refused with a
       // rate-limit error, as a harness passes on a 429. Otherwise the message is answered as any other.
       // The refusal comes from the service the conversation runs on, so a key that is only at hand for picking
       // conversations up again (see `services`) is not refused.
       // Words after the name are the maker's own refusal, such as Claude Code's for a subscription at its limit:
       // "limited-if NAME You've hit your 5-hour limit · resets 4pm (America/New_York)" (owner's fault of 19 December 2026).
-      const limitedVar = text.startsWith("limited-if ") ? (text.split(/\s+/)[1] ?? "") : "";
+      const limitedText = later ? `limited-if ${text.slice(later[0].length)}` : text;
+      const limitedVar = limitedText.startsWith("limited-if ") ? (limitedText.split(/\s+/)[1] ?? "") : "";
       const onService = services.get(sessionId);
       if (limitedVar && process.env[limitedVar] && (onService === undefined || !SERVICE_KEYS[onService] || SERVICE_KEYS[onService] === limitedVar)) {
         // Only the person's own first line: Catervas's note on a thread's first message follows it and is no refusal.
-        const ownWords = text.split("\n")[0].slice("limited-if ".length + limitedVar.length).trim();
+        const ownWords = limitedText.split("\n")[0].slice("limited-if ".length + limitedVar.length).trim();
         send({ id, error: { code: -32603, message: "Internal error", data: { details: ownWords || "Rate limit reached for requests (429 Too Many Requests). Try again in 60 minutes." } } });
         return;
       }

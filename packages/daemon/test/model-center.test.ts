@@ -568,6 +568,32 @@ describe("the Model center of an agent", () => {
         expect(refused.status).toBe(401);
       }
       expect(seen.length).toBe(before);
+      // The secret is checked before the body: this body never ends, and the refusal comes all the same.
+      const early = await new Promise<number>((done, fail) => {
+        const endless = http.request(`${address}/v1/messages`, { method: "POST" }, (refusal) => (done(refusal.statusCode!), endless.destroy()));
+        endless.on("error", fail).write("{");
+      });
+      expect(early).toBe(401);
+
+      // Large requests stay in memory until the maker answers, so an agent can have only so many of them at once.
+      const large = () => {
+        const request = http.request(`${address}/v1/messages`, { method: "POST", headers: { "x-api-key": standIn, "content-type": "application/json", "content-length": 60 * 1024 * 1024 } });
+        request.on("error", () => {});
+        request.write("{");
+        return request;
+      };
+      const small = () => fetch(`${address}/v1/messages`, { method: "POST", headers: { "x-api-key": standIn }, body: JSON.stringify({ text: "x".repeat(45 * 1024 * 1024) }) }).then((each) => (each.body?.cancel(), each.status), () => 429);
+      // The small one goes on a connection that is open already, so each large one gets some time to arrive before it.
+      const waiting: http.ClientRequest[] = [];
+      const next = async () => {
+        waiting.push(large());
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return small();
+      };
+      await expect.poll(next, { timeout: 10_000 }).toBe(429);
+      for (const each of waiting) each.destroy();
+      await expect.poll(small, { timeout: 10_000 }).toBe(200);
+      seen.length = before;
 
       // A source taken out of the Model center can no longer be called, even by an agent that started on it.
       const real = (await center(agent.id)).sources.find((each) => each.label === "Real key")!;

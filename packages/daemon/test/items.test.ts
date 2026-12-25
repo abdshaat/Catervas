@@ -106,6 +106,32 @@ describe("a workspace's documents and spreadsheets in the dashboard", () => {
     expect(groups.find((g) => g.id === website.id)!.items).toEqual([]);
   });
 
+  it("rejects malformed editor blocks without changing the saved page", async () => {
+    const doc = await client.call<WorkspaceItem>("POST", `/api/groups/${billing.id}/items`, {
+      kind: "page",
+      name: "Editor draft",
+    });
+    const path = `/api/items/${doc.id}`;
+    const saved = await client.call<WorkspaceItem>("PUT", `${path}/content`, {
+      revision: 1,
+      content: { markdown: "Keep this", blocks: null },
+    });
+    for (const block of [
+      null,
+      { type: "paragraph", children: [null] },
+      { type: "paragraph", content: [null] },
+      { type: "table", content: { type: "tableContent", rows: [{ cells: [null] }] } },
+      { type: "paragraph", content: [{ type: "text", text: "Missing styles" }] },
+    ]) {
+      await expect(client.call("PUT", `${path}/content`, {
+        revision: saved.revision,
+        content: { markdown: "Invalid", blocks: [block] },
+      })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(await client.call("GET", path)).toMatchObject({ revision: saved.revision, content: saved.content });
+    await client.call("DELETE", path);
+  });
+
   it("refuses a save that started from an older revision", async () => {
     const doc = await client.call<WorkspaceItem>("POST", `/api/groups/${billing.id}/items`, {
       kind: "page",
@@ -184,6 +210,26 @@ describe("the workspace connector", () => {
     expect(tools.map((t: { name: string }) => t.name)).toContain("delete_item");
   });
 
+  it("marks the tools that only read, and no other, so that Claude Code runs them at the same time", async () => {
+    const { tools } = await (await Mcp.of(alice)).rpc("tools/list");
+    const marked = (tools as { name: string; annotations?: { readOnlyHint?: boolean } }[]).filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name);
+    expect(marked.sort()).toEqual([
+      "list_artifacts",
+      "list_guides",
+      "list_items",
+      "list_jobs",
+      "list_page_versions",
+      "read_artifact",
+      "read_design_system",
+      "read_goal",
+      "read_job",
+      "read_page",
+      "read_requests",
+      "read_workspace_overview",
+      "search_pages",
+    ]);
+  });
+
   it("lets agents in one workspace share a document, and keeps it from everyone else", async () => {
     const a = await Mcp.of(alice);
     const b = await Mcp.of(bob);
@@ -247,14 +293,6 @@ describe("the workspace connector", () => {
     const blocks = after.blocks as { id: string; props?: Record<string, unknown>; content: { text: string; styles: Record<string, unknown> }[] }[];
     expect(blocks[0]).toMatchObject({ id: "b1", props: { textColor: "red" }, content: [{ text: "Red word", styles: { textColor: "red" } }] });
     expect(blocks.map((block) => block.content[0]!.text)).toEqual(["Red word", "Plainer", "More"]);
-  });
-});
-
-describe("the name of the workspace connector", () => {
-  it("cannot be taken by a connector of the owner's", async () => {
-    await expect(
-      client.call("POST", "/api/connectors", { kind: "http", name: WORKSPACE_CONNECTOR, url: "http://127.0.0.1:1/mcp" }),
-    ).rejects.toMatchObject({ status: 409 });
   });
 });
 

@@ -13,7 +13,7 @@ const has = (names: string[], name: string) => names.some((each) => key(each) ==
 
 /** A repository typed by hand, as "owner/name", or nothing when the words are not one. */
 export function typedRepository(words: string): string | null {
-  const trimmed = words.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, "");
+  const trimmed = words.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/(?<!\/)\/+$/, "");
   return /^[\w.-]+\/[\w.-]+$/.test(trimmed) ? trimmed : null;
 }
 

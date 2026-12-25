@@ -29,9 +29,23 @@ const AGENTS_WITH_STOPS = `SELECT agents.*, agent_stops.stopped_by AS stopped_by
   FROM agents LEFT JOIN agent_stops ON agent_stops.agent_id = agents.id
   LEFT JOIN agent_counters ON agent_counters.agent_id = agents.id`;
 
+/**
+ * An agent is read many times for each message, and checking its setup took most of that time. A setup that was
+ * checked before is only read, and each reader still gets a copy of its own.
+ */
+const checkedSpecs = new Map<string, string>();
+function readSpec(text: string): AgentSpec {
+  const checked = checkedSpecs.get(text);
+  if (checked !== undefined) return JSON.parse(checked) as AgentSpec;
+  const spec = AgentSpec.parse(JSON.parse(text));
+  if (checkedSpecs.size >= 200) checkedSpecs.delete(checkedSpecs.keys().next().value!);
+  checkedSpecs.set(text, JSON.stringify(spec));
+  return spec;
+}
+
 function toAgent(row: AgentRow): AgentRecord {
   return {
-    spec: AgentSpec.parse(JSON.parse(row.spec)),
+    spec: readSpec(row.spec),
     state: row.state as AgentState,
     error: row.error,
     epoch: row.epoch,
@@ -370,7 +384,26 @@ export class AgentData {
       this.db.prepare(`DELETE FROM thread_marks WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM thread_settles WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM session_choices WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
+      this.forgetGuidesRead(agentId, id);
     });
+  }
+
+  /** The guides a thread has read, each with the version it read. */
+  guidesRead(agentId: string, sessionId: string): [page: string, version: number][] {
+    const rows = this.db
+      .prepare(`SELECT page_id, version FROM session_guides WHERE agent_id = ? AND session_id = ?`)
+      .all(agentId, sessionId) as { page_id: string; version: number }[];
+    return rows.map((row) => [row.page_id, row.version]);
+  }
+
+  setGuideRead(agentId: string, sessionId: string, pageId: string, version: number): void {
+    this.db
+      .prepare(`INSERT OR REPLACE INTO session_guides (agent_id, session_id, page_id, version) VALUES (?, ?, ?, ?)`)
+      .run(agentId, sessionId, pageId, version);
+  }
+
+  forgetGuidesRead(agentId: string, sessionId: string): void {
+    this.db.prepare(`DELETE FROM session_guides WHERE agent_id = ? AND session_id = ?`).run(agentId, sessionId);
   }
 
   /** The choices a person made in one thread, such as its model, by the harness's option id. Empty for none. */
@@ -442,13 +475,6 @@ export class AgentData {
     return row ? toThreadRequest(row) : null;
   }
 
-  /** Every request of the agent with a pull request that is not merged or closed yet, for the check with GitHub. */
-  threadRequestsWithOpenPullRequests(agentId: string): ThreadRequest[] {
-    return this.threadRequests(agentId).filter(
-      (request) => request.code && request.state !== "closed" && request.state !== "settled" && request.pullRequests.some((pull) => pull.state === "open" || pull.state === "draft"),
-    );
-  }
-
   insertThreadRequest(request: ThreadRequest): void {
     this.db
       .prepare(
@@ -496,18 +522,22 @@ export class AgentData {
          LEFT JOIN thread_marks m ON m.agent_id = k.agent_id AND m.session_id = k.session_id
          LEFT JOIN thread_settles s ON s.agent_id = k.agent_id AND s.session_id = k.session_id`,
       )
-      .get(agentId, sessionId) as
-      | { person_at: number | null; handled_at: number | null; nudges: number | null; before_threads: number | null; from_agent: string | null; from_session: string | null; reported: number | null; settled_at: number | null }
-      | undefined;
-    return {
-      personAt: row?.person_at ?? 0,
-      handledAt: row?.handled_at ?? 0,
-      nudges: row?.nudges ?? 0,
-      beforeThreads: row?.before_threads === 1,
-      from: row?.from_agent && row.from_session ? { agentId: row.from_agent, sessionId: row.from_session } : null,
-      reported: row?.reported === 1,
-      personSettledAt: row?.settled_at ?? 0,
-    };
+      .get(agentId, sessionId) as MarksRow | undefined;
+    return toMarks(row);
+  }
+
+  /** The marks of every conversation of an agent that has any, in one read, for a list of all its threads. */
+  allThreadMarks(agentId: string): Map<string, ThreadMarks> {
+    const rows = this.db
+      .prepare(
+        `SELECT s.id, m.person_at, m.handled_at, m.nudges, m.before_threads, m.from_agent, m.from_session, m.reported, t.settled_at
+         FROM sessions s
+         LEFT JOIN thread_marks m ON m.agent_id = s.agent_id AND m.session_id = s.id
+         LEFT JOIN thread_settles t ON t.agent_id = s.agent_id AND t.session_id = s.id
+         WHERE s.agent_id = ?`,
+      )
+      .all(agentId) as (MarksRow & { id: string })[];
+    return new Map(rows.map((row) => [row.id, toMarks(row)]));
   }
 
   setThreadMarks(agentId: string, sessionId: string, marks: Partial<ThreadMarks>): void {
@@ -601,13 +631,6 @@ export class AgentData {
     this.db
       .prepare(`UPDATE sessions SET epoch = ? WHERE agent_id = ? AND id = ?`)
       .run(epoch, agentId, id);
-  }
-
-  /** A conversation opened afresh in the harness, under the same id of Catervas's own, in this run of the agent. */
-  setSessionHarness(agentId: string, id: string, harnessSessionId: string, epoch: number): void {
-    this.db
-      .prepare(`UPDATE sessions SET harness_session_id = ?, epoch = ? WHERE agent_id = ? AND id = ?`)
-      .run(harnessSessionId, epoch, agentId, id);
   }
 
   /** Returns false when an event with this number is already stored. */
@@ -800,12 +823,57 @@ export class AgentData {
     ).map(toEvent);
   }
 
+  /**
+   * The tool calls of a part of a conversation whose text opens a pull request, each with all its events, oldest first.
+   * `next` is where the next part begins, or null at the end. A part is small, so that a long history never holds up the
+   * rest of Catervas.
+   */
+  openingCalls(agentId: string, sessionId: string, after: number, part = 1000): { events: StoredEvent[]; next: number | null } {
+    const { last, n } = this.db
+      .prepare(
+        `SELECT MAX(seq) AS last, COUNT(*) AS n FROM
+           (SELECT seq FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND seq > ? ORDER BY seq LIMIT ?)`,
+      )
+      .get(agentId, sessionId, after, part) as { last: number | null; n: number };
+    if (last === null) return { events: [], next: null };
+    const calls = this.db
+      .prepare(
+        `SELECT DISTINCT json_extract(payload, '$.id') AS id FROM events INDEXED BY events_session
+          WHERE agent_id = ? AND session_id = ? AND seq > ? AND seq <= ? AND type IN ('tool.call', 'tool.update')
+            AND (instr(payload, 'pr create') > 0 OR instr(payload, 'pr new') > 0 OR instr(payload, 'create_pull_request') > 0 OR instr(payload, '/pulls') > 0)`,
+      )
+      .all(agentId, sessionId, after, last) as { id: string }[];
+    if (calls.length === 0) return { events: [], next: n < part ? null : last };
+    // A call can begin before this part and end after it.
+    const { first } = this.db
+      .prepare(
+        `SELECT MIN(seq) AS first FROM
+           (SELECT seq FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND seq <= ? ORDER BY seq DESC LIMIT ?)`,
+      )
+      .get(agentId, sessionId, after, part) as { first: number | null };
+    const { end } = this.db
+      .prepare(
+        `SELECT MAX(seq) AS end FROM
+           (SELECT seq FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND seq > ? ORDER BY seq LIMIT ?)`,
+      )
+      .get(agentId, sessionId, last, part) as { end: number | null };
+    const events = (
+      this.db
+        .prepare(
+          `SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session
+            WHERE agent_id = ? AND session_id = ? AND seq >= ? AND seq <= ? AND type IN ('tool.call', 'tool.update')
+              AND json_extract(payload, '$.id') IN (${calls.map(() => "?").join(", ")}) ORDER BY seq`,
+        )
+        .all(agentId, sessionId, first ?? after, end ?? last, ...calls.map((call) => call.id)) as EventRow[]
+    ).map(toEvent);
+    return { events, next: n < part ? null : last };
+  }
 
   /** The conversation in which an agent talks to one teammate, or to the team in general when the peer is empty. */
   /**
    * Take a conversation's running total of what its model use cost, as its program just reported it, and answer the
    * part that is new since the last report. A total below the last one means the program started counting again, as
-   * after a restart, so the whole total is new (card kcard_b5862c31bc).
+   * after a restart, so the whole total is new.
    */
   takeSessionCost(agentId: string, sessionId: string, total: number): number {
     const row = this.db.prepare(`SELECT total FROM session_costs WHERE agent_id = ? AND session_id = ?`).get(agentId, sessionId) as { total: number } | undefined;
@@ -932,6 +1000,23 @@ export class AgentData {
     return row ? toEvent(row) : null;
   }
 
+  /** The number of the last reply started in a conversation, or 0 when none was. */
+  lastTurnStart(agentId: string, sessionId: string): number {
+    const row = this.db
+      .prepare(`SELECT seq FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND type = 'turn.start' ORDER BY seq DESC LIMIT 1`)
+      .get(agentId, sessionId) as { seq: number } | undefined;
+    return row?.seq ?? 0;
+  }
+
+  /** Whether the agent used a tool in the last reply started in a conversation, which is a sign that it worked. */
+  usedToolInLastTurn(agentId: string, sessionId: string): boolean {
+    return (
+      this.db
+        .prepare(`SELECT 1 FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND type = 'tool.call' AND seq > ? LIMIT 1`)
+        .get(agentId, sessionId, this.lastTurnStart(agentId, sessionId)) !== undefined
+    );
+  }
+
   setTeamConversation(agentId: string, peerId: string, sessionId: string): void {
     this.db
       .prepare(
@@ -988,13 +1073,17 @@ export class AgentData {
     );
   }
 
-  /** Whether the person, or anyone, wrote to the agent in a conversation after the event with this number. */
+  /**
+   * Whether the person wrote in a conversation after the event with this number, which closes the cards of questions
+   * asked before. A message that keeps them open, such as the answers from another card, does not count.
+   */
   userMessageAfter(agentId: string, sessionId: string, seq: number): boolean {
     return (
       this.db
         .prepare(
           `SELECT 1 FROM events INDEXED BY events_session_type
-            WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND seq > ? AND json_extract(payload, '$.role') = 'user' LIMIT 1`,
+            WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND seq > ? AND json_extract(payload, '$.role') = 'user'
+              AND json_extract(payload, '$.keepsQuestions') IS NULL LIMIT 1`,
         )
         .get(agentId, sessionId, seq) !== undefined
     );
@@ -1041,7 +1130,6 @@ export class AgentData {
     return (this.db.prepare(`SELECT owner_id FROM agents WHERE id = ?`).get(agentId) as { owner_id: string } | undefined)?.owner_id;
   }
 
-
   // ---- team messages the agent accepted ----------------------------------
 
   /** Of these team messages, the ones the agent has already accepted, each with the conversation it went into. */
@@ -1085,6 +1173,29 @@ export interface ThreadMarks {
   reported: boolean;
   /** When the person settled the thread by hand from Waiting on you, or zero. Their next message sets it to zero again. */
   personSettledAt: number;
+}
+
+interface MarksRow {
+  person_at: number | null;
+  handled_at: number | null;
+  nudges: number | null;
+  before_threads: number | null;
+  from_agent: string | null;
+  from_session: string | null;
+  reported: number | null;
+  settled_at: number | null;
+}
+
+function toMarks(row: MarksRow | undefined): ThreadMarks {
+  return {
+    personAt: row?.person_at ?? 0,
+    handledAt: row?.handled_at ?? 0,
+    nudges: row?.nudges ?? 0,
+    beforeThreads: row?.before_threads === 1,
+    from: row?.from_agent && row.from_session ? { agentId: row.from_agent, sessionId: row.from_session } : null,
+    reported: row?.reported === 1,
+    personSettledAt: row?.settled_at ?? 0,
+  };
 }
 
 interface ThreadRequestRow {

@@ -65,3 +65,32 @@ export function shownSessions<T extends Pick<SessionView, "id">>(sessions: T[], 
 export function buttonTitle(sessions: ListedSession[], sessionId: string | null): string {
   return sessions.find((session) => session.id === sessionId)?.title ?? UNTITLED;
 }
+
+/** The round a conversation's title names, for a loop with a conversation for each round, or null. */
+export function roundOf(title: string | null): number | null {
+  const round = /, round (\d+) · /.exec(title ?? "")?.[1];
+  return round === undefined ? null : Number(round);
+}
+
+/**
+ * The conversations with those of one run of a loop folded under its newest round, or under the one the agent is busy
+ * in. A loop makes a conversation for each round, and 20 of them pushed every other conversation out of the list.
+ * `earlier` holds the rounds folded under a conversation, by its id, the newest first.
+ */
+export function foldRounds<T extends ListedSession & Partial<Pick<SessionView, "job">>>(sessions: T[]): { shown: T[]; earlier: Map<string, T[]> } {
+  const runs = new Map<string, T[]>();
+  for (const session of sessions) {
+    if (!session.job || roundOf(session.title) === null) continue;
+    runs.set(session.job.runId, [...(runs.get(session.job.runId) ?? []), session]);
+  }
+  const earlier = new Map<string, T[]>();
+  const folded = new Set<string>();
+  for (const rounds of runs.values()) {
+    const sorted = [...rounds].sort((a, b) => Number(isWorking(b)) - Number(isWorking(a)) || roundOf(b.title)! - roundOf(a.title)!);
+    const rest = sorted.slice(1);
+    if (rest.length === 0) continue;
+    earlier.set(sorted[0]!.id, rest);
+    for (const each of rest) folded.add(each.id);
+  }
+  return { shown: sessions.filter((session) => !folded.has(session.id)), earlier };
+}

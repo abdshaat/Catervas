@@ -90,7 +90,7 @@ export function notionLinks(toolName: string, output: unknown, input?: unknown):
       }
     }
     for (const match of text.matchAll(/https:\/\/[^\s"'<>)\]]+/g)) {
-      const address = match[0].replace(/[.,;]+$/, "");
+      const address = match[0].replace(/(?<![.,;])[.,;]+$/, "");
       if (!isNotionAddress(address) || found.has(address)) continue;
       found.set(address, { service: "notion", url: address, title: titled.get(address) ?? titleFromAddress(address) });
     }

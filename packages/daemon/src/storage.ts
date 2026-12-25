@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { dbFile } from "@catervas/core";
+import { agentPlace, listAgentFolder, removeLargeAgentPlace } from "@catervas/core/agent-files";
 import { DOWNLOADS, UNFINISHED, backupsDir, listBackups } from "./backup.js";
 import { CatervasError } from "./errors.js";
 
@@ -147,6 +148,24 @@ async function entriesOf(dir: string): Promise<string[]> {
   return (await fs.promises.readdir(dir).catch(() => [])).map((entry) => path.join(dir, entry));
 }
 
+/** The same in the home folder of an agent. The agent can put a link there, and what is outside its home is never listed, so never deleted. */
+function entriesInHome(agentHome: string, dir: string): string[] {
+  try {
+    return listAgentFolder(agentHome, dir).map((entry) => path.join(dir, entry.name));
+  } catch {
+    return [];
+  }
+}
+
+/** Whether a place is really in an agent's home folder, and no link leads out on the way to it. */
+function isInHome(agentHome: string, place: string): boolean {
+  try {
+    return agentPlace(agentHome, place) !== null;
+  } catch {
+    return false;
+  }
+}
+
 const RECORD = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.jsonl)?$/i;
 
 /**
@@ -160,9 +179,10 @@ export async function programRecords(agentHome: string): Promise<Map<string, str
     const id = RECORD.exec(path.basename(file))?.[1];
     if (id) records.set(id, [...(records.get(id) ?? []), file]);
   };
-  for (const project of await entriesOf(path.join(agentHome, ".claude", "projects"))) for (const file of await entriesOf(project)) keep(file);
-  for (const year of await entriesOf(path.join(agentHome, ".codex", "sessions")))
-    for (const month of await entriesOf(year)) for (const day of await entriesOf(month)) for (const file of await entriesOf(day)) if (file.endsWith(".jsonl")) keep(file);
+  const entries = (dir: string) => entriesInHome(agentHome, dir);
+  for (const project of entries(path.join(agentHome, ".claude", "projects"))) for (const file of entries(project)) keep(file);
+  for (const year of entries(path.join(agentHome, ".codex", "sessions")))
+    for (const month of entries(year)) for (const day of entries(month)) for (const file of entries(day)) if (file.endsWith(".jsonl")) keep(file);
   return records;
 }
 
@@ -281,7 +301,7 @@ export class Storage {
     for (const agent of await this.agents()) {
       const home = path.join(agent, "home");
       const downloads = new Set(DOWNLOADS.map((place) => path.join(home, place)));
-      for (const folder of downloads) add("downloads", (await measure(folder, seen, signal)).bytes);
+      for (const folder of downloads) if (isInHome(home, folder)) add("downloads", (await measure(folder, seen, signal)).bytes);
       const projects = path.join(agent, "workspace");
       add("agents", (await measure(agent, seen, signal, (folder) => folder === projects || downloads.has(folder))).bytes);
     }
@@ -310,7 +330,7 @@ export class Storage {
    */
   private planner(): (kind: OldKind, days: OldDays) => Promise<{ items: Item[]; kept: number }> {
     const { signal } = this.control;
-    let downloads: { file: string; found: Measured }[] | null = null;
+    let downloads: { home: string; file: string; found: Measured }[] | null = null;
     let sizes: Map<string, number> | null = null;
     const records = new Map<string, Map<string, string[]>>();
     return async (kind, days) => {
@@ -348,18 +368,20 @@ export class Storage {
         if (!downloads) {
           downloads = [];
           for (const agent of await this.agents()) {
-            for (const place of DOWNLOADS) for (const file of await entriesOf(path.join(agent, "home", place))) downloads.push({ file, found: await measure(file, new Set(), signal) });
+            const home = path.join(agent, "home");
+            for (const place of DOWNLOADS) for (const file of entriesInHome(home, path.join(home, place))) downloads.push({ home, file, found: await measure(file, new Set(), signal) });
           }
         }
-        for (const { file, found } of downloads) if (found.newest > 0 && found.newest < before) items.push({ kind, bytes: found.frees, remove: () => removeWhole(file) });
+        for (const { home, file, found } of downloads) if (found.newest > 0 && found.newest < before) items.push({ kind, bytes: found.frees, remove: async () => void (await removeLargeAgentPlace(home, file)) });
       } else {
         const conversations = await this.host.oldConversations(before);
         kept = conversations.kept;
         if (conversations.old.length > 0) sizes ??= await this.host.conversationBytes();
         for (const conversation of conversations.old) {
           signal.throwIfAborted();
+          const home = path.join(this.home, "agents", conversation.agentId, "home");
           let own = records.get(conversation.agentId);
-          if (!own) records.set(conversation.agentId, (own = await programRecords(path.join(this.home, "agents", conversation.agentId, "home"))));
+          if (!own) records.set(conversation.agentId, (own = await programRecords(home)));
           const files = own.get(conversation.programId) ?? [];
           let bytes = sizes?.get(conversationKey(conversation.agentId, conversation.sessionId)) ?? 0;
           for (const file of files) bytes += (await measure(file, new Set(), signal)).frees;
@@ -368,7 +390,7 @@ export class Storage {
             bytes,
             remove: async () => {
               await this.host.deleteConversation(conversation);
-              for (const file of files) await removeWhole(file);
+              for (const file of files) await removeLargeAgentPlace(home, file);
             },
           });
         }

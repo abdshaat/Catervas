@@ -7,7 +7,7 @@ import type { Ready } from "./connection.js";
 import { isSignIn, localPorts, outsideLink, Ports } from "./links.js";
 import { canvas, here, SAFE, servePages } from "./pages.js";
 import type { Archive } from "./runtime.js";
-import { permits, SESSION_COOKIE, sessionValue } from "./session.js";
+import { permits, SESSION_COOKIE, signedHeaders } from "./session.js";
 import { readSettings, saveSettings } from "./settings.js";
 import type { Frame } from "./setup/page.js";
 import { shown, type Progress } from "./setup/words.js";
@@ -99,6 +99,9 @@ async function main(): Promise<void> {
   let veils: { page: WebContents; key: Promise<string> }[] | null = null;
   const cover = (page: WebContents) => void (page.isDestroyed() || veils?.push({ page, key: page.insertCSS(VEIL) }));
   const pages = session.fromPartition("persist:dashboard");
+  /** Where Catervas is and what lets this window in. */
+  let signIn: { origin: string; token: string } | null = null;
+  pages.webRequest.onBeforeSendHeaders((details, answer) => answer({ requestHeaders: signedHeaders(details.url, details.requestHeaders, signIn) }));
   lock(pages, () => origin);
 
   // ---- the window: a title bar, and the first page until the dashboard is there ------------------
@@ -249,7 +252,8 @@ async function main(): Promise<void> {
       await pages.setProxy({ proxyRules: `socks5://127.0.0.1:${door.port}`, proxyBypassRules: "<-loopback>" });
       await pages.closeAllConnections();
     }
-    await pages.cookies.set({ url: next, name: SESSION_COOKIE, value: sessionValue(ready.token), httpOnly: true, sameSite: "strict", path: "/" });
+    signIn = { origin: next, token: ready.token };
+    await pages.cookies.remove(next, SESSION_COOKIE);
     drawTray();
     // A sign-in to a service comes back to Catervas's own port in the person's browser.
     if (WINDOWS) void ports.open(ready.port).then((how) => note(`port of Catervas: ${how}`));

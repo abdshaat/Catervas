@@ -10,7 +10,7 @@ Catervas is built on a few ideas. Each idea has one name, and the dashboard uses
 
 ### Workspace
 
-A **workspace** holds the work for one project. A project can be a client's work, your own product or an open source project. The workspace keeps the project's GitHub account, its connectors, its skills, its artifacts (pages and design systems), its threads and its agents. Nothing in one workspace reaches another workspace.
+A **workspace** holds the work for one project. A project can be a client's work, your own product or an open source project. The workspace keeps the project's GitHub account, its skills, its artifacts (pages, sheets and design systems), its threads and its agents. Nothing in one workspace reaches another workspace.
 
 Each workspace has a colour of its own. The colour shows on the workspace's tile in the sidebar and on the head of its agents' Cato. Read more in [Workspaces](/guide/workspaces).
 
@@ -28,7 +28,7 @@ An agent needs an AI key or plan of your own, from the company that makes the mo
 
 ### Cato
 
-**Cato** is the Catervas character: the small square with two eyes that shows each agent. The colour of its body tells the agent program: orange for Claude Code and white for Codex. The small tuft on its head has the colour of the agent's workspace. The agent's name always shows beside its Cato.
+**Cato** is the Catervas character: the small square with two eyes that shows each agent. The colour of its body tells the agent program: orange for Claude Code, white for Codex and grey for Gemini. The small tuft on its head has the colour of the agent's workspace. The agent's name always shows beside its Cato.
 
 ## Talking to an agent
 
@@ -48,7 +48,7 @@ Each chat is a **thread**. You start one with **New thread** in the sidebar. In 
 
 ### Page
 
-A **page** is a written page in the workspace, such as notes, a plan or a report. You and the agent both read and change pages. Pages and design systems are both **artifacts**, and the **Artifacts** place in the sidebar lists them. Read more in [Artifacts](/guide/artifacts).
+A **page** is a written page in the workspace, such as notes, a plan or a report. You and the agent both read and change pages. Pages, sheets and design systems are **artifacts**, and the **Artifacts** place in the sidebar lists them. Read more in [Artifacts](/guide/artifacts).
 
 ### Job
 
@@ -66,11 +66,11 @@ A **goal** is a larger result that you want the workspace's agent to reach. You 
 
 ### Connector
 
-A **connector** lets an agent use an outside service or a program on your computer. Examples are Notion, a database and a web browser. About 150 connectors are ready to add from **Catervas Skills & Connectors**. For people who know the term: a connector is an MCP server, and MCP (Model Context Protocol) is the common standard for extra tools for agents. Read more in [Connectors and skills](/guide/connectors-and-skills).
+A **connector** lets an agent use an outside service or a program on your computer. Examples are Notion, a database and a web browser. The agent program, such as Claude Code or Codex, makes the connection and keeps its sign-in in the agent's own folder. So two workspaces can use the same service with two different accounts. For people who know the term: a connector is an MCP server, and MCP (Model Context Protocol) is the common standard for extra tools for agents. Read more in [Connectors and skills](/guide/connectors-and-skills).
 
 ### Skill
 
-A **skill** is a set of written instructions that an agent uses when a task needs it, for example how to review code. Catervas Skills & Connectors holds about three hundred ready-made skills.
+A **skill** is a set of written instructions that an agent uses when a task needs it, for example how to review code. Catervas Skills holds about three hundred ready-made skills.
 
 ### GitHub account
 
@@ -89,7 +89,7 @@ Read more in [Where agents run](/guide/where-agents-run).
 
 - You have one Catervas on your computer, with one dashboard.
 - The dashboard holds your workspaces, one for each project.
-- Each workspace has its own agents, GitHub account, connectors, skills, pages and threads.
+- Each workspace has its own agents, GitHub account, skills, pages and threads.
 - You give the agent work in a thread, as a job, as a loop or as a goal.
 - When the agent needs you, the question goes to Waiting on you.
 - The agent uses an agent program, and the agent program uses your own AI account or key.

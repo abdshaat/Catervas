@@ -54,7 +54,10 @@ export interface AgentPaths {
   /** The agent's own copies of the skills attached to it. */
   skills: string;
   logs: string;
+  /** What the runner and Catervas pass to each other. A container can change everything in it. */
   run: string;
+  /** What Catervas writes down for itself about a running agent, such as where its runner answers. No container gets it. */
+  kept: string;
   socket: string;
   journal: string;
   launch: string;
@@ -62,7 +65,7 @@ export interface AgentPaths {
 }
 
 // Unix socket paths have a short hard limit (104 bytes on macOS, 108 on Linux).
-const SOCKET_PATH_LIMIT = 100;
+export const SOCKET_PATH_LIMIT = 100;
 
 export function agentPaths(agentId: string, home: string = catervasHome()): AgentPaths {
   const root = path.join(home, "agents", agentId);
@@ -70,7 +73,11 @@ export function agentPaths(agentId: string, home: string = catervasHome()): Agen
   let socket = path.join(run, "runner.sock");
   if (Buffer.byteLength(socket) > SOCKET_PATH_LIMIT) {
     const uid = typeof process.getuid === "function" ? process.getuid() : 0;
-    socket = path.join(os.tmpdir(), `catervas-${uid}`, `${agentId}.sock`);
+    const temp = os.tmpdir();
+    socket = path.join(temp, `catervas-${uid}`, `${agentId}.sock`);
+    // Keep existing addresses for a runner that survives a restart. A long TMPDIR can
+    // exhaust the same limit, so shorten only the labels, never the user or agent id.
+    if (Buffer.byteLength(socket) > SOCKET_PATH_LIMIT) socket = path.join(temp, `cv-${uid}`, agentId);
   }
   return {
     root,
@@ -79,6 +86,7 @@ export function agentPaths(agentId: string, home: string = catervasHome()): Agen
     skills: path.join(root, "skills"),
     logs: path.join(root, "logs"),
     run,
+    kept: path.join(root, "kept"),
     socket,
     journal: path.join(run, "journal.jsonl"),
     launch: path.join(run, "launch.json"),

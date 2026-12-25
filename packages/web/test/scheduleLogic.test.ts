@@ -10,7 +10,7 @@ const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 let counter = 0;
 function run(state: JobRunBrief["state"], when: number, more: Partial<JobRunBrief> = {}): JobRunBrief {
   const result = state === "done" ? "done" : state === "asking" ? "waiting-for-you" : state === "running" || state === "waiting" ? "running" : "failed";
-  return { runId: `run_${++counter}`, result, state, at: when, durationMs: 60_000, atStep: null, reason: null, agentId: "a1", sessionId: null, ...more };
+  return { runId: `run_${++counter}`, result, state, at: when, durationMs: 60_000, atStep: null, reason: null, agentId: "a1", sessionId: null, chatDeleted: false, ...more };
 }
 
 function job(more: Partial<JobSummary> = {}): JobSummary {
@@ -33,7 +33,6 @@ function job(more: Partial<JobSummary> = {}): JobSummary {
     stepCount: 3,
     effort: "low",
     model: null,
-    connectors: [],
     skills: [],
     ready: true,
     version: 1,

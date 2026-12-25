@@ -31,7 +31,7 @@ export type JobOwner = { groupId: string } | { agentId: string };
 /** What the job book needs from the rest of Catervas. */
 export interface JobBookHost {
   /** The agents of a workspace, and whether each only runs jobs. */
-  members(groupId: string): { id: string; name: string; jobsOnly?: boolean }[];
+  members(groupId: string): { id: string; name: string; jobsOnly?: boolean; container?: boolean }[];
   /** An agent's name, or null when it has been deleted. */
   agentName(agentId: string): string | null;
   /** The effort levels the agent's harness offers, or null when it offers none. */
@@ -41,36 +41,23 @@ export interface JobBookHost {
    * A host whose agents cannot be given a model per job leaves this out.
    */
   models?(agentId: string): ModelChoices;
-  /** The connectors and skills on the shelf, which a job can be given. A host without a shelf leaves this out. */
+  /** The skills on the shelf, which a job can be given. A host without a shelf leaves this out. */
   shelf?(): JobShelf;
-  /** Of a connector's keys, those a job does not hold yet. */
-  missingKeys?(jobId: string, connector: string): string[];
-  /** Forget the keys a deleted job held. */
+  /** The names of those that the agents of a workspace are shown. A host that leaves this out shows them all. */
+  shelfFor?(groupId: string): string[];
+  /** Forget the keys a deleted job still holds, from when jobs had connectors of their own. */
   forgetKeys?(jobId: string): void;
   /**
-   * For a host that watches GitHub for pull request comments, so that a job can wake for them (card kcard_716c18fa97):
+   * For a host that watches GitHub for pull request comments, so that a job can wake for them:
    * the repositories the person chose for a workspace, or null when it has no GitHub account or no choice yet. A host
    * that does not watch, such as the cloud for now, leaves this out, and such jobs are refused.
    */
   pullRequestRepositories?(groupId: string): string[] | null;
   /**
-   * The categories of connectors that runs of a job had to ask about and that are still at Ask for the agent that
-   * runs it. A host without levels of access, such as the cloud for now, leaves this out.
-   */
-  accessNeeds?(jobId: string, runnerId: string): JobAccessNeed[];
-  /**
-   * True where Catervas can run a job's Run code steps (card kcard_00634ff13a). A host that cannot yet, such as the
+   * True where Catervas can run a job's Run code steps. A host that cannot yet, such as the
    * cloud, leaves this out, and a job with such a step is refused.
    */
   runsCode?: boolean;
-}
-
-/** A category of a connector that a job's runs ask about, as the job's screen names it. */
-export interface JobAccessNeed {
-  connector: string;
-  /** The connector's name for the person, such as "Gmail". */
-  title: string;
-  category: string;
 }
 
 /** The models an agent's program offers, or null while they are not known. */
@@ -78,12 +65,10 @@ export type ModelChoices = { value: string; label: string }[] | null;
 
 /** What a job can be given from the shelf. */
 export interface JobShelf {
-  /** `signIn` connectors are signed in through the browser, which only an agent can hold; a job cannot be given one. */
-  connectors: { name: string; title: string; secrets: string[]; signIn: boolean }[];
   skills: { name: string; description: string }[];
 }
 
-/** At most this many connectors, and this many skills, can be given to one job. */
+/** At most this many skills can be given to one job. */
 export const JOB_EXTRAS_LIMIT = 10;
 
 /** A job as the agent tools and the Jobs screen save it: the whole job at once. */
@@ -94,8 +79,6 @@ export const JobSave = JobInput.extend({
   effort: z.string().min(1).max(40).optional(),
   /** The model its runs open with, or null for the agent's own. Unchanged, or the agent's own for a new job, if left out. */
   model: z.string().min(1).max(120).nullable().optional(),
-  /** Connectors from the shelf, by name, given to its runs alone. Unchanged, or none for a new job, if left out. */
-  connectors: z.array(z.string().min(1).max(120)).max(JOB_EXTRAS_LIMIT).optional(),
   /** Skills from the shelf, by name, given to its runs alone. Unchanged, or none for a new job, if left out. */
   skills: z.array(z.string().min(1).max(120)).max(JOB_EXTRAS_LIMIT).optional(),
   /** The version the change was made on, as read. A save made on an older one is refused. */
@@ -130,7 +113,7 @@ export interface JobSummary {
   /** The agent that runs it, or null when none is chosen. */
   agent: { id: string; name: string } | null;
   schedule: { days: number[]; time: string; everyMinutes?: number } | null;
-  /** For a job that wakes each time a card lands in a column, that column and its limit of runs in an hour (card kcard_716c18fa97). */
+  /** For a job that wakes each time a card lands in a column, that column and its limit of runs in an hour. */
   card: { column: string; perHour: number } | null;
   /** For a job that wakes each time someone comments on a pull request, the repository (null for every connected one) and its limit of runs in an hour. */
   pullRequestComment: { repository: string | null; perHour: number } | null;
@@ -148,8 +131,7 @@ export interface JobSummary {
   effort: string;
   /** Its own model, or null when its runs use the agent's. */
   model: string | null;
-  /** The connectors and skills from the shelf given to its runs alone, by name. */
-  connectors: string[];
+  /** The skills from the shelf given to its runs alone, by name. */
   skills: string[];
   /** Whether it passes the checks a job must pass before it can run. */
   ready: boolean;
@@ -168,11 +150,13 @@ export interface JobRunBrief {
   durationMs: number | null;
   /** The step it ended at, or is on, numbered from 1. */
   atStep: { number: number; label: string } | null;
-  /** Why it ended, in words, when it did not end well. */
+  /** Why it ended, in words, when it did not end well, or what it waits for while it goes. */
   reason: string | null;
   /** The agent that ran it, and the conversation to open for it, or null when it opened none. */
   agentId: string | null;
   sessionId: string | null;
+  /** True when it had a conversation that the person deleted since. */
+  chatDeleted: boolean;
 }
 
 /** How many runs the Schedule list shows for each job. */
@@ -190,17 +174,10 @@ export interface JobDetail extends JobSummary {
   models: ModelChoices;
   /** What it can be given from the shelf, or null where there is no shelf. */
   shelf: JobShelf | null;
-  /** Of each of its connectors, the keys it does not hold yet. A connector missing none is left out. */
-  missingKeys: Record<string, string[]>;
   /** The agents that can be chosen to run it: a workspace's agents, or null for an agent's own job. */
   agents: { id: string; name: string }[] | null;
   /** Its run that is going, if one is. */
   run: JobRunView | null;
-  /**
-   * The categories of connectors its runs had to ask the person about and that are still at Ask, so that its screen
-   * says a run waits there. Empty until a run asks, and where there are no levels of access.
-   */
-  accessNeeds: JobAccessNeed[];
 }
 
 /** One earlier run, as the Jobs screen lists it: the run as the dashboard shows it, and what it came to. */
@@ -214,8 +191,10 @@ export interface JobRunEntry extends JobRunView {
   durationMs: number | null;
   /** The step it ended at (or is on), numbered from 1 in the job's order as it was when the run was made. */
   atStep: { number: number; label: string } | null;
-  /** The conversation to open: the run's last, or null when it opened none. */
+  /** The conversation to open: the run's last that still exists, or null when there is none. */
   sessionId: string | null;
+  /** True when it had a conversation that the person deleted since. */
+  chatDeleted: boolean;
 }
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -281,8 +260,8 @@ export function parseJobSave(body: unknown): z.output<typeof JobSave> {
   }
   try {
     const save = JobSave.parse(body);
-    // A job wakes on a schedule or each time a card lands in a column: one of the two (card kcard_716c18fa97).
-    // Or each time someone comments on a pull request (card kcard_716c18fa97).
+    // A job wakes on a schedule or each time a card lands in a column: one of the two.
+    // Or each time someone comments on a pull request.
     const given = [save.schedule, save.card, save.pullRequestComment].filter((each) => each !== undefined).length;
     if (given > 1) throw new CatervasError(400, `A job wakes up in one way only. ${WAKE_CHOICES}`);
     if (given === 0) throw new CatervasError(400, `Say when the job wakes up. ${WAKE_CHOICES}`);
@@ -298,6 +277,8 @@ export function parseJobSave(body: unknown): z.output<typeof JobSave> {
     throw error;
   }
 }
+
+const noSkill = (name: string) => `There is no skill called "${name}" on the shelf to give this job. Add it to the shelf first, from Catervas Skills.`;
 
 export class JobBook {
   constructor(
@@ -387,14 +368,13 @@ export class JobBook {
       recentRuns: records
         .map((record) => {
           const entry = this.runEntry(record);
-          return { runId: entry.id, result: entry.result, state: entry.state, at: entry.at, durationMs: entry.durationMs, atStep: entry.atStep, reason: entry.result === "failed" ? entry.reason : null, agentId: entry.agentId, sessionId: entry.sessionId };
+          return { runId: entry.id, result: entry.result, state: entry.state, at: entry.at, durationMs: entry.durationMs, atStep: entry.atStep, reason: entry.result === "failed" || entry.result === "running" ? entry.reason : null, agentId: entry.agentId, sessionId: entry.sessionId, chatDeleted: entry.chatDeleted };
         })
         .reverse(),
       questionId: (going?.state === "asking" && records.find((record) => record.id === going.id)?.progress.questionId) || null,
       stepCount: orderedSteps(job.workflow).filter((step) => step.kind !== "note" && step.kind !== "end" && step.kind !== "wake").length,
       effort: job.effort,
       model: job.extras.model,
-      connectors: job.extras.connectors,
       skills: job.extras.skills,
       ready: problems.length === 0,
       version: job.version,
@@ -411,14 +391,8 @@ export class JobBook {
       efforts: runnerId === null ? null : this.host.efforts(runnerId),
       models: runnerId === null ? null : (this.host.models?.(runnerId) ?? null),
       shelf: this.host.shelf?.() ?? null,
-      missingKeys: Object.fromEntries(
-        job.extras.connectors
-          .map((name) => [name, this.host.missingKeys?.(job.id, name) ?? []] as const)
-          .filter(([, missing]) => missing.length > 0),
-      ),
       agents: job.groupId === null ? null : this.host.members(job.groupId),
       run: this.runner.goingRun(job.id),
-      accessNeeds: runnerId === null ? [] : (this.host.accessNeeds?.(job.id, runnerId) ?? []),
     };
   }
 
@@ -433,14 +407,16 @@ export class JobBook {
     const ordered = orderedSteps(record.workflow);
     const stepId = record.endedAt === null ? record.progress.stepId : (record.progress.reports.at(-1)?.stepId ?? record.progress.stepId);
     const index = stepId === null ? -1 : ordered.findIndex((step) => step.id === stepId);
+    const view = this.runner.view(record);
     return {
-      ...this.runner.view(record),
+      ...view,
       result,
       words: RUN_RESULT_WORDS[result],
       at: record.startedAt ?? record.createdAt,
       durationMs: record.startedAt !== null && record.endedAt !== null ? record.endedAt - record.startedAt : null,
       atStep: index === -1 ? null : { number: index + 1, label: stepLabel(ordered[index]!) },
-      sessionId: record.progress.sessionIds.at(-1) ?? null,
+      sessionId: view.sessionIds.at(-1) ?? null,
+      chatDeleted: view.sessionIds.length === 0 && record.progress.sessionIds.length > 0,
     };
   }
 
@@ -485,13 +461,20 @@ export class JobBook {
     const workflow = this.ready(jobOwner, input, { id: job.id, x, y, runnerId, needs }, options.unready === true);
     const effort = this.chooseEffort(job.agentId ?? runnerId, input.effort, job.effort);
     const extras = this.chooseExtras(job.agentId ?? runnerId, input, job.extras);
+    const moved = job.groupId !== null && runnerId !== job.workflow.runnerId;
+    // The model was chosen among those of the agent before. One that the new agent does not offer goes back to its own.
+    if (moved && input.model === undefined && extras.model !== null) {
+      const models = runnerId === null ? null : (this.host.models?.(runnerId) ?? null);
+      if (models && models.length > 0 && !models.some((each) => each.value === extras.model)) extras.model = null;
+    }
     this.store.updateJob(job.id, { workflow, effort, extras }, this.now());
+    if (moved) this.runner.onRunnerChanged(job.id, runnerId);
     this.runner.refresh();
     return this.store.getJob(job.id)!;
   }
 
-  /** Change only a job's own model, connectors or skills. What is left out stays as it was. */
-  setExtras(jobId: string, input: Pick<z.output<typeof JobSave>, "model" | "connectors" | "skills">, owner?: JobOwner): JobRow {
+  /** Change only a job's own model or skills. What is left out stays as it was. */
+  setExtras(jobId: string, input: Pick<z.output<typeof JobSave>, "model" | "skills">, owner?: JobOwner): JobRow {
     const job = this.job(jobId, owner);
     this.refuseKept(job);
     const extras = this.chooseExtras(this.runnerOf(job), input as z.output<typeof JobSave>, job.extras);
@@ -576,6 +559,38 @@ export class JobBook {
     );
   }
 
+  /**
+   * Refuse an agent in a container that says what an agent on this computer does in a job, also one that only runs
+   * jobs: it would reach the person's files through it. `wanted` runs the job.
+   */
+  refuseOutOfContainer(groupId: string, wanted: string, callerId: string): void {
+    const members = this.host.members(groupId);
+    const member = members.find((each) => each.id === wanted) ?? members.find((each) => each.name === wanted);
+    if (!member || member.container || !members.find((each) => each.id === callerId)?.container) return;
+    throw new CatervasError(
+      403,
+      `${member.name} runs on the person's computer and you run in a container, so you cannot say what it does in a job. Run the job yourself, or ask the person to make or change it in Catervas.`,
+    );
+  }
+
+  /**
+   * Refuse a skill of the shelf that an agent of this workspace is not shown, in the words for one that is not there.
+   * One that the job has already stays, because the person gave it.
+   */
+  refuseHiddenSkills(groupId: string, wanted: string[], had: string[]): void {
+    const open = this.host.shelfFor?.(groupId);
+    if (!open) return;
+    for (const name of wanted.map((each) => each.trim())) {
+      if (!open.includes(name) && !had.includes(name)) throw new CatervasError(400, noSkill(name));
+    }
+  }
+
+  /** The skills of the shelf that an agent of a workspace is shown, by name, with those that its job has. */
+  shelfFor(groupId: string, shelf: JobShelf, had: string[]): string[] {
+    const open = this.host.shelfFor?.(groupId);
+    return shelf.skills.map((each) => each.name).filter((name) => !open || open.includes(name) || had.includes(name));
+  }
+
   /** The agent chosen to run a job. A workspace's job is run by one of its agents; an agent's own job by that agent. */
   private chooseRunner(owner: JobOwner, wanted: string | null): string | null {
     if ("agentId" in owner) return null;
@@ -610,10 +625,10 @@ export class JobBook {
   }
 
   /**
-   * The model, connectors and skills a job is saved with. What is left out stays as it was. A model the agent's
+   * The model and skills a job is saved with. What is left out stays as it was. A model the agent's
    * program is known not to offer is refused with those it does; while its models are not known yet, the one named
-   * is kept, and a run whose agent turns out not to offer it opens with the agent's own. Connectors and skills must be
-   * on the shelf, and a connector signed in through the browser cannot be given to a job, only to an agent.
+   * is kept, and a run whose agent turns out not to offer it opens with the agent's own. Skills must be on
+   * the shelf.
    */
   private chooseExtras(runnerId: string | null, input: z.output<typeof JobSave>, current: JobExtras): JobExtras {
     let model = current.model;
@@ -632,29 +647,16 @@ export class JobBook {
       }
     }
     const shelf = this.host.shelf?.() ?? null;
-    let connectors = current.connectors;
-    if (input.connectors !== undefined) {
-      connectors = [...new Set(input.connectors.map((name) => name.trim()))];
-      for (const name of connectors) {
-        const found = shelf?.connectors.find((each) => each.name === name);
-        if (!found) {
-          throw new CatervasError(400, `There is no connector called "${name}" on the shelf to give this job. Add it to the shelf first, from Connectors and skills.`);
-        }
-        if (found.signIn) {
-          throw new CatervasError(400, `${found.title} is signed in through the browser, and only an agent can hold such a sign-in. Give it to the agent instead.`);
-        }
-      }
-    }
     let skills = current.skills;
     if (input.skills !== undefined) {
       skills = [...new Set(input.skills.map((name) => name.trim()))];
       for (const name of skills) {
         if (!shelf?.skills.some((each) => each.name === name)) {
-          throw new CatervasError(400, `There is no skill called "${name}" on the shelf to give this job. Add it to the shelf first, from Connectors and skills.`);
+          throw new CatervasError(400, noSkill(name));
         }
       }
     }
-    return { model, connectors, skills };
+    return { model, skills };
   }
 
   /** Build the job's steps, and refuse it with what to fix, by the save's own step keys, when it is not ready to run. */

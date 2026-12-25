@@ -1,5 +1,5 @@
 /**
- * The provider contract of the Model center (MVP epic, card kcard_1e473866d4). Every model access that Catervas
+ * The provider contract of the Model center. Every model access that Catervas
  * advertises has an adapter with the same four checks, and each check says what it proved. A successful login is
  * never taken for a successful tool call: `authentication` and `toolUse` are separate results, because a key that
  * signs in can still fail to call a tool, and an agent needs tools.
@@ -115,53 +115,4 @@ export async function runCapabilityChecks(
     await run("isolation", () => adapter.isolation(input.secret, input.otherWorkspaceSecret ?? null));
   }
   return { version: 1, workspaceId: input.workspaceId, sourceId: input.sourceId, protocol: adapter.protocol, results, usable: isUsable(results) };
-}
-
-/** The adapters Catervas knows, by protocol. A provider with a distinct protocol joins here and nowhere else. */
-export class ProviderRegistry {
-  private readonly adapters = new Map<ModelProtocol, ProviderAdapter>();
-
-  register(adapter: ProviderAdapter): void {
-    if (this.adapters.has(adapter.protocol)) throw new Error(`An adapter for ${adapter.protocol} is already registered.`);
-    this.adapters.set(adapter.protocol, adapter);
-  }
-
-  get(protocol: ModelProtocol): ProviderAdapter | undefined {
-    return this.adapters.get(protocol);
-  }
-
-  protocols(): ModelProtocol[] {
-    return [...this.adapters.keys()];
-  }
-}
-
-/** One row of the compatibility table that Catervas publishes. */
-export interface CompatibilityRow {
-  integration: string;
-  protocol: ModelProtocol;
-  /** The access method the provider officially allows, in plain words. */
-  officialAccess: string;
-  /** True when a consumer subscription alone cannot work because the provider forbids third-party access. */
-  subscriptionBlocked: boolean;
-  results: Record<CapabilityCheck, CheckStatus>;
-}
-
-/** The advertised integrations. Results stay "untested" until a real check has run; nothing is claimed in advance. */
-export const ADVERTISED_INTEGRATIONS: readonly Omit<CompatibilityRow, "results">[] = [
-  { integration: "Anthropic API key", protocol: "anthropic-messages", officialAccess: "API key from platform.claude.com", subscriptionBlocked: false },
-  { integration: "OpenRouter account", protocol: "openrouter", officialAccess: "API key from openrouter.ai/keys", subscriptionBlocked: false },
-  { integration: "OpenAI API key", protocol: "openai-chat", officialAccess: "API key from platform.openai.com", subscriptionBlocked: false },
-  { integration: "Google API key", protocol: "google-gemini", officialAccess: "API key from aistudio.google.com", subscriptionBlocked: false },
-  { integration: "ChatGPT plan", protocol: "oauth-subscription", officialAccess: "Sign-in that OpenAI's own Codex sign-in flow permits", subscriptionBlocked: false },
-  { integration: "Claude subscription", protocol: "oauth-subscription", officialAccess: "Token made with claude setup-token, only where Anthropic's terms allow it", subscriptionBlocked: true },
-  { integration: "OpenAI-compatible custom endpoint", protocol: "openai-compatible-custom", officialAccess: "Base URL and key that the endpoint's operator gives", subscriptionBlocked: false },
-];
-
-/** The table, with the latest results of each integration where there are any. */
-export function compatibilityTable(latest: Record<string, ModelCapability | undefined> = {}): CompatibilityRow[] {
-  return ADVERTISED_INTEGRATIONS.map((row) => {
-    const found = latest[row.integration];
-    const status = (check: CapabilityCheck): CheckStatus => found?.results[check].status ?? "untested";
-    return { ...row, results: { authentication: status("authentication"), toolUse: status("toolUse"), renewal: status("renewal"), isolation: status("isolation") } };
-  });
 }

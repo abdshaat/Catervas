@@ -1,0 +1,35 @@
+# Keeps the downloaded packages of each system ready for the checks of every pull request.
+#
+# GitHub lets a pull request read what a run on its base branch saved, and never what another pull request saved. The
+# desktop app is not built on development, so each pull request downloaded its packages for Windows and the Mac anew and
+# saved a copy of its own. The copies went over the 10 GB that a repository has, and GitHub then removes the oldest.
+name: Caches
+on:
+  push:
+    branches: [development, main]
+    paths: ["**/pnpm-lock.yaml", ".github/workflows/caches.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The same files name the cache in desktop.yml.
+          - { system: ubuntu-latest, locks: "**/pnpm-lock.yaml", root: true }
+          - { system: macos-15, locks: "**/pnpm-lock.yaml", root: true }
+          - { system: windows-2025, locks: desktop/pnpm-lock.yaml, root: false }
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: "${{ matrix.locks }}" }
+      - if: matrix.root
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: desktop

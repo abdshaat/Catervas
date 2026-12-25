@@ -1,6 +1,6 @@
 {
   "name": "catervas",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "license": "MIT",
   "homepage": "https://docs.catervas.com",
@@ -31,6 +31,12 @@
     "vitest": "^5.1.0"
   },
   "pnpm": {
+    "overrides": {
+      "@fastify/static>glob": "^14.0.6",
+      "glob>minimatch": "^11.0.8",
+      "vitepress>vite": "^6.4.6",
+      "@vitejs/plugin-vue>vite": "^6.4.6"
+    },
     "onlyBuiltDependencies": [
       "better-sqlite3",
       "esbuild",

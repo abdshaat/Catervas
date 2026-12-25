@@ -69,6 +69,22 @@ const INLINE =
  * a stand-in from Unicode's private range in place of each such character, so that none of them counts as a mark, and
  * parseInline puts the character itself back.
  */
+/** The most of one line that is read at a time for bold, links and code. The time grows with the square of it. */
+const MOST_INLINE = 4000;
+
+/** A very long line in pieces, each cut at a space where it has one, so that a hostile page cannot stop the browser. */
+function piecesOf(line: string): string[] {
+  const pieces: string[] = [];
+  let from = 0;
+  while (line.length - from > MOST_INLINE) {
+    const space = line.lastIndexOf(" ", from + MOST_INLINE);
+    const to = space > from ? space : from + MOST_INLINE;
+    pieces.push(line.slice(from, to));
+    from = to;
+  }
+  return [...pieces, line.slice(from)];
+}
+
 const STAND_IN = 0xe000;
 const PAGE_ESCAPES = /(`+)(?:[^`]|[^`].*?[^`])\1|\\([!-/:-@[-`{-~])|&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|nbsp));|<(https?:\/\/[^\s<>]+|[^\s<>@]+@[^\s<>@]+)>/gi;
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " };
@@ -91,7 +107,7 @@ export function pageMarkdown(source: string): string {
         fence = mark;
         return line;
       }
-      return line.replace(PAGE_ESCAPES, (whole, code, escaped, hex, decimal, named, address) => {
+      const plain = (piece: string) => piece.replace(PAGE_ESCAPES, (whole, code, escaped, hex, decimal, named, address) => {
         if (code !== undefined) return whole;
         if (escaped !== undefined) return standIn(escaped);
         if (address !== undefined) return address;
@@ -99,12 +115,24 @@ export function pageMarkdown(source: string): string {
         const point = hex !== undefined ? Number.parseInt(hex, 16) : Number.parseInt(decimal, 10);
         return point >= 0x20 && point <= 0x10ffff ? standIn(String.fromCodePoint(point)) : whole;
       });
+      return piecesOf(line).map(plain).join("");
     })
     .join("\n");
 }
 
+/** Code, which stays as written, or a page's name between double square brackets, with other words for it after a bar. */
+const PAGE_NAME = /(`{3,}[^]*?(?:`{3,}|$)|(`+)(?:[^`]|[^`].*?[^`])\2)|\[\[([^\s[\]|][^[\]|\n]*)(?:\|([^[\]|\n]+))?\]\](?!\()/g;
+
+/**
+ * The Markdown of a question's details with each [[Page name]] as the plain name. Pages hold no links to each other
+ * since December 2026, but agents still write names this way, and the brackets say nothing to the person.
+ */
+export function plainPageNames(source: string): string {
+  return source.replace(PAGE_NAME, (_whole, code: string | undefined, _marks, name: string | undefined, words: string | undefined) => code ?? (words ?? name)!.trim());
+}
+
 export function parseInline(source: string, files?: FindFile): Inline[] {
-  return withCharacters(readInline(source, files));
+  return withCharacters(piecesOf(source).flatMap((piece) => readInline(piece, files)));
 }
 
 /** The pieces with each stand-in of pageMarkdown put back as its character. */
@@ -148,10 +176,10 @@ function readInline(text: string, files?: FindFile): Inline[] {
 
 /** The start of a block of code: its indent, its marks and its language. Words after the language, such as a title, are left out. */
 const FENCE = /^(\s*)(```+|~~~+)\s*([^\s`{]*)[^`]*$/;
-const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+const HEADING = /^(#{1,6})\s+(.*)$/;
 const BULLET = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
-const TABLE_DIVIDER = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const TABLE_DIVIDER = /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/;
 
 function cells(line: string): string[] {
   return line
@@ -192,7 +220,7 @@ export function parseBlocks(source: string, files?: FindFile): Block[] {
 
     const heading = HEADING.exec(line);
     if (heading) {
-      blocks.push({ kind: "heading", level: heading[1]!.length, content: read(heading[2]!) });
+      blocks.push({ kind: "heading", level: heading[1]!.length, content: read(heading[2]!.trimEnd().replace(/(?<!#)#+$/, "").trimEnd()) });
       i++;
       continue;
     }
@@ -203,7 +231,7 @@ export function parseBlocks(source: string, files?: FindFile): Block[] {
       continue;
     }
 
-    if (line.includes("|") && i + 1 < lines.length && TABLE_DIVIDER.test(lines[i + 1]!)) {
+    if (line.includes("|") && i + 1 < lines.length && TABLE_DIVIDER.test(lines[i + 1]!.trim())) {
       const header = cells(line).map(read);
       const rows: Inline[][][] = [];
       i += 2;

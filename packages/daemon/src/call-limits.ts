@@ -4,13 +4,13 @@ import { CatervasError } from "./errors.js";
  * Limits on how often Catervas calls the services it reaches with Catervas's own apps (owner, 27 November 2026).
  * The services give each person far more than Catervas needs, but some limits are shared by everyone who uses
  * Catervas's apps, and an agent stuck repeating itself could use up a person's allowance in minutes. So every call
- * to Outlook, Google Calendar and Slack is counted here first, for each sign-in. Over the limit for the minute,
+ * to a personal Gmail or Outlook is counted here first, for each sign-in. Over the limit for the minute,
  * Catervas waits its turn; over the limit for the day, it says so and when it carries on. The numbers and the
  * reasons for them are in the workspace spreadsheet "Rate limits for Catervas's apps".
  */
 
-/** The services counted, each with its own limits. Slack's reading of conversations has a limit of its own. */
-export type LimitedService = "microsoft" | "google" | "slack-messages" | "slack";
+/** The services counted, each with its own limits. */
+export type LimitedService = "microsoft" | "google";
 
 export interface CallLimit {
   /** Calls in any 60 seconds. A call over it waits for a free place. */
@@ -21,26 +21,18 @@ export interface CallLimit {
   atOnce: number;
 }
 
-// A look at a calendar asks once for each calendar shown: ten calendars, ten calls, and paging through six months
-// sixty (measured with the stand-ins on 27 November 2026). The minute's limits leave room for that.
 export const CALL_LIMITS: Record<LimitedService, CallLimit> = {
-  // Microsoft allows 10,000 calls in 10 minutes for each account, but only 4 at the same moment, so the calendar
-  // connectors take 2.
+  // Microsoft allows 10,000 calls in 10 minutes for each account, but only 4 at the same moment, so
+  // Catervas takes 2.
   microsoft: { perMinute: 300, perDay: 20000, atOnce: 2 },
   // Google allows 600 a minute for each person, and 10,000 a minute for everyone on Catervas's app together.
   google: { perMinute: 120, perDay: 5000, atOnce: 4 },
-  // Slack lets an app outside its Marketplace read a conversation or a thread once a minute in each Slack workspace.
-  "slack-messages": { perMinute: 1, perDay: 300, atOnce: 1 },
-  // Slack's search and lists of people allow about 20 a minute in each Slack workspace: half of that.
-  slack: { perMinute: 10, perDay: 500, atOnce: 2 },
 };
 
 /** What a person reads when a limit stops a call. */
 export const SERVICE_NAME: Record<LimitedService, string> = {
   microsoft: "Microsoft",
   google: "Google",
-  "slack-messages": "Slack",
-  slack: "Slack",
 };
 
 const MINUTE_MS = 60_000;
@@ -81,7 +73,7 @@ export class CallLimits {
 
   /**
    * Make one call to a service for one sign-in, counted against its limits. `who` names the sign-in, such as a
-   * workspace's Outlook calendar. The call waits for its turn when the minute's places are taken.
+   * person's Outlook account. The call waits for its turn when the minute's places are taken.
    */
   async run<T>(service: LimitedService, who: string, call: () => Promise<T>): Promise<T> {
     const limit = this.limits[service];

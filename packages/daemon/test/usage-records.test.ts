@@ -73,6 +73,21 @@ describe("reading a session record", () => {
     expect(parts).toBeGreaterThan(3);
   });
 
+  it("passes over a line that is too long to keep, and counts what comes after it", async () => {
+    const file = write("a.jsonl", `${requestLines("req_1", { cacheRead: 5 })}${"x".repeat(5_000)}\n${requestLines("req_2", { cacheRead: 5 })}`);
+    const part = await readRecord(file, "thread", 0, { piece: 512, line: 2_000 });
+    expect(part).toMatchObject({ end: true, open: "req_2" });
+    expect(part.requests.map((request) => request.id)).toEqual(["req_1", "req_2"]);
+    // The same when a part ends inside the long line.
+    const ids: string[] = [];
+    for (let from = 0, end = false; !end; ) {
+      const each = await readRecord(file, "thread", from, { piece: 512, part: 1_024, line: 2_000 });
+      ids.push(...each.requests.map((request) => request.id));
+      ({ next: from, end } = each);
+    }
+    expect([...new Set(ids)]).toEqual(["req_1", "req_2"]);
+  });
+
   it("reads the calls that made a summary of a long conversation", async () => {
     const file = write("calls.jsonl.record", callLines("req_9", { cacheRead: 200, output: 10 }));
     const part = await readRecord(file, "calls", 0);

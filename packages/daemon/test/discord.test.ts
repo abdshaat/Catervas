@@ -6,6 +6,7 @@ import { splitMessage, channelName } from "../src/discord-format.js";
 import { startDaemon, type AgentView, type DiscordStatus } from "../src/index.js";
 import { FakeDiscord } from "./fakes.js";
 import { Client, sleep, tempHome } from "./helpers.js";
+import { Vault } from "../src/vault.js";
 
 let home: string;
 let client: Client;
@@ -22,6 +23,8 @@ async function until(done: () => boolean, what: string, timeoutMs = 10_000): Pro
     await sleep(20);
   }
 }
+
+const confirm = (ownerId: string) => client.call<DiscordStatus>("POST", "/api/discord/owner", { ownerId });
 
 /** Wait until a channel shows a message containing the text. */
 const shows = (channel: string, text: string) =>
@@ -67,12 +70,43 @@ describe("connecting a Discord bot", () => {
     });
   });
 
+  it("asks who owns the server first, and makes no channel and obeys nobody until the person confirms", async () => {
+    await client.createAgent({ name: "Early", start: false });
+    discord.enter({ id: "server-0", name: "Home", ownerId: "owner" });
+    await sleep(200);
+    expect(await client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({
+      state: "confirming",
+      serverName: "Home",
+      ownerId: "owner",
+      ownerName: "Name of owner",
+    });
+    expect(discord.chosen).toBeNull();
+    expect(discord.names()).toEqual([]);
+    // The question names one account; a yes to another is refused.
+    await expect(confirm("intruder")).rejects.toMatchObject({ status: 409 });
+    expect(discord.chosen).toBeNull();
+    // A restart of Catervas is not an answer.
+    await client.daemon.close();
+    client = await start();
+    await until(() => discord.signIns === 2, "the bot to sign in again");
+    await sleep(200);
+    expect(await client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({ state: "confirming" });
+    // The person says no: the bot is disconnected and the server forgotten.
+    await client.call("DELETE", "/api/discord");
+    await expect(confirm("owner")).rejects.toMatchObject({ status: 409 });
+    const early = (await client.call<AgentView[]>("GET", "/api/agents")).find((each) => each.name === "Early")!;
+    await client.call("DELETE", `/api/agents/${early.id}`);
+    discord.servers = [];
+    await client.call("PUT", "/api/discord", { token: "bot-secret" });
+  });
+
   it("gives every agent its own channel once the bot is in a server", async () => {
     const first = await client.createAgent({ name: "Billing Bot" });
     // Several agents made before the bot is in a server get their channels one at a time.
     await client.createAgent({ name: "Docs" });
     for (const name of ["Second", "Third", "Fourth"]) await client.createAgent({ name, start: false });
     discord.enter({ id: "server-1", name: "Home", ownerId: "owner" });
+    expect(await confirm("owner")).toMatchObject({ state: "on", ownerId: "owner" });
     await shows("billing-bot", "This channel belongs to **Billing Bot**");
     expect(await client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({
       state: "on",
@@ -508,11 +542,13 @@ describe("a workspace's channel", () => {
 describe("across a restart of Catervas", () => {
   it("reconnects by itself and keeps using the same channels", async () => {
     const channels = discord.names().length;
+    const signIns = discord.signIns;
     await client.daemon.close();
     client = await start();
-    await until(() => discord.signIns === 2, "the bot to sign in again");
+    await until(() => discord.signIns === signIns + 1, "the bot to sign in again");
     await sleep(200);
-    expect(await client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({ state: "on" });
+    // The confirmed owner is remembered, so nothing is asked again.
+    expect(await client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({ state: "on", ownerName: "Name of owner" });
     expect(discord.names()).toHaveLength(channels);
 
     await discord.say("billing-bot", "still here");
@@ -524,12 +560,13 @@ describe("across a restart of Catervas", () => {
   });
 
   it("stays disconnected after the bot is disconnected", async () => {
+    const signIns = discord.signIns;
     expect(await client.call<DiscordStatus>("DELETE", "/api/discord")).toMatchObject({ state: "off" });
     await client.daemon.close();
     client = await start();
     await sleep(200);
     expect(await client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({ state: "off" });
-    expect(discord.signIns).toBe(2);
+    expect(discord.signIns).toBe(signIns);
   });
 });
 
@@ -539,9 +576,10 @@ describe("staying with one server", () => {
   it("remembers the first server, and ignores a server the bot is invited to later", async () => {
     discord.servers = [{ id: "server-1", name: "Home", ownerId: "owner" }];
     expect(await client.call<DiscordStatus>("PUT", "/api/discord", { token: "bot-secret" })).toMatchObject({
-      state: "on",
+      state: "confirming",
       serverName: "Home",
     });
+    await confirm("owner");
     discord.enter(stranger);
     await sleep(200);
     expect(await client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({ serverName: "Home" });
@@ -567,24 +605,51 @@ describe("staying with one server", () => {
     await shows("billing-bot", "echo: hello");
   });
 
-  it("obeys the new owner, and no longer the old one, when the server changes hands", async () => {
+  it("obeys nobody when the server changes hands, until the person confirms the new owner", async () => {
     discord.update({ id: "server-1", name: "Home", ownerId: "new-owner" });
     await sleep(200);
+    expect(await client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({
+      state: "confirming",
+      ownerId: "new-owner",
+      ownerName: "Name of new-owner",
+    });
+    expect(discord.chosen).toBeNull();
     const before = discord.messages("billing-bot").length;
     expect(await discord.say("billing-bot", "from the old owner", "owner")).toBeNull();
+    expect(await discord.say("billing-bot", "from the unconfirmed owner", "new-owner")).toBeNull();
+    expect(await discord.command("billing-bot", "stop", "new-owner")).toContain("Only the owner");
     await sleep(300);
     expect(discord.messages("billing-bot")).toHaveLength(before);
+    await confirm("new-owner");
+    await until(() => discord.chosen === "server-1", "work in the server to go on");
+    await sleep(200);
     expect(await discord.say("billing-bot", "from the new owner", "new-owner")).toBeNull();
     await shows("billing-bot", "echo: from the new owner");
+  });
+
+  it("goes on without a question after an update from a Catervas that did not ask, and keeps the owner it saw first", async () => {
+    await client.daemon.close();
+    const vault = new Vault(path.join(home, "vault.enc"), path.join(home, "vault.key"));
+    vault.removePrefix("discord/server/owner");
+    const signIns = discord.signIns;
+    client = await start();
+    await until(() => discord.signIns === signIns + 1, "the bot to sign in again");
+    await sleep(200);
+    expect(await client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({ state: "on", ownerName: "Name of new-owner" });
+    discord.update({ id: "server-1", name: "Home", ownerId: "third-owner" });
+    await sleep(200);
+    expect(await client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({ state: "confirming", ownerId: "third-owner" });
   });
 
   it("forgets the server when the owner disconnects the bot", async () => {
     await client.call("DELETE", "/api/discord");
     discord.servers = [stranger, { id: "server-1", name: "Home", ownerId: "owner" }];
     expect(await client.call<DiscordStatus>("PUT", "/api/discord", { token: "bot-secret" })).toMatchObject({
+      state: "confirming",
       serverName: "Elsewhere",
+      ownerId: "intruder",
     });
-    expect(discord.chosen).toBe("server-2");
+    expect(discord.chosen).toBeNull();
   });
 });
 

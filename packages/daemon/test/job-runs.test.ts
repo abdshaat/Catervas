@@ -481,7 +481,6 @@ describe("an agent reporting its steps", () => {
     expect(result.content[0].text).toContain("No job is waiting for a step from you");
     const wrong = await fetch(server.url, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer nope" }, body: "{}" });
     expect(wrong.status).toBe(401);
-    await expect(client.call("POST", "/api/connectors", { kind: "http", name: JOBS_CONNECTOR, url: "https://example.com/mcp" })).rejects.toMatchObject({ status: 409 });
   });
 });
 

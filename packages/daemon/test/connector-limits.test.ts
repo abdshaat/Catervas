@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { workspaceInstructions, workspaceTools, type WorkspaceOffers } from "../src/workspace-mcp.js";
 import { JOBS_TEXT } from "../src/jobs-mcp.js";
-import { CALENDAR_INSTRUCTIONS as GOOGLE_INSTRUCTIONS, CALENDAR_TOOLS as GOOGLE_TOOLS } from "../src/google-calendar.js";
-import { OUTLOOK_INSTRUCTIONS, OUTLOOK_TOOLS } from "../src/outlook-calendar.js";
-import { SLACK_INSTRUCTIONS, SLACK_TOOLS } from "../src/slack-messages.js";
 
 /*
  * Claude Code cuts what a connector says at fixed lengths, and the agent sees only the text before the cut
@@ -37,9 +34,6 @@ const CONNECTORS: Connector[] = [
   })),
   { label: "catervas-jobs", instructions: JOBS_TEXT.instructions(false), tools: JOBS_TEXT.tools(false) as readonly Tool[] },
   { label: "catervas-jobs (loops)", instructions: JOBS_TEXT.instructions(true), tools: JOBS_TEXT.tools(true) as readonly Tool[] },
-  { label: "Google Calendar", instructions: GOOGLE_INSTRUCTIONS, tools: GOOGLE_TOOLS as readonly Tool[] },
-  { label: "Outlook Calendar", instructions: OUTLOOK_INSTRUCTIONS, tools: OUTLOOK_TOOLS as readonly Tool[] },
-  { label: "Slack", instructions: SLACK_INSTRUCTIONS, tools: SLACK_TOOLS as readonly Tool[] },
 ];
 
 /** The names of a connector's tools and of their arguments, which its instructions may mention. */
@@ -79,6 +73,19 @@ describe("what each connector Catervas serves tells an agent", () => {
     expect(text).not.toMatch(/calendar|email|mailbox/i);
     const base = workspaceInstructions({ goal: false });
     expect(base).not.toMatch(/calendar|email|goal/i);
+  });
+
+  // Owner, 25 December 2026: an agent asked to change a document sometimes made a second one, although every document
+  // keeps its versions.
+  it("send an agent that is asked to change a document to that same document, never to a new one", () => {
+    for (const offers of OFFERS) {
+      expect(workspaceInstructions(offers)).toContain("Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that.");
+      const tools = workspaceTools(offers) as readonly Tool[];
+      const create = tools.find((tool) => tool.name === "create_artifact")!.description;
+      expect(create).toContain("Never use it to change a document that exists: use edit_artifact or rewrite_artifact, which keep its earlier versions.");
+      const createPage = tools.find((tool) => tool.name === "create_page")!.description;
+      expect(createPage).toContain("Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions.");
+    }
   });
 
   it("send an agent to the artifact tools for a design system, where the Design System is offered", () => {

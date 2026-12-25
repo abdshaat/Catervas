@@ -3,14 +3,13 @@ import { pullRequestIn, readCommand } from "./remote.js";
 
 /**
  * One entry for a workspace's record of its agents' actions, as read from one of an agent's events, before the
- * workspace adds who did it and when. `connector` names the outside service's connector whose account the entry
- * needs, which only the host can look up (card kcard_401b4c21ac).
+ * workspace adds who did it and when.
  */
 export type ActivityDraft = Partial<Omit<WorkspaceActivity, "id" | "agent" | "at" | "sessionId">> &
-  Pick<WorkspaceActivity, "kind" | "what"> & { connector?: string };
+  Pick<WorkspaceActivity, "kind" | "what">;
 
 /**
- * Reads an agent's events for the workspace's record (card kcard_0ccf1ad774): a page, spreadsheet or design it made or
+ * Reads an agent's events for the workspace's record: a page, spreadsheet or design it made or
  * changed (from Catervas's own note of the change), what one of Catervas's tools that changes something did once it
  * succeeded, and each use of an outside service's tool. Tools that only read Catervas are left out, so the record stays
  * about actions. A tool call's name and input come with its start, and the record is written at its end, so the
@@ -24,7 +23,7 @@ export class ActivityNotes {
    * `lookUp` finds a call's start in the agent's kept events when it is not in memory, as for a cloud agent's object
    * that was put away while the call ran. Harnesses often send the name and input only at the start. With `gitHub`,
    * a command that pushed to GitHub or opened a pull request is noted too, with the kind "github" and no account, which
-   * the host adds (card kcard_35795d81b2). The daemon's manager notes those itself, with its marks on the conversation.
+   * the host adds. The daemon's manager notes those itself, with its marks on the conversation.
    */
   constructor(
     private readonly lookUp?: (callId: string) => { name: string; kind?: ToolKind; input: unknown } | null,
@@ -57,7 +56,7 @@ export class ActivityNotes {
     this.calls.delete(event.id);
     if (event.status !== "ok") return null;
     if (this.options.gitHub) {
-      const command = readCommand({ type: "tool.call", id: event.id, name, kind: kind ?? "other", input });
+      const command = readCommand({ name, kind: kind ?? "other", input });
       if (command?.pushes) {
         const opened = command.opens ? pullRequestIn(event.output) : null;
         return {
@@ -76,7 +75,6 @@ export class ActivityNotes {
       kind: "service",
       what: `Used ${tool.connector}: ${tool.tool.replaceAll(/[_-]+/g, " ")}`,
       service: tool.connector,
-      connector: tool.connector,
     };
   }
 }
@@ -88,6 +86,6 @@ export class ActivityNotes {
 export function toolOfName(name: string): { connector: string; tool: string } | null {
   const named = connectorTool(name);
   if (named) return named;
-  const titled = /^([\w-]+):\s+(.+)$/.exec(name.trim());
+  const titled = /^([\w-]+):\s+(\S.*)$/.exec(name.trim());
   return titled ? { connector: titled[1]!, tool: titled[2]!.trim().toLowerCase().replaceAll(/\s+/g, "_") } : null;
 }

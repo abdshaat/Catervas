@@ -4,6 +4,10 @@ export interface PhonePermission {
   sessionId: string | null;
   tool: string;
   toolKind?: string;
+  /** What the call was given, when the agent's program sent it. A Catervas from before 25 December 2026 sends none. */
+  input?: string;
+  /** Set when `input` is only the start of it, so that nobody says yes on the phone to what they cannot see. */
+  inputCut?: true;
   options: { id: string; label: string; kind: "allow_once" | "allow_always" | "reject_once" | "reject_always" }[];
   askedAt?: number;
 }
@@ -14,8 +18,6 @@ export interface PhoneQuestion {
   choices: string[];
   multiple: boolean;
   details?: string | undefined;
-  /** For a sign-in: the service, and whether the workspace holds it or gets it with the sign-in. */
-  connector?: { name: string; title: string; workspace: boolean; add?: boolean | undefined } | undefined;
 }
 
 export interface PhoneAgent {
@@ -67,16 +69,6 @@ export interface PhonePlan {
    */
   signingIn: { page: string | null; code: string | null; asksCode: boolean } | null;
   problem: string | null;
-}
-
-/** A service that a workspace's agents can use after a sign-in in the browser. */
-export interface PhoneService {
-  name: string;
-  title: string;
-  category: string;
-  description: string;
-  /** "sign-in" for one that is in the workspace and has no sign-in, or lost it. */
-  state: "offered" | "sign-in" | "connected";
 }
 
 export interface PhoneProgram {

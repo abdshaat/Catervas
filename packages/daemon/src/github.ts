@@ -18,7 +18,7 @@ export interface GitHubAccount {
   email: string;
 }
 
-/** A comment on a pull request, as the watch for pull request comments reads it (card kcard_716c18fa97). */
+/** A comment on a pull request, as the watch for pull request comments reads it. */
 export interface GitHubComment {
   /** Unique across both kinds, such as "review:123". */
   id: string;
@@ -42,6 +42,8 @@ export interface GitHubConfig {
   clientId: string | null | (() => string | null);
   /** True where the person can register an app of their own from the dashboard, as on their own computer. */
   settable?: boolean;
+  /** True where Catervas's sign-in relay can give an app. It is asked only when a sign-in begins or is renewed. */
+  relayed?: boolean;
   /** Ask again where the ID comes from before a sign-in begins, such as Catervas's sign-in relay. */
   refresh?: () => Promise<unknown>;
   /**
@@ -152,6 +154,11 @@ export class GitHub {
     return this.clientId() !== null;
   }
 
+  /** True when no app is known yet, but one can come from Catervas's relay, which is asked when a sign-in begins. */
+  get asksFirst(): boolean {
+    return !this.available && this.config.relayed === true;
+  }
+
   /** True when GitHub sign-in is shown: there is an app, or the person can register one first. */
   get offered(): boolean {
     return this.config.settable === true || this.available;
@@ -246,10 +253,30 @@ export class GitHub {
     }
   }
 
+  /** Forget an account, and tell GitHub to end its sign-in. The person never waits for GitHub, and its answer changes nothing. */
   remove(accountId: string): void {
     this.account(accountId);
+    const kept = ["token", "refresh"].flatMap((name) => this.vault.get(`account/${accountId}/${name}`) ?? []);
+    if (kept.length > 0) void this.end(kept);
     this.vault.removePrefix(`account/${accountId}/`);
     this.store.deleteAccount(accountId);
+  }
+
+  /**
+   * End sign-ins at GitHub itself, so that a copy of one is worth nothing. GitHub takes this from whoever holds the
+   * sign-in, with no app secret, and ends only the ones named. A failure is left: the sign-in is forgotten here anyway.
+   */
+  private async end(credentials: string[]): Promise<void> {
+    try {
+      await (this.config.fetch ?? fetch)(`${this.config.apiUrl}/credentials/revoke`, {
+        method: "POST",
+        headers: { accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "catervas" },
+        body: JSON.stringify({ credentials }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      // The person can still remove the app in their GitHub settings, as the guide says.
+    }
   }
 
   /**
@@ -557,8 +584,8 @@ export class GitHub {
   }
 
   /**
-   * A GET of GitHub's API with an account's sign-in, for the software factory's delivery check (card
-   * kcard_bbc1c3f50d). The status is null when the account has no sign-in or GitHub cannot be reached.
+   * A GET of GitHub's API with an account's sign-in, for the software factory's delivery check. The status is null
+   * when the account has no sign-in or GitHub cannot be reached.
    */
   async apiGet(accountId: string, route: string): Promise<{ status: number | null; body: any }> {
     const token = await this.token(accountId);
@@ -567,7 +594,7 @@ export class GitHub {
   }
 
   /**
-   * The comments on a repository's pull requests made or changed since a moment, oldest first (card kcard_716c18fa97):
+   * The comments on a repository's pull requests made or changed since a moment, oldest first:
    * those in a pull request's conversation and those on a line of its changes. Answers with nothing when GitHub cannot
    * be reached or refuses, so that the watch tries again later.
    */

@@ -31,13 +31,12 @@
     "mdast-util-to-markdown": "2.2.3",
     "micromark-extension-gfm": "3.0.0",
     "pdfmake": "0.3.16",
-    "rxjs": "7.8.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/mdast": "^4.0.4",
     "@types/ws": "^8.18.2",
-    "ws": "^8.22.2"
+    "ws": "^8.23.4"
   }
 }

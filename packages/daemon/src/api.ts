@@ -1,4 +1,5 @@
 import { readDraftEdit, provider as mailProvider } from "./mail-provider.js";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -9,7 +10,6 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
   AgentExport,
-  ConnectorConfig,
   CreateAgentInput,
   CreateGroupInput,
   UpdateAgentInput,
@@ -20,20 +20,20 @@ import {
   personName,
   sheetExcel,
   EVERYTHING_OFFERED,
-  type ConnectionChangeKind,
   type StoredEvent,
 } from "@catervas/core";
 import type { Toolchain } from "@catervas/runtimes";
 import { listBackups, type Backups } from "./backup.js";
 import { OLD_DAYS, OLD_KINDS, type Storage } from "./storage.js";
 import { USAGE_DAYS, type Usage, type UsageDays } from "./usage.js";
-import { catalogOffered, skillCatalogEntries } from "./catalog.js";
+import { skillCatalogEntries } from "./catalog.js";
 import { pageTextAnswer } from "./page-search.js";
 import type { CatervasAccount } from "./catervas-account.js";
 import { isAppProvider, type AppProvider, type OwnApps } from "./own-apps.js";
 import type { SignInRelay } from "./sign-in-relay.js";
 import { ECOSYSTEMS } from "./ecosystems.js";
 import type { DiscordLink } from "./discord-bridge.js";
+import { registerOutsideChat, type OutsideChat } from "./outside-chat.js";
 import type { SlackLinks } from "./slack-bridge.js";
 import { MAX_RECORDING_BYTES, type Voice } from "./voice.js";
 import { FIRST_USES, type FirstUse, type FirstUseView } from "./first-use.js";
@@ -48,17 +48,19 @@ import { registerPhoneCommands } from "./phones/phone-commands.js";
 import { registerPhoneSetup } from "./phones/phone-setup.js";
 import { serveOnFastify } from "./routes-fastify.js";
 import { DEFAULT_BODY_LIMIT, answerFetch } from "./routes-fetch.js";
+import { fromAnotherUser } from "./connection-owner.js";
+import { LOOK_ROUTES, OpenCodes, PAGE_HEADER, lookIn, lookProof, pageKeyFor, pageProof, proofIn } from "./page-key.js";
 import { OwnerToken, StandInPeople, sameToken, sessionValueFor, type Call, type Identity, type Person } from "./sockets.js";
 import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
 import { signInPage, SIGN_IN_PAGE_RULES } from "./sign-in-page.js";
+import { inTurns } from "./asker.js";
 import { CatervasError, type AgentManager, type AgentView, type GroupView } from "./manager.js";
-import { AccessChange, MAX_ATTACHMENTS, refusalSentence } from "@catervas/core";
+import { MAX_ATTACHMENTS } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import type { ItemChange, WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
 import { exportFormatOf, exportHeaders, exportPage } from "./page-export.js";
-import { registerConnectorProxy } from "./proxy.js";
 import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
@@ -69,7 +71,7 @@ import { parseLoopSave, parseLoopSettings, parseLoopTemplateDetails } from "./lo
 import { parseJobSave } from "./job-book.js";
 import type { JobStatus } from "./job-runs.js";
 import type { GoalView } from "./notices.js";
-import type { Phones } from "./phones/phones.js";
+import type { DeviceNews, Phones } from "./phones/phones.js";
 
 const SESSION_COOKIE = "catervas_session";
 const REPLAY_PAGE = 500;
@@ -80,6 +82,7 @@ export interface ApiOptions {
   github: GitHub;
   discord: DiscordLink;
   slack: SlackLinks;
+  outsideChat: OutsideChat;
   voice: Voice;
   firstUse: FirstUse;
   token: string;
@@ -99,15 +102,6 @@ export interface ApiOptions {
   usage: Usage;
   /** Whether a newer release of Catervas exists. Left out, nothing is said about updates. */
   updates?: UpdateCheck;
-  /**
-   * True when Google's connectors are offered: this copy of Catervas has a Google app to sign in with, or the
-   * person can register one first. Asked each time, because the person can register one while Catervas runs.
-   */
-  googleReady?: () => boolean;
-  /** The same for Microsoft's connectors. */
-  microsoftReady?: () => boolean;
-  /** The same for the Slack connector. */
-  slackReady?: () => boolean;
   /** The apps the person registered with each service, where they can register them from the dashboard. */
   ownApps?: OwnApps;
   /** Catervas's sign-in relay, which signs people in with Catervas's own apps where they registered none. */
@@ -137,6 +131,7 @@ const UploadQuery = z.object({ name: z.string().min(1).max(300) });
 const OptionBody = z.object({ value: z.string().min(1) });
 const ClaudeCodeBody = z.object({ code: z.string().trim().min(4).max(2000) });
 const ClaudeAllowedBody = z.object({ id: z.string().min(1).max(200), on: z.boolean() });
+const ClaudeRemovedBody = z.object({ id: z.string().min(1).max(200), removed: z.boolean() });
 const ChatGptAllowedBody = z.object({ id: z.string().min(1).max(300), on: z.boolean() });
 const SlackBody = z.object({ appToken: z.string().min(1), botToken: z.string().min(1) });
 const PermissionBody = z.object({
@@ -145,22 +140,19 @@ const PermissionBody = z.object({
   note: z.string().max(4000).optional(),
 });
 const JobSwitchBody = z.object({ on: z.boolean() });
-const AuthBody = z.object({ token: z.string() });
+/** A browser stays signed in for a year. The link that opens the dashboard works only once, so it is no way back in. */
+const SIGNED_IN_SECONDS = 365 * 24 * 60 * 60;
+const AuthBody = z.union([z.object({ token: z.string() }), z.object({ code: z.string() })]);
 const InviteBody = z.object({ email: z.string().min(3).max(320), role: Role.default("member") });
 const RoleBody = z.object({ role: Role });
-const AttachConnectorBody = z.object({
-  connectorId: z.string(),
-  secrets: z.record(z.string(), z.string()).default({}),
-});
 const AttachSkillBody = z.object({ name: z.string() });
 const AddEcosystemBody = z.object({
   id: z.string(),
-  connectors: z.array(z.string()).max(100),
   skills: z.array(z.string()).max(100),
 });
 const CloneBody = z.object({ fullName: z.string() });
-const KeysBody = z.object({ secrets: z.record(z.string(), z.string()) });
 const DiscordBody = z.object({ token: z.string().min(1) });
+const DiscordOwnerBody = z.object({ ownerId: z.string().min(1).max(100) });
 /** Only the page route takes a kind. Sheets have their own route. */
 const NewItemBody = z.object({
   kind: z.literal("page", { error: "This route makes pages only. Use the sheets route for a sheet." }),
@@ -322,7 +314,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // Who has which page open, as each dashboard says through the live stream.
   const presence = new Presence();
   // Who is making each call. The built-in piece knows the one owner by the daemon's secret.
-  const owner = new OwnerToken(token, [SESSION_COOKIE]);
+  // The page's proof is over a number of this start, so that a proof given to another program is worth nothing later.
+  const startNumber = randomBytes(24).toString("hex");
+  const expectedProof = pageProof(pageKeyFor(token), startNumber);
+  const expectedLooks = new Map([...LOOK_ROUTES].map(([route, kind]) => [route, lookProof(pageKeyFor(token), startNumber, kind)]));
+  const openCodes = new OpenCodes();
+  const owner = new OwnerToken(token, [SESSION_COOKIE], (call) => sameToken(call.headers[PAGE_HEADER], expectedProof));
   // A test's stand-in people are asked first; a call that names none is the owner's, by the secret.
   const severalPeople = options.identity !== undefined;
   const identity = options.identity instanceof StandInPeople ? options.identity.withOwner(owner) : (options.identity ?? owner);
@@ -363,7 +360,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // protects it instead.
   const needsSignIn = (path: string) =>
     path.startsWith("/api/") &&
-    !["/api/health", "/api/auth", "/api/oauth/callback", "/api/account/callback"].includes(path);
+    !["/api/health", "/api/auth", "/api/account/callback"].includes(path);
   // Who made a call. A person seen for the first time is kept, and their invitations become memberships.
   const caller = async (headers: Record<string, string | string[] | undefined>): Promise<Person | null> => {
     const person = await identity.who(callOf(headers));
@@ -385,12 +382,17 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   const SIGNED_OUT = { error: "Not signed in to this Catervas daemon.", signedOut: true };
 
   app.addHook("onRequest", async (request, reply) => {
-    const path = request.url.split("?")[0] ?? "";
-    // Requests an agent makes carry that agent's own secret, which no web page
-    // can know, so they need no check of where they came from. An agent in a
-    // container reaches these under another host name.
-    if (path.startsWith("/mcp/") || path.startsWith("/agent/")) return;
+    // The route that the address leads to, because an address can be written in more than one way ("/%61pi/").
+    const path = request.routeOptions.url ?? request.url.split("?")[0] ?? "";
     const hosts = allowedHosts();
+    // Requests an agent makes carry that agent's own secret. An agent in a container reaches these under another host
+    // name. No agent is a web page, so a page of another site is refused before anything of it is read.
+    if (path.startsWith("/mcp/") || path.startsWith("/agent/")) {
+      const from = request.headers.origin;
+      if (from !== undefined && !hosts.has(from.replace(/^https?:\/\//, ""))) return reply.code(403).send({ error: "Requests from other sites are not allowed." });
+      return;
+    }
+    if (fromAnotherUser(request.raw.socket)) return reply.code(403).send({ error: "This Catervas belongs to another user of this computer." });
     if (!hosts.has(request.headers.host ?? "")) {
       return reply.code(403).send({ error: "This address is not allowed." });
     }
@@ -398,7 +400,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     if (origin !== undefined && !hosts.has(origin.replace(/^https?:\/\//, ""))) {
       return reply.code(403).send({ error: "Requests from other sites are not allowed." });
     }
-    if (!needsSignIn(path)) return;
+    if (!needsSignIn(path) && !needsSignIn(request.url.split("?")[0] ?? "")) return;
+    const look = request.method === "GET" ? expectedLooks.get(path) : undefined;
+    const looks = look !== undefined && sameToken(lookIn(request.url), look);
+    const proof = looks ? expectedProof : proofIn(request.headers);
+    if (proof !== undefined) request.headers[PAGE_HEADER] = proof;
     const person = await caller(request.headers);
     // The two live WebSockets, which are not in the route table, read the person from here.
     if (person) (request as FastifyRequest & { person?: Person }).person = person;
@@ -413,18 +419,24 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   routes.get("/api/health", async () => ({ ok: true }));
 
-  // The browser trades the secret it was opened with for a cookie, so the secret does not have to stay in the address
-  // bar. The cookie holds a session value worked out from the secret, never the secret itself.
+  routes.get("/api/auth", async (_request, reply) => reply.header("cache-control", "no-store").send({ start: startNumber }));
+
+  // A new link for the dashboard: the start command shows it or opens it. It holds a code that works once.
+  routes.post("/api/auth/code", async (_request, reply) => reply.header("cache-control", "no-store").send({ code: openCodes.make() }));
+
+  // The browser trades what it was opened with, a code or the secret, for a cookie and the page's own key (page-key.ts).
+  // Neither holds the secret, and neither opens anything alone.
   routes.post("/api/auth", async (request, reply) => {
     const body = AuthBody.parse(request.body);
-    if (!sameToken(body.token, token)) {
-      return reply.code(401).send({ error: "That is not this daemon's secret.", signedOut: true });
+    if (!("code" in body ? openCodes.take(body.code) : sameToken(body.token, token))) {
+      return reply.code(401).send({ error: "This link is used or too old.", signedOut: true });
     }
+    reply.header("cache-control", "no-store");
     reply.header(
       "set-cookie",
-      `${SESSION_COOKIE}=${sessionValueFor(token)}; HttpOnly; SameSite=Strict; Path=/`,
+      `${SESSION_COOKIE}=${sessionValueFor(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SIGNED_IN_SECONDS}`,
     );
-    return { ok: true };
+    return { ok: true, page: pageKeyFor(token) };
   });
 
   routes.get<{ Querystring: { refresh?: string } }>("/api/harnesses", async (request) =>
@@ -441,15 +453,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     options.toolchains().map((toolchain) => ({ id: toolchain.id, name: toolchain.name })),
   );
 
-  // The shared shelf of connectors and skills.
-  routes.get("/api/connectors", async () => library.listConnectors());
-  routes.post("/api/connectors", async (request, reply) =>
-    reply.code(201).send(library.addConnector(ConnectorConfig.parse(request.body))),
-  );
-  routes.delete<{ Params: Params }>("/api/connectors/:id", async (request, reply) => {
-    library.removeConnector(request.params.id);
-    return reply.code(204).send();
-  });
+  // The shared shelf of skills.
   routes.get("/api/skills", async () => library.listSkills());
   routes.post("/api/skills", async (request, reply) =>
     reply.code(201).send(library.addSkill(SkillInput.parse(request.body))),
@@ -459,7 +463,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return reply.code(204).send();
   });
 
-  routes.get("/api/catalog", async () => catalogOffered(options.googleReady?.() ?? false, options.microsoftReady?.() ?? false, options.slackReady?.() ?? false));
   routes.get("/api/skill-catalog", async () => skillCatalogEntries());
   // A skill's files for its card, one of them opened: `file` names it, and without it the instructions are.
   routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/skills/:name", async (request) =>
@@ -537,6 +540,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.put("/api/discord", async (request) =>
     options.discord.connect(DiscordBody.parse(request.body).token),
   );
+  routes.post("/api/discord/owner", async (request) => options.discord.confirmOwner(DiscordOwnerBody.parse(request.body).ownerId));
   routes.delete("/api/discord", async () => options.discord.disconnect());
 
   // Voice typing: the dashboard sends a recording, as raw bytes with its own
@@ -568,19 +572,21 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // computer keeps. Only Sign in, a refresh of a linked copy and Sign out reach the account service.
   const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, tester: false, page: null, problem: null };
   routes.get("/api/account", async () => options.account?.view() ?? NO_ACCOUNT);
-  routes.post("/api/account/sign-in", async () => {
+  routes.post("/api/account/sign-in", async (request) => {
     if (!options.account || !options.accountReturn) throw new CatervasError(404, "A Catervas account is not available in this copy of Catervas.");
-    return options.account.begin(options.accountReturn(), options.computerName?.() ?? "This computer");
+    const { replace } = z.object({ replace: z.boolean().optional() }).parse(request.body ?? {});
+    return options.account.begin(options.accountReturn(), options.computerName?.() ?? "This computer", replace);
   });
+  routes.post("/api/account/skip", async () => options.account?.skipWelcome() ?? NO_ACCOUNT);
   routes.post("/api/account/refresh", async () => (await options.account?.refresh()) ?? NO_ACCOUNT);
   routes.post("/api/account/sign-out", async () => (await options.account?.signOut()) ?? NO_ACCOUNT);
-  // The phones that control this computer from elsewhere (phones/phones.ts).
+  // The phones and browsers that control this computer from elsewhere (phones/phones.ts).
   const phones = (): Phones => {
     if (!options.phones) throw new CatervasError(404, "Phones are not available in this copy of Catervas.");
     return options.phones();
   };
   routes.get("/api/phones", async () => phones().view());
-  routes.put("/api/phones", async (request) => phones().choose(z.object({ on: z.boolean().optional(), askFirst: z.boolean().optional() }).parse(request.body)));
+  routes.put("/api/phones", async (request) => phones().choose(z.object({ on: z.boolean().optional(), askFirst: z.boolean().optional(), browsers: z.boolean().optional() }).parse(request.body)));
   // The code on the screen holds a secret, so no browser keeps the answer.
   routes.post("/api/phones/pairing", async (_request, reply) => {
     reply.header("cache-control", "no-store");
@@ -588,26 +594,45 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   routes.delete("/api/phones/pairing", async () => phones().endPairing());
   routes.delete<{ Params: Params }>("/api/phones/:id", async (request) => phones().remove(request.params.id));
-  // The person's yes to a new phone, where they asked to be asked.
+  // The person's yes to a new phone or browser, where they asked to be asked.
   routes.post<{ Params: Params }>("/api/phones/:id/allow", async (request) => phones().allow(request.params.id));
 
   // The browser is not signed in to a Catervas that the desktop app started, so a link there would lead nowhere.
   const openCatervas = process.env.CATERVAS_DESKTOP === "1" ? undefined : "Open Catervas";
   // Where the account service sends the browser back to after the person confirmed the link. The browser comes from
   // another site and carries no sign-in of the dashboard; the one-time state protects this address instead.
-  routes.get<{ Querystring: { code?: string; state?: string } }>("/api/account/callback", async (request, reply) => {
+  routes.get<{ Querystring: { code?: string; state?: string; remote?: string } }>("/api/account/callback", async (request, reply) => {
     const { code, state } = request.query;
     try {
-      if (!options.account || typeof code !== "string" || typeof state !== "string") throw new CatervasError(400, "The link was not complete. Go back to Catervas and select Sign in again.");
+      if (request.query.remote === "yes" && typeof state === "string" && options.account) {
+        const dashboard = options.account.openRemote(state);
+        return reply.code(303).header("cache-control", "no-store").header("referrer-policy", "no-referrer").header("location", dashboard).send();
+      }
+      if (!options.account || typeof code !== "string" || typeof state !== "string")
+        throw new CatervasError(400, "The link was not complete. Go back to Catervas and select Sign in again.");
       await options.account.finish(code, state);
     } catch (error) {
       reply.code(error instanceof CatervasError && error.status >= 400 && error.status < 500 ? 400 : 502);
-      return signInResultPage(reply, "This computer could not be linked", error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.", false, openCatervas);
+      return signInResultPage(
+        reply,
+        "This computer could not be linked",
+        error instanceof CatervasError ? error.message : "Go back to Catervas and select Sign in again.",
+        false,
+        openCatervas,
+      );
     }
+    if (options.account?.view().dashboard)
+      return signInResultPage(
+        reply,
+        "This is your main computer",
+        "Your agents run here. Keep Catervas open and this computer awake for access from other devices.",
+        true,
+        openCatervas,
+      );
     return signInResultPage(reply, "This computer is linked", "Return to Catervas. You can close this tab.", true, openCatervas);
   });
 
-  // The apps the person registered with Microsoft, Google, Slack and GitHub, for this copy of Catervas only.
+  // The app the person registered with GitHub, for this copy of Catervas only.
   const ownApps = (): OwnApps => {
     if (!options.ownApps) throw new CatervasError(404, "This copy of Catervas keeps its own apps with each service.");
     return options.ownApps;
@@ -619,7 +644,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get("/api/own-apps", async () => ownApps().view(await options.signInRelay?.apps()));
   routes.put<{ Params: { provider: string } }>("/api/own-apps/:provider", async (request) => {
     const provider = appProvider(request.params.provider);
-    ownApps().save(provider, (request.body ?? {}) as { clientId?: unknown; clientSecret?: unknown });
+    ownApps().save(provider, (request.body ?? {}) as { clientId?: unknown });
     return ownApps().view(await options.signInRelay?.apps()).find((entry) => entry.provider === provider);
   });
   routes.delete<{ Params: { provider: string } }>("/api/own-apps/:provider", async (request, reply) => {
@@ -667,56 +692,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.workspaces.connectRepositories(request.params.id, ConnectRepositoriesInput.parse(request.body)),
   );
 
-  routes.post<{ Params: Params }>("/api/agents/:id/connectors/:name/sign-in", async (request) => ({
-    url: await manager.beginSignIn(request.params.id, request.params.name!),
-  }));
-  routes.delete<{ Params: Params }>("/api/agents/:id/connectors/:name/sign-in", async (request) =>
-    manager.signOut(request.params.id, request.params.name!),
-  );
-
-  // Where the service sends the browser back to after the user approves.
-  routes.get<{ Querystring: { code?: string; state?: string; error?: string; iss?: string } }>(
-    "/api/oauth/callback",
-    async (request, reply) => {
-      const { code, state, error, iss } = request.query;
-      const page = (title: string, detail: string) => signInResultPage(reply, title, detail, title === "Connected");
-      if (error !== undefined || code === undefined || state === undefined) {
-        return page("Not connected", "The sign-in was not completed. You can close this tab and press Connect again.");
-      }
-      try {
-        const holder = await manager.completeSignIn(state, code, iss);
-        return page("Connected", `${holder.name} is now signed in. You can close this tab.`);
-      } catch (failure) {
-        return page("Not connected", (failure as Error).message);
-      }
-    },
-  );
-
-  // What one agent has been given. Each attachment is the agent's own copy.
-  routes.post<{ Params: Params }>("/api/agents/:id/connectors", async (request, reply) => {
-    const body = AttachConnectorBody.parse(request.body);
-    return reply
-      .code(201)
-      .send(await manager.attachConnector(request.params.id, body.connectorId, body.secrets));
-  });
-  routes.delete<{ Params: Params }>("/api/agents/:id/connectors/:name", async (request) =>
-    manager.detachConnector(request.params.id, request.params.name!),
-  );
-  routes.put<{ Params: Params }>("/api/agents/:id/connectors/:name/keys", async (request) =>
-    manager.setConnectorKeys(
-      request.params.id,
-      request.params.name!,
-      KeysBody.parse(request.body).secrets,
-    ),
-  );
-  routes.get<{ Params: Params }>("/api/agents/:id/access", async (request) => manager.accessOf(request.params.id));
-  routes.put<{ Params: Params }>("/api/agents/:id/access/:name", async (request) =>
-    manager.setAccess(request.params.id, request.params.name!, AccessChange.parse(request.body)),
-  );
-  routes.get<{ Params: Params }>("/api/groups/:id/access", async (request) => manager.groupAccessOf(request.params.id));
-  routes.put<{ Params: Params }>("/api/groups/:id/access/:name", async (request) =>
-    manager.setGroupAccess(request.params.id, request.params.name!, AccessChange.parse(request.body)),
-  );
   routes.get<{ Params: Params }>("/api/agents/:id/export", async (request) =>
     manager.exportAgent(request.params.id),
   );
@@ -736,19 +711,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   );
   routes.post<{ Params: Params }>("/api/agents/:id/ecosystems", async (request, reply) => {
     const body = AddEcosystemBody.parse(request.body);
-    // The route needs the right to change connections; giving skills also needs the right to change agents.
-    const personId = personOf(request).id;
-    const place = manager.rights.placeOfAgent(request.params.id);
-    if (place) manager.rights.check(personId, "manage-agents", place);
-    const added = await manager.addEcosystem(request.params.id, body.id, body);
-    // Each connector the bundle gave is kept in the record of who changed a connection, as if added on its own.
-    for (const name of added.connectors) {
-      manager.people.noteConnectionChange({ agentId: request.params.id }, name, "added", personId);
-    }
-    return reply.code(201).send(added);
+    return reply.code(201).send(await manager.addEcosystem(request.params.id, body.id, body));
   });
 
-  // Groups: agents that use one GitHub account, one set of connectors and one set of skills.
+  // Groups: agents that use one GitHub account, and one set of skills.
 
   // Jobs, each kept on its own and owned by a workspace, or by an agent in no workspace. The Jobs screen uses these. A save carries the whole job, as the
   // screen saves with a button, and is refused with plain sentences when the job is not ready to run.
@@ -785,13 +751,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.jobBook.delete(_request.params.id);
     return reply.code(204).send();
   });
-  // The keys a job's own connector needs, held by the job for its runs alone. An empty value forgets one.
-  routes.put<{ Params: Params & { name: string } }>("/api/jobs/:id/connectors/:name/keys", async (request) => {
-    const job = manager.jobBook.job(request.params.id);
-    const values = z.record(z.string().min(1).max(200), z.string().max(20_000)).parse(request.body);
-    manager.setJobKeys(job.id, request.params.name, values);
-    return manager.jobBook.detail(job.id);
-  });
   routes.post<{ Params: Params }>("/api/job-runs/:id/stop", async (request) => {
     await manager.jobs.stopRun(request.params.id);
     return { ok: true };
@@ -817,9 +776,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.post<{ Params: LoopParams }>("/api/agents/:id/loops/:loop/start", async (request, reply) =>
     reply.code(202).send(manager.loops.start(request.params.id, request.params.loop)),
   );
-  routes.post<{ Params: LoopParams }>("/api/agents/:id/loops/:loop/stop", async (request) =>
-    manager.loops.stop(request.params.id, request.params.loop, z.object({ now: z.boolean().optional() }).parse(request.body ?? {}).now === true),
-  );
+  // Stop after the round under way, at once with "now", or take a Stop back with "undo".
+  routes.post<{ Params: LoopParams }>("/api/agents/:id/loops/:loop/stop", async (request) => {
+    const { now, undo } = z.object({ now: z.boolean().optional(), undo: z.boolean().optional() }).parse(request.body ?? {});
+    if (undo) return manager.loops.keepGoing(request.params.id, request.params.loop);
+    return manager.loops.stop(request.params.id, request.params.loop, now === true);
+  });
+
   // Templates to start a loop from: the workspace's own, saved from a loop, and the built-in ones.
   type TemplateParams = { id: string; template: string };
   routes.get<{ Params: Params }>("/api/agents/:id/loop-templates", async (request) => manager.loops.templates(request.params.id));
@@ -929,7 +892,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.deleteGroup(request.params.id);
     return reply.code(204).send();
   });
-  // The whole workspace as one zip file for its client, and closing it once it is handed over (card kcard_81607cadb1).
+  // The whole workspace as one zip file for its client, and closing it once it is handed over.
   routes.get<{ Params: Params }>("/api/groups/:id/export/download", async (request, reply) => {
     manager.group(request.params.id);
     const { name, body } = await manager.exports.forClient(request.params.id);
@@ -942,28 +905,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     await manager.closeGroup(request.params.id);
     return reply.code(204).send();
   });
-  routes.post<{ Params: Params }>("/api/groups/:id/connectors", async (request, reply) => {
-    const body = AttachConnectorBody.parse(request.body);
-    return reply
-      .code(201)
-      .send(await manager.attachGroupConnector(request.params.id, body.connectorId, body.secrets));
-  });
-  routes.delete<{ Params: Params }>("/api/groups/:id/connectors/:name", async (request) =>
-    manager.detachGroupConnector(request.params.id, request.params.name!),
-  );
-  routes.put<{ Params: Params }>("/api/groups/:id/connectors/:name/keys", async (request) =>
-    manager.setGroupConnectorKeys(
-      request.params.id,
-      request.params.name!,
-      KeysBody.parse(request.body).secrets,
-    ),
-  );
-  routes.post<{ Params: Params }>("/api/groups/:id/connectors/:name/sign-in", async (request) => ({
-    url: await manager.beginGroupSignIn(request.params.id, request.params.name!),
-  }));
-  routes.delete<{ Params: Params }>("/api/groups/:id/connectors/:name/sign-in", async (request) =>
-    manager.groupSignOut(request.params.id, request.params.name!),
-  );
   routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/groups/:id/skills/:name", async (request) =>
     manager.readGroupSkill(request.params.id, request.params.name!, request.query.file),
   );
@@ -1179,6 +1120,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       const { id, on } = ClaudeAllowedBody.parse(request.body);
       return claude.allow(of(request), id, on);
     });
+    routes.put<{ Params: Params }>("/api/agents/:id/claude-connectors/removed", async (request) => {
+      const { id, removed } = ClaudeRemovedBody.parse(request.body);
+      return removed ? claude.remove(of(request), id) : claude.putBack(of(request), id);
+    });
   }
   // The connectors and skills of the person's own ChatGPT account, which is a plan of the agent's Model center.
   {
@@ -1202,10 +1147,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const before = Number(request.query?.before);
     return manager.activity(request.params.id, Number.isInteger(before) && before > 0 ? before : null);
   });
-  // The pages whose name or text holds the words, for the command bar's search (card kcard_c288074ce2).
+  // The pages whose name or text holds the words, for the command bar's search.
   routes.get<{ Params: Params; Querystring: { words?: string } }>("/api/groups/:id/pages/search", async (request) => {
     manager.group(request.params.id);
-    return pageTextAnswer(manager.items.searchPages(request.params.id, String(request.query?.words ?? "").slice(0, 200)));
+    return pageTextAnswer(await inTurns(manager.items.searchSteps(request.params.id, String(request.query?.words ?? "").slice(0, 200))));
   });
   // The Design System (design-system.ts): the look and the voice of the workspace's project, under Apps.
   registerDesignSystemRoutes(routes, {
@@ -1303,10 +1248,19 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const { appToken, botToken } = SlackBody.parse(request.body);
     return options.slack.connect(request.params.id, appToken, botToken);
   });
+  routes.post<{ Params: Params }>("/api/agents/:id/slack/code", async (request) => options.slack.newCode(request.params.id));
   routes.delete<{ Params: Params }>("/api/agents/:id/slack", async (request) => {
     manager.get(request.params.id);
     return options.slack.disconnect(request.params.id);
   });
+
+  // The other programs on this computer that the person lets write to this agent (outside-chat.ts).
+  routes.get<{ Params: Params }>("/api/agents/:id/chat-keys", async (request) => options.outsideChat.list(request.params.id));
+  routes.delete<{ Params: Params & { key: string } }>("/api/agents/:id/chat-keys/:key", async (request, reply) => {
+    options.outsideChat.remove(request.params.id, request.params.key);
+    return reply.code(204).send();
+  });
+  registerOutsideChat(routes, options.outsideChat);
 
   // The chat's model list from the workspace's Model center: a key or subscription and one of its models.
   routes.put<{ Params: Params }>("/api/agents/:id/model-pick", async (request) => {
@@ -1543,8 +1497,22 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const send = (message: unknown) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
     };
+    /** The events of many busy threads arrive in groups. One write takes a whole group to the reader. */
+    const line = upgrade.raw.socket;
+    let held = false;
+    const together = () => {
+      if (held) return;
+      held = true;
+      line.cork();
+      process.nextTick(() => {
+        held = false;
+        line.uncork();
+      });
+    };
     const onEvent = (agentId: string, stored: StoredEvent) => {
-      if (subscribed.has(agentId) && seesAgentId(agentId) && socket.readyState === socket.OPEN) socket.send(eventFrame(agentId, stored));
+      if (!subscribed.has(agentId) || !seesAgentId(agentId) || socket.readyState !== socket.OPEN) return;
+      together();
+      socket.send(eventFrame(agentId, stored));
     };
     const onAgent = (agent: AgentView) => {
       // A change to the agent, such as a move to another workspace, can change who may see it.
@@ -1632,6 +1600,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (manager.rights.mayReachMachine(personId)) send({ type: "first-use", firstUse });
     };
     options.firstUse.on("changed", onFirstUse);
+    // A phone or a browser came to this computer for the first time. A phone's own stream leaves this out.
+    const onDevice = (device: DeviceNews) => {
+      if (manager.rights.mayReachMachine(personId)) send({ type: "new-device", device });
+    };
+    const devices = options.phones?.();
+    devices?.on("device", onDevice);
     socket.on("close", () => {
       manager.people.off("changed", onPeople);
       presence.off("changed", onPresence);
@@ -1640,6 +1614,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.jobs.off("jobs", onJobs);
       manager.notices.off("goal", onGoal);
       options.firstUse.off("changed", onFirstUse);
+      devices?.off("device", onDevice);
       manager.off("groups", onGroups);
       manager.off("spending", onSpending);
       manager.off("model-center", onModelCenter);
@@ -1692,8 +1667,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     });
   });
 
-  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", (request, reply) => {
+  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
     reply.header("cache-control", "no-store");
+    // Read without a thread by the screen that connects a mailbox, which offers what the relay offers now. The cards in
+    // a chat read it again and again, and ask the relay nothing.
+    if ((request.query as { thread?: string }).thread === undefined) await manager.mail.askWays(manager.rights.mayReachMachine(personOf(request).id));
     const status = (provider: "gmail" | "outlook") => {
       const person = personOf(request).id;
       const s = manager.mailScope(request.params.id, person, provider);
@@ -1738,7 +1716,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return manager.mail.status(s, manager.rights.mayReachMachine(personOf(request).id));
   });
 
-  await registerConnectorProxy(app, manager);
   await registerModelProxy(app, manager);
   await registerWorkspaceMcp(
     routes,
@@ -1751,38 +1728,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.threads,
   );
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
-  registerPhoneSetup(routes, manager, library, personOf);
+  registerPhoneSetup(routes, manager, personOf);
   registerPhoneCommands(routes, manager);
-  // Who changed a connection is kept, once the change has been made. The connector is named in the path, or
-  // for a new one by its id on the shelf in the body.
-  const CONNECTION_CHANGES: Record<string, ConnectionChangeKind> = {
-    "POST /api/groups/:id/connectors": "added",
-    "DELETE /api/groups/:id/connectors/:name": "removed",
-    "PUT /api/groups/:id/connectors/:name/keys": "keys",
-    "POST /api/groups/:id/connectors/:name/sign-in": "signed-in",
-    "DELETE /api/groups/:id/connectors/:name/sign-in": "signed-out",
-    "POST /api/groups/:id/services/:name/sign-in": "signed-in",
-    "POST /api/agents/:id/connectors": "added",
-    "DELETE /api/agents/:id/connectors/:name": "removed",
-    "PUT /api/agents/:id/connectors/:name/keys": "keys",
-    "POST /api/agents/:id/connectors/:name/sign-in": "signed-in",
-    "DELETE /api/agents/:id/connectors/:name/sign-in": "signed-out",
-  };
-  for (const route of routes.routes) {
-    const change = CONNECTION_CHANGES[`${route.method} ${route.path}`];
-    if (!change) continue;
-    const handle = route.handle;
-    route.handle = async (request, reply) => {
-      const answer = await handle(request, reply);
-      const params = request.params as { id: string; name?: string };
-      const connectorId = (request.body as { connectorId?: unknown } | undefined)?.connectorId;
-      const connector =
-        params.name ?? library.listConnectors().find((each) => each.id === connectorId)?.config.name ?? String(connectorId ?? "");
-      const owner = route.path.startsWith("/api/groups/") ? { groupId: params.id } : { agentId: params.id };
-      manager.people.noteConnectionChange(owner, connector, change, personOf(request).id);
-      return answer;
-    };
-  }
   // What a person saves in a page or spreadsheet keeps their name, as an agent's change keeps the
   // agent's. These routes save at once, before anything is waited for, which is all `asPerson` covers.
   for (const route of routes.routes) {
@@ -1794,15 +1741,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return manager.items.asPerson({ id, name: manager.people.nameOf(id) }, () => handle(request, reply));
     };
   }
-  routes.get<{ Params: Params }>("/api/groups/:id/connection-changes", async (request) => {
-    manager.groupSpec(request.params.id);
-    return manager.people.connectionChanges({ groupId: request.params.id });
-  });
-  routes.get<{ Params: Params }>("/api/agents/:id/connection-changes", async (request) => {
-    manager.get(request.params.id);
-    return manager.people.connectionChanges({ agentId: request.params.id });
-  });
-
   // One check for every call: each route names who may call it, in ROUTE_ACCESS, and a call is refused before
   // its route runs when its person may not make it. A route that names no one stops the daemon from starting.
   const unnamed = routes.routes.filter((route) => accessOf(route.method, route.path) === undefined);

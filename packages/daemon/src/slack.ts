@@ -90,6 +90,14 @@ function blocks(message: RelayMessage): unknown[] | undefined {
   ];
 }
 
+/** Whether an address belongs to Slack: over https, on Slack's own names, or where its Web API is, as a stand-in's files are. */
+export function atSlack(address: string, base: string): boolean {
+  const url = URL.parse(address);
+  if (!url) return false;
+  if (url.origin === new URL(base).origin) return true;
+  return url.protocol === "https:" && /(^|\.)slack(-gov)?\.com$/.test(url.hostname);
+}
+
 export interface SlackApiOptions {
   /** Where Slack's Web API is. Tests point it at a stand-in. */
   apiBase?: string;
@@ -198,7 +206,10 @@ export function slackSurface(options: SlackApiOptions = {}): SlackSurfaceFactory
           name: String(file.name ?? file.title ?? "file"),
           bytes: Number(file.size ?? 0),
           download: async () => {
-            const response = await fetch(String(file.url_private_download ?? file.url_private), { headers: { authorization: `Bearer ${botToken}` } });
+            const address = String(file.url_private_download ?? file.url_private);
+            // A file that a person added from another service has that service's address, which must not get the token.
+            if (!atSlack(address, base)) throw new Error("It is kept outside Slack. Attach the file itself.");
+            const response = await fetch(address, { headers: { authorization: `Bearer ${botToken}` } });
             if (!response.ok) throw new Error(`Slack answered ${response.status}.`);
             // Without permission to read files, Slack answers with its sign-in page instead of the file.
             if ((response.headers.get("content-type") ?? "").startsWith("text/html")) throw new Error("Slack did not hand over the file.");

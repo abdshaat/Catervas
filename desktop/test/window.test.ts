@@ -1,11 +1,10 @@
 import http from "node:http";
 import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { sessionValueFor } from "../../packages/daemon/src/sockets.js";
 import { readHello } from "../src/connection.js";
 import { isSignIn, localPorts, outsideLink, Ports } from "../src/links.js";
 import { Obstacle } from "../src/runtime.js";
-import { permits, sessionValue } from "../src/session.js";
+import { permits, signedHeaders } from "../src/session.js";
 import { shown, type Bar } from "../src/setup/words.js";
 import { openDoor, type Door } from "../src/socks.js";
 
@@ -109,8 +108,13 @@ describe("what Catervas says first", () => {
   });
 });
 
-it("signs the window in with the same value that Catervas expects", () => {
-  expect(sessionValue("b".repeat(64))).toBe(sessionValueFor("b".repeat(64)));
+it("adds the secret only to requests of the window to Catervas's own address", () => {
+  const own = { origin: "http://127.0.0.1:4777", token: "b".repeat(64) };
+  const signed = { Accept: "*/*", Authorization: `Bearer ${own.token}` };
+  for (const url of ["http://127.0.0.1:4777/api/agents", "ws://127.0.0.1:4777/api/stream"]) expect(signedHeaders(url, { Accept: "*/*" }, own)).toEqual(signed);
+  for (const url of ["http://127.0.0.1:21080/", "http://localhost:4777/", "http://127.0.0.1:4777.example.com/", "https://127.0.0.1:4777/", "not an address"])
+    expect(signedHeaders(url, { Accept: "*/*" }, own)).toEqual({ Accept: "*/*" });
+  expect(signedHeaders("http://127.0.0.1:4777/", {}, null)).toEqual({});
 });
 
 it("lets only the dashboard use the microphone and copy text, and refuses the rest", () => {

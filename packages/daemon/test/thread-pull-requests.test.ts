@@ -11,6 +11,10 @@ function memoryStore() {
   const marks = new Map<string, ThreadMarks>();
   const reviews = new Map<string, string>();
   const store = {
+    // The conversations' own marks and the history are in thread-every-pull-request.test.ts.
+    listSessions: () => [],
+    getSession: () => null,
+    hostSetting: () => "read",
     requestReview: (agent: string, id: string) => reviews.get(`${agent} ${id}`),
     setRequestReview: (agent: string, id: string, value: string | null) => {
       if (value === null) reviews.delete(`${agent} ${id}`);
@@ -74,12 +78,15 @@ describe("ThreadPullRequests", () => {
   });
 
   it("keeps a link added during a GitHub check", async () => {
-    const { threads, watch } = setUp(route => ({ status: 200, body: route.includes("?state") ? [] : merged }));
+    let during = () => {};
+    const { threads, watch } = setUp(route => {
+      if (route.endsWith("/pulls/356")) during();
+      return { status: 200, body: route.includes("?state") ? [] : merged };
+    });
     const request = threads.add("alice", "s", "Fix both", true);
     threads.settle("alice", "s", request.id, "Both", [merged.html_url]);
-    const checking = watch.tick();
-    threads.linkPullRequest("alice", "s", request.id, "https://github.com/catervas/site/pull/357");
-    await checking;
+    during = () => void threads.linkPullRequest("alice", "s", request.id, "https://github.com/catervas/site/pull/357");
+    await watch.tick();
     expect(threads.view("alice", "s").requests[0]).toMatchObject({ state: "merge", pullRequests: [{ number: 356 }, { number: 357 }] });
   });
 
@@ -112,7 +119,7 @@ describe("ThreadPullRequests", () => {
     );
     const request = threads.add("alice", "ses_1", "Add a dark mode", true);
     await watch.tick();
-    expect(asked[0]).toBe(`/repos/catervas/site/pulls?state=all&per_page=100&head=${encodeURIComponent(`catervas:${threadBranch("ses_1")}`)}`);
+    expect(asked).toContain(`/repos/catervas/site/pulls?state=all&per_page=100&head=${encodeURIComponent(`catervas:${threadBranch("ses_1")}`)}`);
     let view = threads.view("alice", "ses_1");
     expect(view.requests[0]).toMatchObject({ id: request.id, state: "merge", pullRequests: [{ number: 5, state: "open", title: "Dark mode" }] });
     expect(view.state).toMatchObject({ settled: false, reason: "merge" });

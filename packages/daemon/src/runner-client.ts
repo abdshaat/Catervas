@@ -36,7 +36,7 @@ interface Link {
  */
 function openLink(
   address: RunnerAddress,
-  handlers: { onOpen: () => void; onText: (text: string) => void; onError: (error: Error) => void; onClose: () => void },
+  handlers: { onOpen: () => void; onText: (text: string) => void; onError: (error: Error) => void; onClose: () => void; together?: (work: () => void) => void },
 ): Link {
   if (address.kind === "ws") {
     const socket = new WebSocket(`ws://${address.host.includes(":") ? `[${address.host}]` : address.host}:${address.port}/`);
@@ -57,7 +57,7 @@ function openLink(
   socket.once("connect", handlers.onOpen);
   socket.on("error", handlers.onError);
   socket.on("close", handlers.onClose);
-  onLines(socket, handlers.onText);
+  onLines(socket, handlers.onText, handlers.together);
   return {
     send: (frame) => void writeLine(socket, frame),
     destroy: () => socket.destroy(),
@@ -82,11 +82,15 @@ export class RunnerClient extends EventEmitter<RunnerClientEvents> {
   /**
    * Connect to a runner and ask for every event after `after`. Events start
    * arriving as soon as this resolves, so add listeners in `onConnected`.
+   * `together` is given the work on all the frames that arrived at once.
+   * A runner that greets as another agent than `agentId` is refused.
    */
   static connect(
     address: RunnerAddress,
     after: number,
     onConnected: (client: RunnerClient) => void,
+    together?: (work: () => void) => void,
+    agentId?: string,
   ): Promise<RunnerClient> {
     return new Promise((resolve, reject) => {
       const client = new RunnerClient();
@@ -100,15 +104,16 @@ export class RunnerClient extends EventEmitter<RunnerClientEvents> {
       };
       const timer = setTimeout(() => fail(new Error("The agent's runner did not answer.")), CONNECT_TIMEOUT_MS);
       client.link = openLink(address, {
-        // Over a network port or a WebSocket the runner answers nothing until it has seen the secret.
+        // The runner answers nothing until it has seen the secret. Only one from before sockets had a secret has none.
         onOpen: () => {
-          if (address.kind !== "unix") client.send({ t: "auth", token: address.token });
+          if (address.token !== undefined) client.send({ t: "auth", token: address.token });
         },
         onError: fail,
         onClose: () => {
           fail(new Error("The agent's runner closed the connection."));
           client.onClose();
         },
+        together,
         onText: (line) => {
           let frame: RunnerFrame;
           try {
@@ -118,6 +123,7 @@ export class RunnerClient extends EventEmitter<RunnerClientEvents> {
           }
           if (frame.t === "hello") {
             if (settled) return;
+            if (agentId !== undefined && frame.agentId !== agentId) return fail(new Error("The runner that answered belongs to another agent."));
             settled = true;
             clearTimeout(timer);
             onConnected(client);

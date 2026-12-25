@@ -10,10 +10,11 @@ import {
   type McpServerSpec,
   type SignInMethod,
   type SlashCommand,
+  type RestOutcome,
   type SteerOutcome,
   type ToolKind,
 } from "@catervas/core";
-import type { EmitFn, HarnessConnection } from "./types.js";
+import type { ConnectorServing, EmitFn, HarnessConnection } from "./types.js";
 import { WaitingTracker } from "./waiting.js";
 
 /**
@@ -159,7 +160,7 @@ export class AcpConnection implements HarnessConnection {
   /** How each conversation was opened or picked up, to pick it up again after the harness forgot it. */
   private readonly opened = new Map<
     string,
-    { cwd: string; settings: Record<string, string>; conversation?: string; extraServers: McpServerSpec[] }
+    { cwd: string; settings: Record<string, string>; conversation?: string }
   >();
   /** The options each conversation was last known to have. */
   private readonly known = new Map<string, HarnessOption[]>();
@@ -185,13 +186,17 @@ export class AcpConnection implements HarnessConnection {
    * claude-agent-acp 0.102.0 and codex-acp 2.6.0 offer and announce at the handshake.
    */
   private steering = false;
+  /** Whether the harness can close one conversation and give its memory back. */
+  private closing = false;
+  /** Schedules a conversation set inside the program, which live only while the conversation is open. */
+  private readonly schedules = new Map<string, Set<string>>();
 
   constructor(
     input: Readable,
     private readonly output: Writable,
     private readonly emit: EmitFn,
     private readonly harnessId: string,
-    /** The agent's connectors, handed to the harness when a conversation opens. */
+    /** Catervas's own tools for the agent, handed to the harness when a conversation opens. */
     private readonly mcpServers: McpServerSpec[] = [],
     /** The note that tells the harness it runs under Catervas, added to its own system prompt. */
     private readonly systemPrompt?: string,
@@ -201,6 +206,10 @@ export class AcpConnection implements HarnessConnection {
     private readonly programSettings?: Record<string, unknown>,
     /** Connections of the person's own account with the program's maker, which only the program itself can make. */
     private readonly programServers: Record<string, unknown> = {},
+    /** Where connectors that are programs on the computer are served from, for a harness that takes them over HTTP. */
+    private readonly connectors: ConnectorServing | null = null,
+    /** For how long the first conversation after a start stays the only one, in milliseconds. Asked when it opens. */
+    private readonly firstAlone: () => number = () => 0,
   ) {
     this.waiting = new WaitingTracker((sessionId, items) => this.emit(sessionId, { type: "waiting.update", items }), recordsDir);
     onLines(input, (line) => this.onLine(line));
@@ -220,6 +229,7 @@ export class AcpConnection implements HarnessConnection {
     this.canLoad = result?.agentCapabilities?.loadSession === true;
     this.steering = result?._meta?.steering?.supported === true;
     const sessionCapabilities = result?.agentCapabilities?.sessionCapabilities;
+    this.closing = typeof sessionCapabilities?.close === "object" && sessionCapabilities.close !== null;
     this.supportsSystemPrompt =
       typeof sessionCapabilities === "object" && sessionCapabilities !== null && "systemPrompt" in sessionCapabilities;
     const methods = Array.isArray(result?.authMethods) ? result.authMethods : [];
@@ -267,13 +277,12 @@ export class AcpConnection implements HarnessConnection {
   }
 
   /**
-   * The agent's connectors, less those the harness has no way to reach, as one conversation is given them: a
+   * Catervas's own tools, less those the harness has no way to reach, as one conversation is given them: a
    * header that stands for the conversation carries `conversation`, Catervas's own id for it, or is left out.
    */
-  private usableServers(conversation: string | undefined, extra: McpServerSpec[] = []): McpServerSpec[] {
-    // A conversation's own connectors come after the agent's, and one of the same name as the agent's is left out.
-    const own = extra.filter((server) => !this.mcpServers.some((each) => each.name === server.name));
+  private usableServers(conversation: string | undefined): McpServerSpec[] {
     // A harness that cannot reach servers over the network is not given any.
+    const own = this.supportsHttpMcp && this.connectors ? this.connectors.programs(this.mcpServers.map((server) => server.name)) : [];
     return [...this.mcpServers, ...own]
       .filter((server) => !("type" in server) || this.supportsHttpMcp)
       .map((server) => {
@@ -296,8 +305,8 @@ export class AcpConnection implements HarnessConnection {
 
   /**
    * Claude Code's helper passes on what a subagent says only when asked to, with the session option
-   * `forwardSubagentText` (claude-agent-acp 0.102.0). Without it the person sees a subagent's steps and never its words
-   * (card kcard_e92066c12f). Each piece comes marked with the subagent's Agent call, so it is kept out of the main reply.
+   * `forwardSubagentText` (claude-agent-acp 0.102.0). Without it the person sees a subagent's steps and never its words.
+   * Each piece comes marked with the subagent's Agent call, so it is kept out of the main reply.
    * The session option `settings` carries what Catervas sets for this agent, so that nothing is written into the
    * program's own settings file, and `mcpServers` the connections of the person's Claude account that are on for it.
    */
@@ -310,24 +319,46 @@ export class AcpConnection implements HarnessConnection {
     return Object.keys(options).length > 0 ? { _meta: { claudeCode: { options } } } : {};
   }
 
+  /** The first conversation after the start: true once the others may open, false when it did not open. */
+  private first: Promise<boolean> | null = null;
+
+  /**
+   * Codex starts the agent's connectors for each conversation, until it has learned their tools from one of them. After
+   * that a conversation starts a connector only when it calls it. Measured on 25 December 2026 with Codex 0.180.0 and
+   * three connectors: 41 conversations opened together took 7.7 GB, and with the first one a second ahead 0.5 GB.
+   */
+  private async inTurn<T>(open: () => Promise<T>): Promise<T> {
+    while (this.first) if (await this.first) return open();
+    const alone = this.firstAlone();
+    if (alone <= 0) return open();
+    const opened = open();
+    this.first = opened.then(
+      () => new Promise<boolean>((resolve) => setTimeout(resolve, alone, true).unref()),
+      () => {
+        this.first = null;
+        return false;
+      },
+    );
+    return opened;
+  }
+
   /** Open a conversation. */
   async newSession(
     cwd: string,
     settings: Record<string, string>,
     conversation?: string,
-    extraServers: McpServerSpec[] = [],
   ): Promise<{ sessionId: string; options: HarnessOption[] }> {
-    const result = await this.request("session/new", {
+    const result = await this.inTurn(() => this.request("session/new", {
       cwd,
-      mcpServers: this.usableServers(conversation, extraServers),
+      mcpServers: this.usableServers(conversation),
       ...this.systemPromptParams(),
       ...this.claudeCodeParams(),
-    });
+    }));
     if (!result || typeof result.sessionId !== "string") {
       throw new Error("The harness did not return a session id.");
     }
     const sessionId: string = result.sessionId;
-    this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }), extraServers });
+    this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
     return { sessionId, options: this.remember(sessionId, await this.applySettings(sessionId, result.configOptions, settings)) };
   }
 
@@ -341,24 +372,24 @@ export class AcpConnection implements HarnessConnection {
     cwd: string,
     settings: Record<string, string>,
     conversation?: string,
-    extraServers: McpServerSpec[] = [],
     force: readonly string[] = [],
   ): Promise<{ sessionId: string; options: HarnessOption[] }> {
     if (!this.canLoad) throw new HarnessRefusal("This harness cannot pick a conversation up again.");
+    await this.goingToClose.get(sessionId)?.catch(() => undefined);
     this.replaying.add(sessionId);
     let result: any;
     try {
-      result = await this.request("session/load", {
+      result = await this.inTurn(() => this.request("session/load", {
         sessionId,
         cwd,
-        mcpServers: this.usableServers(conversation, extraServers),
+        mcpServers: this.usableServers(conversation),
         ...this.systemPromptParams(),
         ...this.claudeCodeParams(),
-      });
+      }));
     } finally {
       this.replaying.delete(sessionId);
     }
-    this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }), extraServers });
+    this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
     return {
       sessionId,
       options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings, force)),
@@ -465,9 +496,10 @@ export class AcpConnection implements HarnessConnection {
       if (!option?.choices.some(choice => choice.value === value)) throw new Error("Choose an available Gemini option.");
     }
     const opened = this.opened.get(sessionId);
-    const changed = await this.request("session/set_config_option", {
+    // The program checks the model before a message, so it can be the first to say that it forgot the conversation.
+    const changed = await this.orPickUp(sessionId, "", () => this.request("session/set_config_option", {
       sessionId, configId, value: this.modelValue(sessionId, configId, value),
-    });
+    }));
     const wanted = configId === "model" ? value : opened?.settings.model ?? "default";
     const options = this.withOpeningChoice(sessionId, this.options(changed?.configOptions), wanted);
     if (this.harnessId === "gemini") {
@@ -544,7 +576,11 @@ export class AcpConnection implements HarnessConnection {
    * again, once.
    */
   private async promptOrPickUp(sessionId: string, text: string): Promise<any> {
-    const send = () => this.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
+    return this.orPickUp(sessionId, " and sent your message again", () =>
+      this.request("session/prompt", { sessionId, prompt: [{ type: "text", text }] }));
+  }
+
+  private async orPickUp(sessionId: string, then: string, send: () => Promise<any>): Promise<any> {
     try {
       return await send();
     } catch (error) {
@@ -552,7 +588,7 @@ export class AcpConnection implements HarnessConnection {
       if (this.harnessId === "gemini" || !this.canLoad || !opened || !FORGOTTEN.test((error as Error).message)) throw error;
       try {
         const model = this.known.get(sessionId)?.find(option => option.category === "model" || option.id === "model");
-        const loaded = await this.loadSession(sessionId, opened.cwd, opened.settings, opened.conversation, opened.extraServers);
+        const loaded = await this.loadSession(sessionId, opened.cwd, opened.settings, opened.conversation);
         if (model && opened.settings[model.id] && !loaded.options.some(option =>
           option.id === model.id && option.value === opened.settings[model.id])) {
           throw new Error("The program did not confirm the selected model.");
@@ -562,11 +598,43 @@ export class AcpConnection implements HarnessConnection {
       }
       this.emit(sessionId, {
         type: "error",
-        message: "This conversation was cut off, because the program behind it stopped. Catervas picked it up again from its record and sent your message again. Anything it was in the middle of before then was lost, so ask again if it is still needed.",
+        message: `This conversation was cut off, because the program behind it stopped. Catervas picked it up again from its record${then}. Anything it was in the middle of before then was lost, so ask again if it is still needed.`,
       });
       return send();
     }
   }
+
+  /** The list of commands that was recorded last. */
+  private commandsSaid = "";
+
+  canRest(): boolean {
+    return this.closing && this.canLoad;
+  }
+
+  async rest(sessionId: string, gently = false): Promise<RestOutcome> {
+    if (!this.canRest()) return "unsupported";
+    const opened = this.opened.get(sessionId);
+    const asked = [...this.permissions.values()].some((permission) => permission.sessionId === sessionId);
+    // What the program itself left running, such as a command in the background, would stop with the conversation.
+    if (this.prompting.has(sessionId) || asked || this.waiting.running(sessionId) || (this.schedules.get(sessionId)?.size ?? 0) > 0) return "busy";
+    if (gently && opened?.conversation !== undefined && this.connectors?.holds(opened.conversation)) return "holding";
+    const closing = this.request("session/close", { sessionId }).then(() => {
+      this.schedules.delete(sessionId);
+      this.opened.delete(sessionId);
+      this.known.delete(sessionId);
+      if (opened?.conversation !== undefined) this.connectors?.endConversation(opened.conversation);
+    });
+    this.goingToClose.set(sessionId, closing);
+    try {
+      await closing;
+    } finally {
+      this.goingToClose.delete(sessionId);
+    }
+    return "rested";
+  }
+
+  /** The conversations that the program closes now. A slow one must not end after it was opened again. */
+  private readonly goingToClose = new Map<string, Promise<void>>();
 
   canSteer(): boolean {
     return this.steering;
@@ -728,7 +796,13 @@ export class AcpConnection implements HarnessConnection {
     // The list of commands is not part of what was said, and Codex sends it while
     // a conversation is being picked up again, so it is kept even then.
     if (update.sessionUpdate === "available_commands_update") {
-      this.emit(sessionId, { type: "commands.update", commands: readCommands(update.availableCommands) });
+      // The harness says the same list, of 14 KB in Claude Code, up to three times for each conversation. It is the
+      // agent's list, so it is recorded for the agent, and only when it changed.
+      const commands = readCommands(update.availableCommands);
+      const said = JSON.stringify(commands);
+      if (said === this.commandsSaid) return;
+      this.commandsSaid = said;
+      this.emit(null, { type: "commands.update", commands });
       return;
     }
     // The harness's own title for the conversation. Claude Code's bridge sends it
@@ -773,7 +847,7 @@ export class AcpConnection implements HarnessConnection {
     if (sessionId !== null && this.repeatsAnswer(sessionId, update)) return;
     if (sessionId !== null) this.noteWaiting(sessionId, update);
     if (sessionId !== null) this.noteRateLimit(sessionId, update);
-    const events = this.withParent(update, this.translate(update, sessionId));
+    const events = this.withParent(update, this.translate(update));
     if (events.length === 0) this.raw(sessionId, update);
     for (const event of events) this.emit(sessionId, event);
   }
@@ -843,7 +917,11 @@ export class AcpConnection implements HarnessConnection {
     const kind = update.sessionUpdate;
     if (kind === "tool_call_update" && claudeCode?.toolResponse !== undefined && typeof claudeCode.parentToolUseId !== "string") {
       this.waiting.toolResult(sessionId, typeof claudeCode.toolName === "string" ? claudeCode.toolName : null, claudeCode.toolResponse, update.rawInput ?? null);
+    } else if (kind === "tool_call_update" && typeof claudeCode?.toolResponse?.backgroundTaskId === "string") {
+      // A subagent started it. The conversation does not wait on it, but it ends when the conversation closes.
+      this.waiting.left(sessionId, claudeCode.toolResponse.backgroundTaskId);
     }
+    if (kind === "tool_call_update" && claudeCode?.toolResponse) this.noteSchedule(sessionId, claudeCode.toolName, claudeCode.toolResponse, update.rawInput);
     // A notice that the bridge writes itself (`_meta.claudeCode.kind`: "informational" for a warning of Claude Code,
     // "mcpServerStatus" for a connector) is chat text with no model turn. It can come after the bridge compacted an idle
     // conversation, and no usage update with a cost follows it, so nothing would end a turn that it opened.
@@ -860,13 +938,22 @@ export class AcpConnection implements HarnessConnection {
     }
   }
 
+  /** Claude Code's CronCreate starts a turn at set times, with no word of it in between, and only in an open conversation. */
+  private noteSchedule(sessionId: string, tool: unknown, response: any, input: any): void {
+    const id = String(response.id ?? input?.id ?? "");
+    if (tool === "CronDelete") this.schedules.get(sessionId)?.delete(id);
+    if (tool !== "CronCreate") return;
+    const known = this.schedules.get(sessionId) ?? new Set();
+    this.schedules.set(sessionId, known.add(id));
+  }
+
   /** Conversations whose open turn Catervas cancelled because the usage limit refused it. */
   private limited = new Set<string>();
 
   /**
    * Claude Code's bridge says in a usage update when the person's usage limit refuses the model's calls
    * (`_meta["_claude/rateLimit"].status` "rejected"). The bridge keeps the turn open while a helper still works
-   * in the background, so the chat showed "working" when no model call could succeed (card kcard_713cfb9efa).
+   * in the background, so the chat showed "working" when no model call could succeed.
    * Catervas says that the limit was reached, with when it resets, and cancels the turn, which then ends as a failure.
    */
   private noteRateLimit(sessionId: string, update: any): void {
@@ -916,7 +1003,7 @@ export class AcpConnection implements HarnessConnection {
     return now === undefined || now === known ? undefined : input;
   }
 
-  private translate(update: any, sessionId: string | null = null): AgentEvent[] {
+  private translate(update: any): AgentEvent[] {
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
         const text = contentText(update.content);
@@ -988,7 +1075,7 @@ export class AcpConnection implements HarnessConnection {
           },
         ];
       }
-      // What the conversation has cost so far, where the program says so in dollars (card kcard_b5862c31bc).
+      // What the conversation has cost so far, where the program says so in dollars.
       case "usage_update": {
         const amount = update.cost?.amount;
         const currency = typeof update.cost?.currency === "string" ? update.cost.currency.toUpperCase() : "USD";

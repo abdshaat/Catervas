@@ -9,54 +9,41 @@ on:
   workflow_call:
     inputs:
       desktop: { type: boolean, default: false }
+permissions:
+  contents: read
+  # The jobs of the desktop app look for each other's files.
+  actions: read
+env:
+  # A download that stands still is asked for again after 15 seconds. pnpm's own limit is a minute, and one such
+  # download once made a check of 1 minute take 4.
+  npm_config_fetch_timeout: "15000"
 # A new push to a pull request stops the run still going for its older commit, which nobody reads any more. Runs on
 # development and main always finish so each merge has a test result.
 concurrency:
   group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Whether this change can reach the desktop app. Only then the app is built and walked through, which takes the longest.
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      desktop: ${{ steps.look.outputs.desktop }}
-    steps:
-      - uses: actions/checkout@v4
-        # The merge of the pull request and the commit before it, which is all that the comparison needs.
-        with: { fetch-depth: 2 }
-      - id: look
-        env:
-          EVENT: ${{ github.event_name }}
-          ASKED: ${{ inputs.desktop }}
-        run: |
-          desktop=false
-          if [ "$ASKED" = true ] || [ "$EVENT" = workflow_dispatch ]; then desktop=true
-          elif [ "$EVENT" = pull_request ]; then
-            # When the comparison fails, the app is tested.
-            changed=$(git diff --name-only HEAD^1 HEAD) || changed="desktop/"
-            if echo "$changed" | grep -qE '^(desktop/|scripts/runtime/|scripts/old-data/|packages/|pnpm-lock\.yaml$|package\.json$|\.github/workflows/(ci|desktop)\.yml$)'; then desktop=true; fi
-          fi
-          echo "The desktop app is tested: $desktop"
-          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+  # The desktop app for Windows and the Mac. It looks by itself whether this change can reach the app (desktop.yml).
   desktop:
-    needs: changes
-    if: needs.changes.outputs.desktop == 'true'
     uses: ./.github/workflows/desktop.yml
-  # The Node tests, divided into four parts that run at the same time, each on its own GitHub computer. On one
-  # computer they run one file at a time (fileParallelism: false in vitest.config.ts), because they share its Docker
-  # and its ports, and the 241 files took about 12.5 of the run's 14 minutes. Each computer here has its own Docker,
-  # so the parts cannot disturb each other. Vitest decides which files go into which part.
+    with:
+      always: ${{ inputs.desktop == true }}
+  # The Node tests, divided into eight parts of the same length (vitest.sequencer.ts), each on its own GitHub computer.
+  # Each computer runs two files at a time, every one with ports of its own (vitest.setup.ts). It has four cores, and a
+  # test also starts the programs of its agents: with four files at a time, tests waited for the processor and one ran
+  # out of time. More parts end no sooner, because "phone-walk" takes as long. On a person's computer one file runs at a time.
   node-tests:
-    name: node tests (${{ matrix.shard }}/4)
+    name: node tests (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -64,39 +51,40 @@ jobs:
       - run: pnpm build
       # The container tests leave themselves out where Docker is missing. Here they must run,
       # because they prove on every change that agents in containers are kept apart.
-      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
+      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/8
         env:
           CATERVAS_REQUIRE_DOCKER: "1"
+          CATERVAS_TEST_WORKERS: "2"
   # Everything else that `pnpm test` and the old single job did, once, beside the Node tests.
   other-checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      # Builds the public website, which also fails on any broken link between its pages.
-      - run: pnpm --filter @catervas/site build
-      # Installs the finished package into an empty folder and runs an agent from it.
-      - run: node scripts/check-package.mjs
+      # The first builds the public website, which also fails on any broken link between its pages. The second installs
+      # the finished package into an empty folder and runs an agent from it.
+      - run: node scripts/together.mjs "pnpm --filter @catervas/site build" "node scripts/check-package.mjs"
   # Updates as a person does them: from the newest release to this code, to a good next one, and to a broken one, after
   # which Catervas must go back by itself with all of the person's work.
   updates:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The check clones this copy, which git refuses for one without its history.
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - run: node scripts/check-update.mjs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -106,9 +94,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -119,20 +108,17 @@ jobs:
       - run: pnpm build
       - run: pnpm install --frozen-lockfile
         working-directory: mobile
-      - run: pnpm typecheck
-        working-directory: mobile
-      - run: pnpm test
-        working-directory: mobile
-      - run: pnpm bundle:phones
+      - run: node ../scripts/together.mjs "pnpm typecheck" "pnpm test" "pnpm bundle:phones"
         working-directory: mobile
   # A walk through the app's web build against a real daemon, in a browser of a phone's size.
   phone-walk:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -143,13 +129,12 @@ jobs:
       - run: pnpm build
       - run: pnpm install --frozen-lockfile
         working-directory: mobile
-      - run: pnpm bundle:web
-        working-directory: mobile
-      - run: pnpm exec playwright install --with-deps chromium
+      # GitHub's computers have what a browser needs of the system, because they come with one.
+      - run: node ../scripts/together.mjs "pnpm bundle:web" "pnpm exec playwright install --only-shell chromium"
         working-directory: mobile
       - run: pnpm walk
         working-directory: mobile
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: phone-walk
@@ -164,8 +149,9 @@ jobs:
       # A GitHub computer has nobody to open the Mac's keychain, so Catervas keeps its key in a file here.
       CATERVAS_KEYCHAIN: "off"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - name: Build and start Catervas as the guide says
@@ -196,7 +182,8 @@ jobs:
           apt-get install -y -qq sudo curl git python3 ca-certificates lsof
           useradd -m -s /bin/bash sam
           echo "sam ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/sam
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
       - name: Also cover an existing system installation of Node.js
         if: matrix.node == 'system'
         run: su - sam -c "curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - && sudo apt-get install -y nodejs"
@@ -229,7 +216,7 @@ jobs:
   # when every part above passed. It runs even when one of them failed or was skipped, because GitHub counts a
   # skipped required check as passed.
   test:
-    needs: [node-tests, other-checks, updates, from-source-on-mac, from-source-on-ubuntu, phone-app, phone-walk, changes, desktop]
+    needs: [node-tests, other-checks, updates, from-source-on-mac, from-source-on-ubuntu, phone-app, phone-walk, desktop]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -242,10 +229,9 @@ jobs:
           UBUNTU: ${{ needs.from-source-on-ubuntu.result }}
           PHONE_APP: ${{ needs.phone-app.result }}
           PHONE_WALK: ${{ needs.phone-walk.result }}
-          DESKTOP_WANTED: ${{ needs.changes.outputs.desktop }}
           DESKTOP: ${{ needs.desktop.result }}
         run: |
           echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. Updates: $UPDATES. From source on a Mac: $MAC. From source on a clean Ubuntu: $UBUNTU. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK. Desktop app: $DESKTOP."
           [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$UPDATES" = success ] && [ "$MAC" = success ] && [ "$UBUNTU" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]
-          # Skipped is good only where the change cannot reach the desktop app, which the first job said in so many words.
-          [ "$DESKTOP" = success ] || { [ "$DESKTOP" = skipped ] && [ "$DESKTOP_WANTED" = false ]; }
+          # Its own first job decides whether the change can reach the app. It then succeeds with the other jobs left out.
+          [ "$DESKTOP" = success ]

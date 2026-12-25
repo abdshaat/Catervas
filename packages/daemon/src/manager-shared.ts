@@ -1,22 +1,13 @@
 import type { ChatQuestion, FirstReader, ModelPicks, WorkspaceColour } from "@catervas/core";
-import type { WaitingItem, AgentSpec, ConnectorConfig, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption, McpServerSpec } from "@catervas/core";
+import type { WaitingItem, AgentSpec, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption } from "@catervas/core";
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
 import type { DeletedPage, WorkspaceItemSummary } from "./items.js";
-import type { RemoteCommand, PullRequestState } from "./remote.js";
+import type { RemoteCommands, PullRequestState } from "./remote.js";
 import type { RunnerClient } from "./runner-client.js";
 
 // What the three parts of the manager share: the agent part in manager.ts, the workspace part in
 // manager-workspaces.ts and the views that web calls are sent, in manager-views.ts.
-
-/**
- * Where one secret value of a connector is kept in the vault. The holder is the
- * agent the connector belongs to, or the group whose agents share it; a group's
- * id is used exactly as an agent's id is.
- */
-export function secretKey(holderId: string, connector: string, name: string): string {
-  return `agent/${holderId}/connector/${connector}/secret/${name}`;
-}
 
 export function isGroupId(id: string): boolean {
   return id.startsWith("grp_");
@@ -27,32 +18,19 @@ export function harnessKeyKey(agentId: string): string {
 }
 
 /**
- * Whoever holds a set of connections: one agent, or a group of agents that
- * share them.
+ * Whoever holds a set of skills and a GitHub account: one agent, or a group of
+ * agents that share them.
  */
 export interface Holder {
   id: string;
   name: string;
-  connectors: ConnectorConfig[];
   skills: string[];
   github: AgentSpec["github"];
   /** The folder with the holder's own copies of its skills. */
   skillsDir: string;
   /** Save a change to what it holds, and tell the dashboard. */
-  save(patch: { connectors?: ConnectorConfig[]; skills?: string[] }): void;
+  save(patch: { skills?: string[] }): void;
 }
-
-/** A connector as the dashboard sees it. */
-export type ConnectorView = ConnectorConfig & {
-  /** For a connector with a browser sign-in: whether this agent is signed in. Otherwise null. */
-  signedIn: boolean | null;
-  /** True when Google ended the sign-in by itself, as it does after seven days while its app is in its test state. */
-  signInLapsed: boolean;
-  /** True when the agent has it from its group. It is then changed on the group's page. */
-  inherited: boolean;
-  /** Names of the keys this connector needs that the agent has not been given yet. */
-  missing: string[];
-};
 
 /** A group as the dashboard sees it. Secret values are never included. */
 export interface GroupView {
@@ -64,8 +42,6 @@ export interface GroupView {
   logo: string | null;
   /** Its colour, shown on its tile and on the tufts of its agents' Cato. */
   colour: WorkspaceColour;
-  /** The connectors every agent in the group uses, with one set of keys and sign-ins. */
-  connectors: ConnectorView[];
   skills: string[];
   /** The GitHub account every agent in the group acts as, if any. */
   github: GitHubAccount | null;
@@ -94,6 +70,10 @@ export interface PendingPermission {
   sessionId: string | null;
   tool: string;
   toolKind?: ToolKind;
+  /** What the call was given, when the program sent it with its question, for a screen that does not hold the thread. */
+  input?: string;
+  /** Set when `input` is only the start of it: nobody can say yes to a part. */
+  inputCut?: true;
   options: PermissionOption[];
   /** Set for a question about the person's email, which only its card in the chat can answer. */
   review?: "email" | "drafts";
@@ -101,6 +81,14 @@ export interface PendingPermission {
   askFirst?: FirstReader;
   /** When it was asked, in milliseconds, so that Waiting on you can list the newest first. */
   askedAt?: number;
+}
+
+const INPUT_LIMIT = 4_000;
+/** What a call was given, as its question shows it. A plan is left out, because the thread shows it as a text. */
+export function askedInput(event: { input?: unknown; toolKind?: ToolKind | undefined }): Pick<PendingPermission, "input" | "inputCut"> {
+  if (event.input === undefined || event.input === null || event.toolKind === "switch_mode") return {};
+  const text = typeof event.input === "string" ? event.input : JSON.stringify(event.input, null, 2);
+  return text.length > INPUT_LIMIT ? { input: text.slice(0, INPUT_LIMIT), inputCut: true } : { input: text };
 }
 
 /**
@@ -129,12 +117,6 @@ export interface AgentView {
   jobsOnly: boolean;
   /** The group this agent is in, if any. */
   group: { id: string; name: string } | null;
-  /**
-   * The connectors this agent can use: its own, and those it has from its
-   * group. Where both have one of the same name, only the agent's own is here.
-   * Secret values are never included.
-   */
-  connectors: ConnectorView[];
   /** Set where the agent can use the connectors of the person's own Claude account: its tab Claude Connectors. */
   claudeConnectors?: true;
   /** Set where the agent can use the connectors and skills of the person's own ChatGPT account: its tab ChatGPT Connectors. */
@@ -257,8 +239,10 @@ export interface SessionView {
   waitingForResult: boolean;
   /** True once the agent has pushed commits from it to a repository elsewhere. */
   pushed: boolean;
-  /** The pull request the agent opened from it, if it opened one. */
+  /** The newest pull request the agent opened from it, if it opened one. */
   pullRequest: { url: string; number: number; state: PullRequestState } | null;
+  /** Every pull request the agent opened from it, oldest first. Left out when there are fewer than two. */
+  pullRequests?: { url: string; number: number; state: PullRequestState }[];
   /** The job whose run opened this conversation, or null for one the person opened. */
   job: { runId: string; name: string } | null;
   /** True for a conversation Catervas opened for a card or the goal, or where the agent hears from Catervas. */
@@ -269,7 +253,7 @@ export interface SessionView {
    * agent's own choices.
    */
   choices?: Record<string, string>;
-  modelPause?: { option: string; wanted?: string; reported?: string; legacy: boolean };
+  modelPause?: { option: string; wanted?: string; reported?: string };
   /**
    * The harness's options as this thread last reported them, while it is open: its model, its effort and the effort
    * levels that model offers. Left out for a thread that is not open or reported none.
@@ -292,6 +276,10 @@ export interface Live {
   canResume: boolean;
   /** Whether the harness can read a message in the middle of a turn, as its runner said when it started. */
   canSteer: boolean;
+  /** Whether the harness can close a quiet thread and pick it up again, as its runner said when it started. */
+  canRest: boolean;
+  /** The threads open in the harness now, by Catervas's id, each with the time of its last sign of life. */
+  awake: Map<string, number>;
   /** Harness session id -> Catervas session id, for the current run. */
   sessions: Map<string, string | null>;
   /** Harness session ids of conversations deleted in this run. What the harness still says in them is dropped. */
@@ -306,16 +294,15 @@ export interface Live {
   changedByHarness: Map<string, string>;
   /** The harness's options as each open thread last reported them, by Catervas's id for the thread. */
   threadOptions: Map<string, HarnessOption[]>;
-  /** Commands that push or open a pull request, still running, by the harness's id for the call. */
-  remoteCommands: Map<string, RemoteCommand>;
+  /** Follows the tool calls, for those that push or open a pull request. */
+  remoteCommands: RemoteCommands;
   /** The number of the latest tool call each conversation began in this run, by conversation. */
   lastToolCall: Map<string, number>;
 }
 
-/** Everything an agent can use: its own connections, and what it has from its workspace. */
+/** Everything an agent can use: its own skills and GitHub account, and what it has from its workspace. */
 export type AgentUses = {
   group: GroupSpec | null;
-  connectors: { config: ConnectorConfig; holderId: string; inherited: boolean }[];
   skills: { name: string; dir: string; inherited: boolean }[];
   /**
    * The GitHub account it acts as. `repositories` is the workspace's choice of repositories when the account is the

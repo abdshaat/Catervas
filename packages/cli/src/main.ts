@@ -5,10 +5,13 @@
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { catervasHome, daemonPaths, setting } from "@catervas/core";
+import { readAgentTextIfSafe } from "@catervas/core/agent-files";
 import {
+  bootId,
   bringBack,
   codeMark,
   createBackup,
@@ -32,7 +35,7 @@ import {
   type UpdateNews,
   type UpdateRun,
 } from "@catervas/daemon";
-import { commandLineOf, desktop } from "./desktop.js";
+import { commandLineOf, desktop, stillCatervas } from "./desktop.js";
 import { runsOldCode } from "./outdated.js";
 import { freeRoom, startProblem } from "./start-problem.js";
 import { update } from "./update.js";
@@ -43,10 +46,21 @@ const daemonEntry = fileURLToPath(import.meta.resolve("@catervas/daemon/main"));
 const own = (args: string) => ownCommand(ownInstall(), args);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The process that was found to be Catervas, so that this is asked once for each. */
+let checked: number | null = null;
+
+/**
+ * What the running Catervas wrote about itself, or null when none runs. After a crash the file is still there, and its
+ * number and its port can belong to other programs by now. They must get neither the secret nor a signal to stop.
+ */
 function readInfo(): DaemonInfo | null {
   try {
     const info = JSON.parse(fs.readFileSync(paths.info, "utf8")) as DaemonInfo;
     process.kill(info.pid, 0);
+    if (checked !== info.pid) {
+      if (!stillCatervas(info, commandLineOf(info.pid), Date.now() - os.uptime() * 1_000, bootId())) return null;
+      checked = info.pid;
+    }
     return info;
   } catch {
     return null;
@@ -66,15 +80,23 @@ function token(): string {
   return (JSON.parse(fs.readFileSync(paths.auth, "utf8")) as { token: string }).token;
 }
 
-/** The dashboard's address, carrying the secret that lets this browser in. */
-function dashboardLink(port: number): string {
-  return `http://127.0.0.1:${port}/#token=${token()}`;
+/** The dashboard's address, carrying a code that lets one browser in. It works once and for ten minutes. */
+async function dashboardLink(port: number): Promise<string> {
+  const response = await fetch(`http://127.0.0.1:${port}/api/auth/code`, { method: "POST", headers: { authorization: `Bearer ${token()}` } });
+  if (!response.ok) throw new Error(`Catervas gave no link for the dashboard (${response.status}). Stop Catervas with ${own("stop")} and start it again.`);
+  return `http://127.0.0.1:${port}/#code=${((await response.json()) as { code: string }).code}`;
 }
 
 function openInBrowser(link: string): void {
-  const opener = process.platform === "darwin" ? "open" : "xdg-open";
   try {
-    spawn(opener, [link], { detached: true, stdio: "ignore" })
+    if (process.platform === "darwin") {
+      // Every user of a Mac can read the command line of a program, so the link goes to it another way.
+      const opener = spawn("osascript", ["-"], { detached: true, stdio: ["pipe", "ignore", "ignore"] }).on("error", () => undefined);
+      opener.stdin.on("error", () => undefined).end(`open location "${link}"\n`);
+      opener.unref();
+      return;
+    }
+    spawn("xdg-open", [link], { detached: true, stdio: "ignore" })
       .on("error", () => undefined)
       .unref();
   } catch {
@@ -82,12 +104,13 @@ function openInBrowser(link: string): void {
   }
 }
 
-function announce(port: number, open: boolean): void {
-  // The link holds the secret, and the update that the dashboard started prints into a log.
+async function announce(port: number, open: boolean): Promise<void> {
+  // The link lets a browser in, and the update that the dashboard started prints into a log.
   if (!process.stdout.isTTY && updateUnderWay(paths.home)) return;
-  const link = dashboardLink(port);
-  console.log(`Open the dashboard: ${link}`);
-  if (open) openInBrowser(link);
+  console.log(`Open the dashboard: ${await dashboardLink(port)}`);
+  console.log("This link works once, in the next 10 minutes. For a new link, run this command again.");
+  // The browser that opens now gets a link of its own, so that the printed one still works in another browser.
+  if (open) openInBrowser(await dashboardLink(port));
 }
 
 /** Say that a newer release exists, when the running Catervas learned of one. It asks nobody but Catervas itself. */
@@ -114,7 +137,7 @@ async function start(foreground: boolean, open: boolean, orStop = false): Promis
   if (running) {
     if (await healthy(running.port)) {
       console.log("Catervas is already running.");
-      announce(running.port, open);
+      await announce(running.port, open);
       await sayUpdate(running.port);
       return;
     }
@@ -139,7 +162,7 @@ async function start(foreground: boolean, open: boolean, orStop = false): Promis
   };
   let log: number;
   try {
-    fs.mkdirSync(paths.logs, { recursive: true });
+    fs.mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
     log = fs.openSync(logFile, "a");
   } catch (error) {
     failed(String(error));
@@ -162,7 +185,7 @@ async function start(foreground: boolean, open: boolean, orStop = false): Promis
     const info = readInfo();
     if (info && (await healthy(info.port))) {
       console.log("Catervas is running.");
-      announce(info.port, open);
+      await announce(info.port, open);
       await sayUpdate(info.port);
       return;
     }
@@ -327,7 +350,8 @@ function agentsRunning(): number {
     for (const agentId of fs.readdirSync(agents)) {
       try {
         const pids = JSON.parse(
-          fs.readFileSync(path.join(agents, agentId, "run", "runner.pid"), "utf8"),
+          // An agent in a container can put anything in this folder.
+          readAgentTextIfSafe(path.join(agents, agentId, "run"), "runner.pid") ?? "",
         ) as { runnerPid: number };
         process.kill(pids.runnerPid, 0);
         running++;
@@ -396,14 +420,23 @@ function unlock(folder: string | undefined): void {
     const files = new Map<string, Uint8Array>();
     for (const entry of manifest.files) files.set(entry.path, fs.readFileSync(path.join(folder, entry.path)));
     const opened = unlockExport(files, manifest, passphrase);
-    const out = `${folder.replace(/[\\/]+$/, "")}-opened`;
+    const out = `${folder.replace(/(?<![\\/])[\\/]+$/, "")}-opened`;
+    const renamed: string[] = [];
     for (const [name, bytes] of opened) {
-      const target = path.join(out, name);
+      // Exports from before 25 December 2026 can hold a page named "..", which leads to another folder. It gets another
+      // name, so that the rest of the export still opens.
+      let inside = name.split(/[\\/]/).map((part) => (/^\.*$/.test(part) ? "_".repeat(Math.max(1, part.length)) : part)).join("/");
+      if (inside !== name) {
+        for (let count = 2; opened.has(inside) || renamed.includes(inside); count++) inside = inside.replace(/( \(\d+\))?(\.[^./]*)?$/, (_all, _count, ending) => ` (${count})${ending ?? ""}`);
+        renamed.push(inside);
+      }
+      const target = path.join(out, inside);
       if (!path.resolve(target).startsWith(path.resolve(out) + path.sep)) throw new Error(`The export names a file outside its folder: ${name}`);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, bytes);
     }
     console.log(`Opened ${opened.size} files into ${out}`);
+    if (renamed.length > 0) console.log(`These files got another name, because their own led out of the folder: ${renamed.join(", ")}`);
   } catch (error) {
     console.log((error as Error).message);
     process.exitCode = 1;
@@ -466,7 +499,7 @@ switch (command) {
     break;
   case "open": {
     const info = readInfo();
-    if (info) announce(info.port, !flags.includes("--no-open"));
+    if (info) await announce(info.port, !flags.includes("--no-open"));
     else console.log(`Catervas is not running. Start it with: ${own("start")}`);
     break;
   }

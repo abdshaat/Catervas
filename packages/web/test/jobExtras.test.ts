@@ -11,14 +11,13 @@ const source: DraftSource = {
   steps: [{ key: "look", kind: "task", title: "Look", instructions: "Look." }],
 };
 
-describe("a job's own model, connectors and skills on the job screen", () => {
+describe("a job's own model and skills on the job screen", () => {
   it("reads a job from before jobs had them as having none, and tells a change to them apart", () => {
     const draft = draftOf(source);
-    expect(draft).toMatchObject({ model: null, connectors: [], skills: [] });
+    expect(draft).toMatchObject({ model: null, skills: [] });
     expect(sameDraft(draft, { ...draft, model: "large" })).toBe(false);
-    expect(sameDraft(draft, { ...draft, connectors: ["search"] })).toBe(false);
     expect(sameDraft(draft, { ...draft, skills: ["hunting"] })).toBe(false);
-    expect(draftOf({ ...source, model: "large", connectors: ["search"], skills: ["hunting"] })).toMatchObject({ model: "large", connectors: ["search"], skills: ["hunting"] });
+    expect(draftOf({ ...source, model: "large", skills: ["hunting"] })).toMatchObject({ model: "large", skills: ["hunting"] });
   });
 
   it("offers the models the job heard of, or else those the agent's last conversation listed", () => {
@@ -36,8 +35,7 @@ describe("a job's own model, connectors and skills on the job screen", () => {
     expect(modelChoices(detail, { ...codex, id: "claude" })).toEqual(detail.models);
   });
 
-  it("offers from the shelf only what the job does not have, and never a connector signed in through the browser", () => {
-    const shelf = { connectors: [{ name: "search", signIn: false }, { name: "notes", signIn: true }, { name: "fetch", signIn: false }], skills: [{ name: "a" }, { name: "b" }] };
-    expect(offered(shelf, { connectors: ["search"], skills: ["b"] })).toEqual({ connectors: ["fetch"], skills: ["a"] });
+  it("offers from the shelf only the skills that the job does not have", () => {
+    expect(offered({ skills: [{ name: "a" }, { name: "b" }] }, { skills: ["b"] })).toEqual(["a"]);
   });
 });

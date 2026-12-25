@@ -9,10 +9,10 @@ import {
   type ThreadRequest,
   type ThreadState,
 } from "@catervas/core";
-import { CatervasError } from "./errors.js";
+import { CatervasError, TooLittleMemory } from "./errors.js";
 import { newId } from "./names.js";
 import type { Store } from "./store.js";
-import { pullRequestIn } from "./remote.js";
+import { MOST_KEPT, pullRequestIn, samePull, type PullRequestMark } from "./remote.js";
 
 /**
  * Threads (owner, 19 December 2026; design "Threads: settled and unsettled work (design)"). Each conversation keeps
@@ -23,7 +23,7 @@ import { pullRequestIn } from "./remote.js";
  */
 
 /** What goes on in a conversation now, which only the agent's live state knows. */
-export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage" | "stalled" | "beforeThreads" | "settledByPerson">;
+export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage" | "stalled" | "beforeThreads" | "settledByPerson" | "waitingPullRequests">;
 
 /** The most "Continue" messages Catervas sends in a row while nothing moves in the thread. */
 export const MAX_NUDGES = 3;
@@ -33,6 +33,8 @@ export interface ThreadsHost {
   liveFacts(agentId: string, sessionId: string): ThreadLiveFacts;
   /** The pull request a conversation opened, as Catervas read it from the agent's commands, or null. */
   sessionPullRequest(agentId: string, sessionId: string): { url: string; repo: string; number: number; state: LinkedPullRequest["state"] } | null;
+  /** Every pull request that a conversation opened, oldest first. Left out where Catervas does not know them. */
+  sessionPullRequests?(agentId: string, sessionId: string): PullRequestMark[];
   /** A thread's requests or marks changed. */
   changed(agentId: string, sessionId: string): void;
   /** Send the agent a message in the thread, as Catervas. Left out where Catervas cannot, and then it never continues a thread. */
@@ -53,7 +55,12 @@ export interface ThreadView {
   sessionId: string;
   state: ThreadState;
   requests: ThreadRequest[];
+  /** The pull requests that the thread opened and that none of its requests holds, oldest first. */
+  otherPullRequests: OtherPullRequest[];
 }
+
+/** A pull request of a thread that belongs to none of its requests. */
+export type OtherPullRequest = Pick<PullRequestMark, "url" | "repo" | "number" | "state">;
 
 /** The longest words of a request, and of its result. */
 const MAX_WORDS = 300;
@@ -73,18 +80,27 @@ export class Threads {
   /** The thread's state and requests. */
   view(agentId: string, sessionId: string): ThreadView {
     const requests = this.store.threadRequests(agentId, sessionId);
-    return { agentId, sessionId, requests, state: this.stateOf(agentId, sessionId, requests) };
+    const pulls = this.host.sessionPullRequests?.(agentId, sessionId) ?? [];
+    return { agentId, sessionId, requests, state: this.stateOf(agentId, sessionId, requests, undefined, undefined, pulls), otherPullRequests: otherPullRequests(requests, pulls) };
   }
 
-  stateOf(agentId: string, sessionId: string, requests = this.store.threadRequests(agentId, sessionId)): ThreadState {
-    const marks = this.store.threadMarks(agentId, sessionId);
+  stateOf(
+    agentId: string,
+    sessionId: string,
+    requests = this.store.threadRequests(agentId, sessionId),
+    facts = this.host.liveFacts(agentId, sessionId),
+    marks = this.store.threadMarks(agentId, sessionId),
+    pulls: readonly PullRequestMark[] = this.host.sessionPullRequests?.(agentId, sessionId) ?? [],
+  ): ThreadState {
     return threadState({
-      ...this.host.liveFacts(agentId, sessionId),
+      ...facts,
       requests,
       unhandledMessage: marks.personAt > marks.handledAt,
       stalled: marks.nudges >= MAX_NUDGES,
       beforeThreads: marks.beforeThreads,
       settledByPerson: marks.personSettledAt > 0,
+      // Only what GitHub itself said: a pull request that Catervas cannot ask about would keep the thread waiting for ever.
+      waitingPullRequests: unlinked(requests, pulls).filter((pull) => pull.confirmed && (pull.state === "open" || pull.state === "draft")),
     });
   }
 
@@ -136,7 +152,15 @@ export class Threads {
     const text = `Continue with the open requests of this thread:\n${open.map((request) => `- ${request.words} (${request.id})`).join("\n")}\nSettle each one with settle_request when it is finished. If you need the person, ask them with ask_in_chat or ask_the_person.`;
     this.store.setThreadMarks(agentId, sessionId, { nudges: marks.nudges + 1 });
     this.host.changed(agentId, sessionId);
-    await this.host.prompt(agentId, sessionId, text);
+    try {
+      await this.host.prompt(agentId, sessionId, text);
+    } catch (error) {
+      if (!(error instanceof TooLittleMemory)) throw error;
+      // The thread could not open for the message, so the agent made no try. It is sent later.
+      this.store.setThreadMarks(agentId, sessionId, { nudges: marks.nudges });
+      this.onTurnEnd(agentId, sessionId);
+      return null;
+    }
     return text;
   }
 
@@ -217,10 +241,19 @@ export class Threads {
    */
   settle(agentId: string, sessionId: string, id: string, result: string, pullRequests: readonly string[] = []): ThreadRequest {
     const request = this.own(agentId, sessionId, id);
-    if (!requestIsOpen(request)) throw new CatervasError(409, `The request "${request.words}" is ${request.state} already.`);
+    // GitHub's merge can settle the request before the agent says what came of it. Its result is then still the better one.
+    const byMerge = request.state === "settled" && request.pullRequests.length > 0 &&
+      withPullRequests(request.pullRequests, pullRequests).every((pull) => pull.state === "merged");
+    if (!requestIsOpen(request) && !byMerge) throw new CatervasError(409, `The request "${request.words}" is ${request.state} already.`);
     const words = result.trim();
     if (words === "") throw new CatervasError(400, "Give the result: one or two sentences on what came of the request, with its links.");
     if (words.length > MAX_RESULT) throw new CatervasError(400, `Keep the result to ${MAX_RESULT} characters.`);
+    if (byMerge) {
+      const told = { ...request, result: words };
+      this.store.updateThreadRequest(told);
+      this.host.changed(agentId, sessionId);
+      return told;
+    }
     const facts = this.host.liveFacts(agentId, sessionId);
     if (facts.asking) {
       throw new CatervasError(409, "A question or an approval waits for the person in this thread. Settle the request after the person answers.");
@@ -253,17 +286,20 @@ export class Threads {
 
   /**
    * A run of a job or a loop: its conversation is a thread with one request, named after the job. The run's end
-   * settles it when it ended as done, and closes it when a person stopped the run. A failed run leaves it open.
+   * settles it when it ended as done, and closes it when a person stopped the run. A failed run leaves it open. A
+   * round of a loop with a conversation of its own settles when the round ends, with what the agent did as its result.
    */
-  runMoment(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped"): void {
+  runMoment(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped", words: { request?: string; result?: string } = {}): void {
     if (moment === "opened") {
-      if (this.store.threadRequests(agentId, sessionId).length === 0) this.add(agentId, sessionId, `Run the job "${name}"`.slice(0, MAX_WORDS), false);
+      if (this.store.threadRequests(agentId, sessionId).length === 0) this.add(agentId, sessionId, (words.request ?? `Run the job "${name}"`).slice(0, MAX_WORDS), false);
       return;
     }
     for (const request of this.store.threadRequests(agentId, sessionId)) {
       if (!requestIsOpen(request)) continue;
+      // A pull request that the run left open settles its request when it is merged, as in every other thread.
+      if (moment === "done" && request.state === "merge") continue;
       this.store.updateThreadRequest(
-        moment === "done" ? { ...request, state: "settled", result: request.result ?? "The run ended as done.", endedAt: this.now() } : { ...request, state: "closed", endedAt: this.now() },
+        moment === "done" ? { ...request, state: "settled", result: request.result ?? (words.result ?? "The run ended as done.").slice(0, MAX_RESULT), endedAt: this.now() } : { ...request, state: "closed", endedAt: this.now() },
       );
     }
     this.host.changed(agentId, sessionId);
@@ -398,10 +434,33 @@ export class Threads {
     this.host.changed(agentId, sessionId);
   }
 
+  /**
+   * GitHub shows a pull request on one of the thread's branches, or one that a command of the thread opened. It belongs
+   * to the newest open code request, or to the only open request, when it was opened after that request was recorded.
+   * Catervas never guesses between several plain requests.
+   */
+  linkFound(agentId: string, sessionId: string, url: string, state: LinkedPullRequest["state"], openedAt: number): void {
+    const open = this.store.threadRequests(agentId, sessionId).filter(requestIsOpen);
+    const target = [...open].reverse().find((request) => request.code) ?? (open.length === 1 ? open[0] : undefined);
+    // GitHub's times have no parts of a second.
+    if (!target || openedAt + 999 < target.createdAt) return;
+    this.linkFromSession(agentId, sessionId, url, state);
+  }
+
   /** Whether a pull request is linked to any request of the thread. */
   private linkedInThread(agentId: string, sessionId: string, url: string): boolean {
-    return this.store.threadRequests(agentId, sessionId).some((request) => request.pullRequests.some((pull) => pull.url === url));
+    return this.store.threadRequests(agentId, sessionId).some((request) => request.pullRequests.some((pull) => samePull(pull.url, url)));
   }
+}
+
+/** The thread's pull requests that no request holds. */
+function unlinked(requests: readonly ThreadRequest[], pulls: readonly PullRequestMark[]): PullRequestMark[] {
+  return pulls.filter((pull) => !requests.some((request) => request.pullRequests.some((linked) => samePull(linked.url, pull.url))));
+}
+
+/** The same, as the dashboard and the agent read them. */
+export function otherPullRequests(requests: readonly ThreadRequest[], pulls: readonly PullRequestMark[]): OtherPullRequest[] {
+  return unlinked(requests, pulls).map(({ url, repo, number, state }) => ({ url, repo, number, state }));
 }
 
 /** The list with the pull requests at these addresses added, each once. Addresses that name no pull request are left out. */
@@ -412,8 +471,9 @@ export function withPullRequests(
 ): LinkedPullRequest[] {
   const next = [...list];
   for (const url of urls) {
+    if (next.length >= MOST_KEPT) break;
     const named = pullRequestIn(url);
-    if (!named || next.some((pull) => pull.url === named.url)) continue;
+    if (!named || next.some((pull) => samePull(pull.url, named.url))) continue;
     next.push({ ...named, state, title: null, checkedAt: 0 });
   }
   return next;

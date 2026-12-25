@@ -24,7 +24,6 @@ import {
   Power,
   Settings2,
   ShieldCheck,
-  SlidersHorizontal,
   Tag,
   Eye,
   EyeOff,
@@ -32,7 +31,6 @@ import {
   Wrench,
   Hash,
   ExternalLink,
-  LoaderCircle,
   Plus,
   X,
 } from "lucide-react";
@@ -43,32 +41,27 @@ import { DEFAULT_PR_TEMPLATE, PR_TEMPLATE_LIMIT, PR_TEMPLATE_PRESETS, presetFor,
 import type {
   AgentUsage,
   AgentView,
-  CatalogEntry,
+  ChatKeyView,
   HarnessFileView,
-  LibraryConnector,
   SkillCatalogEntry,
   SkillInfo,
   SlackStatus,
 } from "@catervas/daemon";
-import { CatalogPicker, ServiceLogo } from "./Catalog";
 import { Chooser } from "./Chooser";
-import { servicesToOffer } from "./connectors";
 import { Markdown } from "./Markdown";
 import { skillLibrary } from "./skillLibrary";
 import { OpenedSkill, SkillLibrary } from "./Skills";
 import { parseSettings, preApproves, withSetting, type FormValue } from "./settingsForm";
 import { Terminal } from "./Terminal";
 import { addedFileName, addedFileProblem } from "./addedFiles";
-import { ConnectorAccess } from "./ConnectorAccess";
-import { connectorTitle } from "./connectorNames";
 import { store, useCatervas, type SettingsSection, type State, type Toolchain } from "./store";
 import { Button, buttonClass, ConfirmButton, FIELD, ROW, rowTone, useHarnessName } from "./ui";
 
 /**
- * Whatever holds a GitHub account, connectors and skills: one agent, or a group
+ * Whatever holds a GitHub account and skills: one agent, or a group
  * of agents that share them. The same controls serve both.
  */
-export type Holder = Pick<AgentView, "id" | "connectors" | "skills" | "github"> & {
+export type Holder = Pick<AgentView, "id" | "skills" | "github"> & {
   /** For an agent: the repositories in its workspace. A group has none. */
   repositories?: string[];
   /** For an agent in a group: the group, and what the agent has from it. */
@@ -89,7 +82,7 @@ const POLICIES: { id: ApprovalPolicy; title: string; detail: string }[] = [
   {
     id: "auto-read",
     title: "Allow reading, ask for the rest",
-    detail: "Reading and searching go ahead. Changes and commands wait for you.",
+    detail: "Reading and searching files go ahead. Web pages, changes and commands wait for you.",
   },
   {
     id: "auto-all",
@@ -114,33 +107,21 @@ export function Settings({
   agent,
   startSection = "general",
   toolchains,
-  connectors,
-  skills,
-  catalog,
   github,
   restartWaiting,
-  skillCatalog,
   onOpenSkills,
-  onOpenConnectors,
   askedAt = 0,
   confirmDelete = false,
 }: {
   agent: AgentView;
   /** The section to open on, such as Harness when the chat sent the person to sign in. */
   startSection?: SectionId;
+  toolchains: Toolchain[];
   /** True when a change was made that takes effect only when the agent next starts. */
   restartWaiting: boolean;
   github: State["github"];
-  toolchains: Toolchain[];
-  catalog: CatalogEntry[];
-  connectors: LibraryConnector[];
-  skills: SkillInfo[];
-  /** The ready-made skills that ship with Catervas. */
-  skillCatalog: SkillCatalogEntry[];
   /** Opens the agent's Skills tab. */
   onOpenSkills: () => void;
-  /** Opens the agent's Connectors tab, where connectors are added, signed in and removed. */
-  onOpenConnectors: () => void;
   /** Changes each time a section is asked for, so that the same section can be asked for again. */
   askedAt?: number;
   /** True when "Delete…" asked, so that the delete question is already showing. */
@@ -152,7 +133,6 @@ export function Settings({
   // A menu can ask again for a section while the settings are open.
   useEffect(() => setSection(startSection), [startSection, askedAt]);
   const show = (id: SectionId) => section === id;
-  const { offers } = useCatervas();
   const sectionNav = useRef<HTMLElement>(null);
   const sectionPill = useSlidingPill(sectionNav, section);
   const sectionBody = useFadeOnChange<HTMLDivElement>(section);
@@ -274,7 +254,7 @@ export function Settings({
         <Section
           title="Workspace"
           icon={<Layers size={15} aria-hidden />}
-          info="An agent's workspace is chosen when the agent is made and cannot be changed afterwards. An agent in a workspace uses the workspace's GitHub account, connectors and skills, in addition to its own, which stay private to it."
+          info="An agent's workspace is chosen when the agent is made and cannot be changed afterwards. An agent in a workspace uses the workspace's GitHub account and skills, in addition to its own, which stay private to it."
         >
           {agent.group ? (
             <div className="flex flex-wrap items-center gap-3">
@@ -321,31 +301,18 @@ export function Settings({
           <GitHubSection agent={agent} github={github} />
         </Section>
 
-        {/* Connectors and skills are managed on the agent's own tabs. Until 18 December 2026 Access listed them a second
-            time, with their own Remove buttons, which the owner found confusing. Access now names them and leads there. */}
-        <Section title="Connectors" icon={<ConnectorsSymbol size={17} />}>
+        {/* The agent connects services with its own program (owner, 25 December 2026), so there is nothing to manage here. */}
+        <Section
+          title="Services"
+          icon={<ConnectorsSymbol size={17} />}
+          info="The agent's own program makes the connection and keeps the sign-in in this agent's own folder, so another workspace can use another account of the same service."
+        >
           <OnItsTab
-            words={connectorsWords(agent, catalog)}
-            button="Open the Connectors tab"
-            onOpen={onOpenConnectors}
+            words={`Ask ${agent.name} in the chat to connect a service, such as Notion or Vercel. It gives you the sign-in link.`}
+            button="Open the chat"
+            onOpen={() => void store.selectAgent(agent.id, "chat")}
           />
         </Section>
-
-        {offers.connectorAccess && (
-          <Section
-            title="Levels of access"
-            icon={<ShieldCheck size={15} aria-hidden />}
-            info="Each connector's tools are sorted into categories, such as reading or sending. For each category you choose Denied, Ask or Always allow. Catervas checks every use of a tool against these levels, whichever agent program the agent runs."
-          >
-            <ConnectorAccess
-              holderId={agent.id}
-              holderName={agent.name}
-              approvals={agent.approvals}
-              connectorNames={agent.connectors.map((connector) => connector.name).join(",")}
-              onOpenSafety={() => store.openSettings(agent.id, "safety")}
-            />
-          </Section>
-        )}
 
         <Section title="Skills" icon={<SkillsSymbol size={17} />}>
           <OnItsTab words={skillsWords(agent)} button="Open the Skills tab" onOpen={onOpenSkills} />
@@ -358,6 +325,8 @@ export function Settings({
         >
           <SlackSection agent={agent} />
         </Section>
+
+        <OtherPrograms agent={agent} />
         </>}
 
         {show("safety") && <>
@@ -485,7 +454,7 @@ export function Settings({
           title="Save as a file"
           icon={<Download size={15} aria-hidden />}
           hint="To make the same agent again, here or elsewhere."
-          info="The file holds the agent's settings, instructions, connectors and skills. It holds no keys."
+          info="The file holds the agent's settings, instructions and skills. It holds no keys."
         >
           <Button onClick={() => void store.exportAgent(agent)}>Save {agent.name} as a file</Button>
         </Section>
@@ -745,276 +714,6 @@ export function GitHubSection({ agent, github, autoStart = false }: { agent: Hol
   }
 
   return chooser;
-}
-
-export function Connectors({
-  agent,
-  library,
-  catalog,
-}: {
-  agent: Holder;
-  library: LibraryConnector[];
-  catalog: CatalogEntry[];
-}) {
-  // A connector the agent has from its group can still be added as the agent's own.
-  const attached = (name: string) =>
-    agent.connectors.some((own) => own.name === name && !own.inherited);
-  const available = library.filter((connector) => !attached(connector.config.name));
-  // Every well-known connector this holder does not have as its own, including
-  // one already on the shelf because another agent has it: Add gives this one its own copy.
-  const ready = servicesToOffer(catalog, agent);
-  const [choice, setChoice] = useState("");
-  const [values, setValues] = useState<Record<string, string>>({});
-  const chosen = available.find((connector) => connector.id === choice);
-
-  const chosenNote = catalog.find((entry) => entry.name === chosen?.config.name)?.note;
-
-  /** One that needs no key is attached at once; one that needs a key asks for it on its card first. */
-  async function addReady(entry: CatalogEntry) {
-    // A service that signs in through the browser opens its sign-in page at once.
-    await store.connectFromCatalog(agent.id, entry, {});
-  }
-
-  async function attach() {
-    if (!chosen) return;
-    if (await store.attachConnector(agent.id, chosen.id, values)) {
-      setChoice("");
-      setValues({});
-    }
-  }
-
-  return (
-    <div className="space-y-3">
-      {agent.connectors.length > 0 && (
-        <ul className="divide-y divide-line">
-          {agent.connectors.map((connector) => (
-            <li key={connector.name} className="flex items-center gap-3 py-2">
-              <ServiceLogo name={connector.name} size={28} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium">
-                  {titleOf(catalog, connector.name)}
-                  {connector.inherited && agent.group && (
-                    <span className="ml-2 font-normal text-[12px] text-ink-3">
-                      from the workspace “{agent.group.name}”
-                    </span>
-                  )}
-                </span>
-                <span className="block truncate text-[12px] text-ink-3">
-                  {connector.signedIn === true && (
-                    <span className="text-run-ink">Signed in</span>
-                  )}
-                  {connector.signedIn === false && (
-                    <span className="text-wait-ink">
-                      {connector.signInLapsed
-                        ? "Google ended the sign-in after seven days. Press Connect again"
-                        : "Not signed in yet"}
-                    </span>
-                  )}
-                  {connector.signedIn === null && connector.missing.length === 0 && (
-                    <span className="font-mono">
-                      {connector.kind === "http" ? connector.url : connector.command}
-                    </span>
-                  )}
-                  {connector.secrets.length > 0 && connector.missing.length === 0 && (
-                    <span className="ml-2">Key saved</span>
-                  )}
-                  {connector.missing.length > 0 && (
-                    <span className="text-wait-ink">Needs a key before it can be used</span>
-                  )}
-                </span>
-                {connector.missing.length > 0 && !connector.inherited && (
-                  <MissingKeys agentId={agent.id} name={connector.name} missing={connector.missing} />
-                )}
-              </span>
-              {connector.signedIn === false && !connector.inherited && (
-                <Button onClick={() => void store.signIn(agent.id, connector.name)}>
-                  Connect
-                </Button>
-              )}
-              {connector.signedIn === true && !connector.inherited && (
-                <Button variant="quiet" onClick={() => void store.signOut(agent.id, connector.name)}>
-                  Sign out
-                </Button>
-              )}
-              {!connector.inherited && (
-                <ConfirmButton
-                  aria-label={`Remove ${connector.name}`}
-                  confirmLabel={`Remove ${connector.name}`}
-                  onConfirm={() => void store.detachConnector(agent.id, connector.name)}
-                >
-                  Remove
-                </ConfirmButton>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      <CatalogPicker
-        entries={ready}
-        onAdd={(entry) => void addReady(entry)}
-        // A service that needs a key asks for it on its own card, where the person is looking.
-        asks={(entry) => entry.connector.secrets.length > 0}
-        renderAdd={(entry, close) => (
-          <KeysOnCard
-            entry={entry}
-            onCancel={() => close()}
-            onAdd={async (values) => {
-              if (await store.connectFromCatalog(agent.id, entry, values)) close(true);
-            }}
-          />
-        )}
-      />
-      {available.length > 0 && (
-        <form
-          className="space-y-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void attach();
-          }}
-        >
-          <div className="flex gap-2">
-            <Chooser
-              look="field"
-              label="Connector to add"
-              value={choice}
-              placeholder="Add a connector…"
-              className="w-56 max-w-full"
-              choices={available.map((connector) => ({ value: connector.id, name: connector.config.name }))}
-              onChange={(id) => {
-                setChoice(id);
-                setValues({});
-              }}
-            />
-            {chosen && chosen.config.secrets.length === 0 && (
-              <Button type="submit" variant="primary">
-                Add
-              </Button>
-            )}
-          </div>
-          {chosen && chosen.config.secrets.length > 0 && chosenNote && (
-            <p className="text-[12px] text-ink-2">{chosenNote}</p>
-          )}
-          {chosen?.config.secrets.map((secret) => (
-            <div key={secret} className="flex items-center gap-2">
-              <label htmlFor={`secret-${secret}`} className="w-40 truncate font-mono text-[12px] text-ink-2">
-                {secret}
-              </label>
-              <input
-                id={`secret-${secret}`}
-                type="password"
-                autoComplete="off"
-                value={values[secret] ?? ""}
-                className={`${FIELD} flex-1`}
-                onChange={(event) => setValues({ ...values, [secret]: event.target.value })}
-              />
-            </div>
-          ))}
-          {chosen && chosen.config.secrets.length > 0 && (
-            <Button
-              type="submit"
-              variant={lead(!chosen.config.secrets.some((secret) => !values[secret]))}
-              disabled={chosen.config.secrets.some((secret) => !values[secret])}
-            >
-              Add {chosen.config.name}
-            </Button>
-          )}
-        </form>
-      )}
-    </div>
-  );
-}
-
-/** A connector's name as a person reads it: a well-known service's title, such as "Time", or the name it was given. */
-function titleOf(catalog: CatalogEntry[], name: string): string {
-  return catalog.find((entry) => entry.name === name)?.title ?? name;
-}
-
-/** The keys a well-known service needs, asked for on its card before it is added. */
-function KeysOnCard({
-  entry,
-  onAdd,
-  onCancel,
-}: {
-  entry: CatalogEntry;
-  onAdd: (values: Record<string, string>) => Promise<void>;
-  onCancel: () => void;
-}) {
-  const [values, setValues] = useState<Record<string, string>>({});
-  const id = useId();
-  const secrets = entry.connector.secrets;
-  const complete = secrets.every((secret) => (values[secret] ?? "").trim() !== "");
-  return (
-    <form
-      className="space-y-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (complete) void onAdd(values);
-      }}
-    >
-      {entry.note && <p className="text-[12px] text-ink-2">{entry.note}</p>}
-      {secrets.map((secret, index) => (
-        <div key={secret} className="flex items-center gap-2">
-          <label htmlFor={`${id}-${secret}`} className="w-40 truncate font-mono text-[12px] text-ink-2">
-            {secret}
-          </label>
-          <input
-            id={`${id}-${secret}`}
-            type="password"
-            autoComplete="off"
-            autoFocus={index === 0}
-            value={values[secret] ?? ""}
-            className={`${FIELD} flex-1`}
-            onChange={(event) => setValues({ ...values, [secret]: event.target.value })}
-          />
-        </div>
-      ))}
-      <div className="flex gap-2">
-        <Button type="submit" variant={lead(complete)} disabled={!complete}>
-          Add {entry.title}
-        </Button>
-        <Button variant="quiet" onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-/** A connector that arrived without its keys, for example from a saved file, asks for them here. */
-export function MissingKeys({ agentId, name, missing }: { agentId: string; name: string; missing: string[] }) {
-  const [values, setValues] = useState<Record<string, string>>({});
-  return (
-    <form
-      className="mt-2 space-y-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void store.setConnectorKeys(agentId, name, values);
-      }}
-    >
-      {missing.map((key) => (
-        <div key={key} className="flex items-center gap-2">
-          <label htmlFor={`key-${name}-${key}`} className="w-40 truncate font-mono text-[12px] text-ink-2">
-            {key}
-          </label>
-          <input
-            id={`key-${name}-${key}`}
-            type="password"
-            autoComplete="off"
-            value={values[key] ?? ""}
-            className={`${FIELD} flex-1`}
-            onChange={(event) => setValues({ ...values, [key]: event.target.value })}
-          />
-        </div>
-      ))}
-      <Button
-        type="submit"
-        variant={lead(!missing.some((key) => !values[key]))}
-        disabled={missing.some((key) => !values[key])}
-      >
-        Save
-      </Button>
-    </form>
-  );
 }
 
 export function Skills({
@@ -2083,7 +1782,6 @@ function ContainerLimits({ agent }: { agent: AgentView }) {
 /** The symbols beside the rows of Details that name a thing with a symbol of its own, as everywhere else. */
 const DETAIL_SYMBOLS: Record<string, React.ReactNode> = {
   GitHub: <GitHubMark size={14} />,
-  Connectors: <ConnectorsSymbol size={15} />,
   Skills: <SkillsSymbol size={15} />,
 };
 
@@ -2091,14 +1789,6 @@ const DETAIL_SYMBOLS: Record<string, React.ReactNode> = {
  * What there is to know about an agent at a glance: the facts that lists and
  * headers leave out, so that they show only names and states.
  */
-/** "Context7, DeepWiki and Notion (from the workspace)", or that it has none. */
-export function connectorsWords(agent: Pick<AgentView, "name" | "connectors">, catalog: Pick<CatalogEntry, "name" | "title">[]): string {
-  if (agent.connectors.length === 0) return `${agent.name} has no connectors yet.`;
-  const own = agent.connectors.filter((connector) => !connector.inherited).map((connector) => connectorTitle(connector.name, catalog));
-  const shared = agent.connectors.filter((connector) => connector.inherited).map((connector) => connectorTitle(connector.name, catalog));
-  return [own.join(", "), shared.length > 0 ? `${shared.join(", ")} (from the workspace)` : ""].filter(Boolean).join(". ");
-}
-
 /** "pdf, docx (from the workspace)", or that it has none. */
 export function skillsWords(agent: Pick<AgentView, "name" | "skills" | "inheritedSkills">): string {
   if (agent.skills.length + agent.inheritedSkills.length === 0) return `${agent.name} has no skills yet.`;
@@ -2120,7 +1810,7 @@ function OnItsTab({ words, button, onOpen }: { words: string; button: string; on
 }
 
 function Details({ agent }: { agent: AgentView }) {
-  const { harnesses, catalog } = useCatervas();
+  const { harnesses } = useCatervas();
   const harness = harnesses.find((each) => each.id === agent.harness.id);
   const skills = [...agent.skills, ...agent.inheritedSkills];
   const rows: [string, React.ReactNode][] = [
@@ -2138,7 +1828,6 @@ function Details({ agent }: { agent: AgentView }) {
     ["Runs", agent.runtime.type === "local" ? "On this computer" : "In a container"],
     ["Model", agent.group ? "Its own Model center" : "None, because it is in no workspace"],
     ["GitHub", agent.github ? `${agent.github.login}${agent.githubInherited ? ", from the workspace" : ""}` : "Not connected"],
-    ["Connectors", agent.connectors.length === 0 ? "None" : connectorsWords(agent, catalog)],
     [
       "Skills",
       skills.length === 0
@@ -2309,6 +1998,49 @@ function SlackFilesNotice({ agentId, onChecked }: { agentId: string; onChecked: 
   );
 }
 
+/** The other programs on this computer that the person lets write to the agent. Nothing shows while there are none. */
+function OtherPrograms({ agent }: { agent: AgentView }) {
+  const [keys, setKeys] = useState<ChatKeyView[]>([]);
+  // A yes to an approval question can add one while this screen is open.
+  const asks = agent.pendingPermissions.length;
+  useEffect(() => {
+    let current = true;
+    void store.chatKeys(agent.id).then((found) => {
+      if (current && found) setKeys(found);
+    });
+    return () => {
+      current = false;
+    };
+  }, [agent.id, asks]);
+  if (keys.length === 0) return null;
+  return (
+    <Section
+      title="Other programs"
+      icon={<KeyRound size={15} aria-hidden />}
+      info="Programs on this computer that you allowed to send messages to this agent in your name. Each one can read the threads that it started and stop their work. It reaches no other agent, and it cannot answer an approval."
+    >
+      <ul className="space-y-2 text-[13px]">
+        {keys.map((key) => (
+          <li key={key.id} className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <span className="font-medium">{key.name}</span>
+              <span className="block text-[12px] text-ink-3">Allowed on {new Date(key.at).toLocaleDateString()}</span>
+            </span>
+            <ConfirmButton
+              confirmLabel="Remove access"
+              question={`${key.name} can no longer write to ${agent.name}.`}
+              aria-label={`Remove the access of ${key.name}`}
+              onConfirm={() => void store.removeChatKey(agent.id, key.id).then((next) => next && setKeys(next))}
+            >
+              Remove…
+            </ConfirmButton>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 /** An agent's own Slack app: making it, connecting it, pairing with it, and what it does once connected. */
 function SlackSection({ agent }: { agent: AgentView }) {
   const [status, setStatus] = useState<SlackStatus | null>(null);
@@ -2361,18 +2093,30 @@ function SlackSection({ agent }: { agent: AgentView }) {
   }
 
   if (status.state === "pairing") {
+    const newCode = () => void store.newSlackCode(agent.id).then((next) => next && setStatus(next));
     return (
       <div className="space-y-3 text-[13px]">
         <p>
           Connected to <span className="font-medium">{status.teamName}</span>. One step left: in Slack, open a direct
           message with <span className="font-medium">@{status.botName}</span> and send it this code.
         </p>
-        <p className="font-mono text-[28px] leading-none font-medium tracking-[0.2em]" aria-label={`Pairing code ${status.pairingCode?.split("").join(" ")}`}>
-          {status.pairingCode}
-        </p>
-        <p className="text-[12px] text-ink-3">
-          The first person to send it becomes the only one this agent listens to in Slack. This screen notices by itself.
-        </p>
+        {status.pairingCode === null ? (
+          <p role="status" className="notice px-3 py-2">
+            The code has ended. A code works for ten minutes, and stops after five wrong codes. Make a new one to pair.
+          </p>
+        ) : (
+          <>
+            <p className="font-mono text-[28px] leading-none font-medium tracking-[0.2em]" aria-label={`Pairing code ${status.pairingCode.split("").join(" ")}`}>
+              {status.pairingCode}
+            </p>
+            <p className="text-[12px] text-ink-3">
+              The first person to send it becomes the only one this agent listens to in Slack. It works for ten minutes. This screen notices by itself.
+            </p>
+          </>
+        )}
+        <Button variant={status.pairingCode === null ? "primary" : "plain"} onClick={newCode}>
+          Make a new code
+        </Button>{" "}
         <Button variant="quiet" onClick={() => void store.disconnectSlack(agent.id).then((next) => next && setStatus(next))}>
           Cancel
         </Button>

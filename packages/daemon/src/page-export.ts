@@ -1,4 +1,7 @@
 import { createRequire } from "node:module";
+import { finished } from "node:stream/promises";
+import zlib from "node:zlib";
+import { Aside, TooMany, TooMuch } from "./aside.js";
 import { CatervasError } from "./errors.js";
 import { downloadDisposition, type WorkspaceFiles } from "./files.js";
 import type { WorkspaceItems } from "./items.js";
@@ -119,6 +122,46 @@ export interface ExportedPage {
  */
 const MOST_PICTURE_BYTES = 16 * 1024 * 1024;
 
+/**
+ * Whether a PNG holds what its size says. The writer believes the last size in the file and unpacks all that is packed,
+ * and a hostile file can give a second size, or some gigabytes in two megabytes.
+ */
+export async function soundPng(bytes: Buffer, width: number, height: number): Promise<boolean> {
+  // At most eight bytes for each dot, and one more for each line in each of seven passes.
+  const most = width * height * 8 + height * 7 + 1_024;
+  // The unpacked bytes are only counted, and none is kept.
+  const unpack = zlib.createInflate();
+  let unpacked = 0;
+  unpack.on("data", (part: Buffer) => {
+    if ((unpacked += part.length) > most) unpack.destroy(new Error("too much"));
+  });
+  const ended = finished(unpack).then(() => true, () => false);
+  let heads = 0;
+  let parts = 0;
+  for (let at = 8; at + 8 <= bytes.length; ) {
+    // An honest picture of the largest size has some thousand parts.
+    if (++parts > 20_000) {
+      unpack.destroy();
+      return false;
+    }
+    const length = bytes.readUInt32BE(at);
+    const type = bytes.toString("latin1", at + 4, at + 8);
+    const body = bytes.subarray(at + 8, at + 8 + length);
+    if (type === "IHDR" && (++heads > 1 || body.length < 8 || body.readUInt32BE(0) !== width || body.readUInt32BE(4) !== height)) {
+      unpack.destroy();
+      return false;
+    }
+    if (type === "IDAT" && !unpack.destroyed) unpack.write(body);
+    if (type === "IEND") break;
+    at += length + 12;
+  }
+  unpack.end();
+  return (await ended) && heads === 1;
+}
+
+/** The most dots of all pictures together, about ten photos of a phone. */
+const MOST_PICTURE_DOTS = 120_000_000;
+
 const WEB_ADDRESS = /^(https?:|mailto:)/i;
 const webAddress = (href: string): string | undefined => (WEB_ADDRESS.test(href.trim()) ? href.trim() : undefined);
 
@@ -195,7 +238,7 @@ async function partsOf(blocks: PageBlock[], readers: Readers): Promise<Part[]> {
         parts.push({ kind: "picture", picture: await readers.picture(pictured[2]!), caption: pictured[1]!.trim(), address: pictured[2]!, depth });
       } else if (kept !== null) {
         // Raw HTML or a line with pictures among words: its words, with each picture as its caption.
-        const text = kept.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+        const text = kept.replace(/!\[((?:(?!!\[)[^\]])*)\]\((?:(?!\]\()[^)])*\)/g, "$1");
         if (text.trim() !== "") parts.push({ kind: "paragraph", runs: [{ text }], depth });
       } else {
         switch (block.type) {
@@ -212,7 +255,9 @@ async function partsOf(blocks: PageBlock[], readers: Readers): Promise<Part[]> {
             break;
           case "numberedListItem": {
             if (numbered === null) {
-              const start = Math.max(0, Math.round(Number(props.start ?? 1)) || 1);
+              // At most nine digits, as in Markdown.
+              const given = Math.round(Number(props.start ?? 1));
+              const start = Number.isSafeInteger(given) ? Math.min(999_999_999, Math.max(0, given || 1)) : 1;
               numbered = { listId: ++lists, start, next: start };
             }
             parts.push({ kind: "item", list: "number", runs, depth, checked: false, listId: numbered.listId, number: numbered.next++, start: numbered.start });
@@ -275,6 +320,7 @@ export async function pageForExport(items: WorkspaceItems, files: WorkspaceFiles
   if (page.deleted) throw new CatervasError(404, `The page "${page.name}" is in the Deleted list. Bring it back before you export it.`);
   const names = new Map(items.summaries(page.groupId).map((each) => [each.id, each.name]));
   let pictureBytes = 0;
+  let pictureDots = 0;
   const readers: Readers = {
     pageName: (id) => names.get(id) ?? null,
     picture: async (address) => {
@@ -290,6 +336,11 @@ export async function pageForExport(items: WorkspaceItems, files: WorkspaceFiles
         const file = files.get(decodeURIComponent(found[2]!), page.groupId);
         const type = file.type === "image/png" ? "png" : file.type === "image/jpeg" ? "jpg" : null;
         if (type === null || pictureBytes + file.bytes > MOST_PICTURE_BYTES) return null;
+        // A small file can say that it is a very large picture, and the writer then takes the memory for all of it.
+        const dots = (file.width ?? Infinity) * (file.height ?? Infinity);
+        if (!(pictureDots + dots <= MOST_PICTURE_DOTS)) return null;
+        pictureDots += dots;
+        pictureBytes += file.bytes;
         const stream = await files.open(file.id, page.groupId);
         const chunks: Uint8Array[] = [];
         const reader = stream.getReader();
@@ -299,7 +350,7 @@ export async function pageForExport(items: WorkspaceItems, files: WorkspaceFiles
           chunks.push(value);
         }
         const bytes = new Uint8Array(Buffer.concat(chunks));
-        pictureBytes += bytes.length;
+        if (type === "png" && !(await soundPng(Buffer.from(bytes.buffer), file.width!, file.height!))) return null;
         return { bytes, type, width: file.width ?? 600, height: file.height ?? 400 };
       } catch {
         // A picture that is gone is written as its caption.
@@ -329,11 +380,29 @@ function withoutPictures(page: PageForExport): PageForExport {
 
 /** Export a page of a workspace in a format. */
 export async function exportPage(items: WorkspaceItems, files: WorkspaceFiles, pageId: string, format: ExportFormat, groupId?: string): Promise<ExportedPage> {
-  const page = await pageForExport(items, files, pageId, groupId);
+  const { name } = items.get(pageId, groupId);
+  let bytes: Uint8Array;
+  try {
+    bytes = await beside.run<Uint8Array>(async () => [await pageForExport(items, files, pageId, groupId), format]);
+  } catch (error) {
+    if (error instanceof TooMany) throw new CatervasError(429, "Catervas still writes other files that you asked for. Try again when they are done.");
+    if (error instanceof TooMuch) throw new CatervasError(400, `"${name}" takes too long to write as a file. Very long words and very long code blocks are slow. Divide the page, or put that part in a file.`);
+    throw error;
+  }
+  return { name: exportFileName(name, format), type: EXPORT_FORMATS[format].type, bytes };
+}
+
+/**
+ * The writers run beside Catervas (aside.ts), because a page can hold something that takes them many minutes, such as one
+ * very long word. The program starts from the built files, also when a test runs the source.
+ */
+const beside = new Aside({ module: new URL("../dist/page-export.js", import.meta.url), work: "written", ms: 60_000, memory: 1536, most: 300 * 1024 * 1024, once: true, waiting: 3 });
+
+/** The page in a format. Only `exportPage` calls it, in the program beside Catervas. */
+export async function written(page: PageForExport, format: ExportFormat): Promise<Uint8Array> {
   const write = format === "docx" ? toDocx : toPdf;
   // A file that only claims to be a picture, such as one cut short, stops the writer: then the pictures are captions.
-  const bytes = await write(page).catch(() => write(withoutPictures(page)));
-  return { name: exportFileName(page.name, format), type: EXPORT_FORMATS[format].type, bytes };
+  return write(page).catch(() => write(withoutPictures(page)));
 }
 
 /** The headers of an exported page sent to a browser as a download. */

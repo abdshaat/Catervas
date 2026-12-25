@@ -53,10 +53,13 @@ A message that you write in Discord or Slack while the agent works goes into the
 
 ### Giving an agent a file
 
-You can attach a file to a message in two ways:
+You can attach a file to a message in three ways:
 
 - Press the **+** button beside the message box and choose a file.
 - Drag a file from your computer onto the chat.
+- Copy a picture or a file, then press Ctrl+V in the chat. On a Mac, press Command+V.
+
+Ctrl+V is the quick way to send a screenshot. Take the screenshot, go back to Catervas and press Ctrl+V. Catervas names the picture "Pasted picture.png" and attaches it to your message. You do not need to click the message box first, unless the cursor is in another box. If you copy cells from Excel or text from another program, Ctrl+V pastes the text.
 
 While you hold a file over the chat, a dashed frame says that you can drop it there. The message box on a workspace's Home takes files in the same way.
 
@@ -103,7 +106,7 @@ Catervas adds this card by itself, however the agent made the change. For exampl
 
 You can also ask the agent to show you a page, for example "show me the launch plan". The agent then puts a card for the page under its reply. That card says only what the page is, because the agent did not make or change it.
 
-When an agent makes or changes a page in Notion through the Notion connector, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
+When an agent makes or changes a page in Notion through its Notion connection, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
 
 ### Finding a conversation
 
@@ -162,7 +165,7 @@ The mark after the title is about work that the agent sent to a repository on Gi
 | A purple symbol | Somebody merged the pull request, so the changes are now part of the repository. |
 | A red symbol | Somebody closed the pull request without a merge. |
 
-Press a pull request's mark to open it on GitHub. Point at any mark to read what it means.
+Press a pull request's mark to open it on GitHub. If the conversation opened several pull requests, the mark shows the state that most needs you. Point at any mark to read what it means.
 
 Catervas notices a push or a pull request when it reads the commands that the agent runs. Then it asks GitHub for the state of the pull request, with the GitHub account that you gave the agent. As a result, a pull request that you merge on GitHub turns purple here the next time the list loads. An agent with no GitHub account in Catervas still gets the mark. But the mark stays as it was when the agent opened the pull request.
 
@@ -179,11 +182,37 @@ You can change either switch independently. Neither switch stops work in progres
 
 If you disable **Continue after reset**, paused threads wait for your next message. If you enable it again, the change applies to future pauses. Each agent also needs **Continue after a limit** in its own Model center.
 
+## Write to an agent from your own program
+
+A program on your computer, such as a dashboard that you made, can send messages to one agent and show its answers. It never needs the sign-in of Catervas.
+
+1. The program makes a secret key of 32 random bytes or more, and keeps it to itself.
+2. The program gives the agent the SHA-256 fingerprint of the key, for example through its own MCP connection.
+3. The agent sends the fingerprint to Catervas. Catervas asks you, in the chat and under **Waiting on you**, if the program can write to this agent.
+4. After your yes, the program uses its key.
+
+The key opens one agent. The program can send messages to it in your name, read the threads that it started and stop their work. It cannot answer an approval, read files or reach a different agent. To take the access away, open the **Customize** tab of the agent, then **Access**, then **Other programs**.
+
+Warning: Allow only a program that you trust. The agent treats its messages as yours.
+
+The address of Catervas and the number of the agent are in `CATERVAS_DAEMON_URL` and `CATERVAS_AGENT_ID` in the environment of the agent.
+
+| Call | Who makes it | What it does |
+| --- | --- | --- |
+| `POST /agent/<agent>/chat-keys` with `name` and `fingerprint` | The agent, with `CATERVAS_AGENT_SECRET` | Asks you, and answers `waiting`, `open` or `refused`. Send it again to read your answer. |
+| `POST /agent/<agent>/chat` with `id`, `text` and, for an existing thread, `thread` | The program, with its key | Sends a message and gives the thread. A message with an `id` that Catervas already took is not sent again. |
+| `GET /agent/<agent>/chat` | The program | Tells if the key works, with the name and the state of the agent. |
+| `GET /agent/<agent>/chat/<thread>?after=<last>` | The program | Gives the latest turns, or only the state when nothing is new. |
+| `POST /agent/<agent>/chat/<thread>/stop` | The program | Stops the work of the agent in this thread. |
+| `DELETE /agent/<agent>/chat` | The program | Gives its access back. |
+
+Each call carries `Authorization: Bearer <secret or key>`.
+
 ## The agent program's own commands
 
 Claude Code can shorten a conversation after a reply ends. This automatic step leaves the chat idle. If Claude Code prints a notice after this step, the notice shows in the chat, and the chat stays idle. If you send `/compact` yourself, the chat shows the step.
 
-Agent programs understand short commands at the start of a message. An example is `/compact`, which shortens a long conversation. Type `/` in the message box, or press the button with the slash. A list of commands and skills then shows. The box on Home has the same list, and so does the chat of a stopped agent. A command wakes a stopped agent, as a message does.
+Agent programs understand short commands at the start of a message. An example is `/compact`, which shortens a long conversation. Type `/` in the message box. A list of commands and skills then shows. The box on Home has the same list, and so does the chat of a stopped agent. A command wakes a stopped agent, as a message does.
 
 Type more letters to find a command by the start of its name, or by the start of a word in its name. For example, `/rev` finds `/code-review`. The commands that you use most come first.
 
@@ -295,12 +324,12 @@ Each agent has one of three settings, in its Settings under **Safety**:
 | Setting | What happens |
 | --- | --- |
 | Ask every time | The agent waits for your answer before any action that needs permission |
-| Allow reading, ask for the rest | The agent looks at files and searches without a question. To change files or run commands, it waits for you |
+| Allow reading, ask for the rest | The agent reads and searches files without a question. To open a web page, change files or run commands, it waits for you. A web page counts because its address can send out what the agent read |
 | Allow everything | The agent never waits |
 
 A change takes effect the next time that the agent starts.
 
-The tools of connectors have their own levels, in the agent's Settings under **Access**. For an agent set to **Allow everything**, connector tools at **Ask** run with no question, and tools at **Denied** still refuse. The page [Connectors and skills](/guide/connectors-and-skills#levels-of-access) explains the levels.
+The same setting counts for the services that the agent connected, because the agent program asks before it uses them.
 
 ## Questions and decisions for you
 
@@ -336,6 +365,8 @@ When you talk with an agent, it can ask you a quick question at once, such as wh
 If the card holds one question with one answer, a press on a choice sends it at once. In other cases, choose an answer for every question and press **Send answers**. Each question, a yes or no question too, also has a box, **Or write your own answer**, for when no choice fits.
 
 Your answers go to the agent as your next message in the same conversation, so you see them in the chat. The card then says that you answered it. If the agent still replies when you answer, your answers wait until the agent finishes. If you write in the chat instead of on the card, the card closes. As a result, an old answer cannot reach a conversation that continued without it.
+
+An agent can show several cards at the same time. Your answer to one card leaves the other cards open, so you can answer them one after the other.
 
 Until you answer, **Waiting on you** also shows the same questions on the card of their thread, under **Needs you**. A question that no thread card shows is under **Asked in a chat**. So you can answer them there, and you do not need to open the conversation. An answer in either place closes the card in both places. Discord and Slack show no cards, so there the questions show as text, and you answer in words.
 
@@ -377,6 +408,15 @@ Know these three things:
 - The message tells the agent to check what is already done before it repeats anything. The reason is that nobody knows if the interrupted step finished.
 - Catervas withdraws a request for permission that waited, together with the interrupted task. As a result, the agent asks again if it still needs the permission.
 - Some agent programs cannot continue a conversation. Catervas starts such an agent but does not write to it, so you must give its task again.
+
+## Many threads at the same time
+
+You can keep as many threads open as you want. A thread that nobody uses goes to rest: Catervas closes it in the agent's program and gives its memory back to your computer. Your next message opens the thread again, usually in less than a second. The agent still knows the whole conversation.
+
+- A thread goes to rest about an hour after its last word. If your computer has little free memory, a thread that is quiet for 20 seconds can rest.
+- A thread never rests while the agent works, while it waits for a permission from you, or while something that it started still runs.
+- Rest closes what a connector keeps open for the thread, such as a browser page. When memory is short, Catervas waits 10 minutes before it closes such a thread. The agent can open the page again.
+- Many messages at the same time can need more memory than your computer has. Then some of them wait for a short time. If there is still too little memory after 30 seconds, Catervas does not send the message and tells you so. Your text stays, so you can send it again when other threads are finished.
 
 ## Previews
 
@@ -422,7 +462,7 @@ Every agent has the soul, for every agent program. An agent that already runs ta
 
 Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, after the agent opens its first conversation. The keys and plans come from each agent's Model center, so these options hold no key and no account. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
 
-**Default (automatic)** lets the program choose a model. For Codex, this choice restores the model that Codex supplied when the thread opened or resumed. For a named model, Catervas asks the program to confirm your choice before each message. An older thread can ask you to confirm its model once.
+**Default (automatic)** lets the program choose a model. For Codex, this choice restores the model that Codex supplied when the thread opened or resumed. For a named model, Catervas asks the program to confirm your choice before each message.
 
 The reply shows the model identifier if the program supplies one. **Model unverified** means that Catervas has no such evidence. If the reply names a different model, Catervas pauses the next message. The previous reply can still count towards your usage.
 

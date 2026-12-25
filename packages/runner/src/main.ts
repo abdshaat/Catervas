@@ -7,6 +7,7 @@
  * kept in a journal and replayed in order.
  */
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -15,6 +16,8 @@ import path from "node:path";
 // build of the runner does not carry the rest of them.
 import { AcpConnection, HarnessRefusal } from "@catervas/adapters/acp";
 import type { HarnessConnection } from "@catervas/adapters";
+import { ConnectorHost } from "./connector-host.js";
+import { claudePrograms, codexFirstAlone } from "./own-programs.js";
 import {
   RUNNER_PROTOCOL_VERSION,
   onLines,
@@ -32,7 +35,8 @@ import { WebSocketServer } from "ws";
 const HANDSHAKE_TIMEOUT_MS = 30_000;
 const KILL_GRACE_MS = 5_000;
 const MAX_EVENTS_IN_MEMORY = 10_000;
-const READ_ONLY_KINDS = new Set(["read", "search", "think", "fetch"]);
+/** What "Allow reading" allows by itself. A page of the web is not in it: its address can carry out what the agent read. */
+const READ_ONLY_KINDS = new Set(["read", "search", "think"]);
 
 function argument(name: string): string {
   const index = process.argv.indexOf(name);
@@ -44,7 +48,11 @@ function argument(name: string): string {
   return value;
 }
 
-const launch = JSON.parse(fs.readFileSync(argument("--launch"), "utf8")) as RunnerLaunch;
+const launchFile = argument("--launch");
+const launch = JSON.parse(fs.readFileSync(launchFile, "utf8")) as RunnerLaunch;
+// It holds the secret that lets Catervas answer the agent's questions. The agent's program runs as the same user, so the
+// file must be gone before that program starts, or the program could answer its own questions.
+fs.rmSync(launchFile, { force: true });
 fs.mkdirSync(launch.logDir, { recursive: true });
 if (launch.listen.kind === "unix") {
   fs.mkdirSync(path.dirname(launch.listen.path), { recursive: true, mode: 0o700 });
@@ -66,6 +74,8 @@ const journal = fs.openSync(launch.journal, "a");
 /** One connection from the daemon, whatever carries it: a socket or a WebSocket. */
 interface Link {
   send(frame: RunnerFrame): void;
+  /** Send what `work` sends as one write, where the connection can. */
+  together(work: () => void): void;
   /** Close once what was sent has gone out. */
   end(): void;
   /** Close at once. */
@@ -78,16 +88,44 @@ function broadcast(frame: RunnerFrame): void {
   for (const link of attached) link.send(frame);
 }
 
+/** How long a piece of a reply may wait for others to go out with it. */
+const TOGETHER_MS = 10;
+/** The pieces that many threads write at once go out in groups, as each write costs Catervas a save to the disk. */
+let waiting: StoredEvent[] = [];
+let waitingTimer: NodeJS.Timeout | null = null;
+let sentAt = 0;
+
+/** Write the events that wait to the journal, and send them. */
+function sendWaiting(): void {
+  if (waitingTimer) clearTimeout(waitingTimer);
+  waitingTimer = null;
+  if (waiting.length === 0) return;
+  const events = waiting;
+  waiting = [];
+  sentAt = performance.now();
+  fs.writeSync(journal, events.map((stored) => JSON.stringify(stored) + "\n").join(""));
+  for (const link of attached) {
+    link.together(() => {
+      for (const stored of events) link.send({ t: "event", ...stored });
+    });
+  }
+}
+process.on("exit", sendWaiting);
+
 function emit(sessionId: string | null, event: AgentEvent): void {
   const stored: StoredEvent = { seq: ++seq, sessionId, ts: Date.now(), event };
-  fs.writeSync(journal, JSON.stringify(stored) + "\n");
+  waiting.push(stored);
   tail.push(stored);
-  if (tail.length > MAX_EVENTS_IN_MEMORY) tail = tail.slice(-MAX_EVENTS_IN_MEMORY);
+  // A quarter more before the oldest go, so that a full list is not copied for each event.
+  if (tail.length > MAX_EVENTS_IN_MEMORY * 1.25) tail = tail.slice(-MAX_EVENTS_IN_MEMORY);
   if (sessionId !== null) {
     if (event.type === "turn.start") busy.add(sessionId);
     if (event.type === "turn.end") busy.delete(sessionId);
   }
-  broadcast({ t: "event", ...stored });
+  // Only a piece of a reply waits, and only when another went out just before it.
+  const mayWait = event.type === "message.delta" || event.type === "thought.delta";
+  if (!mayWait || performance.now() - sentAt >= TOGETHER_MS) sendWaiting();
+  else waitingTimer ??= setTimeout(sendWaiting, TOGETHER_MS);
   if (event.type === "permission.request") autoApprove(event);
 }
 
@@ -132,6 +170,30 @@ const child: ChildProcess = spawn(launch.command, launch.args, {
 });
 child.stderr?.pipe(fs.createWriteStream(path.join(launch.logDir, "harness.log"), { flags: "a" }));
 
+/**
+ * When the computer runs out of memory, Linux stops the program with the highest number here and leaves the others.
+ * A connector starts again at its next call and a conversation is picked up again, so they go before the runner and
+ * Catervas itself, whose end would stop every conversation.
+ */
+function firstToGo(pid: number | undefined, score: number): void {
+  if (process.platform !== "linux" || pid === undefined) return;
+  try {
+    fs.writeFileSync(`/proc/${pid}/oom_score_adj`, String(score));
+  } catch {
+    // The system does not allow it, and decides as it always did.
+  }
+}
+firstToGo(child.pid, 300);
+
+const connectors = new ConnectorHost({
+  env: launch.env,
+  cwd: launch.cwd,
+  logFile: path.join(launch.logDir, "connectors.log"),
+  ...(launch.harnessId === "claude-code" && { programs: (taken: string[]) => claudePrograms(launch.env, launch.cwd, taken) }),
+  onStart: (pid) => firstToGo(pid, 600),
+});
+const listening = connectors.listen().catch((error: Error) => log(`connectors are started by the harness itself: ${error.message}`));
+
 const connection: HarnessConnection = new AcpConnection(
   child.stdout!,
   child.stdin!,
@@ -143,6 +205,8 @@ const connection: HarnessConnection = new AcpConnection(
   launch.env.CLAUDE_CONFIG_DIR ? path.join(launch.env.CLAUDE_CONFIG_DIR, "projects") : null,
   launch.programSettings,
   launch.programServers,
+  connectors,
+  launch.harnessId === "codex" ? () => codexFirstAlone(launch.env, launch.cwd) : undefined,
 );
 
 function writePidFile(): void {
@@ -183,6 +247,8 @@ function finish(code: number | null): void {
     if (!stopping && !turnsInProgress) emit(null, { type: "error", message: reason });
     // Anything the harness started and left behind goes with it.
     killHarness("SIGKILL");
+    connectors.close();
+    sendWaiting();
     broadcast({ t: "exit", code });
     log(`harness exited with code ${code}`);
     for (const link of attached) link.end();
@@ -202,6 +268,7 @@ child.on("exit", (code) => finish(code));
 const ready: Promise<boolean> = (async () => {
   let timer: NodeJS.Timeout | undefined;
   try {
+    await listening;
     await Promise.race([
       connection.start(),
       new Promise<never>((_, reject) => {
@@ -232,7 +299,7 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
   switch (frame.method) {
     case "session.new": {
       await requireReady();
-      return connection.newSession(frame.params.cwd ?? launch.cwd, frame.params.settings ?? {}, frame.params.conversation, frame.params.extraServers ?? []);
+      return connection.newSession(frame.params.cwd ?? launch.cwd, frame.params.settings ?? {}, frame.params.conversation);
     }
     case "session.load": {
       await requireReady();
@@ -241,7 +308,6 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
         frame.params.cwd ?? launch.cwd,
         frame.params.settings ?? {},
         frame.params.conversation,
-        frame.params.extraServers ?? [],
         Array.isArray(frame.params.force) ? frame.params.force : [],
       );
     }
@@ -260,6 +326,12 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
       // conversation stays busy until the steered work is over too.
       if (!busy.has(sessionId)) return { outcome: "idle" };
       return { outcome: await connection.steer(sessionId, text) };
+    }
+    case "session.rest": {
+      await requireReady();
+      const { sessionId } = frame.params;
+      if (busy.has(sessionId)) return { outcome: "busy" };
+      return { outcome: await connection.rest(sessionId, frame.params.gently) };
     }
     case "session.setOption": {
       await requireReady();
@@ -287,6 +359,7 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
         signInMethods: connection.signInMethods(),
         canResume: connection.canResume(),
         canSteer: connection.canSteer(),
+        canRest: connection.canRest(),
       };
       return status;
     }
@@ -297,12 +370,23 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
 }
 
 /**
- * Serve one connection from the daemon. Over a network port or a WebSocket,
- * whoever connects must present the secret before anything else. The frames
- * are the same over every kind of connection.
+ * Whether this is the secret, found in the same time for every wrong one.
+ */
+function isSecret(given: unknown): boolean {
+  const { token } = launch.listen;
+  if (typeof given !== "string" || token === undefined) return false;
+  const mark = (text: string) => createHash("sha256").update(text).digest();
+  return timingSafeEqual(mark(given), mark(token));
+}
+
+/**
+ * Serve one connection from the daemon. Whoever connects must present the
+ * secret before anything else. The frames are the same over every kind of
+ * connection.
  */
 function accept(link: Link): (text: string) => void {
-  let trusted = launch.listen.kind === "unix";
+  // Only a Catervas from before sockets had a secret starts a runner without one.
+  let trusted = launch.listen.kind === "unix" && launch.listen.token === undefined;
   const greet = () =>
     link.send({
       t: "hello",
@@ -321,30 +405,39 @@ function accept(link: Link): (text: string) => void {
       return;
     }
     if (!trusted) {
-      if (frame.t === "auth" && launch.listen.kind !== "unix" && frame.token === launch.listen.token) {
+      if (frame?.t === "auth" && isSecret(frame.token)) {
         trusted = true;
         greet();
       } else link.drop();
       return;
     }
+    // What an answer follows goes out before it.
     if (frame.t === "attach") {
+      sendWaiting();
       for (const stored of eventsAfter(frame.after)) link.send({ t: "event", ...stored });
       attached.add(link);
     } else if (frame.t === "ack") {
       const acked = frame.seq;
-      tail = tail.filter((stored) => stored.seq > acked);
+      // The events are in the order of their numbers, and most often every one of them is stored by now.
+      const kept = tail.findIndex((stored) => stored.seq > acked);
+      tail = kept < 0 ? [] : kept === 0 ? tail : tail.slice(kept);
     } else if (frame.t === "req") {
       const id = frame.id;
       handleRequest(frame).then(
-        (result) => link.send({ t: "res", id, ok: true, result }),
-        (error: Error) =>
+        (result) => {
+          sendWaiting();
+          link.send({ t: "res", id, ok: true, result });
+        },
+        (error: Error) => {
+          sendWaiting();
           link.send({
             t: "res",
             id,
             ok: false,
             error: error.message,
             ...(error instanceof HarnessRefusal && { refused: true }),
-          }),
+          });
+        },
       );
     }
   };
@@ -354,6 +447,11 @@ function serveSockets(): net.Server {
   return net.createServer((socket) => {
     const link: Link = {
       send: (frame) => void writeLine(socket, frame),
+      together: (work) => {
+        socket.cork();
+        work();
+        socket.uncork();
+      },
       end: () => socket.end(),
       drop: () => socket.destroy(),
     };
@@ -374,6 +472,7 @@ function serveWebSockets(): http.Server {
       send: (frame) => {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(frame));
       },
+      together: (work) => work(),
       end: () => socket.close(1000),
       drop: () => socket.terminate(),
     };

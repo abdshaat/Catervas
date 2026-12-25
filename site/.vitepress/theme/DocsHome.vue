@@ -12,7 +12,7 @@ import DocsSymbol from "./DocsSymbol.vue";
 const steps = [
   { title: "Install and start Catervas", text: "Three lines in a terminal open the dashboard.", link: "/guide/quick-start#_1-install-and-start-catervas" },
   { title: "Say what to do first", text: "Type the first task and name the project.", link: "/guide/quick-start#_2-say-what-your-agent-must-do-first" },
-  { title: "Connect your AI plan", text: "Approve once in your browser, with Claude or ChatGPT.", link: "/guide/quick-start#_3-connect-your-own-ai-plan" },
+  { title: "Connect your AI plan or key", text: "Use Claude, ChatGPT or a Gemini API key.", link: "/guide/quick-start#_3-connect-your-own-ai-plan-or-key" },
   { title: "Work with your agent", text: "Read its answer, and say yes when it asks.", link: "/guide/quick-start#_4-work-with-your-agent" },
 ];
 
@@ -66,13 +66,13 @@ const sections = [
   },
   {
     title: "Connections",
-    text: "GitHub, about 150 connectors and about three hundred skills.",
+    text: "GitHub, your services and about three hundred skills.",
     symbol: "connections",
     tint: "#2ecf9a",
     links: [
       ["GitHub", "/guide/github"],
       ["Connectors and skills", "/guide/connectors-and-skills"],
-      ["Signing in to Microsoft, Google, Slack and GitHub", "/guide/own-apps"],
+      ["Signing in to GitHub and email", "/guide/own-apps"],
     ],
   },
   {

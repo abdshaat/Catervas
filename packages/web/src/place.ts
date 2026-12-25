@@ -5,6 +5,7 @@ import type { ArtifactKindChoice } from "./placeLists";
 import { offersLibrary } from "./hostOffers";
 import { agentTabsFor, type AgentTab } from "./agentTabs";
 import type { GlobalSection } from "./globalSettingsLogic";
+import { SECTIONS, type DesignSection } from "./designSystemApi";
 import { keptPlace, type Place as RailPlace } from "./space";
 
 /**
@@ -18,9 +19,10 @@ export type Place =
   | { page: "agent-list" }
   /**
    * `designSystem` is the design system open on the tab "design-system", which shows one design system of the
-   * Artifacts place. That tab without one is the Design System's library of before 19 December 2026.
+   * Artifacts place. That tab without one is the Design System's library of before 19 December 2026. `designSection`
+   * is the section it shows, left out for its overview, and `designItem` the item open in that section.
    */
-  | { page: "groups"; groupId: string; tab: string; designSystem?: string }
+  | { page: "groups"; groupId: string; tab: string; designSystem?: string; designSection?: DesignSection; designItem?: string }
   /**
    * `from` is the place on the rail the item was opened from, such as an agent's list, so that a reload keeps the
    * same sidebar. It is kept for this tab only and is not part of the address.
@@ -33,6 +35,9 @@ export type Place =
   | { page: "start" }
   | { page: "home" | "waiting" | "library" | "discord" | "voice" };
 
+/** The section of a design system that a word of an address names, or undefined. */
+export const designSectionNamed = (word: string | undefined): DesignSection | undefined => SECTIONS.find((section) => section.id === word)?.id;
+
 /** The parts of the dashboard's state that say where the person is. */
 export interface Whereabouts {
   page: string;
@@ -41,6 +46,8 @@ export interface Whereabouts {
   selectedGroupId: string | null;
   workspaceTab: string;
   openDesignSystem?: string | null;
+  designSection?: DesignSection;
+  designItem?: string | null;
   selectedItem: { groupId: string; itemId: string } | null;
   /** The place on the rail the open item was opened from, as `space.ts` reads it. */
   itemPlace?: RailPlace | null;
@@ -86,8 +93,16 @@ export function shownPlace(state: Whereabouts): Place | null {
     // The tab "design-system" shows one design system; without one it would be the library of before 19 December
     // 2026, which is the Artifacts place now.
     if (state.workspaceTab === "design-system") {
+      const section = state.designSection && (state.designSection !== "overview" || state.designItem) ? state.designSection : null;
       return state.openDesignSystem
-        ? { page: "groups", groupId: state.selectedGroupId, tab: "design-system", designSystem: state.openDesignSystem }
+        ? {
+            page: "groups",
+            groupId: state.selectedGroupId,
+            tab: "design-system",
+            designSystem: state.openDesignSystem,
+            ...(section && { designSection: section }),
+            ...(section && state.designItem && { designItem: state.designItem }),
+          }
         : { page: "groups", groupId: state.selectedGroupId, tab: "artifacts" };
     }
     return { page: "groups", groupId: state.selectedGroupId, tab: state.workspaceTab };
@@ -170,7 +185,7 @@ export function placeToOpen(
         (tab !== "design-system" || known.offers.designSystem) &&
         (tab !== "settled" || known.offers.agents);
       // A design system that was deleted since is not known here: its screen then says so and opens the Artifacts place.
-      const system = offeredTab && tab === "design-system" && place.designSystem ? { openDesignSystem: place.designSystem } : {};
+      const system = offeredTab && tab === "design-system" && place.designSystem ? { openDesignSystem: place.designSystem, ...(place.designSection && { designSection: place.designSection }), ...(place.designSection && place.designItem && { designItem: place.designItem }) } : {};
       const chip = place.tab === "design-system" && !place.designSystem && known.offers.designSystem ? { artifactKind: "design_system" as const } : {};
       return { page: "groups", selectedGroupId: place.groupId, workspaceTab: offeredTab ? tab : "overview", ...system, ...chip };
     }

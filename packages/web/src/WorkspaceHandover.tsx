@@ -1,10 +1,11 @@
 import { useState } from "react";
 import type { GroupView } from "@catervas/daemon";
+import { shownAddress } from "./pageKey";
 import { store } from "./store";
 import { Button, FIELD } from "./ui";
 
 /**
- * Hand the workspace over to its client when the work ends (card kcard_81607cadb1): first download the whole workspace
+ * Hand the workspace over to its client when the work ends: first download the whole workspace
  * as one zip file of ordinary files for the client, then close the workspace with its agents and sign-ins. Closing
  * asks for the workspace's name, because nothing of it is kept after.
  */
@@ -21,7 +22,7 @@ export function WorkspaceHandover({ group }: { group: GroupView }) {
           One zip file of the whole workspace, in Markdown and Excel files. It holds no key, password or sign-in.
         </p>
         <a
-          href={`/api/groups/${group.id}/export/download`}
+          href={shownAddress(`/api/groups/${group.id}/export/download`)}
           download
           onClick={() => setDownloaded(true)}
           className="inline-flex h-8 items-center rounded-md border border-line px-3 font-medium hover:bg-hover"
@@ -31,7 +32,7 @@ export function WorkspaceHandover({ group }: { group: GroupView }) {
       </li>
       <li className="space-y-2">
         <p>
-          Catervas deletes the agents, their folders, connectors, keys and sign-ins, and the workspace with its pages, board and files.
+          Catervas deletes the agents, their folders, keys and sign-ins, and the workspace with its pages, board and files.
           Download the zip file first. Nothing is kept after.
         </p>
         {!closing ? (

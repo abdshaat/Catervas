@@ -53,7 +53,7 @@ export function tomlProblem(content: string): string | null {
     if (depth === 0) {
       if (trimmed === "" || trimmed.startsWith("#")) continue;
       if (/^\[\[?[^\]]+\]\]?\s*(#.*)?$/.test(trimmed)) continue;
-      if (!/^("[^"]*"|'[^']*'|[A-Za-z0-9_.-]+(\s*\.\s*[A-Za-z0-9_-]+)*)\s*=/.test(trimmed)) {
+      if (!/^("[^"]*"|'[^']*'|[A-Za-z0-9_.-]+(?:(?:\s+\.\s*|(?<=\.)\s+)[A-Za-z0-9_-][A-Za-z0-9_.-]*)*)\s*=/.test(trimmed)) {
         return `line ${number} is neither a heading in [brackets] nor a setting written as name = value.`;
       }
       if (/=\s*(#.*)?$/.test(trimmed)) return `the setting on line ${number} has no value after "=".`;

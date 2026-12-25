@@ -15,7 +15,7 @@ function firstUse(overrides: Partial<FirstUseView> = {}): FirstUseView {
   return { use: "software", words: null, asked: true, hidden: false, ticks: {}, replies: {}, ...overrides };
 }
 function group(id: string, members: string[]): GroupView {
-  return { id, name: id, members, github: null, connectors: [], items: [] } as unknown as GroupView;
+  return { id, name: id, members, github: null, items: [] } as unknown as GroupView;
 }
 function seen(overrides: Partial<Seen> = {}): Seen {
   return { agents: [], groups: [], jobStatuses: [], firstUse: firstUse(), ...overrides };
@@ -96,5 +96,13 @@ describe("the start page's and the checklist's words", () => {
 
   it("hides the checklist with a close symbol that keeps its words as its label and tooltip", () => {
     expect(source("FirstUse.tsx")).toMatch(/iconOnly aria-label="Hide the checklist" title="Hide the checklist"/);
+  });
+});
+
+describe("optional sign-in on a new installation", () => {
+  it("offers the account before either project setup path", () => {
+    const entry = source("App.tsx").split("function StartPage(")[1]!;
+    expect(entry).toMatch(/<AccountStart\b[\s\S]*<QuickStart\b[\s\S]*<FirstUseQuestion\b/);
+    expect(source("FirstUse.tsx")).not.toContain("<AccountStart");
   });
 });

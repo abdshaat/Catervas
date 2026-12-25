@@ -1,16 +1,26 @@
 import { z } from "zod";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
+import { checksOf, outsideLine, unknownNames, type DesignChecks } from "./design-system-check.js";
 import type { WorkspaceItems } from "./items.js";
 import type { Store } from "./store.js";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { changedFields, DesignVersions, type DesignContent, type DesignDeleted, type DesignVersion } from "./design-system-versions.js";
+import { examplesOf, isReact, knowsImport, missingPackages, modulesIn, planReact, readReact } from "./design-system-react.js";
+import { sizeOfItem, type Knows } from "./design-system-modules.js";
+import type { FromFiles } from "./design-system-files.js";
+import { checkStyles, classesWithoutRules, sheetOf, stylesFor, withoutComments } from "./design-system-styles.js";
+import { readyForReact } from "./react-code.js";
 
 /*
- * The Design System app under Apps (owner, 7 December 2026; card kcard_25bc602712; design on the page
- * "Design System app (design)"). Each workspace holds a library of design systems (owner, 7 December 2026, card
- * kcard_9687894a43), each the look and the voice of a project or a part of it, in twelve sections. People change it on its screen, and agents with the tools read_design_system,
- * write_design_system and comment_on_design_system. An agent can write a component, an animation or a whole screen as
- * HTML, CSS and a script; the screen shows it running inside a closed frame (`frameHtml`, served with a policy of its
- * own by the route in design-system-routes.ts), which reaches nothing outside itself.
+ * The Design System app under Apps (owner, 7 December 2026; design on the page
+ * "Design System app (design)"). Each workspace holds a library of design systems (owner, 7 December 2026), each the
+ * look and the voice of a project or a part of it, in twelve sections. People change it on its screen, and agents
+ * with the tools read_design_system, write_design_system and comment_on_design_system. An agent can write a
+ * component, an animation or a whole screen as HTML, CSS and a script; the screen shows it running inside a closed
+ * frame (`frameHtml`, served with a policy of its own by the route in design-system-routes.ts), which reaches nothing
+ * outside itself.
  */
 
 /** The sections, in the order the app lists them. */
@@ -108,8 +118,14 @@ const TEXT_MAX = 2_000;
 const NOTES_MAX = 20_000;
 const CODE_MAX = 120_000;
 const SVG_MAX = 300_000;
+const PICTURE_FILE_MAX = 300_000;
 const DATA_URL_MAX = 3_000_000;
 const ENTRIES_MAX = 300;
+/** The most characters of code and files in one design system. All of it is read together for each view. */
+const SYSTEM_SIZE_MAX = 60_000_000;
+
+/** The items in the order in which the store gives them. */
+const inOrder = (entries: DesignEntry[]): DesignEntry[] => entries.sort((a, b) => (a.section === b.section ? a.position - b.position || a.changedAt - b.changedAt : a.section < b.section ? -1 : 1));
 /** The most design systems a workspace holds, not counting those in the Deleted list. */
 export const DESIGN_SYSTEMS_MAX = 50;
 const SYSTEMS_MAX = DESIGN_SYSTEMS_MAX;
@@ -129,7 +145,15 @@ const cssValue = (max = 200) =>
     .refine((value) => !/[<>{};\\]|\/\*/.test(value), "A value may not hold < > { } ; \\ or /*.");
 const optionalCss = (max = 200) => cssValue(max).optional().nullable();
 const text = (max = TEXT_MAX) => z.string().trim().max(max).optional().nullable();
-const number = (min: number, max: number) => z.coerce.number().min(min).max(max).optional().nullable();
+/**
+ * A width or a height that a frame is seen at, in pixels. Agents write "320px" too, and "100%" when they mean no size.
+ * A size outside the frame's own limits becomes the nearest one, because a badge of 32 pixels is no mistake.
+ */
+const pixels = (min: number, max: number) =>
+  z.preprocess((value) => {
+    const size = typeof value === "string" ? Number(/^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(value)?.[1] ?? NaN) : value;
+    return typeof size !== "number" ? size : Number.isFinite(size) && size > 0 ? Math.min(max, Math.max(min, size)) : undefined;
+  }, z.number().optional().nullable());
 
 const CANVAS = z.object({
   width: z.coerce.number().min(200).max(4000).default(1200),
@@ -142,6 +166,8 @@ const CANVAS = z.object({
         y: z.coerce.number().min(-4000).max(12000),
         w: z.coerce.number().min(40).max(4000),
         h: z.coerce.number().min(30).max(6000),
+        /** The one example of the component to show. Left out, the frame shows all of them. */
+        example: z.string().trim().max(NAME_MAX).optional(),
       }),
     )
     .max(80),
@@ -174,6 +200,28 @@ export function motionVariable(kind: MotionKind, slug: string): string {
   return `--ds-${word}-${rest}`;
 }
 
+/** What a mockup is to the project: an idea, the agreed screen, a screen that the product has, or one that no longer counts. */
+export const MOCKUP_STATES = ["proposal", "approved", "built", "old"] as const;
+
+/** What a mockup shows. An agent's change to any of these ends a person's approval, which was for what they saw. */
+const SHOWN_FIELDS = ["html", "react", "modules", "css", "js", "canvas", "width", "height"];
+
+/** The files of the project that the code imports, which Catervas took with it (design-system-modules.ts). */
+const modules = () => {
+  const links = z.record(z.string().max(400), z.string().max(400));
+  return z.object({ links, files: z.array(z.object({ path: z.string().min(1).max(400), code: z.string().max(PICTURE_FILE_MAX), links })).max(80) }).optional().nullable();
+};
+/** Code written in React (design-system-react.ts), in place of the HTML and the script. */
+const react = () => z.string().max(CODE_MAX).optional().nullable();
+/** A component's states and kinds, each with the code that shows it: JSX for a component in React, else HTML. */
+const EXAMPLES = z
+  .array(z.object({ name: z.string().trim().min(1).max(NAME_MAX), code: z.string().trim().min(1).max(20_000) }))
+  .max(24)
+  .refine((examples) => new Set(examples.map((each) => each.name)).size === examples.length, "Two examples have the same name.");
+
+/** The files of the agent's project that an item's code came from, by the part they hold (design-system-files.ts). */
+const files = () => z.record(z.string().max(20), z.string().max(400)).optional().nullable();
+
 /** What an entry of each section holds besides its name. */
 const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType<Record<string, unknown>>> = {
   colours: z.object({
@@ -200,19 +248,27 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     width: cssValue(40),
     style: z.enum(["solid", "dashed", "dotted", "double"]).optional().nullable(),
     colour: optionalCss(),
+    /** The colour in the dark look (25 December 2026). Without it, a light line crossed every dark screen. */
+    dark: optionalCss(),
     usage: text(),
   }),
   components: z.object({
     description: text(),
     usage: text(),
     html: z.string().max(CODE_MAX).default(""),
+    react: react(),
+    files: files(),
+    modules: modules(),
+    examples: EXAMPLES.optional().nullable(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
-    height: number(40, 4000),
+    /** The width it is seen at, in pixels. Left out, the frame gives it the room its content asks for. */
+    width: pixels(120, 4000),
+    height: pixels(40, 4000),
   }),
   animations: z.object({
     /**
-     * What the item is (card kcard_2ba4a8ff5f, 8 December 2026): an animation to show (the default, code that runs in
+     * What the item is (8 December 2026): an animation to show (the default, code that runs in
      * the frame), or a speed or an easing for small movements, such as hover and press, kept as a CSS variable.
      */
     kind: z.enum(["animation", "speed", "easing"]).optional().nullable(),
@@ -221,22 +277,31 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     description: text(),
     usage: text(),
     html: z.string().max(CODE_MAX).default(""),
+    react: react(),
+    files: files(),
+    modules: modules(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
     duration: text(40),
     easing: text(120),
     trigger: text(300),
-    height: number(40, 4000),
+    width: pixels(120, 4000),
+    height: pixels(40, 4000),
   }),
   mockups: z.object({
     description: text(),
     usage: text(),
     html: z.string().max(CODE_MAX).optional().nullable(),
+    react: react(),
+    files: files(),
+    modules: modules(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
-    width: number(240, 4000),
-    height: number(200, 6000),
+    width: pixels(240, 4000),
+    height: pixels(200, 6000),
     canvas: CANVAS.optional().nullable(),
+    /** Whether this screen is the one to build (25 December 2026). Only a person approves one (saveEntry). */
+    state: z.enum(MOCKUP_STATES).optional().nullable(),
   }),
   assets: z.object({
     kind: z.enum(["logo", "icon", "picture", "font", "other"]).default("other"),
@@ -250,6 +315,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     family: optionalCss(120),
     usage: text(),
     background: optionalCss(),
+    files: files(),
   }),
 };
 
@@ -259,6 +325,9 @@ const OVERVIEW = z.object({
   audience: text(),
   personality: z.array(z.string().trim().min(1).max(60)).max(12).optional().nullable(),
   principles: z.array(z.string().trim().min(1).max(300)).max(20).optional().nullable(),
+  /** The project's own style sheet, which goes into every preview (design-system-styles.ts). */
+  styles: z.string().max(CODE_MAX).optional().nullable(),
+  files: files(),
 });
 
 const VOICE = z.object({
@@ -358,6 +427,12 @@ export interface DesignSystemView {
   stamp: number;
   /** The workspace's agent that a suggestion goes to, or null when there is none. */
   agent: string | null;
+  /** That agent's id, so that the screen can open the thread of a request. */
+  agentId: string | null;
+  /** What is missing or broken in the design system, found by Catervas (design-system-check.ts). */
+  checks: DesignChecks;
+  /** The items that were deleted and can come back, the newest deletion first (design-system-versions.ts). */
+  deleted: DesignDeleted[];
 }
 
 /** Who changes something: a person by name, or an agent. */
@@ -427,7 +502,7 @@ function compact(value: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** A data address for an SVG, so that a style sheet can use it as a picture. */
-function svgAddress(svg: string): string {
+export function svgAddress(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -466,6 +541,7 @@ export function designCss(entries: DesignEntry[]): string {
         break;
       case "strokes":
         light.push(`--ds-stroke-${s}: ${data.width} ${data.style ?? "solid"} ${data.colour ?? "currentColor"};`);
+        if (data.dark) dark.push(`--ds-stroke-${s}: ${data.width} ${data.style ?? "solid"} ${data.dark};`);
         break;
       case "animations": {
         // Only speeds and easings become variables. An animation's own duration and easing are free text.
@@ -557,7 +633,7 @@ export function designSystemSearchText(store: Store, groupId: string): { id: str
           // A broken row adds no fields.
         }
         for (const [field, value] of Object.entries(data)) {
-          if (field === "name") continue;
+          if (field === "name" || field === "styles") continue;
           if (typeof value === "string" && value.trim() !== "") lines.push(value.trim());
           else if (Array.isArray(value)) {
             for (const each of value) {
@@ -589,9 +665,46 @@ function inDeletedList(row: DesignSystemRow): CatervasError {
   );
 }
 
+/** What runs React inside the frame, built with the dashboard (packages/web/vite.frame.config.ts). */
+const FRAME_LIBRARY = fileURLToPath(new URL("../../web/dist/design-frame/react.js", import.meta.url));
+let library: string | null = null;
+
+/** The scripts and the style sheet that draw an item in React. A fault in it shows in the frame, where the item is. */
+function reactFrame(entry: DesignEntry, entries: DesignEntry[], example: string | undefined): { library: string; start: string; css: string; code: string } {
+  try {
+    library ??= scriptText(fs.readFileSync(FRAME_LIBRARY, "utf8"));
+    const { plan, css } = planReact(entry, entries, example);
+    const code = plan.modules.map((each) => `${JSON.stringify(each.id)}:function(exports,$need,$h,$Fragment){${each.code}\n}`).join(",\n");
+    const { modules: _modules, ...rest } = plan;
+    return { library, start: scriptText(`dsReact.run(${JSON.stringify(rest)},{${code}});`), css, code };
+  } catch (error) {
+    const words = error instanceof CatervasError ? error.message : "The part of Catervas that runs React is missing. Build Catervas again.";
+    const start = `(function(m){document.getElementById("ds-stage").innerHTML='<p class="ds-failed"></p>';document.querySelector(".ds-failed").textContent=m;parent.postMessage({dsFrame:"error",value:m.slice(0,300),empty:true},"*")})(${JSON.stringify(words)});`;
+    return { library: "", start: scriptText(start), css: "", code: "" };
+  }
+}
+
+/** How many design systems stay read. */
+const READ_MAX = 4;
+
+/** The width a frame asks for when its content hides itself on a narrow screen. */
+const WIDE_FRAME = 1024;
+
+/** Before a still item's own script: its timers never run, so that it draws only its first picture. */
+const STILL_BEFORE = "window.setTimeout=window.setInterval=window.requestAnimationFrame=function(){return 0};";
+/**
+ * After it: every movement is held at three fifths of its way. Many begin from nothing, such as a message that fades
+ * in, so that the first moment alone would be an empty card.
+ */
+const STILL_AFTER =
+  "document.getAnimations().forEach(function(a){try{var t=a.effect.getComputedTiming();a.pause();a.currentTime=(t.delay||0)+(Number(t.duration)||0)*0.6}catch(e){}});";
+
 export class DesignSystem {
   /** A number that changes with each change, per workspace, so the screen knows when to read again. */
   private readonly stamps = new Map<string, number>();
+  private readonly kept: DesignVersions;
+  /** The items of the design systems read last. A section with many previews reads all of them for each one. */
+  private readonly read = new Map<string, DesignEntry[]>();
 
   constructor(
     private readonly store: Store,
@@ -608,6 +721,7 @@ export class DesignSystem {
   ) {
     // A design system moved, deleted or brought back as an artifact changes what the Design System shows.
     items.on("designSystem", (groupId) => this.changed(groupId));
+    this.kept = new DesignVersions(store, now);
   }
 
   stamp(groupId: string): number {
@@ -620,6 +734,7 @@ export class DesignSystem {
   }
 
   private changed(groupId: string): void {
+    this.read.clear();
     this.stamps.set(groupId, Math.max(this.stamp(groupId) + 1, this.now()));
   }
 
@@ -789,6 +904,15 @@ export class DesignSystem {
   /** The entries of a design system. One in the Deleted list is refused, as is everything read through this. */
   entries(groupId: string, systemId: string): DesignEntry[] {
     this.systemRow(groupId, systemId);
+    const known = this.read.get(systemId);
+    if (known) this.read.delete(systemId);
+    const entries = known ?? this.readEntries(groupId, systemId);
+    this.read.set(systemId, entries);
+    if (this.read.size > READ_MAX) this.read.delete(this.read.keys().next().value!);
+    return entries.map((entry) => ({ ...entry, data: { ...entry.data } }));
+  }
+
+  private readEntries(groupId: string, systemId: string): DesignEntry[] {
     return this.store.designSystemEntries(groupId, systemId).flatMap((row) => {
       if (!isSection(row.section)) return [];
       let data: Record<string, unknown> = {};
@@ -840,9 +964,16 @@ export class DesignSystem {
     ) as Record<DesignSection, DesignSectionView>;
   }
 
+  /** The design system as the screen and an agent read it: of the files that came with an item, only their places. */
   view(groupId: string, systemId: string): DesignSystemView {
+    const whole = this.whole(groupId, systemId);
+    return { ...whole, entries: whole.entries.map((entry) => (modulesIn(entry.data) ? { ...entry, data: { ...entry.data, modules: modulesIn(entry.data)!.files.map((file) => file.path) } } : entry)) };
+  }
+
+  private whole(groupId: string, systemId: string): DesignSystemView {
     const system = this.systemRow(groupId, systemId);
     const entries = this.entries(groupId, systemId);
+    const agent = this.chatAgent(groupId);
     return {
       system: { id: system.id, name: system.name },
       sections: this.sections(groupId, systemId),
@@ -850,7 +981,10 @@ export class DesignSystem {
       comments: this.comments(groupId, systemId),
       css: designCss(entries),
       stamp: this.stamp(groupId),
-      agent: this.chatAgent(groupId)?.name ?? null,
+      agent: agent?.name ?? null,
+      agentId: agent?.id ?? null,
+      checks: checksOf(entries, this.stylesOf(groupId, systemId)),
+      deleted: this.kept.deleted(groupId, systemId),
     };
   }
 
@@ -884,12 +1018,100 @@ export class DesignSystem {
     const { name: _name, ...kept } = data;
     if (section === "overview") data = kept;
     if (rename !== null) this.store.putDesignSystem(groupId, { ...this.systemRow(groupId, systemId), name: rename });
-    const at = this.now();
-    this.store.putDesignSystemSection(groupId, systemId, { section, notes, data: JSON.stringify(data), changed_at: at, changed_by: by.name });
-    this.changed(groupId);
-    this.items.designSystemSaved(groupId, systemId);
+    this.putSection(groupId, systemId, section, { notes, data }, by);
     if (rename !== null) this.items.listChanged(groupId);
     return this.sections(groupId, systemId)[section];
+  }
+
+  /** Write a section's notes and fields, and keep what they were as an earlier version. */
+  private putSection(groupId: string, systemId: string, section: DesignSection, now: { notes: string; data: Record<string, unknown> }, by: DesignAuthor): void {
+    const was = this.sectionContent(groupId, systemId, section);
+    const next = sectionData(now.notes, now.data);
+    this.store.inTransaction(() => {
+      if (was && JSON.stringify(was.data) !== JSON.stringify(next)) this.kept.keep(groupId, systemId, `section:${section}`, was, by.name);
+      this.store.putDesignSystemSection(groupId, systemId, { section, notes: now.notes, data: JSON.stringify(now.data), changed_at: this.now(), changed_by: by.name });
+    });
+    this.changed(groupId);
+    this.items.designSystemSaved(groupId, systemId);
+  }
+
+  /** A section as its versions hold it: its notes beside its fields. Null while nobody wrote anything in it. */
+  private sectionContent(groupId: string, systemId: string, section: DesignSection): DesignContent | null {
+    const { notes, data, changedAt, changedBy } = this.sections(groupId, systemId)[section];
+    // The Overview's name is the design system's own, which its versions do not hold.
+    const { name: _name, ...fields } = data;
+    return changedAt === null ? null : { section, name: SECTION_TITLES[section], position: 0, data: sectionData(notes, section === "overview" ? fields : data), changedAt, changedBy };
+  }
+
+  /** The project's own style sheet, from the Overview, or "". */
+  private stylesOf(groupId: string, systemId: string): string {
+    const { styles } = this.sections(groupId, systemId).overview.data;
+    return typeof styles === "string" && styles.trim() !== "" ? styles : "";
+  }
+
+  /**
+   * Refuse a style sheet for the Overview that Tailwind cannot read. Every save of one waits for this first. The design
+   * system is named by its id, its name or its path, and one that is not there yet has no values of its own.
+   */
+  async checkStyles(groupId: string, named: unknown, fields: unknown): Promise<void> {
+    const row = this.namedRow(groupId, named);
+    await checkStyles(fields, row ? this.entries(groupId, row.id) : []);
+  }
+
+  /**
+   * What `modulesOf` asks for an item's file that an agent gives: whether this design system has what an import takes,
+   * and the file that its Overview's style sheet came from, which every preview has already.
+   */
+  importsOf(groupId: string, named: unknown, section: unknown, item: unknown): { knows: Knows; styles: string | null } {
+    const row = this.namedRow(groupId, named);
+    const entries = row ? this.entries(groupId, row.id) : [];
+    const name = typeof item === "string" ? item.trim().toLowerCase() : "";
+    const self = entries.find((entry) => entry.name.toLowerCase() === name && entry.section === String(section ?? "").trim().toLowerCase())?.id ?? "";
+    const files = row ? (this.sections(groupId, row.id).overview.data.files as Record<string, string> | undefined) : undefined;
+    return { knows: (from, names, tags) => knowsImport(from, names, tags, self, entries), styles: files?.styles ?? null };
+  }
+
+  /** The files of the project that the components of a design system are, for `componentsLeft` (design-system-files.ts). */
+  componentFiles(groupId: string, systemId: string): string[] {
+    return this.entries(groupId, systemId).flatMap((entry) => {
+      const file = entry.section === "components" ? (entry.data.files as Record<string, string> | undefined)?.react : undefined;
+      return file ? [file] : [];
+    });
+  }
+
+  /** The files of the project that the items of an agent's reading came from, for `changedFiles` (design-system-files.ts). */
+  fromFiles(groupId: string, systemId: string, args: { section?: unknown; item?: unknown }): FromFiles[] {
+    const section = given(args.section) ? sectionOf(args.section) : undefined;
+    const one = given(args.item) ? this.findEntry(groupId, systemId, String(args.item), section).id : undefined;
+    // Where a file that came with an item is a component here, the item shows that component. Its own line names the file.
+    const components = new Set(this.componentFiles(groupId, systemId));
+    const filesOf = (name: string, data: Record<string, unknown>): FromFiles => ({
+      name,
+      files: [
+        ...Object.entries((data.files as Record<string, string> | undefined) ?? {}).map(([field, path]) => ({ path, code: String((field === "file" ? (data.svg ?? data.dataUrl) : data[field]) ?? "") })),
+        ...(modulesIn(data)?.files ?? []).flatMap(({ path, code }) => (components.has(path) ? [] : [{ path, code }])),
+      ],
+    });
+    const overview = one === undefined && (section === undefined || section === "overview") ? [filesOf(SECTION_TITLES.overview, this.sections(groupId, systemId).overview.data)] : [];
+    const entries = this.entries(groupId, systemId)
+      .filter((entry) => (one === undefined ? section === undefined || entry.section === section : entry.id === one))
+      .sort((a, b) => DESIGN_SECTIONS.indexOf(a.section) - DESIGN_SECTIONS.indexOf(b.section));
+    return [...overview, ...entries.map((entry) => filesOf(entry.name, entry.data))].filter((each) => each.files.length > 0);
+  }
+
+  /** The design system that an agent's call names by its id, its name or its path, or the first one, or none. */
+  private namedRow(groupId: string, named: unknown): DesignSystemRow | undefined {
+    const rows = this.systemRows(groupId);
+    const name = typeof named === "string" ? named.trim() : "";
+    const last = name.split("/").at(-1)!.trim().toLowerCase();
+    return name === "" ? rows[0] : (rows.find((each) => each.id === name) ?? rows.find((each) => each.name.toLowerCase() === last));
+  }
+
+  /** Wait for the reader of React code, where a call is about to give or show some. Everything else starts without it. */
+  async ready(groupId: string, systemId: string | null, entryId: string | null, given?: unknown, version?: number): Promise<void> {
+    const gives = Array.isArray(given) && given.some((item: unknown) => item !== null && typeof item === "object" && ("react" in item || "examples" in item));
+    const shows = systemId !== null && entryId !== null && this.entries(groupId, systemId).some((entry) => entry.id === entryId && isReact(entry));
+    if (gives || shows || version !== undefined) await readyForReact();
   }
 
   /**
@@ -921,12 +1143,29 @@ export class DesignSystem {
     const clash = inSection.find((entry) => entry.id !== was?.id && entry.name.toLowerCase() === newName.toLowerCase());
     if (clash) throw new CatervasError(409, `${SECTION_TITLES[section]} already has an item called "${clash.name}".`);
     if (!was && inSection.length >= ENTRIES_MAX) throw new CatervasError(400, `${SECTION_TITLES[section]} holds at most ${ENTRIES_MAX} items.`);
-    const given = input.data && typeof input.data === "object" && !Array.isArray(input.data) ? (input.data as Record<string, unknown>) : {};
+    const given = input.data && typeof input.data === "object" && !Array.isArray(input.data) ? { ...(input.data as Record<string, unknown>) } : {};
+    if (section === "mockups" && by.agent) {
+      if (given.state === "approved" && was?.data.state !== "approved")
+        throw new CatervasError(400, `"${newName}": only a person approves a mockup. Give state "proposal", and the person approves it in the Design System.`);
+      const shows = SHOWN_FIELDS.some((field) => given[field] !== undefined && JSON.stringify(given[field]) !== JSON.stringify(was?.data[field]));
+      if (was?.data.state === "approved" && shows && (given.state === undefined || given.state === "approved")) given.state = "proposal";
+    }
+    if (given.files && was?.data.files) given.files = { ...(was.data.files as object), ...(given.files as object) };
     const parsed = ENTRY_DATA[section as keyof typeof ENTRY_DATA].safeParse({ ...(was?.data ?? {}), ...given });
     if (!parsed.success) throw new CatervasError(400, `"${newName}": ${zodWords(parsed.error)}`);
     let data = compact(parsed.data);
+    // HTML or a canvas given for an item in React takes the place of its React code.
+    if (given.react === undefined && (given.html || given.canvas)) delete data.react;
     if (section === "animations") data = motionData(newName, data);
-    if (section === "mockups" && !data.html && !data.canvas) throw new CatervasError(400, `"${newName}": a mockup needs its HTML, or components placed on a canvas.`);
+    const id = was?.id ?? newId("dse");
+    if (data.react) {
+      // What the code exports, imports and takes is read once, here, where its writer still looks at it.
+      const same = was?.data.parts !== undefined && was.data.react === data.react && JSON.stringify([was.data.examples, was.data.modules]) === JSON.stringify([data.examples, data.modules]);
+      data.parts = same ? was.data.parts : readReact(newName, id, section, data, all);
+      delete data.html;
+      delete data.canvas;
+    }
+    if (section === "mockups" && !data.html && !data.canvas && !data.react) throw new CatervasError(400, `"${newName}": a mockup needs its code, as react or html, or components placed on a canvas.`);
     if (section === "assets" && !data.svg && !data.dataUrl) throw new CatervasError(400, `"${newName}": an asset needs its SVG or its file.`);
     if (section === "assets" && data.kind === "font" && !data.family) throw new CatervasError(400, `"${newName}": a font needs the family name that styles use, such as "Inter".`);
     if (data.canvas) {
@@ -937,7 +1176,7 @@ export class DesignSystem {
     }
     const at = this.now();
     const entry: DesignEntry = {
-      id: was?.id ?? newId("dse"),
+      id,
       section,
       name: newName,
       slug: slugOf(newName),
@@ -946,7 +1185,80 @@ export class DesignSystem {
       changedAt: at,
       changedBy: by.name,
     };
-    this.store.putDesignSystemEntry(groupId, systemId, { id: entry.id, section, name: entry.name, position: entry.position, data: JSON.stringify(data), changed_at: at, changed_by: by.name });
+    const others = all.reduce((sum, each) => (each.id === id ? sum : sum + sizeOfItem(each.data)), 0);
+    if (others + sizeOfItem(data) > SYSTEM_SIZE_MAX && sizeOfItem(data) > (was ? sizeOfItem(was.data) : 0))
+      throw new CatervasError(413, `"${newName}": this design system holds too much code and too many files. Delete some of its assets first, or use a second design system.`);
+    this.putEntry(groupId, systemId, entry, was ?? null, by);
+    this.changed(groupId);
+    // One call can save many items. So what was read stays, with this one change, and is not read again for each of them.
+    const now = { ...entry, data: JSON.parse(JSON.stringify(data)) as Record<string, unknown> };
+    this.read.set(systemId, inOrder(was ? all.map((each) => (each.id === id ? now : each)) : [...all, now]));
+    this.items.designSystemSaved(groupId, systemId);
+    return entry;
+  }
+
+  /** Write an item, and keep what it was as an earlier version when its name or its data changed. */
+  private putEntry(groupId: string, systemId: string, entry: DesignEntry, was: DesignEntry | null, by: DesignAuthor): void {
+    this.store.inTransaction(() => {
+      if (was && changedFields(was, entry).length > 0) this.kept.keep(groupId, systemId, was.id, was, by.name);
+      this.read.delete(systemId);
+      this.store.putDesignSystemEntry(groupId, systemId, { id: entry.id, section: entry.section, name: entry.name, position: entry.position, data: JSON.stringify(entry.data), changed_at: entry.changedAt, changed_by: entry.changedBy });
+    });
+  }
+
+  /** What a version belongs to: an item, there or deleted, or a section named as "section:<name>". */
+  private versionTarget(groupId: string, systemId: string, target: string): { section: DesignSection; now: DesignContent | null } {
+    this.systemRow(groupId, systemId);
+    if (target.startsWith("section:")) {
+      const section = sectionOf(target.slice("section:".length));
+      return { section, now: this.sectionContent(groupId, systemId, section) };
+    }
+    const now = this.entries(groupId, systemId).find((each) => each.id === target);
+    if (now) return { section: now.section, now };
+    const gone = this.kept.deleted(groupId, systemId).find((each) => each.id === target);
+    if (!gone) throw new CatervasError(404, "That item is no longer in the design system.");
+    return { section: sectionOf(gone.section), now: null };
+  }
+
+  /** The versions of an item or a section, newest first. Values come whole; code and files are too long for a list. */
+  versions(groupId: string, systemId: string, target: string): DesignVersion[] {
+    const { now } = this.versionTarget(groupId, systemId, target);
+    return this.kept.list(groupId, systemId, target, now, (each) => {
+      // The start of the notes is enough to know them again.
+      if (target.startsWith("section:")) return typeof each.data.notes === "string" ? { notes: each.data.notes.slice(0, 300) } : undefined;
+      if (!isLong(each)) return each.data;
+      // The size and the layout of a screen are short, and the preview of an earlier version needs them.
+      const { width, height, canvas } = each.data;
+      const seen = each.section === "assets" ? {} : compact({ width, height, canvas });
+      return Object.keys(seen).length > 0 ? seen : undefined;
+    });
+  }
+
+  /**
+   * Bring back a version of an item or a section, also of a deleted item, which gets its id again. It becomes the newest
+   * version, and those after it stay. An agent's call never approves a screen, as in saveEntry.
+   */
+  restoreVersion(groupId: string, systemId: string, target: string, number: number, by: DesignAuthor): DesignEntry | null {
+    const { section, now } = this.versionTarget(groupId, systemId, target);
+    const old = this.kept.at(groupId, systemId, target, number);
+    if (target.startsWith("section:")) {
+      const { notes, ...data } = old.data;
+      this.putSection(groupId, systemId, section, { notes: typeof notes === "string" ? notes : "", data }, by);
+      return null;
+    }
+    const all = this.entries(groupId, systemId);
+    const was = all.find((each) => each.id === target) ?? null;
+    const others = all.filter((each) => each.section === section && each.id !== target);
+    if (!was && others.length >= ENTRIES_MAX) throw new CatervasError(400, `${SECTION_TITLES[section]} holds at most ${ENTRIES_MAX} items.`);
+    const taken = new Set(others.map((each) => each.name.toLowerCase()));
+    let name = old.name;
+    for (let count = 2; taken.has(name.toLowerCase()); count += 1) name = `${old.name.slice(0, NAME_MAX - 4)} ${count}`;
+    const data = { ...old.data };
+    if (section === "mockups" && by.agent && data.state === "approved") data.state = "proposal";
+    const canvas = data.canvas as z.infer<typeof CANVAS> | undefined;
+    if (canvas) data.canvas = { ...canvas, placed: canvas.placed.filter((placed) => all.some((each) => each.id === placed.entry)) };
+    const entry: DesignEntry = { id: target, section, name, slug: slugOf(name), position: now?.position ?? old.position, data, changedAt: this.now(), changedBy: by.name };
+    this.putEntry(groupId, systemId, entry, was, by);
     this.changed(groupId);
     this.items.designSystemSaved(groupId, systemId);
     return entry;
@@ -964,6 +1276,7 @@ export class DesignSystem {
     const now = this.now();
     order.forEach((each, index) => {
       if (each.position === index + 1 && each.id !== id) return;
+      this.read.delete(systemId);
       this.store.putDesignSystemEntry(groupId, systemId, {
         id: each.id,
         section: each.section,
@@ -979,7 +1292,8 @@ export class DesignSystem {
     return this.entries(groupId, systemId).filter((each) => each.section === entry.section);
   }
 
-  deleteEntry(groupId: string, systemId: string, id: string): void {
+  /** Delete an item with its comments. The item itself can come back (restoreVersion). */
+  deleteEntry(groupId: string, systemId: string, id: string, by: DesignAuthor): void {
     const all = this.entries(groupId, systemId);
     const entry = all.find((each) => each.id === id);
     if (!entry) throw new CatervasError(404, "That item is no longer in the design system.");
@@ -987,18 +1301,13 @@ export class DesignSystem {
     for (const mockup of all.filter((each) => each.section === "mockups" && each.data.canvas)) {
       const canvas = mockup.data.canvas as z.infer<typeof CANVAS>;
       if (!canvas.placed.some((placed) => placed.entry === id)) continue;
-      const data = { ...mockup.data, canvas: { ...canvas, placed: canvas.placed.filter((placed) => placed.entry !== id) } };
-      this.store.putDesignSystemEntry(groupId, systemId, {
-        id: mockup.id,
-        section: mockup.section,
-        name: mockup.name,
-        position: mockup.position,
-        data: JSON.stringify(data),
-        changed_at: mockup.changedAt,
-        changed_by: mockup.changedBy,
-      });
+      this.putEntry(groupId, systemId, { ...mockup, changedAt: this.now(), changedBy: by.name, data: { ...mockup.data, canvas: { ...canvas, placed: canvas.placed.filter((placed) => placed.entry !== id) } } }, mockup, by);
     }
-    this.store.deleteDesignSystemEntry(groupId, systemId, id);
+    this.store.inTransaction(() => {
+      this.kept.keep(groupId, systemId, id, entry, by.name, true);
+      this.read.delete(systemId);
+      this.store.deleteDesignSystemEntry(groupId, systemId, id);
+    });
     this.changed(groupId);
     this.items.designSystemSaved(groupId, systemId);
   }
@@ -1112,7 +1421,7 @@ export class DesignSystem {
    * first message is the request (threads, 19 December 2026; before, a card on the board). With a comment, the thread
    * names it, so that the agent closes it with a reply when the change is made. The comment keeps the thread's id.
    */
-  async askAgent(groupId: string, systemId: string, input: { commentId?: unknown; text?: unknown }, by: DesignAuthor): Promise<{ threadId: string; agent: string }> {
+  async askAgent(groupId: string, systemId: string, input: { commentId?: unknown; text?: unknown }, by: DesignAuthor): Promise<{ threadId: string; agent: string; agentId: string }> {
     if (!this.startThread) throw new CatervasError(404, "This Catervas cannot send the request to an agent.");
     const system = this.systemRow(groupId, systemId);
     const agent = this.chatAgent(groupId);
@@ -1150,40 +1459,82 @@ export class DesignSystem {
     }
     const thread = await this.startThread(agent.id, title, description);
     if (comment) this.putComment(groupId, systemId, { ...comment, threadId: thread });
-    return { threadId: thread, agent: agent.name };
+    return { threadId: thread, agent: agent.name, agentId: agent.id };
   }
 
-  /** The page the closed frame shows: one component, animation or mockup, with the values of its own design system. */
-  frameHtml(groupId: string, systemId: string, entryId: string, theme: string | undefined): string {
-    const entries = this.entries(groupId, systemId);
+  /**
+   * The page the closed frame shows: one component, animation or mockup, with the values of its own design system. With
+   * `still`, for an animation's card, nothing moves: the item is drawn once and held part of the way through. `example`
+   * draws one example of a component, and `bare` puts no room around it, as on a canvas. `version` shows an earlier one.
+   */
+  async frameHtml(groupId: string, systemId: string, entryId: string, theme: string | undefined, { still = false, example, bare = false, version }: { still?: boolean; example?: string; bare?: boolean; version?: number } = {}): Promise<string> {
+    let entries = this.entries(groupId, systemId);
+    // An earlier version shows with the values and the components of now, as it does when it comes back.
+    if (version !== undefined) {
+      const { section, now } = this.versionTarget(groupId, systemId, entryId);
+      const old = this.kept.at(groupId, systemId, entryId, version);
+      const shown: DesignEntry = { ...old, id: entryId, section, slug: slugOf(old.name) };
+      entries = now ? entries.map((each) => (each.id === entryId ? shown : each)) : [...entries, shown];
+    }
     const entry = entries.find((each) => each.id === entryId);
     if (!entry || !isCodeEntry(entry)) throw new CatervasError(404, "That preview is no longer in the design system.");
     const dark = theme === "dark";
-    const html = withAssets(typeof entry.data.html === "string" ? entry.data.html : "", entries);
-    const css = typeof entry.data.css === "string" ? entry.data.css : "";
+    const made = isReact(entry) ? reactFrame(entry, entries, example) : null;
+    const examples = made ? [] : examplesOf(entry.data);
+    const one = examples.filter((each) => each.name === example);
+    // The examples of a component in HTML show side by side with their names, as those in React do (designFrame.tsx).
+    const drawn =
+      examples.length === 0
+        ? entry.data.html
+        : one.length > 0
+          ? one[0]!.code
+          : examples.map((each) => `<figure class="ds-example">${each.code}<figcaption>${each.name.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</figcaption></figure>`).join("\n");
+    const html = made ? "" : withAssets(typeof drawn === "string" ? drawn : "", entries);
+    const css = made ? made.css : typeof entry.data.css === "string" ? entry.data.css : "";
     const js = typeof entry.data.js === "string" ? entry.data.js : "";
+    const styles = this.stylesOf(groupId, systemId);
+    // The project's rules come before the item's own, so that the item's own win.
+    let rules = css;
+    let fault: string | null = null;
+    try {
+      if (styles) rules = await stylesFor(styles, entries, `${made?.code ?? ""}\n${html}\n${js}`, css);
+    } catch (error) {
+      fault = (error as Error).message;
+    }
     const screen = entry.section === "mockups";
-    // The frame tells the screen how tall its content is, so a preview is as tall as what it shows, and passes on a
-    // failure of the script so that the screen can say so. Only a number or a short text leaves the frame.
-    const report = `(function(){var s=document.getElementById("ds-stage");function h(){try{parent.postMessage({dsFrame:"height",value:Math.ceil(s.getBoundingClientRect().height)},"*")}catch(e){}}if(window.ResizeObserver)new ResizeObserver(h).observe(s);addEventListener("load",h);h();addEventListener("error",function(e){try{parent.postMessage({dsFrame:"error",value:String(e.message||"The script failed.").slice(0,300)},"*")}catch(x){}})})();`;
+    // The frame tells the screen how tall and how wide its content is, so a preview is as large as what it shows, and
+    // passes on a failure of the script so that the screen can say so, and the colour of its page. Only a number or a short
+    // text leaves the frame.
+    // A component whose own CSS hides all of it on a narrow screen asks for a computer's width, so its card is not empty.
+    // CSS that gives the body room of its own makes the page taller than its stage. A screen fills its frame instead.
+    const tall = screen ? "s.getBoundingClientRect().height" : "Math.max(s.getBoundingClientRect().height,document.body.offsetHeight)";
+    const report = `(function(){var s=document.getElementById("ds-stage");function w(){var n=Math.ceil(Math.max(s.scrollWidth,document.documentElement.scrollWidth));if(innerWidth<${WIDE_FRAME}){var a=s.querySelectorAll("svg,img,input,textarea,button,canvas,a,p,span,b,h1,h2,h3,li,label"),i=0;while(i<a.length&&!a[i].getClientRects().length)i++;if(a.length&&i===a.length)n=${WIDE_FRAME}}return n}function h(){try{parent.postMessage({dsFrame:"width",value:w()},"*");parent.postMessage({dsFrame:"height",value:Math.ceil(${tall})},"*")}catch(e){}}function g(){try{var c=getComputedStyle(document.body).backgroundColor,t=getComputedStyle(document.documentElement).backgroundColor;parent.postMessage({dsFrame:"ground",value:c==="rgba(0, 0, 0, 0)"?t:c},"*")}catch(e){}}if(window.ResizeObserver)new ResizeObserver(h).observe(s);addEventListener("load",h);addEventListener("load",g);h();g();addEventListener("error",function(e){try{parent.postMessage({dsFrame:"error",value:String(e.message||"The script failed.").slice(0,300)},"*")}catch(x){}})})();`;
     return [
       "<!doctype html>",
-      `<html lang="en" data-theme="${dark ? "dark" : "light"}">`,
+      `<html lang="en" data-theme="${dark ? "dark" : "light"}"${styles && dark ? ' class="dark"' : ""}>`,
       "<head>",
       '<meta charset="utf-8">',
       '<meta name="viewport" content="width=device-width, initial-scale=1">',
       `<style>${styleText(designCss(entries))}
 html { color-scheme: ${dark ? "dark" : "light"}; }
 html, body { margin: 0; }
-body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparent; }
-#ds-stage { ${screen ? "min-height: 100vh;" : "display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 16px; padding: 24px; box-sizing: border-box;"} }
+@layer ds-frame { body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparent; } }
+${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#ds-stage { ${screen ? "min-height: 100vh;" : bare ? "display: flow-root;" : "display: flex; flex-wrap: wrap; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; box-sizing: border-box;"} }
+.ds-example { margin: 0; max-width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ds-example > figcaption { font: 500 11px/1.4 ui-sans-serif, system-ui, sans-serif; color: ${dark ? "#9aa1ab" : "#666d78"}; }
+.ds-failed { margin: 0; font: 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: ${dark ? "#ff9a9a" : "#a3202c"}; }
 </style>`,
-      css ? `<style>${styleText(css)}</style>` : "",
+      rules ? `<style>${styleText(rules)}</style>` : "",
       "</head>",
       "<body>",
-      `<div id="ds-stage">${html}</div>`,
+      `<div id="ds-stage"${typeof entry.data.width === "number" ? " data-wide" : ""}>${html}</div>`,
       `<script>${report}</script>`,
+      fault ? `<script>${scriptText(`parent.postMessage({dsFrame:"error",value:${JSON.stringify(fault.slice(0, 300))}},"*")`)}</script>` : "",
+      made ? `<script>${made.library}</script>` : "",
+      still ? `<script>${STILL_BEFORE}</script>` : "",
+      made ? `<script>${made.start}</script>` : "",
       js ? `<script>${scriptText(js)}</script>` : "",
+      still ? `<script>${STILL_AFTER}</script>` : "",
       "</body>",
       "</html>",
     ].join("\n");
@@ -1260,36 +1611,48 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
           replies: view.comments.filter((reply) => reply.parentId === comment.id).map((reply) => ({ by: reply.author, text: reply.text })),
         }));
     const full = (entry: DesignEntry) => {
-      const data = { ...entry.data };
+      const { parts, ...data } = entry.data;
+      const props = (parts as { props?: unknown } | undefined)?.props;
+      if (props) data.props = props;
       if (entry.section === "assets") {
         if (typeof data.dataUrl === "string") data.dataUrl = `(a file of ${Math.round(data.dataUrl.length / 1365)} KB)`;
         if (typeof data.svg === "string" && data.svg.length > 4000) data.svg = `${data.svg.slice(0, 4000)}… (cut)`;
       }
       return { id: entry.id, name: entry.name, variable: variableOf(entry), ...data, comments: commentsOn(entry.id) };
     };
+    const inShort = (entry: DesignEntry) => {
+      const { html: _html, react: _react, examples, parts: _parts, css: _css, js: _js, canvas, ...rest } = entry.data;
+      return compact({ id: entry.id, name: entry.name, ...rest, react: _react ? true : undefined, examples: examples ? examplesOf(entry.data).map((each) => each.name) : undefined, canvas: canvas ? "made of components on a canvas" : undefined, characters: codeLength(entry), comments: commentsOn(entry.id) });
+    };
     const system = { id: row.id, name: row.name };
     if (typeof args.item === "string" && args.item.trim() !== "") {
       const section = args.section === undefined || args.section === null || args.section === "" ? undefined : sectionOf(args.section);
-      const entry = this.findEntry(groupId, systemId, args.item, section);
-      return { system, open: link, section: SECTION_TITLES[entry.section], item: full(entry), ...others };
+      const { id } = this.findEntry(groupId, systemId, args.item, section);
+      // From the view, which has only the places of the files that came with the item.
+      const entry = view.entries.find((each) => each.id === id)!;
+      return { system, open: link, section: SECTION_TITLES[entry.section], item: full(entry), ...(agreed([entry]) && { nextStep: BUILD_STEP }), ...others };
     }
     if (args.section !== undefined && args.section !== null && args.section !== "") {
       const section = sectionOf(args.section);
       const kept = view.sections[section];
+      const listed = view.entries.filter((entry) => entry.section === section);
+      // The code of a whole section can be longer than an answer an agent can read. Then it is a list with sizes.
+      const long = listed.reduce((sum, entry) => sum + codeLength(entry), 0) > SECTION_CODE_MAX;
       return {
         system,
         open: link,
         section: SECTION_TITLES[section],
         notes: kept.notes,
-        ...(FORM_SECTIONS.includes(section) ? { fields: kept.data } : { items: view.entries.filter((entry) => entry.section === section).map(full) }),
+        ...(FORM_SECTIONS.includes(section) ? { fields: kept.data } : { items: long ? listed.map((entry) => (isCodeEntry(entry) ? inShort(entry) : full(entry))) : listed.map(full) }),
         comments: commentsOn(`section:${section}`),
+        ...((long || agreed(listed)) && { nextStep: [long && LONG_STEP, agreed(listed) && BUILD_STEP].filter(Boolean).join(" ") }),
         ...others,
       };
     }
     // Everything in short: the values of every token, the components by name, and what is still empty.
     const short = (entry: DesignEntry) => {
       if (isCodeEntry(entry)) {
-        return compact({ id: entry.id, name: entry.name, description: entry.data.description, canvas: entry.data.canvas ? "made of components on a canvas" : undefined });
+        return compact({ id: entry.id, name: entry.name, state: entry.data.state, description: entry.data.description, react: isReact(entry) ? true : undefined, examples: isReact(entry) ? examplesOf(entry.data).map((each) => each.name) : undefined, canvas: entry.data.canvas ? "made of components on a canvas" : undefined });
       }
       if (entry.section === "assets") return compact({ id: entry.id, name: entry.name, kind: entry.data.kind, usage: entry.data.usage, variable: variableOf(entry) });
       return { id: entry.id, name: entry.name, variable: variableOf(entry), ...entry.data };
@@ -1303,7 +1666,7 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
           compact({
             title: SECTION_TITLES[section],
             notes: kept.notes,
-            ...(FORM_SECTIONS.includes(section) ? { fields: Object.keys(kept.data).length > 0 ? kept.data : undefined } : { items: items.map(short) }),
+            ...(FORM_SECTIONS.includes(section) ? { fields: Object.keys(kept.data).length > 0 ? fieldsInShort(kept.data) : undefined } : { items: items.map(short) }),
           }),
         ];
       }),
@@ -1332,6 +1695,7 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
     const removed: string[] = [];
     const problems: string[] = [];
     const savedIds: string[] = [];
+    const approvalEnded: string[] = [];
     if (args.notes !== undefined || args.fields !== undefined) {
       let fields = args.fields === undefined ? undefined : fieldsFromAgent(args.fields);
       // The Overview's name is the design system's own name. A name that another design system has is left out, and
@@ -1362,7 +1726,9 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
           }
           const { name, rename, id, ...rest } = item as Record<string, unknown>;
           try {
+            const approved = section === "mockups" ? new Set(this.entries(groupId, systemId).filter((each) => each.data.state === "approved").map((each) => each.id)) : null;
             const entry = this.saveEntry(groupId, systemId, section, { id, name, rename, data: dataFromAgent(section, rest, groupId, systemId, this) }, by);
+            if (approved?.has(entry.id) && entry.data.state === "proposal") approvalEnded.push(entry.name);
             saved.push(entry.name);
             savedIds.push(entry.id);
           } catch (error) {
@@ -1374,7 +1740,7 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
       for (const name of Array.isArray(args.remove) ? (args.remove as unknown[]) : [args.remove]) {
         try {
           const entry = this.findEntry(groupId, systemId, String(name), section);
-          this.deleteEntry(groupId, systemId, entry.id);
+          this.deleteEntry(groupId, systemId, entry.id, by);
           removed.push(entry.name);
         } catch (error) {
           problems.push((error as Error).message);
@@ -1384,12 +1750,32 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
     if (saved.length === 0 && removed.length === 0 && problems.length === 0) {
       problems.push("Nothing to write: give notes, fields, items or remove.");
     }
-    const view = this.view(groupId, systemId);
+    const view = this.whole(groupId, systemId);
     const empty = emptySections(view);
     const link = openLink(groupId, systemId, view.system.name);
     const speeds = speedsMissing(view);
     // Movements in the code just saved whose time or easing is not a speed or an easing of this design system.
-    const outside = view.entries.filter((entry) => savedIds.includes(entry.id) && isCodeEntry(entry)).flatMap((entry) => motionOutside(entry, view.entries).map((line) => `${entry.name}: ${line}`));
+    const code = view.entries.filter((entry) => savedIds.includes(entry.id) && isCodeEntry(entry));
+    const outside = code.flatMap((entry) => motionOutside(entry, view.entries).map((line) => `${entry.name}: ${line}`));
+    // Names that are not there, which show as black or as nothing, and colours and fonts written out (design-system-check.ts).
+    const unknown = code.flatMap((entry) => {
+      const names = unknownNames(entry, view.entries, this.stylesOf(groupId, systemId));
+      return names.length > 0 ? [`${entry.name}: ${names.join(", ")}`] : [];
+    });
+    const values = code.flatMap((entry) => outsideLine(entry, view.entries) ?? []);
+    const styles = section === "overview" && args.fields !== null && typeof args.fields === "object" ? (args.fields as Record<string, unknown>).styles : undefined;
+    // A file that is a component here already needs no word: every item shows the component.
+    const have = new Set(view.entries.filter((each) => each.section === "components").map((each) => (each.data.files as Record<string, string> | undefined)?.react));
+    const taken = code.flatMap((entry) => {
+      const mine = (args.items as unknown[]).some((item) => item !== null && typeof item === "object" && (item as Record<string, unknown>).modules && String((item as Record<string, unknown>).rename ?? (item as Record<string, unknown>).name).trim().toLowerCase() === entry.name.toLowerCase());
+      const came = mine ? (modulesIn(entry.data)?.files ?? []).map((file) => file.path).filter((file) => !have.has(file)) : [];
+      return came.length > 0 ? [`${entry.name}: ${came.join(", ")}`] : [];
+    });
+    const bare = this.stylesOf(groupId, systemId) === "" ? code.flatMap((entry) => {
+      const words = classesWithoutRules([entry.data.html, entry.data.react, ...examplesOf(entry.data).map((each) => each.code)].join("\n"), String(entry.data.css ?? ""));
+      return words.length > 0 ? [`${entry.name}: ${words.slice(0, 12).join(", ")}${words.length > 12 ? ` and ${words.length - 12} more` : ""}`] : [];
+    }) : [];
+    const notLoaded = [...(typeof styles === "string" ? sheetOf(styles).notLoaded : []), ...(taken.length > 0 ? code.flatMap((entry) => missingPackages(entry, view.entries)) : [])];
     return compact({
       system: view.system,
       created: created ? `A new design system "${view.system.name}" was made for this.` : undefined,
@@ -1398,14 +1784,71 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
       removed,
       problems,
       motionOutside: outside,
+      unknownNames: unknown,
+      outsideDesign: values,
+      approvalEnded,
+      filesTaken: taken.length > 0 ? taken : undefined,
+      classesWithoutRules: bare.length > 0 ? bare : undefined,
+      notLoaded: notLoaded.length > 0 ? notLoaded : undefined,
       emptySections: empty,
       open: link,
-      nextStep: `${outside.length > 0 ? `${MOTION_OUTSIDE_STEP} ` : ""}${
+      nextStep: `${taken.length > 0 ? `${TAKEN_STEP} ` : ""}${bare.length > 0 ? `${BARE_STEP} ` : ""}${notLoaded.length > 0 ? `${NOT_LOADED_STEP} ` : ""}${outside.length > 0 ? `${MOTION_OUTSIDE_STEP} ` : ""}${unknown.length > 0 ? `${UNKNOWN_STEP} ` : ""}${values.length > 0 ? `${OUTSIDE_STEP} ` : ""}${approvalEnded.length > 0 ? `${APPROVAL_STEP} ` : ""}${
         empty.length > 0
           ? `When the person asked you to create the design system, fill each section in emptySections too: ${empty.join(", ")}. Make Animations and Mockups as code, and give Assets the logo as SVG.${speeds ? ` ${SPEEDS_STEP}` : ""} Give each call system "${systemId}". Then give the person the Markdown link in open, so that they can see the design system in their dashboard.`
           : `${speeds ? `${SPEEDS_STEP} ` : ""}When you finish, give the person the Markdown link in open, so that they can see the design system in their dashboard.`
       }`,
     });
+  }
+
+  /** artifact_versions on a design system: the versions of an item or a section, one of them, or its return. */
+  versionsForAgent(groupId: string, agentName: string, args: { system: string; item?: unknown; section?: unknown; version?: number; restore?: number }): Record<string, unknown> {
+    const { system: systemId, version, restore } = args;
+    const system = this.systemRow(groupId, systemId);
+    const section = given(args.section) ? sectionOf(args.section) : undefined;
+    const open = openLink(groupId, systemId, system.name).link;
+    const gone = this.kept.deleted(groupId, systemId);
+    if (!given(args.item) && section === undefined) {
+      if (version !== undefined || restore !== undefined) throw new CatervasError(400, 'Each item of a design system has versions of its own. Give "item", its name, or "section" for the notes and fields of a section.');
+      return {
+        deletedItems: gone.map((each) => ({ id: each.id, name: each.name, section: SECTION_TITLES[sectionOf(each.section)], by: each.deletedBy, at: new Date(each.deletedAt).toISOString(), version: each.version })),
+        message: 'Each item of a design system has versions of its own: give "item", its name, or "section" for the notes and fields of a section. To bring a deleted item back, give "item" and "restore" with its version.',
+        open,
+      };
+    }
+    let target: string;
+    let name: string;
+    if (given(args.item)) {
+      const wanted = String(args.item).trim().toLowerCase();
+      // An item that is there comes before a deleted one of the same name.
+      const back = gone.find((each) => each.id === String(args.item).trim() || (each.name.toLowerCase() === wanted && (section === undefined || each.section === section)));
+      let found: { id: string; name: string } | undefined;
+      try {
+        found = this.findEntry(groupId, systemId, String(args.item), section);
+      } catch (error) {
+        if (!back || !(error instanceof CatervasError) || error.status !== 404) throw error;
+        found = back;
+      }
+      ({ id: target, name } = found);
+    } else {
+      target = `section:${section}`;
+      name = SECTION_TITLES[section!];
+    }
+    if (restore !== undefined) {
+      const back = this.restoreVersion(groupId, systemId, target, restore, { name: agentName, agent: true });
+      const [now] = this.versions(groupId, systemId, target);
+      return { item: back?.name ?? name, version: now?.number, message: `Version ${restore} is back, as a new version. The versions after it stay.`, open };
+    }
+    if (version !== undefined) {
+      const { parts: _parts, ...content } = this.kept.at(groupId, systemId, target, version).data;
+      if (typeof content.dataUrl === "string") content.dataUrl = "(a file)";
+      if (content.modules) content.modules = modulesIn(content)!.files.map((file) => file.path);
+      return { item: name, version, content, message: 'This is an earlier version. "restore" brings it back.' };
+    }
+    return {
+      item: name,
+      versions: this.versions(groupId, systemId, target).map((each) => compact({ version: each.number, current: each.current ? true : undefined, by: each.changedBy, at: new Date(each.changedAt).toISOString(), changed: each.changed, value: each.data })),
+      open,
+    };
   }
 
   /** comment_on_design_system: a comment, a reply, or a reply that closes what it answers. */
@@ -1439,14 +1882,15 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
     const name = this.systemRow(groupId, systemId).name;
     return compact({ comment: made?.id, closed: closed ? replyTo : undefined, open: openLink(groupId, systemId, name).link });
   }
-
-  /** The design system that holds an entry, for the frame's route. */
-  systemOfEntry(groupId: string, entryId: string): string {
-    const systemId = this.store.designSystemOfEntry(groupId, entryId);
-    if (systemId === null) throw new CatervasError(404, "That preview is no longer in the design system.");
-    return systemId;
-  }
 }
+
+const given = (value: unknown): boolean => typeof value === "string" && value.trim() !== "";
+
+/** A section's notes beside its fields, as its versions hold them. */
+const sectionData = (notes: string, data: Record<string, unknown>): Record<string, unknown> => (notes === "" ? { ...data } : { ...data, notes });
+
+/** Whether what an item holds is too long for a list of versions: code, a style sheet or a file. */
+const isLong = (each: DesignContent): boolean => each.section === "assets" || typeof each.data.styles === "string" || isCodeEntry({ section: sectionOf(each.section), data: each.data });
 
 /** The address of the library's cards in the dashboard. */
 function libraryAddress(groupId: string): string {
@@ -1484,8 +1928,35 @@ function emptySections(view: DesignSystemView): string[] {
   ).map((section) => SECTION_TITLES[section]);
 }
 
+const LONG_STEP = "The code of this section is too long for one answer, so each item comes with its size in characters. Read the code one item at a time with item.";
+/** Whether a person approved a mockup that nobody built yet. */
+const agreed = (entries: DesignEntry[]): boolean => entries.some((entry) => entry.section === "mockups" && entry.data.state === "approved");
+/** Without it, a real agent built an approved screen and left it "approved", so nobody saw that the product has it. */
+const BUILD_STEP =
+  'When you build an approved mockup, copy its code into the project and add only what the screen needs to work. Then write the mockup again with state "built" and files that name the screen in the project, such as {"react": "src/screens/Orders.tsx"}, so that the design system shows what the product has.';
 const MOTION_OUTSIDE_STEP =
   "The movements in motionOutside use a time or an easing that is not a speed or an easing of this design system. Change them to var(--ds-motion-NAME) and var(--ds-ease-NAME), or add the value to Animations as a speed or an easing first and use its variable, then write the item again.";
+const TAKEN_STEP =
+  "The files in filesTaken came with the item, because its code imports them. When one of them is a component that people see, save it in Components too: then every mockup shows that one, and a change to it reaches all of them.";
+const BARE_STEP =
+  'The Tailwind classes in classesWithoutRules do nothing yet, because this design system has no style sheet. Give the project\'s own in the fields of overview: styles with @import "tailwindcss", or files {"styles": "src/index.css"}.';
+const NOT_LOADED_STEP =
+  "The previews cannot load what is in notLoaded, because the frame has no packages and no internet. Where an item needs the rules of a style sheet, write them in the css of the item. Give a font as an asset. A part that uses a package that is not there says so in the preview: when people see that part, write it without the package.";
+const UNKNOWN_STEP =
+  'The names in unknownNames are not in this design system, so the preview shows black or nothing there. Use a name that it has, or add the item first, then write the code again. When a name comes from the project\'s own style sheet, give that file in the fields of overview: files {"styles": "src/index.css"}.';
+const OUTSIDE_STEP =
+  "The values in outsideDesign are written out and are not in this design system. Use its variables and text classes in their place. Add a value to the design system only when the design needs it.";
+const APPROVAL_STEP =
+  "The mockups in approvalEnded were approved by a person before this change, so they are proposals again. Tell the person, so that they can approve them again.";
+
+/** The most code, in characters, that the answer about one section holds. */
+const SECTION_CODE_MAX = 40_000;
+
+/** How long an item's code is, in characters. */
+function codeLength(entry: DesignEntry): number {
+  return examplesOf(entry.data).reduce((sum, each) => sum + each.code.length, 0) + ["html", "react", "css", "js"].reduce((sum, part) => sum + (typeof entry.data[part] === "string" ? (entry.data[part] as string).length : 0), 0);
+}
+
 const EASE_WORDS = new Set(["ease", "ease-in", "ease-out", "ease-in-out", "linear", "step-start", "step-end"]);
 
 /**
@@ -1496,20 +1967,19 @@ export function motionOutside(entry: DesignEntry, entries: DesignEntry[]): strin
   const speeds = new Set(entries.filter((each) => motionKindOf(each) === "speed").map((each) => String(each.data.value).trim().toLowerCase()));
   const easings = new Set(entries.filter((each) => motionKindOf(each) === "easing").map((each) => String(each.data.value).replace(/\s+/g, "").toLowerCase()));
   const html = typeof entry.data.html === "string" ? entry.data.html : "";
-  const code = [
+  const code = withoutComments([
     typeof entry.data.css === "string" ? entry.data.css : "",
-    ...[...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]),
+    ...[...html.matchAll(/<style[^>]*(?:>([\s\S]*?)(?:<\/style>|$)|$)/gi)].map((match) => match[1] ?? ""),
     ...[...html.matchAll(/style\s*=\s*(["'])([\s\S]*?)\1/gi)].map((match) => match[2]),
   ]
-    .join(";\n")
-    .replace(/\/\*[\s\S]*?\*\//g, "");
+    .join(";\n"));
   const found: string[] = [];
   for (const match of code.matchAll(/(?<![\w-])(transition|animation)(-duration|-delay|-timing-function)?\s*:\s*([^;{}]+)/gi)) {
     const value = match[3]!.trim();
     if (value === "none") continue;
-    const rest = value.replace(/var\(\s*--[\w-]+\s*(?:,[^)]*)?\)/g, " ");
-    const times = (rest.match(/(?<![\w.-])\d*\.?\d+m?s\b/g) ?? []).filter((time) => !/^0?\.?0*m?s$/.test(time) && !speeds.has(time.toLowerCase()));
-    const curves = [...(rest.match(/(?:cubic-bezier|steps|linear)\([^)]*\)/gi) ?? []), ...rest.split(/[\s,]+/).filter((word) => EASE_WORDS.has(word.toLowerCase()))].filter(
+    const rest = value.replace(/var\(\s*--[\w-]+\s*(?:,(?:(?!var\()[^)])*)?\)/gi, " ");
+    const times = (rest.match(/(?<![\w.-])(?:\d+(?:\.\d+)?|\.\d+)m?s\b/g) ?? []).filter((time) => !/^0?\.?0*m?s$/.test(time) && !speeds.has(time.toLowerCase()));
+    const curves = [...(rest.match(/(?:cubic-bezier|steps|linear)\([^()]*\)/gi) ?? []), ...rest.split(/[\s,]+/).filter((word) => EASE_WORDS.has(word.toLowerCase()))].filter(
       (curve) => !easings.has(curve.replace(/\s+/g, "").toLowerCase()),
     );
     const off = [...times, ...curves];
@@ -1523,8 +1993,16 @@ export function motionOutside(entry: DesignEntry, entries: DesignEntry[]): strin
  * also write it, become the asset's own data address, so that the picture shows inside the closed frame.
  */
 export function withAssets(html: string, entries: DesignEntry[]): string {
-  return html.replace(/\bsrc=(["'])\s*(?:asset:|var\(\s*--ds-asset-)([a-z0-9-]+)\s*\)?\s*\1/gi, (whole, quote: string, slug: string) => {
-    const asset = entries.find((entry) => entry.section === "assets" && entry.slug === slug.toLowerCase());
+  return html.replace(/\bsrc=(["'])([^"']*)\1/gi, (whole, quote: string, value: string) => {
+    // The parts are taken one after the other. One pattern for all of it tried each space again for each other one.
+    const words = value.trim();
+    const start = /^(?:asset:|var\(\s*--ds-asset-)/i.exec(words);
+    if (!start) return whole;
+    const name = words.slice(start[0].length).replace(/\)$/, "").trim();
+    if (name === "" || name.includes(")")) return whole;
+    // The asset's own name works too: "asset:Logo mark" is the asset "Logo mark".
+    const slug = slugOf(name);
+    const asset = entries.find((entry) => entry.section === "assets" && entry.slug === slug);
     if (!asset) return whole;
     const address = typeof asset.data.svg === "string" && asset.data.svg.trim() !== "" ? svgAddress(asset.data.svg) : typeof asset.data.dataUrl === "string" ? asset.data.dataUrl : null;
     return address ? `src=${quote}${address}${quote}` : whole;
@@ -1590,6 +2068,11 @@ function renamed(value: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value).map(([key, each]) => [AGENT_NAMES[key] ?? key, each]));
 }
 
+/** A form's fields for the short answer. The style sheet can be long, so only its length is there. */
+function fieldsInShort(fields: Record<string, unknown>): Record<string, unknown> {
+  return typeof fields.styles === "string" && fields.styles !== "" ? { ...fields, styles: `${fields.styles.length} characters. Read section overview for them.` } : fields;
+}
+
 function fieldsFromAgent(value: unknown): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   return renamed(value as Record<string, unknown>);
@@ -1607,6 +2090,7 @@ function dataFromAgent(section: DesignSection, value: Record<string, unknown>, g
     const value = data.kind === "speed" ? (data.duration ?? data.time) : data.easing;
     if (value !== undefined) data.value = value;
   }
+  if (section === "strokes") Object.assign(data, strokeColours(data, system.entries(groupId, systemId)));
   if (section === "mockups" && data.canvas && typeof data.canvas === "object") {
     const canvas = data.canvas as { placed?: unknown };
     if (Array.isArray(canvas.placed)) {
@@ -1619,4 +2103,24 @@ function dataFromAgent(section: DesignSection, value: Record<string, unknown>, g
     }
   }
   return data;
+}
+
+/** A stroke's colours, where an agent gave the name of a colour of the design system, such as "Line", in place of its value. */
+function strokeColours(data: Record<string, unknown>, entries: DesignEntry[]): Record<string, unknown> {
+  const colours = entries.filter((entry) => entry.section === "colours");
+  const named = (value: unknown) => {
+    const words = typeof value === "string" ? value.trim().replace(/^var\(\s*--ds-color-([\w-]+)\s*\)$/, "$1") : "";
+    return words === "" ? undefined : colours.find((entry) => entry.name.toLowerCase() === words.toLowerCase() || entry.slug === words.toLowerCase());
+  };
+  const out: Record<string, unknown> = {};
+  const colour = named(data.colour);
+  if (colour) {
+    out.colour = colour.data.light;
+    // "Line (dark)" is no colour of CSS. It means the dark value of the same colour.
+    const dark = typeof data.dark === "string" ? data.dark.trim() : "";
+    if (dark === "" || (/\s/.test(dark) && !/^[\w-]+\(.*\)$/.test(dark))) out.dark = colour.data.dark ?? null;
+  }
+  const dark = named(data.dark);
+  if (dark) out.dark = dark === colour ? (dark.data.dark ?? dark.data.light) : dark.data.light;
+  return out;
 }

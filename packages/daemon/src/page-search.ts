@@ -7,6 +7,9 @@
  * spent on it.
  */
 
+import { markdownHeading } from "@catervas/core";
+import { atOnce } from "./asker.js";
+
 /** One part of a page: a heading and everything under it until the next heading of the same or a higher level. */
 export interface PageSection {
   /** Counted from 1 in the order the headings appear. */
@@ -25,7 +28,8 @@ export const WHOLE_PAGE_LIMIT = 40_000;
 /** The most pages a search answers with, and the most lines it quotes from each. */
 export const SEARCH_LIMITS = { results: 10, most: 25, snippets: 3, snippet: 220, words: 12 } as const;
 
-const HEADING = /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/;
+/** A heading as Markdown writes it, with up to three spaces before it. */
+const headingAt = (line: string) => markdownHeading(line.replace(/^ {1,3}(?=#)/, ""));
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
 /** A page's lines, each with where it starts and whether it sits inside a fenced code block. */
@@ -59,13 +63,17 @@ export function sectionsOf(markdown: string): PageSection[] {
   const found: Omit<PageSection, "end">[] = [];
   for (const line of lines(markdown)) {
     if (line.fenced) continue;
-    const match = HEADING.exec(line.text);
-    if (match) found.push({ number: found.length + 1, heading: plainHeading(match[2]!), level: match[1]!.length, start: line.at });
+    const match = headingAt(line.text);
+    if (match) found.push({ number: found.length + 1, heading: plainHeading(match.text), level: match.level, start: line.at });
   }
-  return found.map((section, index) => {
-    const next = found.slice(index + 1).find((later) => later.level <= section.level);
-    return { ...section, end: next ? next.start : markdown.length };
-  });
+  // Backwards, with the last start of each level, so that a page of very many headings is read one time.
+  const starts = Array<number>(7).fill(markdown.length);
+  const ended: PageSection[] = [];
+  for (const section of found.reverse()) {
+    ended.push({ ...section, end: Math.min(...starts.slice(0, section.level + 1)) });
+    starts[section.level] = section.start;
+  }
+  return ended.reverse();
 }
 
 /** A page's headings as an agent is shown them to pick one: number, heading, level and size. */
@@ -98,12 +106,12 @@ export function findSection(markdown: string, wanted: string | number): { sectio
     }
     found = starting[0]!;
   }
-  return { section: found, markdown: markdown.slice(found.start, found.end).replace(/\s+$/, "") };
+  return { section: found, markdown: markdown.slice(found.start, found.end).trimEnd() };
 }
 
 /** The words of a search, in lower case, without repeats: letters and digits of any language. */
 export function searchWords(query: string): string[] {
-  const words = (query.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).map((word) => word.replace(/['’-]+$/, ""));
+  const words = (query.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).map((word) => word.replace(/(?<!['’-])['’-]+$/, ""));
   return [...new Set(words.filter((word) => word !== ""))].slice(0, SEARCH_LIMITS.words);
 }
 
@@ -149,17 +157,22 @@ function quote(text: string, words: string[]): string {
  * counts for more than one in its text, and a page whose lines hold several of the words together comes before one
  * where they are scattered. A word matches the start of a word in the page, so "invoice" finds "invoices".
  */
-export function searchPages(pages: SearchablePage[], query: string): { words: string[]; found: PageFound[] } {
+export function searchPages(pages: Iterable<SearchablePage>, query: string): { words: string[]; found: PageFound[] } {
+  return atOnce(searchSteps(pages, query));
+}
+
+/** The same search, one page for each step. A null is a step without a page. */
+export function* searchSteps(pages: Iterable<SearchablePage | null>, query: string): Generator<undefined, { words: string[]; found: PageFound[] }> {
   const words = searchWords(query);
   if (words.length === 0) return { words, found: [] };
   const pattern = (word: string) => new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "iu");
   const patterns = words.map(pattern);
   const found: PageFound[] = [];
   for (const page of pages) {
+    yield;
+    if (page === null) continue;
     const inName = patterns.map((each) => each.test(page.name) || each.test(page.path));
-    const sections = sectionsOf(page.markdown);
-    const heading = (at: number) => [...sections].reverse().find((each) => each.start <= at && at < each.end)?.heading ?? null;
-    const hits: { section: string | null; text: string; count: number }[] = [];
+    const hits: { at: number; text: string; count: number }[] = [];
     const inText = words.map(() => false);
     for (const line of lines(page.markdown)) {
       if (line.text.trim() === "") continue;
@@ -170,25 +183,94 @@ export function searchPages(pages: SearchablePage[], query: string): { words: st
         if (hit) inText[index] = true;
       });
       // A heading counts, but is not quoted: the lines under it are, with the heading named beside them.
-      if (!line.fenced && HEADING.test(line.text)) continue;
-      hits.push({ section: heading(line.at), text: line.text, count });
+      if (!line.fenced && headingAt(line.text) !== null) continue;
+      hits.push({ at: line.at, text: line.text, count });
     }
     const matched = words.filter((_, index) => inName[index] || inText[index]).length;
     if (matched === 0) continue;
     hits.sort((a, b) => b.count - a.count);
     const best = hits[0]?.count ?? 0;
+    // Only for the lines that are quoted: a page can hold very many lines and very many headings.
+    const sections = sectionsOf(page.markdown);
+    const heading = (at: number) => sections.filter((each) => each.start <= at && at < each.end).at(-1)?.heading ?? null;
     const score = matched * 100 + inName.filter(Boolean).length * 30 + best * 10 + Math.min(hits.length, 10);
     found.push({
       id: page.id,
       name: page.name,
       path: page.path,
       matched,
-      lines: hits.slice(0, SEARCH_LIMITS.snippets).map(({ section, text }) => ({ section, text: quote(text, words) })),
+      lines: hits.slice(0, SEARCH_LIMITS.snippets).map(({ at, text }) => ({ section: heading(at), text: quote(text, words) })),
       score,
     });
   }
   found.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
   return { words, found };
+}
+
+/** Whether a line only divides the head of a table from its rows, such as "| --- | :---: |". */
+const dividesTable = (line: string) => line.includes("|") && line.includes("--") && /^[\s:|-]+$/.test(line);
+
+/**
+ * A text with each run of spaces inside a line as one space, no spaces at the ends of lines and short lines under the
+ * heads of tables, and where in the text each character came from. Line breaks and the spaces that start a line stay,
+ * because they carry meaning.
+ */
+function withoutFilling(text: string): { flat: string; from: number[]; to: number[] } {
+  let flat = "";
+  const from: number[] = [];
+  const to: number[] = [];
+  let lineStart = 0;
+  for (const line of text.split("\n")) {
+    if (lineStart > 0) {
+      flat += "\n";
+      from.push(lineStart - 1);
+      to.push(lineStart);
+    }
+    const rule = dividesTable(line);
+    for (const part of line.trimEnd().matchAll(rule ? /^\s+|\s+|-+|[^\s-]/g : /^\s+|\s+|\S/gu)) {
+      const start = lineStart + part.index;
+      const end = start + part[0].length;
+      const put = part.index > 0 && /^\s/.test(part[0]) ? " " : rule && part[0].startsWith("-") ? "-" : part[0];
+      for (let at = 0; at < put.length; at++) {
+        flat += put[at];
+        from.push(put.length === part[0].length ? start + at : start);
+        to.push(put.length === part[0].length ? start + at + 1 : end);
+      }
+    }
+    lineStart += line.length + 1;
+  }
+  return { flat, from, to };
+}
+
+/**
+ * Where a passage is, letter for letter or, when it is not there so, with other spaces inside its lines. Catervas fills
+ * the columns of a table with spaces, and an agent that names a row seldom copies them. "many" when it is there more
+ * than once, null when it is not there.
+ */
+export function placeOfPassage(markdown: string, find: string): { start: number; end: number } | "many" | null {
+  const exact = markdown.indexOf(find);
+  if (exact >= 0) return markdown.indexOf(find, exact + 1) >= 0 ? "many" : { start: exact, end: exact + find.length };
+  const wanted = withoutFilling(find.trim()).flat;
+  if (wanted === "") return null;
+  const page = withoutFilling(markdown);
+  const at = page.flat.indexOf(wanted);
+  if (at < 0) return null;
+  if (page.flat.indexOf(wanted, at + 1) >= 0) return "many";
+  return { start: page.from[at]!, end: page.to[at + wanted.length - 1]! };
+}
+
+/** A page with the passage at `place` replaced. A passage found with other spaces was found without the blanks around it. */
+export function withPassage(markdown: string, place: { start: number; end: number }, find: string, replace: string): string {
+  let { start, end } = place;
+  let text = replace;
+  if (markdown.slice(start, end) !== find) {
+    const [before, after] = [find.slice(0, find.length - find.trimStart().length), find.slice(find.trimEnd().length)];
+    if (before !== "" && markdown.slice(0, start).endsWith(before)) start -= before.length;
+    else if (text.startsWith(before)) text = text.slice(before.length);
+    if (after !== "" && markdown.startsWith(after, end)) end += after.length;
+    else if (text.endsWith(after)) text = text.slice(0, text.length - after.length);
+  }
+  return markdown.slice(0, start) + text + markdown.slice(end);
 }
 
 /**
@@ -250,9 +332,9 @@ export function holdsNothing(markdown: string): boolean {
 export function useWhenOf(markdown: string): string | null {
   const first = markdown.split("\n").find((line) => line.trim() !== "");
   if (first === undefined) return null;
-  const match = /^\s*(?:>\s*)?(?:\*\*|__|\*|_)?use when(?:\*\*|__|\*|_)?\s*[:：]\s*(?:\*\*|__|\*|_)?\s*(.+?)\s*$/i.exec(first);
+  const match = /^\s*(?:>\s*)?(?:\*\*|__|\*|_)?use when(?:\*\*|__|\*|_)?\s*[:：](.+)$/i.exec(first);
   if (!match) return null;
-  const words = match[1]!.replace(/^(\*\*|__|\*|_)+|(\*\*|__|\*|_)+$/g, "").trim();
+  const words = match[1]!.replace(/^[*_\s]+|(?<![*_\s])[*_\s]+$/g, "").trim();
   return words === "" ? null : words;
 }
 
@@ -267,7 +349,7 @@ export interface PageTextHit {
   kind?: "design_system" | "sheet";
 }
 
-/** The most pages the command bar's search answers with (card kcard_c288074ce2). */
+/** The most pages the command bar's search answers with. */
 export const PAGE_TEXT_HITS = 8;
 
 /** What GET /api/groups/:id/pages/search answers: the best pages of a search, each with one line to show. */

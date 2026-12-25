@@ -62,12 +62,15 @@ export async function runChecks(
   }
 
   if (github.available) add("ok", "GitHub sign-in is set up.");
+  else if (github.asksFirst) add("ok", "GitHub sign-in goes through catervas.com when you press Connect GitHub.");
   else add("note", "GitHub sign-in has no app of your own yet. Catervas shows the steps for one the first time you press Connect GitHub.");
 
   const link = discord.status();
   if (link.state === "on") add("ok", `Discord is connected, in the server ${link.serverName}.`);
   else if (link.state === "waiting") {
     add("note", "The Discord bot is connected but has not been invited into a server yet.");
+  } else if (link.state === "confirming") {
+    add("note", `The Discord bot is in the server ${link.serverName}, but it obeys nobody until you confirm the server's owner on the Discord page.`);
   } else if (link.problem) add("problem", `Discord is not connected: ${link.problem}`);
   else add("note", "Discord is not connected. It is optional, and is set up in the dashboard.");
   if (link.state === "on" && link.problem) add("problem", link.problem);
@@ -81,14 +84,6 @@ export async function runChecks(
   for (const agent of agents) {
     if (agent.state === "error") {
       add("problem", `${agent.name} stopped with a problem: ${agent.error ?? "no reason was recorded"}`);
-    }
-    for (const connector of agent.connectors) {
-      if (connector.missing.length > 0) {
-        add("note", `${agent.name}'s connector "${connector.name}" still needs a key.`);
-      }
-      if (connector.signedIn === false) {
-        add("note", `${agent.name} is not signed in to "${connector.name}".`);
-      }
     }
   }
   return findings;

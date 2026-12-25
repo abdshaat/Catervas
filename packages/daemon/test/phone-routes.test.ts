@@ -4,7 +4,8 @@ import { ROUTE_ACCESS } from "../src/access.js";
 import { PHONE_ROUTES, phoneRoute } from "../src/phones/phone-routes.js";
 import { boot, tempHome } from "./helpers.js";
 import { phoneCommands } from "../src/phones/phone-commands.js";
-import { TOOL_TEXT_LIMIT, phoneEvent, phoneLive } from "../src/phones/phone-views.js";
+import { askedInput } from "../src/manager-shared.js";
+import { TOOL_TEXT_LIMIT, phoneAgent, phoneAnswer, phoneEvent, phoneLive } from "../src/phones/phone-views.js";
 
 /* A phone controls agents from far away, so what it may ask is a short list, and everything else is refused. */
 describe("what a phone may ask", () => {
@@ -21,7 +22,6 @@ describe("what a phone may ask", () => {
       "GET /api/groups/:id/artifacts",
       "GET /api/groups/:id/artifacts/:artifact",
       "GET /api/groups/:id/jobs",
-      "GET /api/groups/:id/services",
       "GET /api/groups/:id/threads",
       "GET /api/harnesses",
       "POST /api/agents/:id/permissions/:permission",
@@ -36,10 +36,8 @@ describe("what a phone may ask", () => {
       "POST /api/agents/:id/sessions/:session/steer",
       "POST /api/agents/:id/start",
       "POST /api/agents/:id/stop",
-      "POST /api/groups/:id/services/:name/sign-in",
       "POST /api/jobs/:id/run",
       "POST /api/new-workspace",
-      "POST /api/services/signed-in",
       "PUT /api/agents/:id/sessions/:session/choice",
       "PUT /api/jobs/:id/switch",
     ]);
@@ -74,11 +72,6 @@ describe("what a phone may ask", () => {
     // Keys, and what a sign-in left behind, are for the computer only. So is everything that takes something away.
     ["POST", "/api/agents/ag_1/model-center/keys"],
     ["DELETE", "/api/agents/ag_1/claude-connectors/account"],
-    ["GET", "/api/connectors"],
-    ["POST", "/api/connectors"],
-    ["POST", "/api/groups/grp_1/connectors"],
-    ["PUT", "/api/groups/grp_1/connectors/notion/keys"],
-    ["DELETE", "/api/groups/grp_1/connectors/notion/sign-in"],
     ["PATCH", "/api/groups/grp_1"],
     ["DELETE", "/api/groups/grp_1"],
     ["POST", "/api/groups"],
@@ -86,7 +79,10 @@ describe("what a phone may ask", () => {
     ["PUT", "/api/items/page_1/content"],
     ["DELETE", "/api/items/page_1"],
     ["PUT", "/api/jobs/job_1"],
-    ["POST", "/api/groups/grp_1/services/../sign-in"],
+    // An app from before 25 December 2026 still asks for the services of a workspace, which left with the connectors.
+    ["GET", "/api/groups/grp_1/services"],
+    ["POST", "/api/groups/grp_1/services/notion/sign-in"],
+    ["POST", "/api/services/signed-in"],
     ["GET", "/api/agents/ag_1/terminal"],
     ["GET", "/api/stream"],
     ["GET", "/agent/ag_1/git"],
@@ -136,8 +132,32 @@ describe("what a phone is shown", () => {
     expect(phoneEvent(short)).toEqual(short);
   });
 
+  it("gets no raw report of the agent's program, and still its number", () => {
+    expect(phoneEvent(stored({ type: "raw", harness: "codex", payload: { folder: "/home/maya/private" } }))).toEqual(stored({ type: "raw", harness: "codex", payload: null }));
+  });
+
+  it("gets of a thread's record only what a list of threads needs", () => {
+    const record = { id: "ses_1", title: "Launch", live: true, resumable: true, createdAt: 1, lastActiveAt: 2, status: "done", waitingForResult: false };
+    const more = { pushed: true, pullRequest: { url: "x" }, job: { runId: "run_1", name: "Nightly" }, choices: { model: "opus" }, options: [{ id: "mode" }] };
+    expect(phoneAnswer("GET /api/agents/:id/sessions", [{ ...record, ...more }])).toEqual([record]);
+    expect(phoneAnswer("POST /api/agents/:id/sessions", { ...record, ...more })).toEqual({ id: "ses_1" });
+  });
+
+  it("gets with an approval what the call was given, and is told when that is only the start", () => {
+    const asked = (extra: object) => ({ harness: { id: "claude-code" }, pendingPermissions: [{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], askFirst: { kind: "person" }, ...extra }] }) as never;
+    const short = askedInput({ input: { file_path: "notes.md", content: "Hello" } });
+    expect(short).toEqual({ input: '{\n  "file_path": "notes.md",\n  "content": "Hello"\n}' });
+    expect(phoneAgent(asked(short)).pendingPermissions).toEqual([{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], ...short }]);
+    const long = askedInput({ input: { content: "x".repeat(50_000) } });
+    expect(long.input!.length).toBe(4_000);
+    expect(phoneAgent(asked(long)).pendingPermissions[0]).toMatchObject({ inputCut: true });
+    // A program that sends no input with its question, and a plan, which the thread shows whole.
+    expect(askedInput({})).toEqual({});
+    expect(askedInput({ input: { plan: "Do it" }, toolKind: "switch_mode" })).toEqual({});
+  });
+
   it("hears only the kinds of change its screens use", () => {
-    for (const type of ["members", "presence", "first-use", "spending", "chatgptConnectors", undefined]) expect(phoneLive({ type })).toBeNull();
+    for (const type of ["members", "presence", "first-use", "new-device", "spending", "chatgptConnectors", undefined]) expect(phoneLive({ type })).toBeNull();
     expect(phoneLive({ type: "removed", agentId: "ag_1", secret: "x" })).toEqual({ type: "removed", agentId: "ag_1" });
     // Of a sign-in, a page and the schedule it hears only that they changed.
     expect(phoneLive({ type: "claudeConnectors", agentId: "ag_1", account: "x" })).toEqual({ type: "plan", agentId: "ag_1" });
@@ -165,4 +185,32 @@ describe("the / menu of a phone", () => {
     expect(JSON.stringify(read)).not.toContain("ask");
     expect(read.model).toBeNull();
   });
+});
+
+it("grants a browser only the conversation operations of the main computer", async () => {
+  const routes = await import("../src/phones/phone-routes.js");
+  expect(routes).toHaveProperty("dashboardRoute");
+  const allowed = routes.dashboardRoute;
+  expect(allowed("GET", "/api/groups")).toBeTruthy();
+  expect(allowed("POST", "/api/agents/a/sessions/b/prompt")).toBeTruthy();
+  expect(allowed("POST", "/api/groups/g/services/mail/sign-in")).toBeNull();
+  expect(allowed("GET", "/api/agents/a/plan")).toBeNull();
+  expect(allowed("GET", "/api/groups/g/jobs")).toBeNull();
+  expect(allowed("GET", "/api/account")).toBeNull();
+});
+
+it("keeps the private workspace briefing out of remote messages and history", () => {
+  const stored = { seq: 1, ts: 1, sessionId: "s", event: { type: "message.delta" as const, role: "user" as const, text: "Check links\n\n<catervas-workspace>\nOnly the agent needs this\n</catervas-workspace>" } };
+  expect(phoneEvent(stored).event).toMatchObject({text:"Check links"});
+  expect(phoneLive({...stored,type:"event",agentId:"a"})?.event).toMatchObject({text:"Check links"});
+});
+
+it("restricts dashboard messages to text and decisions to their exact action", async () => {
+  const { dashboardBody } = await import("../src/phones/phone-routes.js");
+  const prompt = "POST /api/agents/:id/sessions/:session/prompt";
+  expect(dashboardBody(prompt, {text:"Hello"})).toBe(true);
+  expect(dashboardBody(prompt, {text:"Hello", files:["file"]})).toBe(false);
+  expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no"})).toBe(true);
+  expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no", remember:true})).toBe(false);
+  expect(dashboardBody("POST /api/agents/:id/sessions", {mode:"auto"})).toBe(false);
 });

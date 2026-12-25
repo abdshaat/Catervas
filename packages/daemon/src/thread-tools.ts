@@ -1,5 +1,6 @@
 import { readPersonQuestion, type ChatQuestion } from "@catervas/core";
 import { CatervasError } from "./errors.js";
+import { READS } from "./mcp-server.js";
 import { requestLine, stateLine, type Threads } from "./threads.js";
 
 /**
@@ -83,6 +84,7 @@ export const THREAD_TOOLS = [
   },
   {
     name: "read_requests",
+    annotations: READS,
     description: "Read this thread's requests with their states and results, and whether the thread is settled. Read it again after a long pause in the work.",
     inputSchema: { type: "object", properties: {} },
   },
@@ -167,7 +169,8 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
         const status = threads.reviewStatus(request);
         return requestLine(request) + (status ? ` · Context review: ${status}` : "");
       });
-      return `${lines.length === 0 ? "This thread has no requests yet." : lines.join("\n")}\n${stateLine(view.state)}`;
+      const others = view.otherPullRequests.map((pull) => `${pull.repo} PR ${pull.number} ${pull.state}`).join(", ");
+      return `${lines.length === 0 ? "This thread has no requests yet." : lines.join("\n")}${others && `\nPull requests of this thread that no request holds: ${others}.`}\n${stateLine(view.state)}`;
     }
     case "link_pull_request": {
       const request = threads.linkPullRequest(agentId, sessionId, text(args, "request"), text(args, "pull_request"));
@@ -186,7 +189,7 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
 export const ASK_PERSON_TOOL = {
   name: "ask_the_person",
   description:
-    'Ask the person you work for a question, a decision, or something they must do. It waits in this thread on Waiting on you, and shows in this chat too, and the person answers in place: in their own words ("text"), by picking one or more of a few choices ("choice"), by yes or no ("yes-no"), or by pressing a button once they have done what you asked ("action", such as making a Discord app, signing in somewhere or paying for something). On every kind the person can also write their own answer. Their answer comes back to you in this thread as a new message, also when it comes long after, so end your reply after asking and go on when it arrives. Ask one question per call, written so it can be answered without reading anything else; put what they need to know in "details", with your recommendation and links to pages as [[Page name]]. Never write "open questions" into a page, a report or a plan instead. A quick question while the person is talking with you may instead go to ask_in_chat.',
+    'Ask the person you work for a question, a decision, or something they must do. It waits in this thread on Waiting on you, and shows in this chat too, and the person answers in place: in their own words ("text"), by picking one or more of a few choices ("choice"), by yes or no ("yes-no"), or by pressing a button once they have done what you asked ("action", such as making a Discord app, signing in somewhere or paying for something). On every kind the person can also write their own answer. Their answer comes back to you in this thread as a new message, also when it comes long after, so end your reply after asking and go on when it arrives. Ask one question per call, written so it can be answered without reading anything else; put what they need to know in "details", with your recommendation, and name pages in plain words. Never write "open questions" into a page, a report or a plan instead. A quick question while the person is talking with you may instead go to ask_in_chat.',
   inputSchema: {
     type: "object",
     properties: {
@@ -196,7 +199,7 @@ export const ASK_PERSON_TOOL = {
         enum: ["text", "choice", "yes-no", "action"],
         description: '"text" for an answer in their own words, "choice" to pick from "choices", "yes-no" for yes or no, and "action" for something they must do and then report done.',
       },
-      details: { type: "string", description: "What the person needs to know to answer: the background, what each choice would mean, and your recommendation. Markdown; name pages as [[Page name]]." },
+      details: { type: "string", description: "What the person needs to know to answer: the background, what each choice would mean, and your recommendation. Markdown, which the person sees formatted. Name a page in plain words, without square brackets." },
       choices: { type: "array", items: { type: "string" }, description: 'For "choice": two to ten short choices, each at most 120 characters.' },
       multiple: { type: "boolean", description: 'For "choice": true when several choices may be picked. Left out, one.' },
       button: { type: "string", description: 'For "action": the words on the button they press when it is done, such as "I made the Discord app". Left out, "Done".' },
@@ -225,7 +228,7 @@ export async function callAskPerson(ask: (question: ChatQuestion) => Promise<{ i
 export const HAND_TO_AGENT_TOOL = {
   name: "hand_to_agent",
   description:
-    "Give a piece of work to another agent of this workspace. Catervas opens a new thread in that agent with the work as its request, and when that thread is settled, Catervas gives its result back to this thread as a message. Use it only for work the other agent is set up for, such as its own connections, skills or repository; do the rest yourself. Keep this thread's own request open until the result comes back. A thread that was handed to you cannot hand work on again, and at most five handed threads can be open in a workspace at once.",
+    "Give a piece of work to another agent of this workspace. Catervas opens a new thread in that agent with the work as its request, and when that thread is settled, Catervas gives its result back to this thread as a message. Use it only for work the other agent is set up for, such as its own connections, skills or repository; do the rest yourself. Keep this thread's own request open until the result comes back. A thread that was handed to you cannot hand work on again, and at most five handed threads can be open in a workspace at once. When you run in a container and the other agent runs on the person's computer, the person is asked first, and the work goes over only if they say yes.",
   inputSchema: {
     type: "object",
     properties: {
@@ -236,7 +239,13 @@ export const HAND_TO_AGENT_TOOL = {
   },
 };
 
-export async function callHandToAgent(hand: (to: string, words: string) => Promise<{ sessionId: string; agentName: string }>, args: Args): Promise<string> {
+/** What became of a hand-over: the thread it opened, or that the person is asked first. */
+export type HandedOver = { sessionId: string; agentName: string } | { asked: true; agentName: string };
+
+export async function callHandToAgent(hand: (to: string, words: string) => Promise<HandedOver>, args: Args): Promise<string> {
   const handed = await hand(text(args, "agent"), text(args, "request"));
+  if ("asked" in handed) {
+    return `${handed.agentName} runs on the person's computer and you run in a container, so the person is asked first. ${handed.agentName} does not have the work yet. If they say yes, it goes over and its result comes back to this thread; if they say no, Catervas tells you here. Do not hand it over again. Go on with other work or end your reply now.`;
+  }
   return `${handed.agentName} has the work in a new thread (${handed.sessionId}). Catervas gives its result back to this thread when it is settled, so go on with other work or end your reply now.`;
 }

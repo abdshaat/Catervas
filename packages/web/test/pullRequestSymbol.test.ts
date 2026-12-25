@@ -33,7 +33,8 @@ describe("PullRequestSymbol", () => {
 
   it("is used beside each thread in the sidebar and in the conversation menu, in place of the plain lucide symbols", () => {
     const sidebar = source("Sidebar.tsx");
-    const pulls = sidebar.slice(sidebar.indexOf("function ConversationPulls"), sidebar.indexOf("function ConversationPulls") + 3000);
+    expect(sidebar).toMatch(/<ConversationPulls agent=\{agent\} session=\{session\}/);
+    const pulls = source("ConversationPulls.tsx");
     expect(pulls).toMatch(/<PullRequestSymbol state=\{first\.state\}/);
     expect(pulls).toMatch(/<PullRequestSymbol state=\{shownPullState\(pulls\)\}/);
     expect(pulls).toMatch(/<PullRequestSymbol state=\{pull\.state\}/);
@@ -61,6 +62,6 @@ describe("conversationPulls keeps a merge that GitHub reported", () => {
     const stale = { url, repo: "catervas/site", number: 1, state: "open" as const, title: null, checkedAt: 5 };
     const base = { agentId: "a", sessionId: "s", words: "w", code: true, state: "closed" as const, result: null, createdAt: 1, endedAt: 2 };
     const requests = [{ ...base, id: "r", pullRequests: [stale] }];
-    expect(conversationPulls({ requests } as never, merged)).toEqual([merged]);
+    expect(conversationPulls({ requests } as never, { pullRequest: merged })).toEqual([merged]);
   });
 });

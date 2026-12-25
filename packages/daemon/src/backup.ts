@@ -2,12 +2,13 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { DB_NAME, daemonPaths, dbFile } from "@catervas/core";
+import { UnsafePlace, listAgentFolder, openAgentFile } from "@catervas/core/agent-files";
 import { systemKeyStore } from "./keychain.js";
 
 /**
  * A backup holds everything needed to bring Catervas back as it was: the record of
  * agents and conversations, the encrypted keys and sign-ins together with the
- * key that opens them, the shelf of connectors and skills, the skills of each group, the pictures each
+ * key that opens them, the shelf of skills, the skills of each group, the pictures each
  * workspace keeps, and each agent's own folder. Agents' project folders are left out: they can be large, and the code in them
  * belongs in its repository. So are the downloads that programs keep in an agent's folder and fetch again by themselves.
  *
@@ -103,20 +104,25 @@ function codeOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | null)?.code;
 }
 
-/** One file, folder or link to copy. `rel` is its place in an agent's home, or null anywhere else. */
+/**
+ * One file, folder or link to copy. `rel` is its place in an agent's home, or null anywhere else. `root` is the folder
+ * it is in that an agent can change while the backup is made, or null.
+ */
 interface Part {
   from: string;
   to: string;
   rel: string | null;
+  root: string | null;
 }
 
 /** The files and folders of a backup, apart from the database. */
 async function partsOf(home: string, dir: string): Promise<Part[]> {
-  const parts: Part[] = WHOLE.map((entry) => ({ from: path.join(home, entry), to: path.join(dir, entry), rel: null }));
+  const parts: Part[] = WHOLE.map((entry) => ({ from: path.join(home, entry), to: path.join(dir, entry), rel: null, root: null }));
   const agents = path.join(home, "agents");
   for (const agentId of await fs.promises.readdir(agents).catch(() => [])) {
     for (const part of PER_AGENT) {
-      parts.push({ from: path.join(agents, agentId, part), to: path.join(dir, "agents", agentId, part), rel: part === "home" ? "" : null });
+      const from = path.join(agents, agentId, part);
+      parts.push({ from, to: path.join(dir, "agents", agentId, part), rel: part === "home" ? "" : null, root: from });
     }
   }
   return parts;
@@ -147,6 +153,22 @@ async function walk(parts: Part[], visitor: Visitor, signal?: AbortSignal): Prom
   }
 }
 
+/**
+ * Copy a file. One that an agent can change is opened first and then copied from that opening, so that a link the agent
+ * puts there meanwhile does not bring a file of this computer into the backup, and with it later into the agent's folder.
+ */
+async function copyPart({ from, to, root }: Part): Promise<void> {
+  const opened = root === null ? null : openAgentFile(root, from);
+  if (root !== null && opened === null) throw Object.assign(new Error(`${from} is gone.`), { code: "ENOENT" });
+  try {
+    // Where the disk can, the copy shares its room with the file until one of them changes.
+    const source = opened !== null && process.platform === "linux" ? `/proc/self/fd/${opened}` : from;
+    await fs.promises.copyFile(source, to, fs.constants.COPYFILE_FICLONE);
+  } finally {
+    if (opened !== null) fs.closeSync(opened);
+  }
+}
+
 /** Handle one file, folder or link. Answers with what is in a folder. */
 async function visit(part: Part, visitor: Visitor): Promise<Part[]> {
   try {
@@ -155,14 +177,17 @@ async function visit(part: Part, visitor: Visitor): Promise<Part[]> {
     if (stat.isSymbolicLink()) await visitor.link(part);
     else if (stat.isFile()) await visitor.file(part, stat.size);
     else if (stat.isDirectory() && !(part.rel !== null && DOWNLOADS.includes(part.rel))) {
-      const entries = await fs.promises.readdir(part.from);
+      const entries = part.root === null ? await fs.promises.readdir(part.from) : listAgentFolder(part.root, part.from).map((entry) => entry.name);
       await visitor.folder(part, stat.mode);
       const inside = part.rel === null ? () => null : (entry: string) => (part.rel ? `${part.rel}/${entry}` : entry);
-      return entries.map((entry) => ({ from: path.join(part.from, entry), to: path.join(part.to, entry), rel: inside(entry) }));
+      return entries.map((entry) => ({ from: path.join(part.from, entry), to: path.join(part.to, entry), rel: inside(entry), root: part.root }));
     }
   } catch (error) {
     const code = codeOf(error);
-    if (code === "EACCES" || code === "EPERM") visitor.unread();
+    // An agent can put a link in the place of a folder meanwhile. What it leads to is not the agent's, so it is left
+    // out. The same goes for a link that is none any more when it is read, or a folder that is a file now.
+    const changed = error instanceof UnsafePlace || (part.root !== null && (code === "EINVAL" || code === "ENOTDIR"));
+    if (code === "EACCES" || code === "EPERM" || changed) visitor.unread();
     else if (code !== "ENOENT") throw error;
   }
   return [];
@@ -327,9 +352,8 @@ export async function createBackup(home: string, key?: Buffer, options: BackupOp
       },
       link: async ({ from, to }) => fs.promises.symlink(await fs.promises.readlink(from), to),
       unread: () => void (unread += 1),
-      file: async ({ from, to }, bytes) => {
-        // Where the disk can, the copy shares its room with the file until one of them changes.
-        await fs.promises.copyFile(from, to, fs.constants.COPYFILE_FICLONE);
+      file: async (part, bytes) => {
+        await copyPart(part);
         written += bytes;
         progress.files += 1;
         progress.bytes += bytes;

@@ -20,7 +20,7 @@ export function linkWords(state: LinkState, computer: string, code?: string): { 
     case "no-network":
       return { title: "No connection", detail: "Check the internet connection of this phone.", retry: true };
     case "waiting":
-      return { title: "Allow this phone on the computer", detail: `On ${computer}, open Settings, Accounts, Phones, and select Allow.${code ? ` The computer must show the code ${code}.` : ""}`, retry: true };
+      return { title: "Allow this phone on the computer", detail: `On ${computer}, open Settings, Accounts, Phones and browsers. ${code ? `Select Allow only if the computer shows all of this code: ${code}.` : "Select Allow."}`, retry: true };
     case "removed":
       return { title: `${computer} does not let this phone in`, detail: "The phone was removed there, or phones are switched off. If it was removed, use a new code.", retry: true };
   }
@@ -76,6 +76,9 @@ export function orderedOptions(permission: PhonePermission): PhonePermission["op
 
 /** Whether an approval is about the agent's plan, which the person must read before they say yes. */
 export const isPlan = (permission: Pick<PhonePermission, "toolKind">): boolean => permission.toolKind === "switch_mode";
+
+/** Whether an answer can be given here: no yes to something that this phone shows only the start of. */
+export const mayChoose = (permission: Pick<PhonePermission, "inputCut">, kind: PhonePermission["options"][number]["kind"]): boolean => !permission.inputCut || kind.startsWith("reject");
 
 /** What the person answered to an approval, told where the question was. */
 export function saidWords(kind: PhonePermission["options"][number]["kind"]): string {
@@ -149,9 +152,6 @@ export function planWords(kind: "claude" | "chatgpt"): { name: string; plan: str
 export function answered(questions: readonly PhoneQuestion[], answers: readonly ChatAnswer[]): boolean {
   return questions.every((_, index) => (answers[index]?.picked.length ?? 0) > 0 || (answers[index]?.own ?? "").trim() !== "");
 }
-
-/** A sign-in opens a page that must come back to the computer, so it is done there. */
-export const onlyOnComputer = (questions: readonly PhoneQuestion[]): boolean => questions.some((each) => each.kind === "sign-in");
 
 /** Put new events among those that are there, each once, in their order. */
 export function mergeEvents(have: readonly StoredEvent[], more: readonly StoredEvent[]): StoredEvent[] {

@@ -46,7 +46,7 @@ export function valueFor(column: SheetColumn, input: string) {
     case "text":
       return input;
     case "number":
-      if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text))) return Number(text);
+      if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text))) return Number(text);
       throw new Error(`${column.name} needs a number.`);
     case "checkbox":
       if (/^(true|yes|1)$/i.test(text)) return true;
