@@ -242,9 +242,9 @@ jobs:
         # Its name keeps it out of the files of a release (release.yml).
         with: { name: next-installer, path: "release/next/Catervas-Setup-99.0.0.exe", retention-days: 1, compression-level: 0, overwrite: true }
 
-  # Builds the package for the Microsoft Store, and runs Microsoft's own check of a package, which its Store runs too
-  # before a person sees the app. A release runs it whole. A change runs the same tests without the step that gathers
-  # information (certify.ps1).
+  # Builds the package for the Microsoft Store. Then Microsoft's own check of a package, which its Store runs too before
+  # a person sees the app: here the tests that take longest, and in "store-check" the others (certify.ps1). A release
+  # runs all of them here in one piece.
   store:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
@@ -275,13 +275,31 @@ jobs:
         # Its name keeps it out of the files of a release (release.yml), where nobody can open it without a signature.
         with: { name: Store-package, path: "release/desktop/Catervas-Store-*.appx", retention-days: 14, compression-level: 0, overwrite: true }
       - shell: pwsh
-        run: ./desktop/e2e/certify.ps1 (Get-ChildItem release/desktop/Catervas-Store-*.appx).FullName ${{ inputs.always && ' ' || '-quick' }}
+        run: ./desktop/e2e/certify.ps1 (Get-ChildItem release/desktop/Catervas-Store-*.appx).FullName -part ${{ inputs.always && 'all' || 'slow' }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: store-check, path: store-check.*, if-no-files-found: warn, overwrite: true }
+        with: { name: "store-check-${{ inputs.always && 'all' || 'slow' }}", path: store-check.*, if-no-files-found: warn, overwrite: true }
+
+  store-check:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true' && !inputs.always
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/wait-for-artifact.mjs Store-package store
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: Store-package, path: package }
+      - shell: pwsh
+        run: ./desktop/e2e/certify.ps1 (Get-ChildItem package/*.appx).FullName -part rest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: store-check-rest, path: store-check.*, if-no-files-found: warn, overwrite: true }
 
   # Windows computers: one as most are, and one where Windows does not carry its browser's connections into Linux
-  # (localhostForwarding=false), so that the app must do it.
+  # (localhostForwarding=false), so that the app must do it. Each walk is one person's day and cannot be divided, so the
+  # update of the app has a walk of its own.
   windows:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
@@ -293,29 +311,27 @@ jobs:
           - { app: installer, forwarding: "false" }
           # The package for the Microsoft Store, which Windows keeps apart from the rest of the computer.
           - { app: store, forwarding: "true" }
+          - { app: installer, forwarding: "true", only: update }
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-        working-directory: desktop
-      - name: Prepare a Linux system
+        with: { node-version: 24 }
+      - name: Prepare a Linux system, and beside it what the walk needs
         timeout-minutes: 12
-        shell: pwsh
+        shell: bash
         run: |
-          "[wsl2]`nlocalhostForwarding=${{ matrix.forwarding }}" | Set-Content "$env:USERPROFILE\.wslconfig"
-          ./desktop/e2e/linux.ps1
+          printf '[wsl2]\nlocalhostForwarding=${{ matrix.forwarding }}\n' > "$USERPROFILE/.wslconfig"
+          node scripts/together.mjs "pwsh -NoProfile -File desktop/e2e/linux.ps1" "npm install --global $(node -p "require('./package.json').packageManager") && cd desktop && pnpm install --frozen-lockfile --ignore-scripts"
       - run: node scripts/wait-for-artifact.mjs ${{ matrix.app == 'store' && 'Store-package store' || 'Catervas-Setup installer' }}
         env: { GH_TOKEN: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
         with: { name: "${{ matrix.app == 'store' && 'Store-package' || 'Catervas-Setup' }}", path: app }
-      - if: matrix.app == 'installer' && matrix.forwarding == 'true'
+      - if: matrix.only == 'update'
         run: node scripts/wait-for-artifact.mjs next-installer next-installer
         env: { GH_TOKEN: "${{ github.token }}" }
-      - if: matrix.app == 'installer' && matrix.forwarding == 'true'
+      - if: matrix.only == 'update'
         uses: actions/download-artifact@v4
         with: { name: next-installer, path: next }
       - name: Walk through the installed app
@@ -325,7 +341,8 @@ jobs:
         shell: bash
         env:
           WALK_MODEL: "yes"
-          WALK_NEXT: ${{ matrix.app == 'installer' && matrix.forwarding == 'true' && '../next/Catervas-Setup-99.0.0.exe' || '' }}
+          WALK_ONLY: ${{ matrix.only }}
+          WALK_NEXT: ${{ matrix.only == 'update' && '../next/Catervas-Setup-99.0.0.exe' || '' }}
         run: node e2e/walk.mjs ../app/Catervas-*
       - name: What the stand-in model was asked
         if: always()
@@ -333,4 +350,4 @@ jobs:
         run: MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u root --exec tail -n 40 /opt/walk/model.log
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "walk-windows-${{ matrix.app }}-${{ matrix.forwarding }}", path: desktop/e2e/shots, if-no-files-found: warn, overwrite: true }
+        with: { name: "walk-windows-${{ matrix.app }}-${{ matrix.forwarding }}${{ matrix.only && '-update' }}", path: desktop/e2e/shots, if-no-files-found: warn, overwrite: true }

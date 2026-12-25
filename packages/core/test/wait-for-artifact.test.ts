@@ -15,8 +15,8 @@ type Job = { name: string; status: string; conclusion?: string };
 async function wait(answers: ({ artifacts: string[]; jobs: Job[] } | "broken")[]): Promise<{ code: number | null; said: string }> {
   let asked = -1;
   github = http.createServer((request, response) => {
-    // The script asks for the jobs first, so a question for them starts a round.
-    if (request.url!.includes("/jobs")) asked++;
+    // The script asks for the file first, so a question for it starts a round.
+    if (request.url!.includes("/artifacts")) asked++;
     const answer = answers[Math.min(asked, answers.length - 1)]!;
     if (answer === "broken") return void response.writeHead(502).end();
     response.end(JSON.stringify(request.url!.includes("/jobs") ? { jobs: answer.jobs } : { artifacts: answer.artifacts.map((name) => ({ name, expired: false })) }));
