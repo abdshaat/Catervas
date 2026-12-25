@@ -75,6 +75,19 @@ describe("what each connector Catervas serves tells an agent", () => {
     expect(base).not.toMatch(/calendar|email|goal/i);
   });
 
+  // Owner, 25 December 2026: an agent asked to change a document sometimes made a second one, although every document
+  // keeps its versions.
+  it("send an agent that is asked to change a document to that same document, never to a new one", () => {
+    for (const offers of OFFERS) {
+      expect(workspaceInstructions(offers)).toContain("Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that.");
+      const tools = workspaceTools(offers) as readonly Tool[];
+      const create = tools.find((tool) => tool.name === "create_artifact")!.description;
+      expect(create).toContain("Never use it to change a document that exists: use edit_artifact or rewrite_artifact, which keep its earlier versions.");
+      const createPage = tools.find((tool) => tool.name === "create_page")!.description;
+      expect(createPage).toContain("Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions.");
+    }
+  });
+
   it("send an agent to the artifact tools for a design system, where the Design System is offered", () => {
     const text = workspaceInstructions({ goal: true, designSystem: true });
     expect(text).toContain("- Before you design a site, app or screen: read its design system with read_artifact, and fill gaps with edit_artifact.");
