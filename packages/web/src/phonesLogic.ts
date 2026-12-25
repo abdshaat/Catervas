@@ -9,10 +9,10 @@ import type { PhonesView, PhoneView } from "@catervas/daemon";
 /** What stands beside the switch for phones. */
 export function phonesLine(view: PhonesView): string {
   if (!view.linked) return "Sign in to your Catervas account first. Your phone finds this computer through it.";
-  if (!view.on) return "Off. No phone can reach this computer.";
-  if (view.online === false) return "On, but this computer cannot reach catervas.com now. It tries again by itself.";
-  if (view.phones.length === 0) return `On. In the Catervas app on your phone, sign in${view.email ? ` as ${view.email}` : ""}. This computer then shows there.`;
-  return "On. Your phone reaches this computer while it is awake and online.";
+  if (!view.on) return "Phones: off. No phone can reach this computer.";
+  if (view.online === false) return "Phones: on, but this computer cannot reach catervas.com now. It tries again by itself.";
+  if (view.phones.length === 0) return `Phones: on. In the Catervas app on your phone, sign in${view.email ? ` as ${view.email}` : ""}. This computer then shows there.`;
+  return "Phones: on. Your phone reaches this computer while it is awake and online.";
 }
 
 /** What stands beside the switch for browsers. */

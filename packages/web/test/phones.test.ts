@@ -9,8 +9,8 @@ const phone = { id: "phn_1", name: "Sam's phone", platform: "ios" as const, adde
 describe("the words of Phones in Settings", () => {
   it("says what to do next, or what does not work", () => {
     expect(phonesLine({ ...view, linked: false, on: false })).toContain("Sign in to your Catervas account first");
-    expect(phonesLine({ ...view, on: false })).toBe("Off. No phone can reach this computer.");
-    expect(phonesLine(view)).toBe("On. In the Catervas app on your phone, sign in as sam@example.com. This computer then shows there.");
+    expect(phonesLine({ ...view, on: false })).toBe("Phones: off. No phone can reach this computer.");
+    expect(phonesLine(view)).toBe("Phones: on. In the Catervas app on your phone, sign in as sam@example.com. This computer then shows there.");
     expect(phonesLine({ ...view, phones: [phone], online: false })).toContain("cannot reach catervas.com");
     expect(phonesLine({ ...view, phones: [phone] })).toContain("while it is awake and online");
   });
