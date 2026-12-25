@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { ThreadRequest } from "@catervas/core";
 import type { WorkspaceThread } from "@catervas/daemon";
+import { PullRequestSymbol } from "./PullRequestSymbol";
 import { store } from "./store";
 import { pullRequestWords, requestMark, requestOutcome, threadTitle } from "./threadsLogic";
 import { Button } from "./ui";
@@ -68,6 +69,28 @@ export function RequestRow({ request, outcome = false }: { request: ThreadReques
         </Button>
       )}
     </li>
+  );
+}
+
+/** The pull requests that a thread opened and that none of its requests holds, each as a link to GitHub. */
+export function OtherPullRequests({ pulls }: { pulls: WorkspaceThread["otherPullRequests"] }) {
+  if (pulls.length === 0) return null;
+  return (
+    <div className="mt-2 text-[12px] text-ink-3">
+      <p>More pull requests of this thread</p>
+      <ul aria-label="More pull requests of this thread" className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+        {pulls.map((pull) => (
+          <li key={pull.url}>
+            <a className="inline-flex items-center gap-1 text-ink-2 hover:text-ink hover:underline" href={pull.url} target="_blank" rel="noopener noreferrer" title={`${pull.repo} #${pull.number} · ${pull.state}`}>
+              <PullRequestSymbol state={pull.state} size={13} />#{pull.number}
+              <span className="sr-only">
+                {pull.repo}, {pull.state}
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -178,6 +201,7 @@ export function ThreadCard({
           ))}
         </ul>
       )}
+      {!outcome && <OtherPullRequests pulls={thread.otherPullRequests} />}
       {detail && (
         <p className="mt-2">
           <DetailPill detail={detail} needsYou={!thread.state.settled && thread.state.reason === "needs-you"} />

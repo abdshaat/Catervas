@@ -823,6 +823,52 @@ export class AgentData {
     ).map(toEvent);
   }
 
+  /**
+   * The tool calls of a part of a conversation whose text opens a pull request, each with all its events, oldest first.
+   * `next` is where the next part begins, or null at the end. A part is small, so that a long history never holds up the
+   * rest of Catervas.
+   */
+  openingCalls(agentId: string, sessionId: string, after: number, part = 1000): { events: StoredEvent[]; next: number | null } {
+    const { last, n } = this.db
+      .prepare(
+        `SELECT MAX(seq) AS last, COUNT(*) AS n FROM
+           (SELECT seq FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND seq > ? ORDER BY seq LIMIT ?)`,
+      )
+      .get(agentId, sessionId, after, part) as { last: number | null; n: number };
+    if (last === null) return { events: [], next: null };
+    const calls = this.db
+      .prepare(
+        `SELECT DISTINCT json_extract(payload, '$.id') AS id FROM events INDEXED BY events_session
+          WHERE agent_id = ? AND session_id = ? AND seq > ? AND seq <= ? AND type IN ('tool.call', 'tool.update')
+            AND (instr(payload, 'pr create') > 0 OR instr(payload, 'pr new') > 0 OR instr(payload, 'create_pull_request') > 0 OR instr(payload, '/pulls') > 0)`,
+      )
+      .all(agentId, sessionId, after, last) as { id: string }[];
+    if (calls.length === 0) return { events: [], next: n < part ? null : last };
+    // A call can begin before this part and end after it.
+    const { first } = this.db
+      .prepare(
+        `SELECT MIN(seq) AS first FROM
+           (SELECT seq FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND seq <= ? ORDER BY seq DESC LIMIT ?)`,
+      )
+      .get(agentId, sessionId, after, part) as { first: number | null };
+    const { end } = this.db
+      .prepare(
+        `SELECT MAX(seq) AS end FROM
+           (SELECT seq FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND seq > ? ORDER BY seq LIMIT ?)`,
+      )
+      .get(agentId, sessionId, last, part) as { end: number | null };
+    const events = (
+      this.db
+        .prepare(
+          `SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session
+            WHERE agent_id = ? AND session_id = ? AND seq >= ? AND seq <= ? AND type IN ('tool.call', 'tool.update')
+              AND json_extract(payload, '$.id') IN (SELECT value FROM json_each(?)) ORDER BY seq`,
+        )
+        .all(agentId, sessionId, first ?? after, end ?? last, JSON.stringify(calls.map((call) => call.id))) as EventRow[]
+    ).map(toEvent);
+    return { events, next: n < part ? null : last };
+  }
+
   /** The conversation in which an agent talks to one teammate, or to the team in general when the peer is empty. */
   /**
    * Take a conversation's running total of what its model use cost, as its program just reported it, and answer the

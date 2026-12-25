@@ -11,6 +11,10 @@ function memoryStore() {
   const marks = new Map<string, ThreadMarks>();
   const reviews = new Map<string, string>();
   const store = {
+    // The conversations' own marks and the history are in thread-every-pull-request.test.ts.
+    listSessions: () => [],
+    getSession: () => null,
+    hostSetting: () => "read",
     requestReview: (agent: string, id: string) => reviews.get(`${agent} ${id}`),
     setRequestReview: (agent: string, id: string, value: string | null) => {
       if (value === null) reviews.delete(`${agent} ${id}`);
@@ -112,7 +116,7 @@ describe("ThreadPullRequests", () => {
     );
     const request = threads.add("alice", "ses_1", "Add a dark mode", true);
     await watch.tick();
-    expect(asked[0]).toBe(`/repos/catervas/site/pulls?state=all&per_page=100&head=${encodeURIComponent(`catervas:${threadBranch("ses_1")}`)}`);
+    expect(asked).toContain(`/repos/catervas/site/pulls?state=all&per_page=100&head=${encodeURIComponent(`catervas:${threadBranch("ses_1")}`)}`);
     let view = threads.view("alice", "ses_1");
     expect(view.requests[0]).toMatchObject({ id: request.id, state: "merge", pullRequests: [{ number: 5, state: "open", title: "Dark mode" }] });
     expect(view.state).toMatchObject({ settled: false, reason: "merge" });

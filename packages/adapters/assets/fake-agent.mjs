@@ -1167,7 +1167,8 @@ async function runPrompt(sessionId, text) {
     case "shell-late": {
       // "shell-late {"command": …, "output": …}": as Claude Code reports a command: the call starts with no input, the
       // command comes with a later update, and what it printed with the last one. `fails` ends it as failed.
-      const { command: line, output = "", fails = false } = JSON.parse(rest.join(" "));
+      // Only the first line: a note that Catervas added under the message is not part of it.
+      const { command: line, output = "", fails = false } = JSON.parse(text.trim().split("\n")[0].slice("shell-late".length));
       const toolCallId = `call-${Date.now()}-${++nextRequest}`;
       update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: "Terminal", kind: "execute", status: "pending", rawInput: {} });
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, title: line, rawInput: { command: line, description: "Open the pull request" } });

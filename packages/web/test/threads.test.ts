@@ -55,6 +55,7 @@ const thread = (sessionId: string, state: ThreadState, lastActiveAt: number, mor
   createdAt: 0,
   lastActiveAt,
   requests: [],
+  otherPullRequests: [],
   state,
   ...more,
 });

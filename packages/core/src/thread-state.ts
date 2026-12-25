@@ -78,6 +78,8 @@ export interface ThreadFacts {
   beforeThreads?: boolean;
   /** The person settled the thread by hand from Waiting on you, and sent no message after it. */
   settledByPerson?: boolean;
+  /** Pull requests that the thread opened, that no request holds, and that GitHub says are not merged or closed yet. */
+  waitingPullRequests?: readonly { number: number }[];
 }
 
 /** An open code request whose every linked pull request was closed without a merge. */
@@ -118,9 +120,12 @@ export function threadState(facts: ThreadFacts): ThreadState {
     const pushedOnly = open.find((request) => request.code && request.pullRequests.length === 0);
     return { settled: false, reason: "idle", detail: trouble ?? (pushedOnly ? "No pull request found yet." : null) };
   }
-  if (facts.requests.some((request) => request.state === "merge")) {
-    const waiting = facts.requests.flatMap((request) => (request.state === "merge" ? request.pullRequests : [])).filter((pull) => pull.state !== "merged");
-    const names = waiting.map((pull) => `PR ${pull.number}`).join(", ");
+  // A thread can open a pull request after the merge of an earlier one settled its request. The work is then not done.
+  // Requests that the person closed leave nothing to wait for.
+  const later = facts.requests.some((request) => request.state !== "closed") ? (facts.waitingPullRequests ?? []) : [];
+  if (later.length > 0 || facts.requests.some((request) => request.state === "merge")) {
+    const linked = facts.requests.flatMap((request) => (request.state === "merge" ? request.pullRequests : [])).filter((pull) => pull.state !== "merged");
+    const names = [...linked, ...later].map((pull) => `PR ${pull.number}`).join(", ");
     return { settled: false, reason: "merge", detail: names === "" ? null : `Waiting for the merge of ${names}.` };
   }
   return { settled: true };
