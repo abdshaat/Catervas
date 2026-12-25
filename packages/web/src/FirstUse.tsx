@@ -27,7 +27,7 @@ import { store, useCatervas } from "./store";
 import { Button, FIELD, LogoLockup } from "./ui";
 import { openDirectory } from "./Directory";
 import { suggestedWhere } from "./where";
-import { workspacePrograms } from "./workspaceProgramLogic";
+import { firstProjectProgram, workspacePrograms } from "./workspaceProgramLogic";
 
 /**
  * The start page, shown while a person has no workspace (owner, 6 December 2026): the name of their first project, its
@@ -54,7 +54,7 @@ export function FirstUseQuestion({ again = false, draft, onQuick }: { again?: bo
   const [words, setWords] = useState("");
   const [busy, setBusy] = useState(false);
   const [defaultProgram, setProgram] = useWorkspaceProgram();
-  const workspaceProgram = first && workspacePrograms(harnesses).some((p) => p.id === draft.chosen) ? draft.chosen : defaultProgram;
+  const workspaceProgram = first ? firstProjectProgram(draft.chosen, harnesses, defaultProgram) : defaultProgram;
   function setWorkspaceProgram(value: string) {
     setProgram(value);
     draft.setChosen(value);

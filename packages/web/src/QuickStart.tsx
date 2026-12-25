@@ -337,7 +337,12 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
               </Button>
             ) : (
               <>
-                <Button variant="quiet" dense onClick={onSteps}>Set up step by step</Button>
+                <Button variant="quiet" dense onClick={() => {
+                  if (program && !chosen && program.prepare !== "install") setChosen(program.id);
+                  onSteps();
+                }}>
+                  Set up step by step
+                </Button>
                 {onAccount && <Button variant="quiet" dense onClick={onSinglePress(onAccount)}>Sign in to Catervas</Button>}
               </>
             )}
@@ -356,7 +361,8 @@ function ProgramCard({ program, chosen, onChoose }: { program: StartProgram; cho
         chosen ? "border-ink shadow-[0_0_0_1px_var(--color-ink)]" : "border-line-mid hover:border-line-strong hover:bg-hover"
       }`}
     >
-      <input type="radio" name="start-program" value={program.id} checked={chosen} onChange={onChoose} className="sr-only" />
+      {/* Clicking the suggested plan confirms it too. A checked radio emits no change event. */}
+      <input type="radio" name="start-program" value={program.id} checked={chosen} onChange={onChoose} onClick={chosen ? onChoose : undefined} className="sr-only" />
       <KindMark kind={program.plan} size={32} />
       <span className="min-w-0 pr-5">
         <span className="block text-[14px] font-semibold">{program.name}</span>
