@@ -36,21 +36,21 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `ask_in_chat` | Asks the person one to four short questions as a card in the open chat. |
 | `give_file` | Gives the person a file from the project folder, with a download button in the chat. |
 
-### Documents and design systems
+### Documents, sheets and design systems
 
-Documents (the pages of the Artifacts place) and design systems are both artifacts. One set of nine tools works for both kinds. The agent names an artifact by its id, by its name when only one artifact has it, or by its path through the artifacts that it sits inside, such as `Plan/Brand`. Catervas reads the kind from the artifact itself.
+The Artifacts place holds documents, sheets and design systems. The agent names an artifact by its id, by its name when only one artifact has it, or by its path through the artifacts that it sits inside, such as `Plan/Brand`. Catervas reads the kind from the artifact itself.
 
 | Tool | What it does |
 | --- | --- |
-| `list_artifacts` | Lists the documents and design systems of the workspace, with the kind, name, path and place of each. It can list one kind only, or only those whose name holds given words. |
-| `create_artifact` | Makes a document or a design system, at the top level or inside another artifact. A new design system is empty. With `pinned`, it also pins the artifact, when the person asks for that. |
-| `read_artifact` | Reads a document as Markdown, or one part of it. Reads a design system in short, or one section or item in full. |
-| `edit_artifact` | Changes part of an artifact. In a document, it replaces one exact passage or adds text at the end. In a design system, it changes one section. With `pinned`, it pins an artifact or takes its pin away. |
+| `list_artifacts` | Lists the documents, sheets and design systems of the workspace, with the kind, name, path and place of each. It can list one kind only, or only those whose name holds given words. |
+| `create_artifact` | Makes a document, a sheet or a design system, at the top level or inside another artifact. A new design system is empty. With `pinned`, it also pins the artifact, when the person asks for that. |
+| `read_artifact` | Reads a document as Markdown, or one part of it. Reads the columns, rows and revision of a sheet. Reads a design system in short, or one section or item in full. |
+| `edit_artifact` | Changes part of an artifact. In a document, it replaces one exact passage or adds text at the end. In a sheet, it uses the current revision to change cells, rows or columns. In a design system, it changes one section. With `pinned`, it pins an artifact or takes its pin away. |
 | `rewrite_artifact` | Replaces the whole text of a document. A design system has no whole text, so the agent changes it with `edit_artifact`. |
-| `rename_artifact` | Gives a document or a design system a new name. |
+| `rename_artifact` | Gives a document, a sheet or a design system a new name. |
 | `move_artifact` | Puts an artifact inside another artifact, or at the top level. A document can sit inside a design system, and a design system inside a document. |
-| `delete_artifact` | Puts a document or a design system in the Deleted list, with everything inside it. With `restore`, it brings one back. |
-| `artifact_versions` | Lists, reads or brings back the earlier versions of a document, or of one item of a design system. It also brings back an item that someone deleted. |
+| `delete_artifact` | Puts a document, a sheet or a design system in the Deleted list, with everything inside it. With `restore`, it brings one back. |
+| `artifact_versions` | Lists, reads or brings back the earlier versions of a document, a sheet or one item of a design system. It also brings back an item that someone deleted. |
 
 ### Other tools for documents
 
