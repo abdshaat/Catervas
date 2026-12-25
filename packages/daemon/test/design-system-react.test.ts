@@ -109,7 +109,7 @@ describe("a design system in React", () => {
     expect(await problems("components", { name: "Card", react: "export const Card = () => <div><b>hi</div>;", examples: [{ name: "Main", code: "<Card />" }] })).toBe('"Card": Line 1: </div> closes <b> of line 1. Close <b> first.');
     expect(await problems("components", { name: "Card", react: "export const Card = () => <div />;" })).toContain("needs examples");
     expect(await problems("components", { name: "Card", react: "export const Card = () => <div />;", examples: [{ name: "Main", code: "<Tag />" }] })).toContain('example "Main": <Tag> is not exported');
-    expect(await problems("mockups", { name: "Home", react: 'import { Star } from "lucide-react";\nexport default () => <Star />;' })).toMatch(/line 1 imports "lucide-react".*Button.*write an icon as SVG/);
+    expect(await problems("mockups", { name: "Home", react: 'import { motion } from "framer-motion";\nexport default () => <motion.div />;' })).toMatch(/line 1 imports "framer-motion".*Button/);
     expect(await problems("mockups", { name: "Home", react: 'import { Switch } from "./Button";\nexport default () => <Switch />;' })).toContain('imports Switch from "./Button", but "Button" exports Button.');
     expect(await problems("mockups", { name: "Home", react: "const a = 1;" })).toContain("exports no component");
     expect(await item("Home")).toBeUndefined();
