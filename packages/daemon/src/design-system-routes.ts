@@ -95,8 +95,8 @@ export function registerDesignSystemRoutes(routes: RouteTable, host: DesignSyste
   // The closed frame that runs one component, animation or mockup. Its own protective policy replaces the dashboard's,
   // which the hook in api.ts keeps: the frame may sit only inside Catervas's own pages, and gets a sandbox without
   // Catervas's address, so its code reaches neither the person's sign-in nor Catervas nor the internet.
-  routes.get<{ Params: InSystem & { entry: string }; Querystring: { theme?: string } }>("/api/groups/:id/design-systems/:system/frame/:entry", async (request, reply) => {
-    const html = host.designSystem(request.params.id).frameHtml(request.params.id, request.params.system, request.params.entry, request.query.theme);
+  routes.get<{ Params: InSystem & { entry: string }; Querystring: { theme?: string; still?: string } }>("/api/groups/:id/design-systems/:system/frame/:entry", async (request, reply) => {
+    const html = host.designSystem(request.params.id).frameHtml(request.params.id, request.params.system, request.params.entry, request.query.theme, request.query.still === "1");
     return reply
       .header("content-security-policy", FRAME_POLICY)
       .header("x-frame-options", "SAMEORIGIN")

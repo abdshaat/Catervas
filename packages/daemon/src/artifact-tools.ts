@@ -20,9 +20,9 @@ export const DESIGN_ITEMS_HELP = [
   "For every other section: the items to add or change, each with name and the fields of its section.",
   "colours: light (a CSS colour such as #1F6FEB), dark (its value in the dark look), usage, on (the name of the colour it sits on, to check contrast), group (such as Brand, Neutral or State).",
   "typography: family (a CSS font list), size, weight, line_height, letter_spacing, transform, usage, sample (a line of example text).",
-  "spacing and radius: value (such as 8px), usage. shadows: value (a CSS box-shadow), dark, usage. strokes: width, style (solid, dashed, dotted), colour, usage.",
-  "components: description, usage, html, css, js, height. animations: the same, and duration, easing, trigger; or kind speed with value (such as 120ms, used as var(--ds-motion-NAME)) or kind easing with value (such as cubic-bezier(0.2, 0, 0, 1), used as var(--ds-ease-NAME)), for hover, press and other small movements.",
-  "mockups, a whole screen: description, html, css, js, width, height; or canvas {width, height, placed: [{component, x, y, w, h}]} to lay out components by name.",
+  "spacing and radius: value (such as 8px), usage. shadows: value (a CSS box-shadow), dark, usage. strokes: width, style (solid, dashed, dotted), colour, dark (its colour in the dark look), usage.",
+  "components: description, usage, html, css, js, width (the width it is seen at), height. animations: the same, and duration, easing, trigger; or kind speed with value (such as 120ms, used as var(--ds-motion-NAME)) or kind easing with value (such as cubic-bezier(0.2, 0, 0, 1), used as var(--ds-ease-NAME)), for hover, press and other small movements.",
+  "mockups, a whole screen: description, html, css, js, width, height, state (proposal for an idea, built for a screen that the product has, old for one that no longer counts; only a person sets approved, and an approved screen is the one to build); or canvas {width, height, placed: [{component, x, y, w, h}]} to lay out components by name.",
   "assets: kind (logo, icon, picture, font, other), svg (the SVG text) or data_url (a base64 data address), family (for a font), usage, background.",
 ].join(" ");
 
