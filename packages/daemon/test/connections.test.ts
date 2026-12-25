@@ -6,7 +6,7 @@ import { agentPaths } from "@catervas/core";
 import { DockerRuntime } from "@catervas/runtimes";
 import type { AgentView, LibraryConnector } from "../src/index.js";
 import { Vault } from "../src/vault.js";
-import { Client, boot, tempHome } from "./helpers.js";
+import { Client, boot, givenToRunner, tempHome } from "./helpers.js";
 
 /**
  * These tests check the owner's rule that no two agents ever share a sign-in to
@@ -238,11 +238,13 @@ describe("connectors on two agents", () => {
       await start(agent.id);
     }
 
-    const given = async (id: string) => JSON.stringify(JSON.parse(await ask(id, "connectors")));
-    expect(await given(first.id)).toContain("first-agent-password");
-    expect(await given(first.id)).not.toContain("second-agent-password");
-    expect(await given(second.id)).toContain("second-agent-password");
-    expect(await given(second.id)).not.toContain("first-agent-password");
+    const given = (id: string) => JSON.stringify(givenToRunner(client, id));
+    expect(given(first.id)).toContain("first-agent-password");
+    expect(given(first.id)).not.toContain("second-agent-password");
+    expect(given(second.id)).toContain("second-agent-password");
+    expect(given(second.id)).not.toContain("first-agent-password");
+    // The agent program itself is told of neither: the runner starts the connector's program.
+    for (const agent of [first, second]) expect(await ask(agent.id, "connectors")).not.toContain("agent-password");
 
     // Neither key is in the agent's own environment, where every program it starts would find it.
     for (const agent of [first, second]) {

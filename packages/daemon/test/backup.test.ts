@@ -12,7 +12,7 @@ import {
   type Finding,
   type LibraryConnector,
 } from "../src/index.js";
-import { Client, PNG, backUp, boot, tempHome } from "./helpers.js";
+import { Client, PNG, backUp, boot, givenToRunner, tempHome } from "./helpers.js";
 
 let home: string;
 let client: Client;
@@ -70,9 +70,7 @@ describe("backup and restore", () => {
 
     // The key came back with it and still reaches the agent.
     await client.call("POST", `/api/agents/${agent.id}/start`);
-    const fresh = await client.newSession(agent.id);
-    const seen = JSON.parse(await client.ask(agent.id, fresh.id, "connectors"));
-    expect(seen[0].env).toContainEqual({ name: "DB_PASSWORD", value: "hunter2" });
+    expect(givenToRunner(client, agent.id)[0]!.env).toContainEqual({ name: "DB_PASSWORD", value: "hunter2" });
   });
 
   it("can be made while agents are working", async () => {

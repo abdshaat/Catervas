@@ -158,6 +158,35 @@ const sessionMetas = new Map();
 const openSessions = new Set();
 /** The connections to connectors that the runner serves, by conversation and address. */
 const connections = new Map();
+
+/**
+ * A connection to a connector with an address. As a real harness does, one to a program that the runner serves opens
+ * with a greeting and lasts as long as the conversation. `hello` is what the program said about itself.
+ */
+async function connectTo(sessionId, server) {
+  const key = `${sessionId} ${server.url}`;
+  const known = connections.get(key);
+  let connection = known?.connection;
+  const post = async (message) => {
+    const response = await fetch(server.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])), ...(connection && { "mcp-session-id": connection }) },
+      body: JSON.stringify(message),
+    });
+    connection = response.headers.get("mcp-session-id") ?? connection;
+    // A connector may answer as a stream of events, with the JSON on a data line.
+    const text = await response.text();
+    const data = text.split("\n").find((line) => line.startsWith("data:"));
+    return JSON.parse(data ? data.slice(5) : text);
+  };
+  if (!server.url.includes("/connector/")) return { post, hello: null };
+  let hello = known?.hello;
+  if (!connection) {
+    hello = (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } } })).result;
+    connections.set(key, { connection, hello });
+  }
+  return { post, hello };
+}
 const sessionFile = (sessionId) => path.join(sessionsDir, sessionId);
 let nextRequest = 1;
 const cancelled = new Set();
@@ -431,8 +460,14 @@ async function runJobStep(sessionId, text, code) {
         model: model(sessionId),
         connectors: (connectors.get(sessionId) ?? []).map((each) => each.name),
         skills: [...text.matchAll(/^- [^:]+: (\S+SKILL\.md)/gm)].map((match) => match[1]),
-        keys: (connectors.get(sessionId) ?? []).flatMap((each) => (each.env ?? []).map((pair) => `${each.name}.${pair.name}=${pair.value}`)),
+        programs: [],
       };
+      // What each connector that is a program says about itself, which it was started with.
+      for (const server of connectors.get(sessionId) ?? []) {
+        if (!server.url?.includes("/connector/")) continue;
+        const { hello } = await connectTo(sessionId, server);
+        told.programs.push(`${server.name} is ${hello?.serverInfo?.name}`);
+      }
       say(sessionId, await finishStep(sessionId, code, "done", JSON.stringify(told)));
       return "end_turn";
     }
@@ -1117,25 +1152,7 @@ async function runPrompt(sessionId, text) {
       let answer;
       try {
         if ("url" in server) {
-          // As a real harness does, one connection to a program that the runner serves lasts as long as the conversation.
-          const key = `${sessionId} ${server.url}`;
-          let connection = connections.get(key);
-          const post = async (message) => {
-            const response = await fetch(server.url, {
-              method: "POST",
-              headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])), ...(connection && { "mcp-session-id": connection }) },
-              body: JSON.stringify(message),
-            });
-            connection = response.headers.get("mcp-session-id") ?? connection;
-            // A connector may answer as a stream of events, with the JSON on a data line.
-            const text = await response.text();
-            const data = text.split("\n").find((line) => line.startsWith("data:"));
-            return JSON.parse(data ? data.slice(5) : text);
-          };
-          if (server.url.includes("/connector/") && !connection) {
-            await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "1" } } });
-            connections.set(key, connection);
-          }
+          const { post } = await connectTo(sessionId, server);
           await post(listing);
           answer = await post(call);
         } else {

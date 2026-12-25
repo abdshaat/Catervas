@@ -12,7 +12,7 @@ import {
   type SignInAttempt,
 } from "../src/index.js";
 import { FakeGitHub, FakeService } from "./fakes.js";
-import { Client, sleep, tempHome } from "./helpers.js";
+import { Client, givenToRunner, sleep, tempHome } from "./helpers.js";
 import { FILE_SKILLS } from "../src/manager.js";
 /** What the agent's program lists: these skills, and the four every agent is given for attached files. */
 const withFileSkills = (...names: string[]) => [...names, ...FILE_SKILLS].sort().join(",");
@@ -270,18 +270,18 @@ describe("agents in a group", () => {
     });
     await start(withOwn.id);
     expect((await connectorsSeenBy(withOwn.id)).map((each) => each.name)).toEqual(["database", "catervas-workspace", "catervas-jobs"]);
-    expect((await connectorsSeenBy(withOwn.id))[0].env).toContainEqual({
+    expect(givenToRunner(client, withOwn.id)[0]!.env).toContainEqual({
       name: "DB_PASSWORD",
       value: "own-password",
     });
     expect(await skillsSeenBy(withOwn.id)).toBe(withFileSkills("code-review"));
     // A workspace holds one agent that the person talks to: once checked, this one only runs jobs, and the next is it.
     await client.onlyJobs(withOwn.id);
-    expect((await connectorsSeenBy(withOwn.id))[0].env).toContainEqual({ name: "DB_PASSWORD", value: "own-password" });
+    expect(givenToRunner(client, withOwn.id)[0]!.env).toContainEqual({ name: "DB_PASSWORD", value: "own-password" });
     const plain = await newMember(space.id);
     await start(plain.id);
 
-    expect((await connectorsSeenBy(plain.id))[0].env).toContainEqual({
+    expect(givenToRunner(client, plain.id)[0]!.env).toContainEqual({
       name: "DB_PASSWORD",
       value: "shared-password",
     });
@@ -410,7 +410,7 @@ describe("an agent's group", () => {
     // The copy may start talking, and is asked what it was given.
     await client.call("PATCH", `/api/agents/${copy.id}`, { jobsOnly: false });
     await start(copy.id);
-    expect((await connectorsSeenBy(copy.id))[0].env).toContainEqual({
+    expect(givenToRunner(client, copy.id)[0]!.env).toContainEqual({
       name: "DB_PASSWORD",
       value: "group-password",
     });

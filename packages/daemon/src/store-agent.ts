@@ -29,9 +29,23 @@ const AGENTS_WITH_STOPS = `SELECT agents.*, agent_stops.stopped_by AS stopped_by
   FROM agents LEFT JOIN agent_stops ON agent_stops.agent_id = agents.id
   LEFT JOIN agent_counters ON agent_counters.agent_id = agents.id`;
 
+/**
+ * An agent is read many times for each message, and checking its setup took most of that time. A setup that was
+ * checked before is only read, and each reader still gets a copy of its own.
+ */
+const checkedSpecs = new Map<string, string>();
+function readSpec(text: string): AgentSpec {
+  const checked = checkedSpecs.get(text);
+  if (checked !== undefined) return JSON.parse(checked) as AgentSpec;
+  const spec = AgentSpec.parse(JSON.parse(text));
+  if (checkedSpecs.size >= 200) checkedSpecs.delete(checkedSpecs.keys().next().value!);
+  checkedSpecs.set(text, JSON.stringify(spec));
+  return spec;
+}
+
 function toAgent(row: AgentRow): AgentRecord {
   return {
-    spec: AgentSpec.parse(JSON.parse(row.spec)),
+    spec: readSpec(row.spec),
     state: row.state as AgentState,
     error: row.error,
     epoch: row.epoch,

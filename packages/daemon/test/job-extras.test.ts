@@ -44,7 +44,16 @@ async function boot(at: string): Promise<Client> {
 beforeAll(async () => {
   home = tempHome();
   client = await boot(home);
-  await client.call("POST", "/api/connectors", { kind: "stdio", name: "search", command: "search-mcp", secrets: ["SEARCH_KEY"] });
+  // A program that names itself after the key it was started with.
+  const program = path.join(home, "search-mcp.cjs");
+  fs.writeFileSync(program, `
+    require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method } = JSON.parse(line);
+      const result = method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: process.env.SEARCH_KEY, version: "1" } } : {};
+      if (id !== undefined) process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n");
+    });
+  `);
+  await client.call("POST", "/api/connectors", { kind: "stdio", name: "search", command: process.execPath, args: [program], secrets: ["SEARCH_KEY"] });
   await client.call("POST", "/api/connectors", { kind: "http", name: "notes", url: "http://127.0.0.1:9/mcp", signIn: true });
   await client.call("POST", "/api/skills", { name: "skill-hunting", description: "How to find new skills.", body: "# Skill hunting\n\nLook in three places." });
   agent = await client.createAgent({ name: "researcher" });
@@ -85,10 +94,10 @@ describe("a job's own model, connectors and skills", () => {
     await client.call("POST", `/api/jobs/${made.id}/run`);
     const run = await lastRun(made.id);
     expect(run.state).toBe("done");
-    const told = JSON.parse(run.reports[0]!.summary) as { model: string; connectors: string[]; skills: string[]; keys: string[] };
+    const told = JSON.parse(run.reports[0]!.summary) as { model: string; connectors: string[]; skills: string[]; programs: string[] };
     expect(told.model).toBe("large");
     expect(told.connectors).toContain("search");
-    expect(told.keys).toContain("search.SEARCH_KEY=paid-456");
+    expect(told.programs).toContain("search is paid-456");
     expect(told.skills).toEqual([expect.stringMatching(/^\.catervas\/job-skills\/run_[a-z0-9]+\/skill-hunting\/SKILL\.md$/)]);
 
     // The skills were lent for the run alone, and are taken back when it ends.
@@ -131,9 +140,9 @@ describe("a job's own model, connectors and skills", () => {
     fs.writeFileSync(path.join(fake, "back"), "");
     const run = await lastRun(made.id);
     expect(run.state).toBe("done");
-    const told = JSON.parse(run.reports.at(-1)!.summary) as { connectors: string[]; keys: string[] };
+    const told = JSON.parse(run.reports.at(-1)!.summary) as { connectors: string[]; programs: string[] };
     expect(told.connectors).toContain("search");
-    expect(told.keys).toContain("search.SEARCH_KEY=paid-789");
+    expect(told.programs).toContain("search is paid-789");
     fs.rmSync(path.join(fake, "back"), { force: true });
   }, 60_000);
 });

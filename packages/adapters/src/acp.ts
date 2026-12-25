@@ -577,6 +577,9 @@ export class AcpConnection implements HarnessConnection {
     }
   }
 
+  /** The list of commands that was recorded last. */
+  private commandsSaid = "";
+
   canRest(): boolean {
     return this.closing && this.canLoad;
   }
@@ -756,7 +759,13 @@ export class AcpConnection implements HarnessConnection {
     // The list of commands is not part of what was said, and Codex sends it while
     // a conversation is being picked up again, so it is kept even then.
     if (update.sessionUpdate === "available_commands_update") {
-      this.emit(sessionId, { type: "commands.update", commands: readCommands(update.availableCommands) });
+      // The harness says the same list, of 14 KB in Claude Code, up to three times for each conversation. It is the
+      // agent's list, so it is recorded for the agent, and only when it changed.
+      const commands = readCommands(update.availableCommands);
+      const said = JSON.stringify(commands);
+      if (said === this.commandsSaid) return;
+      this.commandsSaid = said;
+      this.emit(null, { type: "commands.update", commands });
       return;
     }
     // The harness's own title for the conversation. Claude Code's bridge sends it

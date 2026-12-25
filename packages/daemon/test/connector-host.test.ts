@@ -50,7 +50,7 @@ class Connection {
     return fetch(served.url, {
       method: "POST",
       headers: {
-        ...Object.fromEntries(served.headers.map(({ name, value }) => [name, value])),
+        ...Object.fromEntries(served.headers.map(({ name, value }) => [name.toLowerCase(), value])),
         "x-catervas-conversation": this.conversation,
         "content-type": "application/json",
         ...(this.session && { "mcp-session-id": this.session }),

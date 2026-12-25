@@ -158,7 +158,7 @@ describe("a thread at rest", () => {
     await start(50);
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);
-    await client.ask(agent.id, session.id, "/hello");
+    await client.ask(agent.id, session.id, "remember pink");
     await untilRest(agent.id, session.id);
     await client.call("POST", `/api/agents/${agent.id}/sessions/${session.id}/cancel`);
     await client.call("DELETE", `/api/agents/${agent.id}/sessions/${session.id}`);
@@ -197,7 +197,7 @@ describe("a thread at rest", () => {
     await start(60_000);
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);
-    await client.ask(agent.id, session.id, "/hello");
+    await client.ask(agent.id, session.id, "remember grey");
     memory = none;
     await untilRest(agent.id, session.id);
     await expect(client.prompt(agent.id, session.id, "/hello")).rejects.toMatchObject({ status: 503 });

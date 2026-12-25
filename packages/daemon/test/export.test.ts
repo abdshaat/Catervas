@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentPaths, type AgentExport } from "@catervas/core";
 import type { AgentView, LibraryConnector } from "../src/index.js";
-import { Client, boot, tempHome } from "./helpers.js";
+import { Client, boot, givenToRunner, tempHome } from "./helpers.js";
 
 let home: string;
 let client: Client;
@@ -86,8 +86,7 @@ describe("making an agent from a file", () => {
     expect(withKey.connectors[0]!.missing).toEqual([]);
     await client.call("POST", `/api/agents/${copy.id}/start`);
     const session = await client.newSession(copy.id);
-    const seen = JSON.parse(await client.ask(copy.id, session.id, "connectors"));
-    expect(seen[0].env).toContainEqual({ name: "DB_PASSWORD", value: "a-new-password" });
+    expect(givenToRunner(client, copy.id)[0]!.env).toContainEqual({ name: "DB_PASSWORD", value: "a-new-password" });
     expect(await client.ask(copy.id, session.id, "skills")).toBe("code-review,docx,pdf,pptx,xlsx");
     expect(await client.ask(copy.id, session.id, "model")).toBe("large");
   });
