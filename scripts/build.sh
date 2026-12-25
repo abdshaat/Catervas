@@ -66,10 +66,10 @@ fi
 # A copy that is installed already seldom builds these parts again, so it is asked only when the installation fails.
 if [ ! -d node_modules ]; then need_tools; fi
 
-if [ "${1:-}" != --build-only ] && ! pnpm install; then
+if [ "${1:-}" != --build-only ] && ! pnpm install --frozen-lockfile; then
   if [ -n "$(missing_tools)" ]; then
     need_tools
-    pnpm install || not_finished "install its parts"
+    pnpm install --frozen-lockfile || not_finished "install its parts"
   else
     not_finished "install its parts"
   fi
