@@ -412,7 +412,7 @@ class Store {
     notices: {},
     jobStatuses: [],
     goals: {},
-    discord: { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null },
+    discord: { state: "off", botName: null, serverName: null, ownerId: null, ownerName: null, inviteUrl: null, problem: null },
     voice: null,
     firstUse: null,
     askingFirstUse: false,
@@ -789,7 +789,7 @@ class Store {
     void extra("skills", "/api/skills", []);
     void extra("skillCatalog", "/api/skill-catalog", []);
     void extra("github", "/api/github", { available: false, accounts: [] });
-    void extra("discord", "/api/discord", { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null });
+    void extra("discord", "/api/discord", { state: "off", botName: null, serverName: null, ownerId: null, ownerName: null, inviteUrl: null, problem: null });
     void extra("voice", "/api/voice", null);
     void extra("jobStatuses", "/api/jobs", []);
     void extra("firstUse", "/api/first-use", null);
@@ -801,7 +801,6 @@ class Store {
     });
     // A Catervas without one live connection shows changes when the page is read again.
     if (offers.live && this.socket === null && !this.reconnecting) this.connect();
-    if (offers.ownApps) void this.loadOwnApps();
     if (offers.updates) void this.loadUpdate();
     // The workspaces' goals are not needed to show the dashboard, and a host that keeps none leaves them empty.
     if (offered["/api/goals"]) void this.loadGoals();
@@ -2219,6 +2218,11 @@ class Store {
     return this.attempt(() => call<SlackStatus>("PUT", `/api/agents/${agentId}/slack`, { appToken, botToken }));
   }
 
+  /** A new pairing code for an agent's Slack app. The last one no longer works. */
+  async newSlackCode(agentId: string): Promise<SlackStatus | undefined> {
+    return this.attempt(() => call<SlackStatus>("POST", `/api/agents/${agentId}/slack/code`));
+  }
+
   async disconnectSlack(agentId: string): Promise<SlackStatus | undefined> {
     return this.attempt(() => call<SlackStatus>("DELETE", `/api/agents/${agentId}/slack`));
   }
@@ -2236,6 +2240,13 @@ class Store {
     const discord = await this.attempt(() => call<DiscordStatus>("PUT", "/api/discord", { token }));
     if (discord) this.set({ discord });
     return discord !== undefined;
+  }
+
+  /** The person says that the Discord account which owns the server is theirs, so that the bot obeys it. */
+  async confirmDiscordOwner(ownerId: string): Promise<void> {
+    const discord = await this.attempt(() => call<DiscordStatus>("POST", "/api/discord/owner", { ownerId }));
+    if (discord) this.set({ discord });
+    else await this.refreshDiscord();
   }
 
   async disconnectDiscord(): Promise<void> {
@@ -2611,6 +2622,7 @@ class Store {
   /** Called when the steps for registering an app are closed: true once it was saved. */
   private appSetupDone: ((saved: boolean) => void) | null = null;
 
+  /** Read when a screen needs it, and not when the dashboard opens, because Catervas then asks catervas.com what it offers. */
   async loadOwnApps(): Promise<void> {
     const apps = await call<OwnAppView[]>("GET", "/api/own-apps").catch(() => null);
     if (apps) this.set({ ownApps: apps });
@@ -3783,7 +3795,7 @@ class Store {
   /** Begin a GitHub sign-in. The returned code is shown to the user. */
   async beginGitHubSignIn(): Promise<SignInAttempt | undefined> {
     // Where the person must register an app with GitHub first, the steps are shown, and the sign-in begins once it is saved.
-    if (this.needsApp("github")) await this.ownAppsAgain();
+    if (this.state.offers.ownApps && (this.state.ownApps === null || this.needsApp("github"))) await this.ownAppsAgain();
     if (this.needsApp("github") && !(await this.setUpApp("github"))) return undefined;
     return this.attempt(() => call<SignInAttempt>("POST", "/api/github/sign-in"));
   }

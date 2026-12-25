@@ -23,8 +23,8 @@ export function Discord({
   /** Show the way back on wide screens too, for when there is no left column. */
   alwaysBack?: boolean;
 }) {
-  // While the bot is being connected or invited, look again every few seconds.
-  const settling = status.state === "waiting" || status.state === "connecting";
+  // While the bot is being connected, invited or confirmed, look again every few seconds.
+  const settling = status.state === "waiting" || status.state === "connecting" || status.state === "confirming";
   useEffect(() => {
     void store.refreshDiscord();
     if (!settling) return;
@@ -55,6 +55,8 @@ export function Discord({
             <Connected status={status} />
           ) : status.state === "waiting" ? (
             <Invite status={status} />
+          ) : status.state === "confirming" ? (
+            <ConfirmOwner status={status} />
           ) : (
             <Setup connecting={status.state === "connecting"} />
           )}
@@ -148,8 +150,8 @@ function Invite({ status }: { status: DiscordStatus }) {
       <p className="mt-2 max-w-prose text-[13px]">
         The bot <b className="font-medium">{status.botName}</b> is connected,
         but it is not in a server yet. Invite it into a server that you own. The
-        bot obeys only the owner of the server it is in, so nobody else there
-        can use your agents.
+        bot obeys only the owner of the server it is in. After the invitation,
+        this screen shows you who that is, and you confirm it.
       </p>
       <div className="mt-4 flex gap-2">
         <ConfirmButton confirmLabel="Disconnect" onConfirm={() => void store.disconnectDiscord()}>
@@ -176,16 +178,59 @@ function Invite({ status }: { status: DiscordStatus }) {
   );
 }
 
+/** The Discord account that owns the server, by its name, or by its number while Discord has not said the name. */
+function ownerWords(status: DiscordStatus): string {
+  return status.ownerName ?? `the account with the number ${status.ownerId}`;
+}
+
+/** Asked before the bot obeys anyone in a server, and again when the server has a new owner. */
+function ConfirmOwner({ status }: { status: DiscordStatus }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="panel p-4">
+      <h2 className="text-[13px] font-semibold">Is this your Discord account?</h2>
+      <p className="mt-2 max-w-prose text-[13px] [overflow-wrap:anywhere]">
+        The bot <b className="font-medium">{status.botName}</b> is in the server{" "}
+        <b className="font-medium">{status.serverName}</b>, which belongs to{" "}
+        <b className="font-medium">{ownerWords(status)}</b>. Whoever owns the server can
+        give work to all your agents and approve what they ask. The bot obeys nobody
+        until you confirm that this account is yours.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <ConfirmButton confirmLabel="Disconnect" onConfirm={() => void store.disconnectDiscord()}>
+          No, disconnect the bot
+        </ConfirmButton>
+        <Button
+          variant="primary"
+          disabled={busy || status.ownerId === null}
+          onClick={async () => {
+            setBusy(true);
+            await store.confirmDiscordOwner(status.ownerId!);
+            setBusy(false);
+          }}
+        >
+          Yes, this is my account
+        </Button>
+      </div>
+      <p className="mt-3 max-w-prose text-[12px] text-ink-2">
+        Catervas asks this one time, and again if the server gets a new owner.
+      </p>
+    </section>
+  );
+}
+
 function Connected({ status }: { status: DiscordStatus }) {
   return (
     <>
       <section className="panel p-4">
         <h2 className="text-[13px] font-semibold">Connected</h2>
-        <p className="mt-2 max-w-prose text-[13px]">
+        <p className="mt-2 max-w-prose text-[13px] [overflow-wrap:anywhere]">
           The bot <b className="font-medium">{status.botName}</b> is in{" "}
-          <b className="font-medium">{status.serverName}</b>. Each workspace has a
-          channel there, under the heading Catervas, which only you and the bot can
-          see. To start a chat with a workspace's agent, write in its channel and tag
+          <b className="font-medium">{status.serverName}</b>, and obeys only{" "}
+          <b className="font-medium">{ownerWords(status)}</b>, who owns that server. If
+          this is not your account, disconnect the bot. Each workspace has a channel
+          there, under the heading Catervas. You, the bot and the administrators of the
+          server can see it. To start a chat with a workspace's agent, write in its channel and tag
           the bot. The chat goes on in a thread of its own. An agent in no workspace
           has a channel of its own. When an agent asks for approval, the question
           arrives with buttons to answer it.

@@ -168,6 +168,13 @@ describe("voice typing", () => {
     expect(result.data.error).toMatch(/could not reach the speech service at http:\/\/127\.0\.0\.1:9\/v1/);
   });
 
+  it("refuses an address of another computer that is not encrypted, and takes this computer's own", async () => {
+    for (const url of ["http://192.168.1.20:8000/v1", "http://speech.example.com/v1", "http://localhost.example.com/v1", "http://127.0.0.1.example.com/v1", "http://localhost@example.com/v1"]) {
+      await expect(configure({ service: "local", url })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("https://") });
+    }
+    for (const url of ["http://localhost:9/v1", "http://[::1]:9/v1"]) expect(await configure({ service: "local", url })).toMatchObject({ url });
+  });
+
   it("refuses an empty recording, one that is not audio, and one that is too large", async () => {
     await configure({ service: "openai", url: speech.url, key: speech.key });
     expect((await transcribe(new Uint8Array(0))).status).toBe(400);

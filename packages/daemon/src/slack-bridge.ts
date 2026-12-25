@@ -1,7 +1,7 @@
-import { randomInt } from "node:crypto";
 import { CatervasError } from "./errors.js";
 import type { IncomingFile } from "./bridge-files.js";
 import type { AgentManager } from "./manager.js";
+import { PairingCode } from "./pairing-code.js";
 import { Relay } from "./relay.js";
 import { slackCreateUrl, type SlackSurface, type SlackSurfaceFactory } from "./slack.js";
 import { slackStyle, toSlack } from "./slack-format.js";
@@ -25,7 +25,7 @@ export interface SlackStatus {
   teamName: string | null;
   /** The Slack person this agent obeys, once paired. */
   ownerName: string | null;
-  /** The code to send the bot, while pairing. */
+  /** The code to send the bot, while pairing. Null once it ended: the person then asks for a new one. */
   pairingCode: string | null;
   /** Slack's page that makes this agent's app, filled in already. */
   createUrl: string;
@@ -50,7 +50,10 @@ const COMMANDS = new Set(["status", "start", "stop", "restart", "new", "cancel"]
 
 interface Link {
   surface: SlackSurface;
-  status: Omit<SlackStatus, "createUrl">;
+  /** The pairing code is not in it: it can end at any moment, so it is read when the status is. */
+  status: Omit<SlackStatus, "createUrl" | "pairingCode">;
+  /** The code that waits for its owner, while pairing. */
+  code: PairingCode | null;
   ownerId: string | null;
   relay: Relay | null;
 }
@@ -64,6 +67,7 @@ export class SlackLinks {
     private readonly manager: AgentManager,
     private readonly vault: Secrets,
     private readonly factory: SlackSurfaceFactory,
+    private readonly now: () => number = Date.now,
   ) {
     manager.on("event", (agentId, stored) => this.links.get(agentId)?.relay?.onEvent(stored));
     manager.on("removed", (agentId) => void this.disconnect(agentId).catch(() => undefined));
@@ -85,8 +89,8 @@ export class SlackLinks {
   status(agentId: string): SlackStatus {
     const agent = this.manager.get(agentId);
     const link = this.links.get(agentId);
-    const base = link?.status ?? { state: "off" as const, botName: null, teamName: null, ownerName: null, pairingCode: null, problem: null, files: null };
-    return { ...base, createUrl: slackCreateUrl(agent.name) };
+    const base = link?.status ?? { state: "off" as const, botName: null, teamName: null, ownerName: null, problem: null, files: null };
+    return { ...base, pairingCode: link?.code?.shown ?? null, createUrl: slackCreateUrl(agent.name) };
   }
 
   /**
@@ -127,6 +131,15 @@ export class SlackLinks {
     return this.status(agentId);
   }
 
+  /** Make a new pairing code, such as after the last one ended. The last one no longer works. */
+  newCode(agentId: string): SlackStatus {
+    this.manager.get(agentId);
+    const link = this.links.get(agentId);
+    if (!link || link.status.state !== "pairing") throw new CatervasError(409, "This agent's Slack app does not wait for a code now.");
+    link.code = new PairingCode(this.now);
+    return this.status(agentId);
+  }
+
   /** Disconnect an agent's Slack app and forget its tokens and its owner. */
   async disconnect(agentId: string): Promise<SlackStatus | null> {
     await this.close(agentId);
@@ -149,13 +162,14 @@ export class SlackLinks {
     if (!link) return;
     link.relay?.close();
     link.relay = null;
+    link.code = null;
     link.status = { ...link.status, state: "off" };
     await link.surface.stop().catch(() => undefined);
   }
 
   private async open(agentId: string, appToken: string, botToken: string): Promise<void> {
-    const status: Link["status"] = { state: "connecting", botName: null, teamName: null, ownerName: null, pairingCode: null, problem: null, files: null };
-    const link: Link = { surface: null as unknown as SlackSurface, status, ownerId: this.vault.get(key(agentId, "owner")) ?? null, relay: null };
+    const status: Link["status"] = { state: "connecting", botName: null, teamName: null, ownerName: null, problem: null, files: null };
+    const link: Link = { surface: null as unknown as SlackSurface, status, code: null, ownerId: this.vault.get(key(agentId, "owner")) ?? null, relay: null };
     link.surface = this.factory(
       { appToken, botToken },
       {
@@ -164,6 +178,7 @@ export class SlackLinks {
         lost: (reason) => {
           link.relay?.close();
           link.relay = null;
+          link.code = null;
           link.status = { ...link.status, state: "off", problem: `The connection to Slack was lost: ${reason}` };
         },
       },
@@ -173,7 +188,8 @@ export class SlackLinks {
     if (this.links.get(agentId) !== link) return;
     link.status = { ...link.status, botName: started.botName, teamName: started.teamName, files: await link.surface.carriesFiles() };
     if (link.ownerId === null) {
-      link.status = { ...link.status, state: "pairing", pairingCode: newCode() };
+      link.code = new PairingCode(this.now);
+      link.status = { ...link.status, state: "pairing" };
       return;
     }
     await this.attach(agentId, link, await link.surface.openDm(link.ownerId));
@@ -203,7 +219,6 @@ export class SlackLinks {
     link.status = {
       ...link.status,
       state: "on",
-      pairingCode: null,
       ownerName: link.ownerId ? await link.surface.userName(link.ownerId) : null,
       problem: null,
     };
@@ -219,13 +234,15 @@ export class SlackLinks {
     const text = input.text.trim();
     if (link.ownerId === null) {
       // While pairing, the first person to send the code becomes the one the agent obeys.
-      if (link.status.pairingCode !== null && text === link.status.pairingCode) {
+      if (link.code?.matches(text)) {
+        link.code = null;
         link.ownerId = input.userId;
         this.vault.set(key(agentId, "owner"), input.userId);
         await this.attach(agentId, link, input.channelId);
         const name = this.manager.get(agentId).name;
         return toSlack(`Paired. From now on ${name} listens to you here, and to no one else.\n\n${HELP}`);
       }
+      if (link.code?.shown === null) return "The pairing code has ended. Make a new one in Catervas, on this agent's Slack card, and send it here.";
       return "This bot belongs to an agent in Catervas and is waiting to be paired. Send it the code shown in Catervas.";
     }
     // Anyone but the owner is not answered at all.
@@ -246,9 +263,4 @@ export class SlackLinks {
     const answer = await link.relay.press(input.actionId);
     return answer === null ? null : toSlack(answer);
   }
-}
-
-/** A six-digit code that is easy to read and type. */
-function newCode(): string {
-  return String(randomInt(0, 1_000_000)).padStart(6, "0");
 }
