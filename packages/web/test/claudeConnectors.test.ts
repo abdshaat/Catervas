@@ -15,7 +15,7 @@ import { store } from "../src/store";
 
 /** The tab Claude Connectors of an agent on Claude Code (owner, 22 December 2026). */
 const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, connectors: [], claudeConnectors: true, state: "running" } as unknown as AgentView;
-const base: ClaudeConnectorsView = { account: null, connectors: [], checkedAt: null, checking: false, signingIn: null, problem: null, justAdded: [], nothingNew: false, otherKey: false, limitedUntil: null };
+const base: ClaudeConnectorsView = { account: null, connectors: [], removed: [], checkedAt: null, checking: false, signingIn: null, problem: null, justAdded: [], nothingNew: false, otherKey: false, limitedUntil: null };
 type Row = ClaudeConnectorsView["connectors"][number];
 const row = (name: string, more: Partial<Row> = {}): Row => ({ id: `srv_${name}`, name, service: name, address: null, state: "ready", on: false, usedBy: null, ...more });
 const account = { email: "ada@example.com", plan: "max", endsAt: null };
@@ -87,6 +87,32 @@ describe("after the sign-in", () => {
   it("names what was just switched on, and what to do with an empty account", () => {
     expect(draw({ account, connectors, justAdded: [{ id: "one", name: "Gmail" }] })).toContain("Gmail is on for Rosa");
     expect(draw({ account, connectors: [] })).toContain("No connectors in this Claude account yet");
+  });
+});
+
+describe("the button that removes a connector", () => {
+  it("is on every row, whatever its state, and on each account of a connector with several", () => {
+    const html = draw({ account, connectors: [row("Notion", { on: true }), row("Plane", { state: "sign-in" }), row("Old one", { state: "problem", on: true })] });
+    for (const name of ["Notion", "Plane", "Old one"]) expect(html).toContain(`aria-label="Remove ${name} from the list of Rosa"`);
+    const two = draw({ account, connectors: [row("Gmail", { address: "one@example.com" }), row("Gmail 1f2e3d4c", { service: "Gmail" })] });
+    expect(two).toContain('aria-label="Remove Gmail, one@example.com, from the list of Rosa"');
+    expect(two.match(/aria-label="Remove Gmail/g)).toHaveLength(2);
+  });
+
+  it("leaves a way to put it back, and says that Claude still has it", () => {
+    const html = draw({ account, connectors: [row("Gmail")], removed: [{ id: "srv_Notion", name: "Notion", address: null }] });
+    expect(html).toContain("1 removed connector");
+    expect(html).toContain('aria-label="Put Notion back in the list of Rosa"');
+    expect(html).toContain("still in your Claude account");
+    // It is in the account, so it is not offered as one to connect.
+    expect(html).not.toContain('aria-label="Connect Notion at claude.ai"');
+    expect(draw({ account, connectors: [row("Gmail")] })).not.toContain("removed connector");
+  });
+
+  it("does not call the account empty when everything in it was removed", () => {
+    const html = draw({ account, removed: [{ id: "srv_Notion", name: "Notion", address: null }] });
+    expect(html).not.toContain("No connectors in this Claude account yet");
+    expect(html).toContain("You removed every connector from this list");
   });
 });
 
