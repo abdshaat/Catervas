@@ -16,7 +16,7 @@ These Settings hold no AI model. Each agent keeps its keys and plans in its own 
 
 **Catervas account** is optional. It links this computer to an account at catervas.com, so that you can connect an email account with Catervas's own app. **Sign in** opens a page of catervas.com in a new tab. After you sign in, the section shows your email address, the name of this computer, a link to your **Account page** and **Sign out…**. See [Catervas account](/guide/catervas-account).
 
-**Phones** lets you talk to your agents from your phone. It is on for a computer that is signed in to a Catervas account. See [Control your agents from your phone](/guide/phone).
+**Phones and browsers** shows each device that reaches this computer through your Catervas account. Both ways are on for a computer that is signed in, where your account offers them. You can switch each way off, remove a device, or ask to say yes to each new device. See [Control your agents from your phone](/guide/phone) and [See and stop other devices](/guide/catervas-account#see-and-stop-other-devices).
 
 **GitHub accounts** are the accounts that your agents and workspaces can act as on GitHub. Each one says which workspaces and agents use it. **Connect a GitHub account** adds one account. Catervas shows a short code, and you enter it on GitHub. Then the account appears in the list.
 
