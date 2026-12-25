@@ -5,9 +5,10 @@ const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.met
 
 it("starts the device button's spoken name with the computer and its visible status", () => {
   const view = read("dashboard/workspace.tsx");
-  expect(view).toContain('aria-label={`${computer} ${connectionLabel}. Device status`}');
-  expect(view).toContain('aria-expanded={devices}');
-  expect(view).toMatch(/role="status" data-online=\{online\}>\s*\{connectionLabel\}/);
+  const button = view.split("aria-expanded={devices}")[1]?.split("</button>")[0];
+  expect(button).toContain("{computer}");
+  expect(button).toContain("{connectionLabel}");
+  expect(button).toContain('<span className="sr-only">Device status</span>');
 });
 
 // Fixes from the dashboard audit of 18 December 2026.

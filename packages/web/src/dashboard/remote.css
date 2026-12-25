@@ -22,7 +22,7 @@
   font-size: 14px;
   color: var(--color-ink-2);
   /* The text must switch with the canvas, even during a theme change. */
-  transition-property: background-color, border-color, box-shadow;
+  transition-property: border-color, box-shadow;
   cursor: pointer;
   overflow-wrap: anywhere;
 }

@@ -353,12 +353,13 @@ export function Workspace({ session, access, problem }: { session: Session; acce
             <PanelLeft size={19} />
           </button>
           <strong>{devices ? "Devices" : current?.title || agent?.name || "Catervas"}</strong>
-          <button onClick={() => settings(!devices)} aria-label={`${computer} ${connectionLabel}. Device status`} aria-expanded={devices}>
+          <button onClick={() => settings(!devices)} aria-expanded={devices}>
             <Monitor size={16} />
-            <span>{computer}</span>
+            <span>{computer}</span>{" "}
             <small role="status" data-online={online}>
               {connectionLabel}
             </small>
+            <span className="sr-only">Device status</span>
             <ChevronDown size={14} />
           </button>
         </header>
