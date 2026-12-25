@@ -4,6 +4,10 @@ import { newId } from "./names.js";
 import { checksOf, outsideLine, unknownNames, type DesignChecks } from "./design-system-check.js";
 import type { WorkspaceItems } from "./items.js";
 import type { Store } from "./store.js";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { examplesOf, isReact, planReact, readReact } from "./design-system-react.js";
+import { readyForReact } from "./react-code.js";
 
 /*
  * The Design System app under Apps (owner, 7 December 2026; design on the page
@@ -144,6 +148,8 @@ const CANVAS = z.object({
         y: z.coerce.number().min(-4000).max(12000),
         w: z.coerce.number().min(40).max(4000),
         h: z.coerce.number().min(30).max(6000),
+        /** The one example of the component to show. Left out, the frame shows all of them. */
+        example: z.string().trim().max(NAME_MAX).optional(),
       }),
     )
     .max(80),
@@ -180,7 +186,15 @@ export function motionVariable(kind: MotionKind, slug: string): string {
 export const MOCKUP_STATES = ["proposal", "approved", "built", "old"] as const;
 
 /** What a mockup shows. An agent's change to any of these ends a person's approval, which was for what they saw. */
-const SHOWN_FIELDS = ["html", "css", "js", "canvas", "width", "height"];
+const SHOWN_FIELDS = ["html", "react", "css", "js", "canvas", "width", "height"];
+
+/** Code written in React (design-system-react.ts), in place of the HTML and the script. */
+const react = () => z.string().max(CODE_MAX).optional().nullable();
+/** A component's states and kinds, each with the code that shows it: JSX for a component in React, else HTML. */
+const EXAMPLES = z
+  .array(z.object({ name: z.string().trim().min(1).max(NAME_MAX), code: z.string().trim().min(1).max(20_000) }))
+  .max(24)
+  .refine((examples) => new Set(examples.map((each) => each.name)).size === examples.length, "Two examples have the same name.");
 
 /** What an entry of each section holds besides its name. */
 const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType<Record<string, unknown>>> = {
@@ -216,6 +230,8 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     description: text(),
     usage: text(),
     html: z.string().max(CODE_MAX).default(""),
+    react: react(),
+    examples: EXAMPLES.optional().nullable(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
     /** The width it is seen at, in pixels. Left out, the frame gives it the room its content asks for. */
@@ -233,6 +249,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     description: text(),
     usage: text(),
     html: z.string().max(CODE_MAX).default(""),
+    react: react(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
     duration: text(40),
@@ -245,6 +262,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     description: text(),
     usage: text(),
     html: z.string().max(CODE_MAX).optional().nullable(),
+    react: react(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
     width: number(240, 4000),
@@ -446,7 +464,7 @@ function compact(value: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** A data address for an SVG, so that a style sheet can use it as a picture. */
-function svgAddress(svg: string): string {
+export function svgAddress(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -607,6 +625,25 @@ function inDeletedList(row: DesignSystemRow): CatervasError {
     404,
     `The design system "${row.name}" (${row.id}) is in the Deleted list, so it cannot be read or changed. Bring it back with delete_artifact and "restore": true, or the person can from the Deleted list in the dashboard.`,
   );
+}
+
+/** What runs React inside the frame, built with the dashboard (packages/web/vite.frame.config.ts). */
+const FRAME_LIBRARY = fileURLToPath(new URL("../../web/dist/design-frame/react.js", import.meta.url));
+let library: string | null = null;
+
+/** The scripts and the style sheet that draw an item in React. A fault in it shows in the frame, where the item is. */
+function reactFrame(entry: DesignEntry, entries: DesignEntry[], example: string | undefined): { library: string; start: string; css: string } {
+  try {
+    library ??= scriptText(fs.readFileSync(FRAME_LIBRARY, "utf8"));
+    const { plan, css } = planReact(entry, entries, example);
+    const code = plan.modules.map((each) => `${JSON.stringify(each.id)}:function(exports,$need,$h,$Fragment){${each.code}\n}`).join(",\n");
+    const { modules: _modules, ...rest } = plan;
+    return { library, start: scriptText(`dsReact.run(${JSON.stringify(rest)},{${code}});`), css };
+  } catch (error) {
+    const words = error instanceof CatervasError ? error.message : "The part of Catervas that runs React is missing. Build Catervas again.";
+    const start = `(function(m){document.getElementById("ds-stage").innerHTML='<p class="ds-failed"></p>';document.querySelector(".ds-failed").textContent=m;parent.postMessage({dsFrame:"error",value:m.slice(0,300)},"*")})(${JSON.stringify(words)});`;
+    return { library: "", start: scriptText(start), css: "" };
+  }
 }
 
 /** The width a frame asks for when its content hides itself on a narrow screen. */
@@ -927,6 +964,13 @@ export class DesignSystem {
     return this.sections(groupId, systemId)[section];
   }
 
+  /** Wait for the reader of React code, where a call is about to give or show some. Everything else starts without it. */
+  async ready(groupId: string, systemId: string | null, entryId: string | null, given?: unknown): Promise<void> {
+    const gives = Array.isArray(given) && given.some((item: unknown) => item !== null && typeof item === "object" && ("react" in item || "examples" in item));
+    const shows = systemId !== null && entryId !== null && this.entries(groupId, systemId).some((entry) => entry.id === entryId && isReact(entry));
+    if (gives || shows) await readyForReact();
+  }
+
   /**
    * Add an entry, or change one: the one with `id`, else the one of the same name in the section. Fields not given
    * keep what the entry held, so a change can name only what changes. `rename` gives a changed entry a new name.
@@ -966,8 +1010,18 @@ export class DesignSystem {
     const parsed = ENTRY_DATA[section as keyof typeof ENTRY_DATA].safeParse({ ...(was?.data ?? {}), ...given });
     if (!parsed.success) throw new CatervasError(400, `"${newName}": ${zodWords(parsed.error)}`);
     let data = compact(parsed.data);
+    // HTML or a canvas given for an item in React takes the place of its React code.
+    if (given.react === undefined && (given.html || given.canvas)) delete data.react;
     if (section === "animations") data = motionData(newName, data);
-    if (section === "mockups" && !data.html && !data.canvas) throw new CatervasError(400, `"${newName}": a mockup needs its HTML, or components placed on a canvas.`);
+    const id = was?.id ?? newId("dse");
+    if (data.react) {
+      // What the code exports, imports and takes is read once, here, where its writer still looks at it.
+      const same = was?.data.parts !== undefined && was.data.react === data.react && JSON.stringify(was.data.examples) === JSON.stringify(data.examples);
+      data.parts = same ? was.data.parts : readReact(newName, id, section, data, all);
+      delete data.html;
+      delete data.canvas;
+    }
+    if (section === "mockups" && !data.html && !data.canvas && !data.react) throw new CatervasError(400, `"${newName}": a mockup needs its code, as react or html, or components placed on a canvas.`);
     if (section === "assets" && !data.svg && !data.dataUrl) throw new CatervasError(400, `"${newName}": an asset needs its SVG or its file.`);
     if (section === "assets" && data.kind === "font" && !data.family) throw new CatervasError(400, `"${newName}": a font needs the family name that styles use, such as "Inter".`);
     if (data.canvas) {
@@ -978,7 +1032,7 @@ export class DesignSystem {
     }
     const at = this.now();
     const entry: DesignEntry = {
-      id: was?.id ?? newId("dse"),
+      id,
       section,
       name: newName,
       slug: slugOf(newName),
@@ -1196,15 +1250,26 @@ export class DesignSystem {
 
   /**
    * The page the closed frame shows: one component, animation or mockup, with the values of its own design system. With
-   * `still`, for an animation's card, nothing moves: the item is drawn once and held part of the way through.
+   * `still`, for an animation's card, nothing moves: the item is drawn once and held part of the way through. `example`
+   * draws one example of a component, and `bare` puts no room around it, as on a canvas.
    */
-  frameHtml(groupId: string, systemId: string, entryId: string, theme: string | undefined, still = false): string {
+  frameHtml(groupId: string, systemId: string, entryId: string, theme: string | undefined, { still = false, example, bare = false }: { still?: boolean; example?: string; bare?: boolean } = {}): string {
     const entries = this.entries(groupId, systemId);
     const entry = entries.find((each) => each.id === entryId);
     if (!entry || !isCodeEntry(entry)) throw new CatervasError(404, "That preview is no longer in the design system.");
     const dark = theme === "dark";
-    const html = withAssets(typeof entry.data.html === "string" ? entry.data.html : "", entries);
-    const css = typeof entry.data.css === "string" ? entry.data.css : "";
+    const made = isReact(entry) ? reactFrame(entry, entries, example) : null;
+    const examples = made ? [] : examplesOf(entry.data);
+    const one = examples.filter((each) => each.name === example);
+    // The examples of a component in HTML show side by side with their names, as those in React do (designFrame.tsx).
+    const drawn =
+      examples.length === 0
+        ? entry.data.html
+        : one.length > 0
+          ? one[0]!.code
+          : examples.map((each) => `<figure class="ds-example">${each.code}<figcaption>${each.name.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</figcaption></figure>`).join("\n");
+    const html = made ? "" : withAssets(typeof drawn === "string" ? drawn : "", entries);
+    const css = made ? made.css : typeof entry.data.css === "string" ? entry.data.css : "";
     const js = typeof entry.data.js === "string" ? entry.data.js : "";
     const screen = entry.section === "mockups";
     // The frame tells the screen how tall and how wide its content is, so a preview is as large as what it shows, and
@@ -1223,14 +1288,19 @@ export class DesignSystem {
 html { color-scheme: ${dark ? "dark" : "light"}; }
 html, body { margin: 0; }
 body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparent; }
-#ds-stage { ${screen ? "min-height: 100vh;" : "display: flex; flex-wrap: wrap; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; box-sizing: border-box;"} }
+#ds-stage { ${screen ? "min-height: 100vh;" : bare ? "display: flow-root;" : "display: flex; flex-wrap: wrap; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; box-sizing: border-box;"} }
+.ds-example { margin: 0; max-width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ds-example > figcaption { font: 500 11px/1.4 ui-sans-serif, system-ui, sans-serif; color: ${dark ? "#9aa1ab" : "#666d78"}; }
+.ds-failed { margin: 0; font: 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: ${dark ? "#ff9a9a" : "#a3202c"}; }
 </style>`,
       css ? `<style>${styleText(css)}</style>` : "",
       "</head>",
       "<body>",
       `<div id="ds-stage">${html}</div>`,
       `<script>${report}</script>`,
+      made ? `<script>${made.library}</script>` : "",
       still ? `<script>${STILL_BEFORE}</script>` : "",
+      made ? `<script>${made.start}</script>` : "",
       js ? `<script>${scriptText(js)}</script>` : "",
       still ? `<script>${STILL_AFTER}</script>` : "",
       "</body>",
@@ -1309,7 +1379,9 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
           replies: view.comments.filter((reply) => reply.parentId === comment.id).map((reply) => ({ by: reply.author, text: reply.text })),
         }));
     const full = (entry: DesignEntry) => {
-      const data = { ...entry.data };
+      const { parts, ...data } = entry.data;
+      const props = (parts as { props?: unknown } | undefined)?.props;
+      if (props) data.props = props;
       if (entry.section === "assets") {
         if (typeof data.dataUrl === "string") data.dataUrl = `(a file of ${Math.round(data.dataUrl.length / 1365)} KB)`;
         if (typeof data.svg === "string" && data.svg.length > 4000) data.svg = `${data.svg.slice(0, 4000)}… (cut)`;
@@ -1317,8 +1389,8 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
       return { id: entry.id, name: entry.name, variable: variableOf(entry), ...data, comments: commentsOn(entry.id) };
     };
     const inShort = (entry: DesignEntry) => {
-      const { html: _html, css: _css, js: _js, canvas, ...rest } = entry.data;
-      return compact({ id: entry.id, name: entry.name, ...rest, canvas: canvas ? "made of components on a canvas" : undefined, characters: codeLength(entry), comments: commentsOn(entry.id) });
+      const { html: _html, react: _react, examples, parts: _parts, css: _css, js: _js, canvas, ...rest } = entry.data;
+      return compact({ id: entry.id, name: entry.name, ...rest, react: _react ? true : undefined, examples: examples ? examplesOf(entry.data).map((each) => each.name) : undefined, canvas: canvas ? "made of components on a canvas" : undefined, characters: codeLength(entry), comments: commentsOn(entry.id) });
     };
     const system = { id: row.id, name: row.name };
     if (typeof args.item === "string" && args.item.trim() !== "") {
@@ -1346,7 +1418,7 @@ body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparen
     // Everything in short: the values of every token, the components by name, and what is still empty.
     const short = (entry: DesignEntry) => {
       if (isCodeEntry(entry)) {
-        return compact({ id: entry.id, name: entry.name, state: entry.data.state, description: entry.data.description, canvas: entry.data.canvas ? "made of components on a canvas" : undefined });
+        return compact({ id: entry.id, name: entry.name, state: entry.data.state, description: entry.data.description, react: isReact(entry) ? true : undefined, examples: isReact(entry) ? examplesOf(entry.data).map((each) => each.name) : undefined, canvas: entry.data.canvas ? "made of components on a canvas" : undefined });
       }
       if (entry.section === "assets") return compact({ id: entry.id, name: entry.name, kind: entry.data.kind, usage: entry.data.usage, variable: variableOf(entry) });
       return { id: entry.id, name: entry.name, variable: variableOf(entry), ...entry.data };
@@ -1561,7 +1633,7 @@ const SECTION_CODE_MAX = 40_000;
 
 /** How long an item's code is, in characters. */
 function codeLength(entry: DesignEntry): number {
-  return ["html", "css", "js"].reduce((sum, part) => sum + (typeof entry.data[part] === "string" ? (entry.data[part] as string).length : 0), 0);
+  return examplesOf(entry.data).reduce((sum, each) => sum + each.code.length, 0) + ["html", "react", "css", "js"].reduce((sum, part) => sum + (typeof entry.data[part] === "string" ? (entry.data[part] as string).length : 0), 0);
 }
 
 const EASE_WORDS = new Set(["ease", "ease-in", "ease-out", "ease-in-out", "linear", "step-start", "step-end"]);

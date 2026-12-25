@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { GripVertical, Play, Plus, RotateCcw, X } from "lucide-react";
 import { Button } from "./ui";
-import { previewScale, type DesignEntry, type DesignSystemView } from "./designSystemApi";
+import { Chooser } from "./Chooser";
+import { examplesOf, previewScale, type DesignEntry, type DesignSystemView } from "./designSystemApi";
 
 /*
  * The Design System's previews (design-system.ts). Each component, animation or mockup runs inside a closed frame that
@@ -15,7 +16,7 @@ export type PreviewTheme = "light" | "dark";
 export interface Canvas {
   width: number;
   height: number;
-  placed: { entry: string; x: number; y: number; w: number; h: number }[];
+  placed: { entry: string; x: number; y: number; w: number; h: number; example?: string }[];
 }
 
 export const canvasOf = (entry: DesignEntry): Canvas | null => (entry.data.canvas && typeof entry.data.canvas === "object" ? (entry.data.canvas as Canvas) : null);
@@ -25,8 +26,8 @@ export const canvasOf = (entry: DesignEntry): Canvas | null => (entry.data.canva
  * design system's values. The entry's last change is in the address, so a change shows at once. `still` holds an
  * animation at one picture.
  */
-export function frameAddress(base: string, entry: DesignEntry, theme: PreviewTheme, run = 0, still = false): string {
-  return `${base}/frame/${encodeURIComponent(entry.id)}?theme=${theme}&v=${entry.changedAt}${run > 0 ? `&run=${run}` : ""}${still ? "&still=1" : ""}`;
+export function frameAddress(base: string, entry: DesignEntry, theme: PreviewTheme, run = 0, { still = false, example, bare = false }: { still?: boolean; example?: string | null; bare?: boolean } = {}): string {
+  return `${base}/frame/${encodeURIComponent(entry.id)}?theme=${theme}&v=${entry.shownAt ?? entry.changedAt}${run > 0 ? `&run=${run}` : ""}${still ? "&still=1" : ""}${example ? `&example=${encodeURIComponent(example)}` : ""}${bare ? "&bare=1" : ""}`;
 }
 
 /** The look of the stage behind a preview, so a component is seen on the page colour it is made for. */
@@ -51,6 +52,8 @@ export function PreviewFrame({
   fit = false,
   grow = false,
   still = false,
+  example,
+  bare = false,
   maxHeight,
   leastScale = 0,
   onScale,
@@ -72,6 +75,10 @@ export function PreviewFrame({
   grow?: boolean;
   /** Draw an animation once and hold it, so that its card shows what moves without moving. */
   still?: boolean;
+  /** The one example of a component to draw. Left out, all of them, each with its name. */
+  example?: string | null;
+  /** No room around it, as on a canvas. */
+  bare?: boolean;
   /** With fit, the most height the frame may take; it is scaled down further to stay within it. */
   maxHeight?: number;
   /** The least it is scaled down for `maxHeight`. What is taller than that is cut at its foot, not made too small to read. */
@@ -90,7 +97,8 @@ export function PreviewFrame({
   const [asked, setAsked] = useState(0);
   const [room, setRoom] = useState<number | null>(null);
 
-  useEffect(() => setAsked(0), [entry.id, entry.changedAt, width]);
+  // In another room the content is measured again, as what filled a wide frame says that it is that wide.
+  useEffect(() => setAsked(0), [entry.id, entry.changedAt, width, example, room]);
 
   useEffect(() => {
     const heard = (event: MessageEvent) => {
@@ -137,9 +145,9 @@ export function PreviewFrame({
       {/* A scaled frame keeps its full size in the layout, so it is centred by moving it, not by the layout. */}
       <iframe
         ref={frame}
-        key={`${entry.id}-${theme}-${run}-${still}`}
+        key={`${entry.id}-${theme}-${run}-${still}-${example ?? ""}`}
         title={`Preview of ${entry.name}`}
-        src={frameAddress(base, entry, theme, run, still)}
+        src={frameAddress(base, entry, theme, run, { still, example, bare })}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         loading="lazy"
@@ -182,7 +190,7 @@ export function CanvasView({ base, view, canvas, theme, interactive = false, ful
           if (!entry) return null;
           return (
             <div key={`${placed.entry}-${index}`} className="absolute" style={{ left: placed.x, top: placed.y, width: placed.w, height: placed.h }}>
-              <PreviewFrame base={base} entry={entry} theme={theme} height={placed.h} interactive={interactive} />
+              <PreviewFrame base={base} entry={entry} theme={theme} example={placed.example} bare={placed.example !== undefined} height={placed.h} interactive={interactive} />
             </div>
           );
         })}
@@ -248,13 +256,20 @@ export function CanvasEditor({
   const board = useRef<HTMLDivElement>(null);
   const components = view.entries.filter((entry) => entry.section === "components");
 
+  /** The examples of the chosen component, one of which stands on the canvas. */
+  const held = chosen === null ? undefined : view.entries.find((each) => each.id === canvas.placed[chosen]?.entry);
+  const picks = held ? examplesOf(held) : [];
+
   const place = (entryId: string, x: number, y: number) => {
     const entry = components.find((each) => each.id === entryId);
     if (!entry) return;
     const h = typeof entry.data.height === "number" ? Math.min(600, Math.max(60, entry.data.height)) : 160;
-    if (typeof entry.data.height !== "number") fresh.current.add(canvas.placed.length);
+    // The height that its content takes comes from the frame, as the one an item names is often of another width.
+    fresh.current.add(canvas.placed.length);
     const w = Math.min(420, canvas.width);
-    const next = { entry: entryId, x: Math.round(Math.max(0, Math.min(canvas.width - w, x - w / 2))), y: Math.round(Math.max(0, Math.min(canvas.height - h, y - h / 2))), w, h };
+    // One example stands on a canvas as it stands on a screen. All of them side by side do not.
+    const example = examplesOf(entry)[0]?.name;
+    const next = { ...(example !== undefined && { example }), entry: entryId, x: Math.round(Math.max(0, Math.min(canvas.width - w, x - w / 2))), y: Math.round(Math.max(0, Math.min(canvas.height - h, y - h / 2))), w, h };
     setCanvas((was) => ({ ...was, placed: [...was.placed, next] }));
     setChosen(canvas.placed.length);
   };
@@ -340,6 +355,9 @@ export function CanvasEditor({
             onChange={(event) => setCanvas((was) => ({ ...was, height: Math.max(200, Math.min(6000, Number(event.target.value) || was.height)) }))}
           />
         </label>
+        {picks.length > 1 && (
+          <Chooser look="quiet" label="Example" value={canvas.placed[chosen!]!.example ?? picks[0]!.name} onChange={(example) => (fresh.current.add(chosen!), change(chosen!, { example }))} choices={picks.map((each) => ({ value: each.name, name: each.name }))} />
+        )}
         <Button dense variant="quiet" onClick={onCancel}>
           Cancel
         </Button>
@@ -414,6 +432,8 @@ export function CanvasEditor({
                     base={base}
                     entry={entry}
                     theme={theme}
+                    example={placed.example}
+                    bare={placed.example !== undefined}
                     height={placed.h}
                     interactive={false}
                     onHeight={(height) => {

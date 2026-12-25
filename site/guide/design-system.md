@@ -136,6 +136,19 @@ Press the arrows on a card to open it at full size. There you can:
 
 A preview runs inside a closed frame. Its code cannot reach Catervas, your sign-ins or the internet, so a preview shows only what is inside it.
 
+## Components in React
+
+When your project uses React, your agent writes the components, animations and mockups in React too. The preview runs the same code that goes into your product. So a mockup looks and works like the real screen, and nobody has to write it a second time.
+
+- **One button everywhere.** A mockup uses the components of the design system. When the button changes, each mockup with that button changes too.
+- **Examples.** A component shows its states and kinds side by side, such as "Main", "Plain" and "Off", each with its name. When a component is open at full size, choose one of them in **Example** to see it alone.
+- **What it takes.** **About** lists the props of the component, which are the settings that other code can give it. It also says which items the component is made of and where it is used. Press a name to open that item.
+- **Its code.** Open **Code** and press **Copy** to put the component into your project.
+
+The code can import React and the other components of the same design system by their names, such as `import { Button } from "./Button"`. It cannot load other packages, because the preview loads nothing from the internet. When the code is wrong, the message says which line to correct.
+
+A project that does not use React keeps its components in HTML and CSS. A component in HTML can have examples too.
+
 ## Approving a mockup
 
 A mockup can have a state, which tells your agents whether to build it:
@@ -167,6 +180,8 @@ The mockup still runs inside the same closed frame, so it cannot reach Catervas 
 4. Drag components from the list on the left onto the canvas, or press **Add** beside one.
 5. Drag a component to move it. Drag the small square at its corner to change its size.
 6. Press **Save mockup**.
+
+When a component has examples, one of them stands on the canvas. Choose the component, then choose another one in **Example** at the top.
 
 To move the chosen component with the keyboard, press the arrow keys, with **Shift** for bigger steps. Press **Delete** to take it off the canvas. To change a saved layout later, open the mockup and press **Edit layout**.
 

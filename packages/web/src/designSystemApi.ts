@@ -1,7 +1,9 @@
 import { request } from "./requestProgress";
-import type { DesignComment, DesignEntry, DesignLibraryView, DesignSection, DesignSystemSummary, DesignSystemView } from "@catervas/daemon";
+import type { DesignComment, DesignEntry as KeptEntry, DesignLibraryView, DesignSection, DesignSystemSummary, DesignSystemView } from "@catervas/daemon";
 
-export type { DesignComment, DesignEntry, DesignLibraryView, DesignSection, DesignSystemSummary, DesignSystemView };
+export type { DesignComment, DesignLibraryView, DesignSection, DesignSystemSummary, DesignSystemView };
+/** An item as the screen holds it, with when what it shows last changed (withShownAt). */
+export type DesignEntry = KeptEntry & { shownAt?: number };
 
 /** One call to the daemon for the Design System's screens: the answer, or an error with the daemon's plain words. */
 export async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
@@ -258,6 +260,42 @@ export const MOCKUP_STATES = [
   { id: "old", label: "Old", many: "Old", about: "Kept to look back at. It no longer counts." },
 ] as const;
 export type MockupState = (typeof MOCKUP_STATES)[number]["id"];
+
+/** A component's states and kinds, each with the code that shows it. */
+export interface DesignExample {
+  name: string;
+  code: string;
+}
+export const examplesOf = (entry: DesignEntry): DesignExample[] => (Array.isArray(entry.data.examples) ? (entry.data.examples as DesignExample[]) : []);
+
+/** What Catervas read in an item's React code when it was saved (design-system-react.ts). */
+export interface ReactParts {
+  exports: string[];
+  uses?: string[];
+  props?: { name: string; type?: string; required?: boolean; default?: string; about?: string }[];
+}
+export const partsOf = (entry: DesignEntry): ReactParts | null => (typeof entry.data.react === "string" && entry.data.react !== "" ? ((entry.data.parts as ReactParts | undefined) ?? { exports: [] }) : null);
+
+const VALUE_SECTIONS = new Set(["colours", "typography", "spacing", "radius", "shadows", "strokes", "assets"]);
+
+/**
+ * When what each item shows last changed: the item itself, a component it is made of, or a value such as a colour. A
+ * preview is loaded again when this moves, so that a mockup never shows an older button than Components does.
+ */
+export function withShownAt(entries: DesignEntry[]): DesignEntry[] {
+  const values = Math.max(0, ...entries.filter((each) => VALUE_SECTIONS.has(each.section) || motionKindOf(each) !== null).map((each) => each.changedAt));
+  const byId = new Map(entries.map((each) => [each.id, each]));
+  const latest = (entry: DesignEntry, seen: Set<string>): number => {
+    seen.add(entry.id);
+    return Math.max(entry.changedAt, ...(partsOf(entry)?.uses ?? []).filter((id) => !seen.has(id) && byId.has(id)).map((id) => latest(byId.get(id)!, seen)));
+  };
+  return entries.map((each) => ({ ...each, shownAt: Math.max(values, latest(each, new Set())) }));
+}
+
+/** The items that use this one, in their React code or on their canvas. */
+export function usersOf(entry: DesignEntry, entries: DesignEntry[]): DesignEntry[] {
+  return entries.filter((each) => each.id !== entry.id && (partsOf(each)?.uses?.includes(entry.id) || (each.data.canvas as { placed?: { entry: string }[] } | undefined)?.placed?.some((placed) => placed.entry === entry.id)));
+}
 
 export function mockupState(entry: DesignEntry): MockupState | null {
   if (entry.section !== "mockups") return null;

@@ -9,6 +9,8 @@ import {
   mockupState,
   pageColours,
   previewScale,
+  usersOf,
+  withShownAt,
   type DesignEntry,
   type DesignSystemView,
 } from "../src/designSystemApi";
@@ -167,5 +169,28 @@ describe("the values as a file of design tokens", () => {
   it("says which values the format cannot hold", () => {
     expect(left).toEqual(["Fluid"]);
     expect(tokens.space).not.toHaveProperty("fluid");
+  });
+});
+
+describe("items made of other items", () => {
+  const react = (section: DesignEntry["section"], name: string, uses: string[], changedAt: number): DesignEntry => ({ ...entry(section, name, { react: "x", parts: { exports: [], uses } }), changedAt });
+  const icon = react("components", "Icon", [], 5);
+  const button = react("components", "Button", [icon.id], 2);
+  const home = react("mockups", "Home", [button.id], 1);
+  const laid = { ...entry("mockups", "Laid", { canvas: { width: 1, height: 1, placed: [{ entry: button.id }] } }), changedAt: 1 };
+  const ink = { ...entry("colours", "Ink", { light: "#000" }), changedAt: 3 };
+
+  it("show again when something they are made of changes, or a value of the design", () => {
+    const shown = Object.fromEntries(withShownAt([icon, button, home, ink]).map((each) => [each.name, each.shownAt]));
+    expect(shown).toMatchObject({ Icon: 5, Button: 5, Home: 5 });
+    expect(withShownAt([button, home, ink]).find((each) => each.name === "Home")!.shownAt).toBe(3);
+    // Two components that use each other do not go round for ever.
+    const ring = [react("components", "A", ["components-B"], 1), react("components", "B", ["components-A"], 7)];
+    expect(withShownAt(ring).map((each) => each.shownAt)).toEqual([7, 7]);
+  });
+
+  it("say where an item is used", () => {
+    expect(usersOf(button, [icon, button, home, laid]).map((each) => each.name)).toEqual(["Home", "Laid"]);
+    expect(usersOf(icon, [icon, button, home, laid]).map((each) => each.name)).toEqual(["Button"]);
   });
 });
