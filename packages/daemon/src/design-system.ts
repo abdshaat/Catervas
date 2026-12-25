@@ -666,7 +666,7 @@ function reactFrame(entry: DesignEntry, entries: DesignEntry[], example: string 
     return { library, start: scriptText(`dsReact.run(${JSON.stringify(rest)},{${code}});`), css, code };
   } catch (error) {
     const words = error instanceof CatervasError ? error.message : "The part of Catervas that runs React is missing. Build Catervas again.";
-    const start = `(function(m){document.getElementById("ds-stage").innerHTML='<p class="ds-failed"></p>';document.querySelector(".ds-failed").textContent=m;parent.postMessage({dsFrame:"error",value:m.slice(0,300)},"*")})(${JSON.stringify(words)});`;
+    const start = `(function(m){document.getElementById("ds-stage").innerHTML='<p class="ds-failed"></p>';document.querySelector(".ds-failed").textContent=m;parent.postMessage({dsFrame:"error",value:m.slice(0,300),empty:true},"*")})(${JSON.stringify(words)});`;
     return { library: "", start: scriptText(start), css: "", code: "" };
   }
 }

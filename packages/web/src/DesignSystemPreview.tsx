@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { GripVertical, Play, Plus, RotateCcw, X } from "lucide-react";
+import { GripVertical, Play, Plus, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { Button } from "./ui";
 import { Chooser } from "./Chooser";
 import { examplesOf, groundOf, previewScale, type DesignEntry, type DesignSystemView } from "./designSystemApi";
@@ -89,7 +89,8 @@ export function PreviewFrame({
   /** Told how much the frame is scaled, from 0 to 1. */
   onScale?: (scale: number) => void;
   interactive?: boolean;
-  onProblem?: (words: string | null) => void;
+  /** Told why the preview's script failed. `empty` says that nothing of the item shows. */
+  onProblem?: (words: string | null, empty: boolean) => void;
   /** Told the height the content reports, each time it changes. */
   onHeight?: (height: number) => void;
   className?: string;
@@ -107,7 +108,7 @@ export function PreviewFrame({
   useEffect(() => {
     const heard = (event: MessageEvent) => {
       if (!frame.current || event.source !== frame.current.contentWindow) return;
-      const data = event.data as { dsFrame?: unknown; value?: unknown } | null;
+      const data = event.data as { dsFrame?: unknown; value?: unknown; empty?: unknown } | null;
       if (data?.dsFrame === "height" && typeof data.value === "number" && Number.isFinite(data.value)) {
         const height = Math.min(4000, Math.max(0, data.value));
         setReported(height);
@@ -119,13 +120,13 @@ export function PreviewFrame({
         setAsked((was) => Math.max(was, wide));
       }
       if (data?.dsFrame === "ground") setGround(groundOf(data.value));
-      if (data?.dsFrame === "error" && typeof data.value === "string") onProblem?.(data.value.slice(0, 300));
+      if (data?.dsFrame === "error" && typeof data.value === "string") onProblem?.(data.value.slice(0, 300), data.empty === true);
     };
     window.addEventListener("message", heard);
     return () => window.removeEventListener("message", heard);
   }, [onProblem, onHeight]);
 
-  useEffect(() => onProblem?.(null), [entry.changedAt, run, version, onProblem]);
+  useEffect(() => onProblem?.(null, false), [entry.changedAt, run, version, onProblem]);
 
   useLayoutEffect(() => {
     if (!fit || !holder.current) return;
@@ -174,6 +175,19 @@ export function PreviewFrame({
           colorScheme: theme,
         }}
       />
+    </div>
+  );
+}
+
+/** On the card of a screen that did not run. The frame says it too, but a screen on a card is too small to read. */
+export function DidNotRun({ words }: { words: string }) {
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-panel px-6 text-center">
+      <TriangleAlert size={18} className="mb-1 text-fail-ink" aria-hidden />
+      <p className="font-medium">This screen did not run</p>
+      <p className="line-clamp-3 max-w-full break-words text-[12px] text-ink-2" title={words}>
+        {words}
+      </p>
     </div>
   );
 }

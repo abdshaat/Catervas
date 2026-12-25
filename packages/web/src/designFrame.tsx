@@ -44,7 +44,8 @@ function hole(name: string): Exports {
 function tell(error: unknown): string {
   const words = error instanceof Error ? error.message : String(error);
   try {
-    parent.postMessage({ dsFrame: "error", value: words.slice(0, 300) }, "*");
+    // "empty": the words of the failure stand where the item was to show.
+    parent.postMessage({ dsFrame: "error", value: words.slice(0, 300), empty: true }, "*");
   } catch {
     // The preview is open in a tab of its own.
   }
