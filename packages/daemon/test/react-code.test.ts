@@ -94,13 +94,31 @@ describe("React code for the closed frame", () => {
     expect(props.Plain).toEqual([{ name: "label" }, { name: "size", default: "2" }]);
   });
 
+  it("makes the fields that a constructor's parameters name", () => {
+    const given = reactCode("class Base { constructor(readonly name: string) {} }\nexport class Problem extends Base { constructor(name: string, private readonly line = 2, other?: number) { super(name); this.sum = this.line + (other ?? 0); } sum: number; }");
+    const out: Record<string, any> = {};
+    new Function("exports", "$need", "$h", "$Fragment", given.code)(out);
+    expect(new out.Problem("a", 3, 4)).toMatchObject({ name: "a", line: 3, sum: 7 });
+  });
+
+  it("gives everything of another module, and loads one late", async () => {
+    const given = reactCode('export * from "./b";\nexport * as all from "./c";\nexport const own = 1;\nexport const late = () => import("./d");\nexport const mode = import.meta.env.MODE;');
+    expect(given.stars).toEqual(["./b"]);
+    expect(given.exports).toEqual(["all", "own", "late", "mode"]);
+    expect(given.imports.map((each) => each.from)).toEqual(["./b", "./c", "./d"]);
+    const out: Record<string, any> = {};
+    new Function("exports", "$need", "$h", "$Fragment", given.code)(out, (from: string) => ({ from, own: 2, default: 3 }));
+    expect({ ...out, late: undefined }).toMatchObject({ from: "./b", own: 1, all: { from: "./c" }, mode: "development" });
+    expect(out.default).toBeUndefined();
+    expect(await out.late()).toMatchObject({ from: "./d" });
+  });
+
   it("says which line is wrong", () => {
     expect(() => reactCode("export function A() {\n  return <div>\n    <b>hi</div>;\n}")).toThrow("Line 3: </div> closes <b> of line 3. Close <b> first.");
     expect(() => reactCode("export const a = {\n  b: 1,,\n};")).toThrow(/^Line 2: /);
     expect(() => reactCode("export default () => (\n <div>\n  <p>a</p>\n);")).toThrow("Line 2: <div> is not closed.");
     expect(() => reactCode("const a = 1;\nenum Size { small }")).toThrow(/^Line 2: an enum cannot run here/);
-    expect(() => reactCode('const a = 1;\n\nconst b = import("./b");')).toThrow(/^Line 3: import\(\) cannot run here/);
+    expect(() => reactCode("const a = 1;\n\nconst b = import(a);")).toThrow(/^Line 3: import\(\) can only load a file that it names/);
     expect(() => reactCode(`export const a = ${"(".repeat(30_000)}1${")".repeat(30_000)};`)).toThrow(/^Line 1: /);
-    expect(() => reactCode('export * from "./b";')).toThrow(/Name what it exports/);
   });
 });

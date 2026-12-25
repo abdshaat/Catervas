@@ -1,6 +1,7 @@
 import { CatervasError } from "./errors.js";
 import { slugOf, svgAddress, type DesignEntry } from "./design-system.js";
 import { ICON_TYPES, iconOf, iconsLike, PACKAGE_NAMES, PACKAGE_WORDS, type IconDrawing } from "./design-system-packages.js";
+import { isCodeFile, isPictureFile, isStyleFile, type ItemModules, type ModuleFile } from "./design-system-modules.js";
 import { reactCode, ReactCodeError, type ReactCode, type ReactProp } from "./react-code.js";
 
 /*
@@ -26,7 +27,7 @@ export interface DesignExample {
 }
 
 /** Where an import leads: a component, a package of the frame, the icons of lucide-react, a style sheet, a picture, or several components by name. */
-type Target = { item: string } | { library: string } | { icons: true } | { styles: true } | { picture: string } | { names: Record<string, string> };
+type Target = { item: string } | { library: string } | { missing: string } | { icons: true } | { styles: true } | { picture: string } | { names: Record<string, string> };
 
 /** What the frame runs (packages/web/src/designFrame.tsx). */
 export interface FramePlan {
@@ -45,6 +46,8 @@ const words = (value: unknown): string => (typeof value === "string" ? value : "
 const plain = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 export const isReact = (entry: DesignEntry): boolean => words(entry.data.react).trim() !== "";
+/** The files of the project that came with the item's code. */
+export const modulesIn = (data: Record<string, unknown>): ItemModules | null => (data.modules as ItemModules | undefined) ?? null;
 export const examplesOf = (data: Record<string, unknown>): DesignExample[] => (Array.isArray(data.examples) ? (data.examples as DesignExample[]) : []);
 const partsOf = (entry: DesignEntry): ReactParts | null => (isReact(entry) ? ((entry.data.parts as ReactParts | undefined) ?? { exports: [], imports: [], uses: [] }) : null);
 
@@ -107,9 +110,78 @@ function targetOf(from: string, names: string[], self: string, entries: DesignEn
   return null;
 }
 
+/** Whether code uses an imported name as a value. A type can be imported without the word type, and it is nothing when the code runs. */
+const isValue = (name: string, tags: string[]): boolean => name === "default" || tags.includes(name) || /^\p{Ll}/u.test(name) || /^[\p{Lu}\d_]+$/u.test(name);
+
+/** Whether the design system gives every value that an import takes from `target`. */
+function gives(target: Target, names: string[], tags: string[], entries: DesignEntry[]): boolean {
+  if (!("item" in target) && !("names" in target)) return true;
+  const has = "names" in target ? Object.keys(target.names) : partsOf(entries.find((entry) => entry.id === target.item)!)!.exports;
+  return names.every((name) => name === "*" || has.includes(name) || !isValue(name, tags));
+}
+
+/** Whether an import needs no file of the project, because the design system or a package of the frame has it. */
+export function knowsImport(from: string, names: string[], tags: string[], self: string, entries: DesignEntry[]): boolean {
+  const target = targetOf(from, names, self, entries);
+  // A style sheet leads somewhere without its file too, but then its rules are not there.
+  return target !== null && !("styles" in target) && gives(target, names, tags, entries);
+}
+
+const FILE = "file:";
+/** Whether an import names a package, and not a place in the project. */
+const isPackage = (from: string): boolean => /^(?:[a-z]|@[a-z])/i.test(from);
+
+/** The packages that the files of an item name and that a preview does not have, each with the file. */
+export function missingPackages(entry: DesignEntry, entries: DesignEntry[]): string[] {
+  return (modulesIn(entry.data)?.files ?? []).flatMap((file) =>
+    isCodeFile(file.path) ? read(file.code).imports.flatMap((each) => (isPackage(each.from) && !Object.hasOwn(file.links, each.from) && targetOf(each.from, each.names, "", entries) === null ? [`${file.path}: ${each.from}`] : [])) : [],
+  );
+}
+
+/** Where an import of an item, or of a file that came with it, leads. The design system comes before the files. */
+function leads(from: string, names: string[], tags: string[], self: string, links: Record<string, string>, home: { id: string; file: string | null }, entries: DesignEntry[], inFile = false): Target | null {
+  const target = targetOf(from, names, self, entries);
+  const file = Object.hasOwn(links, from) ? links[from]! : null;
+  // A helper of a helper often names a package that the item never uses. So it fails only where something uses it.
+  if (target === null && file === null && inFile && isPackage(from)) return { missing: from };
+  if (file === null || (target && !("styles" in target) && gives(target, names, tags, entries))) return target;
+  if (isStyleFile(file)) return { styles: true };
+  if (isPictureFile(file)) return { picture: file };
+  return { item: file === home.file ? home.id : FILE + file };
+}
+
+const homeOf = (id: string, data: Record<string, unknown>): { id: string; file: string | null } => ({ id, file: ((data.files as Record<string, string> | undefined)?.react ?? null) });
+
+/** A file of data as a module whose default is what it holds. */
+const dataModule = (file: ModuleFile): ReactCode => ({ code: `"use strict";Object.defineProperty(exports,"default",{enumerable:true,value:${JSON.stringify(JSON.parse(file.code))}});`, imports: [], exports: ["default"], stars: [], types: [], props: {}, tags: [] });
+
+function readFile(file: ModuleFile): ReactCode {
+  if (isCodeFile(file.path)) return read(file.code);
+  try {
+    return dataModule(file);
+  } catch {
+    throw new CatervasError(400, `${file.path} does not read as JSON.`);
+  }
+}
+
+/** Every name that a file gives, with those of the modules that it exports everything of. */
+function exportsOf(file: ModuleFile, files: ModuleFile[], entries: DesignEntry[], seen = new Set<string>()): string[] {
+  if (seen.has(file.path)) return [];
+  seen.add(file.path);
+  const code = readFile(file);
+  const more = code.stars.flatMap((from) => {
+    const target = targetOf(from, ["*"], "", entries);
+    if (target && "item" in target) return partsOf(entries.find((entry) => entry.id === target.item)!)!.exports;
+    const next = files.find((each) => each.path === file.links[from]);
+    return next ? exportsOf(next, files, entries, seen) : [];
+  });
+  return [...new Set([...code.exports, ...more.filter((name) => name !== "default")])];
+}
+
 /** The imports of an item that lead nowhere, as an agent and the screen name them. */
 export function unknownImports(entry: DesignEntry, entries: DesignEntry[]): string[] {
-  return (partsOf(entry)?.imports ?? []).filter((each) => targetOf(each.from, each.names, entry.id, entries) === null).map((each) => `import "${each.from}"`);
+  const links = modulesIn(entry.data)?.links ?? {};
+  return (partsOf(entry)?.imports ?? []).filter((each) => !Object.hasOwn(links, each.from) && targetOf(each.from, each.names, entry.id, entries) === null).map((each) => `import "${each.from}"`);
 }
 
 /** The export that shows: the default, else the one with the item's name, else the last one that is a component. */
@@ -135,9 +207,21 @@ export function readReact(name: string, id: string, section: string, data: Recor
   } catch (error) {
     return problem(name, error);
   }
+  const modules = modulesIn(data);
+  const home = homeOf(id, data);
   const show = shown(code.exports, name);
   if (!show) throw new CatervasError(400, `"${name}": the React code exports no component. Export it, as in export function Button(props) { … }.`);
-  checkImports(name, id, code, entries);
+  checkImports(`"${name}"`, id, code, entries, modules?.links ?? {}, home, modules?.files ?? []);
+  for (const file of modules?.files ?? []) {
+    if (isStyleFile(file.path) || isPictureFile(file.path)) continue;
+    const where = `"${name}", file ${file.path}`;
+    try {
+      checkImports(where, "", readFile(file), entries, file.links, home, modules!.files);
+    } catch (error) {
+      if (error instanceof ReactCodeError) throw new CatervasError(400, `${where}: ${error.message}`);
+      throw error;
+    }
+  }
   const examples = examplesOf(data);
   if (section === "components" && examples.length === 0)
     throw new CatervasError(400, `"${name}": a component in React needs examples, one for each state or kind, such as [{"name": "Main", "code": "<Button>Save</Button>"}]. They are what people see.`);
@@ -148,7 +232,7 @@ export function readReact(name: string, id: string, section: string, data: Recor
     try {
       const made = read(exampleSource(example.code));
       if (!made.exports.includes("default") && !shown(made.exports, example.name)) throw new CatervasError(400, `"${name}"${where}: it exports no component.`);
-      checkImports(`${name}, example ${example.name}`, `${id}:`, made, all);
+      checkImports(`"${name}, example ${example.name}"`, `${id}:`, made, all, {}, home, []);
       const lost = lostTags(example, made, self, all);
       if (lost.length > 0) throw new CatervasError(400, `"${name}"${where}: ${lost.map((tag) => `<${tag}>`).join(", ")} is not exported by this component or another one of this design system.`);
     } catch (error) {
@@ -161,26 +245,29 @@ export function readReact(name: string, id: string, section: string, data: Recor
     imports: [...new Set(code.imports.map((each) => each.from))].map((from) => ({ from, names: code.imports.filter((each) => each.from === from).flatMap((each) => each.names) })),
     uses: [
       ...new Set(
-        code.imports.flatMap((each) => {
-          const target = targetOf(each.from, each.names, id, entries);
-          return target && "item" in target ? [target.item] : target && "names" in target ? Object.values(target.names) : [];
-        }),
+        [{ code, links: modules?.links ?? {}, self: id }, ...(modules?.files ?? []).filter((file) => isCodeFile(file.path)).map((file) => ({ code: read(file.code), links: file.links, self: "" }))].flatMap((each) =>
+          each.code.imports.flatMap(({ from, names }) => {
+            const target = leads(from, names, each.code.tags, each.self, each.links, home, entries, each.self === "");
+            return target && "item" in target ? [target.item] : target && "names" in target ? Object.values(target.names) : [];
+          }),
+        ),
       ),
-    ],
+    ].filter((each) => each !== id && !each.startsWith(FILE)),
     ...(props && { props }),
   };
 }
 
-function checkImports(name: string, id: string, code: ReactCode, entries: DesignEntry[]): void {
+/** Refuse an import that leads nowhere, or that takes a name that is not there. `where` names the code, in marks of its own. */
+function checkImports(where: string, id: string, code: ReactCode, entries: DesignEntry[], links: Record<string, string>, home: { id: string; file: string | null }, files: ModuleFile[]): void {
   for (const each of code.imports) {
-    const target = targetOf(each.from, each.names, id, entries);
+    const target = leads(each.from, each.names, code.tags, id, links, home, entries, id === "");
     if (!target) {
       const wanted = plain(nameIn(each.from));
       const drawn = entries.find((entry) => entry.section === "components" && !isReact(entry) && plain(entry.name) === wanted);
       const known = entries.filter((entry) => entry.section !== "mockups" && isReact(entry)).map((entry) => entry.name);
       throw new CatervasError(
         400,
-        `"${name}": line ${each.line} imports "${each.from}", which this design system does not have. ${
+        `${where}: line ${each.line} imports "${each.from}", which this design system does not have. ${
           drawn
             ? `"${drawn.name}" is there, but in HTML. Write it in React first, with react and examples.`
             : `The frame loads no packages. An item can import ${PACKAGE_WORDS}, a style sheet (its rules go in css), a picture of Assets, and the components of this design system${known.length > 0 ? `: ${known.slice(0, 40).join(", ")}` : ", which has none in React yet"}. Save a component before the items that use it, and write what another package does as code of your own.`
@@ -188,11 +275,11 @@ function checkImports(name: string, id: string, code: ReactCode, entries: Design
       );
     }
     if ("icons" in target) {
-      if (each.names.some((wanted) => wanted === "*" || wanted === "default" || wanted === "icons")) throw new CatervasError(400, `"${name}": line ${each.line}: import the icons of lucide-react one by one, as in import { Check } from "lucide-react".`);
+      if (each.names.some((wanted) => wanted === "*" || wanted === "default" || wanted === "icons")) throw new CatervasError(400, `${where}: line ${each.line}: import the icons of lucide-react one by one, as in import { Check } from "lucide-react".`);
       for (const wanted of each.names) {
         if (ICON_TYPES.has(wanted) || iconOf(wanted)) continue;
         const like = iconsLike(wanted);
-        throw new CatervasError(400, `"${name}": line ${each.line}: lucide-react has no icon ${wanted}. ${like.length > 0 ? `It has ${like.join(", ")}.` : "Use another one, or write it as SVG."}`);
+        throw new CatervasError(400, `${where}: line ${each.line}: lucide-react has no icon ${wanted}. ${like.length > 0 ? `It has ${like.join(", ")}.` : "Use another one, or write it as SVG."}`);
       }
       continue;
     }
@@ -200,16 +287,18 @@ function checkImports(name: string, id: string, code: ReactCode, entries: Design
       const gives = PACKAGE_NAMES[target.library];
       // Names in small letters are values. One with a capital can be a type, and it counts when the code shows it.
       const lost = gives ? each.names.filter((wanted) => wanted !== "*" && !gives.includes(wanted) && (/^\p{Ll}/u.test(wanted) || code.tags.includes(wanted))) : [];
-      if (lost.length > 0) throw new CatervasError(400, `"${name}": line ${each.line} imports ${lost.join(", ")} from "${each.from}", but a preview has only ${gives!.join(", ")} of it. Write what it does as code of your own.`);
+      if (lost.length > 0) throw new CatervasError(400, `${where}: line ${each.line} imports ${lost.join(", ")} from "${each.from}", but a preview has only ${gives!.join(", ")} of it. Write what it does as code of your own.`);
       continue;
     }
     if (!("item" in target) && !("names" in target)) continue;
-    const other = "item" in target ? entries.find((entry) => entry.id === target.item)! : null;
-    const has = "names" in target ? Object.keys(target.names) : partsOf(other!)!.exports;
-    // A type can be imported without the word type. It is nothing when the code runs, so it does not count.
-    const lost = each.names.filter((wanted) => wanted !== "*" && !has.includes(wanted) && (wanted === "default" || code.tags.includes(wanted) || /^use\p{Lu}/u.test(wanted)));
+    // The item's own file is read as the item itself, which is checked on its own.
+    if ("item" in target && target.item === home.id) continue;
+    const file = "item" in target && target.item.startsWith(FILE) ? files.find((one) => FILE + one.path === target.item) : undefined;
+    const other = "item" in target && !file ? entries.find((entry) => entry.id === target.item)! : null;
+    const has = "names" in target ? Object.keys(target.names) : file ? exportsOf(file, files, entries) : partsOf(other!)!.exports;
+    const lost = each.names.filter((wanted) => wanted !== "*" && !has.includes(wanted) && isValue(wanted, code.tags));
     if (lost.length > 0)
-      throw new CatervasError(400, `"${name}": line ${each.line} imports ${lost.join(", ")} from "${each.from}", but ${other ? `"${other.name}" exports ${has.join(", ")}` : "no component of this design system exports it"}.`);
+      throw new CatervasError(400, `${where}: line ${each.line} imports ${lost.join(", ")} from "${each.from}", but ${file ? `${file.path} exports ${has.join(", ") || "nothing"}` : other ? `"${other.name}" exports ${has.join(", ")}` : "no component of this design system exports it"}.`);
   }
 }
 
@@ -233,16 +322,26 @@ export function planReact(entry: DesignEntry, entries: DesignEntry[], only?: str
   const plan: FramePlan = { modules: [], links: {}, show: [], named: false, pictures: {}, icons: {} };
   const css: string[] = [];
   const seen = new Set<string>();
-  const add = (id: string, code: ReactCode) => {
+  /** `from` is the item that the code belongs to, with the files that came with it. */
+  const add = (id: string, code: ReactCode, from: DesignEntry, places: Record<string, string> = {}) => {
     const links: Record<string, Target> = {};
+    const files = modulesIn(from.data)?.files ?? [];
     for (const each of code.imports) {
-      const target = targetOf(each.from, each.names, id, entries);
+      const target = leads(each.from, each.names, code.tags, id.startsWith(FILE) ? "" : id, places, homeOf(from.id, from.data), entries, id.startsWith(FILE));
       if (!target) throw new CatervasError(400, `"${entry.name}" needs "${each.from}", which this design system does not have.`);
       const before = links[each.from];
       links[each.from] = before && "names" in before && "names" in target ? { names: { ...before.names, ...target.names } } : target;
-      if ("item" in target) include(target.item);
+      if ("item" in target) {
+        if (target.item.startsWith(FILE)) includeFile(target.item.slice(FILE.length), from);
+        else include(target.item);
+      }
+      if ("styles" in target && Object.hasOwn(places, each.from)) sheet(files.find((file) => file.path === places[each.from])?.code);
       if ("names" in target) Object.values(target.names).forEach(include);
-      if ("picture" in target) picture(target.picture);
+      if ("picture" in target) {
+        const file = files.find((one) => one.path === target.picture);
+        if (file) plan.pictures[target.picture] = file.code;
+        else picture(target.picture);
+      }
       if ("icons" in target) for (const name of each.names) if (iconOf(name)) plan.icons[name] = iconOf(name)!;
     }
     for (const match of code.code.matchAll(/["'`]asset:([^"'`]+)["'`]/g)) picture(match[1]!);
@@ -256,18 +355,33 @@ export function planReact(entry: DesignEntry, entries: DesignEntry[], only?: str
     // By the name as the code writes it, which is how the frame looks it up.
     if (address) plan.pictures[name] = address;
   };
+  const sheet = (rules: string | undefined) => {
+    if (rules && !css.includes(rules)) css.push(rules);
+  };
+  /** A file that two items brought is one module, so that they share what it holds, such as a context of React. */
+  const includeFile = (place: string, from: DesignEntry) => {
+    const id = FILE + place;
+    if (seen.has(id)) return;
+    seen.add(id);
+    const file = modulesIn(from.data)?.files.find((each) => each.path === place);
+    if (!file) throw new CatervasError(400, `"${from.name}" needs ${place}, which did not come with it. Take its file again.`);
+    try {
+      add(id, readFile(file), from, file.links);
+    } catch (error) {
+      problem(from.name, error, `, file ${place}`);
+    }
+  };
   const include = (id: string) => {
     if (seen.has(id)) return;
     seen.add(id);
     const item = entries.find((each) => each.id === id)!;
     try {
-      add(id, read(words(item.data.react)));
+      add(id, read(words(item.data.react)), item, modulesIn(item.data)?.links);
     } catch (error) {
       problem(item.name, error);
     }
     // After the style sheets of what it is made of, so that its own rules win.
-    const sheet = words(item.data.css);
-    if (sheet && !css.includes(sheet)) css.push(sheet);
+    sheet(words(item.data.css));
   };
   include(entry.id);
   const all = examplesOf(entry.data);
@@ -278,7 +392,7 @@ export function planReact(entry: DesignEntry, entries: DesignEntry[], only?: str
     const source = exampleSource(example.code);
     try {
       const code = read(source);
-      if (source === example.code) add(id, code);
+      if (source === example.code) add(id, code, entry);
       else {
         // The names plain JSX uses, each from the component that exports it.
         const heads = code.tags.flatMap((tag) => {
@@ -293,7 +407,7 @@ export function planReact(entry: DesignEntry, entries: DesignEntry[], only?: str
           return [`const ${tag}=$need(":${tag}")${partsOf(holder)!.exports.includes(tag) ? `.${tag}` : ".default"};`];
         });
         const links = plan.links[id];
-        add(id, { ...code, code: code.code.replace('"use strict";', () => `"use strict";${heads.join("")}`) });
+        add(id, { ...code, code: code.code.replace('"use strict";', () => `"use strict";${heads.join("")}`) }, entry);
         plan.links[id] = { ...links, ...plan.links[id] };
       }
       plan.show.push({ name: example.name, id, export: shown(code.exports, example.name) ?? "default" });

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { CatervasError } from "./errors.js";
+import { modulesOf, type Knows } from "./design-system-modules.js";
 import type { ProjectFolder } from "./project-folder.js";
 
 /*
@@ -30,16 +31,18 @@ const TYPES: Record<string, string> = {
 const size = (value: number) => value.toLocaleString("en-US");
 
 /** The items of a call with what their `files` hold, read from the agent's project folder. Other items stay as they are. */
-export async function itemsFromFiles(section: unknown, items: unknown, folder: ProjectFolder): Promise<unknown> {
-  if (!Array.isArray(items) || !items.some((item: unknown) => hasFiles(item))) return items;
+export async function itemsFromFiles(section: unknown, items: unknown, folder: ProjectFolder, imports: (item: unknown) => ImportsOf): Promise<unknown> {
+  if (!Array.isArray(items) || !items.some((item: unknown) => hasFiles(item) || hasModules(item))) return items;
   const out: unknown[] = [];
   for (const item of items as unknown[]) {
     if (!hasFiles(item)) {
-      out.push(item);
+      // Only Catervas says which files came with an item. An answer that an agent read has their places alone.
+      const { modules: _read, ...rest } = hasModules(item) ? item : { modules: null };
+      out.push(hasModules(item) ? rest : item);
       continue;
     }
     try {
-      out.push(await itemFromFiles(String(section ?? "").trim().toLowerCase(), item, folder));
+      out.push(await itemFromFiles(String(section ?? "").trim().toLowerCase(), item, folder, imports(item.name)));
     } catch (error) {
       if (!(error instanceof CatervasError)) throw error;
       throw new CatervasError(error.status, `"${String(item.name ?? "An item")}": ${error.message} Nothing of this call was saved.`);
@@ -63,7 +66,15 @@ const placeOf = (file: string): string => path.posix.normalize(file.replaceAll("
 
 const hasFiles = (item: unknown): item is Record<string, unknown> => item !== null && typeof item === "object" && "files" in item && item.files !== undefined && item.files !== null;
 
-async function itemFromFiles(section: string, item: Record<string, unknown>, folder: ProjectFolder): Promise<Record<string, unknown>> {
+/** What the design system has for the imports of an item, and the file of its style sheet. */
+export interface ImportsOf {
+  knows: Knows;
+  styles: string | null;
+}
+
+const hasModules = (item: unknown): item is Record<string, unknown> => item !== null && typeof item === "object" && "modules" in item;
+
+async function itemFromFiles(section: string, item: Record<string, unknown>, folder: ProjectFolder, imports: ImportsOf): Promise<Record<string, unknown>> {
   const code = CODE_SECTIONS.includes(section);
   if (!code && section !== "assets") throw new CatervasError(400, `Only Components, Animations, Mockups and Assets take files, not ${section === "" ? "this section" : section.charAt(0).toUpperCase() + section.slice(1)}.`);
   const wrong = code ? `"files" names a file for react, html, css, js, such as {"react": "src/Button.tsx", "css": "src/button.css"}.` : `"files" names one file, such as {"file": "public/logo.svg"}.`;
@@ -80,6 +91,8 @@ async function itemFromFiles(section: string, item: Record<string, unknown>, fol
     // A place that starts from the project folder is worth keeping. An absolute one names a folder of this computer.
     if (!path.isAbsolute(file)) files[field] = placeOf(file);
   }
+  delete out.modules;
+  if (typeof out.react === "string" && files.react) out.modules = await modulesOf(files.react, out.react, folder, imports.knows, imports.styles);
   if (Object.keys(files).length > 0) out.files = files;
   else delete out.files;
   return out;

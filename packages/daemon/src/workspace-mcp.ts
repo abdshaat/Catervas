@@ -14,7 +14,7 @@ import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
 import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./knowledge-base.js";
 import { requiredGuide, workspaceOverview, type ProjectContext, type OverviewSources, type OverviewThread } from "./workspace-context.js";
-import { fieldsFromFiles, itemsFromFiles } from "./design-system-files.js";
+import { fieldsFromFiles, itemsFromFiles, type ImportsOf } from "./design-system-files.js";
 import type { ProjectFolder } from "./project-folder.js";
 import { callJobTool, JOB_TOOL_NAMES, JOB_TOOLS } from "./workspace-jobs.js";
 import type { JobBook } from "./job-book.js";
@@ -489,6 +489,7 @@ export interface WorkspaceDesignSystem extends ArtifactDesignSystem {
   /** Wait for what reads React code, when the items of a call hold some. */
   ready(groupId: string, systemId: string | null, entryId: string | null, given?: unknown): Promise<void>;
   checkStyles(groupId: string, named: unknown, fields: unknown): Promise<void>;
+  importsOf(groupId: string, named: unknown, section: unknown, item: unknown): ImportsOf;
   commentForAgent(groupId: string, agentName: string, args: Record<string, unknown>): unknown;
 }
 
@@ -1346,7 +1347,7 @@ export async function registerWorkspaceMcp(
       const readBefore = caller.guideReads && !caller.inRun && changesItem(name, args) ? guidesReadNow(items, caller.groupId, caller.guideReads) : null;
       const before = pageBefore(items, caller, name, args);
       if (designSystem && (name === "write_design_system" || name === "edit_artifact")) {
-        if (Array.isArray(args.items)) args = { ...args, items: await itemsFromFiles(args.section, args.items, caller.folder) };
+        if (Array.isArray(args.items)) args = { ...args, items: await itemsFromFiles(args.section, args.items, caller.folder, (item) => designSystem.importsOf(caller.groupId, args.system ?? args.artifact, args.section, item)) };
         if (args.fields !== undefined) {
           args = { ...args, fields: await fieldsFromFiles(args.section, args.fields, caller.folder) };
           await designSystem.checkStyles(caller.groupId, args.system ?? args.artifact, args.fields);

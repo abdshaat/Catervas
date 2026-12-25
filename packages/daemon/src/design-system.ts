@@ -7,7 +7,8 @@ import type { Store } from "./store.js";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { changedFields, DesignVersions, type DesignContent, type DesignDeleted, type DesignVersion } from "./design-system-versions.js";
-import { examplesOf, isReact, planReact, readReact } from "./design-system-react.js";
+import { examplesOf, isReact, knowsImport, missingPackages, modulesIn, planReact, readReact } from "./design-system-react.js";
+import type { Knows } from "./design-system-modules.js";
 import { checkStyles, classesWithoutRules, sheetOf, stylesFor } from "./design-system-styles.js";
 import { readyForReact } from "./react-code.js";
 
@@ -116,6 +117,7 @@ const TEXT_MAX = 2_000;
 const NOTES_MAX = 20_000;
 const CODE_MAX = 120_000;
 const SVG_MAX = 300_000;
+const PICTURE_FILE_MAX = 300_000;
 const DATA_URL_MAX = 3_000_000;
 const ENTRIES_MAX = 300;
 /** The most design systems a workspace holds, not counting those in the Deleted list. */
@@ -188,8 +190,13 @@ export function motionVariable(kind: MotionKind, slug: string): string {
 export const MOCKUP_STATES = ["proposal", "approved", "built", "old"] as const;
 
 /** What a mockup shows. An agent's change to any of these ends a person's approval, which was for what they saw. */
-const SHOWN_FIELDS = ["html", "react", "css", "js", "canvas", "width", "height"];
+const SHOWN_FIELDS = ["html", "react", "modules", "css", "js", "canvas", "width", "height"];
 
+/** The files of the project that the code imports, which Catervas took with it (design-system-modules.ts). */
+const modules = () => {
+  const links = z.record(z.string().max(400), z.string().max(400));
+  return z.object({ links, files: z.array(z.object({ path: z.string().min(1).max(400), code: z.string().max(PICTURE_FILE_MAX), links })).max(80) }).optional().nullable();
+};
 /** Code written in React (design-system-react.ts), in place of the HTML and the script. */
 const react = () => z.string().max(CODE_MAX).optional().nullable();
 /** A component's states and kinds, each with the code that shows it: JSX for a component in React, else HTML. */
@@ -237,6 +244,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     html: z.string().max(CODE_MAX).default(""),
     react: react(),
     files: files(),
+    modules: modules(),
     examples: EXAMPLES.optional().nullable(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
@@ -257,6 +265,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     html: z.string().max(CODE_MAX).default(""),
     react: react(),
     files: files(),
+    modules: modules(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
     duration: text(40),
@@ -271,6 +280,7 @@ const ENTRY_DATA: Record<Exclude<DesignSection, "overview" | "voice">, z.ZodType
     html: z.string().max(CODE_MAX).optional().nullable(),
     react: react(),
     files: files(),
+    modules: modules(),
     css: z.string().max(CODE_MAX).optional().nullable(),
     js: z.string().max(CODE_MAX).optional().nullable(),
     width: number(240, 4000),
@@ -660,6 +670,9 @@ function reactFrame(entry: DesignEntry, entries: DesignEntry[], example: string 
   }
 }
 
+/** How many design systems stay read. */
+const READ_MAX = 4;
+
 /** The width a frame asks for when its content hides itself on a narrow screen. */
 const WIDE_FRAME = 1024;
 
@@ -676,6 +689,8 @@ export class DesignSystem {
   /** A number that changes with each change, per workspace, so the screen knows when to read again. */
   private readonly stamps = new Map<string, number>();
   private readonly kept: DesignVersions;
+  /** The items of the design systems read last. A section with many previews reads all of them for each one. */
+  private readonly read = new Map<string, DesignEntry[]>();
 
   constructor(
     private readonly store: Store,
@@ -705,6 +720,7 @@ export class DesignSystem {
   }
 
   private changed(groupId: string): void {
+    this.read.clear();
     this.stamps.set(groupId, Math.max(this.stamp(groupId) + 1, this.now()));
   }
 
@@ -874,6 +890,15 @@ export class DesignSystem {
   /** The entries of a design system. One in the Deleted list is refused, as is everything read through this. */
   entries(groupId: string, systemId: string): DesignEntry[] {
     this.systemRow(groupId, systemId);
+    const known = this.read.get(systemId);
+    if (known) this.read.delete(systemId);
+    const entries = known ?? this.readEntries(groupId, systemId);
+    this.read.set(systemId, entries);
+    if (this.read.size > READ_MAX) this.read.delete(this.read.keys().next().value!);
+    return entries.map((entry) => ({ ...entry, data: { ...entry.data } }));
+  }
+
+  private readEntries(groupId: string, systemId: string): DesignEntry[] {
     return this.store.designSystemEntries(groupId, systemId).flatMap((row) => {
       if (!isSection(row.section)) return [];
       let data: Record<string, unknown> = {};
@@ -925,7 +950,13 @@ export class DesignSystem {
     ) as Record<DesignSection, DesignSectionView>;
   }
 
+  /** The design system as the screen and an agent read it: of the files that came with an item, only their places. */
   view(groupId: string, systemId: string): DesignSystemView {
+    const whole = this.whole(groupId, systemId);
+    return { ...whole, entries: whole.entries.map((entry) => (modulesIn(entry.data) ? { ...entry, data: { ...entry.data, modules: modulesIn(entry.data)!.files.map((file) => file.path) } } : entry)) };
+  }
+
+  private whole(groupId: string, systemId: string): DesignSystemView {
     const system = this.systemRow(groupId, systemId);
     const entries = this.entries(groupId, systemId);
     const agent = this.chatAgent(groupId);
@@ -1009,11 +1040,29 @@ export class DesignSystem {
    * system is named by its id, its name or its path, and one that is not there yet has no values of its own.
    */
   async checkStyles(groupId: string, named: unknown, fields: unknown): Promise<void> {
+    const row = this.namedRow(groupId, named);
+    await checkStyles(fields, row ? this.entries(groupId, row.id) : []);
+  }
+
+  /**
+   * What `modulesOf` asks for an item's file that an agent gives: whether this design system has what an import takes,
+   * and the file that its Overview's style sheet came from, which every preview has already.
+   */
+  importsOf(groupId: string, named: unknown, section: unknown, item: unknown): { knows: Knows; styles: string | null } {
+    const row = this.namedRow(groupId, named);
+    const entries = row ? this.entries(groupId, row.id) : [];
+    const name = typeof item === "string" ? item.trim().toLowerCase() : "";
+    const self = entries.find((entry) => entry.name.toLowerCase() === name && entry.section === String(section ?? "").trim().toLowerCase())?.id ?? "";
+    const files = row ? (this.sections(groupId, row.id).overview.data.files as Record<string, string> | undefined) : undefined;
+    return { knows: (from, names, tags) => knowsImport(from, names, tags, self, entries), styles: files?.styles ?? null };
+  }
+
+  /** The design system that an agent's call names by its id, its name or its path, or the first one, or none. */
+  private namedRow(groupId: string, named: unknown): DesignSystemRow | undefined {
     const rows = this.systemRows(groupId);
     const name = typeof named === "string" ? named.trim() : "";
     const last = name.split("/").at(-1)!.trim().toLowerCase();
-    const row = name === "" ? rows[0] : (rows.find((each) => each.id === name) ?? rows.find((each) => each.name.toLowerCase() === last));
-    await checkStyles(fields, row ? this.entries(groupId, row.id) : []);
+    return name === "" ? rows[0] : (rows.find((each) => each.id === name) ?? rows.find((each) => each.name.toLowerCase() === last));
   }
 
   /** Wait for the reader of React code, where a call is about to give or show some. Everything else starts without it. */
@@ -1069,7 +1118,7 @@ export class DesignSystem {
     const id = was?.id ?? newId("dse");
     if (data.react) {
       // What the code exports, imports and takes is read once, here, where its writer still looks at it.
-      const same = was?.data.parts !== undefined && was.data.react === data.react && JSON.stringify(was.data.examples) === JSON.stringify(data.examples);
+      const same = was?.data.parts !== undefined && was.data.react === data.react && JSON.stringify([was.data.examples, was.data.modules]) === JSON.stringify([data.examples, data.modules]);
       data.parts = same ? was.data.parts : readReact(newName, id, section, data, all);
       delete data.html;
       delete data.canvas;
@@ -1104,6 +1153,7 @@ export class DesignSystem {
   private putEntry(groupId: string, systemId: string, entry: DesignEntry, was: DesignEntry | null, by: DesignAuthor): void {
     this.store.inTransaction(() => {
       if (was && changedFields(was, entry).length > 0) this.kept.keep(groupId, systemId, was.id, was, by.name);
+      this.read.delete(systemId);
       this.store.putDesignSystemEntry(groupId, systemId, { id: entry.id, section: entry.section, name: entry.name, position: entry.position, data: JSON.stringify(entry.data), changed_at: entry.changedAt, changed_by: entry.changedBy });
     });
   }
@@ -1178,6 +1228,7 @@ export class DesignSystem {
     const now = this.now();
     order.forEach((each, index) => {
       if (each.position === index + 1 && each.id !== id) return;
+      this.read.delete(systemId);
       this.store.putDesignSystemEntry(groupId, systemId, {
         id: each.id,
         section: each.section,
@@ -1206,6 +1257,7 @@ export class DesignSystem {
     }
     this.store.inTransaction(() => {
       this.kept.keep(groupId, systemId, id, entry, by.name, true);
+      this.read.delete(systemId);
       this.store.deleteDesignSystemEntry(groupId, systemId, id);
     });
     this.changed(groupId);
@@ -1527,7 +1579,9 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
     const system = { id: row.id, name: row.name };
     if (typeof args.item === "string" && args.item.trim() !== "") {
       const section = args.section === undefined || args.section === null || args.section === "" ? undefined : sectionOf(args.section);
-      const entry = this.findEntry(groupId, systemId, args.item, section);
+      const { id } = this.findEntry(groupId, systemId, args.item, section);
+      // From the view, which has only the places of the files that came with the item.
+      const entry = view.entries.find((each) => each.id === id)!;
       return { system, open: link, section: SECTION_TITLES[entry.section], item: full(entry), ...others };
     }
     if (args.section !== undefined && args.section !== null && args.section !== "") {
@@ -1648,7 +1702,7 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
     if (saved.length === 0 && removed.length === 0 && problems.length === 0) {
       problems.push("Nothing to write: give notes, fields, items or remove.");
     }
-    const view = this.view(groupId, systemId);
+    const view = this.whole(groupId, systemId);
     const empty = emptySections(view);
     const link = openLink(groupId, systemId, view.system.name);
     const speeds = speedsMissing(view);
@@ -1662,11 +1716,15 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
     });
     const values = code.flatMap((entry) => outsideLine(entry, view.entries) ?? []);
     const styles = section === "overview" && args.fields !== null && typeof args.fields === "object" ? (args.fields as Record<string, unknown>).styles : undefined;
+    const taken = code.flatMap((entry) => {
+      const mine = (args.items as unknown[]).some((item) => item !== null && typeof item === "object" && (item as Record<string, unknown>).modules && String((item as Record<string, unknown>).rename ?? (item as Record<string, unknown>).name).trim().toLowerCase() === entry.name.toLowerCase());
+      return mine && modulesIn(entry.data) ? [`${entry.name}: ${modulesIn(entry.data)!.files.map((file) => file.path).join(", ")}`] : [];
+    });
     const bare = this.stylesOf(groupId, systemId) === "" ? code.flatMap((entry) => {
       const words = classesWithoutRules([entry.data.html, entry.data.react, ...examplesOf(entry.data).map((each) => each.code)].join("\n"), String(entry.data.css ?? ""));
       return words.length > 0 ? [`${entry.name}: ${words.slice(0, 12).join(", ")}${words.length > 12 ? ` and ${words.length - 12} more` : ""}`] : [];
     }) : [];
-    const notLoaded = typeof styles === "string" ? sheetOf(styles).notLoaded : [];
+    const notLoaded = [...(typeof styles === "string" ? sheetOf(styles).notLoaded : []), ...(taken.length > 0 ? code.flatMap((entry) => missingPackages(entry, view.entries)) : [])];
     return compact({
       system: view.system,
       created: created ? `A new design system "${view.system.name}" was made for this.` : undefined,
@@ -1678,11 +1736,12 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
       unknownNames: unknown,
       outsideDesign: values,
       approvalEnded,
+      filesTaken: taken.length > 0 ? taken : undefined,
       classesWithoutRules: bare.length > 0 ? bare : undefined,
       notLoaded: notLoaded.length > 0 ? notLoaded : undefined,
       emptySections: empty,
       open: link,
-      nextStep: `${bare.length > 0 ? `${BARE_STEP} ` : ""}${notLoaded.length > 0 ? `${NOT_LOADED_STEP} ` : ""}${outside.length > 0 ? `${MOTION_OUTSIDE_STEP} ` : ""}${unknown.length > 0 ? `${UNKNOWN_STEP} ` : ""}${values.length > 0 ? `${OUTSIDE_STEP} ` : ""}${approvalEnded.length > 0 ? `${APPROVAL_STEP} ` : ""}${
+      nextStep: `${taken.length > 0 ? `${TAKEN_STEP} ` : ""}${bare.length > 0 ? `${BARE_STEP} ` : ""}${notLoaded.length > 0 ? `${NOT_LOADED_STEP} ` : ""}${outside.length > 0 ? `${MOTION_OUTSIDE_STEP} ` : ""}${unknown.length > 0 ? `${UNKNOWN_STEP} ` : ""}${values.length > 0 ? `${OUTSIDE_STEP} ` : ""}${approvalEnded.length > 0 ? `${APPROVAL_STEP} ` : ""}${
         empty.length > 0
           ? `When the person asked you to create the design system, fill each section in emptySections too: ${empty.join(", ")}. Make Animations and Mockups as code, and give Assets the logo as SVG.${speeds ? ` ${SPEEDS_STEP}` : ""} Give each call system "${systemId}". Then give the person the Markdown link in open, so that they can see the design system in their dashboard.`
           : `${speeds ? `${SPEEDS_STEP} ` : ""}When you finish, give the person the Markdown link in open, so that they can see the design system in their dashboard.`
@@ -1731,6 +1790,7 @@ ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#
     if (version !== undefined) {
       const { parts: _parts, ...content } = this.kept.at(groupId, systemId, target, version).data;
       if (typeof content.dataUrl === "string") content.dataUrl = "(a file)";
+      if (content.modules) content.modules = modulesIn(content)!.files.map((file) => file.path);
       return { item: name, version, content, message: 'This is an earlier version. "restore" brings it back.' };
     }
     return {
@@ -1819,10 +1879,12 @@ function emptySections(view: DesignSystemView): string[] {
 
 const MOTION_OUTSIDE_STEP =
   "The movements in motionOutside use a time or an easing that is not a speed or an easing of this design system. Change them to var(--ds-motion-NAME) and var(--ds-ease-NAME), or add the value to Animations as a speed or an easing first and use its variable, then write the item again.";
+const TAKEN_STEP =
+  "The files in filesTaken came with the item, because its code imports them. When one of them is a component that people see, save it in Components too: then every mockup shows that one, and a change to it reaches all of them.";
 const BARE_STEP =
   'The Tailwind classes in classesWithoutRules do nothing yet, because this design system has no style sheet. Give the project\'s own in the fields of overview: styles with @import "tailwindcss", or files {"styles": "src/index.css"}.';
 const NOT_LOADED_STEP =
-  "The previews cannot load what is in notLoaded, because the frame has no packages and no internet. Where an item needs its rules, write them in the css of the item. Give a font as an asset.";
+  "The previews cannot load what is in notLoaded, because the frame has no packages and no internet. Where an item needs the rules of a style sheet, write them in the css of the item. Give a font as an asset. A part that uses a package that is not there says so in the preview: when people see that part, write it without the package.";
 const UNKNOWN_STEP =
   "The names in unknownNames are not in this design system, so the preview shows black or nothing there. Use a name that it has, or add the item first, then write the code again.";
 const OUTSIDE_STEP =

@@ -1,4 +1,5 @@
-import { examplesOf, unknownImports } from "./design-system-react.js";
+import { isCodeFile, isStyleFile } from "./design-system-modules.js";
+import { examplesOf, modulesIn, unknownImports } from "./design-system-react.js";
 import { designCss, fontFamilyName, isCodeEntry, slugOf, type DesignEntry } from "./design-system.js";
 
 /*
@@ -44,7 +45,8 @@ const markupOf = (entry: DesignEntry): string => [words(entry.data.html), words(
 
 function unknownIn(entry: DesignEntry, names: Set<string>, entries: DesignEntry[]): string[] {
   const html = markupOf(entry);
-  const code = [withoutNotes(words(entry.data.css)), html, words(entry.data.js)].join("\n");
+  const files = (modulesIn(entry.data)?.files ?? []).filter((file) => isCodeFile(file.path) || isStyleFile(file.path));
+  const code = [withoutNotes(words(entry.data.css)), html, words(entry.data.js), ...files.map((file) => (isStyleFile(file.path) ? withoutNotes(file.code) : file.code))].join("\n");
   // A name the code gives a value itself is its own.
   const made = new Set([...code.matchAll(/(--ds-[\w-]+)["'`]?\s*[:,]\s*[^)]/g)].filter((match) => !/var\(\s*$/.test(code.slice(0, match.index))).map((match) => match[1]!));
   const found = new Set<string>();
