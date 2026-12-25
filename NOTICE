@@ -87,9 +87,9 @@ showing it does not mean the maker supports Catervas.
 - Simple Icons (https://simpleicons.org), dedicated to the public domain under
   CC0 1.0 Universal.
 
-Connector logos in brand colours
---------------------------------
-The library shows some connectors' logos in their brand colours, from files in
+Service logos in brand colours
+------------------------------
+The dashboard shows some services' logos in their brand colours, from files in
 packages/web/public/logos. Most are the Simple Icons outlines listed above,
 filled with the brand colour that Simple Icons records. The Playwright logo,
 playwright.svg, is the official logo from playwright.dev, published by the

@@ -175,10 +175,6 @@ describe("an agent after spreadsheets, folders and whiteboards left", () => {
     expect((await mcp.call("update_job", { job: "Morning check", remove_drawing: true, on: true })).error).toContain("no drawing to remove");
     expect((await mcp.call("read_job", { job: "Morning check" })).on).toBe(false);
   });
-
-  it("cannot be given a connector of a person under the whiteboard connection's old name", async () => {
-    await expect(client.call("POST", "/api/connectors", { name: "catervas-whiteboard", kind: "http", url: "https://example.com/mcp" })).rejects.toMatchObject({ status: 409 });
-  });
 });
 
 describe("the dashboard after spreadsheets, folders and whiteboards left", () => {

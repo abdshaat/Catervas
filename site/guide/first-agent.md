@@ -78,12 +78,12 @@ Type in the box at the bottom of the chat and press Enter. The agent's replies, 
 ## What to do next
 
 - [Connect GitHub](/guide/github) so the agent can work on your repositories as its own GitHub account.
-- [Add connectors and skills](/guide/connectors-and-skills), such as Notion or a code review skill.
+- [Connect a service or add a skill](/guide/connectors-and-skills), such as Notion or a code review skill.
 - [Choose how often it asks for permission](/guide/chat-and-approvals#approvals).
 
 ## Other ways to make an agent
 
-**Duplicate** an existing agent from its ⋯ menu. The copy has the same settings, connectors and skills, with a new history and an empty project folder. Catervas does not copy sign-ins made in the browser, so the copy signs in for itself.
+**Duplicate** an existing agent from its ⋯ menu. The copy has the same settings and skills, with a new history and an empty project folder. Catervas does not copy sign-ins made in the browser, so the copy signs in for itself.
 
 **Start from a saved file.** You can save any agent as a file from its Settings, under **Manage**, with **Save as a file**. The file holds the agent's settings, connectors and skills, and never a key or a sign-in. To make an agent from the file, choose **Start from a saved file** on the first screen, or **From a saved file** under New.
 

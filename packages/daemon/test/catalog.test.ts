@@ -1,8 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ConnectorConfig } from "@catervas/core";
-import type { AgentView, CatalogEntry, SkillCatalogEntry, SkillInfo } from "../src/index.js";
+import type { AgentView, SkillCatalogEntry, SkillInfo } from "../src/index.js";
 import { skillCatalogDir } from "../src/catalog.js";
 import { skillDescription } from "../src/library.js";
 import { Client, boot, tempHome } from "./helpers.js";
@@ -13,13 +12,11 @@ const withFileSkills = (...names: string[]) => [...names, ...FILE_SKILLS].sort()
 
 let home: string;
 let client: Client;
-let connectors: CatalogEntry[];
 let skills: SkillCatalogEntry[];
 
 beforeAll(async () => {
   home = tempHome();
   client = await boot(home);
-  connectors = await client.call("GET", "/api/catalog");
   skills = await client.call("GET", "/api/skill-catalog");
 });
 
@@ -27,49 +24,6 @@ afterAll(async () => {
   await client.destroyAll();
   await client.daemon.close();
   fs.rmSync(home, { recursive: true, force: true });
-});
-
-describe("ready-made connectors", () => {
-  it("come in all three kinds", () => {
-    const kinds = connectors.map((entry) =>
-      entry.connector.kind === "stdio" ? "program" : entry.connector.signIn ? "sign-in" : "open",
-    );
-    expect(kinds.filter((kind) => kind === "sign-in").length).toBeGreaterThan(60);
-    expect(kinds.filter((kind) => kind === "open").length).toBeGreaterThan(3);
-    expect(kinds.filter((kind) => kind === "program").length).toBeGreaterThan(10);
-  });
-
-  it("say under which licence a program that runs on this machine is published", () => {
-    for (const entry of connectors) {
-      if (entry.connector.kind === "stdio") {
-        expect(entry.license, entry.name).toMatch(/MIT|Apache-2\.0/);
-        expect(entry.source, entry.name).toMatch(/^https:\/\//);
-      } else {
-        expect(entry.license, entry.name).toBeNull();
-      }
-    }
-  });
-
-  it("tell the person about a key or a program before it is added", () => {
-    for (const entry of connectors) {
-      if (entry.connector.kind === "stdio" || entry.connector.secrets.length > 0) {
-        expect(entry.note, entry.name).toMatch(/\.$/);
-      }
-    }
-  });
-
-  it("can be put on the shelf as they are", async () => {
-    const program = connectors.find((one) => one.connector.kind === "stdio")!;
-    const open = connectors.find((one) => one.connector.kind === "http" && !one.connector.signIn)!;
-    for (const entry of [program, open]) {
-      const added = await client.call<{ config: { name: string } }>(
-        "POST",
-        "/api/connectors",
-        entry.connector,
-      );
-      expect(added.config.name).toBe(entry.name);
-    }
-  });
 });
 
 describe("ready-made skills", () => {

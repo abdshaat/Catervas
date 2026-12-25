@@ -1,33 +1,30 @@
 import { GitHubMark } from "./WorkspaceGitHub";
-import { Archive, ShieldCheck, Bot, ChevronRight, Clock, Layers, Plus, Share2, Trash2, Menu as MenuIcon } from "lucide-react";
+import { Archive, Bot, ChevronRight, Clock, Layers, Plus, Share2, Trash2, Menu as MenuIcon } from "lucide-react";
 import { NewArtifactButton, PagesDashboard } from "./PagesDashboard";
 import { SettledView } from "./Settled";
 import { useState } from "react";
 import { useFadeOnChange } from "./motion";
 import type {
   AgentView,
-  CatalogEntry,
   GroupView,
   SessionView,
   HarnessView,
-  LibraryConnector,
   SkillCatalogEntry,
   SkillInfo,
 } from "@catervas/daemon";
 import { GoalPanel } from "./GoalPanel";
-import { ConnectorAccess, FirstDayHomeNote } from "./ConnectorAccess";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
 import { Panel, PanelEmpty, SharedAccess, StateBar, usePeek } from "./Dashboard";
 import { AgentListRow } from "./Home";
 import { HomeHero } from "./HomePrompt";
 import { PageMark } from "./PageMark";
-import { ArtifactsSymbol, ConnectorsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
+import { ArtifactsSymbol, ScheduleSymbol, SkillsSymbol } from "./placeSymbols";
 import { ago, groupJobCount, recentActivity, recentConversations, type RecentEntry } from "./overview";
 import { NewAgent, WorkspaceMenu } from "./Rail";
 import { SETTINGS_TABS } from "./Sidebar";
 import { stepWorkspace } from "./workspaceOrder";
 import { artifactsOf, itemsOf, itemLabel, recentItems, recentWord, type WorkspaceItemSummary } from "./workspaceItems";
-import { Connectors, GitHubSection, Section, Skills } from "./Settings";
+import { GitHubSection, Section, Skills } from "./Settings";
 import { WorkspaceGitHubButton } from "./WorkspaceGitHub";
 import { store, useCatervas, type State, type WorkspaceTab } from "./store";
 import { JobsComingUp, JobsView, useListedJobs } from "./JobsView";
@@ -50,7 +47,7 @@ import { Button, PageHeader, ROW, rowTone, Seal, StatusDot, statusOf } from "./u
 
 /**
  * Workspaces (called groups in the code and the API): agents that can all use
- * one GitHub account, one set of connectors and one set of skills. Signing in
+ * one GitHub account and one set of skills. Signing in
  * is done once, here, for every agent in the workspace. An agent is made inside
  * a workspace; it cannot be moved into one later.
  */
@@ -60,10 +57,8 @@ export function Groups({
   agents,
   harnesses,
   containers,
-  connectors,
   skills,
   skillCatalog,
-  catalog,
   github,
   restartWaiting,
   sessions,
@@ -77,11 +72,9 @@ export function Groups({
   /** What is needed to make a new agent inside a group. */
   harnesses: HarnessView[];
   containers: boolean;
-  connectors: LibraryConnector[];
   skills: SkillInfo[];
   /** The ready-made skills that ship with Catervas. */
   skillCatalog: SkillCatalogEntry[];
-  catalog: CatalogEntry[];
   github: State["github"];
   /** Agents with a change that takes effect only when they next start. */
   restartWaiting: Record<string, boolean>;
@@ -93,7 +86,7 @@ export function Groups({
 }) {
   const group = groups.find((candidate) => candidate.id === selectedId) ?? groups[0];
   // Running agents with a change they have not picked up yet, such as a
-  // connector that was just added to their group.
+  // skill that was just added to their group.
   const waiting = agents.filter((agent) => agent.state === "running" && restartWaiting[agent.id]);
   if (group && !alwaysBack) {
     return (
@@ -104,10 +97,8 @@ export function Groups({
         waiting={waiting}
         harnesses={harnesses}
         containers={containers}
-        connectors={connectors}
         skills={skills}
         skillCatalog={skillCatalog}
-        catalog={catalog}
         github={github}
         sessions={sessions}
         onBack={onBack}
@@ -123,11 +114,11 @@ export function Groups({
           subtitle={
             group
               ? group.members.length === 0
-                ? "No agent yet. The workspace's agent, and any agents that only run its jobs, use its GitHub, connectors and skills."
+                ? "No agent yet. The workspace's agent, and any agents that only run its jobs, use its GitHub and skills."
                 : group.members.length === 1
-                  ? "The workspace's agent uses this workspace's GitHub, connectors and skills."
-                  : "The workspace's agent, and any agents that only run its jobs, use this workspace's GitHub, connectors and skills."
-              : "A workspace gives its agent one GitHub account, one set of connectors and one set of skills."
+                  ? "The workspace's agent uses this workspace's GitHub and skills."
+                  : "The workspace's agent, and any agents that only run its jobs, use this workspace's GitHub and skills."
+              : "A workspace gives its agent one GitHub account and one set of skills."
           }
           onBack={onBack}
           alwaysBack={alwaysBack}
@@ -172,10 +163,8 @@ export function Groups({
               agents={agents}
               harnesses={harnesses}
               containers={containers}
-              connectors={connectors}
               skills={skills}
               skillCatalog={skillCatalog}
-              catalog={catalog}
               github={github}
             />
           )}
@@ -199,10 +188,8 @@ function Workspace({
   waiting,
   harnesses,
   containers,
-  connectors,
   skills,
   skillCatalog,
-  catalog,
   github,
   sessions,
   onBack,
@@ -213,10 +200,8 @@ function Workspace({
   sessions: Record<string, SessionView[]>;
   harnesses: HarnessView[];
   containers: boolean;
-  connectors: LibraryConnector[];
   skills: SkillInfo[];
   skillCatalog: SkillCatalogEntry[];
-  catalog: CatalogEntry[];
   github: State["github"];
   onBack: () => void;
 }) {
@@ -348,15 +333,6 @@ function Workspace({
             {/* The first-use checklist sits under the message box, on the Home of the workspace it is about. */}
             <div className="mb-4 empty:hidden">
               <Checklist groupId={group.id} />
-            </div>
-            {/* The first-day note of levels of access, until it is closed or shown on an Access screen. */}
-            <div className="mb-4 empty:hidden">
-              <FirstDayHomeNote
-                offered={offers.connectorAccess}
-                workspaceConnectors={group.connectors.length}
-                members={members}
-                onOpenWorkspaceAccess={() => setTab("access")}
-              />
             </div>
             <div className="mb-3 flex items-center justify-end gap-1">
               <CustomiseCards offered={offeredCards} hidden={hiddenCards} onChange={setHiddenCards} />
@@ -508,23 +484,6 @@ function Workspace({
             <Section title="GitHub" icon={<GitHubMark size={15} />} hint="Agents act as this account, unless one has its own.">
               <GitHubSection agent={group} github={github} />
             </Section>
-            <Section title="Connectors" icon={<ConnectorsSymbol size={17} />} hint="Changes apply on the next start.">
-              <Connectors agent={group} library={connectors} catalog={catalog} />
-            </Section>
-            {offers.connectorAccess && (
-              <Section
-                title="Levels of access"
-                icon={<ShieldCheck size={15} aria-hidden />}
-                hint="What each agent here may do with these connectors."
-              >
-                <ConnectorAccess
-                  holderId={group.id}
-                  holderName={group.name}
-                  forWorkspace
-                  connectorNames={group.connectors.map((connector) => connector.name).join(",")}
-                />
-              </Section>
-            )}
             {offers.shelf && (
               <Section title="Skills" icon={<SkillsSymbol size={17} />} hint="Changes apply on the next start.">
                 <Skills agent={group} library={skills} catalog={skillCatalog} />
@@ -647,7 +606,7 @@ function NewGroup({ first }: { first: boolean }) {
       hint={
         offers.workspaceStarter
           ? "It comes with its own agent and a Welcome page."
-          : "Connect GitHub and connectors once, for everything inside it."
+          : "Connect GitHub once, for everything inside it."
       }
     >
       <Button variant={first ? "primary" : "plain"} icon={<Plus size={14} aria-hidden />} onClick={() => setMaking(true)}>
@@ -663,26 +622,21 @@ function Group({
   agents,
   harnesses,
   containers,
-  connectors,
   skills,
   skillCatalog,
-  catalog,
   github,
 }: {
   group: GroupView;
   agents: AgentView[];
   harnesses: HarnessView[];
   containers: boolean;
-  connectors: LibraryConnector[];
   skills: SkillInfo[];
   /** The ready-made skills that ship with Catervas. */
   skillCatalog: SkillCatalogEntry[];
-  catalog: CatalogEntry[];
   github: State["github"];
 }) {
   const [confirming, setConfirming] = useState(false);
   const members = agents.filter((agent) => group.members.includes(agent.id));
-  const { offers } = useCatervas();
 
   return (
     <div className="space-y-4">
@@ -691,7 +645,7 @@ function Group({
       <Section
         title="Agents"
         icon={<Bot size={15} aria-hidden />}
-        hint="An agent's own GitHub account or connector of the same name wins over the workspace's."
+        hint="An agent's own GitHub account wins over the workspace's."
       >
         {members.length === 0 ? (
           <p className="mb-3 text-[13px] text-ink-3">No agents yet.</p>
@@ -732,29 +686,6 @@ function Group({
       </Section>
 
       <Section
-        title="Connectors"
-        icon={<ConnectorsSymbol size={17} />}
-        hint="A new connection restarts the running agents, and their tasks carry on. A removed one goes on the next start."
-      >
-        <Connectors agent={group} library={connectors} catalog={catalog} />
-      </Section>
-
-      {offers.connectorAccess && (
-        <Section
-          title="Levels of access"
-          icon={<ShieldCheck size={15} aria-hidden />}
-          hint="What each agent here may do with these connectors."
-        >
-          <ConnectorAccess
-            holderId={group.id}
-            holderName={group.name}
-            forWorkspace
-            connectorNames={group.connectors.map((connector) => connector.name).join(",")}
-          />
-        </Section>
-      )}
-
-      <Section
         title="Skills"
         icon={<SkillsSymbol size={17} />}
         hint="Changes apply on the next start."
@@ -767,7 +698,7 @@ function Group({
           title="Delete this workspace"
           icon={<Trash2 size={15} aria-hidden />}
           tone="danger"
-          hint="Only possible once it has no agents. Its pages, connectors, keys, sign-ins and skills go for good."
+          hint="Only possible once it has no agents. Its pages, keys, sign-ins and skills go for good."
         >
           {!confirming ? (
             <Button variant="danger" onClick={() => setConfirming(true)}>

@@ -232,7 +232,7 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
   switch (frame.method) {
     case "session.new": {
       await requireReady();
-      return connection.newSession(frame.params.cwd ?? launch.cwd, frame.params.settings ?? {}, frame.params.conversation, frame.params.extraServers ?? []);
+      return connection.newSession(frame.params.cwd ?? launch.cwd, frame.params.settings ?? {}, frame.params.conversation);
     }
     case "session.load": {
       await requireReady();
@@ -241,7 +241,6 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
         frame.params.cwd ?? launch.cwd,
         frame.params.settings ?? {},
         frame.params.conversation,
-        frame.params.extraServers ?? [],
         Array.isArray(frame.params.force) ? frame.params.force : [],
       );
     }

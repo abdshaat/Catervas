@@ -131,10 +131,7 @@ export const Workflow = z.object({
   height: Size,
   /** For a workspace's workflow: the agent of the workspace that runs it. An agent's own workflow is run by the agent. */
   runnerId: z.string().nullable().default(null),
-  /**
-   * Connectors the workflow needs, by name. Empty until templates fill it in;
-   * see the spec, section 5.
-   */
+  /** Always empty: connectors the workflow needed, by name, for templates that were never made. */
   needs: z.array(z.string().max(80)).max(50).default([]),
   steps: z.array(WorkflowStep).max(WORKFLOW_LIMITS.steps).default([]),
   links: z.array(WorkflowLink).max(WORKFLOW_LIMITS.links).default([]),

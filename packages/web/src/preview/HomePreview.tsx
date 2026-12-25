@@ -49,7 +49,7 @@ const RAIL: { label: string; icon: ReactNode; count?: number; lit?: boolean }[] 
   { label: "Waiting on you", icon: <WaitingSymbol size={20} /> },
   { label: "Pages", icon: <PagesSymbol size={20} /> },
   { label: "Board", icon: <BoardSymbol size={20} /> },
-  { label: "Catervas Skills & Connectors", icon: <LibrarySymbol size={20} /> },
+  { label: "Catervas Skills", icon: <LibrarySymbol size={20} /> },
   { label: "Apps", icon: <AppsSymbol size={20} /> },
 ];
 
@@ -235,7 +235,7 @@ function Header({ workspace }: { workspace: SampleWorkspace }) {
             <h1 className="truncate text-[20px] leading-7 font-semibold tracking-tight">{workspace.name}</h1>
             {/* The promise, said once where it is true: what this workspace keeps to itself. */}
             <p className="text-[12px] text-pretty text-ink-3">
-              Its own agent, GitHub account, connectors and files. Nothing here reaches your other workspaces.
+              Its own agent, GitHub account, sign-ins and files. Nothing here reaches your other workspaces.
             </p>
           </div>
           <Button variant="quiet" iconOnly aria-label="More about this workspace" title="More about this workspace">
@@ -590,7 +590,7 @@ function KeepsPanel({ workspace }: { workspace: SampleWorkspace }) {
   const { keeps } = workspace;
   const rows: { icon: ReactNode; label: string; value: string; empty: string }[] = [
     { icon: <GitBranch size={14} aria-hidden />, label: "GitHub account", value: keeps.github ?? "", empty: "Not connected" },
-    { icon: <Plug size={14} aria-hidden />, label: "Connectors", value: keeps.connectors.join(", "), empty: "None yet" },
+    { icon: <Plug size={14} aria-hidden />, label: "Services", value: keeps.connectors.join(", "), empty: "None yet" },
     { icon: <BookOpen size={14} aria-hidden />, label: "Skills", value: keeps.skills.join(", "), empty: "None yet" },
     { icon: <KeyRound size={14} aria-hidden />, label: "Model", value: keeps.model, empty: "" },
   ];

@@ -2276,8 +2276,7 @@ export interface JobRunProgress {
   effort?: string | null;
   /** The model this run's conversations open with, from the job, or null or absent to use the agent's own. */
   model?: string | null;
-  /** The job's own connectors and skills, as the run was made with them. Absent for runs made before jobs had them. */
-  connectors?: string[];
+  /** The job's own skills, as the run was made with them. Absent for runs made before jobs had them. */
   skills?: string[];
   /** For a run of a loop, its rounds and limits. Absent for a run of an ordinary job. */
   loop?: JobRunLoop;
@@ -2361,7 +2360,7 @@ export interface JobRow {
   createdAt: number;
   updatedAt: number;
   drawing: JobDrawing | null;
-  /** The job's own model, connectors and skills, used in its runs alone. */
+  /** The job's own model and skills, used in its runs alone. */
   extras: JobExtras;
   /** When the job is a loop, the agent it belongs to and its own limits; null for an ordinary job. */
   loop: JobLoop | null;
@@ -2403,16 +2402,15 @@ export interface JobLoop {
 export type LoopConversations = "each" | "one";
 
 /**
- * What a job adds to its agent for its runs alone: a model of its own (null to use the agent's), and connectors and
- * skills from the shelf, by name, which the run's conversations are given and ordinary chats with the agent are not.
+ * What a job adds to its agent for its runs alone: a model of its own (null to use the agent's), and skills
+ * from the shelf, by name, which the run's conversations are given and ordinary chats with the agent are not.
  */
 export interface JobExtras {
   model: string | null;
-  connectors: string[];
   skills: string[];
 }
 
-export const NO_JOB_EXTRAS: JobExtras = { model: null, connectors: [], skills: [] };
+export const NO_JOB_EXTRAS: JobExtras = { model: null, skills: [] };
 
 export interface JobRunRow {
   id: string;
@@ -2448,7 +2446,6 @@ export interface JobSqlRow {
   board_name: string | null;
   board_agent: string | null;
   extra_model: string | null;
-  extra_connectors: string | null;
   extra_skills: string | null;
   loop_agent: string | null;
   loop_rounds: number | null;

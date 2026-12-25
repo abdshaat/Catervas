@@ -44,7 +44,7 @@ import {
  *
  */
 
-/** The connection through which an agent reports a step. No library connector may take this name. */
+/** The connection through which an agent reports a step. */
 export const JOBS_CONNECTOR = "catervas-jobs";
 /** What the id of a question from a job's Ask a person step starts with. */
 export const JOB_QUESTION = "catervas-job-";
@@ -154,8 +154,7 @@ export interface JobHost {
   waitsForPerson?(agentId: string, sessionId: string): boolean;
   /**
    * Open a conversation. `effort` and `model` set the harness's effort and model for it alone, where the harness
-   * offers them. `connectors` names connectors from the shelf that this conversation alone is given, with the keys
-   * the job holds; a host that cannot give a conversation connectors of its own leaves them out.
+   * offers them.
    */
   newSession(agentId: string, choices?: SessionChoices): Promise<{ id: string }>;
   /**
@@ -203,7 +202,6 @@ export interface CodeResult {
 export interface SessionChoices {
   effort?: string;
   model?: string;
-  connectors?: { jobId: string; names: string[] };
 }
 
 /** A run as the dashboard shows it. */
@@ -614,7 +612,6 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
         waitingSince: null,
         effort,
         model: job.extras.model,
-        connectors: job.extras.connectors,
         skills: job.extras.skills,
         ...(loop && {
           loop: {
@@ -1463,7 +1460,6 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
           const effort = progress.effort === undefined ? JOB_RUN_EFFORT : progress.effort;
           const choices: SessionChoices = effort === null ? {} : { effort };
           if (progress.model) choices.model = progress.model;
-          if (progress.connectors && progress.connectors.length > 0) choices.connectors = { jobId: run.jobId, names: progress.connectors };
           const session = await this.host.newSession(agentId, choices);
           progress.sessionId = session.id;
           progress.sessionIds.push(session.id);

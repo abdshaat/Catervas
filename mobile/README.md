@@ -15,9 +15,9 @@ One app for iPhone and Android, made with Expo. It controls the agents of a Cate
 | `src/Menu.tsx` | the menu that opens from a button, such as the workspaces and the agents |
 | `src/places.ts`, `src/space.ts` | which workspace, which agent and which threads show |
 | `src/ui.tsx`, `src/screen.tsx`, `src/drawings.tsx`, `src/theme.ts` | the parts of every screen, as the design system "Catervas dashboard" draws them |
-| `src/words.ts`, `src/signBack.ts`, `src/computers.ts` | the pure parts, with tests in `test/unit` |
-| `src/PlanSignIn.tsx`, `src/Services.tsx`, `src/ServicePage.tsx` | the sign-in to Claude or ChatGPT, and to the services of a workspace |
-| `../packages/daemon/src/phones/phone-setup.ts` | what the computer does for those sign-ins |
+| `src/words.ts`, `src/computers.ts` | the pure parts, with tests in `test/unit` |
+| `src/PlanSignIn.tsx` | the sign-in to Claude or ChatGPT |
+| `../packages/daemon/src/phones/phone-setup.ts` | what the computer does for that sign-in |
 | `../packages/web/src/markdownLogic.ts` | the reader of Markdown, shared with the dashboard |
 | `src/keychain.ts` | the computers and keys of this phone, in the phone's keychain |
 | `../packages/remote` | the encrypted channel, shared with the computer |
@@ -39,7 +39,7 @@ The app has no icon file here yet. The icon for the stores is made from the logo
 
 Inside Expo Go the sign-in to an account is not offered, because the browser cannot come back to the app there. A code from the computer works. In a browser, `?code-only=1` shows the same.
 
-The sign-in to a service ends at an address of the computer (`/api/oauth/callback`), which a phone cannot open. The page opens inside the app, which stops there, reads what the service sent and gives it to the computer. The phone never sees a sign-in's keys.
+An agent connects services itself, with its own program, so the app has no place for connectors. The sign-in to such a service ends at an address of the computer, which a phone cannot open. The person then sends the address of that page to the agent in the chat, and the agent completes the sign-in.
 
 ## Rules
 

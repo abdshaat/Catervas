@@ -18,11 +18,11 @@ vi.mock("../src/Chooser", () => ({
   Chooser: ({ choices }: { choices: { value: string; name: string }[] }) =>
     choices.map(({ value, name }) => createElement("span", { key: value }, name)),
 }));
-const agents = ["Ada", "Ben", "Cy", "LooseAgent"].map((name) => ({ id: name, name, skills: [], connectors: [] } as unknown as AgentView));
-const group = (name: string, members: string[]) => ({ id: name, name, members, skills: [], connectors: [] } as unknown as GroupView);
+const agents = ["Ada", "Ben", "Cy", "LooseAgent"].map((name) => ({ id: name, name, skills: [] } as unknown as AgentView));
+const group = (name: string, members: string[]) => ({ id: name, name, members, skills: [] } as unknown as GroupView);
 const groups = [group("EastTeam", ["Ada"]), group("WestTeam", ["Ben", "Cy"]), group("EmptyTeam", [])];
 const skillCatalog = skillCatalogEntries();
-const item = directoryItems({ catalog: [], skillCatalog })[0]!;
+const item = directoryItems({ skillCatalog })[0]!;
 const onClose = () => undefined;
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -52,31 +52,19 @@ it("shows only local owners of a skill under Yours", () => {
     agents: agents.map((agent) => ({ ...agent, skills: ["custom"] })),
     groups: groups.map((group) => ({ ...group, skills: ["custom"] })),
     workspaceTargets: new Set(["Ben", "Cy", "WestTeam"]),
-    catalog: [], skillCatalog: [], connectors: [], skills: [{ name: "custom", description: "A local skill" }],
+    skillCatalog: [], skills: [{ name: "custom", description: "A local skill" }],
     onBack: onClose,
   }));
   expect(html).toContain("Given to Ben, Cy, WestTeam (workspace)");
   expect(html).not.toMatch(/Ada,|LooseAgent|EastTeam|EmptyTeam/);
 });
 
-it("calls the place Catervas Skills & Connectors, never Library", () => {
+it("calls the place Catervas Skills, never Library", () => {
   const html = renderToStaticMarkup(createElement(Library, {
     agents, groups, workspaceTargets: new Set<string>(),
-    catalog: [], skillCatalog: [], connectors: [], skills: [],
+    skillCatalog: [], skills: [],
     onBack: onClose,
   }));
-  expect(html).toContain(">Catervas Skills &amp; Connectors<");
-  expect(html).not.toMatch(/>Library<|the library/i);
-});
-
-it("shows only this workspace's agents for a connector, including one from the shelf", () => {
-  const state = { ...store.snapshot(), agents, groups, skillCatalog, space: "WestTeam" };
-  vi.spyOn(store, "snapshot").mockReturnValue(state);
-  const connector = directoryItems({ catalog: [], skillCatalog: [], connectors: [
-    { id: "sample", config: { name: "sample", kind: "http", url: "https://example.org", signIn: false, secrets: [] } },
-  ] })[0]!;
-  const html = renderToStaticMarkup(createElement(ItemDialog, { item: connector, onClose }));
-  expect(html).toContain(">Ben<");
-  expect(html).toContain(">Cy<");
-  expect(html).not.toMatch(/>Ada<|LooseAgent|EastTeam|EmptyTeam/);
+  expect(html).toContain(">Catervas Skills<");
+  expect(html).not.toMatch(/>Library<|the library|connector/i);
 });

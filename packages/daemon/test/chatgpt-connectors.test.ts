@@ -59,12 +59,16 @@ describe("what Codex is started with", () => {
   const connectors = new ChatGptConnectors({ hostSetting: () => JSON.stringify(saved), setHostSetting() {}, plan: () => null, read: () => Promise.reject(new Error()), useSource() {}, changed() {}, restart() {}, elsewhere: () => [], accountOf: () => null });
 
   it("names what is on, switches the rest off, and gives a second plan nothing of the first one", () => {
+    // The first line keeps the sign-ins of the services an agent connects itself in its own folder. Codex otherwise puts
+    // them in the computer's keychain by name and address alone, where agents of two workspaces share one account.
+    const apart = 'mcp_oauth_credentials_store="file"';
     expect(connectors.overrides("a", "one", "codex-cli 0.177.4")).toEqual([
+      apart,
       "features.apps=true",
       'apps={"_default"={enabled=false},"gmail"={enabled=true},"notion"={enabled=false}}',
       'plugins={"_default"={enabled=false},"odd \\"name\\"@m"={enabled=false}}',
     ]);
-    const nothing = ["features.apps=false", 'apps={"_default"={enabled=false}}', 'plugins={"_default"={enabled=false}}'];
+    const nothing = [apart, "features.apps=false", 'apps={"_default"={enabled=false}}', 'plugins={"_default"={enabled=false}}'];
     expect(connectors.overrides("a", "two", null)).toEqual(nothing);
     expect(connectors.overrides("a", null, "codex-cli 0.163.0")).toEqual(nothing);
   });
@@ -290,8 +294,8 @@ describe("an agent's ChatGPT connectors", { timeout: 120_000 }, () => {
     await allow(agent.id, "connector_gmail", true);
     expect((await view(agent.id)).otherKey).toBe(true);
     const { manager } = client.daemon;
-    expect(manager.chatgptConnectors.overrides(agent.id, first, null)[0]).toBe("features.apps=true");
-    expect(manager.chatgptConnectors.overrides(agent.id, second, null)[0]).toBe("features.apps=false");
+    expect(manager.chatgptConnectors.overrides(agent.id, first, null)).toContain("features.apps=true");
+    expect(manager.chatgptConnectors.overrides(agent.id, second, null)).toContain("features.apps=false");
     await client.call("DELETE", `/api/agents/${agent.id}/model-center/sources/${first}`);
     expect(await view(agent.id)).toMatchObject({ account: { sourceId: second, name: "ChatGPT bea" }, items: [], checkedAt: null });
     expect(manager.chatgptConnectors.neededPlan(agent.id)).toBeUndefined();

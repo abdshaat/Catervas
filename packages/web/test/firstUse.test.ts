@@ -21,14 +21,13 @@ function agent(id: string, groupId: string | null, overrides: Record<string, unk
     id,
     name: id,
     group: groupId ? { id: groupId, name: groupId } : null,
-    connectors: [],
     repositories: [],
     ...overrides,
   } as unknown as AgentView;
 }
 
 function group(id: string, members: string[], overrides: Record<string, unknown> = {}): GroupView {
-  return { id, name: id, members, github: null, connectors: [], items: [], ...overrides } as unknown as GroupView;
+  return { id, name: id, members, github: null, items: [], ...overrides } as unknown as GroupView;
 }
 
 function seen(overrides: Partial<Seen> = {}): Seen {
@@ -136,23 +135,15 @@ describe("the checklist", () => {
     }
   });
 
-  it("counts only a reply after the account was connected as the first task with it", () => {
+  it("asks the agent itself to connect the books, and counts only a later reply as the first task with them", () => {
     const g = group("g", ["a"]);
-    const connected = agent("a", "g", { connectors: [{ name: "gmail", kind: "http", secrets: [], headers: {}, signIn: true }] });
-    const before = seen({ agents: [connected], groups: [g], firstUse: firstUse({ use: "finance", ticks: { connect: 100 }, replies: { a: 50 } }) });
-    expect(doneIds(stepsFor("finance", before))).not.toContain("first-task");
-    const after = seen({ agents: [connected], groups: [g], firstUse: firstUse({ use: "finance", ticks: { connect: 100 }, replies: { a: 150 } }) });
-    expect(doneIds(stepsFor("finance", after))).toContain("first-task");
-  });
-
-  it("does not count the connectors a ready-made space gives, which need no account, as connecting the books", () => {
-    const g = group("g", ["a"]);
-    const free = agent("a", "g", { connectors: [{ name: "fetch", kind: "stdio", secrets: [] }, { name: "exa", kind: "http", secrets: [], headers: {} }] });
-    expect(doneIds(stepsFor("finance", seen({ agents: [free], groups: [g] })))).not.toContain("connect");
-    const books = agent("a", "g", { connectors: [{ name: "harvest", kind: "http", secrets: [], headers: {}, signIn: true }] });
-    expect(doneIds(stepsFor("finance", seen({ agents: [books], groups: [g] })))).toContain("connect");
-    const keyed = agent("a", "g", { connectors: [{ name: "quickbooks", kind: "stdio", secrets: ["QUICKBOOKS_CLIENT_ID"] }] });
-    expect(doneIds(stepsFor("finance", seen({ agents: [keyed], groups: [g] })))).toContain("connect");
+    const at = (more: Parameters<typeof firstUse>[0]) => stepsFor("finance", seen({ agents: [agent("a", "g")], groups: [g], firstUse: firstUse({ use: "finance", ...more }) }));
+    const connect = at({}).find((step) => step.id === "connect")!;
+    expect(connect.done).toBe(false);
+    expect(connect.button?.action).toMatchObject({ kind: "chat", agentId: "a", suggestion: expect.stringContaining("sign-in link") });
+    expect(doneIds(at({ replies: { a: 50 } }))).toContain("connect");
+    expect(doneIds(at({ ticks: { connect: 100 }, replies: { a: 50 } }))).not.toContain("first-task");
+    expect(doneIds(at({ ticks: { connect: 100 }, replies: { a: 150 } }))).toContain("first-task");
   });
 
   it("ticks a job once one is switched on, and its run once a run has finished", () => {
