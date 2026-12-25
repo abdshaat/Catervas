@@ -1,5 +1,6 @@
 import { isCodeFile, isStyleFile } from "./design-system-modules.js";
 import { examplesOf, modulesIn, unknownImports } from "./design-system-react.js";
+import { withoutComments } from "./design-system-styles.js";
 import { designCss, fontFamilyName, isCodeEntry, slugOf, type DesignEntry } from "./design-system.js";
 
 /*
@@ -23,7 +24,6 @@ const COMMON_FONTS = new Set(
 );
 
 const words = (value: unknown): string => (typeof value === "string" ? value : "");
-const withoutNotes = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** The names an item can use: every variable, text class and asset of the design system. */
 function namesOf(entries: DesignEntry[]): Set<string> {
@@ -54,8 +54,8 @@ function ownVariables(entries: DesignEntry[], styles: string): { has: (name: str
     for (const match of text.matchAll(/(--[\w-]+)["'`]?\]?\s*[:,]/g)) if (!/var\(\s*$/.test(text.slice(Math.max(0, match.index - 12), match.index))) names.add(match[1]!);
     for (const match of text.matchAll(/@property\s+(--[\w-]+)/g)) names.add(match[1]!);
   };
-  add(withoutNotes(styles));
-  for (const entry of entries) if (isCodeEntry(entry)) for (const text of [withoutNotes(words(entry.data.css)), markupOf(entry), words(entry.data.js), ...(modulesIn(entry.data)?.files ?? []).filter((file) => isCodeFile(file.path) || isStyleFile(file.path)).map((file) => file.code)]) add(text);
+  add(withoutComments(styles));
+  for (const entry of entries) if (isCodeEntry(entry)) for (const text of [withoutComments(words(entry.data.css)), markupOf(entry), words(entry.data.js), ...(modulesIn(entry.data)?.files ?? []).filter((file) => isCodeFile(file.path) || isStyleFile(file.path)).map((file) => file.code)]) add(text);
   const tailwind = /tailwindcss|@tailwind\b|@theme\b/.test(styles);
   return { has: (name) => names.has(name) || SET_LATER.test(name) || (tailwind && TAILWIND_THEME.test(name)) };
 }
@@ -63,7 +63,7 @@ function ownVariables(entries: DesignEntry[], styles: string): { has: (name: str
 function unknownIn(entry: DesignEntry, names: Set<string>, entries: DesignEntry[], own: { has: (name: string) => boolean }): string[] {
   const html = markupOf(entry);
   const files = (modulesIn(entry.data)?.files ?? []).filter((file) => isCodeFile(file.path) || isStyleFile(file.path));
-  const code = [withoutNotes(words(entry.data.css)), html, words(entry.data.js), ...files.map((file) => (isStyleFile(file.path) ? withoutNotes(file.code) : file.code))].join("\n");
+  const code = [withoutComments(words(entry.data.css)), html, words(entry.data.js), ...files.map((file) => (isStyleFile(file.path) ? withoutComments(file.code) : file.code))].join("\n");
   // A name the code gives a value itself is its own.
   const made = new Set([...code.matchAll(/(--ds-[\w-]+)["'`]?\s*[:,]\s*[^)]/g)].filter((match) => !/var\(\s*$/.test(code.slice(0, match.index))).map((match) => match[1]!));
   const found = new Set<string>();
@@ -125,7 +125,7 @@ export function namesOutside(entry: DesignEntry, entries: DesignEntry[]): { colo
   ];
   const colours = new Map<string, { value: string; count: number }>();
   const other = new Map<string, string>();
-  for (const [, field, given] of withoutNotes(rules.join(";\n"))
+  for (const [, field, given] of withoutComments(rules.join(";\n"))
     .replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/gi, " ")
     .matchAll(/([\w-]+)\s*:\s*([^;{}]+)/g)) {
     const value = given!.trim();

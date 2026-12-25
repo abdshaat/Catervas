@@ -10,7 +10,7 @@ import { changedFields, DesignVersions, type DesignContent, type DesignDeleted, 
 import { examplesOf, isReact, knowsImport, missingPackages, modulesIn, planReact, readReact } from "./design-system-react.js";
 import type { Knows } from "./design-system-modules.js";
 import type { FromFiles } from "./design-system-files.js";
-import { checkStyles, classesWithoutRules, sheetOf, stylesFor } from "./design-system-styles.js";
+import { checkStyles, classesWithoutRules, sheetOf, stylesFor, withoutComments } from "./design-system-styles.js";
 import { readyForReact } from "./react-code.js";
 
 /*
@@ -1956,13 +1956,12 @@ export function motionOutside(entry: DesignEntry, entries: DesignEntry[]): strin
   const speeds = new Set(entries.filter((each) => motionKindOf(each) === "speed").map((each) => String(each.data.value).trim().toLowerCase()));
   const easings = new Set(entries.filter((each) => motionKindOf(each) === "easing").map((each) => String(each.data.value).replace(/\s+/g, "").toLowerCase()));
   const html = typeof entry.data.html === "string" ? entry.data.html : "";
-  const code = [
+  const code = withoutComments([
     typeof entry.data.css === "string" ? entry.data.css : "",
     ...[...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((match) => match[1]),
     ...[...html.matchAll(/style\s*=\s*(["'])([\s\S]*?)\1/gi)].map((match) => match[2]),
   ]
-    .join(";\n")
-    .replace(/\/\*[\s\S]*?\*\//g, "");
+    .join(";\n"));
   const found: string[] = [];
   for (const match of code.matchAll(/(?<![\w-])(transition|animation)(-duration|-delay|-timing-function)?\s*:\s*([^;{}]+)/gi)) {
     const value = match[3]!.trim();

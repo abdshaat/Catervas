@@ -4,6 +4,7 @@ import { agentPaths } from "@catervas/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { DesignEntry, DesignSystemView } from "../src/design-system.js";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
+import { classWords, sheetOf } from "../src/design-system-styles.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
@@ -77,6 +78,24 @@ describe("the project's style sheet", () => {
     expect(await frame("Card")).toContain(".rounded-lg {");
     // On a canvas, the background of the project's page does not hide what is under the item.
     expect(await frame("Card", "?bare=1")).toContain("background: transparent !important");
+  });
+
+  it("is read in one go, however strange it is, because all of Catervas waits meanwhile", () => {
+    const many = 100_000;
+    const texts = [
+      `@import ${" ".repeat(many)}{`,
+      `@import ${"a".repeat(many)}{`,
+      `${"@import ".repeat(many / 8)}}`,
+      `${"@import ".repeat(many / 8)}{${"a".repeat(many)}`,
+      "/* ".repeat(many / 3),
+    ];
+    const start = performance.now();
+    for (const text of texts) sheetOf(text);
+    classWords(`(${"-".repeat(many)}`);
+    // Each of them took from seconds to hours before 25 December 2026.
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(sheetOf('/* a */@import url("x.css") screen;.a{}@source not inline("b");@plugin "p" { c: d }@import "tailwindcss/theme";@import {{}').css).toBe('.a{}@import "tailwindcss/theme";@import {{}');
+    expect(sheetOf('@import url("x.css") screen;@plugin "p" { c: d }').notLoaded).toEqual(["x.css", "p"]);
   });
 
   it("goes into every preview as it is when it has no Tailwind", async () => {
