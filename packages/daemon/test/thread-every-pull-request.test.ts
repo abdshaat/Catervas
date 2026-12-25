@@ -560,6 +560,12 @@ describe("a command whose output does not settle which pull requests it opened",
     expect(world.numbers(s)).toEqual([2, 3, 4]);
   });
 
+  it("leaves out one of a repository that is not connected, whose age it cannot learn", async () => {
+    world.open(1, "fresh");
+    await world.watch.sortOut("alice", s, "launch", pullRequestsIn(`${url(1)}\n${url(9, "catervas/secret")}`), world.now);
+    expect(world.numbers(s)).toEqual([1]);
+  });
+
   it("keeps all of them when GitHub does not answer", async () => {
     world.down = true;
     await world.watch.sortOut("alice", s, "launch", pullRequestsIn(`${url(1)}\n${url(2)}`), world.now);

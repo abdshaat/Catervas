@@ -1,3 +1,4 @@
+import { fewAtOnce } from "./asker.js";
 import { requestIsOpen, type LinkedPullRequest } from "@catervas/core";
 import { pullRequestsIn, pullsOf, RemoteCommands, samePull, stateFrom, withOpened, withPull, type NamedPull, type PullRequestMark } from "./remote.js";
 import type { Store } from "./store.js";
@@ -76,6 +77,8 @@ export class ThreadPullRequests {
   private timer: NodeJS.Timeout | null = null;
   private going = false;
   private closed = false;
+  /** At most ten questions to GitHub about the pull requests of requests at the same time. */
+  private readonly few = fewAtOnce(10);
   /** How far each workspace read each repository's pull requests, in GitHub's own time. */
   private readonly scanned = new Map<string, number>();
   private expected: Expected[] = [];
@@ -277,7 +280,9 @@ export class ThreadPullRequests {
     if (this.closed) return;
     const account = groupId === null ? null : this.host.account(groupId);
     for (const { url, repo, number, existing } of found) {
-      const answer = account && mayAsk(account.repositories, repo) ? await this.get(account.accountId, `/repos/${repo}/pulls/${number}`) : null;
+      // Its age cannot be learned, and an agent of this workspace cannot open one there with this sign-in.
+      if (account && !mayAsk(account.repositories, repo)) continue;
+      const answer = account ? await this.get(account.accountId, `/repos/${repo}/pulls/${number}`) : null;
       const pull = answer?.status === 200 && answer.body !== null && typeof answer.body === "object" ? answer.body : null;
       const openedAt = Date.parse(pull?.created_at);
       if (!existing && openedAt < since - CLOCK_MS) continue;
@@ -384,7 +389,7 @@ export class ThreadPullRequests {
     if (!pulls.length) return;
     // Each linked pull request that is not merged or closed yet, or that GitHub was never asked about.
     pulls = await Promise.all(
-      pulls.map(async (pull) => {
+      pulls.map((pull) => this.few(async () => {
         // A closed one is asked about again, because somebody can reopen it.
         if ((pull.state === "merged" && pull.checkedAt > 0) || !mayAsk(account.repositories, pull.repo)) return pull;
         const answer = await this.get(account.accountId, `/repos/${pull.repo}/pulls/${pull.number}`);
@@ -399,7 +404,7 @@ export class ThreadPullRequests {
           checkedAt: this.now(),
           ...(failedChecks.length > 0 && { failedChecks }),
         };
-      }),
+      })),
     );
     // Do not lose a new link or resurrect old links if the request changed during the check.
     const current = this.store.threadRequest(agentId, requestId);

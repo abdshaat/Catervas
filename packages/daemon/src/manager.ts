@@ -1062,8 +1062,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const before = known();
       const account = record ? this.uses(record.spec).github : null;
       if (!before || !account) return;
-      const group = record?.spec.group ? this.workspaces.groupSpec(record.spec.group.groupId) : undefined;
-      if (group && !mayAsk(group.repositories ?? null, before.repo)) return;
+      if (!mayAsk(account.repositories, before.repo)) return;
       const state = await this.github.pullRequestState(account.accountId, before.repo, before.number).catch(() => null);
       // The conversation may have been deleted, or have opened another pull request, meanwhile.
       const now = known();

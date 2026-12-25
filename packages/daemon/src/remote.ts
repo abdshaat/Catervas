@@ -210,7 +210,7 @@ function readText(text: string, tool: boolean): RemoteCommand | null {
 export function readCommand(event: { name: string; kind: ToolKind; input?: unknown }): RemoteCommand | null {
   if (event.kind !== "execute" && event.kind !== "other") return null;
   // Harnesses put the command in different places: its name, or somewhere in its input.
-  return readText(commandText(event.input), TOOL.test(event.name.trim())) ?? readText(event.name.replace(/\\\r?\n/g, " "), false);
+  return readText(commandText(event.input), TOOL.test(event.name.slice(0, 1_000).trim())) ?? readText(event.name.slice(0, MOST_READ).replace(/\\\r?\n/g, " "), false);
 }
 
 export interface NamedPull {
