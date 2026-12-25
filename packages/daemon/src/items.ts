@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { z } from "zod";
 import { DEFAULT_OWNER } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { holdsNothing, nearestPassage, placeOfPassage, searchPages, searchWords, useWhenOf, withPassage, type KnowledgePage, type PageFound, type SearchablePage } from "./page-search.js";
@@ -227,6 +228,36 @@ function full(record: ItemRecord, store: Store): WorkspaceItem {
     ...(deleted && { deleted: { by: deleted.deletedBy, at: deleted.deletedAt, rootId: deleted.rootId } }),
     content: pageContent(record, store),
   };
+}
+
+// Check the shapes used by the Markdown writer before any revision is stored.
+// Keep the original blocks so editor-specific formatting survives the check.
+const EditorText = z.object({ type: z.literal("text"), text: z.string(), styles: z.record(z.string(), z.unknown()) });
+const EditorLine = z.array(z.union([
+  EditorText,
+  z.object({ type: z.literal("link"), href: z.string(), content: z.array(EditorText) }),
+  z.object({ type: z.literal("formula"), props: z.object({ latex: z.string() }) }),
+  z.object({
+    type: z.literal("pageLink"),
+    props: z.object({ pageId: z.string(), name: z.string().optional(), ref: z.string().optional() }),
+  }),
+]));
+const EditorCell = z.union([EditorLine, z.object({ type: z.literal("tableCell"), content: EditorLine })]);
+const EditorTable = z.object({ type: z.literal("tableContent"), rows: z.array(z.object({ cells: z.array(EditorCell) })) });
+const EditorBlock = z.object({
+  type: z.string().min(1),
+  id: z.string().optional(),
+  raw: z.string().optional(),
+  props: z.record(z.string(), z.unknown()).optional(),
+  content: z.union([z.string(), EditorLine, EditorTable]).optional(),
+  children: z.array(z.unknown()).optional(),
+});
+
+function validBlocks(blocks: unknown[]): blocks is PageBlock[] {
+  return blocks.every((block) => {
+    const result = EditorBlock.safeParse(block);
+    return result.success && (!result.data.children || validBlocks(result.data.children));
+  });
 }
 
 /**
@@ -1147,11 +1178,14 @@ export class WorkspaceItems extends EventEmitter<{
       if (typeof page?.markdown !== "string" || !(page.blocks === null || Array.isArray(page.blocks))) {
         throw new CatervasError(400, "A page is saved as its Markdown and its blocks.");
       }
+      if (page.blocks !== null && !validBlocks(page.blocks)) {
+        throw new CatervasError(400, "The page contains an invalid block. The last saved version is unchanged.");
+      }
       // The editor's own blocks are kept as they are; without them the blocks are built from the Markdown. Either way
       // the page store makes them stand alone.
       const before = this.store.pages.blocks(record.id);
       const blocks =
-        page.blocks !== null && page.blocks.length > 0 ? stillKeptLines(before, page.blocks as PageBlock[]) : markdownToBlocks(page.markdown);
+        page.blocks !== null && page.blocks.length > 0 ? stillKeptLines(before, page.blocks) : markdownToBlocks(page.markdown);
       return this.savePage(record, blocks, null, baseRevision);
     }
     // Every item given out is a page (see `record`), so nothing else reaches this.
