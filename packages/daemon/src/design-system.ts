@@ -1078,11 +1078,13 @@ export class DesignSystem {
   fromFiles(groupId: string, systemId: string, args: { section?: unknown; item?: unknown }): FromFiles[] {
     const section = given(args.section) ? sectionOf(args.section) : undefined;
     const one = given(args.item) ? this.findEntry(groupId, systemId, String(args.item), section).id : undefined;
+    // Where a file that came with an item is a component here, the item shows that component. Its own line names the file.
+    const components = new Set(this.componentFiles(groupId, systemId));
     const filesOf = (name: string, data: Record<string, unknown>): FromFiles => ({
       name,
       files: [
         ...Object.entries((data.files as Record<string, string> | undefined) ?? {}).map(([field, path]) => ({ path, code: String((field === "file" ? (data.svg ?? data.dataUrl) : data[field]) ?? "") })),
-        ...(modulesIn(data)?.files ?? []).map(({ path, code }) => ({ path, code })),
+        ...(modulesIn(data)?.files ?? []).flatMap(({ path, code }) => (components.has(path) ? [] : [{ path, code }])),
       ],
     });
     const overview = one === undefined && (section === undefined || section === "overview") ? [filesOf(SECTION_TITLES.overview, this.sections(groupId, systemId).overview.data)] : [];

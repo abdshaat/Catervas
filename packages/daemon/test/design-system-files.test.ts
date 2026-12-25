@@ -187,6 +187,17 @@ describe("a file of the project that changed after its item was saved", () => {
     await tool("edit_artifact", { artifact: systemId, section: "overview", fields: { summary: "A shop.", files: { styles: "src/index.css" } } });
   };
 
+  it("is named once, for the component that it is, and not for each item that imports it", async () => {
+    put("deck/Button.tsx", BUTTON);
+    put("deck/Card.tsx", 'import { Button } from "./Button";\nexport const Card = () => <Button>Save</Button>;\n');
+    await write("components", [
+      { name: "Button", files: { react: "deck/Button.tsx" }, examples: [{ name: "Main", code: "<Button>Save</Button>" }] },
+      { name: "Card", files: { react: "deck/Card.tsx" }, examples: [{ name: "Main", code: "<Card />" }] },
+    ]);
+    put("deck/Button.tsx", BUTTON.replace("btn", "button"));
+    expect((await read()).changedInProject).toEqual(["Button: deck/Button.tsx"]);
+  });
+
   it("is not named while every file is as it was", async () => {
     await all();
     for (const answer of [await read(), await read({ section: "components" }), await read({ item: "Button" })]) {
