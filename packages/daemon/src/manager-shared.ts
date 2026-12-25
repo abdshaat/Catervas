@@ -3,7 +3,7 @@ import type { WaitingItem, AgentSpec, GroupSpec, PermissionOption, SignInMethod,
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
 import type { DeletedPage, WorkspaceItemSummary } from "./items.js";
-import type { RemoteCommand, PullRequestState } from "./remote.js";
+import type { RemoteCommands, PullRequestState } from "./remote.js";
 import type { RunnerClient } from "./runner-client.js";
 
 // What the three parts of the manager share: the agent part in manager.ts, the workspace part in
@@ -227,8 +227,10 @@ export interface SessionView {
   waitingForResult: boolean;
   /** True once the agent has pushed commits from it to a repository elsewhere. */
   pushed: boolean;
-  /** The pull request the agent opened from it, if it opened one. */
+  /** The newest pull request the agent opened from it, if it opened one. */
   pullRequest: { url: string; number: number; state: PullRequestState } | null;
+  /** Every pull request the agent opened from it, oldest first. Left out when there are fewer than two. */
+  pullRequests?: { url: string; number: number; state: PullRequestState }[];
   /** The job whose run opened this conversation, or null for one the person opened. */
   job: { runId: string; name: string } | null;
   /** True for a conversation Catervas opened for a card or the goal, or where the agent hears from Catervas. */
@@ -280,8 +282,8 @@ export interface Live {
   changedByHarness: Map<string, string>;
   /** The harness's options as each open thread last reported them, by Catervas's id for the thread. */
   threadOptions: Map<string, HarnessOption[]>;
-  /** Commands that push or open a pull request, still running, by the harness's id for the call. */
-  remoteCommands: Map<string, RemoteCommand>;
+  /** Follows the tool calls, for those that push or open a pull request. */
+  remoteCommands: RemoteCommands;
   /** The number of the latest tool call each conversation began in this run, by conversation. */
   lastToolCall: Map<string, number>;
 }

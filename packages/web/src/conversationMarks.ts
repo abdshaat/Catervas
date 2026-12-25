@@ -1,3 +1,4 @@
+import { shownPullState } from "./threadsLogic";
 import type { SessionView } from "@catervas/daemon";
 
 /**
@@ -39,7 +40,17 @@ const PULL_REQUEST: Record<NonNullable<SessionView["pullRequest"]>["state"], str
   closed: "closed without merging",
 };
 
-export function remoteMark(session: Pick<SessionView, "pushed" | "pullRequest">): RemoteMark | null {
+export function remoteMark(session: Pick<SessionView, "pushed" | "pullRequest" | "pullRequests">): RemoteMark | null {
+  const all = session.pullRequests ?? [];
+  if (all.length > 1) {
+    // One symbol for several: the state that most needs the person, and the newest pull request in that state.
+    const kind = shownPullState(all);
+    return {
+      kind,
+      label: `${all.length} pull requests: ${all.map((pull) => `#${pull.number} ${PULL_REQUEST[pull.state]}`).join(", ")}`,
+      url: all.filter((pull) => pull.state === kind).at(-1)!.url,
+    };
+  }
   const pullRequest = session.pullRequest;
   if (pullRequest) {
     return {

@@ -193,9 +193,9 @@ const ENDED = new Set<string>(["merged", "closed"]);
  * except that a merged or closed state always stays: Catervas stops asking GitHub about a request once it is closed or
  * settled, so its link can still say "open" after the conversation's own mark learned of the merge.
  */
-export function conversationPulls(thread: Pick<WorkspaceThread, "requests"> | null, mark: SessionView["pullRequest"]) {
+export function conversationPulls(thread: Pick<WorkspaceThread, "requests"> | null, session: Pick<SessionView, "pullRequest" | "pullRequests">) {
   const pulls = new Map<string, NonNullable<SessionView["pullRequest"]>>();
-  if (mark) pulls.set(mark.url.toLowerCase(), mark);
+  for (const mark of session.pullRequests ?? (session.pullRequest ? [session.pullRequest] : [])) pulls.set(mark.url.toLowerCase(), mark);
   for (const request of thread?.requests ?? []) {
     for (const pull of request.pullRequests) {
       const key = pull.url.toLowerCase();

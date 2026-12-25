@@ -95,7 +95,7 @@ import { People } from "./people.js";
 import { Rights } from "./access.js";
 import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
 import type { GitHub } from "./github.js";
-import { afterCommand, readCommand } from "./remote.js";
+import { afterCommand, pullRequestsIn, pullsOf, RemoteCommands, samePull, type PullRequestMark } from "./remote.js";
 import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
@@ -146,7 +146,7 @@ import {
   type SessionView,
 } from "./manager-shared.js";
 import { REST_TIMES, ThreadRest, type Memory, type OpenThread, type RestTimes } from "./thread-rest.js";
-import { Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
+import { otherPullRequests, Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
 import type { WorkspaceNotice } from "./store-workspace.js";
 import { isThreadToolName } from "./thread-tools.js";
 import { ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
@@ -812,6 +812,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.threads = new Threads(this.store, {
       liveFacts: (agentId, sessionId) => this.threadLiveFacts(agentId, sessionId),
       sessionPullRequest: (agentId, sessionId) => this.store.getSession(agentId, sessionId)?.remote?.pullRequest ?? null,
+      sessionPullRequests: (agentId, sessionId) => pullsOf(this.store.getSession(agentId, sessionId)?.remote),
       changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
       canContinue: (agentId) => this.automaticEnabled(agentId, "openRequests"),
       prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text, undefined, [], "openRequests"),
@@ -831,9 +832,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       agents: () => this.store.listAgents().flatMap((record) => (record.spec.group ? [{ agentId: record.spec.id, groupId: record.spec.group.groupId }] : [])),
       account: (groupId) => {
         const spec = this.store.listGroups().find((group) => group.spec.id === groupId)?.spec;
-        return spec?.github ? { accountId: spec.github.accountId, repositories: spec.repositories ?? null } : null;
+        if (!spec?.github) return null;
+        const { accountId } = spec.github;
+        const login = this.github.accounts().find((account) => account.id === accountId)?.login;
+        return { accountId, repositories: spec.repositories ?? null, ...(login !== undefined && { login }) };
       },
       get: (accountId, route) => this.github.apiGet(accountId, route),
+      changed: (agentId, sessionId) => {
+        if (!this.store.getAgent(agentId)) return;
+        this.changed(agentId);
+        this.tellThreads(agentId, sessionId);
+      },
     });
     this.historyTrim = new HistoryTrim(this.store);
     this.threadRest = new ThreadRest(
@@ -1010,9 +1019,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A pull request can be merged or closed on GitHub without the agent doing
     // anything, so one still open is asked about again when the list is read.
     for (const session of sessions) {
-      const pullRequest = session.remote?.pullRequest;
-      if (!pullRequest || pullRequest.state === "merged") continue;
-      if (Date.now() - pullRequest.checkedAt > PULL_REQUEST_FRESH_MS) void this.refreshPullRequest(agentId, session.id);
+      for (const pull of pullsOf(session.remote)) {
+        if (pull.state !== "merged" && Date.now() - pull.checkedAt > PULL_REQUEST_FRESH_MS) void this.refreshPullRequest(agentId, session.id, pull.url);
+      }
     }
     const fromRuns = this.store.runSessions(agentId);
     const fromCatervas = record.spec.group ? this.store.teamConversations(agentId) : new Set<string>();
@@ -1021,29 +1030,36 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * Ask GitHub what state a conversation's pull request is in, and tell the
+   * Ask GitHub what state one of a conversation's pull requests is in, and tell the
    * dashboard when it has changed. Without a GitHub account, or when GitHub
    * does not answer, the state stays as it was last known.
    */
-  private refreshPullRequest(agentId: string, sessionId: string): Promise<void> {
-    const key = `${agentId} ${sessionId}`;
+  private refreshPullRequest(agentId: string, sessionId: string, url: string): Promise<void> {
+    const key = `${agentId} ${sessionId} ${url.toLowerCase()}`;
     const running = this.pullRequestChecks.get(key);
     if (running) return running;
+    const known = () => pullsOf(this.store.getSession(agentId, sessionId)?.remote).find((pull) => samePull(pull.url, url));
     const check = (async () => {
       const record = this.store.getAgent(agentId);
-      const before = this.store.getSession(agentId, sessionId)?.remote?.pullRequest;
+      const before = known();
       const account = record ? this.uses(record.spec).github : null;
       if (!before || !account) return;
       const state = await this.github.pullRequestState(account.accountId, before.repo, before.number).catch(() => null);
       // The conversation may have been deleted, or have opened another pull request, meanwhile.
-      const remote = this.store.getSession(agentId, sessionId)?.remote;
-      if (!remote?.pullRequest || remote.pullRequest.url !== before.url) return;
-      const changed = state !== null && state !== remote.pullRequest.state;
+      const now = known();
+      if (!now) return;
+      const remote = this.store.getSession(agentId, sessionId)!.remote!;
+      const news: PullRequestMark = { ...now, state: state ?? now.state, checkedAt: Date.now(), ...(state !== null && { confirmed: true as const }) };
+      const put = (pull: PullRequestMark) => (samePull(pull.url, url) ? news : pull);
       this.store.setSessionRemote(agentId, sessionId, {
         ...remote,
-        pullRequest: { ...remote.pullRequest, state: state ?? remote.pullRequest.state, checkedAt: Date.now() },
+        pullRequest: remote.pullRequest && put(remote.pullRequest),
+        ...(remote.earlier && { earlier: remote.earlier.map(put) }),
       });
-      if (changed && this.store.getAgent(agentId)) this.changed(agentId);
+      if ((news.state !== now.state || news.confirmed !== now.confirmed) && this.store.getAgent(agentId)) {
+        this.changed(agentId);
+        this.tellThreads(agentId, sessionId);
+      }
     })().finally(() => this.pullRequestChecks.delete(key));
     this.pullRequestChecks.set(key, check);
     return check;
@@ -1069,42 +1085,51 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Note what a command did in a repository elsewhere once it has ended: a push,
-   * or a pull request opened. Returns true when the conversation's marks changed.
+   * or pull requests opened. Returns true when the conversation's marks changed.
    */
   private trackRemote(agentId: string, live: Live, stored: StoredEvent): boolean {
     const { event, sessionId } = stored;
     if (sessionId === null) return false;
-    if (event.type === "tool.call") {
-      const command = readCommand(event);
-      if (command) live.remoteCommands.set(event.id, command);
-      return false;
-    }
-    if (event.type !== "tool.update" || event.status === "running") return false;
-    const command = live.remoteCommands.get(event.id);
-    if (!command) return false;
-    live.remoteCommands.delete(event.id);
+    const ended = live.remoteCommands.read(event, stored.ts);
+    if (!ended) return false;
+    const { command, ok, output, since } = ended;
     const before = this.store.getSession(agentId, sessionId)?.remote ?? null;
-    const after = afterCommand(before, command, event.status === "ok", event.output);
+    const found = command.opens ? pullRequestsIn(output) : [];
+    const groupId = this.store.getAgent(agentId)?.spec.group?.groupId ?? null;
+    // A loop opened several, or the command also printed others: GitHub says which ones are new.
+    const unsure = found.length > command.creates;
+    const after = afterCommand(before, unsure ? { ...command, opens: false } : command, ok, output, stored.ts);
     if (after !== null && after !== before) this.store.setSessionRemote(agentId, sessionId, after);
+    if (unsure) void this.threadPullRequests.sortOut(agentId, sessionId, groupId, found, since).catch((error: Error) => this.detaching || console.warn(`catervas: could not sort the pull requests of thread ${sessionId}: ${error.message}`));
+    else if (command.opens && found.length === 0) this.threadPullRequests.expect(agentId, sessionId, command.text, since, stored.ts);
+    const known = pullsOf(before);
+    const opened = pullsOf(after).filter((pull) => !known.some((each) => samePull(each.url, pull.url)));
     // A pull request the thread just opened belongs to its open code request, which then waits for the merge.
-    if (after?.pullRequest && after.pullRequest.url !== before?.pullRequest?.url) {
-      this.threads.linkFromSession(agentId, sessionId, after.pullRequest.url, after.pullRequest.state);
-    }
+    for (const pull of opened) this.threads.linkFromSession(agentId, sessionId, pull.url, pull.state);
+    if (opened.length > 0) this.tellThreads(agentId, sessionId);
     // The record of the workspace's agents' actions names the push and the pull request, and the GitHub account.
-    if (event.status === "ok" && command.pushes) {
-      const opened = command.opens && after?.pullRequest && after.pullRequest.url !== before?.pullRequest?.url ? after.pullRequest.url : null;
-      this.addActivity(agentId, sessionId, {
-        kind: "github",
-        what: opened ? `Opened a pull request on GitHub` : "Pushed commits to GitHub",
-        service: "GitHub",
-        account: this.gitHubLoginOf(agentId),
-        link: opened,
-      });
+    if (ok && command.pushes) {
+      for (const link of opened.length > 0 ? opened.map((pull) => pull.url) : [null]) {
+        this.addActivity(agentId, sessionId, {
+          kind: "github",
+          what: link ? `Opened a pull request on GitHub` : "Pushed commits to GitHub",
+          service: "GitHub",
+          account: this.gitHubLoginOf(agentId),
+          link,
+        });
+      }
     }
     // The state GitHub holds is the true one: a pull request just opened, marked
     // ready, merged or closed is asked about straight away.
-    if (after?.pullRequest && (after !== before || command.changes)) void this.refreshPullRequest(agentId, sessionId);
+    for (const pull of command.changes ? pullsOf(after).filter((each) => each.state !== "merged") : opened) void this.refreshPullRequest(agentId, sessionId, pull.url);
     return after !== before;
+  }
+
+  /** The kept events of a tool call that began before Catervas started again, oldest first. */
+  private eventsOfCall(agentId: string, id: string): { event: AgentEvent; ts: number }[] {
+    return [...this.store.recentEventsOfType(agentId, "tool.call", 200), ...this.store.recentEventsOfType(agentId, "tool.update", 1000)]
+      .filter(({ event }) => (event.type === "tool.call" || event.type === "tool.update") && event.id === id)
+      .sort((a, b) => a.seq - b.seq);
   }
 
   /**
@@ -6355,7 +6380,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const marks = this.store.allThreadMarks(agentId);
       for (const session of this.store.listSessions(agentId)) {
         const own = bySession.get(session.id) ?? [];
-        const stateWith = (end: boolean) => this.threads.stateOf(agentId, session.id, own, this.threadLiveFacts(agentId, session.id, record, end), marks.get(session.id));
+        const pulls = pullsOf(session.remote);
+        const stateWith = (end: boolean) => this.threads.stateOf(agentId, session.id, own, this.threadLiveFacts(agentId, session.id, record, end), marks.get(session.id), pulls);
         // How the last reply ended changes only the words for a thread in which nothing happens.
         let state = stateWith(false);
         if (details && !state.settled && state.reason === "idle") state = stateWith(true);
@@ -6367,6 +6393,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           createdAt: session.createdAt,
           lastActiveAt: session.lastActiveAt ?? session.createdAt,
           requests: own,
+          otherPullRequests: otherPullRequests(own, pulls),
           state,
           ...(settles.has(session.id) && { settledByPersonAt: settles.get(session.id) }),
         });
@@ -6464,7 +6491,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       commands: [],
       changedByHarness: new Map(),
       threadOptions: new Map(),
-      remoteCommands: new Map(),
+      remoteCommands: new RemoteCommands((id) => this.eventsOfCall(agentId, id)),
       lastToolCall: new Map(),
     };
     // Replay recent approval requests and answers in order. Permission ids
@@ -6929,7 +6956,7 @@ export function threadNote(sessionId: string): string {
   return [
     "Review each task before completion. Save new workspace facts with add_knowledge. Use propose_context_change for code lessons. Report updated, proposed or unchanged in settle_request. Before a merge use review_request. Check read_requests for pending reviews.",
     "This conversation is a thread. Record each request of the person with add_request before you start it, and settle it with settle_request when it is finished.",
-    `For a change to code, work in a new git worktree on the branch \`${threadBranch(sessionId)}\` and open the pull request from it. Catervas links that pull request to the request and settles the request when the pull request is merged.`,
+    `For a change to code, work in a new git worktree on the branch \`${threadBranch(sessionId)}\` and open the pull request from it. For another pull request of this thread, add an ending to that name, such as \`-docs\`. Catervas links that pull request to the request and settles the request when the pull request is merged.`,
   ].join(" ");
 }
 

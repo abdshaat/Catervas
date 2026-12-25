@@ -13,7 +13,7 @@ import { SkillCard } from "./SkillCard";
 import { store } from "./store";
 import { SubagentRows } from "./SubagentThread";
 import type { Subagent } from "./subagents";
-import { DetailPill, RequestRow } from "./Threads";
+import { DetailPill, OtherPullRequests, RequestRow } from "./Threads";
 import { REASON_WORDS } from "./threadsLogic";
 import { Button, SymbolTile } from "./ui";
 import { clampPanelWidth, KEY_STEP, PANEL_DEFAULT, PANEL_MIN, rememberedPanelWidth, roomForPanel, savePanelWidth } from "./chatPanelWidth";
@@ -255,6 +255,7 @@ export function ChatPanel({
             // An idle thread with no request already says so in its sentence below.
             <p className="text-ink-3">No request yet.</p>
           ) : null}
+          <OtherPullRequests pulls={thread.otherPullRequests} />
           {!thread.state.settled && (
             <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px]">
               <span className={`font-medium ${thread.state.reason === "needs-you" ? "text-wait-ink" : "text-ink-2"}`}>{REASON_WORDS[thread.state.reason]}</span>

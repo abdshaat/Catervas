@@ -56,7 +56,7 @@ export class ActivityNotes {
     this.calls.delete(event.id);
     if (event.status !== "ok") return null;
     if (this.options.gitHub) {
-      const command = readCommand({ type: "tool.call", id: event.id, name, kind: kind ?? "other", input });
+      const command = readCommand({ name, kind: kind ?? "other", input });
       if (command?.pushes) {
         const opened = command.opens ? pullRequestIn(event.output) : null;
         return {

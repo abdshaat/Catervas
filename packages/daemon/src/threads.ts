@@ -12,7 +12,7 @@ import {
 import { CatervasError, TooLittleMemory } from "./errors.js";
 import { newId } from "./names.js";
 import type { Store } from "./store.js";
-import { pullRequestIn } from "./remote.js";
+import { pullRequestIn, samePull, type PullRequestMark } from "./remote.js";
 
 /**
  * Threads (owner, 19 December 2026; design "Threads: settled and unsettled work (design)"). Each conversation keeps
@@ -23,7 +23,7 @@ import { pullRequestIn } from "./remote.js";
  */
 
 /** What goes on in a conversation now, which only the agent's live state knows. */
-export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage" | "stalled" | "beforeThreads" | "settledByPerson">;
+export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage" | "stalled" | "beforeThreads" | "settledByPerson" | "waitingPullRequests">;
 
 /** The most "Continue" messages Catervas sends in a row while nothing moves in the thread. */
 export const MAX_NUDGES = 3;
@@ -33,6 +33,8 @@ export interface ThreadsHost {
   liveFacts(agentId: string, sessionId: string): ThreadLiveFacts;
   /** The pull request a conversation opened, as Catervas read it from the agent's commands, or null. */
   sessionPullRequest(agentId: string, sessionId: string): { url: string; repo: string; number: number; state: LinkedPullRequest["state"] } | null;
+  /** Every pull request that a conversation opened, oldest first. Left out where Catervas does not know them. */
+  sessionPullRequests?(agentId: string, sessionId: string): PullRequestMark[];
   /** A thread's requests or marks changed. */
   changed(agentId: string, sessionId: string): void;
   /** Send the agent a message in the thread, as Catervas. Left out where Catervas cannot, and then it never continues a thread. */
@@ -53,7 +55,12 @@ export interface ThreadView {
   sessionId: string;
   state: ThreadState;
   requests: ThreadRequest[];
+  /** The pull requests that the thread opened and that none of its requests holds, oldest first. */
+  otherPullRequests: OtherPullRequest[];
 }
+
+/** A pull request of a thread that belongs to none of its requests. */
+export type OtherPullRequest = Pick<PullRequestMark, "url" | "repo" | "number" | "state">;
 
 /** The longest words of a request, and of its result. */
 const MAX_WORDS = 300;
@@ -73,10 +80,18 @@ export class Threads {
   /** The thread's state and requests. */
   view(agentId: string, sessionId: string): ThreadView {
     const requests = this.store.threadRequests(agentId, sessionId);
-    return { agentId, sessionId, requests, state: this.stateOf(agentId, sessionId, requests) };
+    const pulls = this.host.sessionPullRequests?.(agentId, sessionId) ?? [];
+    return { agentId, sessionId, requests, state: this.stateOf(agentId, sessionId, requests, undefined, undefined, pulls), otherPullRequests: otherPullRequests(requests, pulls) };
   }
 
-  stateOf(agentId: string, sessionId: string, requests = this.store.threadRequests(agentId, sessionId), facts = this.host.liveFacts(agentId, sessionId), marks = this.store.threadMarks(agentId, sessionId)): ThreadState {
+  stateOf(
+    agentId: string,
+    sessionId: string,
+    requests = this.store.threadRequests(agentId, sessionId),
+    facts = this.host.liveFacts(agentId, sessionId),
+    marks = this.store.threadMarks(agentId, sessionId),
+    pulls: readonly PullRequestMark[] = this.host.sessionPullRequests?.(agentId, sessionId) ?? [],
+  ): ThreadState {
     return threadState({
       ...facts,
       requests,
@@ -84,6 +99,8 @@ export class Threads {
       stalled: marks.nudges >= MAX_NUDGES,
       beforeThreads: marks.beforeThreads,
       settledByPerson: marks.personSettledAt > 0,
+      // Only what GitHub itself said: a pull request that Catervas cannot ask about would keep the thread waiting for ever.
+      waitingPullRequests: unlinked(requests, pulls).filter((pull) => pull.confirmed && (pull.state === "open" || pull.state === "draft")),
     });
   }
 
@@ -417,10 +434,33 @@ export class Threads {
     this.host.changed(agentId, sessionId);
   }
 
+  /**
+   * GitHub shows a pull request on one of the thread's branches, or one that a command of the thread opened. It belongs
+   * to the newest open code request, or to the only open request, when it was opened after that request was recorded.
+   * Catervas never guesses between several plain requests.
+   */
+  linkFound(agentId: string, sessionId: string, url: string, state: LinkedPullRequest["state"], openedAt: number): void {
+    const open = this.store.threadRequests(agentId, sessionId).filter(requestIsOpen);
+    const target = [...open].reverse().find((request) => request.code) ?? (open.length === 1 ? open[0] : undefined);
+    // GitHub's times have no parts of a second.
+    if (!target || openedAt + 999 < target.createdAt) return;
+    this.linkFromSession(agentId, sessionId, url, state);
+  }
+
   /** Whether a pull request is linked to any request of the thread. */
   private linkedInThread(agentId: string, sessionId: string, url: string): boolean {
-    return this.store.threadRequests(agentId, sessionId).some((request) => request.pullRequests.some((pull) => pull.url === url));
+    return this.store.threadRequests(agentId, sessionId).some((request) => request.pullRequests.some((pull) => samePull(pull.url, url)));
   }
+}
+
+/** The thread's pull requests that no request holds. */
+function unlinked(requests: readonly ThreadRequest[], pulls: readonly PullRequestMark[]): PullRequestMark[] {
+  return pulls.filter((pull) => !requests.some((request) => request.pullRequests.some((linked) => samePull(linked.url, pull.url))));
+}
+
+/** The same, as the dashboard and the agent read them. */
+export function otherPullRequests(requests: readonly ThreadRequest[], pulls: readonly PullRequestMark[]): OtherPullRequest[] {
+  return unlinked(requests, pulls).map(({ url, repo, number, state }) => ({ url, repo, number, state }));
 }
 
 /** The list with the pull requests at these addresses added, each once. Addresses that name no pull request are left out. */
@@ -432,7 +472,7 @@ export function withPullRequests(
   const next = [...list];
   for (const url of urls) {
     const named = pullRequestIn(url);
-    if (!named || next.some((pull) => pull.url === named.url)) continue;
+    if (!named || next.some((pull) => samePull(pull.url, named.url))) continue;
     next.push({ ...named, state, title: null, checkedAt: 0 });
   }
   return next;

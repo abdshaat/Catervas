@@ -28,6 +28,9 @@ describe("the marks beside a conversation", () => {
       url,
     });
     expect(remoteMark({ pushed: true, pullRequest: { url, number: 7, state: "open" } })?.kind).toBe("open");
+    // Several: the state that most needs the person, and the newest pull request in that state.
+    const several = [{ url: `${url}1`, number: 71, state: "open" as const }, { url: `${url}2`, number: 72, state: "open" as const }, { url: `${url}3`, number: 73, state: "merged" as const }];
+    expect(remoteMark({ pushed: true, pullRequest: several[2]!, pullRequests: several })).toEqual({ kind: "open", url: `${url}2`, label: "3 pull requests: #71 open, #72 open, #73 merged" });
     expect(remoteMark({ pushed: true, pullRequest: { url, number: 7, state: "merged" } })?.label).toBe("Pull request #7: merged");
   });
 });

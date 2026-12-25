@@ -53,13 +53,22 @@ The icon is the same symbol that GitHub uses, and its colour shows the state of 
 
 If the conversation has several pull requests, the icon beside the count shows one state. It shows green if one pull request is open. Otherwise, it shows grey for a draft, then red for a closed one. It shows purple only when every pull request is merged.
 
-Catervas checks the thread's branch in the repositories you chose. If the agent forgot to record a request, Catervas can recover it from that branch. A later message still needs an answer. A pull request on another branch needs a link from the agent.
+Catervas shows every pull request that the thread opened, in every repository. It finds them in two ways:
+
+- It reads the commands that the agent runs, such as `gh pr create`, and the addresses that they print.
+- Every two minutes, it looks in the repositories you chose for pull requests on the thread's branches. A thread's branch is `catervas/` and the thread's id, also with an ending, such as `-docs`.
+
+If a pull request is on another branch and no command of the agent opened it, the agent must link it.
+
+If the agent forgot to record a request, Catervas can recover it from the thread's branch. A later message still needs an answer.
 
 ## Requests that change code
 
 Some requests change the code of a project, such as a new feature or a bug fix. Such a request is finished only when its pull request is merged. A pull request is a proposed change to the code on GitHub. The change becomes part of the project only when someone accepts it, which is called a merge. The merge can go into any branch.
 
 Each thread has its own branch on GitHub, named `catervas/` and then the thread's id. Every two minutes, Catervas asks GitHub about the thread's pull requests. It finds a new pull request by itself and links it to the request, also when the agent made it with the `gh` command. Catervas waits for all open pull requests to merge. It then settles the request and includes the links in the result.
+
+An agent can open more pull requests after the merge of the first one settled the request. The panel beside the chat lists them under **More pull requests of this thread**. The thread then waits on **Waiting on you**, in **Waiting for merge**, until each of them is merged or closed.
 
 If someone closes the pull request without a merge, the request is open again. The thread then shows **Needs you**, because only you can say what happens next. For example, you can ask the agent for a new pull request, or close the request.
 
