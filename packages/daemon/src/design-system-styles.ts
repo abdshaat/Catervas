@@ -31,13 +31,83 @@ interface Sheet {
   notLoaded: string[];
 }
 
-const LOADS = /@(import|plugin|config|source|reference)\s+(?:url\()?\s*(?:not\s+)?(?:inline\()?\s*(["']?)((?:(?!\2)[^;{}])*?)\2\s*\)?([^;{}]*)(?:;|\{[^{}]*\}|$)/g;
+/*
+ * A style sheet comes from an agent or from a repository, and all of Catervas waits while it is read. So each reading
+ * below goes through the text one time, whatever is in it. One pattern for a whole rule tried every way to divide its
+ * spaces, and a rule of a few hundred spaces stopped Catervas.
+ */
+
+/** The text without its comments. One that never ends stays, as a browser would read it to the end. */
+export function withoutComments(styles: string): string {
+  let css = "";
+  for (let from = 0; ; ) {
+    const start = styles.indexOf("/*", from);
+    const end = start === -1 ? -1 : styles.indexOf("*/", start + 2);
+    if (end === -1) return css + styles.slice(from);
+    css += styles.slice(from, start);
+    from = end + 2;
+  }
+}
+
+/** Where the next of some signs is, looked for once however often it is asked from places before it. */
+function nextOf(text: string, signs: RegExp): (from: number) => number {
+  let asked = -1;
+  let found = -1;
+  return (from) => {
+    if (asked !== -1 && asked <= from && from <= found) return found;
+    signs.lastIndex = asked = from;
+    found = signs.exec(text)?.index ?? text.length;
+    return found;
+  };
+}
+
+/** What a rule names between its first two quotes, such as `x.css` of `url("x.css") screen`, or nothing. */
+function namedIn(rule: string): string {
+  let rest = rule.trimStart();
+  if (rest.startsWith("url(")) rest = rest.slice(4).trimStart();
+  if (/^not\s/.test(rest)) rest = rest.slice(3).trimStart();
+  if (rest.startsWith("inline(")) rest = rest.slice(7).trimStart();
+  const end = rest[0] === '"' || rest[0] === "'" ? rest.indexOf(rest[0], 1) : -1;
+  return end === -1 ? "" : rest.slice(1, end);
+}
+
+/** The text with each rule that loads something put through `change`: up to its `;`, its block, or the end of the text. */
+function changeLoads(css: string, change: (whole: string, rule: string, from: string) => string): string {
+  const starts = /@(import|plugin|config|source|reference)(?=\s)/g;
+  const endOf = nextOf(css, /[;{}]/g);
+  const braceAfter = nextOf(css, /[{}]/g);
+  let changed = "";
+  let from = 0;
+  for (let start = starts.exec(css); start; start = starts.exec(css)) {
+    const named = endOf(starts.lastIndex);
+    let end = named;
+    if (css[named] === "{") end = braceAfter(named + 1);
+    // No rule that is whole: a block in its block, or one that ends before it begins.
+    if (css[named] === "}" || (css[named] === "{" && css[end] !== "}")) continue;
+    end = Math.min(end + 1, css.length);
+    changed += css.slice(from, start.index) + change(css.slice(start.index, end), start[1]!, namedIn(css.slice(starts.lastIndex, named)));
+    starts.lastIndex = from = end;
+  }
+  return changed + css.slice(from);
+}
+
+/** The text without its `@reference` rules. */
+function withoutReferences(css: string): string {
+  let kept = "";
+  for (let from = 0; ; ) {
+    const start = css.indexOf("@reference", from);
+    const end = start === -1 ? -1 : css.indexOf(";", start);
+    if (end === -1) return kept + css.slice(from);
+    kept += css.slice(from, start);
+    from = end + 1;
+  }
+}
 
 /** The style sheet without what a preview cannot load. */
 export function sheetOf(styles: string): Sheet {
   const notLoaded: string[] = [];
   let uses = false;
-  let css = styles.replace(/\/\*[\s\S]*?\*\//g, "").replace(LOADS, (whole, rule: string, _quote: string, from: string) => {
+  let css = changeLoads(withoutComments(styles), (whole, rule, from) => {
     if (rule === "import" && /^tailwindcss(?:\/(?:index|theme|preflight|utilities)(?:\.css)?)?$/.test(from)) {
       uses = true;
       return whole;
@@ -70,7 +140,7 @@ export function classWords(code: string): string[] {
   const words = new Set(code.split(/[\s"'`<>=;,{}()[\]\\]+/));
   // Classes with brackets, such as w-[13px], [&>svg]:size-4 and bg-(--ink).
   const inside = String.raw`\[(?:[^\s[\]]|\[[^\s[\]]*\])+\]`;
-  for (const [word] of code.matchAll(new RegExp(String.raw`(?:[^\s"'\`<>=;,{}()[\]\\]|${inside}|\([\w-]*:?--[\w-]+\))+`, "g"))) words.add(word);
+  for (const [word] of code.matchAll(new RegExp(String.raw`(?:[^\s"'\`<>=;,{}()[\]\\]|${inside}|\((?:[\w-]*:--[\w-]+|(?=[\w-]*?--[\w-])[\w-]+)\))+`, "g"))) words.add(word);
   return [...words].filter((word) => word !== "" && word.length < 200).sort();
 }
 
@@ -97,7 +167,7 @@ export async function stylesFor(styles: string, entries: DesignEntry[], code: st
   const sheet = sheetOf(styles);
   if (!sheet.tailwind) return `${sheet.css}\n${own}`;
   const mixed = TAILWIND_CSS.test(own);
-  const rules = await made(ownNames(entries) + sheet.css + (mixed ? `\n${own.replace(/@reference[^;]*;/g, "")}` : ""), code, mixed);
+  const rules = await made(ownNames(entries) + sheet.css + (mixed ? `\n${withoutReferences(own)}` : ""), code, mixed);
   return mixed ? rules : `${rules}\n${own}`;
 }
 

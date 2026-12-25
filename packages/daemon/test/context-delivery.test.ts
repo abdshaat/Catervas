@@ -49,6 +49,29 @@ describe("the paths of the delivery", () => {
   });
 });
 
+describe("a context folder that the agent changed for a link", () => {
+  it("writes and deletes nothing outside the agent's home", () => {
+    const home = tempHome();
+    const outside = tempHome();
+    try {
+      fs.mkdirSync(path.join(outside, "notes"));
+      fs.writeFileSync(path.join(outside, "notes", "mine.md"), "the person's own\n");
+      fs.mkdirSync(path.join(home, ".catervas"));
+      fs.symlinkSync(outside, path.join(home, CONTEXT_FOLDER.root));
+      const wanted = { write: [{ path: `${CONTEXT_FOLDER.notes}/o/r/web.md`, content: "web\n" }], remove: [], owned: CONTEXT_FOLDER.root };
+      try {
+        writeContextFolder(home, wanted);
+      } catch {
+        // To refuse is as good as to replace the link.
+      }
+      expect(filesIn(outside)).toEqual(["notes/mine.md"]);
+      expect(fs.readFileSync(path.join(outside, "notes", "mine.md"), "utf8")).toBe("the person's own\n");
+    } finally {
+      for (const folder of [home, outside]) fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("the context folder of an agent", () => {
   it("names each workflow file in lower case under ~/.catervas/context/workflows", () => {
     expect(CONTEXT_FOLDER.root).toBe(".catervas/context");

@@ -295,7 +295,7 @@ Each agent has one of three settings, in its Settings under **Safety**:
 | Setting | What happens |
 | --- | --- |
 | Ask every time | The agent waits for your answer before any action that needs permission |
-| Allow reading, ask for the rest | The agent looks at files and searches without a question. To change files or run commands, it waits for you |
+| Allow reading, ask for the rest | The agent reads and searches files without a question. To open a web page, change files or run commands, it waits for you. A web page counts because its address can send out what the agent read |
 | Allow everything | The agent never waits |
 
 A change takes effect the next time that the agent starts.

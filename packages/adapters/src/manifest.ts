@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { MODEL_SOURCE_KINDS } from "@catervas/core";
+import { UnsafePlace, makeAgentFolder, readAgentText, writeAgentFile } from "@catervas/core/agent-files";
 import { ensureBridge, helpersFolder } from "./bridges.js";
 import { ContextRules, importContext, inspectContext } from "./context.js";
 import { detectBinary, answersYes } from "./detect.js";
@@ -219,6 +220,12 @@ function expandHere(template: string, ctx: MaterializeContext): string {
     .replaceAll("{{bin}}", ctx.detected.path);
 }
 
+/** Which of the agent's folders, that the agent itself can change, a place is in: its project folder or its home folder. */
+function rootOf(place: string, ctx: MaterializeContext): string {
+  const { home, workspace } = ctx.paths;
+  return place === workspace || place.startsWith(workspace + path.sep) ? workspace : home;
+}
+
 /** Fill in a template with places as the harness will see them. Used for what it is told. */
 function expand(template: string, ctx: MaterializeContext): string {
   const target = ctx.target ?? {
@@ -237,11 +244,19 @@ function expand(template: string, ctx: MaterializeContext): string {
  * JSON object is left as it is: the harness will report it, and guessing at a
  * fix could lose what the person wrote.
  */
-function fillDefaults(file: string, defaults: Record<string, unknown>): void {
+function fillDefaults(root: string, file: string, defaults: Record<string, unknown>): void {
   let settings: Record<string, unknown> = {};
-  if (fs.existsSync(file)) {
+  let text: string | null;
+  try {
+    text = readAgentText(root, file);
+  } catch (error) {
+    // The agent put something else there, such as a link to a file outside its folder. It starts without the defaults.
+    if (error instanceof UnsafePlace) return;
+    throw error;
+  }
+  if (text !== null) {
     try {
-      const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+      const parsed: unknown = JSON.parse(text);
       if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return;
       settings = parsed as Record<string, unknown>;
     } catch {
@@ -251,8 +266,7 @@ function fillDefaults(file: string, defaults: Record<string, unknown>): void {
   const missing = Object.keys(defaults).filter((key) => !(key in settings));
   if (missing.length === 0) return;
   for (const key of missing) settings[key] = defaults[key];
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+  writeAgentFile(root, file, `${JSON.stringify(settings, null, 2)}\n`);
 }
 
 /**
@@ -363,10 +377,12 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     }),
     async materialize(ctx) {
       for (const dir of manifest.directories) {
-        fs.mkdirSync(expandHere(dir, ctx), { recursive: true });
+        const place = expandHere(dir, ctx);
+        makeAgentFolder(rootOf(place, ctx), place);
       }
       for (const file of manifest.files) {
-        if (file.format === "json" && file.defaults) fillDefaults(expandHere(file.path, ctx), file.defaults);
+        const place = expandHere(file.path, ctx);
+        if (file.format === "json" && file.defaults) fillDefaults(rootOf(place, ctx), place, file.defaults);
       }
       const env = Object.fromEntries(
         Object.entries(manifest.env).map(([name, value]) => [name, expand(value, ctx)]),

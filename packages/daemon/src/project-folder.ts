@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { listAgentFolder, openAgentFile } from "@catervas/core/agent-files";
 import { CatervasError } from "./errors.js";
 
 /** One file read from an agent's project folder: the last part of its name, and its bytes. */
@@ -34,10 +35,7 @@ export class DiskProjectFolder implements ProjectFolder {
 
   async names(folder: string): Promise<string[]> {
     try {
-      const root = fs.realpathSync(this.root);
-      const real = fs.realpathSync(path.resolve(root, folder));
-      if (real !== root && !real.startsWith(root + path.sep)) return [];
-      return fs.readdirSync(real, { withFileTypes: true }).flatMap((each) => (each.isFile() ? [each.name] : [])).sort();
+      return listAgentFolder(this.root, folder).flatMap((each) => (each.isFile() ? [each.name] : [])).sort();
     } catch {
       return [];
     }
@@ -61,19 +59,20 @@ export class DiskProjectFolder implements ProjectFolder {
     if (inside === "" || inside === ".." || inside.startsWith(".." + path.sep) || path.isAbsolute(inside)) {
       throw new CatervasError(403, `"${file}" is not inside your project folder. ${capital(what)} can only come from a file inside your project folder.`);
     }
-    // Opened once and then read through that opening, so that what was checked is what is read.
-    // A link put in its place meanwhile is not followed, and a pipe, which never ends, is not waited for.
-    const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
-    let opened: number;
+    const found = fs.statSync(real, { throwIfNoEntry: false });
+    if (found?.isDirectory()) throw new CatervasError(400, `"${file}" is a folder. Name the file inside it.`);
+    if (found && !found.isFile()) throw new CatervasError(400, `"${file}" is not an ordinary file, so it cannot be used as ${what}.`);
+    // Opened once and then read through that opening, so that what was checked is what is read. What the agent puts in
+    // its place meanwhile, such as a link in place of a folder on the way, is not followed.
+    let opened: number | null = null;
     try {
-      opened = fs.openSync(real, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      opened = openAgentFile(this.root, real);
     } catch {
-      throw new CatervasError(404, `There is no file at "${file}" in your project folder.`);
+      // Not the file that was looked at any more.
     }
+    if (opened === null) throw new CatervasError(404, `There is no file at "${file}" in your project folder.`);
     try {
       const stat = fs.fstatSync(opened);
-      if (stat.isDirectory()) throw new CatervasError(400, `"${file}" is a folder. Name the file inside it.`);
-      if (!stat.isFile()) throw new CatervasError(400, `"${file}" is not an ordinary file, so it cannot be used as ${what}.`);
       if (stat.size > most) throw tooLarge();
       const bytes = fs.readFileSync(opened);
       // The file may have grown between the look at its size and the reading.

@@ -54,7 +54,10 @@ export interface AgentPaths {
   /** The agent's own copies of the skills attached to it. */
   skills: string;
   logs: string;
+  /** What the runner and Catervas pass to each other. A container can change everything in it. */
   run: string;
+  /** What Catervas writes down for itself about a running agent, such as where its runner answers. No container gets it. */
+  kept: string;
   socket: string;
   journal: string;
   launch: string;
@@ -83,6 +86,7 @@ export function agentPaths(agentId: string, home: string = catervasHome()): Agen
     skills: path.join(root, "skills"),
     logs: path.join(root, "logs"),
     run,
+    kept: path.join(root, "kept"),
     socket,
     journal: path.join(run, "journal.jsonl"),
     launch: path.join(run, "launch.json"),

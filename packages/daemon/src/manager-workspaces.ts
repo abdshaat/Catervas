@@ -66,6 +66,8 @@ export interface WorkspaceAgents {
   modelChoices?(agentId: string): { value: string; label: string }[] | null;
   /** The skills on the shelf, which a job can be given; left out where there is no shelf. */
   jobShelf?(): JobShelf;
+  /** The names of the skills on it that a workspace's agents are shown. Left out, all of them. */
+  jobShelfFor?(groupId: string): string[];
   lendJobSkills?(agentId: string, runId: string, names: string[]): { name: string; path: string; description: string }[];
   takeBackJobSkills?(agentId: string, runId: string): void;
   /** Run a job's Run code step in the agent's own environment, with no conversation; left out where code cannot run yet. */
@@ -242,11 +244,12 @@ export class WorkspaceManager {
       this.store,
       this.jobs,
       {
-        members: (groupId) => this.members(groupId).map(({ id, name, jobsOnly }) => ({ id, name, jobsOnly })),
+        members: (groupId) => this.members(groupId).map(({ id, name, jobsOnly, runtime }) => ({ id, name, jobsOnly, container: runtime.type === "docker" })),
         agentName: (agentId) => this.store.getAgent(agentId)?.spec.name ?? null,
         efforts: (agentId) => agents.effortLevels(agentId),
         ...(agents.modelChoices && { models: (agentId: string) => agents.modelChoices!(agentId) }),
         ...(agents.jobShelf && { shelf: () => agents.jobShelf!() }),
+        ...(agents.jobShelfFor && { shelfFor: (groupId: string) => agents.jobShelfFor!(groupId) }),
         ...(agents.forgetJobKeys && { forgetKeys: (jobId: string) => agents.forgetJobKeys!(jobId) }),
         runsCode: agents.runJobCode !== undefined,
         pullRequestRepositories: (groupId: string) => {

@@ -31,7 +31,7 @@ export type JobOwner = { groupId: string } | { agentId: string };
 /** What the job book needs from the rest of Catervas. */
 export interface JobBookHost {
   /** The agents of a workspace, and whether each only runs jobs. */
-  members(groupId: string): { id: string; name: string; jobsOnly?: boolean }[];
+  members(groupId: string): { id: string; name: string; jobsOnly?: boolean; container?: boolean }[];
   /** An agent's name, or null when it has been deleted. */
   agentName(agentId: string): string | null;
   /** The effort levels the agent's harness offers, or null when it offers none. */
@@ -43,6 +43,8 @@ export interface JobBookHost {
   models?(agentId: string): ModelChoices;
   /** The skills on the shelf, which a job can be given. A host without a shelf leaves this out. */
   shelf?(): JobShelf;
+  /** The names of those that the agents of a workspace are shown. A host that leaves this out shows them all. */
+  shelfFor?(groupId: string): string[];
   /** Forget the keys a deleted job still holds, from when jobs had connectors of their own. */
   forgetKeys?(jobId: string): void;
   /**
@@ -271,6 +273,8 @@ export function parseJobSave(body: unknown): z.output<typeof JobSave> {
     throw error;
   }
 }
+
+const noSkill = (name: string) => `There is no skill called "${name}" on the shelf to give this job. Add it to the shelf first, from Catervas Skills.`;
 
 export class JobBook {
   constructor(
@@ -542,6 +546,38 @@ export class JobBook {
     );
   }
 
+  /**
+   * Refuse an agent in a container that says what an agent on this computer does in a job, also one that only runs
+   * jobs: it would reach the person's files through it. `wanted` runs the job.
+   */
+  refuseOutOfContainer(groupId: string, wanted: string, callerId: string): void {
+    const members = this.host.members(groupId);
+    const member = members.find((each) => each.id === wanted) ?? members.find((each) => each.name === wanted);
+    if (!member || member.container || !members.find((each) => each.id === callerId)?.container) return;
+    throw new CatervasError(
+      403,
+      `${member.name} runs on the person's computer and you run in a container, so you cannot say what it does in a job. Run the job yourself, or ask the person to make or change it in Catervas.`,
+    );
+  }
+
+  /**
+   * Refuse a skill of the shelf that an agent of this workspace is not shown, in the words for one that is not there.
+   * One that the job has already stays, because the person gave it.
+   */
+  refuseHiddenSkills(groupId: string, wanted: string[], had: string[]): void {
+    const open = this.host.shelfFor?.(groupId);
+    if (!open) return;
+    for (const name of wanted.map((each) => each.trim())) {
+      if (!open.includes(name) && !had.includes(name)) throw new CatervasError(400, noSkill(name));
+    }
+  }
+
+  /** The skills of the shelf that an agent of a workspace is shown, by name, with those that its job has. */
+  shelfFor(groupId: string, shelf: JobShelf, had: string[]): string[] {
+    const open = this.host.shelfFor?.(groupId);
+    return shelf.skills.map((each) => each.name).filter((name) => !open || open.includes(name) || had.includes(name));
+  }
+
   /** The agent chosen to run a job. A workspace's job is run by one of its agents; an agent's own job by that agent. */
   private chooseRunner(owner: JobOwner, wanted: string | null): string | null {
     if ("agentId" in owner) return null;
@@ -603,7 +639,7 @@ export class JobBook {
       skills = [...new Set(input.skills.map((name) => name.trim()))];
       for (const name of skills) {
         if (!shelf?.skills.some((each) => each.name === name)) {
-          throw new CatervasError(400, `There is no skill called "${name}" on the shelf to give this job. Add it to the shelf first, from Catervas Skills.`);
+          throw new CatervasError(400, noSkill(name));
         }
       }
     }

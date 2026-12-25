@@ -7,6 +7,7 @@
  * kept in a journal and replayed in order.
  */
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -34,7 +35,8 @@ import { WebSocketServer } from "ws";
 const HANDSHAKE_TIMEOUT_MS = 30_000;
 const KILL_GRACE_MS = 5_000;
 const MAX_EVENTS_IN_MEMORY = 10_000;
-const READ_ONLY_KINDS = new Set(["read", "search", "think", "fetch"]);
+/** What "Allow reading" allows by itself. A page of the web is not in it: its address can carry out what the agent read. */
+const READ_ONLY_KINDS = new Set(["read", "search", "think"]);
 
 function argument(name: string): string {
   const index = process.argv.indexOf(name);
@@ -46,7 +48,11 @@ function argument(name: string): string {
   return value;
 }
 
-const launch = JSON.parse(fs.readFileSync(argument("--launch"), "utf8")) as RunnerLaunch;
+const launchFile = argument("--launch");
+const launch = JSON.parse(fs.readFileSync(launchFile, "utf8")) as RunnerLaunch;
+// It holds the secret that lets Catervas answer the agent's questions. The agent's program runs as the same user, so the
+// file must be gone before that program starts, or the program could answer its own questions.
+fs.rmSync(launchFile, { force: true });
 fs.mkdirSync(launch.logDir, { recursive: true });
 if (launch.listen.kind === "unix") {
   fs.mkdirSync(path.dirname(launch.listen.path), { recursive: true, mode: 0o700 });
@@ -364,12 +370,23 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
 }
 
 /**
- * Serve one connection from the daemon. Over a network port or a WebSocket,
- * whoever connects must present the secret before anything else. The frames
- * are the same over every kind of connection.
+ * Whether this is the secret, found in the same time for every wrong one.
+ */
+function isSecret(given: unknown): boolean {
+  const { token } = launch.listen;
+  if (typeof given !== "string" || token === undefined) return false;
+  const mark = (text: string) => createHash("sha256").update(text).digest();
+  return timingSafeEqual(mark(given), mark(token));
+}
+
+/**
+ * Serve one connection from the daemon. Whoever connects must present the
+ * secret before anything else. The frames are the same over every kind of
+ * connection.
  */
 function accept(link: Link): (text: string) => void {
-  let trusted = launch.listen.kind === "unix";
+  // Only a Catervas from before sockets had a secret starts a runner without one.
+  let trusted = launch.listen.kind === "unix" && launch.listen.token === undefined;
   const greet = () =>
     link.send({
       t: "hello",
@@ -388,7 +405,7 @@ function accept(link: Link): (text: string) => void {
       return;
     }
     if (!trusted) {
-      if (frame.t === "auth" && launch.listen.kind !== "unix" && frame.token === launch.listen.token) {
+      if (frame?.t === "auth" && isSecret(frame.token)) {
         trusted = true;
         greet();
       } else link.drop();

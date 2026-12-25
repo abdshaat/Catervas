@@ -121,6 +121,21 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     expect(await ask(agent.id, "read keep.txt")).toBe("still-here");
   }, 600_000);
 
+  it("cannot read the secret that answers their own questions, and have no special rights", async () => {
+    const agent = await inContainer();
+    const name = `catervas-${agent.id}`;
+    const inside = (script: string) => execFileSync("docker", ["exec", name, "sh", "-c", script]).toString();
+    expect(inside("ls /catervas/run")).not.toMatch(/launch|address/);
+    const { token } = JSON.parse(fs.readFileSync(path.join(agentPaths(agent.id, home).kept, "address.json"), "utf8")) as { token: string };
+    expect(token).toMatch(/^[0-9a-f]{48}$/);
+    // The first process is the one that Docker adds, and its child is Catervas's own program.
+    expect(inside("cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null; cat /catervas/run/* 2>/dev/null; true")).not.toContain(token);
+    const status = inside("cat /proc/1/status");
+    expect(status).toMatch(/CapBnd:\s+0+\n/);
+    expect(status).toMatch(/NoNewPrivs:\s+1/);
+    expect(execFileSync("docker", ["inspect", "-f", "{{.HostConfig.PidsLimit}}", name]).toString().trim()).toBe("4096");
+  }, 600_000);
+
   it("can be given a limit on memory", async () => {
     const agent = await inContainer({ runtime: { type: "docker", memory: "256m" } });
     const limit = execFileSync("docker", [
