@@ -172,7 +172,12 @@ export class Phones {
   /** Ask once whether phones are open for this account, unless that is known. Settings asks again each time it opens. */
   private async learnRelay(): Promise<void> {
     if (this.started && this.options.account.computer !== null &&
-      ((this.options.relay === undefined && this.relay === null) || this.options.account.view().dashboard)) await this.askAccount();
+      ((this.options.relay === undefined && this.relay === null) || this.options.account.view().dashboard)) {
+      const { dashboard, problem } = await this.askAccount();
+      // Nothing else asks for the address of the relay. Without this, a computer that starts before its network stays out
+      // of reach of the browser dashboard until somebody opens Settings on it.
+      if (dashboard && problem !== null) this.later(() => void this.learnRelay());
+    }
   }
 
   /** The account service's list of phones: take in the new ones that signed in, and let go of the ones that left. */
