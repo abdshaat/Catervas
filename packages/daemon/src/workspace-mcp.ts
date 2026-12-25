@@ -449,7 +449,6 @@ const DESIGN_SYSTEM_TOOLS = [
     name: "write_design_system",
     description: [
       "Fill or change one section of a design system in the workspace's Design System, a project's look and voice. People see each change at once in the Design System under Apps. Call it once for each section. A workspace can hold several design systems: give system, its id or name, when it has more than one. With none yet, the first call makes one. To make a new design system, give system a new name and create true; its name is also the overview's name. When the person asks you to create the design system, fill all twelve: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. An item is added, or changed when its section already has one of that name; give only the fields that change. The fields of each section are in the description of items and fields.",
-      DESIGN_CODE_HELP,
       "When you finish, give the person the Markdown link in the answer's \"open\". Same as edit_artifact, and create_artifact for a new design system; this older tool still works.",
     ].join("\n"),
     inputSchema: {
@@ -463,7 +462,7 @@ const DESIGN_SYSTEM_TOOLS = [
         },
         items: {
           type: "array",
-          description: DESIGN_ITEMS_HELP,
+          description: `${DESIGN_ITEMS_HELP} ${DESIGN_CODE_HELP}`,
           items: { type: "object", properties: { name: { type: "string" }, rename: { type: "string", description: "A new name for an item that has one already." } }, required: ["name"] },
         },
         remove: { type: "array", items: { type: "string" }, description: "Names of items of this section to delete." },
