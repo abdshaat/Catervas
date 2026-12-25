@@ -1,6 +1,6 @@
-import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_WORKFLOWS, WORKFLOW_NAMES, itemsText, namedBaseBranch, repositoryBranches, type ContextItem, type WorkflowName } from "@catervas/core";
+import { listAgentFolder, readAgentTextIfSafe, removeAgentPlace, writeAgentFile } from "@catervas/core/agent-files";
 import { fitScores } from "../relevance.js";
 import type { ContextCenter } from "./context-center.js";
 
@@ -198,50 +198,28 @@ export function workflowsForNote(context: ContextCenter, groupId: string): { tit
   }));
 }
 
-/** Read a file of the home folder, or null when it is not there. */
-function readOrNull(file: string): string | null {
-  try {
-    return fs.readFileSync(file, "utf8");
-  } catch {
-    return null;
-  }
-}
-
-/** Every file under a folder, as paths from `base`. */
-function filesUnder(folder: string, base: string): string[] {
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(folder, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  return entries.flatMap((entry) => {
-    const full = path.join(folder, entry.name);
-    if (entry.isDirectory()) return filesUnder(full, base);
-    return [path.relative(base, full).split(path.sep).join("/")];
+/** Every file under a folder of the home folder, as paths from the home folder. A link counts as a file. */
+function filesUnder(home: string, folder: string): string[] {
+  return listAgentFolder(home, folder).flatMap((entry) => {
+    const inside = path.posix.join(folder, entry.name);
+    return entry.isDirectory() ? filesUnder(home, inside) : [inside];
   });
 }
 
 /**
  * Write the files that `wanted` names and remove the stale ones, and nothing else: no settings file of any program.
- * Answers the paths that changed.
+ * Answers the paths that changed. The agent can change its home folder, so nothing here goes through a link that
+ * leads out of it.
  */
 export function writeContextFolder(home: string, wanted: ContextHome): string[] {
   const changed: string[] = [];
   for (const file of wanted.write) {
-    const where = path.join(home, file.path);
-    if (readOrNull(where) === file.content) continue;
-    fs.mkdirSync(path.dirname(where), { recursive: true });
-    fs.writeFileSync(where, file.content);
+    if (readAgentTextIfSafe(home, file.path) === file.content) continue;
+    writeAgentFile(home, file.path, file.content);
     changed.push(file.path);
   }
   const kept = new Set(wanted.write.map((file) => file.path));
-  const stale = [...wanted.remove, ...filesUnder(path.join(home, wanted.owned), home).filter((each) => !kept.has(each))];
-  for (const each of stale) {
-    const where = path.join(home, each);
-    if (!fs.existsSync(where)) continue;
-    fs.rmSync(where, { force: true });
-    changed.push(each);
-  }
+  const stale = [...wanted.remove, ...filesUnder(home, wanted.owned).filter((each) => !kept.has(each))];
+  for (const each of stale) if (removeAgentPlace(home, each)) changed.push(each);
   return changed;
 }
