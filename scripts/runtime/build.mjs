@@ -80,12 +80,13 @@ if (process.env.CATERVAS_PACKED !== "yes") execFileSync(process.execPath, [path.
 execFileSync("tar", ["-xzf", packed, "-C", stage, "--strip-components", "1", "package/THIRD_PARTY_NOTICES.md"]);
 
 // The helper programs that connect Catervas to Claude Code and Codex, at the versions and checksums of the lock files
-// in helpers/. A package whose licence does not let others hand it out stays out. Catervas fetches it from its makers.
+// in packages/adapters/assets/helpers/. A package whose licence does not let others hand it out stays out. Catervas fetches it from its makers.
 const FREE = /^\(?(MIT|ISC|Apache-2\.0|BSD-2-Clause|BSD-3-Clause|0BSD|BlueOak-1\.0\.0|Unlicense|CC0-1\.0)( (OR|AND) [\w.-]+)*\)?$/;
-for (const helper of fs.readdirSync(path.join(here, "helpers"))) {
+const locked = path.join(root, "packages", "adapters", "assets", "helpers");
+for (const helper of fs.readdirSync(locked)) {
   const work = path.join(release, "helpers", helper);
   fs.rmSync(work, { recursive: true, force: true });
-  fs.cpSync(path.join(here, "helpers", helper), work, { recursive: true });
+  fs.cpSync(path.join(locked, helper), work, { recursive: true });
   execFileSync(path.join(stage, "node", "bin", "npm"), ["ci", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: work, stdio: "inherit" });
   const [[name, helperVersion]] = Object.entries(read(path.join(work, "package.json")).dependencies);
   const lock = read(path.join(work, "package-lock.json")).packages;

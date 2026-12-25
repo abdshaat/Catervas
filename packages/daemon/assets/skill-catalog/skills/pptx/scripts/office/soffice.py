@@ -47,7 +47,8 @@ def run_soffice(args: Iterable[str], **kwargs) -> subprocess.CompletedProcess:
 
 
 
-_SHIM_SO = Path(tempfile.gettempdir()) / "lo_socket_shim.so"
+# A private folder for this process. Another user of the computer could put a library of theirs at a fixed place.
+_shim_dir: tempfile.TemporaryDirectory | None = None
 
 
 def _needs_shim() -> bool:
@@ -60,18 +61,22 @@ def _needs_shim() -> bool:
 
 
 def _ensure_shim() -> Path:
-    if _SHIM_SO.exists():
-        return _SHIM_SO
+    global _shim_dir
+    if _shim_dir is not None:
+        return Path(_shim_dir.name) / "lo_socket_shim.so"
 
-    src = Path(tempfile.gettempdir()) / "lo_socket_shim.c"
+    folder = tempfile.TemporaryDirectory(prefix="lo_shim_", ignore_cleanup_errors=True)
+    shim = Path(folder.name) / "lo_socket_shim.so"
+    src = Path(folder.name) / "lo_socket_shim.c"
     src.write_text(_SHIM_SOURCE)
     subprocess.run(
-        ["gcc", "-shared", "-fPIC", "-o", str(_SHIM_SO), str(src), "-ldl"],
+        ["gcc", "-shared", "-fPIC", "-o", str(shim), str(src), "-ldl"],
         check=True,
         capture_output=True,
     )
     src.unlink()
-    return _SHIM_SO
+    _shim_dir = folder
+    return shim
 
 
 

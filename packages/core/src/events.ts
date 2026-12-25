@@ -80,6 +80,12 @@ export const AgentEvent = z.discriminatedUnion("type", [
     /** A person's message that reached the agent in the middle of its work, which it read without stopping. */
     steer: z.literal(true).optional(),
     /**
+     * Catervas's own, on a message to the agent: the person did not write it in the chat, so the cards of questions
+     * that wait in the conversation stay open. The answers from another card come this way, and so do Catervas's
+     * notices. Left out in events from before 25 December 2026, when every message closed the cards.
+     */
+    keepsQuestions: z.literal(true).optional(),
+    /**
      * The id of the tool call that started the subagent that said or did this, when a subagent did: Claude Code marks
      * every step of a subagent with its Agent call. Left out for the main agent.
      */

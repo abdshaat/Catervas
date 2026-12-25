@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, History } from "lucide-react";
 import { changeSheet, type SheetChanges, type SheetData } from "@catervas/core";
+import { ownFetch } from "./pageKey";
 import { call, fileNameOf } from "./store";
 import { SheetGrid } from "./SheetGrid";
 import { Button } from "./ui";
@@ -124,7 +125,7 @@ export function SheetEditor({ id, version }: { id: string; version?: number }) {
   }
   async function download() {
     try {
-      const response = await fetch(`${path}/excel?revision=${saved.current}`);
+      const response = await ownFetch(`${path}/excel?revision=${saved.current}`);
       if (!response.ok) throw new Error((await response.json()).error);
       const link = document.createElement("a");
       link.download = fileNameOf(response.headers.get("content-disposition"), "Sheet.xlsx");

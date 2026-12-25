@@ -75,7 +75,7 @@ cd Catervas
 scripts/start.sh
 ```
 
-Catervas opens the dashboard in your browser. Keep its link private, because anyone with the link can use your dashboard. To get the link again, run `scripts/start.sh` again. To stop Catervas, run `scripts/stop.sh`.
+Catervas opens the dashboard in your browser. The link signs in one browser and works once, so do not share a link that you did not open yet. To get a new link, run `scripts/start.sh` again. To stop Catervas, run `scripts/stop.sh`.
 
 ### Prepare a Mac
 

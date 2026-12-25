@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { daemonPaths } from "@catervas/core";
 import { type GroupView } from "../src/index.js";
-import { signingKey } from "../src/s3.js";
+import { S3Bucket, signingKey } from "../src/s3.js";
 import { unlockExport, type ExportManifest } from "../src/workspace-export.js";
 import { Client, boot, oldSpreadsheet, tempHome } from "./helpers.js";
 import type { Store } from "../src/store.js";
@@ -252,4 +252,10 @@ describe("the workspace export", () => {
     await expect(client.call("PUT", `/api/groups/${other.id}/export`, settings({ secretAccessKey: undefined }))).rejects.toMatchObject({ status: 400 });
     await expect(client.call("PUT", `/api/groups/${other.id}/export`, settings({ passphrase: "short" }))).rejects.toMatchObject({ status: 400 });
   });
+});
+
+it("sends an export without encryption only to a storage in the same home or office", () => {
+  const at = (endpoint: string) => () => new S3Bucket({ endpoint, region: "eu", bucket: "b", accessKeyId: "a", secretAccessKey: "s" } as never);
+  for (const near of ["https://s3.example.com", "http://127.0.0.1:9000", "http://192.168.1.20:9000", "http://nas.local", "http://localhost:9000"]) expect(at(near)).not.toThrow();
+  for (const far of ["http://s3.example.com", "http://8.8.8.8", "http://[2001:db8::1]", "http://10.example.com", "ftp://127.0.0.1", "http://"]) expect(at(far)).toThrow("https://");
 });

@@ -8,8 +8,10 @@
 // slash turned into an underscore (anthropics/skills -> anthropics_skills).
 // Skills Catervas wrote itself are the exception: they are kept in this
 // repository under packages/daemon/own-skills, and their source is marked "own".
-// Nothing is fetched here, and no file's text is changed. Files that are not
-// text, such as icons, are left out.
+// Nothing is fetched here. Files that are not text, such as icons, are left out.
+// The only change to a file's text is scripts/skill-fixes.patch: the safety
+// corrections of Catervas that a skill's makers do not have yet. When a new
+// version of a skill no longer takes a part of it, this script stops there.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -148,5 +150,6 @@ for (const skill of skills) {
   });
 }
 
+execFileSync("git", ["apply", path.join(root, "scripts", "skill-fixes.patch")], { cwd: root, stdio: "inherit" });
 fs.writeFileSync(path.join(out, "catalog.json"), `${JSON.stringify(catalog, null, 2)}\n`);
 console.log(`Copied ${catalog.length} skills.`);

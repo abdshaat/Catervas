@@ -33,7 +33,7 @@ scripts/start.sh
 
 **You see:** the terminal prints a link, and the dashboard opens in your browser.
 
-Warning: Do not share the dashboard link. It holds a secret that lets your browser in, so anyone with the link can use your dashboard.
+Warning: Do not share the link before you open it. It works once, and the first browser that opens it can use your dashboard.
 
 Read more in [Install Catervas](/guide/getting-started).
 
