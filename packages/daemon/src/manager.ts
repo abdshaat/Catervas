@@ -198,6 +198,8 @@ const FILE_SKILLS_GIVEN = ".catervas-file-skills";
 const TURN_END_WAIT_MS = 5_000;
 /** How long an agent program has to close a quiet thread. */
 const REST_TIMEOUT_MS = 20_000;
+/** How often an agent whose threads start and end replies is told of. */
+const TOLD_EVERY_MS = 100;
 /** How long what GitHub said about a pull request is taken as still true. */
 const PULL_REQUEST_FRESH_MS = 60_000;
 /**
@@ -5705,6 +5707,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Called when the daemon stops. Disconnects from every agent and leaves them running. */
   shutdown(): void {
     clearInterval(this.planRenewal);
+    for (const timer of this.toTell.values()) clearTimeout(timer);
     for (const timer of this.accountRestarts.values()) clearTimeout(timer);
     this.claudeConnectors.close();
     this.uploads.close();
@@ -6811,7 +6814,30 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return (this.openChatQuestions.get(agentId) ?? []).some((question) => question.sessionId === stored.sessionId);
   }
 
+  /** When each agent was last told of, and the news that waits. */
+  private readonly toldAt = new Map<string, number>();
+  private readonly toTell = new Map<string, NodeJS.Timeout>();
+
+  /**
+   * An event changed what an agent is in the middle of. The first change goes out at once. More of them in the same
+   * tenth of a second go out as one, because each holds the whole agent and hundreds of threads can start together.
+   */
+  private changedSoon(id: string): void {
+    if (this.toTell.has(id)) return;
+    const wait = (this.toldAt.get(id) ?? 0) + TOLD_EVERY_MS - Date.now();
+    if (wait <= 0) return void this.changed(id);
+    const timer = setTimeout(() => {
+      this.toTell.delete(id);
+      if (this.store.getAgent(id)) this.changed(id);
+    }, wait);
+    timer.unref();
+    this.toTell.set(id, timer);
+  }
+
   private changed(id: string): AgentView {
+    clearTimeout(this.toTell.get(id));
+    this.toTell.delete(id);
+    this.toldAt.set(id, Date.now());
     const view = this.get(id);
     this.emit("agent", view);
     return view;
@@ -7033,7 +7059,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
     }
     this.emit("event", agentId, stored);
-    if (activityChanged) this.changed(agentId);
+    if (activityChanged) this.changedSoon(agentId);
     this.jobs.onEvent(agentId, stored);
     if (stored.sessionId !== null && AgentManager.THREAD_EVENTS.has(stored.event.type)) this.tellThreads(agentId, stored.sessionId);
     if (stored.sessionId !== null && stored.event.type === "turn.end") this.threads.onTurnEnd(agentId, stored.sessionId);

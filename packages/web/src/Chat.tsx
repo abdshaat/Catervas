@@ -28,6 +28,7 @@ import { Chooser } from "./Chooser";
 import { Markdown } from "./Markdown";
 import { useSlashMenu } from "./SlashMenu";
 import { useVoiceInput, type VoiceInput } from "./speech";
+import { threadEvents } from "./arrivedEvents";
 import { historyKey } from "./history";
 import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
@@ -47,7 +48,7 @@ export function Chat({
   agent,
   sessions,
   sessionId,
-  events,
+  events: agentEvents,
   onOpenSettings,
   embedded = false,
 }: {
@@ -64,6 +65,8 @@ export function Chat({
   /** Opens this agent's Settings, on the section that holds the fix. */
   onOpenSettings: (section: "access") => void;
 }) {
+  const own = useRef<StoredEvent[]>([]);
+  const events = (own.current = threadEvents(agentEvents, sessionId, own.current));
   const transcript = useMemo(
     () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false }),
     [events, sessionId],

@@ -69,6 +69,7 @@ import type {
   UpdateNews,
 } from "@catervas/daemon";
 import type { GlobalSection } from "./globalSettingsLogic";
+import { ArrivedEvents, type ArrivedEvent } from "./arrivedEvents";
 import { historyKey, mergeEvents, type HistoryPart, type HistoryState } from "./history";
 import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
@@ -927,26 +928,68 @@ class Store {
     }
   }
 
-  private receive(message: any): void {
-    if (message.type === "event") {
-      const { type: _type, agentId, ...stored } = message as { type: string; agentId: string } & StoredEvent;
+  /** The events of the live stream that the dashboard does not show yet. */
+  private readonly arrived = new ArrivedEvents(
+    (events) => this.showArrived(events),
+    (agentId, sessionId) => sessionId === null || (agentId === this.state.selectedAgentId && sessionId === this.state.selectedSession[agentId]),
+  );
+
+  /** The events held of an agent, with those that arrived a moment ago. */
+  private eventsOf(agentId: string): StoredEvent[] {
+    this.arrived.flush();
+    return this.state.events[agentId] ?? [];
+  }
+
+  private showArrived(arrived: ArrivedEvent[]): void {
+    const byAgent = new Map<string, StoredEvent[]>();
+    for (const { agentId, stored } of arrived) {
+      const own = byAgent.get(agentId);
+      if (own) own.push(stored);
+      else byAgent.set(agentId, [stored]);
+    }
+    const events = { ...this.state.events };
+    const news: { agentId: string; stored: StoredEvent[] }[] = [];
+    for (const [agentId, all] of byAgent) {
       const known = this.state.events[agentId] ?? [];
-      const lastSeq = known[known.length - 1]?.seq ?? 0;
-      if (stored.seq <= lastSeq) return;
-      this.set({ events: { ...this.state.events, [agentId]: [...known, stored] } });
-      if (stored.sessionId !== null) this.sendWaiting(agentId, stored.sessionId);
+      let last = lastSeq(known);
+      const stored = all.filter((each) => each.seq > last && (last = each.seq) > 0);
+      if (stored.length === 0) continue;
+      news.push({ agentId, stored });
+      const listed = new Set(this.state.sessions[agentId]?.map((session) => session.id));
+      // The words of a thread that nobody opened are not kept: opening it reads its latest turns from Catervas.
+      const unread = (sessionId: string | null) =>
+        sessionId !== null && listed.has(sessionId) && this.state.selectedSession[agentId] !== sessionId && !this.state.history[historyKey(agentId, sessionId)];
+      const kept = stored.filter(({ event, sessionId }) => !((event.type === "message.delta" || event.type === "thought.delta") && unread(sessionId)));
+      if (kept.length > 0) events[agentId] = [...known, ...kept];
+    }
+    if (news.some(({ agentId }) => events[agentId] !== this.state.events[agentId])) this.set({ events });
+    for (const { agentId, stored } of news) {
+      for (const sessionId of new Set(stored.map((each) => each.sessionId))) if (sessionId !== null) this.sendWaiting(agentId, sessionId);
       // A conversation begun somewhere else, such as Slack or Discord, or one
       // that has just been given its title, is brought into the list.
       const sessions = this.state.sessions[agentId];
-      if (sessions && stored.sessionId !== null) {
-        const listed = sessions.find((session) => session.id === stored.sessionId);
-        const titled = stored.event.type === "message.delta" && stored.event.role === "user" && listed?.title === null;
+      if (!sessions) continue;
+      const rows = new Map(sessions.map((session) => [session.id, session]));
+      const changed = stored.some(({ event, sessionId }) => {
+        if (sessionId === null) return false;
+        const row = rows.get(sessionId);
         // A conversation listed as closed that gets new events has been picked
         // up again, for example to carry a task on after a restart.
-        const reopened = listed !== undefined && !listed.live;
-        if (!listed || titled || reopened) this.reloadSessionsSoon(agentId);
-      }
-    } else if (message.type === "subscribed") {
+        return !row || !row.live || (row.title === null && event.type === "message.delta" && event.role === "user");
+      });
+      if (changed) this.reloadSessionsSoon(agentId);
+    }
+  }
+
+  private receive(message: any): void {
+    if (message.type === "event") {
+      const { type: _type, agentId, ...stored } = message as { type: string; agentId: string } & StoredEvent;
+      this.arrived.add({ agentId, stored });
+      return;
+    }
+    // Any other news can follow from an event that came before it.
+    this.arrived.flush();
+    if (message.type === "subscribed") {
       const agentId = message.agentId as string;
       if (!this.liveFrom.has(agentId)) this.liveFrom.set(agentId, (message.from as number | undefined) ?? 0);
       this.live.add(agentId);
@@ -1066,7 +1109,7 @@ class Store {
   private follow(agentId: string): void {
     if (this.socket?.readyState !== WebSocket.OPEN) return;
     const from = this.liveFrom.get(agentId);
-    const after = from === undefined ? undefined : Math.max(from, lastSeq(this.state.events[agentId] ?? []));
+    const after = from === undefined ? undefined : Math.max(from, lastSeq(this.eventsOf(agentId)));
     this.socket.send(JSON.stringify({ type: "subscribe", agentId, ...(after !== undefined && { after }) }));
   }
 
@@ -1123,8 +1166,12 @@ class Store {
       this.set({ history: held ? { ...rest, [key]: held } : rest });
       return;
     }
+    // Of the turns before the first part, the dashboard possibly holds only some events (showArrived). The reader gets
+    // them whole when they go up.
+    const from = before === null ? part.events[0]?.seq : undefined;
+    const known = this.eventsOf(agentId).filter((stored) => from === undefined || stored.sessionId !== sessionId || stored.seq >= from);
     this.set({
-      events: { ...this.state.events, [agentId]: mergeEvents(this.state.events[agentId] ?? [], part.events) },
+      events: { ...this.state.events, [agentId]: mergeEvents(known, part.events) },
       history: {
         ...this.state.history,
         [key]: { loading: false, more: part.more, oldest: part.events[0]?.seq ?? held?.oldest ?? null },
@@ -1311,7 +1358,7 @@ class Store {
   async makeChoice(agentId: string, sessionId: string | null, route: ChoiceRoute, value: string): Promise<"done" | "held" | "failed"> {
     if (sessionId !== null && route.kind !== "agent") {
       const key = `${agentId} ${sessionId}`;
-      if (this.sending.has(key) || this.state.submitting[key] || !freeFor(this.state.events[agentId] ?? [], sessionId, this.sentAt.get(key) ?? null)) {
+      if (this.sending.has(key) || this.state.submitting[key] || !freeFor(this.eventsOf(agentId), sessionId, this.sentAt.get(key) ?? null)) {
         const same = (other: ChoiceRoute) => other.kind === route.kind && (other.kind !== "thread" || route.kind !== "thread" || other.option === route.option);
         this.heldChoices.set(key, [...(this.heldChoices.get(key) ?? []).filter((each) => !same(each.route)), { route, value }]);
         return "held";
@@ -1634,7 +1681,7 @@ class Store {
     const uploads = attachments.flatMap((each) => (each.id === null ? [] : [each.id]));
     const say = async (id: string) => {
       const key = chatDraftKey(agentId, id);
-      const pending = { text, after: lastSeq(this.state.events[agentId] ?? []) };
+      const pending = { text, after: lastSeq(this.eventsOf(agentId)) };
       this.set({ submitting: { ...this.state.submitting, [key]: pending } });
       try {
         await call("POST", `/api/agents/${agentId}/sessions/${id}/prompt`, uploads.length > 0 ? { text, uploads } : { text });
@@ -1801,7 +1848,7 @@ class Store {
       this.sendWaiting(agentId, sessionId);
       return;
     }
-    if (answer.outcome === "sent") this.sentAt.set(key, lastSeq(this.state.events[agentId] ?? []));
+    if (answer.outcome === "sent") this.sentAt.set(key, lastSeq(this.eventsOf(agentId)));
   }
 
   /** Send a waiting message into the agent's work now, out of its turn in the list. */
@@ -1835,7 +1882,7 @@ class Store {
     if ((!first && !held) || this.sending.has(key) || this.state.submitting[key]) return;
     if (this.state.agents.find((agent) => agent.id === agentId)?.state !== "running") return;
     if (this.waking.has(agentId)) return;
-    const events = this.state.events[agentId] ?? [];
+    const events = this.eventsOf(agentId);
     if (!freeFor(events, sessionId, this.sentAt.get(key) ?? null)) return;
     if (held) {
       this.sending.add(key);
@@ -1925,7 +1972,7 @@ class Store {
     this.set({
       events: {
         ...this.state.events,
-        [agentId]: (this.state.events[agentId] ?? []).filter(stored => stored.sessionId !== sessionId),
+        [agentId]: this.eventsOf(agentId).filter(stored => stored.sessionId !== sessionId),
       },
       history,
     });
