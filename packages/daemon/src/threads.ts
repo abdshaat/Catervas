@@ -263,6 +263,8 @@ export class Threads {
     }
     for (const request of this.store.threadRequests(agentId, sessionId)) {
       if (!requestIsOpen(request)) continue;
+      // A pull request that the run left open settles its request when it is merged, as in every other thread.
+      if (moment === "done" && request.state === "merge") continue;
       this.store.updateThreadRequest(
         moment === "done" ? { ...request, state: "settled", result: request.result ?? (words.result ?? "The run ended as done.").slice(0, MAX_RESULT), endedAt: this.now() } : { ...request, state: "closed", endedAt: this.now() },
       );
