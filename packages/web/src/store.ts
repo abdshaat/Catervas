@@ -4,7 +4,7 @@ import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
-import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type ConversationOverview, type ChatAnswer, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
+import { EVERYTHING_OFFERED, type ActivityPage, type ConversationOverview, type ChatAnswer, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { artifactsOf, guidesOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { cannotMoveInto, movedWords, placeOf, siblingsOf } from "./pageTree";
@@ -12,8 +12,8 @@ import { deletedWords, restoredWords } from "./pageVersions";
 import type {
   PhonesView,
   WorkspaceRepositories,
+  Ecosystem,
   EcosystemAdded,
-  EcosystemOffer,
   FirstUseChoice,
   FirstUseView,
   JobDetail,
@@ -24,14 +24,12 @@ import type {
   LoopSymbol,
   LoopTemplateView,
   LoopView,
-  JobRunView,
   JobStatus,
   PageTextHit,
   PageChange,
   PageVersion,
   GoalView,
   VersionInfo,
-  WorkspaceFileSummary,
   WorkspaceItem,
   WorkspaceSpending,
   WorkspaceThread,
@@ -49,7 +47,6 @@ import type {
   UsageDays,
   UsageThreadView,
   UsageView,
-  CatalogEntry,
   DiscordStatus,
   Finding,
   GitHubAccount,
@@ -58,7 +55,6 @@ import type {
   HarnessFileView,
   HarnessView,
   HomeSkill,
-  LibraryConnector,
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
@@ -69,11 +65,13 @@ import type {
   UpdateNews,
 } from "@catervas/daemon";
 import type { GlobalSection } from "./globalSettingsLogic";
+import { ArrivedEvents, type ArrivedEvent } from "./arrivedEvents";
 import { historyKey, mergeEvents, type HistoryPart, type HistoryState } from "./history";
 import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
+import type { DesignSection } from "./designSystemApi";
 import type { ChoiceRoute, ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
 import { NOT_ANSWERING, readLink, retryDelay, startWith, whyNotReceived } from "./connection";
 import { typesNow, updateRuns } from "./updateNoticeLogic";
@@ -81,7 +79,7 @@ import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
 import { firstPage, hostOffers, startReads } from "./hostOffers";
 import type { AccountView } from "./catervasAccountLogic";
-import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
+import { needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
 import { comeBackToApp, inDesktopApp, newSignInTab, showSignInPage } from "./desktopApp";
@@ -108,11 +106,8 @@ export interface State {
   agents: AgentView[];
   harnesses: HarnessView[];
   toolchains: Toolchain[];
-  /** The shared shelf of connectors and skills that agents get their own copies from. */
-  connectors: LibraryConnector[];
+  /** The shared shelf of skills that agents get their own copies from. */
   skills: SkillInfo[];
-  /** Well-known connectors that sign in through the browser. */
-  catalog: CatalogEntry[];
   /** Ready-made skills that ship with Catervas. */
   skillCatalog: SkillCatalogEntry[];
   /** Whether agents can be run in containers on this machine. */
@@ -177,6 +172,9 @@ export interface State {
   openJobId: string | null;
   /** The design system open on the tab "design-system" of a workspace, by its id, or null when none is open. */
   openDesignSystem: string | null;
+  /** The section that the open design system shows, and the item open in it, or null when none is. */
+  designSection: DesignSection;
+  designItem: string | null;
   /** The job open on the Jobs tab of an agent in no workspace, in the same way, or null for its list. */
   openAgentJob: { agentId: string; jobId: string } | null;
   /** How many times each workspace's spending changed, so that the amount beside its name reads it again. */
@@ -323,8 +321,6 @@ function base(id: string): string {
   return id.startsWith("grp_") ? `/api/groups/${id}` : `/api/agents/${id}`;
 }
 
-
-
 export async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
@@ -383,9 +379,7 @@ class Store {
     agents: [],
     harnesses: [],
     toolchains: [],
-    connectors: [],
     skills: [],
-    catalog: [],
     skillCatalog: [],
     containers: false,
     github: { available: false, accounts: [] },
@@ -403,6 +397,8 @@ class Store {
     workspaceTab: "overview",
     openJobId: null,
     openDesignSystem: null,
+    designSection: "overview",
+    designItem: null,
     openAgentJob: null,
     spendingChanges: {},
     modelCenters: {},
@@ -591,7 +587,7 @@ class Store {
       // the state, so that Back never stops on a step between the two.
       if (back.artifactKind) setArtifactKind(back.artifactKind);
       this.set(leaving);
-      this.showGroup(back.selectedGroupId, back.workspaceTab as WorkspaceTab, back.openDesignSystem ?? null);
+      this.showGroup(back.selectedGroupId, back.workspaceTab as WorkspaceTab, back.openDesignSystem ?? null, { section: back.designSection ?? "overview", item: back.designItem ?? null });
     } else {
       const { askingFirstUse: _asking, ...rest } = back;
       // A page the person opens from a link, such as one in a chat, stays in the place they are in, as `showItem` does.
@@ -787,9 +783,7 @@ class Store {
       this.set({ [key]: result.values.part, ...(result.missing.length && { partsMissing: true }) });
     };
     void extra("toolchains", "/api/toolchains", []);
-    void extra("connectors", "/api/connectors", []);
     void extra("skills", "/api/skills", []);
-    void extra("catalog", "/api/catalog", []);
     void extra("skillCatalog", "/api/skill-catalog", []);
     void extra("github", "/api/github", { available: false, accounts: [] });
     void extra("discord", "/api/discord", { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null });
@@ -906,7 +900,6 @@ class Store {
       quietly<JobStatus[]>("/api/jobs", (jobStatuses) => this.set({ jobStatuses })),
       quietly<GoalView[]>("/api/goals", (goals) => this.set({ goals: Object.fromEntries(goals.map((goal) => [goal.groupId, goal])) })),
       quietly<State["github"]>("/api/github", (github) => this.set({ github })),
-      quietly<LibraryConnector[]>("/api/connectors", (connectors) => this.set({ connectors })),
       quietly<SkillInfo[]>("/api/skills", (skills) => this.set({ skills })),
       quietly<DiscordStatus>("/api/discord", (discord) => this.set({ discord })),
       // The connection is lost when Catervas is updated, so another version possibly runs now.
@@ -927,26 +920,68 @@ class Store {
     }
   }
 
-  private receive(message: any): void {
-    if (message.type === "event") {
-      const { type: _type, agentId, ...stored } = message as { type: string; agentId: string } & StoredEvent;
+  /** The events of the live stream that the dashboard does not show yet. */
+  private readonly arrived = new ArrivedEvents(
+    (events) => this.showArrived(events),
+    (agentId, sessionId) => sessionId === null || (agentId === this.state.selectedAgentId && sessionId === this.state.selectedSession[agentId]),
+  );
+
+  /** The events held of an agent, with those that arrived a moment ago. */
+  private eventsOf(agentId: string): StoredEvent[] {
+    this.arrived.flush();
+    return this.state.events[agentId] ?? [];
+  }
+
+  private showArrived(arrived: ArrivedEvent[]): void {
+    const byAgent = new Map<string, StoredEvent[]>();
+    for (const { agentId, stored } of arrived) {
+      const own = byAgent.get(agentId);
+      if (own) own.push(stored);
+      else byAgent.set(agentId, [stored]);
+    }
+    const events = { ...this.state.events };
+    const news: { agentId: string; stored: StoredEvent[] }[] = [];
+    for (const [agentId, all] of byAgent) {
       const known = this.state.events[agentId] ?? [];
-      const lastSeq = known[known.length - 1]?.seq ?? 0;
-      if (stored.seq <= lastSeq) return;
-      this.set({ events: { ...this.state.events, [agentId]: [...known, stored] } });
-      if (stored.sessionId !== null) this.sendWaiting(agentId, stored.sessionId);
+      let last = lastSeq(known);
+      const stored = all.filter((each) => each.seq > last && (last = each.seq) > 0);
+      if (stored.length === 0) continue;
+      news.push({ agentId, stored });
+      const listed = new Set(this.state.sessions[agentId]?.map((session) => session.id));
+      // The words of a thread that nobody opened are not kept: opening it reads its latest turns from Catervas.
+      const unread = (sessionId: string | null) =>
+        sessionId !== null && listed.has(sessionId) && this.state.selectedSession[agentId] !== sessionId && !this.state.history[historyKey(agentId, sessionId)];
+      const kept = stored.filter(({ event, sessionId }) => !((event.type === "message.delta" || event.type === "thought.delta") && unread(sessionId)));
+      if (kept.length > 0) events[agentId] = [...known, ...kept];
+    }
+    if (news.some(({ agentId }) => events[agentId] !== this.state.events[agentId])) this.set({ events });
+    for (const { agentId, stored } of news) {
+      for (const sessionId of new Set(stored.map((each) => each.sessionId))) if (sessionId !== null) this.sendWaiting(agentId, sessionId);
       // A conversation begun somewhere else, such as Slack or Discord, or one
       // that has just been given its title, is brought into the list.
       const sessions = this.state.sessions[agentId];
-      if (sessions && stored.sessionId !== null) {
-        const listed = sessions.find((session) => session.id === stored.sessionId);
-        const titled = stored.event.type === "message.delta" && stored.event.role === "user" && listed?.title === null;
+      if (!sessions) continue;
+      const rows = new Map(sessions.map((session) => [session.id, session]));
+      const changed = stored.some(({ event, sessionId }) => {
+        if (sessionId === null) return false;
+        const row = rows.get(sessionId);
         // A conversation listed as closed that gets new events has been picked
         // up again, for example to carry a task on after a restart.
-        const reopened = listed !== undefined && !listed.live;
-        if (!listed || titled || reopened) this.reloadSessionsSoon(agentId);
-      }
-    } else if (message.type === "subscribed") {
+        return !row || !row.live || (row.title === null && event.type === "message.delta" && event.role === "user");
+      });
+      if (changed) this.reloadSessionsSoon(agentId);
+    }
+  }
+
+  private receive(message: any): void {
+    if (message.type === "event") {
+      const { type: _type, agentId, ...stored } = message as { type: string; agentId: string } & StoredEvent;
+      this.arrived.add({ agentId, stored });
+      return;
+    }
+    // Any other news can follow from an event that came before it.
+    this.arrived.flush();
+    if (message.type === "subscribed") {
       const agentId = message.agentId as string;
       if (!this.liveFrom.has(agentId)) this.liveFrom.set(agentId, (message.from as number | undefined) ?? 0);
       this.live.add(agentId);
@@ -958,9 +993,6 @@ class Store {
       const agent = message.agent as AgentView;
       const before = this.state.agents.find((other) => other.id === agent.id);
       const exists = before !== undefined;
-      // A sign-in to one of its services ended well in the browser.
-      const signedIn = (one: AgentView, name: string) => one.connectors?.find((each) => each.name === name)?.signedIn;
-      if (before?.connectors?.some((one) => one.signedIn === false && signedIn(agent, one.name) === true)) comeBackToApp();
       // A change waiting for the next start is over once the agent is no longer running.
       if (agent.state !== "running") this.clearRestart(agent.id);
       // An agent back from a restart, such as one Catervas made by itself to bring in
@@ -1066,7 +1098,7 @@ class Store {
   private follow(agentId: string): void {
     if (this.socket?.readyState !== WebSocket.OPEN) return;
     const from = this.liveFrom.get(agentId);
-    const after = from === undefined ? undefined : Math.max(from, lastSeq(this.state.events[agentId] ?? []));
+    const after = from === undefined ? undefined : Math.max(from, lastSeq(this.eventsOf(agentId)));
     this.socket.send(JSON.stringify({ type: "subscribe", agentId, ...(after !== undefined && { after }) }));
   }
 
@@ -1123,8 +1155,12 @@ class Store {
       this.set({ history: held ? { ...rest, [key]: held } : rest });
       return;
     }
+    // Of the turns before the first part, the dashboard possibly holds only some events (showArrived). The reader gets
+    // them whole when they go up.
+    const from = before === null ? part.events[0]?.seq : undefined;
+    const known = this.eventsOf(agentId).filter((stored) => from === undefined || stored.sessionId !== sessionId || stored.seq >= from);
     this.set({
-      events: { ...this.state.events, [agentId]: mergeEvents(this.state.events[agentId] ?? [], part.events) },
+      events: { ...this.state.events, [agentId]: mergeEvents(known, part.events) },
       history: {
         ...this.state.history,
         [key]: { loading: false, more: part.more, oldest: part.events[0]?.seq ?? held?.oldest ?? null },
@@ -1311,7 +1347,7 @@ class Store {
   async makeChoice(agentId: string, sessionId: string | null, route: ChoiceRoute, value: string): Promise<"done" | "held" | "failed"> {
     if (sessionId !== null && route.kind !== "agent") {
       const key = `${agentId} ${sessionId}`;
-      if (this.sending.has(key) || this.state.submitting[key] || !freeFor(this.state.events[agentId] ?? [], sessionId, this.sentAt.get(key) ?? null)) {
+      if (this.sending.has(key) || this.state.submitting[key] || !freeFor(this.eventsOf(agentId), sessionId, this.sentAt.get(key) ?? null)) {
         const same = (other: ChoiceRoute) => other.kind === route.kind && (other.kind !== "thread" || route.kind !== "thread" || other.option === route.option);
         this.heldChoices.set(key, [...(this.heldChoices.get(key) ?? []).filter((each) => !same(each.route)), { route, value }]);
         return "held";
@@ -1634,7 +1670,7 @@ class Store {
     const uploads = attachments.flatMap((each) => (each.id === null ? [] : [each.id]));
     const say = async (id: string) => {
       const key = chatDraftKey(agentId, id);
-      const pending = { text, after: lastSeq(this.state.events[agentId] ?? []) };
+      const pending = { text, after: lastSeq(this.eventsOf(agentId)) };
       this.set({ submitting: { ...this.state.submitting, [key]: pending } });
       try {
         await call("POST", `/api/agents/${agentId}/sessions/${id}/prompt`, uploads.length > 0 ? { text, uploads } : { text });
@@ -1801,7 +1837,7 @@ class Store {
       this.sendWaiting(agentId, sessionId);
       return;
     }
-    if (answer.outcome === "sent") this.sentAt.set(key, lastSeq(this.state.events[agentId] ?? []));
+    if (answer.outcome === "sent") this.sentAt.set(key, lastSeq(this.eventsOf(agentId)));
   }
 
   /** Send a waiting message into the agent's work now, out of its turn in the list. */
@@ -1835,7 +1871,7 @@ class Store {
     if ((!first && !held) || this.sending.has(key) || this.state.submitting[key]) return;
     if (this.state.agents.find((agent) => agent.id === agentId)?.state !== "running") return;
     if (this.waking.has(agentId)) return;
-    const events = this.state.events[agentId] ?? [];
+    const events = this.eventsOf(agentId);
     if (!freeFor(events, sessionId, this.sentAt.get(key) ?? null)) return;
     if (held) {
       this.sending.add(key);
@@ -1925,7 +1961,7 @@ class Store {
     this.set({
       events: {
         ...this.state.events,
-        [agentId]: (this.state.events[agentId] ?? []).filter(stored => stored.sessionId !== sessionId),
+        [agentId]: this.eventsOf(agentId).filter(stored => stored.sessionId !== sessionId),
       },
       history,
     });
@@ -2018,11 +2054,17 @@ class Store {
     return call<LoopView>("POST", `/api/agents/${agentId}/loops/${loopId}/stop`, { now });
   }
 
-  /** Ask the agent to write a loop from the person's words. Opens the conversation in which it does. */
-  async describeLoop(agentId: string, words: string): Promise<void> {
+  /** Take back Stop after this round, so that the loop goes on. */
+  keepLoopGoing(agentId: string, loopId: string): Promise<LoopView> {
+    return call<LoopView>("POST", `/api/agents/${agentId}/loops/${loopId}/stop`, { undo: true });
+  }
+
+  /** Ask the agent to write a loop from the person's words. Says the conversation in which it does. */
+  async describeLoop(agentId: string, words: string): Promise<string> {
     const { sessionId } = await call<{ sessionId: string }>("POST", `/api/agents/${agentId}/loops/describe`, { words });
     await this.loadSessions(agentId).catch(() => undefined);
     this.selectSession(agentId, sessionId);
+    return sessionId;
   }
 
   /** The templates a new loop can start from: the workspace's own, then the built-in ones. */
@@ -2063,11 +2105,6 @@ class Store {
   saveJob(jobId: string | null, owner: { kind: "group" | "agent"; id: string }, save: JobSave): Promise<JobDetail> {
     if (jobId !== null) return call<JobDetail>("PUT", `/api/jobs/${jobId}`, save);
     return call<JobDetail>("POST", `/api/${owner.kind === "group" ? "groups" : "agents"}/${owner.id}/jobs`, save);
-  }
-
-  /** Give a job's own connector the keys it needs, kept by the job for its runs alone. */
-  setJobKeys(jobId: string, name: string, values: Record<string, string>): Promise<JobDetail> {
-    return call<JobDetail>("PUT", `/api/jobs/${jobId}/connectors/${encodeURIComponent(name)}/keys`, values);
   }
 
   /** Switch a job on or off at once, from the Jobs screen. */
@@ -2133,15 +2170,6 @@ class Store {
     }
     const agent = await this.attempt(() => call<AgentView>("POST", "/api/agents/import", document));
     if (agent) await this.selectAgent(agent.id);
-  }
-
-  async setConnectorKeys(
-    agentId: string,
-    name: string,
-    secrets: Record<string, string>,
-  ): Promise<void> {
-    // The daemon restarts the running agents itself, so no change is left waiting.
-    await this.attempt(() => call("PUT", `${base(agentId)}/connectors/${name}/keys`, { secrets }));
   }
 
   /** The harness's own instructions and settings files for an agent, with their text. */
@@ -2389,17 +2417,18 @@ class Store {
 
   /**
    * Open a workspace's page (a group, in the code), on one workspace if it is named, and on its overview. The tab
-   * "design-system" shows the design system named with it; without one it is the Artifacts place.
+   * "design-system" shows the design system named with it, at a section and an item where they are given; without one
+   * it is the Artifacts place.
    */
-  showGroup(groupId: string | null, tab: WorkspaceTab = "overview", designSystem: string | null = null): void {
+  showGroup(groupId: string | null, tab: WorkspaceTab = "overview", designSystem: string | null = null, at: { section: DesignSection; item: string | null } = { section: "overview", item: null }): void {
     const system = tab === "design-system" ? designSystem : null;
     const shown: WorkspaceTab = tab === "design-system" && system === null ? "artifacts" : tab;
-    this.set({ page: "groups", settingsPanel: null, workspaceTab: shown, openJobId: null, openDesignSystem: system, ...(groupId !== null && { selectedGroupId: groupId }) });
+    this.set({ page: "groups", settingsPanel: null, workspaceTab: shown, openJobId: null, openDesignSystem: system, designSection: at.section, designItem: at.item, ...(groupId !== null && { selectedGroupId: groupId }) });
   }
 
   /**
    * The pages of a workspace whose name or text holds the words, best first, each with the line that holds them, for
-   * the command bar (card kcard_c288074ce2).
+   * the command bar.
    */
   async searchPageText(groupId: string, words: string): Promise<PageTextHit[]> {
     try {
@@ -2416,6 +2445,17 @@ class Store {
   }
 
   /**
+   * Show a section of the open design system, and with `item` one item of it. Each is a place of its own, so Back
+   * returns to the section before, and the address opens the same section or item again.
+   */
+  showDesignPlace(section: DesignSection, item: string | null = null, byItself = false): void {
+    if (this.state.designSection === section && this.state.designItem === item) return;
+    const change = { designSection: section, designItem: item };
+    if (byItself) this.byItselfDo(() => this.set(change));
+    else this.set(change);
+  }
+
+  /**
    * Open one design system of the workspace on screen, or with null leave it for the Artifacts place, on its chip
    * "Design systems". With `replace`, as after a delete or a link to a design system that is gone, the address is
    * replaced instead of adding a step, so that Back never returns to a design system that is no longer there.
@@ -2423,7 +2463,7 @@ class Store {
   openDesignSystem(systemId: string | null, replace = false): void {
     if (this.state.openDesignSystem === systemId) return;
     if (systemId === null) setArtifactKind("design_system");
-    const change: Partial<State> = systemId === null ? { workspaceTab: "artifacts", openDesignSystem: null } : { workspaceTab: "design-system", openDesignSystem: systemId };
+    const change: Partial<State> = systemId === null ? { workspaceTab: "artifacts", openDesignSystem: null } : { workspaceTab: "design-system", openDesignSystem: systemId, designSection: "overview", designItem: null };
     if (replace) this.byItselfDo(() => this.set(change));
     else this.set(change);
   }
@@ -2439,8 +2479,6 @@ class Store {
     setArtifactKind(kind ?? previous?.kind ?? "all");
     this.showGroup(groupId, "artifacts");
   }
-
-
 
   /* ---------- The optional Catervas account ---------- */
 
@@ -2469,9 +2507,9 @@ class Store {
    * Sign in to a Catervas account: the account service's page opens in a new tab, and the person confirms the link
    * there. The tab is opened at once, while the press still counts as the person's.
    */
-  async signInAccount(): Promise<boolean> {
+  async signInAccount(replace = false): Promise<boolean> {
     const tab = newSignInTab();
-    const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in"), "signInAccount");
+    const started = await this.attempt(() => call<{ url: string }>("POST", "/api/account/sign-in", replace ? { replace } : undefined), "signInAccount");
     if (!started) {
       tab?.close();
       return false;
@@ -2497,6 +2535,7 @@ class Store {
       void call<AccountView>("GET", "/api/account")
         .then(async (view) => {
           this.set({ account: view });
+          if (view.remote) return this.stopAccountWatch();
           if (!view.linked) return;
           this.stopAccountWatch();
           comeBackToApp();
@@ -2509,6 +2548,12 @@ class Store {
   private stopAccountWatch(): void {
     if (this.accountWatch) clearInterval(this.accountWatch);
     this.accountWatch = null;
+  }
+
+  async skipWelcome(): Promise<void> {
+    this.stopAccountWatch();
+    const account = await this.attempt(() => call<AccountView>("POST", "/api/account/skip"));
+    if (account) this.set({ account });
   }
 
   /** Sign out of the Catervas account on this computer. */
@@ -2553,10 +2598,10 @@ class Store {
     if (view) this.set({ phones: view });
   }
 
-  /* ---------- The person's own apps with each service ---------- */
+  /* ---------- The person's own app with GitHub ---------- */
 
-  /** Called when the steps for registering an app are closed: with the tab the save opened, or null when cancelled. */
-  private appSetupDone: ((result: { tab: Window | null } | null) => void) | null = null;
+  /** Called when the steps for registering an app are closed: true once it was saved. */
+  private appSetupDone: ((saved: boolean) => void) | null = null;
 
   async loadOwnApps(): Promise<void> {
     const apps = await call<OwnAppView[]>("GET", "/api/own-apps").catch(() => null);
@@ -2610,7 +2655,7 @@ class Store {
     else this.set({ updatePressedAt: null });
   }
 
-  /** Read the apps again, waiting at most two seconds, so that a press still counts as the person's when the sign-in tab opens. */
+  /** Read the apps again, waiting at most two seconds. */
   private async ownAppsAgain(): Promise<void> {
     await Promise.race([this.loadOwnApps(), new Promise((settle) => setTimeout(settle, 2000))]);
   }
@@ -2620,12 +2665,9 @@ class Store {
     return needsOwnApp(this.state.offers.ownApps, this.state.ownApps, provider);
   }
 
-  /**
-   * Show the numbered steps for registering an app with a service. It settles once the app is saved, with the
-   * sign-in tab that the press of "Save and sign in" opened, or with null when the person closes the steps.
-   */
-  setUpApp(provider: AppProvider, signsIn = true): Promise<{ tab: Window | null } | null> {
-    this.appSetupDone?.(null);
+  /** Show the numbered steps for registering an app with a service. It settles once the app is saved, or the person closed them. */
+  setUpApp(provider: AppProvider, signsIn = true): Promise<boolean> {
+    this.appSetupDone?.(false);
     this.set({ appSetup: { provider, signsIn } });
     return new Promise((settle) => {
       this.appSetupDone = settle;
@@ -2633,17 +2675,17 @@ class Store {
   }
 
   /** Close the steps for registering an app, saying how they ended. */
-  finishAppSetup(result: { tab: Window | null } | null): void {
+  finishAppSetup(saved: boolean): void {
     const done = this.appSetupDone;
     this.appSetupDone = null;
     this.set({ appSetup: null });
-    done?.(result);
+    done?.(saved);
   }
 
   /** Keep an app the person registered. Answers with the reason when Catervas refuses it. */
-  async saveOwnApp(provider: AppProvider, clientId: string, clientSecret?: string): Promise<{ error?: string }> {
+  async saveOwnApp(provider: AppProvider, clientId: string): Promise<{ error?: string }> {
     try {
-      const saved = await call<OwnAppView>("PUT", `/api/own-apps/${provider}`, { clientId, ...(clientSecret !== undefined && { clientSecret }) });
+      const saved = await call<OwnAppView>("PUT", `/api/own-apps/${provider}`, { clientId });
       this.set({ ownApps: (this.state.ownApps ?? []).map((app) => (app.provider === provider ? saved : app)) });
       if (provider === "github") this.set({ github: { ...this.state.github, available: true } });
       return {};
@@ -2658,24 +2700,6 @@ class Store {
     const removed = await this.attempt(() => call("DELETE", `/api/own-apps/${provider}`), "removeOwnApp");
     if (removed !== undefined) await this.loadOwnApps();
   }
-
-  /**
-   * The tab for a service's sign-in page. The tab is opened at once, while the press still counts as the
-   * person's; where the person must register an app first, the steps are shown, and the press that saves the app
-   * opens it. Undefined when the person closed the steps.
-   */
-  private async signInTab(provider: AppProvider | null, opened?: Window | null): Promise<Window | null | undefined> {
-    // What catervas.com is ready for may have changed since the dashboard was opened: asked again, briefly, first.
-    if (provider && this.needsApp(provider)) await this.ownAppsAgain();
-    if (provider && this.needsApp(provider)) {
-      opened?.close();
-      const done = await this.setUpApp(provider);
-      return done ? done.tab : undefined;
-    }
-    return opened === undefined ? newSignInTab() : opened;
-  }
-
-
 
   /* ---------- A workspace's board of cards ("Board"; "kanban" in the code) ---------- */
 
@@ -2788,6 +2812,11 @@ class Store {
 
   async allowClaude(agentId: string, ids: string[], on: boolean): Promise<void> {
     for (const id of ids) await this.changeClaude(agentId, "PUT", "allowed", { id, on });
+  }
+
+  /** Take a connector off an agent's list, or put it back. Answers whether that worked. */
+  async removeClaude(agentId: string, id: string, removed: boolean): Promise<boolean> {
+    return (await this.changeClaude(agentId, "PUT", "removed", { id, removed })) !== undefined;
   }
 
   /* ---------- The connectors and skills of the person's own ChatGPT account (the tab ChatGPT Connectors) ---------- */
@@ -2916,15 +2945,6 @@ class Store {
     const held = this.state.modelCenters[agentId];
     if (held) this.keepModelCenter(agentId, { ...held, atLimit });
     return this.changeModelCenter(agentId, () => call<ModelCenterView>("PUT", `/api/agents/${agentId}/model-center/at-limit`, { atLimit }), "setModelAtLimit");
-  }
-
-  /** The address of a connector's sign-in page, for the browser to go to, or undefined when the host refused. */
-  async connectorSignIn(agentId: string, name: string): Promise<string | undefined> {
-    const answer = await this.attempt(
-      async () => ({ url: checkedSignInPage((await call<{ url: string }>("POST", `/api/agents/${agentId}/connectors/${encodeURIComponent(name)}/sign-in`)).url) }),
-      "connectorSignIn",
-    );
-    return answer?.url;
   }
 
   /** The page this dashboard shows, and whether its person is typing in it, as last told to Catervas. */
@@ -3095,11 +3115,6 @@ class Store {
   /** A workspace's record of what its agents did, newest first; "before" reads the entries older than that one. */
   loadActivity(groupId: string, before: number | null = null): Promise<ActivityPage | undefined> {
     return this.attempt(() => call<ActivityPage>("GET", `/api/groups/${groupId}/activity${before !== null ? `?before=${before}` : ""}`));
-  }
-
-  /** A page's revision now, which an approval of a spec binds. Null when it cannot be read. */
-  async pageRevision(pageId: string): Promise<number | null> {
-    return call<{ revision: number }>("GET", `/api/items/${encodeURIComponent(pageId)}`).then((item) => item.revision, () => null);
   }
 
   /**
@@ -3499,20 +3514,6 @@ class Store {
     return data as UploadAnswer;
   }
 
-  /** Send a picture to a workspace's files. */
-  async uploadPicture(groupId: string, file: File): Promise<WorkspaceFileSummary> {
-    const response = await request(`/api/groups/${groupId}/files?name=${encodeURIComponent(file.name)}`, {
-      method: "POST",
-      headers: { "content-type": file.type.startsWith("image/") ? file.type : "image/png" },
-      body: file,
-    }).catch(async () => {
-      throw new HttpError(0, await whyNotReceived("picture"));
-    });
-    const data = await response.json().catch(() => undefined);
-    if (!response.ok) throw new HttpError(response.status, data?.error ?? "The picture could not be added.");
-    return data as WorkspaceFileSummary;
-  }
-
   /** Delete a page for good. If it was open, its workspace's page opens instead. */
   async removeItem(itemId: string): Promise<void> {
     const done = await this.attempt(async () => {
@@ -3686,30 +3687,7 @@ class Store {
   }
 
   private async reloadLibrary(): Promise<void> {
-    const [connectors, skills] = await Promise.all([
-      call<LibraryConnector[]>("GET", "/api/connectors"),
-      call<SkillInfo[]>("GET", "/api/skills"),
-    ]);
-    this.set({ connectors, skills });
-  }
-
-  /** Returns true when it worked, so a form knows whether to clear itself. */
-  async addConnector(config: ConnectorConfig): Promise<boolean> {
-    const added = await this.attempt(() => call("POST", "/api/connectors", config));
-    if (added) await this.reloadLibrary();
-    return added !== undefined;
-  }
-
-  /** Put a well-known connector on the shelf. */
-  addFromCatalog(entry: CatalogEntry): Promise<boolean> {
-    return this.addConnector(entry.connector);
-  }
-
-  /** Put a well-known connector on the shelf if it is not there yet, and say which one it is. */
-  async shelveFromCatalog(entry: CatalogEntry): Promise<LibraryConnector | undefined> {
-    const known = () => this.state.connectors.find((one) => one.config.name === entry.name);
-    if (!known() && !(await this.addFromCatalog(entry))) return undefined;
-    return known();
+    this.set({ skills: await call<SkillInfo[]>("GET", "/api/skills") });
   }
 
   /** Put one of the ready-made skills that ship with Catervas on the shelf. */
@@ -3718,11 +3696,7 @@ class Store {
     await this.reloadLibrary();
   }
 
-  async removeConnector(id: string): Promise<void> {
-    await this.attempt(() => call("DELETE", `/api/connectors/${id}`));
-    await this.reloadLibrary();
-  }
-
+  /** Returns true when it worked, so a form knows whether to clear itself. */
   async addSkill(skill: { name: string; description: string; body: string }): Promise<boolean> {
     const added = await this.attempt(() => call("POST", "/api/skills", skill));
     if (added) await this.reloadLibrary();
@@ -3758,90 +3732,6 @@ class Store {
     await this.reloadLibrary();
   }
 
-  async attachConnector(
-    agentId: string,
-    connectorId: string,
-    secrets: Record<string, string>,
-  ): Promise<boolean> {
-    // The daemon restarts the running agents itself once the connector can be
-    // used, so no change is left waiting.
-    const done = await this.attempt(async () => {
-      await call("POST", `${base(agentId)}/connectors`, { connectorId, secrets });
-      return true;
-    });
-    return done === true;
-  }
-
-  /** What an agent or a workspace may do with each connector's categories of tools, for the Access screen. */
-  async accessOf(holderId: string): Promise<AccessView | undefined> {
-    return this.attempt(() => call<AccessView>("GET", `${base(holderId)}/access`), `access-${holderId}`);
-  }
-
-  /** Change the levels, moved tools or looked-at tools of one connector. A change counts at once, with no restart. */
-  async setAccess(holderId: string, connector: string, change: AccessChange): Promise<AccessView | undefined> {
-    return this.attempt(
-      () => call<AccessView>("PUT", `${base(holderId)}/access/${encodeURIComponent(connector)}`, change),
-      `access-${holderId}`,
-    );
-  }
-
-  /**
-   * Give an agent a well-known connector in one step: put it on the shelf if it
-   * is not there yet, then attach it.
-   */
-  async attachFromCatalog(agentId: string, entry: CatalogEntry): Promise<void> {
-    await this.connectFromCatalog(agentId, entry, {});
-  }
-
-  /**
-   * Give one agent or group a connector from the shelf, and where the service
-   * signs in through the browser, open its sign-in page straight away. The tab
-   * is opened at once, while the click is still being handled, because
-   * browsers block tabs opened later.
-   */
-  async giveConnector(
-    agentId: string,
-    connector: LibraryConnector,
-    secrets: Record<string, string>,
-  ): Promise<boolean> {
-    const config = connector.config;
-    const tab = config.kind === "http" && config.signIn ? await this.signInTab(appProviderOf(config)) : null;
-    if (tab === undefined) return false;
-    return this.connectIn(tab, agentId, connector, secrets);
-  }
-
-  /** The same for a well-known connector, which is put on the shelf first if it is not there. */
-  async connectFromCatalog(
-    agentId: string,
-    entry: CatalogEntry,
-    secrets: Record<string, string>,
-  ): Promise<boolean> {
-    const config = entry.connector;
-    const tab = config.kind === "http" && config.signIn ? await this.signInTab(appProviderOf(config)) : null;
-    if (tab === undefined) return false;
-    const connector = await this.shelveFromCatalog(entry);
-    if (!connector) {
-      tab?.close();
-      return false;
-    }
-    return this.connectIn(tab, agentId, connector, secrets);
-  }
-
-  private async connectIn(
-    tab: Window | null,
-    agentId: string,
-    connector: LibraryConnector,
-    secrets: Record<string, string>,
-  ): Promise<boolean> {
-    if (!(await this.attachConnector(agentId, connector.id, secrets))) {
-      tab?.close();
-      return false;
-    }
-    const config = connector.config;
-    if (config.kind === "http" && config.signIn) await this.signIn(agentId, config.name, tab);
-    return true;
-  }
-
   /** Give one agent or group a ready-made skill, putting it on the shelf first if it is not there. */
   async giveCatalogSkill(agentId: string, name: string): Promise<void> {
     if (!this.state.skills.some((skill) => skill.name === name)) {
@@ -3852,52 +3742,26 @@ class Store {
     await this.attachSkill(agentId, name);
   }
 
-  /** The ready-made bundles of connectors and skills, or nothing where this Catervas does not offer them. */
-  async ecosystems(): Promise<EcosystemOffer[] | undefined> {
+  /** The ready-made bundles of skills, or nothing where this Catervas does not offer them. */
+  async ecosystems(): Promise<Ecosystem[] | undefined> {
     try {
-      return await call<EcosystemOffer[]>("GET", "/api/ecosystems");
+      return await call<Ecosystem[]>("GET", "/api/ecosystems");
     } catch {
       return undefined;
     }
   }
 
-  /**
-   * Give an agent the chosen parts of an ecosystem in one step. Its connectors
-   * that sign in through the browser are added unsigned, for the person to sign
-   * in to on the agent's own cards. Returns what was given, or null when it did not work.
-   */
+  /** Give an agent the chosen skills of an ecosystem in one step. Returns what was given, or null when it did not work. */
   async addEcosystem(
     agentId: string,
     ecosystemId: string,
-    chosen: { connectors: string[]; skills: string[] },
+    skills: string[],
   ): Promise<EcosystemAdded | null> {
     let added = null as EcosystemAdded | null;
     await this.attemptChange(agentId, async () => {
-      added = await call<EcosystemAdded>("POST", `${base(agentId)}/ecosystems`, { id: ecosystemId, ...chosen });
+      added = await call<EcosystemAdded>("POST", `${base(agentId)}/ecosystems`, { id: ecosystemId, skills });
     });
     return added;
-  }
-
-  /**
-   * Open the service's sign-in page. The tab is opened at once, while the click
-   * is still being handled, because browsers block tabs opened later. A caller
-   * that had other work to do first opens the tab itself and hands it over.
-   */
-  async signIn(agentId: string, name: string, opened?: Window | null): Promise<void> {
-    const shelved = this.state.connectors.find((connector) => connector.config.name === name);
-    const tab = await this.signInTab(shelved ? appProviderOf(shelved.config) : null, opened);
-    if (tab === undefined) return;
-    const started = await this.attempt(async () => ({ url: checkedSignInPage((await call<{ url: string }>("POST", `${base(agentId)}/connectors/${name}/sign-in`)).url) }), "signIn");
-    if (!started) tab?.close();
-    else showSignInPage(tab, started.url);
-  }
-
-  async signOut(agentId: string, name: string): Promise<void> {
-    await this.attempt(() => call("DELETE", `${base(agentId)}/connectors/${name}/sign-in`));
-  }
-
-  async detachConnector(agentId: string, name: string): Promise<void> {
-    await this.attemptChange(agentId, () => call("DELETE", `${base(agentId)}/connectors/${name}`));
   }
 
   async attachSkill(agentId: string, name: string): Promise<void> {
@@ -4036,6 +3900,8 @@ const MOVES: (keyof State)[] = [
   "selectedGroupId",
   "workspaceTab",
   "openDesignSystem",
+  "designSection",
+  "designItem",
   "selectedItem",
   "globalSection",
   "askingFirstUse",
@@ -4054,4 +3920,3 @@ export function useCatervas(): State {
   // The third argument lets a part be drawn outside a browser too, as the tests do.
   return useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
 }
-

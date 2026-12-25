@@ -57,7 +57,7 @@ describe("a page with a stricter rule of its own", () => {
     const client = await boot(tempHome());
     try {
       // The sign-in callback sets a policy that allows nothing; the general one must not loosen it.
-      const response = await fetch(`${client.daemon.url}/api/oauth/callback?state=nothing&code=nothing`);
+      const response = await fetch(`${client.daemon.url}/api/account/callback?state=nothing&code=nothing`);
       expect(response.headers.get("content-security-policy")).toMatch(/^default-src 'none'/);
       expect(response.headers.get("x-frame-options")).toBe("DENY");
     } finally {

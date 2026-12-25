@@ -30,7 +30,7 @@ import { guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
 import { Button, EmptyNote, FIELD, ROW, rowTone, Switch } from "./ui";
 
 /*
- * The Context center (epic kcard_00f632befa, task kcard_15ba525201), the workspace tab "Context" at
+ * The Context center, the workspace tab "Context" at
  * /workspaces/:id/context. It shows the files the agents read in each conversation of the workspace: the project
  * description, the memory, the three workflows and the code map of each connected repository. The person edits a
  * file and saves it as a new version, reads its earlier versions, and approves or refuses the changes that agents and

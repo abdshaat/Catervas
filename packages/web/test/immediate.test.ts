@@ -195,14 +195,14 @@ it("starts the dashboard without waiting for an optional catalogue", async () =>
   const slow = new Promise<Response>(resolve => { release = resolve; });
   vi.stubGlobal("fetch", async (url: string) => {
     if (url === "/api/host") return Response.json({ live: false, updates: false, ownApps: false });
-    if (url === "/api/catalog") return slow;
+    if (url === "/api/skill-catalog") return slow;
     return Response.json([]);
   });
   const started = store.start();
   await vi.waitFor(() => expect(store.snapshot().phase).toBe("ready"));
   release(Response.json([{ name: "A" }]));
   await started;
-  await vi.waitFor(() => expect(store.snapshot().catalog).toHaveLength(1));
+  await vi.waitFor(() => expect(store.snapshot().skillCatalog).toHaveLength(1));
 });
 
 it("deduplicates rapid clicks on Run", async () => {

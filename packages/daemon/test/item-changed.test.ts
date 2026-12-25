@@ -69,7 +69,7 @@ describe("a page an agent makes or changes", () => {
     const page = await call("create_page", { name: "Launch notes", markdown: "First draft." });
     await call("append_to_page", { page: "Launch notes", markdown: "More." });
     await call("rename_item", { item: page.id, name: "Launch plan" });
-    // A change to a page that was there names the page's version just before it (card kcard_401b4c21ac).
+    // A change to a page that was there names the page's version just before it.
     expect(await changes(ada.id)).toEqual([
       { sessionId: session, event: { type: "item.changed", groupId: group.id, itemId: page.id, name: "Launch notes", kind: "page", made: true } },
       { sessionId: session, event: { type: "item.changed", groupId: group.id, itemId: page.id, name: "Launch notes", kind: "page", made: false, versionBefore: 1 } },

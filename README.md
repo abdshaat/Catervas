@@ -11,7 +11,7 @@
   <a href="https://catervas.com/products/catervas"><strong>Visit the Catervas website</strong></a>
 </p>
 
-<h3 align="center">Every project gets its own GitHub connection, connectors, skills and private context.</h3>
+<h3 align="center">Every project gets its own GitHub connection, service sign-ins, skills and private context.</h3>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-303840?labelColor=161A1E"></a>

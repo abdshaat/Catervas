@@ -3,7 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 
-const draw = (svg, size) => Buffer.from(new Resvg(svg, { fitTo: { mode: "width", value: size } }).render().asPng());
+// No icon has words in it. Without the last setting, each picture first reads every font of the computer, which made the
+// icons take a minute on a Mac.
+const draw = (svg, size) => Buffer.from(new Resvg(svg, { fitTo: { mode: "width", value: size }, font: { loadSystemFonts: false } }).render().asPng());
 
 /** An .ico file with a PNG for each size, as Windows reads it. */
 function ico(pictures) {

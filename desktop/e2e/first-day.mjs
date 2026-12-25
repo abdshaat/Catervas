@@ -114,6 +114,8 @@ try {
     await sleep(500);
   }
   const page = await start;
+  await page.getByRole("heading", { name: "Welcome to Catervas" }).waitFor({ timeout: 90_000 });
+  await page.getByRole("button", { name: "Continue without an account" }).click();
   await page.getByRole("heading", { name: "What should your agent do first?" }).waitFor({ timeout: 90_000 });
   console.log(`        Ubuntu and Catervas are ready after ${((Date.now() - began) / 1000).toFixed(0)} s`);
   stop();

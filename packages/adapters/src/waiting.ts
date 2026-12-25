@@ -28,7 +28,15 @@ interface SessionWaits {
   /** A turn the harness started by itself, outside any message from Catervas, is under way. */
   ownTurn: boolean;
   timer: NodeJS.Timeout | null;
+  /**
+   * Commands that possibly still run although the conversation does not wait on them, and since when: one that a
+   * subagent started, or one from before the person stopped the reply. They end when the conversation is closed.
+   */
+  left: Map<string, number>;
 }
+
+/** After this long, a command whose end was never told does not keep its conversation open any more. */
+const LEFT_MS = 6 * 60 * 60_000;
 
 export class WaitingTracker {
   private readonly sessions = new Map<string, SessionWaits>();
@@ -75,7 +83,10 @@ export class WaitingTracker {
       if (at !== null && !stopped) waits.items.set("wakeup", { kind: "wakeup", id: "wakeup", until: at });
     } else if (toolName === "TaskStop" || toolName === "KillShell") {
       const id = text(result.task_id) ?? text(result.taskId) ?? text(result.shell_id);
-      if (id !== null) waits.items.delete(id);
+      if (id !== null) {
+        waits.items.delete(id);
+        waits.left.delete(id);
+      }
     } else if (text(result.backgroundTaskId) !== null) {
       const id = text(result.backgroundTaskId)!;
       waits.items.set(id, { kind: "command", id, until: null });
@@ -93,6 +104,22 @@ export class WaitingTracker {
       });
     }
     this.changed(sessionId, before);
+  }
+
+  /** A command runs on in the background, and the conversation does not wait on it. */
+  left(sessionId: string, id: string): void {
+    this.markRecord(sessionId);
+    this.get(sessionId).left.set(id, this.now());
+  }
+
+  /** Whether anything that the conversation started possibly still runs, so that closing it would end that. */
+  running(sessionId: string): boolean {
+    if (this.list(sessionId).length > 0) return true;
+    const waits = this.sessions.get(sessionId);
+    if (!waits || waits.left.size === 0) return false;
+    for (const id of this.endedTasks(sessionId)) waits.left.delete(id);
+    for (const [id, since] of waits.left) if (this.now() - since >= LEFT_MS) waits.left.delete(id);
+    return waits.left.size > 0;
   }
 
   /** A helper agent handed its report back. */
@@ -129,8 +156,11 @@ export class WaitingTracker {
     if (!waits) return;
     const before = this.key(sessionId);
     waits.ownTurn = false;
-    if ([...waits.items.values()].some((item) => item.kind !== "wakeup")) {
-      for (const id of this.endedTasks(harnessSessionId)) waits.items.delete(id);
+    if (waits.left.size > 0 || [...waits.items.values()].some((item) => item.kind !== "wakeup")) {
+      for (const id of this.endedTasks(harnessSessionId)) {
+        waits.items.delete(id);
+        waits.left.delete(id);
+      }
     }
     this.changed(sessionId, before);
   }
@@ -140,6 +170,7 @@ export class WaitingTracker {
     const waits = this.sessions.get(sessionId);
     if (!waits) return;
     const before = this.key(sessionId);
+    for (const { kind, id } of waits.items.values()) if (kind === "command" || kind === "watch") waits.left.set(id, this.now());
     waits.items.clear();
     waits.ownTurn = false;
     this.changed(sessionId, before);
@@ -148,7 +179,7 @@ export class WaitingTracker {
   private get(sessionId: string): SessionWaits {
     let waits = this.sessions.get(sessionId);
     if (!waits) {
-      waits = { items: new Map(), ownTurn: false, timer: null };
+      waits = { items: new Map(), ownTurn: false, timer: null, left: new Map() };
       this.sessions.set(sessionId, waits);
     }
     return waits;

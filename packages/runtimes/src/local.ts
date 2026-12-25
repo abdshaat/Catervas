@@ -7,6 +7,7 @@ import readline from "node:readline";
 import { NODE_COMMAND, type LaunchSpec } from "@catervas/adapters";
 import {
   agentPaths,
+  SOCKET_PATH_LIMIT,
   type AgentPaths,
   type AgentSpec,
   type RunnerAddress,
@@ -259,8 +260,11 @@ export class LocalRuntime implements RuntimeDriver {
 
   async start(agent: AgentSpec, launch: LaunchSpec, options: StartOptions): Promise<void> {
     if (this.alive(agent)) return;
-    await this.prepare(agent);
     const paths = this.paths(agent);
+    if (Buffer.byteLength(paths.socket) > SOCKET_PATH_LIMIT) {
+      throw new Error("Catervas cannot start this agent because the temporary folder path is too long. Choose a shorter path for TMPDIR, then restart Catervas.");
+    }
+    await this.prepare(agent);
     // A fresh journal for this run. The daemon has already taken in the old one.
     fs.writeFileSync(paths.journal, "");
     const runnerLaunch: RunnerLaunch = {
@@ -573,7 +577,6 @@ export class LocalRuntime implements RuntimeDriver {
       child.on("close", (code) => finish({ code: timedOut || options.signal?.aborted ? null : code, output }));
     });
   }
-
 
   /** Remove the agent's whole folder: its home, its skills, its logs and the files it worked on. */
   async destroy(agent: AgentSpec): Promise<void> {

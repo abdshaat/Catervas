@@ -9,7 +9,7 @@ import {
   type ThreadRequest,
   type ThreadState,
 } from "@catervas/core";
-import { CatervasError } from "./errors.js";
+import { CatervasError, TooLittleMemory } from "./errors.js";
 import { newId } from "./names.js";
 import type { Store } from "./store.js";
 import { pullRequestIn } from "./remote.js";
@@ -76,10 +76,9 @@ export class Threads {
     return { agentId, sessionId, requests, state: this.stateOf(agentId, sessionId, requests) };
   }
 
-  stateOf(agentId: string, sessionId: string, requests = this.store.threadRequests(agentId, sessionId)): ThreadState {
-    const marks = this.store.threadMarks(agentId, sessionId);
+  stateOf(agentId: string, sessionId: string, requests = this.store.threadRequests(agentId, sessionId), facts = this.host.liveFacts(agentId, sessionId), marks = this.store.threadMarks(agentId, sessionId)): ThreadState {
     return threadState({
-      ...this.host.liveFacts(agentId, sessionId),
+      ...facts,
       requests,
       unhandledMessage: marks.personAt > marks.handledAt,
       stalled: marks.nudges >= MAX_NUDGES,
@@ -136,7 +135,15 @@ export class Threads {
     const text = `Continue with the open requests of this thread:\n${open.map((request) => `- ${request.words} (${request.id})`).join("\n")}\nSettle each one with settle_request when it is finished. If you need the person, ask them with ask_in_chat or ask_the_person.`;
     this.store.setThreadMarks(agentId, sessionId, { nudges: marks.nudges + 1 });
     this.host.changed(agentId, sessionId);
-    await this.host.prompt(agentId, sessionId, text);
+    try {
+      await this.host.prompt(agentId, sessionId, text);
+    } catch (error) {
+      if (!(error instanceof TooLittleMemory)) throw error;
+      // The thread could not open for the message, so the agent made no try. It is sent later.
+      this.store.setThreadMarks(agentId, sessionId, { nudges: marks.nudges });
+      this.onTurnEnd(agentId, sessionId);
+      return null;
+    }
     return text;
   }
 
@@ -253,17 +260,20 @@ export class Threads {
 
   /**
    * A run of a job or a loop: its conversation is a thread with one request, named after the job. The run's end
-   * settles it when it ended as done, and closes it when a person stopped the run. A failed run leaves it open.
+   * settles it when it ended as done, and closes it when a person stopped the run. A failed run leaves it open. A
+   * round of a loop with a conversation of its own settles when the round ends, with what the agent did as its result.
    */
-  runMoment(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped"): void {
+  runMoment(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped", words: { request?: string; result?: string } = {}): void {
     if (moment === "opened") {
-      if (this.store.threadRequests(agentId, sessionId).length === 0) this.add(agentId, sessionId, `Run the job "${name}"`.slice(0, MAX_WORDS), false);
+      if (this.store.threadRequests(agentId, sessionId).length === 0) this.add(agentId, sessionId, (words.request ?? `Run the job "${name}"`).slice(0, MAX_WORDS), false);
       return;
     }
     for (const request of this.store.threadRequests(agentId, sessionId)) {
       if (!requestIsOpen(request)) continue;
+      // A pull request that the run left open settles its request when it is merged, as in every other thread.
+      if (moment === "done" && request.state === "merge") continue;
       this.store.updateThreadRequest(
-        moment === "done" ? { ...request, state: "settled", result: request.result ?? "The run ended as done.", endedAt: this.now() } : { ...request, state: "closed", endedAt: this.now() },
+        moment === "done" ? { ...request, state: "settled", result: request.result ?? (words.result ?? "The run ended as done.").slice(0, MAX_RESULT), endedAt: this.now() } : { ...request, state: "closed", endedAt: this.now() },
       );
     }
     this.host.changed(agentId, sessionId);

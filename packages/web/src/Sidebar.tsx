@@ -472,12 +472,15 @@ export function ConversationSideRow({
   active,
   onShown,
   nested = true,
+  label,
 }: {
   agent: AgentView;
   session: SessionView;
   active: boolean;
   onShown: () => void;
   nested?: boolean;
+  /** Shown in place of the title, such as "Round 3" under the loop's newest round. The title stays as its tooltip. */
+  label?: string;
 }) {
   const title = session.title ?? UNTITLED;
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
@@ -502,7 +505,7 @@ export function ConversationSideRow({
           }}
           className="flex min-w-0 flex-1 items-center self-stretch text-left"
         >
-          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <span className="min-w-0 flex-1 truncate">{label ?? title}</span>
         </button>
         <ConversationPulls agent={agent} session={session} />
         <span className={`${at ? "flex" : "hidden"} group-focus-within/conv:flex group-hover/conv:flex [@media(hover:none)]:flex`}>
@@ -579,7 +582,7 @@ function lastActive(session: SessionView): number {
   return session.lastActiveAt ?? session.createdAt;
 }
 
-/** Catervas Skills & Connectors, Settings and the person, at the foot of the sidebar. */
+/** Catervas Skills, Settings and the person, at the foot of the sidebar. */
 function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView[]; onShown: () => void }) {
   const { offers, page, groups } = useCatervas();
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
@@ -589,7 +592,7 @@ function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView
       {(offers.shelf || offers.agents) && (
         <SideRow
           icon={<LibrarySymbol size={16} />}
-          label="Catervas Skills & Connectors"
+          label="Catervas Skills"
           active={page === "library"}
           onClick={() => {
             store.showPage("library");
@@ -749,7 +752,7 @@ function asking(agents: AgentView[]): number {
 
 /** The top of the sidebar: which workspace is on screen, and its menu of the others. */
 export function WorkspaceSwitcher({ space }: { space: string | null }) {
-  const { groups, agents, offers } = useCatervas();
+  const { groups, agents } = useCatervas();
   const opener = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const [find, setFind] = useState("");

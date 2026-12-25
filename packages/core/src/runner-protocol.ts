@@ -27,10 +27,10 @@ export type McpServerSpec =
   | { type: "http"; name: string; url: string; headers: { name: string; value: string }[] };
 
 /**
- * Stands, in a header of one of the agent's connectors, for the conversation a call comes from. The runner puts
+ * Stands, in a header of one of Catervas's own tools for the agent, for the conversation a call comes from. The runner puts
  * the id Catervas gave the conversation in its place when it opens or picks up that conversation, so that a
- * connector of Catervas's own knows exactly which conversation a call belongs to. A connector given to a
- * conversation whose id Catervas did not give goes without that header.
+ * tool of Catervas's own knows exactly which conversation a call belongs to. In a
+ * conversation whose id Catervas did not give, the call goes without that header.
  */
 export const CONVERSATION_PLACEHOLDER = "{{catervas-conversation}}";
 
@@ -50,7 +50,7 @@ export interface RunnerLaunch {
   /** The runner numbers its events from here, continuing the agent's history. */
   startSeq: number;
   approvals: ApprovalPolicy;
-  /** The agent's connectors, with their secret values filled in. */
+  /** Catervas's own tools for the agent, with their secret values filled in. */
   mcpServers: McpServerSpec[];
   /** The note that tells the harness it runs under Catervas, sent with every conversation. */
   systemPrompt?: string;
@@ -65,17 +65,16 @@ export type RunnerRequest =
       method: "session.new";
       /**
        * `settings` are the agent's chosen harness options, applied to the new conversation. `conversation` is
-       * Catervas's own id for it, put in place of `CONVERSATION_PLACEHOLDER` in its connectors' headers.
+       * Catervas's own id for it, put in place of `CONVERSATION_PLACEHOLDER` in the headers of Catervas's own tools.
        */
-      params: { cwd?: string; settings?: Record<string, string>; conversation?: string; extraServers?: McpServerSpec[] };
+      params: { cwd?: string; settings?: Record<string, string>; conversation?: string };
     }
   | {
       method: "session.load";
       /**
-       * Pick up a conversation the harness holds from before it was restarted. `extraServers`, here and when a
-       * conversation opens, are connectors this conversation alone is given, on top of the agent's: a job's own.
+       * Pick up a conversation the harness holds from before it was restarted.
        */
-      params: { sessionId: string; cwd?: string; settings?: Record<string, string>; conversation?: string; extraServers?: McpServerSpec[]; /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */ force?: string[] };
+      params: { sessionId: string; cwd?: string; settings?: Record<string, string>; conversation?: string; /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */ force?: string[] };
     }
   | { method: "session.prompt"; params: { sessionId: string; text: string; automatic?: AutomaticMessage } }
   /**
@@ -85,6 +84,12 @@ export type RunnerRequest =
    * has no way to take one. A runner from before this request refuses it.
    */
   | { method: "session.steer"; params: { sessionId: string; text: string } }
+  /**
+   * Close a conversation in which nothing goes on, to give its memory back. The answer's `outcome` is a RestOutcome. A
+   * runner from before this request does not answer it, so it is sent only where the status says `canRest`. With
+   * `gently`, a conversation whose connectors hold something, such as an open browser, stays open too ("holding").
+   */
+  | { method: "session.rest"; params: { sessionId: string; gently?: boolean } }
   | { method: "session.cancel"; params: { sessionId: string } }
   | { method: "session.setOption"; params: { sessionId: string; configId: string; value: string } }
   | { method: "permission.resolve"; params: { id: string; optionId: string | null } }
@@ -114,7 +119,12 @@ export interface RunnerStatus {
   canResume: boolean;
   /** Whether the harness can read a message in the middle of a turn (session.steer). Missing from older runners. */
   canSteer?: boolean;
+  /** Whether a conversation can be closed and picked up again later (session.rest). Missing from older runners. */
+  canRest?: boolean;
 }
+
+/** What became of a request to close a conversation for now (session.rest). */
+export type RestOutcome = "rested" | "busy" | "holding" | "unsupported";
 
 /** What became of a message given to a turn that is going (session.steer). */
 export type SteerOutcome = "injected" | "idle" | "unsupported";

@@ -1,5 +1,5 @@
 import { FileText, Table2, type LucideIcon } from "lucide-react";
-import { itemWord, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
+import { type Makeable } from "./workspaceItems";
 
 /*
  * The symbol of each kind of thing a workspace keeps. Like every symbol of the dashboard it is a plain line in the
@@ -12,7 +12,3 @@ export const MAKE_ICON: Record<Makeable, LucideIcon> = {
   page: FileText,
   sheet: Table2,
 };
-
-export function iconFor(item: Pick<WorkspaceItemSummary, "kind">): LucideIcon {
-  return MAKE_ICON[itemWord(item)];
-}

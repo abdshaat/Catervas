@@ -12,8 +12,6 @@ import { displayValue, visibleRecords, type CellValue, type Field, type Table, t
  * "=" stays text in Excel and is never run as a formula.
  */
 
-export const EXCEL_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
 /** The most characters Excel keeps in one cell; a spreadsheet cell here can hold more. */
 export const EXCEL_CELL_LIMIT = 32_767;
 
@@ -220,9 +218,4 @@ export function excelParts(book: TableBook, openOn?: string): Record<string, Uin
   put("xl/styles.xml", styles());
   for (const [index, table] of book.tables.entries()) put(`xl/worksheets/sheet${index + 1}.xml`, worksheet(table, index === active));
   return files;
-}
-
-/** A name fit for a file: no marks a computer refuses in file names. */
-export function excelFileName(name: string): string {
-  return `${name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Spreadsheet"}.xlsx`;
 }

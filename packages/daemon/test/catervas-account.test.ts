@@ -276,3 +276,35 @@ describe("a linked computer", () => {
     expect(await asked).toMatchObject({ linked: true, email: "kim@example.com", problem: null });
   });
 });
+
+it("remembers a skip across browsers and restarts and refuses a late sign-in", async () => {
+  const back = new URL(accounts.confirm(account.begin(RETURN, "Travel laptop").url, "sam@example.com"));
+  expect(account).toHaveProperty("skipWelcome");
+  account.skipWelcome();
+  await expect(account.finish(back.searchParams.get("code")!, back.searchParams.get("state")!)).rejects.toThrow();
+  expect(new CatervasAccount(vault, accounts.origin, INSTALLATION).view()).toMatchObject({ skipped: true, linked: false });
+  expect(accounts.requests).toEqual([]);
+  expect(await link()).toMatchObject({ linked: true });
+});
+
+it("remembers the dashboard choice without a local account or a reusable sign-in", () => {
+  const start = new URL(account.begin(RETURN, "Travel laptop").url);
+  expect(start.searchParams.get("return_remote")).toBe("yes");
+  const state = start.searchParams.get("state")!;
+  expect(() => account.openRemote("wrong")).toThrow();
+  expect(account.openRemote(state)).toBe(accounts.origin + "/dashboard");
+  expect(() => account.openRemote(state)).toThrow();
+  expect(new CatervasAccount(vault, accounts.origin, INSTALLATION).view()).toMatchObject({remote:true, linked:false});
+  expect(account.skipWelcome().remote).toBeFalsy();
+  expect(accounts.requests).toEqual([]);
+});
+
+it("stops identifying this computer as main when the service withdraws dashboard access", async () => {
+  await link();
+  const key = "catervas-account/link";
+  vault.set(key, JSON.stringify({ ...JSON.parse(vault.get(key)!), dashboard: true }));
+  expect(account.view().dashboard).toBe(true);
+  expect((await account.refresh()).dashboard).toBeFalsy();
+  expect(account.view().linked).toBe(true);
+  expect(new CatervasAccount(vault, accounts.origin, INSTALLATION).view().dashboard).toBeFalsy();
+});

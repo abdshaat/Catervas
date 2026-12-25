@@ -58,8 +58,7 @@ This describes an imaginary harness whose program is called `sample`, which spea
     "copy": [
       { "path": "INSTRUCTIONS.md", "label": "instructions" },
       { "path": "skills", "label": "skill" }
-    ],
-    "mcp": { "file": "{{home}}/.sample/mcp.json", "key": "mcpServers" }
+    ]
   }
 }
 ```
@@ -97,7 +96,7 @@ Only `id`, `displayName`, `binaries` and `launch` are required. Everything else 
 | `modelEnv` | The variable that names the model the harness starts on. With it, the chat's Model list shows every model of the Model center, and the chosen one is put in this variable at the start. |
 | `reopenOptions` | For a harness that keeps the service in each conversation: the options a conversation picked up again is moved with, each with the start variable that holds its new value, such as `{ "provider": "SAMPLE_SERVICE", "model": "SAMPLE_MODEL" }`. Catervas then also gives the other kinds' keys at start, so that the harness can pick up a conversation begun on another service. |
 | `fallbackEnv` | Start variables set when the Model center has a next key to move to at a limit, such as one that makes it report a limit at once instead of waiting for it to end. |
-| `claudeAccount` | `true` only for Claude Code itself, whose own commands sign in to a person's Claude account and name its connectors. Its agents on this computer then have the tab Claude Connectors. |
+| `claudeAccount` | `true` only for Claude Code itself, whose own commands sign in to a person's Claude account and name its connectors. Its agents then have the tab Claude Connectors, in a container too. |
 | `chatgptAccount` | Only for Codex itself, which can use the connectors and plugins of a person's ChatGPT account. `program` names the start variable that holds the program to run. Its agents on this computer then have the tab ChatGPT Connectors. |
 | `signIns` | Ways to sign in that Catervas offers itself, in place of the ones the harness lists. Each has an `id`, a `name` for the button and a `description`. With `"via": "openrouter"`, Catervas runs OpenRouter's own sign-in (no app registration is needed) and saves the key it gives as an account, which goes in through `keyEnv`. With `"via": "harness"`, Catervas sends the harness `request` (its method and parameters), and the harness runs the sign-in. The harness opens the sign-in page through the program in the `BROWSER` variable, which Catervas sets so that the page reaches the dashboard. Only a page on `pageOrigin` is shown. `signedInFile`, inside `{{profile}}`, exists while the harness is signed in this way, and `env` is then set at start when no key is given. `port` names a fixed port that the sign-in waits on, so that only one runs at a time. Such a sign-in is offered only to an agent on the person's own computer. |
 | `hideOptions` | The harness's own options that the dashboard does not show, by their id. |
@@ -147,7 +146,8 @@ The `context` part lets Catervas ask "Bring over your existing setup?" when an a
 - `source` is the folder that holds the person's own setup. `sourceEnv` names a variable that, when the person has set it, points to that folder instead.
 - `target` is the matching folder inside the agent.
 - `copy` lists the files and folders to copy, each with a word for what it is. The word is used to tell the person what was found, for example "instructions, 2 skills".
-- `mcp` names a JSON file that lists the person's connectors, and the key they are listed under. Catervas turns each one into a connector of the agent and moves anything that looks like a key into its encrypted store.
+
+The person's own MCP servers are not copied. The agent connects services itself, with an account for its own project.
 
 The copy happens once. Afterwards the agent's setup is its own, and nothing the agent does changes the person's own setup.
 

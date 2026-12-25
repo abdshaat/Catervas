@@ -9,7 +9,7 @@ import { artifactsOf, guidesOf } from "./workspaceItems";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { isJobQuestion } from "./jobAnswers";
 import { FloatingMenu, MENU_ITEM, MenuSeparator, anchorBelow } from "./Menu";
-import { store, useCatervas } from "./store";
+import { store } from "./store";
 import { approvalsNewestFirst } from "./threadsLogic";
 import { Button, buttonClass, onSinglePress, orderedAnswers, Seal } from "./ui";
 
@@ -200,7 +200,7 @@ export function CustomiseCards({ offered, hidden, onChange }: { offered: HomeCar
  * The first card on a workspace's Home: the questions its agents are waiting on, each with its answers, so a
  * person can say yes without opening the agent. The full list is under Waiting on you on the rail.
  */
-export function WaitingCard({ members, groupId = null, limit = 3 }: { members: AgentView[]; groupId?: string | null; limit?: number }) {
+export function WaitingCard({ members, limit = 3 }: { members: AgentView[]; limit?: number }) {
   const all = approvalsNewestFirst(members.flatMap((agent) => agent.pendingPermissions.map((permission) => ({ agent, permission }))));
   // Questions an agent asked inside one of its chats, which Waiting on you lists too.
   const inChats = members

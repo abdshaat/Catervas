@@ -7,7 +7,7 @@ import { Client, sleep, tempHome } from "./helpers.js";
 import { callJobTool } from "../src/workspace-jobs.js";
 
 /**
- * Code jobs (card kcard_00634ff13a): a job made of Run code steps, whose code Catervas runs by itself in the agent's
+ * Code jobs: a job made of Run code steps, whose code Catervas runs by itself in the agent's
  * project folder. Such a run never starts the agent, opens a conversation or sends a message, so it needs no model
  * and runs even when the person has no model credit left. The tests check that by making every way the runner has
  * to reach the agent's harness throw, as a harness out of credit would refuse.

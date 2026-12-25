@@ -12,6 +12,7 @@ import {
   previewOf,
   routeSummary,
   problemsOf,
+  pullRequestCommentWords,
   removeStep,
   sameDraft,
   setExit,
@@ -154,7 +155,7 @@ describe("the line under a job's name", () => {
   });
 });
 
-describe("a job that wakes when someone comments on a pull request (card kcard_716c18fa97)", () => {
+describe("a job that wakes when someone comments on a pull request", () => {
   it("is read, checked and saved with its repository, or for every connected one", () => {
     const draft = draftOf({ ...source, schedule: null, pullRequestComment: { repository: "catervas/site", perHour: 20 } });
     expect(wakeToSave(draft)).toEqual({ pullRequestComment: { repository: "catervas/site", perHour: 20 } });
@@ -181,5 +182,12 @@ describe("a job read from before email left Catervas (16 December 2026)", () => 
     const draft = draftOf(old as never);
     expect("email" in draft).toBe(false);
     expect(wakeToSave(draft)).toEqual({ schedule: { days: [], time: "07:00" } });
+  });
+});
+
+describe("how a job that wakes for pull request comments reads", () => {
+  it("names the repository when the job watches one", () => {
+    expect(pullRequestCommentWords({ repository: "catervas/website" })).toBe("When someone comments on a pull request in catervas/website");
+    expect(pullRequestCommentWords({})).toBe("When someone comments on a pull request");
   });
 });

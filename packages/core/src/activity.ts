@@ -1,7 +1,7 @@
 /**
- * One thing an agent of a workspace did, for the workspace's record of its agents' actions (card kcard_0ccf1ad774,
- * suggestion 2 on "What Linear, ClickUp and Notion teach us"). The record lets a person see, and show a client, that
- * the workspace's agent worked only with the workspace's own pages, cards, services and accounts.
+ * One thing an agent of a workspace did, for the workspace's record of its agents' actions (suggestion 2 on "What
+ * Linear, ClickUp and Notion teach us"). The record lets a person see, and show a client, that the workspace's agent
+ * worked only with the workspace's own pages, cards, services and accounts.
  */
 /** "whiteboard" stays for the entries written while agents could still draw on whiteboards; no new entry has it. */
 export type ActivityKind = "item" | "card" | "job" | "question" | "file" | "knowledge" | "whiteboard" | "service" | "github";
@@ -22,7 +22,7 @@ export interface WorkspaceActivity {
   itemId: string | null;
   /**
    * For a page the agent changed, the number of the page's version just before the change, which the person can open
-   * to see what the page held then (card kcard_401b4c21ac). Null for a new page, a spreadsheet or design, which keep
+   * to see what the page held then. Null for a new page, a spreadsheet or design, which keep
    * no versions, a change that made no new version, and entries written before 6 December 2026.
    */
   versionBefore: number | null;

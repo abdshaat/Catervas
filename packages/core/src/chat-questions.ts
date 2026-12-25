@@ -25,25 +25,15 @@ export const MAX_PERSON_CHOICES = 10;
 export const MAX_OWN_ANSWER_LENGTH = 2000;
 
 /**
- * The connector a sign-in question asks the person to sign in to (owner, 8 December 2026): its name, its title for
- * the person, such as "Notion", and whether the agent has it from its workspace, which then signs in instead.
+ * The connector of Catervas that a sign-in question asked about, until Catervas's own connectors left on
+ * 25 December 2026. Kept so that old cards in a conversation still read.
  */
-export const SignInConnector = z.object({
-  name: z.string(),
-  title: z.string(),
-  workspace: z.boolean(),
-  /**
-   * True when the agent did not hold the connector when it asked (11 December 2026): the card adds it from the
-   * library first, then opens its sign-in page. The card still looks at what the agent holds when the button is pressed.
-   */
-  add: z.boolean().optional(),
-});
+export const SignInConnector = z.object({ name: z.string(), title: z.string() });
 export type SignInConnector = z.infer<typeof SignInConnector>;
 
 /**
- * One question on the card. A yes-or-no question has the choices "Yes" and "No". A sign-in question, made by
- * ask_to_sign_in and never by ask_in_chat, shows a button that opens the connector's sign-in page, and has the
- * choices of SIGN_IN_CHOICES; the card picks the first by itself once the sign-in is done.
+ * One question on the card. A yes-or-no question has the choices "Yes" and "No". A sign-in question
+ * is from before 25 December 2026, and is answered like a choice.
  */
 export const ChatQuestion = z.object({
   question: z.string(),
@@ -57,7 +47,7 @@ export const ChatQuestion = z.object({
   multiple: z.boolean(),
   /** What the person needs to know to answer, from ask_the_person: the background and the agent's recommendation. Markdown. */
   details: z.string().optional(),
-  /** For a sign-in question: the connector to sign in to. */
+  /** For a sign-in question: the connector it asked about. */
   connector: SignInConnector.optional(),
 });
 export type ChatQuestion = z.infer<typeof ChatQuestion>;
@@ -70,29 +60,6 @@ export const ChatAnswer = z.object({
 export type ChatAnswer = z.infer<typeof ChatAnswer>;
 
 const YES_NO = ["Yes", "No"];
-
-/** The answers to a sign-in question: done, or not now. */
-export const SIGN_IN_CHOICES = ["I signed in", "Not now"];
-/** The longest reason an agent may give for a sign-in. */
-export const MAX_SIGN_IN_REASON_LENGTH = 300;
-
-/**
- * The question ask_to_sign_in puts on a card: the agent's reason in its own words, or a plain request when it
- * gave none, with the connector to sign in to. Throws a sentence for the agent when the reason is too long.
- */
-export function signInQuestion(connector: SignInConnector, reason: unknown): ChatQuestion {
-  const words = typeof reason === "string" ? reason.trim() : "";
-  if (words.length > MAX_SIGN_IN_REASON_LENGTH) throw new Error(`"reason" is too long: keep it to ${MAX_SIGN_IN_REASON_LENGTH} characters.`);
-  return { question: words || `Sign in to ${connector.title}.`, kind: "sign-in", choices: SIGN_IN_CHOICES, multiple: false, connector };
-}
-
-/**
- * What the agent is told after the person added a connector from a sign-in card: its tools reach the agent only
- * after a restart, which Catervas does by itself on a person's computer and at the next waking in the cloud.
- */
-export function addedNote(title: string): string {
-  return `\n${title} is a new connector for you. Its tools reach you after your next start. If you cannot see them yet, tell the person and go on with other work.`;
-}
 
 /**
  * Read the questions an agent gave to ask_in_chat, or throw a sentence that tells the agent what to fix. Each
@@ -181,12 +148,8 @@ export function answerWords(answer: ChatAnswer): string {
 
 /** The message that carries the answers to the agent, as the person's next message in the conversation. */
 export function answersMessage(questions: readonly ChatQuestion[], answers: readonly ChatAnswer[]): string {
-  const one = (question: ChatQuestion, answer: ChatAnswer) =>
-    question.kind === "sign-in" && question.connector
-      ? `Sign in to ${question.connector.title} (connector ${question.connector.name}): ${answerWords(answer)}${
-          question.connector.add && answer.picked[0] === SIGN_IN_CHOICES[0] ? addedNote(question.connector.title) : ""
-        }`
-      : `${question.question}\n${answerWords(answer)}`;
+  const one = (question: ChatQuestion, answer: ChatAnswer) => `${question.question}
+${answerWords(answer)}`;
   if (questions.length === 1) return one(questions[0]!, answers[0]!);
   return questions.map((question, index) => one(question, answers[index]!)).join("\n\n");
 }
@@ -197,9 +160,6 @@ export function answersMessage(questions: readonly ChatQuestion[], answers: read
  */
 export function questionsInWords(questions: readonly ChatQuestion[], strong: (words: string) => string): string {
   const lines = questions.map((question) => {
-    if (question.kind === "sign-in" && question.connector) {
-      return `${strong(`Sign in to ${question.connector.title}:`)} ${question.question}\nPress Sign in on the card in Catervas, then answer here.`;
-    }
     const choices =
       question.kind === "yes-no" ? "Yes or no"
       : question.kind === "text" ? "In your own words"

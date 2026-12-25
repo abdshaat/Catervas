@@ -122,27 +122,6 @@ describe("an approval's answer", () => {
   });
 });
 
-describe("a change to a connection", () => {
-  it("keeps who made it, newest first", async () => {
-    const shelf = await owner.call<{ id: string }>("POST", "/api/connectors", {
-      kind: "stdio",
-      name: "notes",
-      command: "notes-mcp",
-    });
-    await owner.call("POST", `/api/groups/${shared.id}/connectors`, { connectorId: shelf.id });
-    await owner.call("DELETE", `/api/groups/${shared.id}/connectors/notes`);
-    const changes = await omar.call<{ connector: string; change: string; personId: string; name: string }[]>("GET", `/api/groups/${shared.id}/connection-changes`);
-    expect(changes.map((each) => [each.connector, each.change, each.name])).toEqual([
-      ["notes", "removed", "Owner"],
-      ["notes", "added", "Owner"],
-    ]);
-    // A change that was refused is not kept.
-    await omar.call("POST", `/api/groups/${shared.id}/connectors`, { connectorId: shelf.id }).catch(() => undefined);
-    expect(await owner.call<unknown[]>("GET", `/api/groups/${shared.id}/connection-changes`)).toHaveLength(2);
-    expect(await owner.call("GET", `/api/agents/${builder.id}/connection-changes`)).toEqual([]);
-  });
-});
-
 describe("the briefing on a workspace's people", () => {
   it("comes in the first message of each conversation, as the people are at that moment", async () => {
     const first = await omar.newSession(builder.id);

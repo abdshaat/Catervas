@@ -3,16 +3,16 @@ import { describe, expect, it } from "vitest";
 import { EVERYTHING_OFFERED } from "@catervas/core";
 import { sidebarPlaces } from "../src/Sidebar";
 import type { WorkspaceItemSummary } from "@catervas/daemon";
-import { artifactsDashboard, changedByWords, pagesDashboard, RECENT_COUNT } from "../src/pagesDashboardLogic";
+import { artifactsDashboard, changedByWords, RECENT_COUNT } from "../src/pagesDashboardLogic";
 import { placeOf } from "../src/space";
 
 const page = (id: string, name: string, updatedAt: number, more: Partial<WorkspaceItemSummary> = {}): WorkspaceItemSummary =>
   ({ id, kind: "page", name, path: name, createdAt: 0, updatedAt, updatedBy: null, ...more }) as WorkspaceItemSummary;
 const agents = new Map([["ag_1", "Rae"]]);
-const base = { pins: [], agentNames: agents, myPersonId: "me", query: "", changedBy: "anyone" as const };
+const base = { pins: [], agentNames: agents, myPersonId: "me", query: "", kind: "page" as const };
 
 // Until 2026-11-23 the Pages place opened the workspace's list of every kind of file, with only names.
-describe("the Pages dashboard", () => {
+describe("the pages of the Artifacts place", () => {
   const items = [
     page("p1", "Plan", 10),
     page("p2", "Design", 30, { path: "Plan/Design", updatedBy: "ag_1" }),
@@ -21,25 +21,23 @@ describe("the Pages dashboard", () => {
   ];
 
   it("lists only pages, newest change first, with who changed each last", () => {
-    const view = pagesDashboard(items, base);
+    const view = artifactsDashboard(items, base);
     expect(view.all.map((entry) => entry.page.id)).toEqual(["p2", "p3", "p1"]);
     expect(view.all.map((entry) => entry.changedBy)).toEqual(["Rae", "Bo", "You"]);
     expect(view.total).toBe(3);
   });
 
   it("puts pinned pages first, in the order pinned, and shows the most recent as cards", () => {
-    const view = pagesDashboard(items, { ...base, pins: [{ kind: "item", id: "p1" }, { kind: "item", id: "s1" }, { kind: "link", url: "https://x.test/", label: "x" }] });
+    const view = artifactsDashboard(items, { ...base, pins: [{ kind: "item", id: "p1" }, { kind: "item", id: "s1" }, { kind: "link", url: "https://x.test/", label: "x" }] });
     expect(view.pinned.map((entry) => entry.page.id)).toEqual(["p1"]);
     expect(view.recent.length).toBeLessThanOrEqual(RECENT_COUNT);
   });
 
-  it("searches names, the pages a page sits inside and who changed it, and narrows to agents or people", () => {
-    expect(pagesDashboard(items, { ...base, query: "plan" }).all.map((entry) => entry.page.id)).toEqual(["p2", "p1"]);
-    expect(pagesDashboard(items, { ...base, query: "bo" }).all.map((entry) => entry.page.id)).toEqual(["p3"]);
-    expect(pagesDashboard(items, { ...base, changedBy: "agents" }).all.map((entry) => entry.page.id)).toEqual(["p2"]);
-    expect(pagesDashboard(items, { ...base, changedBy: "people" }).all.map((entry) => entry.page.id)).toEqual(["p3", "p1"]);
+  it("searches names, the pages a page sits inside and who changed it", () => {
+    expect(artifactsDashboard(items, { ...base, query: "plan" }).all.map((entry) => entry.page.id)).toEqual(["p2", "p1"]);
+    expect(artifactsDashboard(items, { ...base, query: "bo" }).all.map((entry) => entry.page.id)).toEqual(["p3"]);
     // While searching, the cards would only repeat the list.
-    expect(pagesDashboard(items, { ...base, query: "plan", pins: [{ kind: "item", id: "p1" }] }).pinned).toEqual([]);
+    expect(artifactsDashboard(items, { ...base, query: "plan", pins: [{ kind: "item", id: "p1" }] }).pinned).toEqual([]);
   });
 
   it("says You for the person's own change and names an agent no longer listed plainly", () => {
@@ -66,7 +64,7 @@ describe("the Artifacts place", () => {
     page("p3", "Colours", 40, { path: "Brand/Colours", parentId: "dsy_1" }),
     { ...page("s1", "Budget", 60), kind: "spreadsheet" } as unknown as WorkspaceItemSummary,
   ];
-  const options = { pins: [], agentNames: agents, myPersonId: "me", query: "", kind: "all" as const, now: 100 };
+  const options = { pins: [], agentNames: agents, myPersonId: "me", query: "", kind: "all" as const };
 
   it("lists the pages and the design systems together, newest change first, and nothing of another kind", () => {
     const view = artifactsDashboard(items, options);

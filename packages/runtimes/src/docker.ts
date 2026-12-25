@@ -246,7 +246,6 @@ export class DockerRuntime implements RuntimeDriver {
     return `catervas-${agent.id}`;
   }
 
-
   private addressFile(agent: AgentSpec): string {
     return path.join(this.paths(agent).run, "address.json");
   }
@@ -623,7 +622,6 @@ export class DockerRuntime implements RuntimeDriver {
       ...(timedOut && { timedOut }),
     };
   }
-
 
   /**
    * A command line inside the agent's container if it is running, or inside a

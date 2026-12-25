@@ -17,6 +17,13 @@ export class CatervasError extends Error {
  */
 export const WAITS_TO_WAKE = 429;
 
+/** A thread did not open, because other threads use the computer's memory now. It can open when one of them has finished. */
+export class TooLittleMemory extends CatervasError {
+  constructor(message: string) {
+    super(503, message);
+  }
+}
+
 /** Whether an error says that the agent waits for a place to wake (`WAITS_TO_WAKE`). */
 export function waitsToWake(error: unknown): boolean {
   return error instanceof CatervasError && error.status === WAITS_TO_WAKE;

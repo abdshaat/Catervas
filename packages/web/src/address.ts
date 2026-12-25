@@ -1,4 +1,4 @@
-import type { Place } from "./place";
+import { designSectionNamed, type Place } from "./place";
 import type { AgentTab } from "./agentTabs";
 import type { GlobalSection } from "./globalSettingsLogic";
 
@@ -12,7 +12,7 @@ import type { GlobalSection } from "./globalSettingsLogic";
  * | ---------------------------------- | ----------------------------------------------- |
  * | Home (or Welcome, with no agents)  | `/`                                             |
  * | The first-use question             | `/start`                                        |
- * | Waiting on you, Connectors, …      | `/waiting`, `/library`, `/discord`, `/voice`    |
+ * | Waiting on you, Catervas Skills, … | `/waiting`, `/library`, `/discord`, `/voice`    |
  * | Settings and one of its sections   | `/settings`, `/settings/backups`                |
  * | Every agent                        | `/agents`                                       |
  * | An agent, on a tab, in a chat      | `/agents/ag_1`, `/agents/ag_1/skills`, `?conversation=ses_1` |
@@ -32,7 +32,7 @@ import type { GlobalSection } from "./globalSettingsLogic";
  */
 
 const ALONE = new Set(["waiting", "library", "discord", "voice"]);
-const AGENT_TABS = new Set<string>(["chat", "connectors", "claude-connectors", "chatgpt-connectors", "skills", "loops", "terminal", "customize", "jobs"]);
+const AGENT_TABS = new Set<string>(["chat", "claude-connectors", "chatgpt-connectors", "skills", "loops", "terminal", "customize", "jobs"]);
 const SECTIONS = new Set<string>(["appearance", "accounts", "usage", "loops", "backups", "check"]);
 
 const part = (value: string) => encodeURIComponent(value);
@@ -52,7 +52,10 @@ export function addressOf(place: Place): string {
       return `/agents/${part(place.agentId)}${tab}${conversation}`;
     }
     case "groups":
-      if (place.tab === "design-system" && place.designSystem) return `/workspaces/${part(place.groupId)}/design-system/${part(place.designSystem)}`;
+      if (place.tab === "design-system" && place.designSystem) {
+        const section = place.designSection ? `/${part(place.designSection)}${place.designItem ? `/${part(place.designItem)}` : ""}` : "";
+        return `/workspaces/${part(place.groupId)}/design-system/${part(place.designSystem)}${section}`;
+      }
       return `/workspaces/${part(place.groupId)}${place.tab === "overview" ? "" : `/${part(place.tab)}`}`;
     case "item":
       return `/workspaces/${part(place.groupId)}/items/${part(place.itemId)}`;
@@ -97,7 +100,14 @@ export function placeAt(pathname: string, search = ""): Place | null {
     if (parts.length === 2) return { page: "groups", groupId: second!, tab: "overview" };
     if (parts.length === 3) return third === "deleted" ? { page: "deleted", groupId: second! } : { page: "groups", groupId: second!, tab: third! };
     if (parts.length === 4 && third === "items") return { page: "item", groupId: second!, itemId: fourth! };
-    if (parts.length === 4 && third === "design-system") return { page: "groups", groupId: second!, tab: "design-system", designSystem: fourth! };
+    if (third === "design-system" && parts.length <= 6) {
+      const system = { page: "groups" as const, groupId: second!, tab: "design-system", designSystem: fourth! };
+      const section = designSectionNamed(parts[4]);
+      if (section) return { ...system, designSection: section, ...(parts[5] !== undefined && { designItem: parts[5] }) };
+      // A mistyped section opens the design system. With an item after it, the address is another page's, such as the
+      // tab of one mockup alone (mockupAddress.ts).
+      return parts.length <= 5 ? system : null;
+    }
     return null;
   }
   return null;

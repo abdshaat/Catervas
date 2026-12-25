@@ -6,7 +6,7 @@ export interface StartOptions {
   protocol: "acp";
   /** The agent's events continue from this number. */
   startSeq: number;
-  /** The agent's connectors, with their secret values filled in. */
+  /** Catervas's own tools for the agent, with their secret values filled in. */
   mcpServers: McpServerSpec[];
   /** The note that tells the harness it runs under Catervas, for a harness that takes it as a system prompt. */
   systemPrompt?: string;

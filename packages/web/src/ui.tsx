@@ -583,7 +583,6 @@ export function PageHeader({
   );
 }
 
-
 const THEMES: { id: ThemeChoice; label: string; icon: ReactNode }[] = [
   { id: "dark", label: "Dark", icon: <Moon size={14} aria-hidden /> },
   { id: "light", label: "Light", icon: <Sun size={14} aria-hidden /> },

@@ -21,7 +21,6 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | Anything, in a conversation | A request in the thread, with `add_request`, settled with `settle_request` |
 | Work on a schedule | A job, with `create_job` |
 | A decision that only the person can make | `ask_the_person` on Waiting on you, or `ask_in_chat` in the open chat |
-| A sign-in to a connector that the agent holds, or a new service from Catervas Skills & Connectors that needs no key | `ask_to_sign_in`, a **Sign in** button in the open chat |
 
 ## catervas-workspace
 
@@ -34,7 +33,6 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `report_goal` | Reports how the goal stands: done, blocked or still in work. |
 | `ask_the_person` | Asks the person one question, decision or task. It waits in the thread that asked it, on Waiting on you and in the chat. |
 | `ask_in_chat` | Asks the person one to four short questions as a card in the open chat. |
-| `ask_to_sign_in` | Asks the person to sign in to one of the agent's connectors, as a card with a **Sign in** button in the open chat. For a service from Catervas Skills & Connectors that the agent does not have yet, and that needs no key, the button is **Add and sign in**: it gives the agent the service, then opens the sign-in page. The agent can use the new service after its next start. |
 | `give_file` | Gives the person a file from the project folder, with a download button in the chat. |
 
 ### Documents and design systems
@@ -51,7 +49,7 @@ Documents (the pages of the Artifacts place) and design systems are both artifac
 | `rename_artifact` | Gives a document or a design system a new name. |
 | `move_artifact` | Puts an artifact inside another artifact, or at the top level. A document can sit inside a design system, and a design system inside a document. |
 | `delete_artifact` | Puts a document or a design system in the Deleted list, with everything inside it. With `restore`, it brings one back. |
-| `artifact_versions` | Lists, reads or brings back the earlier versions of a document. Design systems have no versions yet. |
+| `artifact_versions` | Lists, reads or brings back the earlier versions of a document, or of one item of a design system. It also brings back an item that someone deleted. |
 
 ### Other tools for documents
 
@@ -60,7 +58,7 @@ Documents (the pages of the Artifacts place) and design systems are both artifac
 | `search_pages` | Finds the documents and design systems that hold given words, best first. |
 | `export_page` | Makes a Word file or a PDF file of one document, and gives it to the person with a download button in the chat. |
 | `show_in_chat` | Shows a document as a card in the open chat. |
-| `add_skill` | Puts a skill that the agent made in Catervas Skills & Connectors, with all its files. It gives the skill to no agent, and it never replaces a skill that is there already. |
+| `add_skill` | Puts a skill that the agent made in Catervas Skills, with all its files. It gives the skill to no agent, and it never replaces a skill that is there already. |
 | `add_knowledge` | Writes down a fact about the workspace or its people, such as where something is, in a guide of the Context center. A lesson about a project's code goes to `propose_context_change` instead. |
 | `list_guides` | Lists the guides of the [Context center](./context-center.md#guides): the pages for agents, with the first line of each and whether it is append-only. |
 | `create_guide` | Makes a guide: a page for agents, such as rules, a code map, a runbook or a decision log. It can be append-only. |

@@ -112,7 +112,7 @@ Agents that run on your computer share its network. So if two agents each start 
 
 ### Catervas shows steps instead of signing in
 
-catervas.com is not ready yet to sign you in to that service. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
+catervas.com is not ready to sign you in to GitHub. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to GitHub and email](/guide/own-apps).
 
 ### "Catervas could not reach catervas.com to renew this sign-in"
 
@@ -124,7 +124,7 @@ catervas.com answered but did not renew the sign-in. The message gives the reaso
 
 ### "Usage limit reached: the model refuses more work for now"
 
-Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Send your message again after that time. If your plan pays for extra usage, the agent goes on working and you do not see this message.
+Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Catervas continues the conversation by itself after that time. If you switched **Continue after a limit** off, send your message again. If your plan pays for extra usage, the agent goes on working and you do not see this message.
 
 Claude Code can also say "You've hit your 5-hour limit", with the time of the reset on your computer's clock. Catervas takes both messages for a limit. If the agent's Model center has another key that it can use, the agent moves to it and sends your message again. See [The order, and what happens at a limit](/guide/signing-in#the-order-and-what-happens-at-a-limit).
 
@@ -138,7 +138,7 @@ Catervas limits how often it calls each service, so that one agent cannot use al
 
 ### "Catervas has started … GitHub sign-ins"
 
-GitHub allows Catervas's app only a few sign-ins an hour, for all users together. So each copy of Catervas starts at most 3 sign-ins an hour and 5 a day. Wait until the time that the message gives. Or use an app of your own with GitHub under **Settings › Your own apps**.
+GitHub allows Catervas's app only a few sign-ins an hour, for all users together. So each copy of Catervas starts at most 3 sign-ins an hour and 5 a day. Wait until the time that the message gives. Or use an app of your own with GitHub under **Settings › Accounts › Your own app**.
 
 ### "That does not look like a … Client ID"
 

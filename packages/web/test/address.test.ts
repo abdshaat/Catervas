@@ -27,6 +27,9 @@ const places: [Place, string][] = [
   [{ page: "groups", groupId: "grp_1", tab: "pages" }, "/workspaces/grp_1/pages"],
   [{ page: "groups", groupId: "grp_1", tab: "design-system" }, "/workspaces/grp_1/design-system"],
   [{ page: "groups", groupId: "grp_1", tab: "design-system", designSystem: "dsy_1" }, "/workspaces/grp_1/design-system/dsy_1"],
+  // A section of a design system, and one item of it, have addresses of their own (25 December 2026).
+  [{ page: "groups", groupId: "grp_1", tab: "design-system", designSystem: "dsy_1", designSection: "colours" }, "/workspaces/grp_1/design-system/dsy_1/colours"],
+  [{ page: "groups", groupId: "grp_1", tab: "design-system", designSystem: "dsy_1", designSection: "components", designItem: "dse_1" }, "/workspaces/grp_1/design-system/dsy_1/components/dse_1"],
   [{ page: "item", groupId: "grp_1", itemId: "page_1" }, "/workspaces/grp_1/items/page_1"],
   [{ page: "deleted", groupId: "grp_1" }, "/workspaces/grp_1/deleted"],
 ];
@@ -148,6 +151,20 @@ describe("what the dashboard shows is the place in the address", () => {
     // Spreadsheets, whiteboards and folders left Catervas in December 2026.
     expect(placeToOpen(placeAt("/workspaces/grp_1/files"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
     expect(placeToOpen(placeAt("/workspaces/grp_1/whiteboards"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
+  });
+
+  it("opens a section and an item of a design system, and the overview where the address names no section it has", () => {
+    const withSystem = { ...known, groups: [{ ...group, items: [{ id: "dsy_1", kind: "design_system" }] }] };
+    const open = (href: string) => placeToOpen(placeAt(href), withSystem as never);
+    const system = { page: "groups", selectedGroupId: "grp_1", workspaceTab: "design-system", openDesignSystem: "dsy_1" };
+    expect(open("/workspaces/grp_1/design-system/dsy_1/colours")).toEqual({ ...system, designSection: "colours" });
+    expect(open("/workspaces/grp_1/design-system/dsy_1/mockups/dse_1")).toEqual({ ...system, designSection: "mockups", designItem: "dse_1" });
+    expect(open("/workspaces/grp_1/design-system/dsy_1/nonsense")).toEqual(system);
+    // The tab of one mockup alone is not a place of the dashboard (mockupAddress.ts).
+    expect(placeAt("/workspaces/grp_1/design-system/dsy_1/mockup/dse_1")).toBeNull();
+    expect(addressOf(shownPlace(shown({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "design-system", openDesignSystem: "dsy_1", designSection: "strokes", designItem: "dse_2" }))!)).toBe("/workspaces/grp_1/design-system/dsy_1/strokes/dse_2");
+    // The overview is what a design system opens on, so its address stays short.
+    expect(addressOf(shownPlace(shown({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "design-system", openDesignSystem: "dsy_1", designSection: "overview", designItem: null }))!)).toBe("/workspaces/grp_1/design-system/dsy_1");
   });
 
   it("opens the Artifacts place, or the same design system, from the addresses of the Pages and Design System places (19 December 2026)", () => {

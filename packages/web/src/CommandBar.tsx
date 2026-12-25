@@ -1,6 +1,5 @@
-import { FileText, MessageSquare, MessagesSquare, Moon, Play, Search, Settings as SettingsIcon, Settings2, Square, Sun, Layers, Mic, RotateCw, UserCheck } from "lucide-react";
+import { FileText, MessageSquare, MessagesSquare, Moon, Play, Search, Settings as SettingsIcon, Settings2, Square, Sun, Layers, Mic, RotateCw } from "lucide-react";
 import type { PageTextHit } from "@catervas/daemon";
-import { chatAgentsIn } from "./goal";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { itemHits, matchesQuery, type ItemSection } from "./itemSearch";
 import { PageMark } from "./PageMark";
@@ -10,7 +9,7 @@ import { setThemeChoice, useThemeChoice } from "./theme";
 import { Seal, StatusDot, statusOf } from "./ui";
 import { artifactsOf, guidesOf } from "./workspaceItems";
 import { openDirectory } from "./Directory";
-import { ArtifactsSymbol, BoardSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, WaitingSymbol } from "./placeSymbols";
+import { ArtifactsSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, WaitingSymbol } from "./placeSymbols";
 import { commandRank, commandScope, newThingTitle, PAGE_TEXT_MIN_LETTERS, pagesFoundInside } from "./commandActions";
 import { openPlace } from "./Shell";
 import { agentsOn, LOOSE_SPACE } from "./space";
@@ -46,8 +45,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
   const here = scope.kind === "workspace" ? scope.groupId : null;
   const space = scope.kind === "workspace" ? scope.groupId : scope.kind === "loose" ? LOOSE_SPACE : null;
   const hereName = here === null ? undefined : state.groups.find((group) => group.id === here)?.name;
-  // The workspace's pages whose text holds the words, read from Catervas a moment after the typing stops
-  // (card kcard_c288074ce2).
+  // The workspace's pages whose text holds the words, read from Catervas a moment after the typing stops.
   const [pageHits, setPageHits] = useState<{ words: string; pages: PageTextHit[] }>({ words: "", pages: [] });
   useEffect(() => {
     const words = query.trim();
@@ -143,8 +141,8 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       { id: "voice", label: "Voice typing", icon: <Mic size={15} />, section: "Go to", run: () => store.showPage("voice") },
       {
         id: "library",
-        label: "Catervas Skills & Connectors",
-        also: "library connectors skills mcp",
+        label: "Catervas Skills",
+        also: "library skills",
         icon: <LibrarySymbol size={15} />,
         section: "Go to",
         run: openDirectory,

@@ -28,7 +28,7 @@ Containers still share your computer's operating system kernel. As a result, a c
 
 | Risk | On this computer | In a container |
 | --- | --- | --- |
-| One agent's connectors, skills or GitHub sign-in appearing in another | Prevented | Prevented |
+| One agent's connections, skills or GitHub sign-in appearing in another | Prevented | Prevented |
 | One agent's settings or memory leaking into another by accident | Prevented | Prevented |
 | An agent reading Catervas's saved keys, or another agent's secrets, on purpose | Not prevented | Prevented |
 | An agent reading your personal files | Not prevented | Prevented, except folders you share with it |

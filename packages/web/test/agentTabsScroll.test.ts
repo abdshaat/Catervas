@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
 
 describe("the tabs of an agent's page", () => {
-  for (const file of ["AgentConnectors.tsx", "Skills.tsx", "LoopsView.tsx"]) {
+  for (const file of ["Skills.tsx", "LoopsView.tsx"]) {
     it(`gives ${file} a scrolling area of its own`, () => {
       expect(source(file)).toContain('className="min-h-0 flex-1 overflow-y-auto"');
     });

@@ -178,6 +178,85 @@ describe("a switch pressed while Catervas reads the account", () => {
   });
 });
 
+describe("a connector that the person removed from the list", () => {
+  const AUTH = JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "ada@example.com", subscriptionType: "max" });
+  const server = (name: string, status = "connected") => ({ name: `claude.ai ${name}`, status, scope: "claudeai", config: { type: "claudeai-proxy", id: `srv_${name}`, url: `https://service.example/${name}` } });
+  /** One signed-in agent, whose Claude account holds what `listed` says. */
+  async function signedIn() {
+    const kept = new Map<string, string>();
+    const restart = vi.fn();
+    const at = { listed: [server("Gmail"), server("Notion")] };
+    const host = {
+      hostSetting: (key: string) => kept.get(key) ?? null,
+      setHostSetting: (key: string, value: string) => void kept.set(key, value),
+      run: async (_agent: string, args: string[]) => ({ code: 0, output: args[0] === "auth" ? AUTH : stateOf(at.listed) }),
+      addSource: () => undefined, removeSource: () => null, useSource: () => undefined, source: () => ({ otherKey: false, limitedUntil: null }),
+      changed: () => undefined, restart, elsewhere: () => [],
+    } as unknown as ConstructorParameters<typeof ClaudeConnectors>[0];
+    const claude = new ClaudeConnectors(host);
+    await claude.refresh("a");
+    const names = () => claude.view("a").connectors.map((each) => each.name);
+    const removed = () => claude.view("a").removed.map((each) => each.name);
+    return { claude, at, restart, names, removed, again: () => new ClaudeConnectors(host) };
+  }
+
+  it("is off, leaves the list, and stays away after the next look and a new start of Catervas", async () => {
+    const { claude, restart, names, removed, again } = await signedIn();
+    claude.allow("a", "srv_Gmail", true);
+    restart.mockClear();
+    claude.remove("a", "srv_Gmail");
+    expect(claude.launch("a").servers).toEqual({});
+    expect(restart).toHaveBeenCalledTimes(1);
+    await claude.refresh("a");
+    expect(names()).toEqual(["Notion"]);
+    expect(removed()).toEqual(["Gmail"]);
+    expect(again().view("a").connectors.map((each) => each.name)).toEqual(["Notion"]);
+  });
+
+  it("does not start the agent again when it was off", async () => {
+    const { claude, restart } = await signedIn();
+    claude.remove("a", "srv_Notion");
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it("goes for good when Claude no longer has it, also one that was on", async () => {
+    const { claude, at, names, removed } = await signedIn();
+    claude.allow("a", "srv_Gmail", true);
+    at.listed = [server("Notion")];
+    await claude.refresh("a");
+    expect(names()).toContain("Gmail");
+    claude.remove("a", "srv_Gmail");
+    await claude.refresh("a");
+    expect([names(), removed()]).toEqual([["Notion"], []]);
+  });
+
+  it("comes back off when the person puts it back", async () => {
+    const { claude, names, removed } = await signedIn();
+    claude.allow("a", "srv_Gmail", true);
+    claude.remove("a", "srv_Gmail");
+    claude.putBack("a", "srv_Gmail");
+    expect([names(), removed()]).toEqual([["Gmail", "Notion"], []]);
+    expect(claude.view("a").connectors.some((each) => each.on)).toBe(false);
+  });
+
+  it("comes back on when the person connects it again at claude.ai from this tab", async () => {
+    const { claude, at, removed } = await signedIn();
+    claude.remove("a", "srv_Gmail");
+    at.listed = [server("Gmail", "needs-auth"), server("Notion")];
+    await claude.refresh("a");
+    await claude.choose("a");
+    at.listed = [server("Gmail"), server("Notion")];
+    await claude.refresh("a");
+    expect(removed()).toEqual([]);
+    expect(claude.view("a").connectors.find((each) => each.name === "Gmail")?.on).toBe(true);
+  });
+
+  it("must be one that the account has", async () => {
+    const { claude } = await signedIn();
+    expect(() => claude.remove("a", "srv_Unknown")).toThrow("no such connector");
+  });
+});
+
 // Several restarts of an agent each, on a slow computer.
 describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
   let home: string;
@@ -325,6 +404,20 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     await signedIn(agent);
     await expect(allow(agent.id, "Unknown", true)).rejects.toMatchObject({ status: 404 });
     await expect(allow(agent.id, "Plane", true)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("leave the list of one agent when the person removes them there, and can be put back", async () => {
+    const agent = await make();
+    const other = await make();
+    await signedIn(agent);
+    await signedIn(other);
+    const names = (now: ClaudeConnectorsView) => now.connectors.map((each) => each.name);
+    const without = await client.call<ClaudeConnectorsView>("PUT", `/api/agents/${agent.id}/claude-connectors/removed`, { id: "srv_Plane", removed: true });
+    expect(names(without)).toEqual(["Gmail", "Notion"]);
+    expect(without.removed).toEqual([{ id: "srv_Plane", name: "Plane", service: "Plane", address: null }]);
+    expect(names(await view(other.id))).toContain("Plane");
+    const back = await client.call<ClaudeConnectorsView>("PUT", `/api/agents/${agent.id}/claude-connectors/removed`, { id: "srv_Plane", removed: false });
+    expect(names(back)).toContain("Plane");
   });
 
   it("switches on what the person connects at claude.ai from this agent's tab, and nothing else", async () => {

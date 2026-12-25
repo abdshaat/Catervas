@@ -1,44 +1,83 @@
 # Catervas account
 
-A Catervas account is optional. Catervas works on your computer without one, and no feature that you use today needs one.
+A Catervas account is optional. You can run agents on this computer without an account. You need an account for access from another browser.
 
-With an account, you see your computers in one place. It also prepares email connections with Catervas's own app, in one press. See **Two ways to connect** in [Connectors and skills](/guide/connectors-and-skills#two-ways-to-connect). Without an account, you connect email with an app of your own, by numbered steps. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
+With an account, you see your computers in one place. It also prepares email connections with Catervas's own app, in one press. See **Two ways to connect** in [Connectors and skills](/guide/connectors-and-skills#two-ways-to-connect). Without an account, you connect email with an app of your own, by numbered steps. The same page has the steps.
 
 Your agents, files and chats stay on your computer in both cases.
 
-## Sign in
+## First use
 
-You can sign in from three places:
+Catervas offers an account before project setup. To work only on this computer, select **Continue without an account**. Catervas remembers the choice on this installation, even in a new browser. Before you create a project, select **Sign in to Catervas** on Quick Start. Your project name and first message stay in the tab. After you create a project, you can sign in under **Settings**, **Accounts**, **Catervas account**.
 
-- The page **Welcome to Catervas**. A new Catervas shows it after you press **Set up step by step** on the first page.
-- The row at the foot of the sidebar, which says **Sign in** while you have no account.
-- **Settings**, then **Accounts**, then **Catervas account**.
+## Your main computer
 
-There is one path for a new account and for a known one:
+The first installation that you sign in to becomes your main computer. Your agents run there. Keep that computer awake and Catervas open.
 
-1. Press **Sign in or create an account**. In Settings, the button is **Sign in**. A page of catervas.com opens in a new tab.
-2. Choose Google, Microsoft or GitHub, or enter your email address to receive a code. The page shows only the ways that are open now.
-3. If the page asks, accept the terms.
-4. Check the name of your computer on the page.
-5. Press **Link this computer**.
-6. Return to Catervas.
+1. On the computer that will run your agents, select **Sign in or create an account**.
+2. In the new tab, enter your email address.
+3. Select **Send me a code**.
+4. Enter the eight digits from the email.
+5. Select **Sign in**.
+6. If Catervas asks, read and accept the terms.
+7. Return to Catervas to create your first project.
 
-If you do not want an account, press **Continue without an account** on that page. Catervas does not ask again in that browser, and you can sign in later.
+If the tab does not open, allow new tabs for Catervas and try again.
 
-Sign in on the computer that runs Catervas. If you open the dashboard from another device, it does not offer the sign-in, because the sign-in must return to that computer.
+## Open your dashboard from another device
 
-If the browser is signed in to a different Catervas account, press **Use a different account** on the page of catervas.com.
+1. Open the [Catervas product page](https://catervas.com/products/catervas).
+2. Select **Open dashboard**.
+3. Use the same email address and enter the new code.
 
-Use the same way each time. Catervas does not join two ways to sign in by itself, even when both have the same email address.
+If you see **Connect your main computer**, open Catervas on the computer that will run your agents. Sign in there with the email address on this page. The **Installation guide** opens in a new tab. The dashboard connects automatically.
 
-After the link, the row at the foot of the sidebar shows your name or your email address. Press the row to open **Your account** or **Account settings**. In Settings, **Catervas account** shows your email address and the name of this computer.
+You do not need an installation on the device that you use for remote access. If you installed Catervas there, its sign-in opens the same dashboard in a browser. Your local projects on that device stay separate.
 
-If the tab does not open, your browser possibly blocked it. Allow new tabs for Catervas, then press **Sign in** again.
+The dashboard shows your main computer by name. You can open a thread, send messages and answer questions there. A change to a file affects the copy on your main computer. The browser can display private messages. Select **Sign out** when you finish on a shared device.
+
+If your first visit takes place in a browser, Catervas waits for your first installation. The browser cannot become your main computer.
+
+## Optional passkey
+
+A passkey adds a second check after the email code. Your device uses its screen lock or a security key. You can still work locally without a Catervas account.
+
+1. In the browser dashboard, open **Devices**.
+2. Select **Manage passkey**. Your account opens in another tab.
+3. If Catervas asks, confirm your email again.
+4. Select **Add a passkey** and follow the instructions on your device.
+5. Save the recovery code somewhere separate from this device.
+
+Warning: Keep the recovery code private. You need it and a new email code if you lose your passkey.
+
+On another device, enter your email code and select **Use passkey**. If your passkey lives on your phone, your browser can offer that phone. If you lose the passkey, select **Use recovery code**. This code works once and removes the old passkey. Add a new passkey after recovery.
+
+To return to email codes alone, select **Remove passkey** under **Manage passkey**. Confirm the change with your passkey. A change to passkey protection ends your other browser sessions.
+
+## If the connection stops
+
+- If the main computer is offline, wake it and open Catervas. The dashboard will try again.
+- If the dashboard cannot confirm delivery, check the thread before you repeat a message. **Check delivery** asks the main computer for the result.
+- If the browser loses access, sign in again. To remove another browser, open **Devices** or your account page.
+- If an older installation lacks web access, update it and sign in again on the main computer.
+
+## Replace a main computer
+
+Warning: Check your projects before you replace your main computer. Catervas does not transfer your agents, chats or files.
+
+1. On the new computer, open **Settings**, then **Accounts**.
+2. Under **Catervas account**, select **Use this as my main computer**.
+3. Sign in with a new email code.
+4. Check the computer name.
+5. Select **Use this computer**.
+
+Other browsers need a new sign-in. If you sign out on the main computer, the account keeps that choice. Another computer cannot replace it through ordinary sign-in.
 
 ## What catervas.com keeps
 
 - Your email address, and your name if the way that you signed in gives one. It keeps no photo.
 - The name of each computer that you link, and the public half of a key that identifies it.
+- The name, public keys, sign-in and last connection time of each browser that you use for your dashboard.
 - The name of each [phone](/guide/phone) that you add, and the public half of its key.
 - A count of the email connections that use Catervas's app, and the times of their sign-ins.
 
@@ -52,7 +91,8 @@ Everybody with an account shares Catervas's own email apps at Microsoft and Goog
 
 | What | Limit |
 | --- | --- |
-| Computers linked to one account | 3 |
+| Main computers per account | 1 |
+| Linked computers for email, including older installations | 3 |
 | Email connections of one account | 10 |
 | New email sign-ins of one account | 10 in 24 hours |
 | Renewals of email sign-ins of one account | 300 in 24 hours |

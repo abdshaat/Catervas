@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { personName, type ConnectionChange, type ConnectionChangeKind, type InvitationView, type MemberView, type PersonRecord, type Role } from "@catervas/core";
+import { personName, type InvitationView, type MemberView, type PersonRecord, type Role } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import type { Person } from "./sockets.js";
 import type { Store } from "./store.js";
@@ -79,16 +79,6 @@ export class People extends EventEmitter<{ changed: [groupId: string] }> {
   nameOf(personId: string): string {
     const person = this.person(personId);
     return person ? personName(person) : "Owner";
-  }
-
-  /** Keep who changed a connection, and how. */
-  noteConnectionChange(owner: { groupId: string } | { agentId: string }, connector: string, change: ConnectionChangeKind, personId: string): void {
-    this.store.account.noteConnectionChange(owner, { connector, change, personId, name: this.nameOf(personId), at: Date.now() });
-  }
-
-  /** The changes people made to the connections of a workspace or of an agent, newest first. */
-  connectionChanges(owner: { groupId: string } | { agentId: string }): ConnectionChange[] {
-    return this.store.account.connectionChanges(owner);
   }
 
   private mustExist(groupId: string): void {

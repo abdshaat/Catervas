@@ -146,7 +146,6 @@ function ResizeEdge({ size }: { size: PanelSize }) {
 /** How many of the latest steps show before the earlier ones fold away. */
 const STEPS_SHOWN = 3;
 
-
 /**
  * Whether the panel has anything to show for a conversation: a step, something made, or something used. An empty
  * conversation keeps the whole width for its welcome.
@@ -221,9 +220,7 @@ export function ChatPanel({
       ? plan.steps.map((step, at) => ({ key: at, words: step.text, detail: step.text, state: step.status === "done" ? "done" : step.status === "in_progress" ? "running" : "waiting" }))
       : [];
   const reply = useMemo(() => replyCheckpoints(events, sessionId), [events, sessionId]);
-  // Only the agent's own connectors are named.
-  const own = new Set(agent.connectors.map((connector) => connector.name));
-  const connectors = overview.connectors.filter((name) => own.has(name));
+  const connectors = overview.connectors;
   const web = [
     overview.searches > 0 && `${overview.searches} ${overview.searches === 1 ? "search" : "searches"}`,
     overview.pagesRead > 0 && `${overview.pagesRead} ${overview.pagesRead === 1 ? "page" : "pages"}`,
@@ -296,7 +293,8 @@ export function ChatPanel({
                 value={
                   <span className="flex items-center gap-1" title={connectors.join(", ")}>
                     {connectors.slice(0, 4).map((name) => (
-                      <ServiceLogo key={name} name={name} size={20} />
+                      // A connection of the person's Claude or ChatGPT account is named after the account too, such as "claude-gmail".
+                      <ServiceLogo key={name} name={name.replace(/^(claude|chatgpt)-/, "")} size={20} />
                     ))}
                     {connectors.length > 4 && <span>+{connectors.length - 4}</span>}
                     <span className="sr-only">{connectors.join(", ")}</span>

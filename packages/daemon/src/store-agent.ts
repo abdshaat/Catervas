@@ -29,9 +29,23 @@ const AGENTS_WITH_STOPS = `SELECT agents.*, agent_stops.stopped_by AS stopped_by
   FROM agents LEFT JOIN agent_stops ON agent_stops.agent_id = agents.id
   LEFT JOIN agent_counters ON agent_counters.agent_id = agents.id`;
 
+/**
+ * An agent is read many times for each message, and checking its setup took most of that time. A setup that was
+ * checked before is only read, and each reader still gets a copy of its own.
+ */
+const checkedSpecs = new Map<string, string>();
+function readSpec(text: string): AgentSpec {
+  const checked = checkedSpecs.get(text);
+  if (checked !== undefined) return JSON.parse(checked) as AgentSpec;
+  const spec = AgentSpec.parse(JSON.parse(text));
+  if (checkedSpecs.size >= 200) checkedSpecs.delete(checkedSpecs.keys().next().value!);
+  checkedSpecs.set(text, JSON.stringify(spec));
+  return spec;
+}
+
 function toAgent(row: AgentRow): AgentRecord {
   return {
-    spec: AgentSpec.parse(JSON.parse(row.spec)),
+    spec: readSpec(row.spec),
     state: row.state as AgentState,
     error: row.error,
     epoch: row.epoch,
@@ -442,13 +456,6 @@ export class AgentData {
     return row ? toThreadRequest(row) : null;
   }
 
-  /** Every request of the agent with a pull request that is not merged or closed yet, for the check with GitHub. */
-  threadRequestsWithOpenPullRequests(agentId: string): ThreadRequest[] {
-    return this.threadRequests(agentId).filter(
-      (request) => request.code && request.state !== "closed" && request.state !== "settled" && request.pullRequests.some((pull) => pull.state === "open" || pull.state === "draft"),
-    );
-  }
-
   insertThreadRequest(request: ThreadRequest): void {
     this.db
       .prepare(
@@ -496,18 +503,22 @@ export class AgentData {
          LEFT JOIN thread_marks m ON m.agent_id = k.agent_id AND m.session_id = k.session_id
          LEFT JOIN thread_settles s ON s.agent_id = k.agent_id AND s.session_id = k.session_id`,
       )
-      .get(agentId, sessionId) as
-      | { person_at: number | null; handled_at: number | null; nudges: number | null; before_threads: number | null; from_agent: string | null; from_session: string | null; reported: number | null; settled_at: number | null }
-      | undefined;
-    return {
-      personAt: row?.person_at ?? 0,
-      handledAt: row?.handled_at ?? 0,
-      nudges: row?.nudges ?? 0,
-      beforeThreads: row?.before_threads === 1,
-      from: row?.from_agent && row.from_session ? { agentId: row.from_agent, sessionId: row.from_session } : null,
-      reported: row?.reported === 1,
-      personSettledAt: row?.settled_at ?? 0,
-    };
+      .get(agentId, sessionId) as MarksRow | undefined;
+    return toMarks(row);
+  }
+
+  /** The marks of every conversation of an agent that has any, in one read, for a list of all its threads. */
+  allThreadMarks(agentId: string): Map<string, ThreadMarks> {
+    const rows = this.db
+      .prepare(
+        `SELECT s.id, m.person_at, m.handled_at, m.nudges, m.before_threads, m.from_agent, m.from_session, m.reported, t.settled_at
+         FROM sessions s
+         LEFT JOIN thread_marks m ON m.agent_id = s.agent_id AND m.session_id = s.id
+         LEFT JOIN thread_settles t ON t.agent_id = s.agent_id AND t.session_id = s.id
+         WHERE s.agent_id = ?`,
+      )
+      .all(agentId) as (MarksRow & { id: string })[];
+    return new Map(rows.map((row) => [row.id, toMarks(row)]));
   }
 
   setThreadMarks(agentId: string, sessionId: string, marks: Partial<ThreadMarks>): void {
@@ -601,13 +612,6 @@ export class AgentData {
     this.db
       .prepare(`UPDATE sessions SET epoch = ? WHERE agent_id = ? AND id = ?`)
       .run(epoch, agentId, id);
-  }
-
-  /** A conversation opened afresh in the harness, under the same id of Catervas's own, in this run of the agent. */
-  setSessionHarness(agentId: string, id: string, harnessSessionId: string, epoch: number): void {
-    this.db
-      .prepare(`UPDATE sessions SET harness_session_id = ?, epoch = ? WHERE agent_id = ? AND id = ?`)
-      .run(harnessSessionId, epoch, agentId, id);
   }
 
   /** Returns false when an event with this number is already stored. */
@@ -800,12 +804,11 @@ export class AgentData {
     ).map(toEvent);
   }
 
-
   /** The conversation in which an agent talks to one teammate, or to the team in general when the peer is empty. */
   /**
    * Take a conversation's running total of what its model use cost, as its program just reported it, and answer the
    * part that is new since the last report. A total below the last one means the program started counting again, as
-   * after a restart, so the whole total is new (card kcard_b5862c31bc).
+   * after a restart, so the whole total is new.
    */
   takeSessionCost(agentId: string, sessionId: string, total: number): number {
     const row = this.db.prepare(`SELECT total FROM session_costs WHERE agent_id = ? AND session_id = ?`).get(agentId, sessionId) as { total: number } | undefined;
@@ -932,6 +935,23 @@ export class AgentData {
     return row ? toEvent(row) : null;
   }
 
+  /** The number of the last reply started in a conversation, or 0 when none was. */
+  lastTurnStart(agentId: string, sessionId: string): number {
+    const row = this.db
+      .prepare(`SELECT seq FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND type = 'turn.start' ORDER BY seq DESC LIMIT 1`)
+      .get(agentId, sessionId) as { seq: number } | undefined;
+    return row?.seq ?? 0;
+  }
+
+  /** Whether the agent used a tool in the last reply started in a conversation, which is a sign that it worked. */
+  usedToolInLastTurn(agentId: string, sessionId: string): boolean {
+    return (
+      this.db
+        .prepare(`SELECT 1 FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND type = 'tool.call' AND seq > ? LIMIT 1`)
+        .get(agentId, sessionId, this.lastTurnStart(agentId, sessionId)) !== undefined
+    );
+  }
+
   setTeamConversation(agentId: string, peerId: string, sessionId: string): void {
     this.db
       .prepare(
@@ -1041,7 +1061,6 @@ export class AgentData {
     return (this.db.prepare(`SELECT owner_id FROM agents WHERE id = ?`).get(agentId) as { owner_id: string } | undefined)?.owner_id;
   }
 
-
   // ---- team messages the agent accepted ----------------------------------
 
   /** Of these team messages, the ones the agent has already accepted, each with the conversation it went into. */
@@ -1085,6 +1104,29 @@ export interface ThreadMarks {
   reported: boolean;
   /** When the person settled the thread by hand from Waiting on you, or zero. Their next message sets it to zero again. */
   personSettledAt: number;
+}
+
+interface MarksRow {
+  person_at: number | null;
+  handled_at: number | null;
+  nudges: number | null;
+  before_threads: number | null;
+  from_agent: string | null;
+  from_session: string | null;
+  reported: number | null;
+  settled_at: number | null;
+}
+
+function toMarks(row: MarksRow | undefined): ThreadMarks {
+  return {
+    personAt: row?.person_at ?? 0,
+    handledAt: row?.handled_at ?? 0,
+    nudges: row?.nudges ?? 0,
+    beforeThreads: row?.before_threads === 1,
+    from: row?.from_agent && row.from_session ? { agentId: row.from_agent, sessionId: row.from_session } : null,
+    reported: row?.reported === 1,
+    personSettledAt: row?.settled_at ?? 0,
+  };
 }
 
 interface ThreadRequestRow {

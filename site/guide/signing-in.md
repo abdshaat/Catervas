@@ -66,6 +66,10 @@ A key at its limit rests until the time when the maker said that its limit reset
 
 **Continue after a limit** starts on for each agent. Both switches must be on for that agent to resume. If a limit pauses a conversation, Catervas continues the work in that conversation once a suitable key is ready. With **Stop**, Catervas waits for the same key. With **Next in order**, it can use another key. Catervas must run to continue the work.
 
+A paused conversation still waits when you restart the agent, or when Catervas or your computer restarts. If you stop the agent, it stays stopped after the reset. When you start it again, its paused conversations continue. If you do not want a paused conversation to continue, settle it or send it a new message.
+
+If the agent cannot start after the reset, Catervas tries again for about 10 minutes. Then the conversation says why it did not continue. Catervas also stops after three limits in a row if the agent did no work between them.
+
 If you switch **Continue after a limit** off, Catervas cancels pending continuations. Send a message to continue a paused conversation. The switch does not change whether the agent tries the next key immediately.
 
 When a rest ends, the agent goes back to the main key before its next message. You do not need to restart it. An agent never moves to a later key in the order before a message. Only a limit moves it there.

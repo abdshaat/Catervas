@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { LoopView } from "@catervas/daemon";
 import { agentTabsFor } from "../src/agentTabs";
-import { answered, draftFromTemplate, fillTemplate, templateAnswers, draftOfLoop, emptyLoop, hoursText, limitsOf, loopRunLine, loopStateWords, loopToSave, roundLinks, sameLoopDraft, workedWords } from "../src/loops";
+import { forgetLoop, keepLoop, loopDraftKey, readKeptLoop } from "../src/loopDrafts";
+import { answered, draftFromTemplate, fillTemplate, templateAnswers, copyOfLoop, draftOfLoop, emptyLoop, hoursText, limitPart, limitsOf, loopOrder, loopRunLine, loopStateWords, loopToSave, roundLinks, sameLoopDraft, workedWords } from "../src/loops";
 
 const loop = (more: Partial<LoopView> = {}): LoopView => ({
   id: "w_1",
@@ -18,6 +19,7 @@ const loop = (more: Partial<LoopView> = {}): LoopView => ({
   state: "stopped",
   run: null,
   last: null,
+  updatedAt: 0,
   version: 1,
   ...more,
 });
@@ -32,6 +34,7 @@ const run = (more: Partial<NonNullable<LoopView["run"]>> = {}): NonNullable<Loop
   endedAt: null,
   stopAfterRound: false,
   waitingFor: null,
+  until: { round: 20, workMs: 120 * 60_000 },
   lastSummary: "Moved card 12 to Done.",
   sessionId: "ses_1",
   rounds: [],
@@ -40,7 +43,7 @@ const run = (more: Partial<NonNullable<LoopView["run"]>> = {}): NonNullable<Loop
 
 describe("the Loops tab", () => {
   it("sits beside Skills where the host offers loops, and nowhere else", () => {
-    expect(agentTabsFor({ group: { id: "g" } }, { loops: true })).toEqual(["chat", "connectors", "skills", "loops", "terminal", "customize"]);
+    expect(agentTabsFor({ group: { id: "g" } }, { loops: true })).toEqual(["chat", "skills", "loops", "terminal", "customize"]);
     expect(agentTabsFor({ group: null }, { loops: true }).at(-1)).toBe("jobs");
     expect(agentTabsFor({ group: { id: "g" } }, { loops: false })).not.toContain("loops");
     expect(agentTabsFor({ group: { id: "g" } })).not.toContain("loops");
@@ -50,9 +53,9 @@ describe("the Loops tab", () => {
     const draft = { ...emptyLoop({ rounds: 20, minutes: 120 }), name: " Board ", work: "Do a card.", goOn: "More?" };
     expect(loopToSave(draft)).toEqual({ save: { name: "Board", work: "Do a card.", goOn: "More?", rounds: null, minutes: null, effort: "agent", conversations: "each" } });
     expect(loopToSave({ ...draft, ownLimits: true, rounds: "5", hours: "1,5" })).toMatchObject({ save: { rounds: 5, minutes: 90 } });
-    expect(loopToSave({ ...draft, goOn: " " })).toEqual({ problem: "Write the yes-or-no question the agent answers after each round." });
-    expect(loopToSave({ ...draft, ownLimits: true, rounds: "0" })).toEqual({ problem: "Rounds must be a whole number from 1 to 500." });
-    expect(limitsOf("3", "25")).toMatchObject({ problem: expect.stringContaining("at most 24") });
+    expect(loopToSave({ ...draft, goOn: " " })).toEqual({ problem: "Write the yes-or-no question the agent answers after each round.", field: "goOn" });
+    expect(loopToSave({ ...draft, ownLimits: true, rounds: "0" })).toEqual({ problem: "Rounds must be a whole number from 1 to 500.", field: "rounds" });
+    expect(limitsOf("3", "25")).toMatchObject({ problem: expect.stringContaining("at most 24"), field: "hours" });
   });
 
   it("shows a loop's own limits, or those of Settings, and notices a change", () => {
@@ -72,19 +75,64 @@ describe("the Loops tab", () => {
     expect(sameLoopDraft(one, { ...one, conversations: "each" })).toBe(false);
   });
 
+  it("lists the loop that goes or waits apart from the others, and those by when they last ran or changed", () => {
+    const old = loop({ id: "old", updatedAt: 1 });
+    const ran = loop({ id: "ran", updatedAt: 1, last: run({ state: "done", endedAt: 50 }) });
+    const fresh = loop({ id: "fresh", updatedAt: 90 });
+    const going = loop({ id: "going", state: "running", run: run() });
+    const ids = (list: LoopView[]) => list.map((each) => each.id);
+    const order = loopOrder([old, ran, fresh, going]);
+    expect(ids(order.going)).toEqual(["going"]);
+    expect(ids(order.others)).toEqual(["fresh", "ran", "old"]);
+    expect(ids(loopOrder([loop({ id: "asks", state: "asking", run: run() }), old]).going)).toEqual(["asks"]);
+  });
+
+  it("says how near a run is to its limit, by its finished rounds or its work, whichever is nearer", () => {
+    expect(limitPart(run({ round: 1, workedMs: 0 }))).toBe(0);
+    expect(limitPart(run({ round: 11, workedMs: 0 }))).toBe(0.5);
+    expect(limitPart(run({ round: 2, workedMs: 90 * 60_000 }))).toBe(0.75);
+    expect(limitPart(run({ round: 2, workedMs: 900 * 60_000 }))).toBe(1);
+  });
+
+  it("copies a loop under a name of its own, within the longest name a loop can have", () => {
+    expect(copyOfLoop(loop({ conversations: "one" }))).toMatchObject({ name: "Clear the board (copy)", work: "Do the most urgent card.", conversations: "one" });
+    expect(copyOfLoop(loop({ name: "x".repeat(80) })).name).toHaveLength(80);
+  });
+
+  it("keeps the unsaved words of a loop with the version they came from, until they are saved or put back", () => {
+    const kept = new Map<string, string>();
+    const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) };
+    const key = loopDraftKey("ag_1", "w_1");
+    const base = draftOfLoop(loop());
+    const draft = { ...base, work: "Do the oldest card." };
+    keepLoop(key, base, { draft, version: 4 }, storage);
+    expect(readKeptLoop(key, storage)).toEqual({ draft, version: 4 });
+    expect(readKeptLoop(loopDraftKey("ag_2", "w_1"), storage)).toBeNull();
+    // The words are the same as the saved ones again, so there is nothing to keep.
+    keepLoop(key, base, { draft: base, version: 4 }, storage);
+    expect(readKeptLoop(key, storage)).toBeNull();
+    keepLoop(key, base, { draft, version: null }, storage);
+    forgetLoop(key, storage);
+    expect(kept.size).toBe(0);
+    // Words of another shape, as an older screen kept them, are not used.
+    keepLoop(key, base, { draft: { name: "x" } as never, version: 1 }, storage);
+    expect(readKeptLoop(key, storage)).toBeNull();
+  });
+
   it("links the newest rounds to their conversations, and none when every round shared one", () => {
     expect(roundLinks(run())).toEqual({ shown: [], hidden: 0 });
     expect(roundLinks(null)).toEqual({ shown: [], hidden: 0 });
-    const rounds = Array.from({ length: 10 }, (_, index) => ({ round: index + 1, sessionId: `ses_${index + 1}` }));
+    const rounds = Array.from({ length: 10 }, (_, index) => ({ round: index + 1, sessionId: `ses_${index + 1}`, summary: `Did ${index + 1}` }));
     const links = roundLinks(run({ rounds }));
     expect(links.hidden).toBe(2);
-    expect(links.shown.map((each) => each.round)).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(links.shown.map((each) => each.round)).toEqual([10, 9, 8, 7, 6, 5, 4, 3]);
+    expect(links.shown[0]!.summary).toBe("Did 10");
   });
 
   it("says in words how a loop stands", () => {
     expect(loopStateWords(loop())).toEqual({ words: "Stopped", tone: "idle" });
     expect(loopRunLine(loop())).toBe("Not run yet. It asks you whether to go on after 20 rounds or 2 hours.");
-    expect(loopRunLine(loop({ state: "running", run: run() }))).toBe("Round 3, 25 minutes of work so far.");
+    expect(loopRunLine(loop({ state: "running", run: run() }))).toBe("Round 3, 25 minutes of work so far. It asks you after round 20 or 2 hours of work.");
     expect(loopStateWords(loop({ state: "running", run: run({ stopAfterRound: true }) })).words).toBe("Stopping after this round");
     const asking = loop({ state: "asking", run: run({ state: "asking", round: 20, waitingFor: "limit" }) });
     expect(loopStateWords(asking).words).toBe("Waiting for you");

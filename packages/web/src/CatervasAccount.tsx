@@ -33,7 +33,7 @@ export function CatervasAccountSection() {
     <Section
       title="Catervas account"
       icon={<CircleUserRound size={15} aria-hidden />}
-      hint={account?.linked ? "This computer uses your Catervas account." : "Optional. An account puts your computers in one place."}
+      hint={account?.dashboard ? "This is your main computer. Your agents run here." : account?.linked ? "This computer uses your Catervas account." : "Optional. An account puts your computers in one place."}
       info="A Catervas account is optional. Your agents, files and chats stay on this computer either way. Each phone that signs in to your account can control the agents on this computer, unless you switch phones off. With an account, you connect Outlook, and later Gmail, with one press, with Catervas's own app and limits for each account. Without an account, you use an app of your own, by numbered steps. Catervas keeps your email address and the name of this computer at catervas.com, and no email."
     >
       {words.problem && (
@@ -68,6 +68,11 @@ export function CatervasAccountSection() {
           </ConfirmButton>
         )}
       </div>
+      {onThisComputer() && !account?.dashboard && (
+        <Button variant="quiet" dense onClick={onSinglePress(() => void store.signInAccount(true))}>
+          Use this as my main computer…
+        </Button>
+      )}
     </Section>
   );
 }
