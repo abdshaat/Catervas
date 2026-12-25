@@ -16,23 +16,27 @@ import { boot, sleep, tempHome, type Client } from "./helpers.js";
 let home: string;
 let client: Client;
 let github: FakeGitHub;
-let group: GroupView;
+/** The agent of the workspace that the evals share, which has no required guide. */
 let agent: AgentView;
 
 const settings = () => ({
   threadContinueMs: 600_000,
   github: { clientId: "Iv23li8L4ohtrjzwxLzk", webUrl: github.origin, apiUrl: github.origin, cloneUrl: github.origin },
 });
-const tool = (sessionId: string, name: string, args: unknown = {}) => client.ask(agent.id, sessionId, `workspace-tool ${name} ${JSON.stringify(args)}`);
-const thread = async () => (await client.newSession(agent.id)).id;
+const toolOf = (who: AgentView, sessionId: string, name: string, args: unknown = {}) => client.ask(who.id, sessionId, `workspace-tool ${name} ${JSON.stringify(args)}`);
+const tool = (sessionId: string, name: string, args: unknown = {}) => toolOf(agent, sessionId, name, args);
+const thread = async (who = agent) => (await client.newSession(who.id)).id;
+async function agentIn(workspace: string): Promise<AgentView> {
+  const group = await client.call<GroupView>("POST", "/api/groups", { name: workspace });
+  return client.createAgent({ groupId: group.id, approvals: "auto-all" });
+}
 
 beforeAll(async () => {
   github = new FakeGitHub();
   await github.start();
   home = tempHome();
   client = await boot(home, undefined, settings());
-  group = await client.call<GroupView>("POST", "/api/groups", { name: "Evals" });
-  agent = await client.createAgent({ name: "ada", groupId: group.id, approvals: "auto-all" });
+  agent = await agentIn("Evals");
 });
 
 afterAll(async () => {
@@ -43,10 +47,17 @@ afterAll(async () => {
 });
 
 describe("a required guide that the thread has read (184 refusals)", () => {
+  // A workspace of its own, because its required guides hold back every change there.
+  let agent: AgentView;
+  const tool = (sessionId: string, name: string, args: unknown = {}) => toolOf(agent, sessionId, name, args);
+  beforeAll(async () => {
+    agent = await agentIn("Rules");
+  });
+
   const rules = (name: string, rule: string) => ({ name, markdown: `Use when: every task\n\n## Rules\n\n- ${rule}` });
 
   it("stays read after the agent, or Catervas itself, starts again", async () => {
-    const id = await thread();
+    const id = await thread(agent);
     await tool(id, "create_guide", rules("Paint rules", "Use blue."));
     await tool(id, "read_artifact", { artifact: "Paint rules" });
     const write = () => tool(id, "create_page", { name: "A receipt" });
@@ -63,7 +74,7 @@ describe("a required guide that the thread has read (184 refusals)", () => {
   });
 
   it("shows only the changed lines when it changed while Catervas was off for the thread", async () => {
-    const [reader, writer] = [await thread(), await thread()];
+    const [reader, writer] = [await thread(agent), await thread(agent)];
     for (const id of [reader, writer]) await tool(id, "read_artifact", { artifact: "Paint rules" });
     await tool(writer, "edit_artifact", { artifact: "Paint rules", find: "- Use blue.", replace: "- Use red." });
     await client.call("POST", `/api/agents/${agent.id}/restart`);
@@ -73,7 +84,7 @@ describe("a required guide that the thread has read (184 refusals)", () => {
   });
 
   it("is forgotten with /compact, which takes its text out of the conversation, also after a restart", async () => {
-    const id = await thread();
+    const id = await thread(agent);
     await tool(id, "read_artifact", { artifact: "Paint rules" });
     await client.ask(agent.id, id, "/compact");
     await client.call("POST", `/api/agents/${agent.id}/restart`);
@@ -81,15 +92,13 @@ describe("a required guide that the thread has read (184 refusals)", () => {
   });
 
   it("is asked for together with every other one that is unread, in one refusal", async () => {
-    const writer = await thread();
+    const writer = await thread(agent);
     await tool(writer, "read_artifact", { artifact: "Paint rules" });
     const other = /page_[a-z0-9]+/.exec(await tool(writer, "create_guide", rules("Brush rules", "Wash it.")))![0];
     const paint = /page_[a-z0-9]+/.exec(await tool(writer, "read_artifact", { artifact: "Paint rules" }))![0];
-    const refused = await tool(await thread(), "create_page", { name: "A fourth receipt" });
+    const refused = await tool(await thread(agent), "create_page", { name: "A fourth receipt" });
     expect(refused).toContain(paint);
     expect(refused).toContain(other);
-    await tool(writer, "read_artifact", { artifact: "Brush rules" });
-    for (const name of ["Brush rules", "Paint rules"]) await tool(writer, "delete_artifact", { artifact: name });
   });
 });
 
