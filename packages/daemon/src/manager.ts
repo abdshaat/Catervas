@@ -103,7 +103,7 @@ import {
   type WorkspaceActivity,
 } from "@catervas/core";
 import type { AgentTerminal, AgentUsage, RunResult, RuntimeDriver } from "@catervas/runtimes";
-import { CatervasError } from "./errors.js";
+import { CatervasError, TooLittleMemory } from "./errors.js";
 import { ActivityNotes } from "./activity-notes.js";
 import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop } from "./attachments.js";
 import { People } from "./people.js";
@@ -198,6 +198,8 @@ const FILE_SKILLS_GIVEN = ".catervas-file-skills";
 const TURN_END_WAIT_MS = 5_000;
 /** How long an agent program has to close a quiet thread. */
 const REST_TIMEOUT_MS = 20_000;
+/** How long a message that nobody would send again waits while other threads use the computer's memory. */
+const MEMORY_WAIT_MS = 60 * 60_000;
 /** How often an agent whose threads start and end replies is told of. */
 const TOLD_EVERY_MS = 100;
 /** How long what GitHub said about a pull request is taken as still true. */
@@ -3314,6 +3316,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           await this.client(agentId).request("session.prompt", { sessionId: session.harnessSessionId, text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" });
         } catch (error) {
           if (this.detaching) return;
+          // Other threads use the memory. The wait stays, and the next look tries again.
+          if (error instanceof TooLittleMemory) return;
           if (this.store.getSession(agentId, sessionId) && this.record(agentId).stoppedBy !== "person") {
             this.limitResumes.clear(sessionId);
             this.append(agentId, sessionId, { type: "error", message: `Catervas could not continue this thread after the limit: ${(error as Error).message}` });
@@ -4444,7 +4448,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!waiting || waiting.length === 0) return;
     this.waitingAnswers.delete(key);
     const text = waiting.map((each) => each.text).join("\n\n");
-    void this.prompt(agentId, sessionId, text, waiting[0]!.by).catch((error: unknown) => {
+    void this.whenMemory(() => this.prompt(agentId, sessionId, text, waiting[0]!.by), () => this.store.getSession(agentId, sessionId) !== null).catch((error: unknown) => {
       this.append(agentId, sessionId, {
         type: "error",
         message: `Your answers could not be sent: ${(error as Error).message} Write them in the chat instead.`,
@@ -5015,7 +5019,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     const live = this.live.get(id);
     if (record.state === "running" && live?.client) {
-      for (const sessionId of live.sessions.keys()) {
+      for (const [sessionId, thread] of [...live.sessions]) {
+        // A thread at rest is not open in the program. It gets the choice when its next message opens it.
+        if (thread !== null) await this.goingToRest.get(`${id}/${thread}`);
+        if (thread !== null && this.store.getSession(id, thread)?.epoch === -record.epoch) continue;
         try {
           const reply = (await live.client.request("session.setOption", {
             sessionId,
@@ -5095,7 +5102,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const session = this.store.getSession(agentId, sessionId);
     if (!session) throw new CatervasError(404, "There is no conversation with that id.");
     // An open thread offers what its own model offers, such as an effort level the agent's model has not.
-    const offered = (session.epoch === record.epoch && this.live.get(agentId)?.threadOptions.get(sessionId)) || record.options;
+    // One at rest shows the same choices as an open one.
+    const offered = (Math.abs(session.epoch) === record.epoch && this.live.get(agentId)?.threadOptions.get(sessionId)) || record.options;
     const option = offered.find((each) => each.id === optionId);
     if (!option || !isThreadOption(option) || !option.choices.some((choice) => choice.value === value)) {
       throw new CatervasError(400, "That choice is not a model or an effort this agent's program offers.");
@@ -5446,6 +5454,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private carryOn(id: string): void {
     const owed = this.store.interruptedTurns(id, "catervas");
+    const epoch = this.store.getAgent(id)?.epoch;
     if (!this.liveState(id).canResume) {
       // The harness would open an empty conversation and not know what task was meant.
       this.store.clearInterrupted(id, { source: "catervas" });
@@ -5459,7 +5468,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         continue;
       }
       // The note is removed when the new turn starts, so a message is written once.
-      this.prompt(id, sessionId, message ?? carryOnAfterStopMessage(false)).catch((error: Error) => {
+      // It waits as long as other threads use the memory, unless something else takes the thread up meanwhile.
+      const still = () => this.store.getAgent(id)?.epoch === epoch && this.store.interruptedTurns(id, "catervas").some((each) => each.sessionId === sessionId);
+      this.whenMemory(() => this.prompt(id, sessionId, message ?? carryOnAfterStopMessage(false)), still).catch((error: Error) => {
         this.store.clearInterrupted(id, { sessionId });
         if (!this.store.getSession(id, sessionId)) return;
         this.append(id, sessionId, {
@@ -5989,6 +6000,23 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     await this.deliverPrompt(agentId, sessionId, text, author, uploads, automatic);
   }
 
+  /**
+   * Send a message that nobody would send again, such as the note to go on after a restart. While other threads use
+   * the computer's memory, it waits and tries again for up to an hour, as long as `still` says that it is wanted.
+   */
+  private async whenMemory(send: () => Promise<void>, still: () => boolean): Promise<void> {
+    const until = Date.now() + MEMORY_WAIT_MS;
+    for (;;) {
+      try {
+        return await send();
+      } catch (error) {
+        if (!(error instanceof TooLittleMemory) || Date.now() >= until) throw error;
+        await new Promise((resolve) => setTimeout(resolve, this.threadRest.times.retryMs).unref());
+        if (this.detaching || !still()) return;
+      }
+    }
+  }
+
   private async deliverPrompt(...message: Parameters<AgentManager["deliverNow"]>): Promise<void> {
     const key = `${message[0]}/${message[1]}`;
     // A thread with a message on its way does not go to rest.
@@ -6051,7 +6079,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         holding = answer?.outcome === "holding";
         return answer?.outcome === "rested";
       })
-      .catch(() => false)
+      .catch((error: Error) => {
+        // No answer in time: the program still closes the thread. The runner lets its next message wait for that end.
+        return !(error instanceof RequestRefused) && !client.isClosed;
+      })
       .then((rested) => {
         if (!rested && this.store.getSession(agentId, sessionId)?.epoch === -record.epoch) {
           this.store.setSessionEpoch(agentId, sessionId, record.epoch);
@@ -6249,9 +6280,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (running && session.epoch === record.epoch) await this.endTurns(agentId, [sessionId]);
     // Note the harness's id before the conversation goes, so that a late reply
     // in it is dropped instead of being kept without a conversation.
-    if (session.epoch === record.epoch) {
+    if (Math.abs(session.epoch) === record.epoch) {
       live.deleted.add(session.harnessSessionId);
       live.sessions.delete(session.harnessSessionId);
+    }
+    // The program closes it as well, which gives its memory back. One that cannot close stays until the agent stops.
+    if (running && session.epoch === record.epoch && live.canRest) {
+      void live.client!.request("session.rest", { sessionId: session.harnessSessionId }, REST_TIMEOUT_MS).catch(() => undefined);
     }
     live.busy.delete(sessionId);
     live.contextSessions.delete(sessionId);
@@ -6575,7 +6610,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         return;
       }
       if (this.store.getAgent(agentId)?.state !== "running") await this.start(agentId);
-      await this.prompt(agentId, sessionId, text, { personId });
+      await this.whenMemory(() => this.prompt(agentId, sessionId, text, { personId }), () => this.store.getSession(agentId, sessionId) !== null);
     } catch (error) {
       this.append(agentId, sessionId, { type: "error", message: `Your answer could not be sent: ${(error as Error).message}` });
     }
@@ -6686,7 +6721,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.waitingAnswers.set(key, [...(this.waitingAnswers.get(key) ?? []), { text }]);
         return;
       }
-      await this.prompt(toAgent, toSession, text);
+      await this.whenMemory(() => this.prompt(toAgent, toSession, text), () => this.store.getSession(toAgent, toSession) !== null);
     })().catch((error: Error) => console.error(`The result of a handed thread could not be given back: ${error.message}`));
   }
 

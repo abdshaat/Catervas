@@ -15,7 +15,7 @@ import path from "node:path";
 // build of the runner does not carry the rest of them.
 import { AcpConnection, HarnessRefusal } from "@catervas/adapters/acp";
 import type { HarnessConnection } from "@catervas/adapters";
-import { ConnectorHost } from "./connector-host.js";
+import { ConnectorHost, connectorEnv } from "./connector-host.js";
 import {
   RUNNER_PROTOCOL_VERSION,
   onLines,
@@ -179,7 +179,7 @@ function firstToGo(pid: number | undefined, score: number): void {
 firstToGo(child.pid, 300);
 
 const connectors = new ConnectorHost({
-  env: launch.env,
+  env: connectorEnv(launch.harnessId, launch.env),
   cwd: launch.cwd,
   logFile: path.join(launch.logDir, "connectors.log"),
   onStart: (pid) => firstToGo(pid, 600),

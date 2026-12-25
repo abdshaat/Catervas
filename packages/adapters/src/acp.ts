@@ -354,6 +354,7 @@ export class AcpConnection implements HarnessConnection {
     force: readonly string[] = [],
   ): Promise<{ sessionId: string; options: HarnessOption[] }> {
     if (!this.canLoad) throw new HarnessRefusal("This harness cannot pick a conversation up again.");
+    await this.goingToClose.get(sessionId)?.catch(() => undefined);
     this.replaying.add(sessionId);
     let result: any;
     try {
@@ -589,15 +590,25 @@ export class AcpConnection implements HarnessConnection {
     const opened = this.opened.get(sessionId);
     const asked = [...this.permissions.values()].some((permission) => permission.sessionId === sessionId);
     // What the program itself left running, such as a command in the background, would stop with the conversation.
-    if (this.prompting.has(sessionId) || asked || this.waiting.list(sessionId).length > 0 || (this.schedules.get(sessionId)?.size ?? 0) > 0) return "busy";
+    if (this.prompting.has(sessionId) || asked || this.waiting.running(sessionId) || (this.schedules.get(sessionId)?.size ?? 0) > 0) return "busy";
     if (gently && opened?.conversation !== undefined && this.connectors?.holds(opened.conversation)) return "holding";
-    await this.request("session/close", { sessionId });
-    this.schedules.delete(sessionId);
-    this.opened.delete(sessionId);
-    this.known.delete(sessionId);
-    if (opened?.conversation !== undefined) this.connectors?.endConversation(opened.conversation);
+    const closing = this.request("session/close", { sessionId }).then(() => {
+      this.schedules.delete(sessionId);
+      this.opened.delete(sessionId);
+      this.known.delete(sessionId);
+      if (opened?.conversation !== undefined) this.connectors?.endConversation(opened.conversation);
+    });
+    this.goingToClose.set(sessionId, closing);
+    try {
+      await closing;
+    } finally {
+      this.goingToClose.delete(sessionId);
+    }
     return "rested";
   }
+
+  /** The conversations that the program closes now. A slow one must not end after it was opened again. */
+  private readonly goingToClose = new Map<string, Promise<void>>();
 
   canSteer(): boolean {
     return this.steering;
@@ -880,6 +891,9 @@ export class AcpConnection implements HarnessConnection {
     const kind = update.sessionUpdate;
     if (kind === "tool_call_update" && claudeCode?.toolResponse !== undefined && typeof claudeCode.parentToolUseId !== "string") {
       this.waiting.toolResult(sessionId, typeof claudeCode.toolName === "string" ? claudeCode.toolName : null, claudeCode.toolResponse, update.rawInput ?? null);
+    } else if (kind === "tool_call_update" && typeof claudeCode?.toolResponse?.backgroundTaskId === "string") {
+      // A subagent started it. The conversation does not wait on it, but it ends when the conversation closes.
+      this.waiting.left(sessionId, claudeCode.toolResponse.backgroundTaskId);
     }
     if (kind === "tool_call_update" && claudeCode?.toolResponse) this.noteSchedule(sessionId, claudeCode.toolName, claudeCode.toolResponse, update.rawInput);
     // A notice that the bridge writes itself (`_meta.claudeCode.kind`: "informational" for a warning of Claude Code,

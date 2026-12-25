@@ -1704,6 +1704,11 @@ async function handle(message) {
       send({ id, result: {} });
       return;
     case "session/set_config_option":
+      // As the real programs: a conversation that is not open takes no choice.
+      if (!openSessions.has(params.sessionId)) {
+        send({ id, error: { code: -32002, message: `Session not found: ${params.sessionId}` } });
+        return;
+      }
       if (params.configId === "model" && denyNextChoice.delete(params.sessionId)) {
         send({ id, result: { configOptions: [] } });
         return;

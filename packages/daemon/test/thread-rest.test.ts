@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { SessionView } from "../src/index.js";
+import type { JobRunView, SessionView } from "../src/index.js";
 import type { Store } from "../src/store.js";
 import { openAbove, REST_TIMES, restBelow, ThreadRest, type Memory, type OpenThread } from "../src/thread-rest.js";
 import { Client, boot, sleep, tempHome } from "./helpers.js";
@@ -103,10 +103,10 @@ describe("a thread at rest", () => {
   let client: Client;
   let memory: Memory;
 
-  async function start(idleMs: number): Promise<void> {
+  async function start(idleMs: number, options: Record<string, unknown> = {}): Promise<void> {
     home = tempHome();
     memory = roomy;
-    client = await boot(home, undefined, { threadRest: { times: { ...REST_TIMES, idleMs, shortIdleMs: 0, everyMs: 30, settleMs: 0, waitMs: 100 }, memory: async () => memory } });
+    client = await boot(home, undefined, { threadRest: { times: { ...REST_TIMES, idleMs, shortIdleMs: 0, everyMs: 30, settleMs: 0, waitMs: 100, retryMs: 50 }, memory: async () => memory }, ...options });
   }
   afterEach(async () => {
     await client.destroyAll();
@@ -164,6 +164,63 @@ describe("a thread at rest", () => {
     await client.call("DELETE", `/api/agents/${agent.id}/sessions/${session.id}`);
     expect(await client.call<SessionView[]>("GET", `/api/agents/${agent.id}/sessions`)).toEqual([]);
   });
+
+  it("takes the agent's new mode at its next message, and does not stop the change for the others", async () => {
+    await start(50);
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    await client.ask(agent.id, session.id, "remember white");
+    await untilRest(agent.id, session.id);
+    const open = await client.newSession(agent.id);
+    await client.call("PUT", `/api/agents/${agent.id}/options/mode`, { value: "ask" });
+    expect(await client.ask(agent.id, open.id, "mode")).toContain("ask");
+    expect(await client.ask(agent.id, session.id, "mode")).toContain("ask");
+  });
+
+  it("takes an effort that only its own model offers", async () => {
+    await start(50);
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    await client.call("PUT", `/api/agents/${agent.id}/sessions/${session.id}/options/model`, { value: "large" });
+    await client.ask(agent.id, session.id, "remember black");
+    await untilRest(agent.id, session.id);
+    const changed = await client.call<SessionView>("PUT", `/api/agents/${agent.id}/sessions/${session.id}/options/effort`, { value: "high" });
+    expect(changed.id).toBe(session.id);
+  });
+
+  it("goes on after a restart when memory comes free, and says no error before", async () => {
+    await start(60_000);
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    await client.prompt(agent.id, session.id, "stream 200 50");
+    await client.waitForEvents(agent.id, (all) => all.some((stored) => stored.event.type === "message.delta" && stored.event.role === "assistant"));
+    memory = none;
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    await sleep(500);
+    const said = (all: Awaited<ReturnType<Client["events"]>>) => all.filter((stored) => stored.event.type === "message.delta" && stored.event.role === "user").length;
+    const waiting = await client.events(agent.id);
+    expect(said(waiting)).toBe(1);
+    expect(waiting.filter((stored) => stored.event.type === "error")).toEqual([]);
+    memory = roomy;
+    await client.waitForEvents(agent.id, (all) => said(all) === 2);
+  });
+
+  it("lets a job's step wait for memory, and then does it", async () => {
+    await start(60_000, { jobs: { limits: { memoryRetryMs: 100 } } });
+    const agent = await client.createAgent({ approvals: "auto-all" });
+    const steps = [{ key: "a", kind: "task", title: "a", instructions: "Do a.\nfake: done well" }];
+    const job = await client.call<{ id: string }>("POST", `/api/agents/${agent.id}/jobs`, { name: "Job", schedule: { days: "every day", time: "12:00" }, steps });
+    const run = async () => (await client.call<JobRunView[]>("GET", `/api/jobs/${job.id}/runs`))[0]!;
+    memory = none;
+    await client.call("POST", `/api/jobs/${job.id}/run`);
+    for (let tries = 0; tries < 200 && !(await run()).reason; tries++) await sleep(25);
+    expect(await run()).toMatchObject({ endedAt: null, reason: expect.stringContaining("free memory") });
+    await sleep(500);
+    expect((await run()).endedAt).toBeNull();
+    memory = roomy;
+    for (let tries = 0; tries < 400 && (await run()).endedAt === null; tries++) await sleep(25);
+    expect(await run()).toMatchObject({ state: "done" });
+  }, 30_000);
 
   it("goes on after Catervas and after the agent start again", async () => {
     await start(50);

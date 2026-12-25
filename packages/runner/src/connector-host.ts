@@ -97,6 +97,27 @@ interface Session {
 const refusal = (id: RpcId, text: string): Message => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }], isError: true } });
 const failure = (id: RpcId | null, message: string, code = -32000): Message => ({ jsonrpc: "2.0", id, error: { code, message } });
 
+/**
+ * What Codex gives to a connector's program of its own surroundings (codex-rs/rmcp-client/src/utils.rs, checked on
+ * 25 December 2026), beside the connector's own settings. The names from COMSPEC on are for Windows.
+ */
+const CODEX_GIVES = new Set(
+  (
+    "HOME LOGNAME PATH SHELL USER __CF_USER_TEXT_ENCODING LANG LC_ALL TERM TMPDIR TZ CODEX_CA_CERTIFICATE SSL_CERT_FILE " +
+    "COMSPEC PATHEXT SYSTEMROOT WINDIR SYSTEMDRIVE USERNAME USERDOMAIN USERPROFILE HOMEDRIVE HOMEPATH PROGRAMFILES PROGRAMFILES(X86) " +
+    "PROGRAMW6432 PROGRAMDATA LOCALAPPDATA APPDATA TEMP TMP POWERSHELL PWSH"
+  ).split(" "),
+);
+
+/**
+ * The surroundings of a connector's program, the same as when the agent program starts it by itself. Codex keeps the
+ * agent's other variables, such as its model key, from connectors. Claude Code gives them all.
+ */
+export function connectorEnv(harnessId: string, env: Record<string, string>): Record<string, string> {
+  if (harnessId !== "codex") return env;
+  return Object.fromEntries(Object.entries(env).filter(([name]) => CODEX_GIVES.has(process.platform === "win32" ? name.toUpperCase() : name)));
+}
+
 export class ConnectorHost {
   private readonly token = randomBytes(24).toString("base64url");
   private readonly connectors = new Map<string, Connector>();
@@ -297,7 +318,7 @@ export class ConnectorHost {
   private async open(connector: Connector, conversation: string | undefined, message: Message, response: http.ServerResponse): Promise<void> {
     // The agent program opened this connection anew, as after it was restarted by itself: the one before is dead.
     for (const other of [...this.sessions.values()]) {
-      if (conversation !== undefined && other.connector === connector && other.conversation === conversation && !other.stream && other.waiting.size === 0) this.end(other);
+      if (conversation !== undefined && other.connector === connector && other.conversation === conversation && !other.stream && [...other.waiting.values()].every((each) => each.response.destroyed)) this.end(other);
     }
     const session: Session = {
       id: randomBytes(18).toString("base64url"),

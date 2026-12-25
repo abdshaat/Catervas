@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
-import { CatervasError } from "./errors.js";
+import { TooLittleMemory } from "./errors.js";
 
 /**
  * Threads that nobody uses give their memory back. An agent program keeps each thread it opened in memory, with a
@@ -33,9 +33,11 @@ export interface RestTimes {
   waitMs: number;
   /** The time a closed thread's programs get to end, before the memory is measured again. */
   settleMs: number;
+  /** When a message that Catervas sends by itself is tried again after it found no memory. */
+  retryMs: number;
 }
 
-export const REST_TIMES: RestTimes = { idleMs: 65 * 60_000, jobIdleMs: 5 * 60_000, shortIdleMs: 20_000, shortHoldingMs: 10 * 60_000, everyMs: 15_000, waitMs: 30_000, settleMs: 400 };
+export const REST_TIMES: RestTimes = { idleMs: 65 * 60_000, jobIdleMs: 5 * 60_000, shortIdleMs: 20_000, shortHoldingMs: 10 * 60_000, everyMs: 15_000, waitMs: 30_000, settleMs: 400, retryMs: 15_000 };
 
 /** Memory of the computer in bytes: all of it, and what programs can still take. */
 export interface Memory {
@@ -79,7 +81,7 @@ export class ThreadRest {
 
   constructor(
     private readonly host: RestHost,
-    private readonly times: RestTimes = REST_TIMES,
+    readonly times: RestTimes = REST_TIMES,
     private readonly memory: () => Promise<Memory | null> = computerMemory,
     private readonly now: () => number = Date.now,
   ) {}
@@ -145,8 +147,7 @@ export class ThreadRest {
       const enough = (memory: Memory) => memory.available >= openAbove(memory.total) + (this.opening - 1) * Math.min(OPENING_BYTES, memory.total / 32);
       while (!(await this.free(enough))) {
         if (this.closed || this.now() >= deadline) {
-          throw new CatervasError(
-            503,
+          throw new TooLittleMemory(
             "This computer has too little free memory to open this thread now, because other threads still work. Your message was not sent. Send it again when a thread has finished, or close other programs.",
           );
         }

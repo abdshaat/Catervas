@@ -3,7 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { McpServerSpec } from "@catervas/core";
-import { ConnectorHost } from "../../runner/src/connector-host.js";
+import { ConnectorHost, connectorEnv } from "../../runner/src/connector-host.js";
 import { isAlive, sleep, tempHome } from "./helpers.js";
 
 /**
@@ -177,6 +177,25 @@ describe("the connectors that the runner serves", () => {
     await one.call("grow");
     expect(await one.tools()).toEqual(["note", "more"]);
     expect(await two.tools()).toEqual(["note"]);
+  });
+
+  it("stop the program of a connection that died in the middle of a call, when the conversation opens again", async () => {
+    const one = await new Connection("one").open();
+    const died = new AbortController();
+    const hanging = one.post({ id: 9, method: "tools/call", params: { name: "hang", arguments: {} } }, died.signal).then((response) => response.text());
+    await until(() => host.holds("one"));
+    died.abort();
+    await expect(hanging).rejects.toThrow();
+    await sleep(100);
+    const again = await new Connection("one").open();
+    expect(await again.call("note")).toBe("hello call 1");
+    expect(host.running()).toBe(1);
+  });
+
+  it("get from Codex's agent only what Codex itself gives them", () => {
+    const env = { PATH: "/bin", HOME: "/home/a", CODEX_API_KEY: "secret", CATERVAS_X: "y" };
+    expect(connectorEnv("codex", env)).toEqual({ PATH: "/bin", HOME: "/home/a" });
+    expect(connectorEnv("claude-code", env)).toEqual(env);
   });
 
   it("refuse a call without the agent's own key, and one from a web page", async () => {

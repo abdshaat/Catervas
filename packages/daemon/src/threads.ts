@@ -9,7 +9,7 @@ import {
   type ThreadRequest,
   type ThreadState,
 } from "@catervas/core";
-import { CatervasError } from "./errors.js";
+import { CatervasError, TooLittleMemory } from "./errors.js";
 import { newId } from "./names.js";
 import type { Store } from "./store.js";
 import { pullRequestIn } from "./remote.js";
@@ -135,7 +135,15 @@ export class Threads {
     const text = `Continue with the open requests of this thread:\n${open.map((request) => `- ${request.words} (${request.id})`).join("\n")}\nSettle each one with settle_request when it is finished. If you need the person, ask them with ask_in_chat or ask_the_person.`;
     this.store.setThreadMarks(agentId, sessionId, { nudges: marks.nudges + 1 });
     this.host.changed(agentId, sessionId);
-    await this.host.prompt(agentId, sessionId, text);
+    try {
+      await this.host.prompt(agentId, sessionId, text);
+    } catch (error) {
+      if (!(error instanceof TooLittleMemory)) throw error;
+      // The thread could not open for the message, so the agent made no try. It is sent later.
+      this.store.setThreadMarks(agentId, sessionId, { nudges: marks.nudges });
+      this.onTurnEnd(agentId, sessionId);
+      return null;
+    }
     return text;
   }
 

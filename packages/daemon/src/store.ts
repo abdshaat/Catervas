@@ -2276,6 +2276,8 @@ export interface JobRunProgress {
    * container for each conversation. That message is then sent with the run's opening words, as a new one is.
    */
   firstWaits?: boolean;
+  /** A message of the run that could not go yet, because other threads used the computer's memory. It is sent as it is. */
+  unsent?: string;
   /**
    * How hard the agent thinks in this run: the job's effort when the run was made, where the agent's harness
    * offers it, or null to run as the agent is set. Runs made before efforts could be chosen have none, and

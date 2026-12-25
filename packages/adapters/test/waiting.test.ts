@@ -26,6 +26,27 @@ describe("reading Claude Code's notices of tasks that ended", () => {
   });
 });
 
+describe("what still runs in a conversation that does not wait", () => {
+  it("counts a command from before a stop, and one of a subagent, until the record says that it ended", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "waiting-"));
+    const { waits, clock } = tracker(dir);
+    expect(waits.running("s1")).toBe(false);
+    waits.toolResult("s1", "Bash", { stdout: "", backgroundTaskId: "b1" }, null);
+    waits.clear("s1");
+    waits.left("s1", "b2");
+    expect(waits.list("s1")).toEqual([]);
+    expect(waits.running("s1")).toBe(true);
+    const ended = (id: string) => JSON.stringify({ content: `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n</task-notification>` }) + "\n";
+    fs.mkdirSync(path.join(dir, "project"));
+    fs.writeFileSync(path.join(dir, "project", "s1.jsonl"), ended("b1"));
+    expect(waits.running("s1")).toBe(true);
+    // The end of the other one was never told. It does not hold the conversation for ever.
+    clock.now += 6 * 60 * 60_000;
+    expect(waits.running("s1")).toBe(false);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
 describe("what a conversation waits on", () => {
   it("notes a command left running, and drops it once the record says it ended", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "waiting-"));

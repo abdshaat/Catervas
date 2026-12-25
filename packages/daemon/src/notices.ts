@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { GOAL_REPORT_LIMIT, catervasOpenings, peopleList, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
 import { retiredProgram } from "@catervas/adapters";
-import { CatervasError, waitsToWake } from "./errors.js";
+import { CatervasError, TooLittleMemory, waitsToWake } from "./errors.js";
 import { timerWakeups, type Wakeups, type WakeupsFor } from "./wakeups.js";
 import type { AgentRecord, Store, TeamMessageRecord } from "./store.js";
 
@@ -643,8 +643,10 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
           }
         }
       } catch (error) {
-        if (waitsToWake(error)) {
-          // The agent fell asleep meanwhile and waits for a place to wake: no failed try, as above.
+        const noMemory = error instanceof TooLittleMemory;
+        if (waitsToWake(error) || noMemory) {
+          // The agent fell asleep meanwhile and waits for a place to wake: no failed try, as above. The same when its
+          // thread cannot open yet, because other threads use the memory: the next look tries again.
           for (const message of messages) this.sending.delete(message.id);
           // An agent that is still running waits only for the place of the conversation just opened, as in the cloud
           // with a container for each conversation. That conversation keeps the card's notices, so that the next try
@@ -652,7 +654,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
           if (sessionId !== null && sessionId !== target && opens !== "" && this.host.agent(agentId)?.state === "running") {
             this.store.setTeamConversation(agentId, opens, sessionId);
           }
-          this.waitingForPlace.set(agentId, this.now());
+          if (!noMemory) this.waitingForPlace.set(agentId, this.now());
           return;
         }
         for (const message of messages) {
