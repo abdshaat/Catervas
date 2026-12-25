@@ -126,6 +126,8 @@ export type LinkState =
   | "removed";
 
 export interface LinkOptions {
+  /** A browser obtains a fresh single-use ticket for each connection. */
+  browserSocket?: () => Promise<Socket>;
   connect: Connect;
   onState: (state: LinkState) => void;
   onLive: (message: LiveMessage) => void;
@@ -192,7 +194,7 @@ export class ComputerLink {
     if (!this.channel) return Promise.reject(new RemoteError(503, "The computer is not connected."));
     const id = ++this.lastCall;
     const message: PhoneMessage = { t: "call", id, method, path, ...(body !== undefined && { body }), ...(once !== undefined && { once }) };
-    if (utf8(JSON.stringify(message)).length > TO_COMPUTER_LIMIT) return Promise.reject(new RemoteError(413, "This is too long to send from a phone."));
+    if (utf8(JSON.stringify(message)).length > TO_COMPUTER_LIMIT) return Promise.reject(new RemoteError(413, this.options.browserSocket ? "This message is too long. Send it in smaller parts." : "This is too long to send from a phone."));
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.calls.delete(id);
@@ -228,7 +230,14 @@ export class ComputerLink {
     if (this.tries === 0) this.set("connecting");
     const now = this.options.now ?? Date.now;
     const { computer } = this;
-    const socket = this.options.connect(toSocket(provenAddress(computer.relay, "/phone", { computer: computer.id, id: computer.phone }, computer.phone, signingKeyOf(fromBase64url(computer.signingSecret)), now())));
+    let socket: Socket;
+    try {
+      socket = this.options.browserSocket ? await this.options.browserSocket() : this.options.connect(toSocket(provenAddress(computer.relay, "/phone", { computer: computer.id, id: computer.phone }, computer.phone, signingKeyOf(fromBase64url(computer.signingSecret)), now())));
+    } catch (error) {
+      if (!this.stopped) this.lost(error instanceof RemoteError && error.status === 401 ? CLOSED.refused : CLOSED.broken);
+      return;
+    }
+    if (this.stopped || this.socket) { socket.close(); return; }
     this.socket = socket;
     const handshake = new Initiator({ pattern: "IK", prologue: PROLOGUE }, keyPairOf(fromBase64url(computer.channelSecret)), fromBase64url(computer.key));
     let answer: Uint8Array;

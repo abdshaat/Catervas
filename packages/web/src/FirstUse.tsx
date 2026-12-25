@@ -1,9 +1,9 @@
-import { AccountStart } from "./AccountStart";
-import { asksForAccount, onThisComputer, keepAccountLater, readAccountLater } from "./catervasAccountLogic";
+import { clearStartDraft, type StartDraft } from "./startDraft";
+import { chatDraftKey, keepChatDraft } from "./chatDrafts";
 import { Chooser } from "./Chooser";
 import { InstallPrograms } from "./InstallPrograms";
 import { WorkspaceProgram, programFor, useWorkspaceProgram } from "./WorkspaceProgram";
-import { Check, ChevronRight, ListChecks, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, ListChecks, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { GitHubConnectButton, GitHubConnectPanel, gitHubWay } from "./GitHubConnect";
 import { GitHubMark, withGitHubMarks } from "./WorkspaceGitHub";
@@ -26,7 +26,7 @@ import {
 import { store, useCatervas } from "./store";
 import { Button, FIELD, LogoLockup } from "./ui";
 import { suggestedWhere } from "./where";
-import { workspacePrograms } from "./workspaceProgramLogic";
+import { firstProjectProgram, workspacePrograms } from "./workspaceProgramLogic";
 
 /**
  * The start page, shown while a person has no workspace (owner, 6 December 2026): the name of their first project, its
@@ -39,28 +39,25 @@ import { workspacePrograms } from "./workspaceProgramLogic";
  * here, so "Skip for now" is offered only where a workspace already exists. For "Something else" the person may
  * describe the project in their own words; Catervas keeps them.
  */
-export function FirstUseQuestion({ again = false }: { again?: boolean }) {
-  const { groups, firstUse, offers, me, account, accountRead } = useCatervas();
+export function FirstUseQuestion({ again = false, draft, onQuick }: { again?: boolean; draft: StartDraft; onQuick?: () => void }) {
+  const { groups, firstUse, offers, harnesses } = useCatervas();
   // Decided once, when the page opens: making the workspace adds one, and the page must not change its questions then.
   const [first] = useState(() => !again && groups.length === 0);
   const [askedAgain] = useState(again);
   const [made, setMade] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
-  const [name, setName] = useState("");
+  const { name, setName } = draft;
   // An earlier answer is kept, also for a person who answered the old question and still has no workspace.
   const [kind, setKind] = useState<FirstUseChoice | null>(firstUse?.use ?? null);
   const [tried, setTried] = useState(false);
   const [words, setWords] = useState("");
   const [busy, setBusy] = useState(false);
-  const [workspaceProgram, setWorkspaceProgram] = useWorkspaceProgram();
-  // The optional account comes first (owner, 21 December 2026). Once it is on screen it stays until the person moves on,
-  // so that they see that the sign-in worked.
-  const [accountStep, setAccountStep] = useState<"undecided" | "shown" | "done">("undecided");
-  const [later] = useState(readAccountLater);
-  const asks = first && asksForAccount(me, account, later, onThisComputer());
-  useEffect(() => {
-    if (asks && accountStep === "undecided") setAccountStep("shown");
-  }, [asks, accountStep]);
+  const [defaultProgram, setProgram] = useWorkspaceProgram();
+  const workspaceProgram = first ? firstProjectProgram(draft.chosen, harnesses, defaultProgram) : defaultProgram;
+  function setWorkspaceProgram(value: string) {
+    setProgram(value);
+    draft.setChosen(value);
+  }
   const nameId = useId();
   const wordsId = useId();
   const github = first ? gitHubWay(offers) : null;
@@ -96,6 +93,9 @@ export function FirstUseQuestion({ again = false }: { again?: boolean }) {
       if (!(await store.createGroup(name.trim(), withAgent, program, spaceOf(kind)))) return;
       const groupId = store.snapshot().selectedGroupId;
       if (!groupId) return;
+      const agent = store.snapshot().groups.find((group) => group.id === groupId)?.members[0];
+      if (agent && draft.text.trim()) keepChatDraft(chatDraftKey(agent, null), draft.text);
+      clearStartDraft();
       // The question counts as answered as soon as the workspace exists, so that a reload during the GitHub part, as a
       // phone does on coming back from GitHub, keeps the kind and the checklist (QA, 7 December 2026). The page stays
       // open for the GitHub part until the person leaves it.
@@ -113,19 +113,6 @@ export function FirstUseQuestion({ again = false }: { again?: boolean }) {
     else store.showPage("home");
   }
 
-  // Nothing is drawn for the moment in which Catervas learns who is here.
-  if (first && !accountRead) return <main className="h-full" aria-busy />;
-  if (accountStep === "shown" || (asks && accountStep === "undecided")) {
-    return (
-      <AccountStart
-        onDone={(signedIn) => {
-          if (!signedIn) keepAccountLater();
-          setAccountStep("done");
-        }}
-      />
-    );
-  }
-
   return (
     <main className="fade-in flex h-full flex-col items-center overflow-y-auto px-4 py-[7vh] md:px-6">
       <form
@@ -135,7 +122,16 @@ export function FirstUseQuestion({ again = false }: { again?: boolean }) {
           void answer();
         }}
       >
-        {first && <LogoLockup size={48} className="mb-10" arrive />}
+        {first && (
+          <div className="mb-10 flex flex-wrap items-center justify-between gap-3">
+            <LogoLockup size={48} arrive />
+            {onQuick && !made && (
+              <Button variant="quiet" dense disabled={busy} icon={<ArrowLeft size={15} aria-hidden />} onClick={onQuick}>
+                Back to Quick Start
+              </Button>
+            )}
+          </div>
+        )}
         <h1 className="text-[28px] leading-tight font-bold text-balance md:text-[34px]">
           {first ? "Set up your first project" : "What kind of project is it?"}
         </h1>
@@ -203,6 +199,13 @@ export function FirstUseQuestion({ again = false }: { again?: boolean }) {
           <div className={`mt-8 flex flex-wrap items-center gap-x-3 gap-y-2 ${first ? "sm:pl-8" : ""}`}>
             {/* The agent of the new workspace, on its own line above the button. */}
             {first && <WorkspaceProgram className="w-full pb-1" value={workspaceProgram} onChange={setWorkspaceProgram} />}
+            {first && draft.text.trim() && (
+              <p className="w-full text-[13px] text-ink-2">
+                {programFor(workspaceProgram).withAgent
+                  ? "Your first message will wait in the agent's chat. You can edit it before you send it."
+                  : "Without an agent, this project cannot save your message. Return to Quick Start to keep it."}
+              </p>
+            )}
             <Button type="submit" variant="primary" disabled={busy} aria-disabled={!ready} aria-busy={busy} className={ready ? "" : "opacity-60"}>
               {first ? (busy ? "Making the workspace…" : "Make the workspace") : "Use this checklist"}
             </Button>

@@ -457,6 +457,17 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   });
   const phoneRelay = options.phoneRelay === undefined ? setting("PHONE_RELAY") : options.phoneRelay;
   phones = new Phones({
+    browserAccess: {
+      store: store.account,
+      group: (id) => store.account.ownerOfGroup(id) === DEFAULT_OWNER,
+      agent: (id) => {
+        const record = store.agents.getAgent(id);
+        const group = record?.spec.group?.groupId;
+        if (!record || !group || store.account.ownerOfGroup(group) !== DEFAULT_OWNER) return false;
+        const place = manager.rights.placeOfAgent(id);
+        return place !== null && manager.rights.may(DEFAULT_OWNER, "converse", place);
+      },
+    },
     vault,
     account,
     relay: phoneRelay === "off" ? null : phoneRelay?.replace(/\/$/, ""),
