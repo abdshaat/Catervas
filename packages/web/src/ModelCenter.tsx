@@ -774,7 +774,7 @@ function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; 
   const claude = useCatervas().claudeConnectors[agentId];
   const busy = (kind === "chatgpt" && view.signingIn !== null) || (signsIn && claude?.signingIn != null);
   const full = signsIn && sources.some((source) => source.signIn);
-  // A ChatGPT plan is added only after the person read its risk.
+  // A second ChatGPT plan is added only after the person read its risk.
   const [asking, setAsking] = useState(false);
   return (
     <div className={`flex flex-col gap-2 rounded-xl border p-3 ${sources.length === 0 ? "border-dashed border-line-mid bg-sunken" : "border-line bg-canvas"}`}>
@@ -783,14 +783,13 @@ function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; 
         <span className={`text-[13.5px] font-semibold ${sources.length === 0 ? "text-ink-2" : ""}`}>{info.name}</span>
         {sources.length > 0 && <span className="rounded-full bg-active px-1.5 text-[11px] font-semibold text-ink-2">{sources.length}</span>}
         <span className="flex-1" />
-        {!full && <Button dense variant="quiet" icon={busy ? <LoaderCircle size={13} aria-hidden className="animate-spin" /> : <Plus size={14} aria-hidden />} onClick={() => (kind === "chatgpt" ? setAsking(true) : onAdd())} disabled={busy || asking} aria-label={`Add ${info.subscription ? "a" : "a key for"} ${info.name}`}>
+        {!full && <Button dense variant="quiet" icon={busy ? <LoaderCircle size={13} aria-hidden className="animate-spin" /> : <Plus size={14} aria-hidden />} onClick={() => (kind === "chatgpt" && sources.length > 0 ? setAsking(true) : onAdd())} disabled={busy || asking} aria-label={`Add ${info.subscription ? "a" : "a key for"} ${info.name}`}>
           {signsIn ? "Sign in" : "Add"}
         </Button>}
         <Tip label={info.name} side="end" steps={signsIn ? CLAUDE_SIGN_IN_STEPS : kindSteps(kind)} />
       </div>
       {asking && (
         <AddPlanAsk
-          second={sources.length > 0}
           onContinue={() => {
             setAsking(false);
             onAdd();
@@ -810,8 +809,8 @@ function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; 
   );
 }
 
-/** What a person reads before a ChatGPT plan is added. A second plan has a risk of its own. */
-export function AddPlanAsk({ second, onContinue, onCancel }: { second: boolean; onContinue: () => void; onCancel: () => void }) {
+/** What a person reads before one more ChatGPT plan is added to an agent that has one. */
+export function AddPlanAsk({ onContinue, onCancel }: { onContinue: () => void; onCancel: () => void }) {
   return (
     <div
       className="space-y-2"
@@ -819,8 +818,7 @@ export function AddPlanAsk({ second, onContinue, onCancel }: { second: boolean; 
         if (event.key === "Escape") onCancel();
       }}
     >
-      <PlanWarning warning={PLAN_WARNINGS.chatgptSignIn} />
-      {second && <PlanWarning warning={PLAN_WARNINGS.secondPlan.chatgpt} />}
+      <PlanWarning warning={PLAN_WARNINGS.secondPlan.chatgpt} />
       <div className="flex justify-end gap-1.5">
         <Button dense variant="quiet" autoFocus onClick={onCancel}>
           Cancel

@@ -1,4 +1,4 @@
-import { PLAN_WARNINGS, type ChatGptConnectorsView, type ChatGptItem } from "@catervas/core";
+import type { ChatGptConnectorsView, ChatGptItem } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
 import { ChevronRight, ExternalLink, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -11,7 +11,6 @@ import { claudeLogo } from "./claudeLogo";
 import { Spinner } from "./ClaudeSignIn";
 import { KindMark } from "./ModelCenter";
 import { PlanSignIn } from "./PlanSignIn";
-import { PlanWarning } from "./PlanWarning";
 import { SIGN_IN_STOPPED } from "./quickStartLogic";
 import { store, useCatervas } from "./store";
 import { Button, ConfirmButton, Switch } from "./ui";
@@ -141,7 +140,6 @@ function SignIn({ agent }: { agent: AgentView }) {
   return (
     <div className="flex flex-col items-center gap-3">
       {problem && <Problem>{problem}</Problem>}
-      <PlanWarning warning={PLAN_WARNINGS.chatgptSignIn} className="max-w-md" />
       <Button variant="primary" disabled={starting} aria-busy={starting} icon={starting ? <Spinner /> : undefined} onClick={() => void signIn()}>
         Sign in with ChatGPT
       </Button>

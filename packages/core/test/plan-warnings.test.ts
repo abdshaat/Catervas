@@ -6,14 +6,14 @@ const center = (kinds: ModelSourceKind[], order = kinds.map((_, at) => `s${at}`)
 
 describe("the warnings before something that can cost a person their account", () => {
   it("say what the maker can do and what to do instead", () => {
-    const { claudeToken, chatgptSignIn, secondPlan, otherPeople } = PLAN_WARNINGS;
-    for (const warning of [claudeToken, chatgptSignIn, secondPlan.claude, secondPlan.chatgpt, otherPeople]) {
+    const { claudeToken, secondPlan, otherPeople } = PLAN_WARNINGS;
+    for (const warning of [claudeToken, secondPlan.claude, secondPlan.chatgpt, otherPeople]) {
       expect(warning.text).toContain("can limit or close your account");
     }
     expect(claudeToken.text).toContain("Anthropic");
     expect(claudeToken.text).toContain("Sign in to Claude");
     expect(claudeToken.text).toContain("API key");
-    expect(chatgptSignIn.text).toContain("OpenAI");
+    expect(secondPlan.chatgpt.text).toContain("OpenAI");
     expect(secondPlan.claude.text).toContain("choose Stop");
     expect(secondPlan.chatgpt.text).toContain("choose Stop");
     expect(otherPeople.text).toContain("API key");

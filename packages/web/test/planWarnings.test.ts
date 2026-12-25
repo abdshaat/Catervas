@@ -1,13 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PLAN_WARNINGS, type ChatGptConnectorsView, type ModelCenterView, type ModelSource, type ModelSourceKind } from "@catervas/core";
+import { PLAN_WARNINGS, type ModelCenterView, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { ChatGptConnectors } from "../src/ChatGptConnectors";
 import { ConnectModel } from "../src/ConnectModel";
 import { WakesUp } from "../src/JobsView";
 import { AddPlanAsk, ModelCenterSection, PasteBox } from "../src/ModelCenter";
-import { startWarning } from "../src/quickStartLogic";
 import { store } from "../src/store";
 
 // The agent's seal reads the live store in a way that only a browser renders; a plain stand-in takes its place here.
@@ -81,36 +79,18 @@ describe("a move to a second subscription at a limit", () => {
 });
 
 describe("a ChatGPT plan", () => {
-  const signIn = written(PLAN_WARNINGS.chatgptSignIn.text);
-
-  it("is asked about before the Model center adds one, and the second one says more", () => {
-    const ask = (second: boolean) => renderToStaticMarkup(createElement(AddPlanAsk, { second, onContinue: () => undefined, onCancel: () => undefined }));
-    expect(ask(false)).toContain(signIn);
-    expect(ask(false)).toContain("Continue");
-    expect(ask(false)).toContain("Cancel");
-    expect(ask(false)).not.toContain(written(PLAN_WARNINGS.secondPlan.chatgpt.text));
-    expect(ask(true)).toContain(written(PLAN_WARNINGS.secondPlan.chatgpt.text));
+  it("is asked about before the Model center adds one more", () => {
+    const html = renderToStaticMarkup(createElement(AddPlanAsk, { onContinue: () => undefined, onCancel: () => undefined }));
+    for (const words of [written(PLAN_WARNINGS.secondPlan.chatgpt.text), "Continue", "Cancel"]) expect(html).toContain(words);
   });
 
-  it("is warned about above the button in a new agent's chat", () => {
+  it("has no warning while it is the only one (owner, 25 December 2026)", () => {
     show(center(["chatgpt"], []));
-    const html = renderToStaticMarkup(createElement(ConnectModel, { agent, onBusy: () => undefined, onClose: () => undefined }));
-    expect(html).toContain(signIn);
-    expect(html.indexOf(signIn)).toBeLessThan(html.indexOf("Sign in with ChatGPT"));
-  });
-
-  it("is warned about above the button of the ChatGPT Connectors tab", () => {
-    const none: ChatGptConnectorsView = { account: null, items: [], checkedAt: null, checking: false, problem: null, justAdded: [], otherKey: false, limitedUntil: null };
-    vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), modelCenters: {}, chatgptConnectors: { [agent.id]: none } });
-    const html = renderToStaticMarkup(createElement(ChatGptConnectors, { agent }));
-    expect(html).toContain(signIn);
-    expect(html.indexOf(signIn)).toBeLessThan(html.indexOf("Sign in with ChatGPT"));
-  });
-
-  it("is warned about on the start page, and Claude's own sign-in is not", () => {
-    expect(startWarning({ plan: "chatgpt" })).toBe(PLAN_WARNINGS.chatgptSignIn);
-    expect(startWarning({ plan: "claude" })).toBeNull();
-    expect(startWarning({ plan: "google" })).toBeNull();
+    const chat = renderToStaticMarkup(createElement(ConnectModel, { agent, onBusy: () => undefined, onClose: () => undefined }));
+    expect(chat).toContain("Sign in with ChatGPT");
+    expect(chat).not.toContain('role="note"');
+    expect(section(center(["chatgpt"], []))).not.toContain('role="note"');
+    expect(section(center(["chatgpt"], [source("one", "chatgpt")]))).not.toContain('role="note"');
   });
 });
 

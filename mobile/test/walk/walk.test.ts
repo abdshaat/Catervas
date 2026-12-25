@@ -2,7 +2,6 @@ import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { PLAN_WARNINGS } from "@catervas/core";
 import jsQR from "jsqr";
 import { PNG } from "pngjs";
 import { chromium, type Browser, type Page } from "playwright";
@@ -298,8 +297,6 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await phone.getByRole("radio", { name: "ChatGPT" }).click();
   await shot(phone, "phone-new-workspace");
   await phone.getByRole("button", { name: "Make workspace" }).click();
-  // The risk stands above the button (owner, 25 December 2026).
-  await phone.getByText(PLAN_WARNINGS.chatgptSignIn.text).waitFor();
   await phone.getByRole("button", { name: "Sign in to ChatGPT" }).click();
   await phone.getByText("WALK-12345").waitFor({ timeout: 20_000 });
   await shot(phone, "phone-sign-in-code");

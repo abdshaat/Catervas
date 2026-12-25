@@ -2,8 +2,8 @@ import type { ModelCenterOrder, ModelSourceKind } from "./model-center.js";
 
 /**
  * What a person reads before something that can cost them their Claude or ChatGPT account (owner, 25 December 2026).
- * Catervas keeps each of these ways, says the risk above it, and names the safer way. The dashboard and the phone app
- * show the same words.
+ * Catervas keeps each of these ways, says the risk above it, and names the safer way. One ChatGPT plan has no warning
+ * (owner, 25 December 2026): only a second one has.
  */
 export interface PlanWarning {
   title: string;
@@ -18,11 +18,6 @@ export const PLAN_WARNINGS = {
   claudeToken: {
     title: "A Claude token can break Anthropic's terms",
     text: "Anthropic does not let other programs keep or pass on a Claude token, and Catervas does both. Anthropic can limit or close your account without notice. Use Sign in to Claude or an Anthropic API key instead.",
-  },
-  /** Catervas renews the sign-in in place of Codex (chatgpt-pass.ts in the daemon). */
-  chatgptSignIn: {
-    title: "This sign-in can break OpenAI's rules",
-    text: "Catervas keeps your ChatGPT sign-in and renews it in place of Codex. OpenAI's guide leaves this to Codex. OpenAI can limit or close your account. If you do not accept this risk, do not sign in here.",
   },
   /** Two subscriptions of one maker in the order, with a move to the next one at a limit. */
   secondPlan: {

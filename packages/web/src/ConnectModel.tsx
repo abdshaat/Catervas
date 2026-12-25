@@ -142,7 +142,6 @@ export function ConnectModel({
 
       {kinds.includes("chatgpt") && (
         <div className="flex flex-col items-start gap-1 px-4 pt-3 last-of-type:pb-1">
-          <PlanWarning warning={PLAN_WARNINGS.chatgptSignIn} className="mb-2" />
           <Button variant="primary" disabled={busy !== null || signingIn !== null} aria-busy={busy === "chatgpt"} onClick={() => void signIn()}>
             {WORDS.signInChatGpt}
           </Button>

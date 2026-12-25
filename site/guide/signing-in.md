@@ -30,13 +30,13 @@ To add a key:
 
 Catervas reads the start of the key to find its maker. If Catervas does not know the start, it refuses the key and sends it nowhere.
 
-Before you add a ChatGPT plan, read [Risks for your account](#risks-for-your-account).
+Before you add a second ChatGPT plan to an agent, read [Risks for your account](#risks-for-your-account).
 
 To add a Claude or ChatGPT plan, you copy nothing:
 
 1. Open the workspace's **Settings**, and choose the agent's tab in the Model center.
 2. Press **Sign in** beside **Claude subscription**, or **Add** beside **ChatGPT plan**.
-3. For a ChatGPT plan, read the warning. To go on, press **Continue**.
+3. If the agent has a ChatGPT plan already, read the warning. To go on, press **Continue**.
 4. Approve on the page of Claude or ChatGPT.
 5. When the plan appears in the Model center, start or restart the agent.
 
@@ -171,12 +171,12 @@ To replace a saved token, sign in to Claude on the agent's tab. Then remove the 
 
 ## Risks for your account
 
-Anthropic and OpenAI have rules for the use of their subscriptions in other programs. Some things that Catervas can do can break these rules. The maker can then limit or close your account. Catervas shows a warning before each of them, and you decide.
+Anthropic and OpenAI have rules for the use of their subscriptions in other programs. Some things that Catervas can do can break these rules. The maker can then limit or close your account. Catervas shows a warning before you paste a Claude token, add a second plan or choose such a job. You decide.
 
 | What you do | The risk | The safer way |
 | --- | --- | --- |
 | Paste a Claude token (`sk-ant-oat`) | Anthropic does not let other programs keep or pass on such a token. | **Sign in to Claude**, or an Anthropic API key |
-| Sign in with ChatGPT | Catervas renews the sign-in in place of Codex. OpenAI's guide leaves this to Codex. | Catervas has no safer way for Codex yet |
+| Sign in with ChatGPT, also with one plan | Catervas renews the sign-in in place of Codex. OpenAI's guide leaves this to Codex. | Catervas has no safer way for Codex yet |
 | Keep two plans of one maker in the order, with **Next in order** | A move to the second plan can count as a way around the maker's limits. | One plan in the order, or **Stop** at a limit |
 | Let a job wake for the comments of other people | Their comments then use your plan. | An agent that uses an API key |
 

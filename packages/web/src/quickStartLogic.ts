@@ -1,5 +1,5 @@
 import type { HarnessView } from "@catervas/daemon";
-import { PLAN_WARNINGS, type ClaudeConnectorsView, type ModelSignIn, type PlanWarning } from "@catervas/core";
+import type { ClaudeConnectorsView, ModelSignIn } from "@catervas/core";
 
 /**
  * The rules and the words of the start page (QuickStart.tsx): the first thing a person sees in a new Catervas. The
@@ -65,11 +65,6 @@ export const START_NAME = "My project";
 
 /** The words of the page while the sign-in goes on, one line for each step. */
 export type StartStep = "prepare" | "approve" | "start";
-
-/** The risk of a program's sign-in, said above the button that starts it. Claude Code signs in to Claude itself. */
-export function startWarning(program: Pick<StartProgram, "plan">): PlanWarning | null {
-  return program.plan === "chatgpt" ? PLAN_WARNINGS.chatgptSignIn : null;
-}
 
 export const QUICK_WORDS = {
   title: "What should your agent do first?",
