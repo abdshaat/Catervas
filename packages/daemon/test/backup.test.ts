@@ -10,9 +10,10 @@ import {
   type AgentView,
   type BackupState,
   type Finding,
-  type LibraryConnector,
 } from "../src/index.js";
-import { Client, PNG, backUp, boot, givenToRunner, tempHome } from "./helpers.js";
+import { modelSecretKey } from "../src/model-center.js";
+import { Vault } from "../src/vault.js";
+import { Client, PNG, backUp, boot, tempHome } from "./helpers.js";
 
 let home: string;
 let client: Client;
@@ -30,17 +31,9 @@ afterEach(async () => {
 
 describe("backup and restore", () => {
   it("brings back an agent that was deleted, with its history, its key and its own files", async () => {
-    const connector = await client.call<LibraryConnector>("POST", "/api/connectors", {
-      kind: "stdio",
-      name: "database",
-      command: "db-mcp",
-      secrets: ["DB_PASSWORD"],
-    });
-    const agent = await client.createAgent({ name: "keeper", start: false });
-    await client.call("POST", `/api/agents/${agent.id}/connectors`, {
-      connectorId: connector.id,
-      secrets: { DB_PASSWORD: "hunter2" },
-    });
+    const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Kept" });
+    const agent = await client.createAgent({ name: "keeper", groupId: group.id, start: false });
+    const { sources } = await client.call<{ sources: { id: string }[] }>("POST", `/api/agents/${agent.id}/model-center/keys`, { key: "sk-proj-in-the-backup-openai-KEEP" });
     await client.call("POST", `/api/agents/${agent.id}/start`);
     const session = await client.newSession(agent.id);
     await client.ask(agent.id, session.id, "write note.txt remembered");
@@ -62,7 +55,7 @@ describe("backup and restore", () => {
 
     const back = await client.agent(agent.id);
     expect(back.name).toBe("keeper");
-    expect(back.connectors[0]).toMatchObject({ name: "database", missing: [] });
+    expect(back.group).toMatchObject({ id: group.id, name: "Kept" });
     expect((await client.events(agent.id)).length).toBeGreaterThan(0);
     expect(fs.readFileSync(path.join(agentPaths(agent.id, home).home, "note.txt"), "utf8")).toBe(
       "remembered",
@@ -70,7 +63,10 @@ describe("backup and restore", () => {
 
     // The key came back with it and still reaches the agent.
     await client.call("POST", `/api/agents/${agent.id}/start`);
-    expect(givenToRunner(client, agent.id)[0]!.env).toContainEqual({ name: "DB_PASSWORD", value: "hunter2" });
+    const fresh = await client.newSession(agent.id);
+    // The agent itself holds only a stand-in for the key. The real one stays in the vault.
+    expect(await client.ask(agent.id, fresh.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-/);
+    expect(new Vault(path.join(home, "vault.enc"), path.join(home, "vault.key")).get(modelSecretKey(agent.id, sources[0]!.id))).toBe("sk-proj-in-the-backup-openai-KEEP");
   });
 
   it("can be made while agents are working", async () => {

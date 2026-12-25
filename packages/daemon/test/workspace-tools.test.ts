@@ -72,7 +72,7 @@ describe("finding what the workspace's pages say", () => {
     expect((await mcp.call("search_pages", { words: " ;; " })).error).toContain("Say which words to look for");
   });
 
-  it("gives the command bar the same search, one line for each page (card kcard_c288074ce2)", async () => {
+  it("gives the command bar the same search, one line for each page", async () => {
     const answer = await client.call<{ words: string[]; pages: any[] }>("GET", `/api/groups/${group.id}/pages/search?words=refund%20days`);
     expect(answer.words).toEqual(["refund", "days"]);
     expect(answer.pages).toEqual([

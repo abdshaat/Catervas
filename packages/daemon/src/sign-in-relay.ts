@@ -1,18 +1,17 @@
 import { CatervasError } from "./errors.js";
 
 /**
- * Catervas's sign-in relay at catervas.com. The Catervas people install carries no app of its own with Microsoft,
- * Google, Slack or GitHub; Catervas's apps live on the relay (owner, 27 November 2026). A sign-in to one of them goes
- * through the relay unless the person registered an app of their own under Settings, Your own apps. The relay
- * finishes the sign-in with Catervas's app, hands it back to this Catervas alone and keeps nothing; it also renews
- * sign-ins, because Microsoft and Google ask for the app's secret each time. Its code is in the operations
- * repository, `auth-relay/`.
+ * Catervas's sign-in relay at catervas.com. The Catervas people install carries no app of its own with GitHub,
+ * Microsoft or Google; Catervas's apps live on the relay (owner, 27 November 2026). It gives the public ID of
+ * Catervas's GitHub app, and signs people in to their personal Gmail and Outlook. The relay finishes the sign-in with
+ * Catervas's app, hands it back to this Catervas alone and keeps nothing; it also renews sign-ins, because the
+ * services ask for the app's secret each time. Its code is in the operations repository, `auth-relay/`.
  */
 
 /** Where the relay is, unless a setting names another, such as its test copy. */
 export const SIGN_IN_RELAY_URL = "https://auth.catervas.com";
 
-export type RelayProvider = "microsoft" | "google" | "slack" | "microsoft-mail" | "google-mail";
+export type RelayProvider = "microsoft-mail" | "google-mail";
 
 /**
  * Whether the relay offers mail with Catervas's own app (owner, 21 December 2026): off, open to invited Catervas
@@ -22,14 +21,11 @@ export type MailState = "off" | "testers" | "open";
 
 /** What the relay can sign people in to now, as its `/apps` says. */
 export interface RelayApps {
-  microsoft: boolean;
-  google: boolean;
-  slack: boolean;
   github: { clientId: string } | null;
   mail: { outlook: MailState; gmail: MailState };
 }
 
-const NONE: RelayApps = { microsoft: false, google: false, slack: false, github: null, mail: { outlook: "off", gmail: "off" } };
+const NONE: RelayApps = { github: null, mail: { outlook: "off", gmail: "off" } };
 const mailState = (value: unknown): MailState => (value === "testers" || value === "open" ? value : "off");
 /** How long the relay's list of services is trusted before it is asked again. */
 const FRESH_MS = 5 * 60_000;
@@ -78,9 +74,6 @@ export class SignInRelay {
       if (!response.ok) throw new Error(String(response.status));
       const body = (await response.json()) as Partial<RelayApps>;
       this.known = {
-        microsoft: body.microsoft === true,
-        google: body.google === true,
-        slack: body.slack === true,
         github: typeof body.github?.clientId === "string" ? { clientId: body.github.clientId } : null,
         // An older relay sends no mail: then no mail is offered.
         mail: { outlook: mailState(body.mail?.outlook), gmail: mailState(body.mail?.gmail) },
@@ -143,17 +136,16 @@ export class SignInRelay {
   }
 
   /**
-   * Renew a sign-in through the relay. The answer says who answered; a failure to reach the relay throws. GitHub's
+   * Renew a GitHub sign-in through the relay. The answer says who answered; a failure to reach the relay throws. GitHub's
    * sign-in starts on github.com without the relay, but its renewal needs the app's secret, so it is renewed here too.
    */
-  renew(provider: RelayProvider | "github", refreshToken: string, scope?: string): Promise<Response> {
+  renew(provider: "github", refreshToken: string): Promise<Response> {
     return this.send(`${this.url}/renew`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         provider,
         refresh_token: refreshToken,
-        ...(scope && { scope }),
         ...(this.installation && { installation: this.installation }),
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneService } from "@catervas/remote";
+import type { PhoneAgent, PhoneArtifact, PhoneGroup } from "@catervas/remote";
 import type { PhoneThread } from "../../src/phone";
-import { LOOSE, agentsIn, artifactTree, byDay, greeting, offeredAgent, recentThreads, servicesFor, shownSpace, spacesOf, waitingBySpace } from "../../src/places";
+import { LOOSE, agentsIn, artifactTree, byDay, greeting, offeredAgent, recentThreads, shownSpace, spacesOf, waitingBySpace } from "../../src/places";
 
 const agent = (id: string, groupId: string | null, more: Partial<PhoneAgent> = {}): PhoneAgent => ({ id, name: id, program: "claude-code", groupId, state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [], ...more });
 const group = (id: string): PhoneGroup => ({ id, name: id, colour: "teal", members: [] });
@@ -74,18 +74,5 @@ describe("the artifacts", () => {
   });
   it("are found by a part of their name", () => {
     expect(rows([artifact("a"), artifact("b", "a")], " page B ")).toEqual(["0b"]);
-  });
-});
-
-describe("the connectors", () => {
-  const service = (name: string, state: PhoneService["state"] = "offered", category = "Payments"): PhoneService => ({ name, title: name, category, description: `Works with ${name}`, state });
-  it("begin with what needs the person, then what is connected, then the known ones", () => {
-    const parts = servicesFor([service("zeta"), service("notion"), service("mine", "connected"), service("lost", "sign-in")], "");
-    expect(parts.map((part) => [part.title, part.services.map((each) => each.name)])).toEqual([["Needs a sign-in", ["lost"]], ["Connected", ["mine"]], ["Often used", ["notion"]], ["Payments", ["zeta"]]]);
-  });
-  it("put a service of the name before one that only speaks of it", () => {
-    const about = { ...service("alpha"), description: "Sends to notion" };
-    expect(servicesFor([about, service("notion")], "Notion")).toEqual([{ title: "Found", services: [service("notion"), about] }]);
-    expect(servicesFor([about], "nothing")).toEqual([]);
   });
 });

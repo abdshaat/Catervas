@@ -6,7 +6,7 @@ import { agentPaths } from "@catervas/core";
 import type { AgentView, HarnessView } from "../src/index.js";
 import { withoutBriefing } from "../src/briefing.js";
 import { DEFAULT_INSTRUCTIONS_PATH } from "../src/manager.js";
-import { Client, boot, givenToRunner, tempHome } from "./helpers.js";
+import { Client, boot, tempHome } from "./helpers.js";
 
 let home: string;
 let hostHome: string;
@@ -112,7 +112,6 @@ describe("the user's existing setup of a harness", () => {
     expect(harnesses.find((harness) => harness.id === "toy")!.context).toEqual([
       "instructions",
       "1 skill",
-      "2 connectors",
     ]);
   });
 
@@ -124,29 +123,12 @@ describe("the user's existing setup of a harness", () => {
     );
     expect(fs.existsSync(path.join(profile, "skills", "house-style", "SKILL.md"))).toBe(true);
 
-    // The connectors became the agent's own, and it is given their keys.
-    expect(agent.connectors.map((connector) => connector.name)).toEqual(["my-notion", "database"]);
+    // The services stay in the user's own setup: an agent connects its services itself, each with a sign-in of its own.
     const session = await client.newSession(agent.id);
-    // Every agent also gets Catervas's own jobs connection, tested in jobs-mcp.test.ts.
-    const seen = (JSON.parse(await client.ask(agent.id, session.id, "connectors")) as { name: string }[]).filter(
-      (server) => server.name !== "catervas-jobs",
-    );
-    // Since levels of access to connectors, the agent program is pointed at Catervas, which adds the key itself,
-    // and a program connector is started through Catervas's go-between program.
-    const [notion, served] = seen as any[];
-    expect(notion).toMatchObject({ type: "http", name: "my-notion", url: `${client.daemon.url}/mcp/${agent.id}/my-notion` });
-    expect(JSON.stringify(notion)).not.toContain("users-own-key");
-    const secret = notion.headers.find((each: { name: string }) => each.name === "Authorization").value.replace(/^Bearer /, "");
-    const target = await client.daemon.manager.passOnTarget(agent.id, "my-notion", secret);
-    expect(target).toMatchObject({ url: "https://mcp.example.com/mcp", headers: { authorization: "Bearer users-own-key" } });
-    // The runner starts the program, so the agent program never learns its key.
-    expect(served).toMatchObject({ type: "http", name: "database" });
-    expect(JSON.stringify(served)).not.toContain("hunter2");
-    const database = givenToRunner(client, agent.id).find((each) => each.name === "database")!;
-    expect(database.args.slice(1)).toEqual(["db-mcp", "--read-only"]);
-    expect(database.env).toEqual(expect.arrayContaining([{ name: "DB_PASSWORD", value: "hunter2" }]));
-    // Keys found in the user's setup are kept in the vault, not shown.
+    const seen = JSON.parse(await client.ask(agent.id, session.id, "connectors")) as { name: string }[];
+    expect(seen.map((server) => server.name)).toEqual(["catervas-jobs"]);
     expect(JSON.stringify(await client.call("GET", "/api/agents"))).not.toContain("users-own-key");
+    expect(fs.existsSync(path.join(agentPaths(agent.id, home).home, ".toy.json"))).toBe(false);
   });
 
   it("is a copy: later changes on either side do not reach the other", async () => {
@@ -168,6 +150,5 @@ describe("the user's existing setup of a harness", () => {
   it("is left alone when the user says no", async () => {
     const agent = await client.createAgent({ harness: { id: "toy" }, start: false });
     expect(fs.existsSync(path.join(agentPaths(agent.id, home).home, ".toy"))).toBe(false);
-    expect((await client.call<AgentView>("GET", `/api/agents/${agent.id}`)).connectors).toEqual([]);
   });
 });

@@ -48,9 +48,9 @@ export const Schedule = z.object({
 export type Schedule = z.infer<typeof Schedule>;
 
 /**
- * When a job wakes up each time a card lands in a column of its workspace's board, instead of on a schedule (card
- * kcard_716c18fa97): the column, by its name, such as "To do". A card lands there when someone makes it there or
- * moves it there. A job starts at most `perHour` runs in an hour.
+ * When a job wakes up each time a card lands in a column of its workspace's board, instead of on a schedule: the
+ * column, by its name, such as "To do". A card lands there when someone makes it there or moves it there. A job
+ * starts at most `perHour` runs in an hour.
  */
 export const CardWake = z.object({
   column: z.string().trim().min(1).max(100),
@@ -59,7 +59,7 @@ export const CardWake = z.object({
 export type CardWake = z.infer<typeof CardWake>;
 
 /**
- * When a job wakes up each time someone comments on a pull request, instead of on a schedule (card kcard_716c18fa97):
+ * When a job wakes up each time someone comments on a pull request, instead of on a schedule:
  * the repository, as "owner/name", or none for every repository the person chose for the workspace. Only a comment
  * from the repository's owner, a member of its organisation or an invited person counts, and never one from the
  * workspace's own GitHub account. A job
@@ -131,10 +131,7 @@ export const Workflow = z.object({
   height: Size,
   /** For a workspace's workflow: the agent of the workspace that runs it. An agent's own workflow is run by the agent. */
   runnerId: z.string().nullable().default(null),
-  /**
-   * Connectors the workflow needs, by name. Empty until templates fill it in;
-   * see the spec, section 5.
-   */
+  /** Always empty: connectors the workflow needed, by name, for templates that were never made. */
   needs: z.array(z.string().max(80)).max(50).default([]),
   steps: z.array(WorkflowStep).max(WORKFLOW_LIMITS.steps).default([]),
   links: z.array(WorkflowLink).max(WORKFLOW_LIMITS.links).default([]),
@@ -194,24 +191,6 @@ export const STEP_NAMES: Record<StepKind, string> = {
 export function exitsOf(step: Pick<WorkflowStep, "kind" | "allowChanges">): LinkExit[] {
   const exits = STEP_EXITS[step.kind];
   return step.kind === "ask" && !step.allowChanges ? exits.filter((exit) => exit !== "changes") : exits;
-}
-
-/**
- * Whether an arrow may be drawn between two steps, and if not, why. These are
- * the rules the drawing itself keeps, whichever way the arrow is drawn.
- */
-export function canLink(workflow: Workflow, fromId: string, toId: string): { ok: true; exit: LinkExit } | { ok: false; reason: string } {
-  const from = workflow.steps.find((step) => step.id === fromId);
-  const to = workflow.steps.find((step) => step.id === toId);
-  if (!from || !to) return { ok: false, reason: "Arrows join steps of the same workflow." };
-  if (from.id === to.id) return { ok: false, reason: "A step cannot point to itself." };
-  if (from.kind === "note" || to.kind === "note") return { ok: false, reason: "A note is only a comment, so arrows cannot join it." };
-  if (to.kind === "wake") return { ok: false, reason: "Nothing can point to Wake up: it is where every run starts." };
-  if (from.kind === "end") return { ok: false, reason: "An End finishes the run, so nothing leaves it." };
-  const used = new Set(workflow.links.filter((link) => link.from === from.id).map((link) => link.exit));
-  const exit = exitsOf(from).find((each) => !used.has(each));
-  if (!exit) return { ok: false, reason: `Every way out of "${stepLabel(from)}" already has an arrow.` };
-  return { ok: true, exit };
 }
 
 /** How a step is named in a message: its own title, or the name of its kind. */

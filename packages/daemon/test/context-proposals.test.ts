@@ -10,7 +10,7 @@ import { WORKSPACE_KNOWLEDGE_GUIDE } from "../src/briefing.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
- * propose_context_change on the installed version (card kcard_27bad8cf55, spec "Context center: each project's
+ * propose_context_change on the installed version (spec "Context center: each project's
  * context", "How the context improves itself"), called as a harness calls it: through the workspace connector of one
  * conversation, with that conversation's header.
  */
@@ -66,7 +66,7 @@ describe("who may propose, from the person's words", () => {
   });
 
   it("sends a lesson about the code to the Context center and keeps add_knowledge for the workspace's facts", () => {
-    // The real proof with Cato on Haiku (card kcard_38f24b0bec): with both tools named for every lesson, Cato kept 4 of
+    // The real proof with Cato on Haiku: with both tools named for every lesson, Cato kept 4 of
     // 5 code lessons with add_knowledge, past the Context center's approval. The owner chose the split on 15 December 2026.
     const withContext = workspaceInstructions({ context: true });
     expect(withContext).toContain("- A lesson about the code, tests or repository: propose_context_change, not add_knowledge.");

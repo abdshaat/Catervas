@@ -2,7 +2,7 @@
 
 A Catervas account is optional. You can run agents on this computer without an account. You need an account for access from another browser.
 
-With an account, you see your computers in one place. It also prepares email connections with Catervas's own app, in one press. See **Two ways to connect** in [Connectors and skills](/guide/connectors-and-skills#two-ways-to-connect). Without an account, you connect email with an app of your own, by numbered steps. See [Signing in to Microsoft, Google, Slack and GitHub](/guide/own-apps).
+With an account, you see your computers in one place. It also prepares email connections with Catervas's own app, in one press. See **Two ways to connect** in [Connectors and skills](/guide/connectors-and-skills#two-ways-to-connect). Without an account, you connect email with an app of your own, by numbered steps. The same page has the steps.
 
 Your agents, files and chats stay on your computer in both cases.
 

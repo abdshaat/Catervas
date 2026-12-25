@@ -250,14 +250,6 @@ describe("the workspace connector", () => {
   });
 });
 
-describe("the name of the workspace connector", () => {
-  it("cannot be taken by a connector of the owner's", async () => {
-    await expect(
-      client.call("POST", "/api/connectors", { kind: "http", name: WORKSPACE_CONNECTOR, url: "http://127.0.0.1:1/mcp" }),
-    ).rejects.toMatchObject({ status: 409 });
-  });
-});
-
 describe("deleting a workspace", () => {
   it("deletes its pages with it", async () => {
     const empty = await client.call<GroupView>("POST", "/api/groups", { name: "short-lived" });

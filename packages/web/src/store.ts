@@ -4,7 +4,7 @@ import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
-import { EVERYTHING_OFFERED, type ActivityPage, type AccessChange, type AccessView, type ConversationOverview, type ChatAnswer, type ConnectorConfig, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
+import { EVERYTHING_OFFERED, type ActivityPage, type ConversationOverview, type ChatAnswer, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { artifactsOf, guidesOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { cannotMoveInto, movedWords, placeOf, siblingsOf } from "./pageTree";
@@ -12,8 +12,8 @@ import { deletedWords, restoredWords } from "./pageVersions";
 import type {
   PhonesView,
   WorkspaceRepositories,
+  Ecosystem,
   EcosystemAdded,
-  EcosystemOffer,
   FirstUseChoice,
   FirstUseView,
   JobDetail,
@@ -24,14 +24,12 @@ import type {
   LoopSymbol,
   LoopTemplateView,
   LoopView,
-  JobRunView,
   JobStatus,
   PageTextHit,
   PageChange,
   PageVersion,
   GoalView,
   VersionInfo,
-  WorkspaceFileSummary,
   WorkspaceItem,
   WorkspaceSpending,
   WorkspaceThread,
@@ -49,7 +47,6 @@ import type {
   UsageDays,
   UsageThreadView,
   UsageView,
-  CatalogEntry,
   DiscordStatus,
   Finding,
   GitHubAccount,
@@ -58,7 +55,6 @@ import type {
   HarnessFileView,
   HarnessView,
   HomeSkill,
-  LibraryConnector,
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
@@ -82,7 +78,7 @@ import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
 import { firstPage, hostOffers, startReads } from "./hostOffers";
 import type { AccountView } from "./catervasAccountLogic";
-import { appProviderOf, needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
+import { needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
 import { previewAddress } from "./previewAddress";
 import { comeBackToApp, inDesktopApp, newSignInTab, showSignInPage } from "./desktopApp";
@@ -109,11 +105,8 @@ export interface State {
   agents: AgentView[];
   harnesses: HarnessView[];
   toolchains: Toolchain[];
-  /** The shared shelf of connectors and skills that agents get their own copies from. */
-  connectors: LibraryConnector[];
+  /** The shared shelf of skills that agents get their own copies from. */
   skills: SkillInfo[];
-  /** Well-known connectors that sign in through the browser. */
-  catalog: CatalogEntry[];
   /** Ready-made skills that ship with Catervas. */
   skillCatalog: SkillCatalogEntry[];
   /** Whether agents can be run in containers on this machine. */
@@ -324,8 +317,6 @@ function base(id: string): string {
   return id.startsWith("grp_") ? `/api/groups/${id}` : `/api/agents/${id}`;
 }
 
-
-
 export async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
@@ -384,9 +375,7 @@ class Store {
     agents: [],
     harnesses: [],
     toolchains: [],
-    connectors: [],
     skills: [],
-    catalog: [],
     skillCatalog: [],
     containers: false,
     github: { available: false, accounts: [] },
@@ -788,9 +777,7 @@ class Store {
       this.set({ [key]: result.values.part, ...(result.missing.length && { partsMissing: true }) });
     };
     void extra("toolchains", "/api/toolchains", []);
-    void extra("connectors", "/api/connectors", []);
     void extra("skills", "/api/skills", []);
-    void extra("catalog", "/api/catalog", []);
     void extra("skillCatalog", "/api/skill-catalog", []);
     void extra("github", "/api/github", { available: false, accounts: [] });
     void extra("discord", "/api/discord", { state: "off", botName: null, serverName: null, inviteUrl: null, problem: null });
@@ -907,7 +894,6 @@ class Store {
       quietly<JobStatus[]>("/api/jobs", (jobStatuses) => this.set({ jobStatuses })),
       quietly<GoalView[]>("/api/goals", (goals) => this.set({ goals: Object.fromEntries(goals.map((goal) => [goal.groupId, goal])) })),
       quietly<State["github"]>("/api/github", (github) => this.set({ github })),
-      quietly<LibraryConnector[]>("/api/connectors", (connectors) => this.set({ connectors })),
       quietly<SkillInfo[]>("/api/skills", (skills) => this.set({ skills })),
       quietly<DiscordStatus>("/api/discord", (discord) => this.set({ discord })),
       // The connection is lost when Catervas is updated, so another version possibly runs now.
@@ -1001,9 +987,6 @@ class Store {
       const agent = message.agent as AgentView;
       const before = this.state.agents.find((other) => other.id === agent.id);
       const exists = before !== undefined;
-      // A sign-in to one of its services ended well in the browser.
-      const signedIn = (one: AgentView, name: string) => one.connectors?.find((each) => each.name === name)?.signedIn;
-      if (before?.connectors?.some((one) => one.signedIn === false && signedIn(agent, one.name) === true)) comeBackToApp();
       // A change waiting for the next start is over once the agent is no longer running.
       if (agent.state !== "running") this.clearRestart(agent.id);
       // An agent back from a restart, such as one Catervas made by itself to bring in
@@ -2112,11 +2095,6 @@ class Store {
     return call<JobDetail>("POST", `/api/${owner.kind === "group" ? "groups" : "agents"}/${owner.id}/jobs`, save);
   }
 
-  /** Give a job's own connector the keys it needs, kept by the job for its runs alone. */
-  setJobKeys(jobId: string, name: string, values: Record<string, string>): Promise<JobDetail> {
-    return call<JobDetail>("PUT", `/api/jobs/${jobId}/connectors/${encodeURIComponent(name)}/keys`, values);
-  }
-
   /** Switch a job on or off at once, from the Jobs screen. */
   async switchJobById(jobId: string, on: boolean): Promise<JobDetail | undefined> {
     return this.attempt(() => call<JobDetail>("PUT", `/api/jobs/${jobId}/switch`, { on }));
@@ -2180,15 +2158,6 @@ class Store {
     }
     const agent = await this.attempt(() => call<AgentView>("POST", "/api/agents/import", document));
     if (agent) await this.selectAgent(agent.id);
-  }
-
-  async setConnectorKeys(
-    agentId: string,
-    name: string,
-    secrets: Record<string, string>,
-  ): Promise<void> {
-    // The daemon restarts the running agents itself, so no change is left waiting.
-    await this.attempt(() => call("PUT", `${base(agentId)}/connectors/${name}/keys`, { secrets }));
   }
 
   /** The harness's own instructions and settings files for an agent, with their text. */
@@ -2446,7 +2415,7 @@ class Store {
 
   /**
    * The pages of a workspace whose name or text holds the words, best first, each with the line that holds them, for
-   * the command bar (card kcard_c288074ce2).
+   * the command bar.
    */
   async searchPageText(groupId: string, words: string): Promise<PageTextHit[]> {
     try {
@@ -2486,8 +2455,6 @@ class Store {
     setArtifactKind(kind ?? previous?.kind ?? "all");
     this.showGroup(groupId, "artifacts");
   }
-
-
 
   /* ---------- The optional Catervas account ---------- */
 
@@ -2607,10 +2574,10 @@ class Store {
     if (view) this.set({ phones: view });
   }
 
-  /* ---------- The person's own apps with each service ---------- */
+  /* ---------- The person's own app with GitHub ---------- */
 
-  /** Called when the steps for registering an app are closed: with the tab the save opened, or null when cancelled. */
-  private appSetupDone: ((result: { tab: Window | null } | null) => void) | null = null;
+  /** Called when the steps for registering an app are closed: true once it was saved. */
+  private appSetupDone: ((saved: boolean) => void) | null = null;
 
   async loadOwnApps(): Promise<void> {
     const apps = await call<OwnAppView[]>("GET", "/api/own-apps").catch(() => null);
@@ -2664,7 +2631,7 @@ class Store {
     else this.set({ updatePressedAt: null });
   }
 
-  /** Read the apps again, waiting at most two seconds, so that a press still counts as the person's when the sign-in tab opens. */
+  /** Read the apps again, waiting at most two seconds. */
   private async ownAppsAgain(): Promise<void> {
     await Promise.race([this.loadOwnApps(), new Promise((settle) => setTimeout(settle, 2000))]);
   }
@@ -2674,12 +2641,9 @@ class Store {
     return needsOwnApp(this.state.offers.ownApps, this.state.ownApps, provider);
   }
 
-  /**
-   * Show the numbered steps for registering an app with a service. It settles once the app is saved, with the
-   * sign-in tab that the press of "Save and sign in" opened, or with null when the person closes the steps.
-   */
-  setUpApp(provider: AppProvider, signsIn = true): Promise<{ tab: Window | null } | null> {
-    this.appSetupDone?.(null);
+  /** Show the numbered steps for registering an app with a service. It settles once the app is saved, or the person closed them. */
+  setUpApp(provider: AppProvider, signsIn = true): Promise<boolean> {
+    this.appSetupDone?.(false);
     this.set({ appSetup: { provider, signsIn } });
     return new Promise((settle) => {
       this.appSetupDone = settle;
@@ -2687,17 +2651,17 @@ class Store {
   }
 
   /** Close the steps for registering an app, saying how they ended. */
-  finishAppSetup(result: { tab: Window | null } | null): void {
+  finishAppSetup(saved: boolean): void {
     const done = this.appSetupDone;
     this.appSetupDone = null;
     this.set({ appSetup: null });
-    done?.(result);
+    done?.(saved);
   }
 
   /** Keep an app the person registered. Answers with the reason when Catervas refuses it. */
-  async saveOwnApp(provider: AppProvider, clientId: string, clientSecret?: string): Promise<{ error?: string }> {
+  async saveOwnApp(provider: AppProvider, clientId: string): Promise<{ error?: string }> {
     try {
-      const saved = await call<OwnAppView>("PUT", `/api/own-apps/${provider}`, { clientId, ...(clientSecret !== undefined && { clientSecret }) });
+      const saved = await call<OwnAppView>("PUT", `/api/own-apps/${provider}`, { clientId });
       this.set({ ownApps: (this.state.ownApps ?? []).map((app) => (app.provider === provider ? saved : app)) });
       if (provider === "github") this.set({ github: { ...this.state.github, available: true } });
       return {};
@@ -2712,24 +2676,6 @@ class Store {
     const removed = await this.attempt(() => call("DELETE", `/api/own-apps/${provider}`), "removeOwnApp");
     if (removed !== undefined) await this.loadOwnApps();
   }
-
-  /**
-   * The tab for a service's sign-in page. The tab is opened at once, while the press still counts as the
-   * person's; where the person must register an app first, the steps are shown, and the press that saves the app
-   * opens it. Undefined when the person closed the steps.
-   */
-  private async signInTab(provider: AppProvider | null, opened?: Window | null): Promise<Window | null | undefined> {
-    // What catervas.com is ready for may have changed since the dashboard was opened: asked again, briefly, first.
-    if (provider && this.needsApp(provider)) await this.ownAppsAgain();
-    if (provider && this.needsApp(provider)) {
-      opened?.close();
-      const done = await this.setUpApp(provider);
-      return done ? done.tab : undefined;
-    }
-    return opened === undefined ? newSignInTab() : opened;
-  }
-
-
 
   /* ---------- A workspace's board of cards ("Board"; "kanban" in the code) ---------- */
 
@@ -2977,15 +2923,6 @@ class Store {
     return this.changeModelCenter(agentId, () => call<ModelCenterView>("PUT", `/api/agents/${agentId}/model-center/at-limit`, { atLimit }), "setModelAtLimit");
   }
 
-  /** The address of a connector's sign-in page, for the browser to go to, or undefined when the host refused. */
-  async connectorSignIn(agentId: string, name: string): Promise<string | undefined> {
-    const answer = await this.attempt(
-      async () => ({ url: checkedSignInPage((await call<{ url: string }>("POST", `/api/agents/${agentId}/connectors/${encodeURIComponent(name)}/sign-in`)).url) }),
-      "connectorSignIn",
-    );
-    return answer?.url;
-  }
-
   /** The page this dashboard shows, and whether its person is typing in it, as last told to Catervas. */
   private shownItem: { itemId: string; writing: boolean } | null = null;
 
@@ -3154,11 +3091,6 @@ class Store {
   /** A workspace's record of what its agents did, newest first; "before" reads the entries older than that one. */
   loadActivity(groupId: string, before: number | null = null): Promise<ActivityPage | undefined> {
     return this.attempt(() => call<ActivityPage>("GET", `/api/groups/${groupId}/activity${before !== null ? `?before=${before}` : ""}`));
-  }
-
-  /** A page's revision now, which an approval of a spec binds. Null when it cannot be read. */
-  async pageRevision(pageId: string): Promise<number | null> {
-    return call<{ revision: number }>("GET", `/api/items/${encodeURIComponent(pageId)}`).then((item) => item.revision, () => null);
   }
 
   /**
@@ -3558,20 +3490,6 @@ class Store {
     return data as UploadAnswer;
   }
 
-  /** Send a picture to a workspace's files. */
-  async uploadPicture(groupId: string, file: File): Promise<WorkspaceFileSummary> {
-    const response = await request(`/api/groups/${groupId}/files?name=${encodeURIComponent(file.name)}`, {
-      method: "POST",
-      headers: { "content-type": file.type.startsWith("image/") ? file.type : "image/png" },
-      body: file,
-    }).catch(async () => {
-      throw new HttpError(0, await whyNotReceived("picture"));
-    });
-    const data = await response.json().catch(() => undefined);
-    if (!response.ok) throw new HttpError(response.status, data?.error ?? "The picture could not be added.");
-    return data as WorkspaceFileSummary;
-  }
-
   /** Delete a page for good. If it was open, its workspace's page opens instead. */
   async removeItem(itemId: string): Promise<void> {
     const done = await this.attempt(async () => {
@@ -3745,30 +3663,7 @@ class Store {
   }
 
   private async reloadLibrary(): Promise<void> {
-    const [connectors, skills] = await Promise.all([
-      call<LibraryConnector[]>("GET", "/api/connectors"),
-      call<SkillInfo[]>("GET", "/api/skills"),
-    ]);
-    this.set({ connectors, skills });
-  }
-
-  /** Returns true when it worked, so a form knows whether to clear itself. */
-  async addConnector(config: ConnectorConfig): Promise<boolean> {
-    const added = await this.attempt(() => call("POST", "/api/connectors", config));
-    if (added) await this.reloadLibrary();
-    return added !== undefined;
-  }
-
-  /** Put a well-known connector on the shelf. */
-  addFromCatalog(entry: CatalogEntry): Promise<boolean> {
-    return this.addConnector(entry.connector);
-  }
-
-  /** Put a well-known connector on the shelf if it is not there yet, and say which one it is. */
-  async shelveFromCatalog(entry: CatalogEntry): Promise<LibraryConnector | undefined> {
-    const known = () => this.state.connectors.find((one) => one.config.name === entry.name);
-    if (!known() && !(await this.addFromCatalog(entry))) return undefined;
-    return known();
+    this.set({ skills: await call<SkillInfo[]>("GET", "/api/skills") });
   }
 
   /** Put one of the ready-made skills that ship with Catervas on the shelf. */
@@ -3777,11 +3672,7 @@ class Store {
     await this.reloadLibrary();
   }
 
-  async removeConnector(id: string): Promise<void> {
-    await this.attempt(() => call("DELETE", `/api/connectors/${id}`));
-    await this.reloadLibrary();
-  }
-
+  /** Returns true when it worked, so a form knows whether to clear itself. */
   async addSkill(skill: { name: string; description: string; body: string }): Promise<boolean> {
     const added = await this.attempt(() => call("POST", "/api/skills", skill));
     if (added) await this.reloadLibrary();
@@ -3817,90 +3708,6 @@ class Store {
     await this.reloadLibrary();
   }
 
-  async attachConnector(
-    agentId: string,
-    connectorId: string,
-    secrets: Record<string, string>,
-  ): Promise<boolean> {
-    // The daemon restarts the running agents itself once the connector can be
-    // used, so no change is left waiting.
-    const done = await this.attempt(async () => {
-      await call("POST", `${base(agentId)}/connectors`, { connectorId, secrets });
-      return true;
-    });
-    return done === true;
-  }
-
-  /** What an agent or a workspace may do with each connector's categories of tools, for the Access screen. */
-  async accessOf(holderId: string): Promise<AccessView | undefined> {
-    return this.attempt(() => call<AccessView>("GET", `${base(holderId)}/access`), `access-${holderId}`);
-  }
-
-  /** Change the levels, moved tools or looked-at tools of one connector. A change counts at once, with no restart. */
-  async setAccess(holderId: string, connector: string, change: AccessChange): Promise<AccessView | undefined> {
-    return this.attempt(
-      () => call<AccessView>("PUT", `${base(holderId)}/access/${encodeURIComponent(connector)}`, change),
-      `access-${holderId}`,
-    );
-  }
-
-  /**
-   * Give an agent a well-known connector in one step: put it on the shelf if it
-   * is not there yet, then attach it.
-   */
-  async attachFromCatalog(agentId: string, entry: CatalogEntry): Promise<void> {
-    await this.connectFromCatalog(agentId, entry, {});
-  }
-
-  /**
-   * Give one agent or group a connector from the shelf, and where the service
-   * signs in through the browser, open its sign-in page straight away. The tab
-   * is opened at once, while the click is still being handled, because
-   * browsers block tabs opened later.
-   */
-  async giveConnector(
-    agentId: string,
-    connector: LibraryConnector,
-    secrets: Record<string, string>,
-  ): Promise<boolean> {
-    const config = connector.config;
-    const tab = config.kind === "http" && config.signIn ? await this.signInTab(appProviderOf(config)) : null;
-    if (tab === undefined) return false;
-    return this.connectIn(tab, agentId, connector, secrets);
-  }
-
-  /** The same for a well-known connector, which is put on the shelf first if it is not there. */
-  async connectFromCatalog(
-    agentId: string,
-    entry: CatalogEntry,
-    secrets: Record<string, string>,
-  ): Promise<boolean> {
-    const config = entry.connector;
-    const tab = config.kind === "http" && config.signIn ? await this.signInTab(appProviderOf(config)) : null;
-    if (tab === undefined) return false;
-    const connector = await this.shelveFromCatalog(entry);
-    if (!connector) {
-      tab?.close();
-      return false;
-    }
-    return this.connectIn(tab, agentId, connector, secrets);
-  }
-
-  private async connectIn(
-    tab: Window | null,
-    agentId: string,
-    connector: LibraryConnector,
-    secrets: Record<string, string>,
-  ): Promise<boolean> {
-    if (!(await this.attachConnector(agentId, connector.id, secrets))) {
-      tab?.close();
-      return false;
-    }
-    const config = connector.config;
-    if (config.kind === "http" && config.signIn) await this.signIn(agentId, config.name, tab);
-    return true;
-  }
-
   /** Give one agent or group a ready-made skill, putting it on the shelf first if it is not there. */
   async giveCatalogSkill(agentId: string, name: string): Promise<void> {
     if (!this.state.skills.some((skill) => skill.name === name)) {
@@ -3911,52 +3718,26 @@ class Store {
     await this.attachSkill(agentId, name);
   }
 
-  /** The ready-made bundles of connectors and skills, or nothing where this Catervas does not offer them. */
-  async ecosystems(): Promise<EcosystemOffer[] | undefined> {
+  /** The ready-made bundles of skills, or nothing where this Catervas does not offer them. */
+  async ecosystems(): Promise<Ecosystem[] | undefined> {
     try {
-      return await call<EcosystemOffer[]>("GET", "/api/ecosystems");
+      return await call<Ecosystem[]>("GET", "/api/ecosystems");
     } catch {
       return undefined;
     }
   }
 
-  /**
-   * Give an agent the chosen parts of an ecosystem in one step. Its connectors
-   * that sign in through the browser are added unsigned, for the person to sign
-   * in to on the agent's own cards. Returns what was given, or null when it did not work.
-   */
+  /** Give an agent the chosen skills of an ecosystem in one step. Returns what was given, or null when it did not work. */
   async addEcosystem(
     agentId: string,
     ecosystemId: string,
-    chosen: { connectors: string[]; skills: string[] },
+    skills: string[],
   ): Promise<EcosystemAdded | null> {
     let added = null as EcosystemAdded | null;
     await this.attemptChange(agentId, async () => {
-      added = await call<EcosystemAdded>("POST", `${base(agentId)}/ecosystems`, { id: ecosystemId, ...chosen });
+      added = await call<EcosystemAdded>("POST", `${base(agentId)}/ecosystems`, { id: ecosystemId, skills });
     });
     return added;
-  }
-
-  /**
-   * Open the service's sign-in page. The tab is opened at once, while the click
-   * is still being handled, because browsers block tabs opened later. A caller
-   * that had other work to do first opens the tab itself and hands it over.
-   */
-  async signIn(agentId: string, name: string, opened?: Window | null): Promise<void> {
-    const shelved = this.state.connectors.find((connector) => connector.config.name === name);
-    const tab = await this.signInTab(shelved ? appProviderOf(shelved.config) : null, opened);
-    if (tab === undefined) return;
-    const started = await this.attempt(async () => ({ url: checkedSignInPage((await call<{ url: string }>("POST", `${base(agentId)}/connectors/${name}/sign-in`)).url) }), "signIn");
-    if (!started) tab?.close();
-    else showSignInPage(tab, started.url);
-  }
-
-  async signOut(agentId: string, name: string): Promise<void> {
-    await this.attempt(() => call("DELETE", `${base(agentId)}/connectors/${name}/sign-in`));
-  }
-
-  async detachConnector(agentId: string, name: string): Promise<void> {
-    await this.attemptChange(agentId, () => call("DELETE", `${base(agentId)}/connectors/${name}`));
   }
 
   async attachSkill(agentId: string, name: string): Promise<void> {
@@ -4113,4 +3894,3 @@ export function useCatervas(): State {
   // The third argument lets a part be drawn outside a browser too, as the tests do.
   return useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
 }
-

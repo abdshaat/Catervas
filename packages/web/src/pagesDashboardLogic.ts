@@ -1,6 +1,6 @@
 import type { WorkspaceItemSummary } from "@catervas/daemon";
 import type { Pin } from "./pins";
-import { RECENT_DAYS, type ArtifactKindChoice, type PagesList } from "./placeLists";
+import type { ArtifactKindChoice } from "./placeLists";
 
 /** An artifact as the Artifacts place lists it: the page or design system, and who changed it last in words. */
 export interface DashboardPage {
@@ -10,12 +10,7 @@ export interface DashboardPage {
    * last.
    */
   changedBy: string;
-  /** Whether an agent changed it last, so that the list can be narrowed to agents' work. */
-  byAgent: boolean;
 }
-
-/** Who the dashboard may show: everyone, or only what agents or people changed last. */
-export type ChangedByFilter = "anyone" | "agents" | "people";
 
 /** How many recently changed pages the dashboard shows as cards. */
 export const RECENT_COUNT = 6;
@@ -47,60 +42,25 @@ export interface DashboardView {
 }
 
 /**
- * The pinned items in the order they were pinned, the items changed most recently, and every item, newest change
- * first, narrowed to the list chosen in the column, what was typed and what else the screen asks for.
+ * The entries as a dashboard shows them, newest change first. Typing shows every match in one list, so the pinned and
+ * recent cards above it are left out: they would only repeat it.
  */
 function dashboardOf(
   entries: DashboardPage[],
-  options: { pins: Pin[]; query: string; list?: PagesList; now?: number; narrowed: (entry: DashboardPage) => boolean; filtering: boolean },
+  options: { pins: Pin[]; query: string; narrowed: (entry: DashboardPage) => boolean },
 ): DashboardView {
   entries.sort((a, b) => b.page.updatedAt - a.page.updatedAt);
-  const list = options.list ?? "all";
-  const since = (options.now ?? Date.now()) - RECENT_DAYS * 24 * 60 * 60 * 1000;
-  const inList = (entry: DashboardPage): boolean =>
-    list === "all" ||
-    (list === "mine" && entry.changedBy === "You") ||
-    (list === "pinned" && options.pins.some((pin) => pin.kind === "item" && pin.id === entry.page.id)) ||
-    (list === "recent" && entry.page.updatedAt >= since);
-  const shown = entries.filter((entry) => inList(entry) && matchesQuery(entry, options.query) && options.narrowed(entry));
+  const shown = entries.filter((entry) => matchesQuery(entry, options.query) && options.narrowed(entry));
   const byId = new Map(shown.map((entry) => [entry.page.id, entry]));
   const pinned = options.pins.flatMap((pin) => (pin.kind === "item" && byId.has(pin.id) ? [byId.get(pin.id)!] : []));
-  // Searching, or a list chosen in the column, shows every match in one list, so the cards above it would only repeat it.
-  const searching = options.query.trim() !== "" || options.filtering || list !== "all";
+  const searching = options.query.trim() !== "";
   return { pinned: searching ? [] : pinned, recent: searching ? [] : shown.slice(0, RECENT_COUNT), all: shown, total: entries.length };
 }
 
 function entryOf(item: WorkspaceItemSummary, agentNames: Map<string, string>, myPersonId: string | null): DashboardPage {
   // The daemon does not say who changed a design system last, so the list says nothing rather than "You".
-  if (item.kind === "design_system") return { page: item, changedBy: "", byAgent: false };
-  return { page: item, changedBy: changedByWords(item, agentNames, myPersonId), byAgent: item.updatedBy !== null && item.updatedBy !== undefined };
-}
-
-/**
- * What the Pages dashboard shows for a workspace: the pinned pages in the order they were pinned, the pages
- * changed most recently, and every page, newest change first. An item of another kind, from before spreadsheets left
- * Catervas in December 2026, is left out.
- */
-export function pagesDashboard(
-  items: WorkspaceItemSummary[],
-  options: {
-    pins: Pin[];
-    agentNames: Map<string, string>;
-    myPersonId: string | null;
-    query: string;
-    changedBy: ChangedByFilter;
-    /** The list chosen in the Pages column; every page when left out. */
-    list?: PagesList;
-    /** Now, for the Recent list. */
-    now?: number;
-  },
-): DashboardView {
-  const entries = items.filter((item) => (item.kind as string) === "page").map((page) => entryOf(page, options.agentNames, options.myPersonId));
-  return dashboardOf(entries, {
-    ...options,
-    narrowed: (entry) => options.changedBy === "anyone" || (options.changedBy === "agents") === entry.byAgent,
-    filtering: options.changedBy !== "anyone",
-  });
+  if (item.kind === "design_system") return { page: item, changedBy: "" };
+  return { page: item, changedBy: changedByWords(item, agentNames, myPersonId) };
 }
 
 /** What the Artifacts place shows, and how many artifacts of each kind match what was typed, for its chips. */
@@ -122,7 +82,6 @@ export function artifactsDashboard(
     myPersonId: string | null;
     query: string;
     kind: ArtifactKindChoice;
-    now?: number;
   },
 ): ArtifactsView {
   const entries = items
@@ -138,9 +97,7 @@ export function artifactsDashboard(
   const view = dashboardOf(entries, {
     pins: options.pins,
     query: options.query,
-    now: options.now,
     narrowed: (entry) => options.kind === "all" || entry.page.kind === options.kind,
-    filtering: false,
   });
   return { ...view, counts };
 }

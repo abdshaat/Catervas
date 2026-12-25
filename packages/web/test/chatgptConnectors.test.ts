@@ -12,7 +12,7 @@ import { claudeLogo } from "../src/claudeLogo";
 import { store } from "../src/store";
 
 /** The tab ChatGPT Connectors of an agent on Codex (owner, 22 December 2026). */
-const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, connectors: [], chatgptConnectors: true, state: "running" } as unknown as AgentView;
+const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, chatgptConnectors: true, state: "running" } as unknown as AgentView;
 const base: ChatGptConnectorsView = { account: null, items: [], checkedAt: null, checking: false, problem: null, justAdded: [], otherKey: false, limitedUntil: null };
 const account = { sourceId: "msrc_1", name: "ChatGPT ada@example.com" };
 const item = (name: string, more: Partial<ChatGptItem> = {}): ChatGptItem => ({ id: name.toLowerCase(), name, about: null, connector: true, skills: [], on: false, builtIn: false, page: null, usedBy: null, ...more });
@@ -23,8 +23,8 @@ const draw = (view: Partial<ChatGptConnectorsView>, more: object = {}) => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("the tab", () => {
-  it("sits beside Connectors, only for an agent whose program can use a ChatGPT account, and has an address", () => {
-    expect(agentTabsFor({ group: {}, chatgptConnectors: true }).slice(0, 4)).toEqual(["chat", "connectors", "chatgpt-connectors", "skills"]);
+  it("sits beside the chat, only for an agent whose program can use a ChatGPT account, and has an address", () => {
+    expect(agentTabsFor({ group: {}, chatgptConnectors: true }).slice(0, 3)).toEqual(["chat", "chatgpt-connectors", "skills"]);
     expect(agentTabsFor({ group: {} })).not.toContain("chatgpt-connectors");
     expect(AGENT_TAB_LABELS["chatgpt-connectors"]).toBe("ChatGPT Connectors");
     expect(JSON.stringify(placeAt("/agents/ag_1/chatgpt-connectors"))).toContain("chatgpt-connectors");

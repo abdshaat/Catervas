@@ -123,7 +123,6 @@ describe("putting the person's settings on the job", () => {
     agent: { id: "ag_1" },
     effort: "medium",
     model: null,
-    connectors: [],
     skills: [],
     steps: [{ key: "sum", kind: "task" as const, instructions: "Summarise." }],
     version: 3,

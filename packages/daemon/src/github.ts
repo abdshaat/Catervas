@@ -18,7 +18,7 @@ export interface GitHubAccount {
   email: string;
 }
 
-/** A comment on a pull request, as the watch for pull request comments reads it (card kcard_716c18fa97). */
+/** A comment on a pull request, as the watch for pull request comments reads it. */
 export interface GitHubComment {
   /** Unique across both kinds, such as "review:123". */
   id: string;
@@ -557,8 +557,8 @@ export class GitHub {
   }
 
   /**
-   * A GET of GitHub's API with an account's sign-in, for the software factory's delivery check (card
-   * kcard_bbc1c3f50d). The status is null when the account has no sign-in or GitHub cannot be reached.
+   * A GET of GitHub's API with an account's sign-in, for the software factory's delivery check. The status is null
+   * when the account has no sign-in or GitHub cannot be reached.
    */
   async apiGet(accountId: string, route: string): Promise<{ status: number | null; body: any }> {
     const token = await this.token(accountId);
@@ -567,7 +567,7 @@ export class GitHub {
   }
 
   /**
-   * The comments on a repository's pull requests made or changed since a moment, oldest first (card kcard_716c18fa97):
+   * The comments on a repository's pull requests made or changed since a moment, oldest first:
    * those in a pull request's conversation and those on a line of its changes. Answers with nothing when GitHub cannot
    * be reached or refuses, so that the watch tries again later.
    */

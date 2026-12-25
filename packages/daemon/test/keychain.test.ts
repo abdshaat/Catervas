@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { macKeychainStore, secretToolStore, systemKeyStore, type KeyStore } from "../src/keychain.js";
 import { loadVaultKey, Vault } from "../src/vault.js";
-import { startDaemon, type LibraryConnector } from "../src/index.js";
+import { startDaemon } from "../src/index.js";
 import { Client, backUp, tempHome } from "./helpers.js";
 
 /** A keychain kept in memory, which can be told to refuse or to give back the wrong key. */
@@ -189,17 +189,9 @@ describe("a backup when the key is in the keychain", () => {
     const store = memoryStore();
     const client = new Client(await startDaemon({ home, port: 0, keyStore: store }));
     try {
-      const connector = await client.call<LibraryConnector>("POST", "/api/connectors", {
-        kind: "stdio",
-        name: "database",
-        command: "db-mcp",
-        secrets: ["DB_PASSWORD"],
-      });
-      const agent = await client.createAgent({ name: "keeper", start: false });
-      await client.call("POST", `/api/agents/${agent.id}/connectors`, {
-        connectorId: connector.id,
-        secrets: { DB_PASSWORD: "hunter2" },
-      });
+      const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Kept" });
+      const agent = await client.createAgent({ name: "keeper", groupId: group.id, start: false });
+      await client.call("POST", `/api/agents/${agent.id}/model-center/keys`, { key: "sk-proj-in-the-backup-openai-KEEP" });
       expect(fs.existsSync(keyFile)).toBe(false);
       const made = await backUp(client);
       const saved = path.join(home, "backups", made.name);

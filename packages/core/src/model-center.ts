@@ -11,9 +11,6 @@ import type { ModelCapability } from "./model-provider.js";
 export const MODEL_SOURCE_KINDS = ["anthropic", "openai", "google", "xai", "openrouter", "claude", "chatgpt"] as const;
 export type ModelSourceKind = (typeof MODEL_SOURCE_KINDS)[number];
 
-/** An API key, typed or pasted, as opposed to a subscription. */
-export const MODEL_KEY_KINDS = ["anthropic", "openai", "google", "xai", "openrouter"] as const satisfies readonly ModelSourceKind[];
-
 /** How each kind is named and recognised. `starts` are the starts its keys have; a key with another start is refused. */
 export const MODEL_SOURCE_INFO: Record<
   ModelSourceKind,
@@ -308,4 +305,3 @@ export function modelOrderProblem(center: ModelCenterOrder, order: readonly stri
   for (const id of order) if (!center.sources.some((each) => each.id === id)) return "That key or subscription is not in this workspace's Model center.";
   return null;
 }
-

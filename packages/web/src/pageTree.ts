@@ -142,54 +142,8 @@ export function placeOf(items: WorkspaceItemSummary[], pageId: string): { parent
   return { parentId, before: next?.id ?? null };
 }
 
-/** Where a dragged page is dropped on a row: just above it, inside it, or just below it. */
-export type PageDrop = "before" | "inside" | "after";
-
-/**
- * Which of the three a pointer at `y` points to, on a row from `top` of `height`: the middle 40% of the row is
- * "inside", and 30% at each edge is the line between rows. A quarter at each edge (stage 2b) was found hard to hit
- * in a 32-point row, so a drop meant for between rows went inside.
- */
-export function dropZone(y: number, top: number, height: number): PageDrop {
-  const at = (y - top) / Math.max(1, height);
-  return at < 0.3 ? "before" : at > 0.7 ? "after" : "inside";
-}
-
-/**
- * What a drop would do, as the place it puts the page: the page it would sit inside, and the page it would go just
- * before (null for after the last). Null when the drop is not allowed (inside itself or its own pages) or would
- * change nothing.
- */
-export function dropPlace(
-  items: WorkspaceItemSummary[],
-  moving: string,
-  target: string,
-  drop: PageDrop,
-): { parentId: string | null; before: string | null } | null {
-  if (cannotMoveInto(items, moving).has(target)) return null;
-  const pages = pagesOf(items);
-  const targetPage = pages.find((page) => page.id === target);
-  if (!targetPage) return null;
-  let place: { parentId: string | null; before: string | null };
-  if (drop === "inside") {
-    place = { parentId: target, before: null };
-  } else {
-    const byId = new Map(pages.map((page) => [page.id, page]));
-    const parentId = parentIn(byId, targetPage);
-    const siblings = siblingsOf(items, parentId).filter((page) => page.id !== moving);
-    const at = siblings.findIndex((page) => page.id === target) + (drop === "after" ? 1 : 0);
-    place = { parentId, before: siblings[at]?.id ?? null };
-  }
-  const now = placeOf(items, moving);
-  if (now && now.parentId === place.parentId && now.before === place.before) return null;
-  return place;
-}
-
 /** The words of the notice after a move: where the page or the design system went. */
 export function movedWords(items: WorkspaceItemSummary[], pageName: string, parentId: string | null, workspace: string): string {
   const parent = parentId === null ? undefined : pagesOf(items).find((page) => page.id === parentId);
   return parent ? `Moved “${pageName}” inside “${parent.name}”.` : `Moved “${pageName}” to the top level of ${workspace}.`;
 }
-
-/** The kind of data a page dragged in the sidebar carries, so that a drop of anything else is ignored. */
-export const PAGE_DRAG_TYPE = "application/x-catervas-page";

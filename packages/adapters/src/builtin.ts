@@ -161,7 +161,6 @@ const MANIFESTS: HarnessManifestInput[] = [
         // Settings can name scripts kept here. Without them the settings would point at nothing.
         { path: "hooks", label: "hook script" },
       ],
-      mcp: { file: "{{home}}/.claude.json", key: "mcpServers" },
     },
   },
   {

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { CONVERSATION_PLACEHOLDER, onLines, type McpServerSpec } from "@catervas/core";
+import type { OwnProgram } from "./own-programs.js";
 
 /**
  * Serves the agent's connectors that are programs on the computer, over HTTP on this machine alone.
@@ -15,8 +16,8 @@ import { CONVERSATION_PLACEHOLDER, onLines, type McpServerSpec } from "@catervas
  * starts only when the conversation calls it. Each conversation still has programs of its own, because a connector
  * such as a browser keeps what one conversation did.
  *
- * As `connector-gate.mjs` does, it asks Catervas before each tool call whether the call may go on, and refuses the
- * call when it cannot ask.
+ * The agent adds these connectors to its program itself (`own-programs.ts`). Its program asks the person before a call
+ * as it does for every other connector, because the names stay the same.
  */
 
 type RpcId = string | number;
@@ -53,10 +54,6 @@ interface Connector {
   command: string;
   args: string[];
   env: Record<string, string>;
-  gateUrl: string;
-  gateSecret: string;
-  prepare: string | undefined;
-  prepared: boolean;
   /** Its answers to the opening handshake, by the protocol version asked for. */
   hello: Map<string, any>;
   /** Its answers to the questions of LISTS. */
@@ -89,34 +86,11 @@ interface Session {
   program: Program | null;
   stream: http.ServerResponse | null;
   waiting: Map<RpcId, { response: http.ServerResponse; method: string }>;
-  /** Calls that wait for Catervas's yes. */
-  asking: Map<RpcId, AbortController>;
   kept: string[];
 }
 
 const refusal = (id: RpcId, text: string): Message => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }], isError: true } });
 const failure = (id: RpcId | null, message: string, code = -32000): Message => ({ jsonrpc: "2.0", id, error: { code, message } });
-
-/**
- * What Codex gives to a connector's program of its own surroundings (codex-rs/rmcp-client/src/utils.rs, checked on
- * 25 December 2026), beside the connector's own settings. The names from COMSPEC on are for Windows.
- */
-const CODEX_GIVES = new Set(
-  (
-    "HOME LOGNAME PATH SHELL USER __CF_USER_TEXT_ENCODING LANG LC_ALL TERM TMPDIR TZ CODEX_CA_CERTIFICATE SSL_CERT_FILE " +
-    "COMSPEC PATHEXT SYSTEMROOT WINDIR SYSTEMDRIVE USERNAME USERDOMAIN USERPROFILE HOMEDRIVE HOMEPATH PROGRAMFILES PROGRAMFILES(X86) " +
-    "PROGRAMW6432 PROGRAMDATA LOCALAPPDATA APPDATA TEMP TMP POWERSHELL PWSH"
-  ).split(" "),
-);
-
-/**
- * The surroundings of a connector's program, the same as when the agent program starts it by itself. Codex keeps the
- * agent's other variables, such as its model key, from connectors. Claude Code gives them all.
- */
-export function connectorEnv(harnessId: string, env: Record<string, string>): Record<string, string> {
-  if (harnessId !== "codex") return env;
-  return Object.fromEntries(Object.entries(env).filter(([name]) => CODEX_GIVES.has(process.platform === "win32" ? name.toUpperCase() : name)));
-}
 
 export class ConnectorHost {
   private readonly token = randomBytes(24).toString("base64url");
@@ -137,6 +111,8 @@ export class ConnectorHost {
       /** Where the connectors' own error messages go. */
       logFile: string;
       times?: Partial<ConnectorHostTimes>;
+      /** The programs that the agent has now, but those with a name in `taken`. Asked for each conversation that opens. */
+      programs?: (taken: string[]) => OwnProgram[];
       /** Told about each program as it starts. */
       onStart?: (pid: number) => void;
     },
@@ -148,7 +124,7 @@ export class ConnectorHost {
         else response.end();
       });
     });
-    // An answer can take as long as the person needs to allow a call.
+    // A call can take as long as its work needs.
     this.server.requestTimeout = 0;
     this.server.keepAliveTimeout = 60_000;
     this.alive = setInterval(() => {
@@ -171,48 +147,26 @@ export class ConnectorHost {
     this.port = (this.server.address() as AddressInfo).port;
   }
 
-  /** The same connectors, with each program that Catervas checks served from here. Others stay as they are. */
-  serve(servers: McpServerSpec[]): McpServerSpec[] {
-    if (this.port === 0 || this.closed) return servers;
-    return servers.map((server) => {
-      if ("type" in server) return server;
-      const connector = this.connectorOf(server);
-      if (!connector) return server;
-      return {
-        type: "http",
-        name: server.name,
-        url: `http://127.0.0.1:${this.port}/connector/${connector.key}`,
-        headers: [
-          { name: "Authorization", value: `Bearer ${this.token}` },
-          { name: "X-Catervas-Conversation", value: CONVERSATION_PLACEHOLDER },
-        ],
-      };
-    });
+  /** The agent's own programs, each served from here. */
+  programs(taken: string[]): McpServerSpec[] {
+    if (this.port === 0 || this.closed || !this.options.programs) return [];
+    return this.options.programs(taken).map((program) => ({
+      type: "http",
+      name: program.name,
+      url: `http://127.0.0.1:${this.port}/connector/${this.connectorOf(program).key}`,
+      headers: [
+        { name: "Authorization", value: `Bearer ${this.token}` },
+        { name: "X-Catervas-Conversation", value: CONVERSATION_PLACEHOLDER },
+      ],
+    }));
   }
 
-  private connectorOf(server: Extract<McpServerSpec, { command: string }>): Connector | null {
-    const env = Object.fromEntries(server.env.map(({ name, value }) => [name, value]));
-    const { CATERVAS_GATE_URL: gateUrl, CATERVAS_GATE_SECRET: gateSecret, CATERVAS_CONNECTOR_PREPARE: prepare, ...own } = env;
-    const [gate, command, ...args] = server.args;
-    if (!gateUrl || !gateSecret || !command || !gate?.endsWith("connector-gate.mjs")) return null;
-    // One of the same name with another key or command, as a job can bring, is another connector.
-    const same = JSON.stringify([server.name, command, args, env]);
+  private connectorOf({ name, command, args, env }: OwnProgram): Connector {
+    // One that the agent added anew with another key or command is another connector.
+    const same = JSON.stringify([name, command, args, env]);
     const known = this.connectors.get(same);
     if (known) return known;
-    const made: Connector = {
-      key: randomBytes(9).toString("base64url"),
-      name: server.name,
-      command,
-      args,
-      env: own,
-      gateUrl,
-      gateSecret,
-      prepare,
-      prepared: false,
-      hello: new Map(),
-      lists: new Map(),
-      learning: new Map(),
-    };
+    const made: Connector = { key: randomBytes(9).toString("base64url"), name, command, args, env, hello: new Map(), lists: new Map(), learning: new Map() };
     this.connectors.set(same, made);
     return made;
   }
@@ -242,7 +196,6 @@ export class ConnectorHost {
 
   private end(session: Session, signal: NodeJS.Signals = "SIGTERM"): void {
     this.sessions.delete(session.id);
-    for (const controller of session.asking.values()) controller.abort();
     this.stopProgram(session, "The conversation was closed.", signal);
     session.stream?.end();
     session.stream = null;
@@ -329,7 +282,6 @@ export class ConnectorHost {
       program: null,
       stream: null,
       waiting: new Map(),
-      asking: new Map(),
       kept: [],
     };
     this.sessions.set(session.id, session);
@@ -380,7 +332,6 @@ export class ConnectorHost {
   private pass(session: Session, message: Message): void {
     // Catervas greets the program itself, when it starts.
     if (message.method === "notifications/initialized") return;
-    if (message.method === "notifications/cancelled") session.asking.get(message.params?.requestId)?.abort();
     // A program that does not run has nothing to hear: what it needs, it asks for when it starts.
     if (session.program) void this.write(session, session.program, message).catch(() => undefined);
   }
@@ -396,31 +347,10 @@ export class ConnectorHost {
     if (LISTS.has(method) && !session.program?.changed && message.params?.cursor === undefined) {
       await connector.learning.get(this.version(session))?.catch(() => undefined);
       const known = connector.lists.get(method);
-      if (known) return this.json(response, 200, { jsonrpc: "2.0", id, result: await this.shown(connector, method, known) });
+      if (known) return this.json(response, 200, { jsonrpc: "2.0", id, result: known });
     }
-    if (method === "tools/call") {
-      const controller = new AbortController();
-      session.asking.set(id, controller);
-      response.on("close", () => {
-        if (session.asking.get(id) === controller) controller.abort();
-      });
-      // The answer begins now, because the person may need a while to allow the call.
-      this.startStream(response);
-      session.waiting.set(id, { response, method });
-      try {
-        const answer = await this.ask(connector, { call: { name: message.params?.name, arguments: message.params?.arguments } }, session.conversation, controller.signal);
-        if (answer.allow !== true) return this.settle(session, id, refusal(id, String(answer.message ?? "Catervas did not allow this call.")));
-      } catch {
-        return this.settle(session, id, refusal(id, "Catervas could not check whether this call is allowed, so it was not made. Nothing was done."));
-      } finally {
-        session.asking.delete(id);
-      }
-      // Given up in the moment that Catervas said yes: the call is not made.
-      if (controller.signal.aborted || !this.sessions.has(session.id)) return this.settle(session, id, refusal(id, "This call was cancelled. Nothing was done."));
-    } else {
-      this.startStream(response);
-      session.waiting.set(id, { response, method });
-    }
+    this.startStream(response);
+    session.waiting.set(id, { response, method });
     try {
       const program = this.program(session);
       if (!LISTS.has(method)) this.use(program);
@@ -449,35 +379,6 @@ export class ConnectorHost {
     if (waiting.response.destroyed) return;
     this.event(waiting.response, typeof answer === "string" ? answer : JSON.stringify(answer));
     waiting.response.end();
-  }
-
-  // ---- Catervas's check --------------------------------------------------------------------------------------
-
-  private async ask(connector: Connector, body: unknown, conversation?: string, signal?: AbortSignal): Promise<any> {
-    const response = await fetch(connector.gateUrl, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${connector.gateSecret}`,
-        "content-type": "application/json",
-        ...(conversation !== undefined && { "x-catervas-conversation": conversation }),
-      },
-      body: JSON.stringify(body),
-      ...(signal && { signal }),
-    });
-    if (!response.ok) throw new Error(`Catervas answered ${response.status}`);
-    return response.json();
-  }
-
-  /** A list as the agent is shown it: Catervas is told the tools, and leaves out those the person denied. */
-  private async shown(connector: Connector, method: string, result: any): Promise<any> {
-    if (method !== "tools/list" || !Array.isArray(result?.tools)) return result;
-    try {
-      const answer = await this.ask(connector, { list: { tools: result.tools } });
-      return Array.isArray(answer.tools) ? { ...result, tools: answer.tools } : result;
-    } catch {
-      // The tools are shown as they are; every call is still checked.
-      return result;
-    }
   }
 
   // ---- the connector's side ----------------------------------------------------------------------------------
@@ -512,7 +413,6 @@ export class ConnectorHost {
     child.on("exit", (code, signal) => gone(`The connector ${connector.name} stopped (${signal ?? `exit code ${code}`}).`));
     child.stdin!.on("error", () => undefined);
     onLines(child.stdout!, (line) => this.fromProgram(session, program, line));
-    this.prepare(connector, fd);
     if (fd !== null) fs.closeSync(fd);
     const known = connector.hello.get(this.version(session));
     program.ready = (async () => {
@@ -542,28 +442,6 @@ export class ConnectorHost {
     session.connector.lists.clear();
     session.connector.lists.set("tools/list", now);
     if (before !== undefined) this.toAgent(session, JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }));
-  }
-
-  /** What readies a connector, such as the download of a browser, runs beside it, one time for each start of the agent. */
-  private prepare(connector: Connector, fd: number | null): void {
-    if (!connector.prepare || connector.prepared) return;
-    connector.prepared = true;
-    try {
-      const [run, ...rest] = JSON.parse(connector.prepare) as string[];
-      const readying = spawn(run!, rest, {
-        cwd: this.options.cwd,
-        env: { ...this.options.env, ...connector.env },
-        stdio: ["ignore", fd ?? "ignore", fd ?? "ignore"],
-        shell: process.platform === "win32",
-      });
-      readying.on("error", () => (connector.prepared = false));
-      readying.on("exit", (code) => {
-        if (code !== 0) connector.prepared = false;
-      });
-      readying.unref();
-    } catch {
-      // Not a list of words: the connector starts without it.
-    }
   }
 
   private log(): number | null {
@@ -605,7 +483,7 @@ export class ConnectorHost {
     if (program.unused) clearTimeout(program.unused);
     this.failOwn(program, why);
     for (const [id, { method }] of [...session.waiting]) {
-      if (!session.asking.has(id)) this.settle(session, id, method === "tools/call" ? refusal(id, why) : failure(id, why));
+      this.settle(session, id, method === "tools/call" ? refusal(id, why) : failure(id, why));
     }
     const { child } = program;
     if (child.pid === undefined) return;
@@ -640,13 +518,7 @@ export class ConnectorHost {
         else own.resolve(message.result);
         return;
       }
-      const method = session.waiting.get(message.id)?.method;
-      if (method === undefined) return;
-      if (LISTS.has(method) && message.result) {
-        const { id, result } = message;
-        void this.shown(session.connector, method, result).then((shown) => this.settle(session, id!, { jsonrpc: "2.0", id, result: shown }));
-        return;
-      }
+      if (!session.waiting.has(message.id)) return;
       this.settle(session, message.id, line);
       return;
     }

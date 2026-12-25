@@ -1,13 +1,13 @@
 /**
- * The inventory of the system tools an agent is given (MVP epic, card kcard_06a2251968): for every tool the workspace,
+ * The inventory of the system tools an agent is given: for every tool the workspace,
  * jobs connections expose, which part of Catervas owns it, what it is for, and whether it is kept,
  * combined into another or retired, with the replacement. It is read from the tools themselves, so a tool cannot be
  * added without an owner and a disposition, and a tool cannot be retired while a saved job, a skill or an agent's
  * instructions still call it.
  */
-import { JOBS_TEXT } from "./jobs-mcp.js";
-import type { McpTool } from "./mcp-server.js";
-import { REMOVED_TOOLS, workspaceTools } from "./workspace-mcp.js";
+import { JOBS_TEXT } from "../src/jobs-mcp.js";
+import type { McpTool } from "../src/mcp-server.js";
+import { REMOVED_TOOLS, workspaceTools } from "../src/workspace-mcp.js";
 
 export type Disposition = "keep" | "combine" | "retire";
 
@@ -35,7 +35,7 @@ const OWNERS: readonly [RegExp, string][] = [
   [/guide/, "Context center"],
   [/design_system/, "Design System"],
   // What an agent made for other agents, on the shelf of the machine (owner, 23 December 2026).
-  [/skill/, "Skills & Connectors"],
+  [/skill/, "Skills"],
   [/goal/, "Goal"],
   [/run_context|run_status|evidence|deliver_run|_repair|_improvement|_deployment|_recovery/, "Software factory"],
   [/job|loop|finish_step/, "Jobs"],

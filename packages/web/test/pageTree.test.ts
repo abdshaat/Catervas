@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildPageTree,
   cannotMoveInto,
-  dropPlace,
-  dropZone,
   foldPath,
   indentFor,
   movedWords,
@@ -107,8 +105,6 @@ describe("the tree of artifacts", () => {
   it("gives the trail through both kinds, and keeps a design system from going inside what is inside it", () => {
     expect(pageTrail(artifacts, "logo rules").map((each) => each.id)).toEqual(["plan", "brand"]);
     expect([...cannotMoveInto(artifacts, "plan")].sort()).toEqual(["brand", "logo rules", "notes", "plan"]);
-    expect(dropPlace(artifacts, "shop", "brand", "inside")).toEqual({ parentId: "brand", before: null });
-    expect(dropPlace(artifacts, "brand", "logo rules", "inside")).toBeNull();
   });
 
   it("shows a page inside a design system at the top level of a list of pages only", () => {
@@ -141,28 +137,6 @@ describe("moving a page", () => {
     expect(placeOf(items, "design")).toEqual({ parentId: "board", before: "cloud" });
     expect(placeOf(items, "cloud")).toEqual({ parentId: "board", before: null });
     expect(placeOf(items, "board")).toEqual({ parentId: null, before: "guide" });
-  });
-
-  it("reads the middle of a row as inside, and its edges as the line between rows", () => {
-    expect(dropZone(102, 100, 32)).toBe("before");
-    expect(dropZone(116, 100, 32)).toBe("inside");
-    expect(dropZone(130, 100, 32)).toBe("after");
-    // Nearly a third of the row at each edge, so the line between rows is easy to hit.
-    expect(dropZone(109, 100, 32)).toBe("before");
-    expect(dropZone(123, 100, 32)).toBe("after");
-  });
-
-  it("works out where a drop puts the page, and refuses a drop into itself or one that changes nothing", () => {
-    expect(dropPlace(items, "guide", "design", "inside")).toEqual({ parentId: "design", before: null });
-    expect(dropPlace(items, "guide", "design", "before")).toEqual({ parentId: "board", before: "design" });
-    expect(dropPlace(items, "guide", "design", "after")).toEqual({ parentId: "board", before: "cloud" });
-    expect(dropPlace(items, "cloud", "board", "before")).toEqual({ parentId: null, before: "board" });
-    expect(dropPlace(items, "design", "screens", "inside")).toBeNull();
-    expect(dropPlace(items, "design", "colours", "after")).toBeNull();
-    expect(dropPlace(items, "design", "design", "inside")).toBeNull();
-    // Already just before "cloud", and already inside "board".
-    expect(dropPlace(items, "design", "cloud", "before")).toBeNull();
-    expect(dropPlace(items, "screens", "design", "inside")).toBeNull();
   });
 
   it("says where the page went", () => {

@@ -1,9 +1,9 @@
 /**
  * What a paired phone may ask of this computer. Everything that is not named here is refused, so a new route of
- * Catervas is closed to phones until somebody adds it on purpose. A phone makes a workspace, signs an agent in to its
- * plan and signs a workspace in to a service (owner, 22 December 2026). It reads the names of an agent's commands and
- * chooses the model and the effort of one thread (24 December 2026), never the agent's mode. Nothing here gives out or takes a key, removes a
- * connector, or reaches a setting, an export, a deletion or a command line. phone-routes.test.ts pins the list.
+ * Catervas is closed to phones until somebody adds it on purpose. A phone makes a workspace and signs an agent in to its
+ * plan (owner, 22 December 2026). It reads the names of an agent's commands and
+ * chooses the model and the effort of one thread (24 December 2026), never the agent's mode. Nothing here gives out or takes a key,
+ * or reaches a setting, an export, a deletion or a command line. phone-routes.test.ts pins the list.
  */
 export const PHONE_ROUTES: readonly string[] = [
   "GET /api/groups",
@@ -33,9 +33,6 @@ export const PHONE_ROUTES: readonly string[] = [
   "POST /api/agents/:id/plan/sign-in",
   "POST /api/agents/:id/plan/code",
   "POST /api/agents/:id/plan/stop",
-  "GET /api/groups/:id/services",
-  "POST /api/groups/:id/services/:name/sign-in",
-  "POST /api/services/signed-in",
   // What the workspace made, to read, and its schedule.
   "GET /api/groups/:id/artifacts",
   "GET /api/groups/:id/artifacts/:artifact",

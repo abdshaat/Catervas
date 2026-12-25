@@ -15,7 +15,8 @@ import path from "node:path";
 // build of the runner does not carry the rest of them.
 import { AcpConnection, HarnessRefusal } from "@catervas/adapters/acp";
 import type { HarnessConnection } from "@catervas/adapters";
-import { ConnectorHost, connectorEnv } from "./connector-host.js";
+import { ConnectorHost } from "./connector-host.js";
+import { claudePrograms } from "./own-programs.js";
 import {
   RUNNER_PROTOCOL_VERSION,
   onLines,
@@ -179,9 +180,10 @@ function firstToGo(pid: number | undefined, score: number): void {
 firstToGo(child.pid, 300);
 
 const connectors = new ConnectorHost({
-  env: connectorEnv(launch.harnessId, launch.env),
+  env: launch.env,
   cwd: launch.cwd,
   logFile: path.join(launch.logDir, "connectors.log"),
+  ...(launch.harnessId === "claude-code" && { programs: (taken: string[]) => claudePrograms(launch.env, launch.cwd, taken) }),
   onStart: (pid) => firstToGo(pid, 600),
 });
 const listening = connectors.listen().catch((error: Error) => log(`connectors are started by the harness itself: ${error.message}`));
@@ -290,7 +292,7 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
   switch (frame.method) {
     case "session.new": {
       await requireReady();
-      return connection.newSession(frame.params.cwd ?? launch.cwd, frame.params.settings ?? {}, frame.params.conversation, frame.params.extraServers ?? []);
+      return connection.newSession(frame.params.cwd ?? launch.cwd, frame.params.settings ?? {}, frame.params.conversation);
     }
     case "session.load": {
       await requireReady();
@@ -299,7 +301,6 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
         frame.params.cwd ?? launch.cwd,
         frame.params.settings ?? {},
         frame.params.conversation,
-        frame.params.extraServers ?? [],
         Array.isArray(frame.params.force) ? frame.params.force : [],
       );
     }

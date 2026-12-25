@@ -1,5 +1,5 @@
 import { GitHubMark } from "./WorkspaceGitHub";
-import { ConnectorsSymbol, SkillsSymbol } from "./placeSymbols";
+import { SkillsSymbol } from "./placeSymbols";
 import {
   Clock,
   Info,
@@ -9,7 +9,6 @@ import {
 import { openQuestion } from "./needsYou";
 import { useEffect, type ReactNode } from "react";
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { ServiceLogo } from "./Catalog";
 import { isJobQuestion, jobQuestionParts, questionAbout } from "./jobAnswers";
 import {
   ago,
@@ -324,11 +323,9 @@ export function NeedsYou({ agents, onOpen }: { agents: AgentView[]; onOpen: (age
 }
 
 /**
- * What a workspace shares, in brief: its GitHub account, its connectors as a
- * row of marks, and its skills by name. "Manage" leads to the full controls.
+ * What a workspace shares, in brief: its GitHub account and its skills by name. "Manage" leads to the full controls.
  */
 export function SharedAccess({ group, onManage }: { group: GroupView; onManage: () => void }) {
-  const connectors = group.connectors;
   return (
     <dl className="text-[13px]">
       <div className="flex items-start gap-3 px-4 py-3">
@@ -346,29 +343,6 @@ export function SharedAccess({ group, onManage }: { group: GroupView; onManage: 
             <button className="text-ink-2 underline-offset-2 hover:text-ink hover:underline" onClick={onManage}>
               Not connected
             </button>
-          )}
-        </dd>
-      </div>
-      <div className="flex items-start gap-3 border-t border-line px-4 py-3">
-        <dt className="flex w-[92px] shrink-0 items-center gap-2 text-ink-3">
-          <ConnectorsSymbol size={16} />
-          Connectors
-        </dt>
-        <dd className="min-w-0 flex-1">
-          {connectors.length === 0 ? (
-            <span className="text-ink-3">None yet</span>
-          ) : (
-            <ul className="flex flex-wrap gap-1.5" aria-label={`${connectors.length} connectors`}>
-              {connectors.slice(0, 8).map((connector) => (
-                <li key={connector.name} title={connector.name}>
-                  <ServiceLogo name={connector.name} size={24} />
-                  <span className="sr-only">{connector.name}</span>
-                </li>
-              ))}
-              {connectors.length > 8 && (
-                <li className="inline-flex h-6 items-center px-1 text-[12px] text-ink-3">+{connectors.length - 8}</li>
-              )}
-            </ul>
           )}
         </dd>
       </div>

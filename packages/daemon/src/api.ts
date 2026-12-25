@@ -9,7 +9,6 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
   AgentExport,
-  ConnectorConfig,
   CreateAgentInput,
   CreateGroupInput,
   UpdateAgentInput,
@@ -20,14 +19,13 @@ import {
   personName,
   sheetExcel,
   EVERYTHING_OFFERED,
-  type ConnectionChangeKind,
   type StoredEvent,
 } from "@catervas/core";
 import type { Toolchain } from "@catervas/runtimes";
 import { listBackups, type Backups } from "./backup.js";
 import { OLD_DAYS, OLD_KINDS, type Storage } from "./storage.js";
 import { USAGE_DAYS, type Usage, type UsageDays } from "./usage.js";
-import { catalogOffered, skillCatalogEntries } from "./catalog.js";
+import { skillCatalogEntries } from "./catalog.js";
 import { pageTextAnswer } from "./page-search.js";
 import type { CatervasAccount } from "./catervas-account.js";
 import { isAppProvider, type AppProvider, type OwnApps } from "./own-apps.js";
@@ -53,12 +51,11 @@ import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
 import { signInPage, SIGN_IN_PAGE_RULES } from "./sign-in-page.js";
 import { CatervasError, type AgentManager, type AgentView, type GroupView } from "./manager.js";
-import { AccessChange, MAX_ATTACHMENTS, refusalSentence } from "@catervas/core";
+import { MAX_ATTACHMENTS } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import type { ItemChange, WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
 import { exportFormatOf, exportHeaders, exportPage } from "./page-export.js";
-import { registerConnectorProxy } from "./proxy.js";
 import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
 import { registerDesignSystemRoutes } from "./design-system-routes.js";
@@ -99,15 +96,6 @@ export interface ApiOptions {
   usage: Usage;
   /** Whether a newer release of Catervas exists. Left out, nothing is said about updates. */
   updates?: UpdateCheck;
-  /**
-   * True when Google's connectors are offered: this copy of Catervas has a Google app to sign in with, or the
-   * person can register one first. Asked each time, because the person can register one while Catervas runs.
-   */
-  googleReady?: () => boolean;
-  /** The same for Microsoft's connectors. */
-  microsoftReady?: () => boolean;
-  /** The same for the Slack connector. */
-  slackReady?: () => boolean;
   /** The apps the person registered with each service, where they can register them from the dashboard. */
   ownApps?: OwnApps;
   /** Catervas's sign-in relay, which signs people in with Catervas's own apps where they registered none. */
@@ -149,18 +137,12 @@ const JobSwitchBody = z.object({ on: z.boolean() });
 const AuthBody = z.object({ token: z.string() });
 const InviteBody = z.object({ email: z.string().min(3).max(320), role: Role.default("member") });
 const RoleBody = z.object({ role: Role });
-const AttachConnectorBody = z.object({
-  connectorId: z.string(),
-  secrets: z.record(z.string(), z.string()).default({}),
-});
 const AttachSkillBody = z.object({ name: z.string() });
 const AddEcosystemBody = z.object({
   id: z.string(),
-  connectors: z.array(z.string()).max(100),
   skills: z.array(z.string()).max(100),
 });
 const CloneBody = z.object({ fullName: z.string() });
-const KeysBody = z.object({ secrets: z.record(z.string(), z.string()) });
 const DiscordBody = z.object({ token: z.string().min(1) });
 /** Only the page route takes a kind. Sheets have their own route. */
 const NewItemBody = z.object({
@@ -364,7 +346,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // protects it instead.
   const needsSignIn = (path: string) =>
     path.startsWith("/api/") &&
-    !["/api/health", "/api/auth", "/api/oauth/callback", "/api/account/callback"].includes(path);
+    !["/api/health", "/api/auth", "/api/account/callback"].includes(path);
   // Who made a call. A person seen for the first time is kept, and their invitations become memberships.
   const caller = async (headers: Record<string, string | string[] | undefined>): Promise<Person | null> => {
     const person = await identity.who(callOf(headers));
@@ -442,15 +424,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     options.toolchains().map((toolchain) => ({ id: toolchain.id, name: toolchain.name })),
   );
 
-  // The shared shelf of connectors and skills.
-  routes.get("/api/connectors", async () => library.listConnectors());
-  routes.post("/api/connectors", async (request, reply) =>
-    reply.code(201).send(library.addConnector(ConnectorConfig.parse(request.body))),
-  );
-  routes.delete<{ Params: Params }>("/api/connectors/:id", async (request, reply) => {
-    library.removeConnector(request.params.id);
-    return reply.code(204).send();
-  });
+  // The shared shelf of skills.
   routes.get("/api/skills", async () => library.listSkills());
   routes.post("/api/skills", async (request, reply) =>
     reply.code(201).send(library.addSkill(SkillInput.parse(request.body))),
@@ -460,7 +434,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return reply.code(204).send();
   });
 
-  routes.get("/api/catalog", async () => catalogOffered(options.googleReady?.() ?? false, options.microsoftReady?.() ?? false, options.slackReady?.() ?? false));
   routes.get("/api/skill-catalog", async () => skillCatalogEntries());
   // A skill's files for its card, one of them opened: `file` names it, and without it the instructions are.
   routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/skills/:name", async (request) =>
@@ -629,7 +602,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return signInResultPage(reply, "This computer is linked", "Return to Catervas. You can close this tab.", true, openCatervas);
   });
 
-  // The apps the person registered with Microsoft, Google, Slack and GitHub, for this copy of Catervas only.
+  // The app the person registered with GitHub, for this copy of Catervas only.
   const ownApps = (): OwnApps => {
     if (!options.ownApps) throw new CatervasError(404, "This copy of Catervas keeps its own apps with each service.");
     return options.ownApps;
@@ -641,7 +614,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get("/api/own-apps", async () => ownApps().view(await options.signInRelay?.apps()));
   routes.put<{ Params: { provider: string } }>("/api/own-apps/:provider", async (request) => {
     const provider = appProvider(request.params.provider);
-    ownApps().save(provider, (request.body ?? {}) as { clientId?: unknown; clientSecret?: unknown });
+    ownApps().save(provider, (request.body ?? {}) as { clientId?: unknown });
     return ownApps().view(await options.signInRelay?.apps()).find((entry) => entry.provider === provider);
   });
   routes.delete<{ Params: { provider: string } }>("/api/own-apps/:provider", async (request, reply) => {
@@ -689,56 +662,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.workspaces.connectRepositories(request.params.id, ConnectRepositoriesInput.parse(request.body)),
   );
 
-  routes.post<{ Params: Params }>("/api/agents/:id/connectors/:name/sign-in", async (request) => ({
-    url: await manager.beginSignIn(request.params.id, request.params.name!),
-  }));
-  routes.delete<{ Params: Params }>("/api/agents/:id/connectors/:name/sign-in", async (request) =>
-    manager.signOut(request.params.id, request.params.name!),
-  );
-
-  // Where the service sends the browser back to after the user approves.
-  routes.get<{ Querystring: { code?: string; state?: string; error?: string; iss?: string } }>(
-    "/api/oauth/callback",
-    async (request, reply) => {
-      const { code, state, error, iss } = request.query;
-      const page = (title: string, detail: string) => signInResultPage(reply, title, detail, title === "Connected");
-      if (error !== undefined || code === undefined || state === undefined) {
-        return page("Not connected", "The sign-in was not completed. You can close this tab and press Connect again.");
-      }
-      try {
-        const holder = await manager.completeSignIn(state, code, iss);
-        return page("Connected", `${holder.name} is now signed in. You can close this tab.`);
-      } catch (failure) {
-        return page("Not connected", (failure as Error).message);
-      }
-    },
-  );
-
-  // What one agent has been given. Each attachment is the agent's own copy.
-  routes.post<{ Params: Params }>("/api/agents/:id/connectors", async (request, reply) => {
-    const body = AttachConnectorBody.parse(request.body);
-    return reply
-      .code(201)
-      .send(await manager.attachConnector(request.params.id, body.connectorId, body.secrets));
-  });
-  routes.delete<{ Params: Params }>("/api/agents/:id/connectors/:name", async (request) =>
-    manager.detachConnector(request.params.id, request.params.name!),
-  );
-  routes.put<{ Params: Params }>("/api/agents/:id/connectors/:name/keys", async (request) =>
-    manager.setConnectorKeys(
-      request.params.id,
-      request.params.name!,
-      KeysBody.parse(request.body).secrets,
-    ),
-  );
-  routes.get<{ Params: Params }>("/api/agents/:id/access", async (request) => manager.accessOf(request.params.id));
-  routes.put<{ Params: Params }>("/api/agents/:id/access/:name", async (request) =>
-    manager.setAccess(request.params.id, request.params.name!, AccessChange.parse(request.body)),
-  );
-  routes.get<{ Params: Params }>("/api/groups/:id/access", async (request) => manager.groupAccessOf(request.params.id));
-  routes.put<{ Params: Params }>("/api/groups/:id/access/:name", async (request) =>
-    manager.setGroupAccess(request.params.id, request.params.name!, AccessChange.parse(request.body)),
-  );
   routes.get<{ Params: Params }>("/api/agents/:id/export", async (request) =>
     manager.exportAgent(request.params.id),
   );
@@ -758,19 +681,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   );
   routes.post<{ Params: Params }>("/api/agents/:id/ecosystems", async (request, reply) => {
     const body = AddEcosystemBody.parse(request.body);
-    // The route needs the right to change connections; giving skills also needs the right to change agents.
-    const personId = personOf(request).id;
-    const place = manager.rights.placeOfAgent(request.params.id);
-    if (place) manager.rights.check(personId, "manage-agents", place);
-    const added = await manager.addEcosystem(request.params.id, body.id, body);
-    // Each connector the bundle gave is kept in the record of who changed a connection, as if added on its own.
-    for (const name of added.connectors) {
-      manager.people.noteConnectionChange({ agentId: request.params.id }, name, "added", personId);
-    }
-    return reply.code(201).send(added);
+    return reply.code(201).send(await manager.addEcosystem(request.params.id, body.id, body));
   });
 
-  // Groups: agents that use one GitHub account, one set of connectors and one set of skills.
+  // Groups: agents that use one GitHub account, and one set of skills.
 
   // Jobs, each kept on its own and owned by a workspace, or by an agent in no workspace. The Jobs screen uses these. A save carries the whole job, as the
   // screen saves with a button, and is refused with plain sentences when the job is not ready to run.
@@ -806,13 +720,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.delete<{ Params: Params }>("/api/jobs/:id", async (_request, reply) => {
     manager.jobBook.delete(_request.params.id);
     return reply.code(204).send();
-  });
-  // The keys a job's own connector needs, held by the job for its runs alone. An empty value forgets one.
-  routes.put<{ Params: Params & { name: string } }>("/api/jobs/:id/connectors/:name/keys", async (request) => {
-    const job = manager.jobBook.job(request.params.id);
-    const values = z.record(z.string().min(1).max(200), z.string().max(20_000)).parse(request.body);
-    manager.setJobKeys(job.id, request.params.name, values);
-    return manager.jobBook.detail(job.id);
   });
   routes.post<{ Params: Params }>("/api/job-runs/:id/stop", async (request) => {
     await manager.jobs.stopRun(request.params.id);
@@ -951,7 +858,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.deleteGroup(request.params.id);
     return reply.code(204).send();
   });
-  // The whole workspace as one zip file for its client, and closing it once it is handed over (card kcard_81607cadb1).
+  // The whole workspace as one zip file for its client, and closing it once it is handed over.
   routes.get<{ Params: Params }>("/api/groups/:id/export/download", async (request, reply) => {
     manager.group(request.params.id);
     const { name, body } = await manager.exports.forClient(request.params.id);
@@ -964,28 +871,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     await manager.closeGroup(request.params.id);
     return reply.code(204).send();
   });
-  routes.post<{ Params: Params }>("/api/groups/:id/connectors", async (request, reply) => {
-    const body = AttachConnectorBody.parse(request.body);
-    return reply
-      .code(201)
-      .send(await manager.attachGroupConnector(request.params.id, body.connectorId, body.secrets));
-  });
-  routes.delete<{ Params: Params }>("/api/groups/:id/connectors/:name", async (request) =>
-    manager.detachGroupConnector(request.params.id, request.params.name!),
-  );
-  routes.put<{ Params: Params }>("/api/groups/:id/connectors/:name/keys", async (request) =>
-    manager.setGroupConnectorKeys(
-      request.params.id,
-      request.params.name!,
-      KeysBody.parse(request.body).secrets,
-    ),
-  );
-  routes.post<{ Params: Params }>("/api/groups/:id/connectors/:name/sign-in", async (request) => ({
-    url: await manager.beginGroupSignIn(request.params.id, request.params.name!),
-  }));
-  routes.delete<{ Params: Params }>("/api/groups/:id/connectors/:name/sign-in", async (request) =>
-    manager.groupSignOut(request.params.id, request.params.name!),
-  );
   routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/groups/:id/skills/:name", async (request) =>
     manager.readGroupSkill(request.params.id, request.params.name!, request.query.file),
   );
@@ -1228,7 +1113,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const before = Number(request.query?.before);
     return manager.activity(request.params.id, Number.isInteger(before) && before > 0 ? before : null);
   });
-  // The pages whose name or text holds the words, for the command bar's search (card kcard_c288074ce2).
+  // The pages whose name or text holds the words, for the command bar's search.
   routes.get<{ Params: Params; Querystring: { words?: string } }>("/api/groups/:id/pages/search", async (request) => {
     manager.group(request.params.id);
     return pageTextAnswer(manager.items.searchPages(request.params.id, String(request.query?.words ?? "").slice(0, 200)));
@@ -1778,7 +1663,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return manager.mail.status(s, manager.rights.mayReachMachine(personOf(request).id));
   });
 
-  await registerConnectorProxy(app, manager);
   await registerModelProxy(app, manager);
   await registerWorkspaceMcp(
     routes,
@@ -1791,38 +1675,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.threads,
   );
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
-  registerPhoneSetup(routes, manager, library, personOf);
+  registerPhoneSetup(routes, manager, personOf);
   registerPhoneCommands(routes, manager);
-  // Who changed a connection is kept, once the change has been made. The connector is named in the path, or
-  // for a new one by its id on the shelf in the body.
-  const CONNECTION_CHANGES: Record<string, ConnectionChangeKind> = {
-    "POST /api/groups/:id/connectors": "added",
-    "DELETE /api/groups/:id/connectors/:name": "removed",
-    "PUT /api/groups/:id/connectors/:name/keys": "keys",
-    "POST /api/groups/:id/connectors/:name/sign-in": "signed-in",
-    "DELETE /api/groups/:id/connectors/:name/sign-in": "signed-out",
-    "POST /api/groups/:id/services/:name/sign-in": "signed-in",
-    "POST /api/agents/:id/connectors": "added",
-    "DELETE /api/agents/:id/connectors/:name": "removed",
-    "PUT /api/agents/:id/connectors/:name/keys": "keys",
-    "POST /api/agents/:id/connectors/:name/sign-in": "signed-in",
-    "DELETE /api/agents/:id/connectors/:name/sign-in": "signed-out",
-  };
-  for (const route of routes.routes) {
-    const change = CONNECTION_CHANGES[`${route.method} ${route.path}`];
-    if (!change) continue;
-    const handle = route.handle;
-    route.handle = async (request, reply) => {
-      const answer = await handle(request, reply);
-      const params = request.params as { id: string; name?: string };
-      const connectorId = (request.body as { connectorId?: unknown } | undefined)?.connectorId;
-      const connector =
-        params.name ?? library.listConnectors().find((each) => each.id === connectorId)?.config.name ?? String(connectorId ?? "");
-      const owner = route.path.startsWith("/api/groups/") ? { groupId: params.id } : { agentId: params.id };
-      manager.people.noteConnectionChange(owner, connector, change, personOf(request).id);
-      return answer;
-    };
-  }
   // What a person saves in a page or spreadsheet keeps their name, as an agent's change keeps the
   // agent's. These routes save at once, before anything is waited for, which is all `asPerson` covers.
   for (const route of routes.routes) {
@@ -1834,15 +1688,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return manager.items.asPerson({ id, name: manager.people.nameOf(id) }, () => handle(request, reply));
     };
   }
-  routes.get<{ Params: Params }>("/api/groups/:id/connection-changes", async (request) => {
-    manager.groupSpec(request.params.id);
-    return manager.people.connectionChanges({ groupId: request.params.id });
-  });
-  routes.get<{ Params: Params }>("/api/agents/:id/connection-changes", async (request) => {
-    manager.get(request.params.id);
-    return manager.people.connectionChanges({ agentId: request.params.id });
-  });
-
   // One check for every call: each route names who may call it, in ROUTE_ACCESS, and a call is refused before
   // its route runs when its person may not make it. A route that names no one stops the daemon from starting.
   const unnamed = routes.routes.filter((route) => accessOf(route.method, route.path) === undefined);

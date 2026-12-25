@@ -59,22 +59,6 @@ export interface Connector {
   headers: { name: string; value: string }[];
 }
 
-/** A connector that is a program on the computer, as Catervas gives it to the agent's runner. */
-export interface ProgramConnector {
-  name: string;
-  args: string[];
-  env: { name: string; value: string }[];
-}
-
-/**
- * The connectors Catervas gives an agent's runner. The runner serves each program itself, over HTTP on the computer
- * (packages/runner/src/connector-host.ts), so the harness is told only an address.
- */
-export function givenToRunner(client: Client, agentId: string): ProgramConnector[] {
-  const manager = client.daemon.manager as unknown as { store: Store; mcpServers(spec: unknown): ProgramConnector[] };
-  return manager.mcpServers(manager.store.getAgent(agentId)!.spec);
-}
-
 /** A small client for the daemon's HTTP API, the way the dashboard will use it. */
 export class Client {
   /**
@@ -245,7 +229,7 @@ export function send(url: string, method: string, headers: Record<string, string
 export function reply(events: StoredEvent[]): string {
   return events
     .map((stored) => stored.event)
-    // What a subagent said is not part of the reply (card kcard_e92066c12f).
+    // What a subagent said is not part of the reply.
     .filter((event) => event.type === "message.delta" && event.role === "assistant" && event.parent === undefined)
     .map((event) => (event.type === "message.delta" ? event.text : ""))
     .join("");

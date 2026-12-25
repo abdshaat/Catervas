@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ownerOf, retiredTools, retirementBlockers, toolInventory, type ToolEntry } from "../src/tool-inventory.js";
+import { ownerOf, retiredTools, retirementBlockers, toolInventory, type ToolEntry } from "./tool-inventory.js";
 
 describe("the inventory of Cato's system tools", () => {
   const inventory = toolInventory();

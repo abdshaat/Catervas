@@ -1,9 +1,9 @@
 import fs from "node:fs";
-import http from "node:http";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { McpServerSpec } from "@catervas/core";
-import { ConnectorHost, connectorEnv } from "../../runner/src/connector-host.js";
+import { ConnectorHost } from "../../runner/src/connector-host.js";
+import { claudePrograms } from "../../runner/src/own-programs.js";
 import { isAlive, sleep, tempHome } from "./helpers.js";
 
 /**
@@ -17,7 +17,7 @@ const fs = require("node:fs");
 fs.appendFileSync(process.env.STARTS, process.pid + "\\n");
 let calls = 0;
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
-let tools = [{ name: "note", inputSchema: { type: "object" } }, { name: "secret", inputSchema: { type: "object" } }];
+let tools = [{ name: "note", inputSchema: { type: "object" } }];
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   if (method === "notifications/cancelled") return send({ id: params.requestId, result: { content: [{ type: "text", text: "cancelled" }] } });
@@ -33,8 +33,6 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 `;
 
 let home: string;
-let gate: http.Server;
-let asked: { body: any; conversation: string | undefined }[];
 let host: ConnectorHost;
 let served: Extract<McpServerSpec, { url: string }>;
 
@@ -91,32 +89,21 @@ async function until(done: () => boolean): Promise<void> {
 
 beforeEach(async () => {
   home = tempHome();
-  asked = [];
   fs.writeFileSync(path.join(home, "program.cjs"), PROGRAM);
-  gate = http.createServer((request, response) => {
-    let text = "";
-    request.on("data", (chunk) => (text += chunk));
-    request.on("end", () => {
-      const body = JSON.parse(text);
-      asked.push({ body, conversation: request.headers["x-catervas-conversation"] as string | undefined });
-      if (body.list) return response.end(JSON.stringify({ tools: body.list.tools.filter((tool: { name: string }) => tool.name !== "secret") }));
-      response.end(JSON.stringify(body.call.name === "secret" ? { allow: false, message: "The person did not allow it." } : { allow: true }));
-    });
+  host = new ConnectorHost({
+    env: { PATH: process.env.PATH! },
+    cwd: home,
+    logFile: path.join(home, "connectors.log"),
+    programs: () => [{ name: "notes", command: process.execPath, args: [path.join(home, "program.cjs")], env: { GREETING: "hello", STARTS: path.join(home, "starts") } }],
+    times: { unusedMs: 300, stopMs: 300 },
   });
-  await new Promise<void>((resolve) => gate.listen(0, "127.0.0.1", resolve));
-  host = new ConnectorHost({ env: { PATH: process.env.PATH! }, cwd: home, logFile: path.join(home, "connectors.log"), times: { unusedMs: 300, stopMs: 300 } });
   await host.listen();
-  const env = { GREETING: "hello", STARTS: path.join(home, "starts"), CATERVAS_GATE_URL: `http://127.0.0.1:${(gate.address() as { port: number }).port}/`, CATERVAS_GATE_SECRET: "s" };
-  const [one] = host.serve([
-    { name: "notes", command: process.execPath, args: ["/somewhere/connector-gate.mjs", process.execPath, path.join(home, "program.cjs")], env: Object.entries(env).map(([name, value]) => ({ name, value })) },
-  ]);
+  const [one] = host.programs([]);
   served = one as typeof served;
 });
 
 afterEach(() => {
   host.close();
-  gate.close();
-  gate.closeAllConnections();
   fs.rmSync(home, { recursive: true, force: true });
 });
 
@@ -137,7 +124,6 @@ describe("the connectors that the runner serves", () => {
     expect(await one.call("note")).toBe("hello call 1");
     expect(await one.call("note")).toBe("hello call 2");
     expect(await two.call("note")).toBe("hello call 1");
-    expect(asked.filter(({ body }) => body.call).map(({ conversation }) => conversation)).toEqual(["one", "one", "two"]);
     // A used program stays, because it possibly holds what the conversation did.
     await sleep(500);
     expect(host.running()).toBe(2);
@@ -149,14 +135,6 @@ describe("the connectors that the runner serves", () => {
     expect(await two.call("note")).toBe("hello call 2");
   });
 
-  it("make no call that the person did not allow, or that Catervas could not check", async () => {
-    const one = await new Connection("one").open();
-    expect(await one.call("secret")).toBe("The person did not allow it.");
-    gate.close();
-    gate.closeAllConnections();
-    expect(await one.call("note")).toMatch(/could not check/);
-  });
-
   it("answer a call whose program stops, and start the program again for the next one", async () => {
     const one = await new Connection("one").open();
     expect(await one.call("die")).toMatch(/stopped \(exit code 3\)/);
@@ -166,7 +144,7 @@ describe("the connectors that the runner serves", () => {
   it("answer a call that is cancelled", async () => {
     const one = await new Connection("one").open();
     const hanging = one.ask("tools/call", { name: "hang", arguments: {} });
-    await until(() => asked.some(({ body }) => body.call));
+    await until(() => host.holds("one"));
     await sleep(100);
     await one.post({ method: "notifications/cancelled", params: { requestId: 2 } });
     expect((await hanging).result.content[0].text).toBe("cancelled");
@@ -192,12 +170,6 @@ describe("the connectors that the runner serves", () => {
     expect(host.running()).toBe(1);
   });
 
-  it("get from Codex's agent only what Codex itself gives them", () => {
-    const env = { PATH: "/bin", HOME: "/home/a", CODEX_API_KEY: "secret", CATERVAS_X: "y" };
-    expect(connectorEnv("codex", env)).toEqual({ PATH: "/bin", HOME: "/home/a" });
-    expect(connectorEnv("claude-code", env)).toEqual(env);
-  });
-
   it("refuse a call without the agent's own key, and one from a web page", async () => {
     const plain = await fetch(served.url, { method: "POST", body: "{}" });
     expect(plain.status).toBe(401);
@@ -210,5 +182,29 @@ describe("the connectors that the runner serves", () => {
     await one.call("note");
     host.close();
     await until(() => !starts().some(isAlive));
+  });
+});
+
+describe("the programs that an agent added to Claude Code itself", () => {
+  const found = (settings: object, taken: string[] = [], project?: object) => {
+    fs.writeFileSync(path.join(home, ".claude.json"), JSON.stringify(settings));
+    if (project) fs.writeFileSync(path.join(home, ".mcp.json"), JSON.stringify(project));
+    return claudePrograms({ CLAUDE_CONFIG_DIR: home, KEY: "k1" }, home, taken);
+  };
+
+  it("are read with their settings filled in", () => {
+    expect(found({ mcpServers: { git: { type: "stdio", command: "uvx", args: ["mcp-git", "${PLACE:-here}"], env: { TOKEN: "${KEY}" } }, plain: { command: "x" } } })).toEqual([
+      { name: "git", command: "uvx", args: ["mcp-git", "here"], env: { TOKEN: "k1" } },
+      { name: "plain", command: "x", args: [], env: {} },
+    ]);
+    expect(found({})).toEqual([]);
+    fs.rmSync(path.join(home, ".claude.json"));
+    expect(claudePrograms({ CLAUDE_CONFIG_DIR: home }, home, [])).toEqual([]);
+  });
+
+  it("stay with Claude Code when they are not plain, or when the project says something about the name", () => {
+    const x = { type: "stdio", command: "x" };
+    expect(found({ mcpServers: { web: { type: "http", url: "https://example.com" }, unknown: { ...x, timeout: 5 }, empty: { ...x, args: ["${NOWHERE}"] }, "catervas-jobs": x } }, ["catervas-jobs"])).toEqual([]);
+    expect(found({ mcpServers: { a: x, b: x, c: x, d: x }, projects: { [home]: { mcpServers: { a: x }, disabledMcpServers: ["b"] } } }, [], { mcpServers: { c: x } }).map(({ name }) => name)).toEqual(["d"]);
   });
 });

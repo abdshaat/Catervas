@@ -101,7 +101,7 @@ describe("deleting a skill the agent made", () => {
 describe("a skill on the shelf that an agent made", () => {
   it("names that agent in the directory", () => {
     const by = { id: "ada", name: "Ada" };
-    const items = directoryItems({ catalog: [], skillCatalog: [], skills: [{ name: "film", description: "Cut a film.", by }, { name: "notes", description: "" }] });
+    const items = directoryItems({ skillCatalog: [], skills: [{ name: "film", description: "Cut a film.", by }, { name: "notes", description: "" }] });
     expect(items.map((item) => item.by)).toEqual([by, undefined]);
   });
 });

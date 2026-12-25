@@ -108,7 +108,6 @@ function SpaceMenu({ space, spaces, waiting }: { space: Space | null; spaces: Sp
           ...(space && space.id !== LOOSE
             ? [
                 { key: "plans", title: "Claude and ChatGPT", detail: "Sign in its agents", mark: <Icon name="person" tone="ink2" />, onPress: () => open("/sign-ins") },
-                { key: "connectors", title: "Connectors", detail: `For ${space.name}`, mark: <Icon name="plug" tone="ink2" />, onPress: () => open("/connectors") },
               ]
             : []),
           ],

@@ -7,7 +7,7 @@ import { systemKeyStore } from "./keychain.js";
 /**
  * A backup holds everything needed to bring Catervas back as it was: the record of
  * agents and conversations, the encrypted keys and sign-ins together with the
- * key that opens them, the shelf of connectors and skills, the skills of each group, the pictures each
+ * key that opens them, the shelf of skills, the skills of each group, the pictures each
  * workspace keeps, and each agent's own folder. Agents' project folders are left out: they can be large, and the code in them
  * belongs in its repository. So are the downloads that programs keep in an agent's folder and fetch again by themselves.
  *
