@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeWords, valueWords,
+import { changeWords, groundOf, valueWords,
   barOf,
   colourGroups,
   contrast,
@@ -214,5 +214,13 @@ describe("the history of an item", () => {
     expect(valueWords(undefined)).toBeNull();
     // The size of a mockup of an earlier version is for the preview, not for the list.
     expect(valueWords({ width: 390, height: 800 })).toBeNull();
+  });
+});
+
+describe("the colour of a preview's page", () => {
+  it("is taken only when it is a colour that a browser gives", () => {
+    expect(groundOf("rgb(20, 22, 26)")).toBe("rgb(20, 22, 26)");
+    expect(groundOf("oklch(0.145 0 0 / 0.5)")).toBe("oklch(0.145 0 0 / 0.5)");
+    for (const none of ["rgba(0, 0, 0, 0)", "url(https://example.com/a.png)", "red; position: fixed", "var(--x)", 12, null]) expect(groundOf(none)).toBeNull();
   });
 });

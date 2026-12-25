@@ -48,6 +48,19 @@ export async function itemsFromFiles(section: unknown, items: unknown, folder: P
   return out;
 }
 
+/** The Overview's fields with the project's style sheet, read from its file. */
+export async function fieldsFromFiles(section: unknown, fields: unknown, folder: ProjectFolder): Promise<unknown> {
+  if (!hasFiles(fields)) return fields;
+  const { files, ...rest } = fields;
+  const file = typeof files === "object" && !Array.isArray(files) ? (files as Record<string, unknown>).styles : undefined;
+  if (String(section ?? "").trim().toLowerCase() !== "overview" || Object.keys(files as object).length !== 1 || typeof file !== "string" || file.trim() === "")
+    throw new CatervasError(400, 'In fields, "files" names the style sheet of the project, for overview only: {"styles": "src/index.css"}.');
+  return { ...rest, styles: await textOf(file.trim(), CODE_MAX, folder), files: path.isAbsolute(file.trim()) ? null : { styles: placeOf(file.trim()) } };
+}
+
+/** A place in the project as it is kept: with one way of writing it. */
+const placeOf = (file: string): string => path.posix.normalize(file.replaceAll("\\", "/"));
+
 const hasFiles = (item: unknown): item is Record<string, unknown> => item !== null && typeof item === "object" && "files" in item && item.files !== undefined && item.files !== null;
 
 async function itemFromFiles(section: string, item: Record<string, unknown>, folder: ProjectFolder): Promise<Record<string, unknown>> {
@@ -65,7 +78,7 @@ async function itemFromFiles(section: string, item: Record<string, unknown>, fol
     if (code) out[field] = await textOf(file, CODE_MAX, folder);
     else Object.assign(out, await assetOf(file, item.kind, folder));
     // A place that starts from the project folder is worth keeping. An absolute one names a folder of this computer.
-    if (!path.isAbsolute(file)) files[field] = path.posix.normalize(file.replaceAll("\\", "/"));
+    if (!path.isAbsolute(file)) files[field] = placeOf(file);
   }
   if (Object.keys(files).length > 0) out.files = files;
   else delete out.files;

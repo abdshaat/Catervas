@@ -101,6 +101,15 @@ describe("the project's style sheet", () => {
     expect(html).not.toContain("@tailwind");
   });
 
+  it("lets the CSS of an item use Tailwind too", async () => {
+    await write("overview", { fields: { styles: TAILWIND } });
+    await write("components", { items: [{ name: "Tag", html: '<i class="tag">New</i>', css: '@reference "../index.css";\n.tag { @apply bg-brand; }' }] });
+    const html = await frame("Tag");
+    expect(html).toMatch(/\.tag \{\s*background-color: var\(--color-brand\)/);
+    expect(html).not.toContain("@apply");
+    expect(html).not.toContain("@reference");
+  });
+
   it("comes from a file of the project, and is not in the short answer", async () => {
     fs.mkdirSync(path.join(project, "src"), { recursive: true });
     fs.writeFileSync(path.join(project, "src/index.css"), TAILWIND);
@@ -112,6 +121,15 @@ describe("the project's style sheet", () => {
     expect(short.sections.overview.fields.styles).toBe(`${TAILWIND.length} characters. Read section overview for them.`);
     expect((await tool("read_artifact", { artifact: systemId, section: "overview" })).fields.styles).toBe(TAILWIND);
     expect((await write("overview", { fields: { files: { styles: "src/none.css" } } })).error).toMatch(/There is no file at "src\/none.css"/);
+  });
+
+  it("is asked for when an item uses Tailwind classes that nothing gives rules to", async () => {
+    const react = 'export const Card = () => <div className="flex items-center rounded-lg p-4 text-sm btn">Card</div>;';
+    const saved = await save("Card", react, "<Card />");
+    expect(saved.classesWithoutRules).toEqual(["Card: flex, items-center, p-4, rounded-lg, text-sm"]);
+    expect(saved.nextStep).toContain('@import "tailwindcss"');
+    await write("overview", { fields: { styles: TAILWIND } });
+    expect((await save("Card", react, "<Card />")).classesWithoutRules).toBeUndefined();
   });
 
   it("is refused when Tailwind cannot read it, for an agent and for a person", async () => {
