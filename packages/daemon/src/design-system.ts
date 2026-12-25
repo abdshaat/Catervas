@@ -1510,8 +1510,6 @@ html, body { margin: 0; }
 @layer ds-frame { body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparent; } }
 ${bare && styles ? "html, body { background: transparent !important; }\n" : ""}#ds-stage { ${screen ? "min-height: 100vh;" : bare ? "display: flow-root;" : "display: flex; flex-wrap: wrap; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; box-sizing: border-box;"} }
 .ds-example { margin: 0; max-width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.ds-example.ds-wide { display: block; width: 100%; }
-.ds-example.ds-wide > figcaption { margin-top: 8px; }
 .ds-example > figcaption { font: 500 11px/1.4 ui-sans-serif, system-ui, sans-serif; color: ${dark ? "#9aa1ab" : "#666d78"}; }
 .ds-failed { margin: 0; font: 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: ${dark ? "#ff9a9a" : "#a3202c"}; }
 </style>`,
