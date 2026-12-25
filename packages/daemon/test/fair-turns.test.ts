@@ -74,7 +74,7 @@ describe("an agent that held Catervas for long", () => {
 describe("artifacts inside each other", () => {
   it("go only so deep, also when a chain moves into another one", () => {
     const store = new Store(":memory:");
-    store.saveGroup({ id: "grp_a", name: "A", ownerId: "owner", createdAt: 1 } as Parameters<Store["saveGroup"]>[0]);
+    store.saveGroup({ id: "grp_a", name: "A", ownerId: "owner", createdAt: 1 } as unknown as Parameters<Store["saveGroup"]>[0]);
     const items = new WorkspaceItems(store);
     const chain = (name: string, length: number) => {
       const ids: string[] = [];
