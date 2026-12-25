@@ -52,7 +52,7 @@ export type {
   WorkspaceSpending,
   WorkspaceThread,
 } from "./manager.js";
-export type { PhoneView, PhonesView } from "./phones/phones.js";
+export type { DeviceNews, PhoneView, PhonesView } from "./phones/phones.js";
 export type { WorkspaceNotice } from "./store-workspace.js";
 export type { RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 export type { SkillCatalogEntry } from "./catalog.js";
@@ -173,7 +173,7 @@ export interface DaemonOptions {
   /**
    * The address of the phone relay, such as a test's stand-in, or null for none. Left out, the setting
    * CATERVAS_PHONE_RELAY ("off" for none), or else the address that the account service tells an account that phones
-   * are open for. Without one, Settings shows nothing about phones.
+   * are open for. Without one, Settings shows nothing about phones. With none here, no browser reaches this computer either.
    */
   phoneRelay?: string | null;
   /** How long the connection to the phone relay waits and how often it checks itself. Tests make it short. */
@@ -476,7 +476,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     },
     vault,
     account,
-    relay: phoneRelay === "off" ? null : phoneRelay?.replace(/\/$/, ""),
+    relay: phoneRelay === "off" || phoneRelay === null ? null : phoneRelay?.replace(/\/$/, ""),
     computerName: () => os.hostname(),
     version: () => ownInstall()?.version ?? "",
     answer,

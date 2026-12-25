@@ -1,15 +1,16 @@
 import { Smartphone } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { onThisComputer } from "./catervasAccountLogic";
-import { phoneSeen, phonesLine, qrPath, timeLeft } from "./phonesLogic";
+import { browsersLine, deviceLine, phonesLine, qrPath, timeLeft } from "./phonesLogic";
 import { Section } from "./Settings";
 import { store, useCatervas } from "./store";
 import { Button, ConfirmButton, Switch } from "./ui";
 
 /**
- * Settings, Phones (owner, 21 and 22 December 2026): a person reaches the agents of this computer from their phone. A
- * phone that signs in to the same account finds this computer by itself, so it is on for a computer that is signed in.
- * A phone that is not signed in is added with a code shown here.
+ * Settings, Phones and browsers (owner, 21, 22 and 24 December 2026): a person reaches the agents of this computer from
+ * their phone, or from a browser at catervas.com. A device that signs in to the same account finds this computer by
+ * itself, so both are on for a computer that is signed in. A phone that is not signed in is added with a code shown here.
+ * Each device stands in the list, and the person can switch either way off, ask first, or remove a device.
  */
 export function PhonesSection() {
   const { phones, account } = useCatervas();
@@ -39,33 +40,45 @@ export function PhonesSection() {
   // A code left on the screen when the person goes elsewhere still opens this computer to whoever saw it.
   useEffect(() => () => void (showing && store.endPhonePairing()), [showing]);
 
-  if (!phones?.offered) return null;
+  if (!phones) return null;
+  // A daemon from before browsers were listed says nothing of them.
+  const browsers = phones.browsers?.offered ? phones.browsers : null;
+  if (!phones.offered && !browsers) return null;
+  const devices = [...(phones.offered ? phones.phones : []), ...(browsers?.known ?? [])];
   const here = onThisComputer();
   return (
     <Section
-      title="Phones"
+      title="Phones and browsers"
       icon={<Smartphone size={15} aria-hidden />}
-      hint="Talk to your agents from your phone. They stay on this computer."
-      info="Your phone reaches this computer through catervas.com. The messages between them are encrypted, so the relay that carries them cannot read them, and it keeps none. catervas.com says which phones belong to your account. To check each new phone yourself, switch on Ask here before a new phone connects. A phone can read your threads, send messages, answer questions, approve actions, and start or stop an agent. Each phone that signs in to your Catervas account can do this, so keep your account safe. You get an email for each new phone. A phone cannot reach your keys, your connections or your settings. This computer must be on, awake and online."
+      hint="Talk to your agents from another device. They stay on this computer."
+      info="Each phone or browser that signs in to your Catervas account can control the agents on this computer, and agents can run commands here. So keep your account and your email safe. Such a device can read your threads, send messages, answer questions, approve actions and start an agent. It cannot reach your keys, your connections or your settings. The messages are encrypted, so the relay at catervas.com that carries them cannot read them, and it keeps none. But catervas.com says which devices belong to your account, and it sends the page that a browser shows, so you trust catervas.com with both. To say yes to each new device yourself, switch on Ask here before a new device connects. Devices that are in the list already stay. You get an email for each new device. This computer must be on, awake and online."
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1">
-        <span className="min-w-0 flex-1 basis-56 text-[13px] text-ink-2">{phonesLine(phones)}</span>
-        <Switch label="Let phones reach this computer" on={phones.on && phones.linked} disabled={!phones.linked} onChange={(on) => void store.choosePhones({ on })} />
-      </div>
-      {phones.on && phones.linked && (
+      {phones.offered && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1">
-          <span className="min-w-0 flex-1 basis-56 text-[13px] text-ink-2">Ask here before a new phone connects</span>
-          <Switch label="Ask here before a new phone connects" on={phones.askFirst} onChange={(askFirst) => void store.choosePhones({ askFirst })} />
+          <span className="min-w-0 flex-1 basis-56 text-[13px] text-ink-2">{phonesLine(phones)}</span>
+          <Switch label="Let phones reach this computer" on={phones.on && phones.linked} disabled={!phones.linked} onChange={(on) => void store.choosePhones({ on })} />
+        </div>
+      )}
+      {browsers && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1">
+          <span className="min-w-0 flex-1 basis-56 text-[13px] text-ink-2">{browsersLine(browsers)}</span>
+          <Switch label="Let browsers reach this computer" on={browsers.on} onChange={(on) => void store.choosePhones({ browsers: on })} />
+        </div>
+      )}
+      {((phones.offered && phones.on && phones.linked) || browsers?.on) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1">
+          <span className="min-w-0 flex-1 basis-56 text-[13px] text-ink-2">Ask here before a new device connects</span>
+          <Switch label="Ask here before a new device connects" on={phones.askFirst} onChange={(askFirst) => void store.choosePhones({ askFirst })} />
         </div>
       )}
 
-      {phones.phones.length > 0 && (
-        <ul className="mt-1 divide-y divide-line" aria-label="Phones of this computer">
-          {phones.phones.map((phone) => (
+      {devices.length > 0 && (
+        <ul className="mt-1 divide-y divide-line" aria-label="Phones and browsers of this computer">
+          {devices.map((phone) => (
             <li key={phone.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
               <span className="min-w-0 flex-1 basis-56">
                 <span className="block truncate text-[13px] font-medium">{phone.name}</span>
-                <span className="block text-[12px] text-ink-3">{phoneSeen(phone, now)}</span>
+                <span className="block text-[12px] text-ink-3">{deviceLine(phone, now)}</span>
               </span>
               {!phone.allowed && (
                 <Button dense variant="primary" aria-label={`Allow ${phone.name}`} onClick={() => void store.allowPhone(phone.id)}>
@@ -76,7 +89,13 @@ export function PhonesSection() {
                 dense
                 aria-label={`Remove ${phone.name}`}
                 confirmLabel="Remove"
-                question={phone.way === "account" ? "This signs the phone out of your account. It can no longer reach any of your computers." : "This phone can no longer reach this computer."}
+                question={
+                  phone.way === "browser"
+                    ? "This browser can no longer reach this computer, and Catervas asks catervas.com to sign it out of your account. A person who can read your email can still sign in again from a browser."
+                    : phone.way === "account"
+                      ? "This signs the phone out of your account. It can no longer reach any of your computers."
+                      : "This phone can no longer reach this computer."
+                }
                 onConfirm={() => void store.removePhone(phone.id)}
               >
                 Remove…
@@ -91,7 +110,7 @@ export function PhonesSection() {
           catervas.com did not answer, so a phone that you removed can still reach your other computers. Catervas tries again by itself. You can also remove it on your account page.
         </p>
       )}
-      {phones.on && phones.linked && !code && phones.phones.length < phones.limit && here && (
+      {phones.offered && phones.on && phones.linked && !code && phones.phones.length < phones.limit && here && (
         <Button
           dense
           variant="quiet"
@@ -106,7 +125,7 @@ export function PhonesSection() {
           Add a phone with a code
         </Button>
       )}
-      {phones.on && phones.linked && phones.phones.length >= phones.limit && (
+      {phones.offered && phones.on && phones.linked && phones.phones.length >= phones.limit && (
         <p className="mt-2 text-[12px] text-ink-3">This computer has {phones.limit} phones, which is the most. Remove one to add another.</p>
       )}
       {code && !ended && <PairingCode code={code} now={now} onCancel={() => setCode(null)} />}

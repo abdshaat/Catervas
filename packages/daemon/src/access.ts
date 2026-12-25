@@ -117,7 +117,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/account/skip": machine,
   "POST /api/account/refresh": machine,
   "POST /api/account/sign-out": machine,
-  // Phones that control this computer: only its owner, and never a phone itself (phones/phone-routes.ts).
+  // Phones and browsers that control this computer: only its owner, and never such a device itself (phones/phone-routes.ts).
   "GET /api/phones": machine,
   "PUT /api/phones": machine,
   "POST /api/phones/pairing": machine,

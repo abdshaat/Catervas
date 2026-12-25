@@ -130,3 +130,116 @@ export class PhoneBook {
     else this.write({ ...NOTHING, on, askFirst });
   }
 }
+
+/** A browser that signed in to the person's account and asked this computer in. */
+export interface KnownBrowser {
+  /** The id the account service gave its sign-in. */
+  id: string;
+  name: string;
+  /** Its public key when it first came. No other key may come in under its id. */
+  key: string;
+  /** False while the person has not said yes to it, where they asked to be asked. */
+  allowed: boolean;
+  addedAt: number;
+  lastSeenAt: number | null;
+}
+
+interface KeptBrowsers {
+  /** On until the person switches it off (owner, 24 December 2026: a browser needs no yes on this computer). */
+  on: boolean;
+  computer: string | null;
+  browsers: KnownBrowser[];
+  /** The keys of the browsers that the person removed here. They stay out, whatever the account service says. */
+  removed: string[];
+}
+
+const NO_BROWSERS: KeptBrowsers = { on: true, computer: null, browsers: [], removed: [] };
+const BROWSERS_KEY = "dashboard/book";
+/** Each sign-in of a browser is a new entry, so old ones leave after this time and the list keeps to this length. */
+const BROWSER_KEPT_MS = 30 * 24 * 60 * 60_000;
+export const BROWSERS_LIMIT = 50;
+const REMOVED_LIMIT = 200;
+
+/**
+ * The browsers that came to this computer through the account. The account service says which may come. This list is
+ * the computer's own record of them, so that the person sees each one here and their no holds without that service.
+ */
+export class BrowserBook {
+  constructor(private readonly vault: Secrets) {}
+
+  private read(): KeptBrowsers {
+    const kept = this.vault.get(BROWSERS_KEY);
+    return kept ? { ...NO_BROWSERS, ...(JSON.parse(kept) as Partial<KeptBrowsers>) } : { ...NO_BROWSERS };
+  }
+
+  private write(kept: KeptBrowsers): void {
+    this.vault.set(BROWSERS_KEY, JSON.stringify(kept));
+  }
+
+  get on(): boolean {
+    return this.read().on;
+  }
+
+  switch(on: boolean): void {
+    this.write({ ...this.read(), on });
+  }
+
+  browsers(computer: string | null): KnownBrowser[] {
+    const kept = this.read();
+    return computer !== null && kept.computer === computer ? kept.browsers : [];
+  }
+
+  isRemoved(key: string): boolean {
+    return this.read().removed.includes(key);
+  }
+
+  /**
+   * The browser with this id and key, written down when it comes for the first time. Null when it may not come: the
+   * person removed it, or its id or its key belongs to another one. `connected` are the ones that stay on the list.
+   */
+  meet(computer: string, browser: { id: string; name: string; key: string }, allowed: boolean, now: number, connected: readonly string[]): KnownBrowser | null {
+    const kept = this.read();
+    if (kept.removed.includes(browser.key)) return null;
+    const before = kept.computer === computer ? kept.browsers : [];
+    const known = before.find((each) => each.id === browser.id || each.key === browser.key);
+    if (known) return known.id === browser.id && known.key === browser.key ? known : null;
+    const met: KnownBrowser = { ...browser, allowed, addedAt: now, lastSeenAt: null };
+    const last = (each: KnownBrowser) => each.lastSeenAt ?? each.addedAt;
+    const here = before.filter((each) => connected.includes(each.id));
+    const others = before.filter((each) => !connected.includes(each.id) && now - last(each) < BROWSER_KEPT_MS).sort((a, b) => last(b) - last(a));
+    this.write({ ...kept, computer, browsers: [met, ...here, ...others].slice(0, BROWSERS_LIMIT) });
+    return met;
+  }
+
+  /** Whether this browser may go on now, by what the person chose on this computer. */
+  admits(computer: string | null, id: string, key: string): boolean {
+    return this.on && this.browsers(computer).some((each) => each.id === id && each.key === key && each.allowed);
+  }
+
+  allow(id: string): boolean {
+    const kept = this.read();
+    if (!kept.browsers.some((each) => each.id === id)) return false;
+    this.write({ ...kept, browsers: kept.browsers.map((each) => (each.id === id ? { ...each, allowed: true } : each)) });
+    return true;
+  }
+
+  seen(id: string, at: number): void {
+    const kept = this.read();
+    this.write({ ...kept, browsers: kept.browsers.map((each) => (each.id === id ? { ...each, lastSeenAt: at } : each)) });
+  }
+
+  remove(id: string): boolean {
+    const kept = this.read();
+    const browser = kept.browsers.find((each) => each.id === id);
+    if (!browser) return false;
+    this.write({ ...kept, browsers: kept.browsers.filter((each) => each.id !== id), removed: [...kept.removed, browser.key].slice(-REMOVED_LIMIT) });
+    return true;
+  }
+
+  /** The account link ended: forget the browsers. What the person chose stays, and so do the ones they removed. */
+  forget(): void {
+    const { on, removed } = this.read();
+    if (on && removed.length === 0) this.vault.removePrefix(BROWSERS_KEY);
+    else this.write({ ...NO_BROWSERS, on, removed });
+  }
+}
