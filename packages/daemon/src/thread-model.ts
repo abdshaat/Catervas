@@ -1,20 +1,19 @@
 import type { HarnessOption } from "@catervas/core";
 
-// One durable mark per thread. Older records mixed the menu's recommendation with an explicit choice.
+// One durable mark per thread. A thread from before the mark gets it at its next message, with no question to the person.
 export const MODEL_CHECK = "catervas.model-check";
 export const READY = "ready";
 export const UNKNOWN = "unconfirmed";
 
 export function modelPause(choices: Record<string, string>, model: HarnessOption | undefined) {
   const state = choices[MODEL_CHECK];
-  if (state === READY || (!model && !state && !choices.model)) return undefined;
+  if (!state || state === READY) return undefined;
   const option = model?.id ?? "model";
   const wanted = choices[option] ?? model?.value;
   return {
     option,
     ...(wanted && { wanted }),
-    ...(state?.startsWith("reported:") && { reported: state.slice("reported:".length) }),
-    legacy: !state,
+    ...(state.startsWith("reported:") && { reported: state.slice("reported:".length) }),
   };
 }
 

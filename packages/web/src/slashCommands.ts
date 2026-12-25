@@ -195,11 +195,6 @@ export function choiceFor<T extends CommandChoice>(choices: readonly T[], words:
   return exact ?? (found.length === 1 ? found[0]! : null);
 }
 
-/** What the / button leaves in the box: a "/" in an empty one, which opens the list, and what is written in another. */
-export function startMenu(text: string): string {
-  return text.trim() === "" ? "/" : text;
-}
-
 const USES = "catervas.commands";
 
 /** How often this person ran each command in this browser. */
