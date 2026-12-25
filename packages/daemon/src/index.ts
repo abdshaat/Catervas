@@ -341,7 +341,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   }
   const signInRelay =
     relayAddress === null || relayAddress === "off" ? null : new SignInRelay(relayAddress.replace(/\/$/, ""), undefined, undefined, installation);
-  void signInRelay?.apps();
+  // The relay is asked what it offers when somebody opens a screen that signs in, never at a start: a copy that nobody
+  // signs in with has no reason to call catervas.com.
   // The optional Catervas account (owner, 21 December 2026). Making this calls nothing: only a linked copy, or a
   // person who selects Sign in, reaches the account service. "off" switches it off, as the tests do.
   const accountsAddress = options.accounts === undefined ? (setting("ACCOUNTS") ?? ACCOUNTS_URL) : options.accounts;

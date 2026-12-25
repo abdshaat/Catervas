@@ -174,6 +174,15 @@ export class PersonalMail {
   private written = new Map<string, { onCard: string[]; saved: number; noAddress: number }>();
 
   /**
+   * Wait a moment for what the relay offers. It is asked for the first time when a screen about email opens, so without
+   * this the screen would first say that the account way is closed. A relay that is away does not hold the screen.
+   */
+  async learnWays(): Promise<void> {
+    const relay = this.byAccount?.relay();
+    if (relay) await Promise.race([relay.apps(), new Promise((resolve) => setTimeout(resolve, 2_000).unref())]);
+  }
+
+  /**
    * Whether the account way is open to this person for this provider. Only the copy's owner may use it, because the
    * Catervas account belongs to the owner. "sign-in" asks a person with no account to sign in first; a provider open
    * to invited accounts only is offered to an invited, linked account alone.
@@ -343,6 +352,7 @@ export class PersonalMail {
     const viaAccount = old ? old.way === "account" : (input as { way?: unknown } | null)?.way === "account";
     let reg: Registration | null = null;
     if (viaAccount) {
+      await this.learnWays();
       const way = this.accountWay(s.provider, owner);
       if (way !== "ready") throw new CatervasError(409, !owner ? OWNER_ONLY : way === "sign-in" || !this.byAccount?.account.view().linked ? SIGN_IN_FIRST : NOT_OFFERED);
     } else reg = registration(s.provider, old ?? input);
