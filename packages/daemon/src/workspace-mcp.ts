@@ -499,6 +499,8 @@ export const DESIGN_SYSTEM_TOOL_NAMES: ReadonlySet<string> = new Set(DESIGN_SYST
  * the artifact tools (artifact-tools.ts).
  */
 export interface WorkspaceDesignSystem extends ArtifactDesignSystem {
+  /** Wait for what reads React code, when the items of a call hold some. */
+  ready(groupId: string, systemId: string | null, entryId: string | null, given?: unknown): Promise<void>;
   commentForAgent(groupId: string, agentName: string, args: Record<string, unknown>): unknown;
 }
 
@@ -1372,6 +1374,7 @@ export async function registerWorkspaceMcp(
       }
       const readBefore = caller.guideReads && !caller.inRun && changesItem(name, args) ? guidesReadNow(items, caller.groupId, caller.guideReads) : null;
       const before = pageBefore(items, caller, name, args);
+      if (designSystem && (name === "write_design_system" || name === "edit_artifact")) await designSystem.ready(caller.groupId, null, null, args.items);
       const result =
         name === ASK_PERSON_TOOL.name && caller.askPerson
           ? await callAskPerson(caller.askPerson, args)
