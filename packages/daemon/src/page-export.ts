@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { promisify } from "node:util";
+import { finished } from "node:stream/promises";
 import zlib from "node:zlib";
 import { Aside, TooMany, TooMuch } from "./aside.js";
 import { CatervasError } from "./errors.js";
@@ -127,26 +127,34 @@ const MOST_PICTURE_BYTES = 16 * 1024 * 1024;
  * and a hostile file can give a second size, or some gigabytes in two megabytes.
  */
 export async function soundPng(bytes: Buffer, width: number, height: number): Promise<boolean> {
-  const packed: Buffer[] = [];
+  // At most eight bytes for each dot, and one more for each line in each of seven passes.
+  const most = width * height * 8 + height * 7 + 1_024;
+  // The unpacked bytes are only counted, and none is kept.
+  const unpack = zlib.createInflate();
+  let unpacked = 0;
+  unpack.on("data", (part: Buffer) => {
+    if ((unpacked += part.length) > most) unpack.destroy(new Error("too much"));
+  });
+  const ended = finished(unpack).then(() => true, () => false);
   let heads = 0;
   for (let at = 8; at + 8 <= bytes.length; ) {
     const length = bytes.readUInt32BE(at);
     const type = bytes.toString("latin1", at + 4, at + 8);
     const body = bytes.subarray(at + 8, at + 8 + length);
-    if (type === "IHDR" && (++heads > 1 || body.length < 8 || body.readUInt32BE(0) !== width || body.readUInt32BE(4) !== height)) return false;
-    if (type === "IDAT") packed.push(body);
+    if (type === "IHDR" && (++heads > 1 || body.length < 8 || body.readUInt32BE(0) !== width || body.readUInt32BE(4) !== height)) {
+      unpack.destroy();
+      return false;
+    }
+    if (type === "IDAT" && !unpack.destroyed) unpack.write(body);
     if (type === "IEND") break;
     at += length + 12;
   }
-  // At most eight bytes for each dot, and one more for each line in each of seven passes.
-  const most = width * height * 8 + height * 7 + 1_024;
-  return heads === 1 && (await inflate(Buffer.concat(packed), { maxOutputLength: most }).then(() => true, () => false));
+  unpack.end();
+  return (await ended) && heads === 1;
 }
 
 /** The most dots of all pictures together, about ten photos of a phone. */
 const MOST_PICTURE_DOTS = 120_000_000;
-
-const inflate = promisify(zlib.inflate) as (data: Buffer, options: zlib.ZlibOptions) => Promise<Buffer>;
 
 const WEB_ADDRESS = /^(https?:|mailto:)/i;
 const webAddress = (href: string): string | undefined => (WEB_ADDRESS.test(href.trim()) ? href.trim() : undefined);
@@ -326,6 +334,7 @@ export async function pageForExport(items: WorkspaceItems, files: WorkspaceFiles
         const dots = (file.width ?? Infinity) * (file.height ?? Infinity);
         if (!(pictureDots + dots <= MOST_PICTURE_DOTS)) return null;
         pictureDots += dots;
+        pictureBytes += file.bytes;
         const stream = await files.open(file.id, page.groupId);
         const chunks: Uint8Array[] = [];
         const reader = stream.getReader();
@@ -336,7 +345,6 @@ export async function pageForExport(items: WorkspaceItems, files: WorkspaceFiles
         }
         const bytes = new Uint8Array(Buffer.concat(chunks));
         if (type === "png" && !(await soundPng(Buffer.from(bytes.buffer), file.width!, file.height!))) return null;
-        pictureBytes += bytes.length;
         return { bytes, type, width: file.width ?? 600, height: file.height ?? 400 };
       } catch {
         // A picture that is gone is written as its caption.

@@ -161,8 +161,8 @@ export function searchPages(pages: Iterable<SearchablePage>, query: string): { w
   return atOnce(searchSteps(pages, query));
 }
 
-/** The same search, one page for each step. */
-export function* searchSteps(pages: Iterable<SearchablePage>, query: string): Generator<undefined, { words: string[]; found: PageFound[] }> {
+/** The same search, one page for each step. A null is a step without a page. */
+export function* searchSteps(pages: Iterable<SearchablePage | null>, query: string): Generator<undefined, { words: string[]; found: PageFound[] }> {
   const words = searchWords(query);
   if (words.length === 0) return { words, found: [] };
   const pattern = (word: string) => new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "iu");
@@ -170,6 +170,7 @@ export function* searchSteps(pages: Iterable<SearchablePage>, query: string): Ge
   const found: PageFound[] = [];
   for (const page of pages) {
     yield;
+    if (page === null) continue;
     const inName = patterns.map((each) => each.test(page.name) || each.test(page.path));
     const hits: { at: number; text: string; count: number }[] = [];
     const inText = words.map(() => false);

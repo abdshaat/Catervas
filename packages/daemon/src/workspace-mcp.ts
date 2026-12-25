@@ -9,7 +9,7 @@ import { CatervasError } from "./errors.js";
 import { ARTIFACT_TOOL_NAMES, ARTIFACT_TOOLS, callArtifactTool, DESIGN_CODE_HELP, DESIGN_FIELDS_HELP, DESIGN_ITEMS_HELP, type ArtifactDesignSystem } from "./artifact-tools.js";
 import { fileSafe } from "./workspace-export.js";
 import { kindName, type WorkspaceItems } from "./items.js";
-import { inTurns } from "./asker.js";
+import { counted, inTurns } from "./asker.js";
 import { READS, registerMcpServer, type McpTool } from "./mcp-server.js";
 import { EXPORT_FORMATS, exportFormatOf, exportPage } from "./page-export.js";
 import { findSection, outlineOf, SEARCH_LIMITS, WHOLE_PAGE_LIMIT } from "./page-search.js";
@@ -1391,7 +1391,7 @@ export async function registerWorkspaceMcp(
             : designSystem && name === "read_design_system"
               ? designSystem.forAgent(caller.groupId, { system: args.system, section: args.section, item: args.item })
               : designSystem && name === "write_design_system"
-                ? designSystem.writeForAgent(caller.groupId, caller.agentName, args)
+                ? counted(() => designSystem.writeForAgent(caller.groupId, caller.agentName, args))
                 : designSystem && name === "comment_on_design_system"
                   ? designSystem.commentForAgent(caller.groupId, caller.agentName, args)
             : name === "read_workspace_overview"

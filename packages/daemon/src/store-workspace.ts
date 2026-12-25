@@ -8,6 +8,7 @@ import {
   type BoardScope,
   type GoalState,
 } from "@catervas/core";
+import { CatervasError } from "./errors.js";
 import type { SqlDatabase } from "./sql.js";
 import type { ExportRecord, ExportSettings } from "./workspace-exports.js";
 import type { DesignCommentRow, DesignEntryRow, DesignSectionRow, DesignSystemRow } from "./design-system.js";
@@ -36,6 +37,9 @@ import type {
   TeamStateRecord,
   StoredMessageKind,
 } from "./store.js";
+
+/** The most artifacts and guides of one workspace. The list of all of them goes to each dashboard. */
+const MOST_ITEMS = 10_000;
 
 interface WorkspaceExportRow {
   group_id: string;
@@ -1271,6 +1275,8 @@ export class WorkspaceData {
 
   insertItem(item: Omit<ItemRecord, "revision" | "createdAt" | "updatedAt">, ownerId: string): ItemRecord {
     const now = Date.now();
+    const { count } = this.db.prepare(`SELECT COUNT(*) AS count FROM workspace_items WHERE group_id = ?`).get(item.groupId) as { count: number };
+    if (count >= MOST_ITEMS) throw new CatervasError(400, `This workspace already holds ${MOST_ITEMS.toLocaleString("en-US")} artifacts and guides, with those in the Deleted list. Use one of them.`);
     this.db
       .prepare(
         `INSERT INTO workspace_items

@@ -121,6 +121,11 @@ const SVG_MAX = 300_000;
 const PICTURE_FILE_MAX = 300_000;
 const DATA_URL_MAX = 3_000_000;
 const ENTRIES_MAX = 300;
+/** The most characters of code and files in one design system. All of it is read together for each view. */
+const SYSTEM_SIZE_MAX = 60_000_000;
+
+/** The items in the order in which the store gives them. */
+const inOrder = (entries: DesignEntry[]): DesignEntry[] => entries.sort((a, b) => (a.section === b.section ? a.position - b.position || a.changedAt - b.changedAt : a.section < b.section ? -1 : 1));
 /** The most design systems a workspace holds, not counting those in the Deleted list. */
 export const DESIGN_SYSTEMS_MAX = 50;
 const SYSTEMS_MAX = DESIGN_SYSTEMS_MAX;
@@ -1180,8 +1185,15 @@ export class DesignSystem {
       changedAt: at,
       changedBy: by.name,
     };
+    const size = (data: Record<string, unknown>) => Object.values(data).reduce((sum: number, value) => sum + (typeof value === "string" ? value.length : 0), 0);
+    const others = all.reduce((sum, each) => (each.id === id ? sum : sum + size(each.data)), 0);
+    if (others + size(data) > SYSTEM_SIZE_MAX && size(data) > (was ? size(was.data) : 0))
+      throw new CatervasError(413, `"${newName}": this design system holds too much code and too many files. Delete some of its assets first, or use a second design system.`);
     this.putEntry(groupId, systemId, entry, was ?? null, by);
     this.changed(groupId);
+    // One call can save many items. So what was read stays, with this one change, and is not read again for each of them.
+    const now = { ...entry, data: JSON.parse(JSON.stringify(data)) as Record<string, unknown> };
+    this.read.set(systemId, inOrder(was ? all.map((each) => (each.id === id ? now : each)) : [...all, now]));
     this.items.designSystemSaved(groupId, systemId);
     return entry;
   }

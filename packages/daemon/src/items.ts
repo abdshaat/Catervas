@@ -189,7 +189,9 @@ function pagePositions(
   for (const page of pages) {
     const parent = places.get(page.id)?.parentId ?? null;
     const key = parent !== null && ids.has(parent) ? parent : null;
-    bySiblings.set(key, [...(bySiblings.get(key) ?? []), page.id]);
+    const beside = bySiblings.get(key);
+    if (beside) beside.push(page.id);
+    else bySiblings.set(key, [page.id]);
   }
   const out = new Map<string, number>();
   for (const siblings of bySiblings.values()) {
@@ -1447,35 +1449,37 @@ export class WorkspaceItems extends EventEmitter<{
     // A page whose Markdown is kept is looked through as it is, which costs less than reading its stored text.
     const keys = this.store.pages.blockKeys({ groupId });
     const isKept = (id: string) => this.store.pages.keepsMarkdown(id, keys.get(id) ?? "");
-    const kept = new Set(records.filter((record) => record.kind === "page" && isKept(record.id)).map((record) => record.id));
-    const stored = this.store.pages.storedTextIn(groupId, records.filter((record) => record.kind === "page" && !kept.has(record.id)).map((record) => record.id));
-    const pages: SearchablePage[] = [];
     const sheets = new Set<string>();
-    for (const record of records) {
-      const path = tree.facts(record.id)?.path ?? record.name;
-      if (record.kind === "sheet") {
-        const markdown = sheetSearchText(this.store.sheets.read(record).content);
-        if (holds(path) || holds(markdown)) {
-          sheets.add(record.id);
-          pages.push({ id: record.id, name: record.name, path, markdown });
-        }
-        continue;
-      }
-      if (record.kind !== "page") continue;
-      if (!kept.has(record.id) && !holds(path) && !holds(stored.get(record.id) ?? "")) continue;
-      yield;
-      // A page can go away between two steps, or hold something that cannot be written. The others are still found.
-      const markdown = this.markdownIfAny(record.id, () => this.store.pages.markdown(record.id, keys.get(record.id) ?? ""));
-      if (markdown !== null) pages.push({ id: record.id, name: record.name, path, markdown });
-    }
     const systems = new Set<string>();
-    for (const system of designSystemSearchText(this.store, groupId)) {
-      const path = tree.facts(system.id)?.path ?? system.name;
-      if (!holds(path) && !holds(system.markdown)) continue;
-      systems.add(system.id);
-      pages.push({ id: system.id, name: system.name, path, markdown: system.markdown });
+    const { pages: store, sheets: sheetStore } = this.store;
+    // Something can go away between two steps, or hold what cannot be written. The others are still found.
+    const ifAny = (id: string, read: () => string) => this.markdownIfAny(id, read);
+    const designSystems = () => designSystemSearchText(this.store, groupId);
+    // One text at a time, which goes again before the next one is read. All texts together can be more than the memory.
+    function* texts(): Generator<SearchablePage | null> {
+      for (const record of records) {
+        yield null;
+        const { id, name } = record;
+        const path = tree.facts(id)?.path ?? name;
+        if (record.kind === "sheet") {
+          const markdown = ifAny(id, () => sheetSearchText(sheetStore.read(record).content));
+          if (markdown === null || (!holds(path) && !holds(markdown))) continue;
+          sheets.add(id);
+          yield { id, name, path, markdown };
+        } else if (record.kind === "page") {
+          if (!isKept(id) && !holds(path) && !holds(store.storedTextIn(groupId, [id]).get(id) ?? "")) continue;
+          const markdown = ifAny(id, () => store.markdown(id, keys.get(id) ?? ""));
+          if (markdown !== null) yield { id, name, path, markdown };
+        }
+      }
+      for (const system of designSystems()) {
+        const path = tree.facts(system.id)?.path ?? system.name;
+        if (!holds(path) && !holds(system.markdown)) continue;
+        systems.add(system.id);
+        yield { id: system.id, name: system.name, path, markdown: system.markdown };
+      }
     }
-    const result = yield* searchSteps(pages, query);
+    const result = yield* searchSteps(texts(), query);
     const guides = this.store.workspaces.guideMarks(groupId);
     return {
       words: result.words,

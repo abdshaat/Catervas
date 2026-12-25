@@ -6,6 +6,40 @@ import { CatervasError } from "./errors.js";
 /** The largest request Catervas passes on to a model's maker. */
 const MODEL_BODY_LIMIT = 64 * 1024 * 1024;
 
+/**
+ * The most bytes of requests in memory until the maker answers, for one agent and for all. More than that is told to
+ * wait: the agents' programs try again by themselves.
+ */
+const HELD_BY_ONE = 160 * 1024 * 1024;
+const HELD_BY_ALL = 480 * 1024 * 1024;
+
+class HeldBodies {
+  private readonly held = new Map<string, number>();
+  private all = 0;
+
+  /** Whether there is room for one more request. */
+  hasRoom(agentId: string, bytes: number): boolean {
+    return (this.held.get(agentId) ?? 0) + bytes <= HELD_BY_ONE && this.all + bytes <= HELD_BY_ALL;
+  }
+
+  /** Gives a way to change how much the request holds. 0 is its end. */
+  hold(agentId: string, bytes: number): (now: number) => void {
+    let mine = 0;
+    let over = false;
+    const change = (now: number) => {
+      if (over) return;
+      over = now === 0;
+      const left = (this.held.get(agentId) ?? 0) + now - mine;
+      if (left > 0) this.held.set(agentId, left);
+      else this.held.delete(agentId);
+      this.all += now - mine;
+      mine = now;
+    };
+    change(bytes);
+    return change;
+  }
+}
+
 /** Request headers that stay behind: the stand-in key, and those that belong to the hop from the agent to Catervas. */
 const DROPPED = new Set(["host", "connection", "content-length", "transfer-encoding", "authorization", "x-api-key", "x-goog-api-key", "accept-encoding"]);
 /** Answer headers that stay behind, because Catervas passes on the body already unpacked and in pieces of its own. */
@@ -44,10 +78,22 @@ export async function registerModelProxy(app: FastifyInstance, manager: AgentMan
     scope.removeAllContentTypeParsers();
     scope.addContentTypeParser("*", { parseAs: "buffer" }, (_request, body, done) => done(null, body));
 
+    const bodies = new HeldBodies();
+    const holds = new WeakMap<object, (now: number) => void>();
+
     // The secret is checked before the body is read, so that nobody without one can fill the memory with large bodies.
-    scope.addHook("onRequest", async (request) => {
+    scope.addHook("onRequest", async (request, reply) => {
       const { agentId, kind, source } = request.params as { agentId: string; kind: string; source: string };
       manager.modelProxyTarget(agentId, kind, source, presentedKey(request.headers, new URL(request.url, "http://catervas.local").searchParams));
+      // One that does not say its length counts as the largest until it is read.
+      const said = Number(request.headers["content-length"] ?? (request.headers["transfer-encoding"] === undefined ? 0 : MODEL_BODY_LIMIT));
+      const bytes = Number.isFinite(said) ? Math.min(Math.max(said, 0), MODEL_BODY_LIMIT) : MODEL_BODY_LIMIT;
+      if (!bodies.hasRoom(agentId, bytes)) {
+        return reply.code(429).header("retry-after", "3").header("connection", "close").send({ error: { type: "rate_limit_error", message: "Catervas already passes on many large requests. Try again in a few seconds." } });
+      }
+      const change = bodies.hold(agentId, bytes);
+      holds.set(request, change);
+      reply.raw.on("close", () => change(0));
     });
 
     // A long conversation with pictures can be many megabytes; the maker sets its own limit.
@@ -77,13 +123,18 @@ export async function registerModelProxy(app: FastifyInstance, manager: AgentMan
       reply.raw.on("close", () => {
         if (!reply.raw.writableFinished) controller.abort();
       });
-      const body = request.body instanceof Buffer && request.body.length > 0 ? request.body : undefined;
+      let body = request.body instanceof Buffer && request.body.length > 0 ? request.body : undefined;
+      holds.get(request)?.(body?.length ?? 0);
       let response: Response;
       try {
         response = await fetch(address, { method: request.method, headers, body, signal: controller.signal, redirect: "manual" });
       } catch {
         throw new CatervasError(502, `Catervas could not reach ${new URL(address).host}.`);
       }
+      // The maker has the request now, so its bytes can go while the answer comes in.
+      body = undefined;
+      request.body = undefined;
+      holds.get(request)?.(0);
       reply.code(response.status);
       response.headers.forEach((value, name) => {
         if (!NOT_RETURNED.has(name)) reply.header(name, value);

@@ -1,9 +1,15 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { askedBy, atOnce, held, inTurns, rested } from "../src/asker.js";
+import { askedBy, atOnce, held, inRow, inTurns } from "../src/asker.js";
 import { buildCodemap } from "../src/context/codemap/map.js";
+import { WorkspaceItems } from "../src/items.js";
 import { respond, type McpServerSetup } from "../src/mcp-server.js";
 import { soundPng } from "../src/page-export.js";
+import { listSkillFiles } from "../src/skill-files.js";
+import { Store } from "../src/store.js";
 
 /* One agent, or one repository, must not take the time or the memory of all others (25 December 2026). */
 
@@ -40,13 +46,47 @@ describe("an agent that held Catervas for long", () => {
   it("rests before its next call, and nobody else does", async () => {
     const wait = async (who: string, ms: number) => {
       const start = performance.now();
-      await askedBy(who, async () => (held(ms), rested()));
+      await askedBy(who, async () => (held(ms), inRow(() => null)));
       return performance.now() - start;
     };
-    const [long, short, person] = await Promise.all([wait("ag_long", 300), wait("ag_short", 100), wait("", 5_000)]);
-    expect(long).toBeGreaterThan(800);
+    const [long, short, person] = await Promise.all([wait("ag_long", 800), wait("ag_short", 100), wait("", 5_000)]);
+    expect(long).toBeGreaterThan(900);
     expect(short).toBeLessThan(500);
     expect(person).toBeLessThan(500);
+  });
+
+  it("rests also after many short calls, which go one after the other", async () => {
+    const short = () => {
+      for (const end = performance.now() + 25; performance.now() < end; );
+    };
+    const start = performance.now();
+    await askedBy("ag_many", () => Promise.all(Array.from({ length: 40 }, () => inRow(short))));
+    // One second of work, of which half is free.
+    expect(performance.now() - start).toBeGreaterThan(2_500);
+  });
+
+  it("can have only so many calls in its row", async () => {
+    const all = await askedBy("ag_flood", () => Promise.allSettled(Array.from({ length: 200 }, () => inRow(() => null))));
+    expect(all.filter((each) => each.status === "rejected")).toHaveLength(150);
+  });
+});
+
+describe("artifacts inside each other", () => {
+  it("go only so deep, also when a chain moves into another one", () => {
+    const store = new Store(":memory:");
+    store.saveGroup({ id: "grp_a", name: "A", ownerId: "owner", createdAt: 1 } as Parameters<Store["saveGroup"]>[0]);
+    const items = new WorkspaceItems(store);
+    const chain = (name: string, length: number) => {
+      const ids: string[] = [];
+      for (let at = 0; at < length; at += 1) ids.push(items.createPage("grp_a", `${name} ${at}`, "Bot", "", ids.at(-1) ?? null).id);
+      return ids;
+    };
+    const long = chain("Long", 20);
+    expect(() => items.createPage("grp_a", "One more", "Bot", "", long.at(-1))).toThrow("at most 20 deep");
+    const short = chain("Short", 5);
+    expect(() => store.pages.place(short[0]!, long[15]!)).toThrow("at most 20 deep");
+    store.pages.place(short[0]!, long[14]!);
+    expect(store.pages.parentOf(short[0]!)).toBe(long[14]);
   });
 });
 
@@ -104,5 +144,17 @@ describe("a picture of an export", () => {
     expect(await soundPng(png([head(10)], 310), 10, 10)).toBe(true);
     expect(await soundPng(png([head(10), head(28_000)], 310), 10, 10)).toBe(false);
     expect(await soundPng(png([head(10)], 50_000_000), 10, 10)).toBe(false);
+  });
+});
+
+describe("the folder of a skill", () => {
+  it("is read only up to a number of folders", () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-skill-"));
+    fs.writeFileSync(path.join(folder, "SKILL.md"), "# A skill");
+    for (let at = 0; at < 510; at += 1) fs.mkdirSync(path.join(folder, `f${at}`));
+    const { files, more } = listSkillFiles(folder);
+    fs.rmSync(folder, { recursive: true });
+    expect(files.map((file) => file.path)).toEqual(["SKILL.md"]);
+    expect(more).toBe(true);
   });
 });

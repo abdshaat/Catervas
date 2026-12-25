@@ -575,6 +575,20 @@ describe("the Model center of an agent", () => {
       });
       expect(early).toBe(401);
 
+      // Large requests stay in memory until the maker answers, so an agent can have only so many of them at once.
+      const large = () => {
+        const request = http.request(`${address}/v1/messages`, { method: "POST", headers: { "x-api-key": standIn, "content-type": "application/json", "content-length": 60 * 1024 * 1024 } });
+        request.on("error", () => {});
+        request.write("{");
+        return request;
+      };
+      const small = () => fetch(`${address}/v1/messages`, { method: "POST", headers: { "x-api-key": standIn }, body: JSON.stringify({ text: "x".repeat(45 * 1024 * 1024) }) }).then((each) => (each.body?.cancel(), each.status), () => 429);
+      const waiting = [large(), large()];
+      await expect.poll(small, { timeout: 10_000 }).toBe(429);
+      for (const each of waiting) each.destroy();
+      await expect.poll(small, { timeout: 10_000 }).toBe(200);
+      seen.length = before;
+
       // A source taken out of the Model center can no longer be called, even by an agent that started on it.
       const real = (await center(agent.id)).sources.find((each) => each.label === "Real key")!;
       await client.call("DELETE", `/api/agents/${agent.id}/model-center/sources/${real.id}`);

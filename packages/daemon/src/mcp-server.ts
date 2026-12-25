@@ -1,5 +1,5 @@
 import type { RouteTable } from "./routes.js";
-import { askedBy, held, rested, turn } from "./asker.js";
+import { askedBy, inRow, turn } from "./asker.js";
 import { CatervasError } from "./errors.js";
 
 /**
@@ -88,12 +88,9 @@ async function answer<Caller>(
           const instead = setup.removed && Object.hasOwn(setup.removed, name) ? setup.removed[name] : undefined;
           throw new CatervasError(404, instead ?? `There is no tool named "${name}".`);
         }
-        await rested();
-        const from = performance.now();
-        const working = setup.call(caller, name, args);
-        // Most tools do all their work before they wait for anything.
-        held(performance.now() - from);
-        const result = await working;
+        // Most tools do all their work before they wait for anything. The others count the rest themselves.
+        const { done } = await inRow(() => setup.call(caller, name, args));
+        const result = await done;
         // A tool that answers in words is given as the words themselves, which read better than quoted text.
         return reply({ content: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(result, null, 1) }] });
       } catch (error) {

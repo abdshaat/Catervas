@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import zlib from "node:zlib";
+import { CatervasError } from "./errors.js";
 import type { SqlDatabase } from "./sql.js";
 import { blocksToMarkdown, editorSafe, markdownToBlocks, newBlockId, standAlone, type NameOf, type PageBlock } from "./page-markdown.js";
 
@@ -36,6 +37,9 @@ export const SITTING_MS = 10 * 60 * 1000;
  * than reading it, and a search needs that of every page that may hold its words.
  */
 export const KEPT_MARKDOWN = 12_000_000;
+
+/** How deep pages, sheets and design systems can sit inside each other. */
+const MOST_DEEP = 20;
 
 /** Props that every block has unless set otherwise, which are not stored, because the editor fills them in. */
 const DEFAULT_PROPS: Record<string, unknown> = { textColor: "default", backgroundColor: "default", textAlignment: "left", isToggleable: false };
@@ -401,6 +405,7 @@ export class PageStore {
       if (position !== undefined) this.setPosition(pageId, position);
       return;
     }
+    if (parentId !== null && this.tooDeep(pageId, parentId)) throw new CatervasError(400, `Artifacts can sit at most ${MOST_DEEP} deep inside each other. Put this one higher up.`);
     // Who put it where it now is, so that a page someone else filed inside another marks that other one as changed.
     this.db
       .prepare(
@@ -415,6 +420,20 @@ export class PageStore {
         .run(pageId, parentId);
     }
     this.setPosition(pageId, position ?? this.endOf(pageId, parentId));
+  }
+
+  /** Whether a page and what sits inside it would be too deep inside `parentId`. Each path holds all the names above it. */
+  private tooDeep(pageId: string, parentId: string): boolean {
+    const walk = (from: string, to: string, id: string) =>
+      (
+        this.db
+          .prepare(
+            `WITH RECURSIVE way(id, deep) AS (SELECT ?, 1 UNION SELECT p.${to}, deep + 1 FROM page_parents p JOIN way ON p.${from} = way.id WHERE deep <= ${MOST_DEEP})
+             SELECT MAX(deep) AS deep FROM way`,
+          )
+          .get(id) as { deep: number }
+      ).deep;
+    return walk("page_id", "parent_id", parentId) + walk("parent_id", "page_id", pageId) > MOST_DEEP;
   }
 
   /** Put a page after the pages beside it, where it sits now: what a new page does. */
@@ -687,7 +706,7 @@ export class PageStore {
     let parentId: string | null = null;
     if (row.rootId === pageId && row.parentId !== null) {
       const parent = this.db.prepare(`SELECT 1 FROM workspace_items WHERE id = ?`).get(row.parentId);
-      if (parent && !this.isDeleted(row.parentId)) parentId = row.parentId;
+      if (parent && !this.isDeleted(row.parentId) && !this.tooDeep(pageId, row.parentId)) parentId = row.parentId;
     }
     if (row.rootId !== pageId) this.db.prepare(`DELETE FROM page_parents WHERE page_id = ?`).run(pageId);
     // Back where it sat, when it goes back beside the same pages: by the place kept when it was deleted, or the one

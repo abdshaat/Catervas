@@ -15,41 +15,70 @@ export const askerNow = (): string => asker.getStore() ?? "";
 export const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 /*
- * Catervas has one thread for everybody. An agent whose call held it for long rests for some time before its next call,
- * so that it takes at most a quarter of the thread, whatever it asks for.
+ * Catervas has one thread for everybody. The calls of one agent wait in a row, and other work gets its turn before each.
+ * All the time that an agent holds the thread counts, also in very short calls: after half a second in a short while, it
+ * gets at most a quarter of the thread, whatever it asks for.
  */
-const LONG_MS = 250;
-const REST = 3;
+const SHARE = 0.25;
+const FREE_MS = 500;
 const MOST_REST_MS = 30_000;
-const MOST_RESTING = 50;
-const rests = new Map<string, number>();
-const resting = new Map<string, number>();
+const MOST_WAITING = 50;
+
+interface Share {
+  /** The time that it held, less what went back since. */
+  held: number;
+  at: number;
+  /** The calls in its row, and the end of the last one. */
+  waiting: number;
+  last: Promise<void>;
+}
+const shares = new Map<string, Share>();
+
+const heldNow = (share: Share): number => Math.max(0, share.held - (performance.now() - share.at) * SHARE);
 
 /** The asker held Catervas's thread for so long. */
 export function held(ms: number): void {
   const id = askerNow();
-  if (id === "" || ms < LONG_MS) return;
-  const now = performance.now();
-  rests.set(id, Math.min(Math.max(rests.get(id) ?? 0, now) + ms * REST, now + MOST_REST_MS));
+  if (id === "") return;
+  const share = shares.get(id) ?? { held: 0, at: 0, waiting: 0, last: Promise.resolve() };
+  share.held = Math.min(heldNow(share) + ms, FREE_MS + MOST_REST_MS * SHARE);
+  share.at = performance.now();
+  shares.set(id, share);
 }
 
-/** Waits until the asker's rest is over. */
-export async function rested(): Promise<void> {
+/** Do work of the asker in its row, after its rest. The row goes on when `work` gives back its promise, not when that ends. */
+export async function inRow<T>(work: () => T): Promise<{ done: T }> {
   const id = askerNow();
-  if ((rests.get(id) ?? 0) <= performance.now()) return void rests.delete(id);
-  const waiting = resting.get(id) ?? 0;
-  if (waiting >= MOST_RESTING) throw new CatervasError(429, "You sent too many calls at the same time. Wait for their answers first.");
-  resting.set(id, waiting + 1);
+  if (id === "") return { done: work() };
+  if (shares.size > 1_000) for (const [each, share] of shares) if (share.waiting === 0 && heldNow(share) === 0) shares.delete(each);
+  held(0);
+  const share = shares.get(id)!;
+  if (share.waiting >= MOST_WAITING) throw new CatervasError(429, "You sent too many calls at the same time. Wait for their answers first.");
+  const before = share.last;
+  let next = () => {};
+  share.last = new Promise<void>((resolve) => (next = resolve));
+  share.waiting += 1;
   try {
-    // Another call of the same asker can go first and begin a new rest.
-    for (let left = 1; left > 0; ) {
-      left = (rests.get(id) ?? 0) - performance.now();
-      if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+    await before;
+    for (let rest = 1; rest > 0; ) {
+      rest = Math.ceil((heldNow(share) - FREE_MS) / SHARE);
+      if (rest > 0) await new Promise((resolve) => setTimeout(resolve, rest));
     }
+    await turn();
+    return { done: counted(work) };
   } finally {
-    const others = resting.get(id)! - 1;
-    if (others > 0) resting.set(id, others);
-    else resting.delete(id);
+    share.waiting -= 1;
+    next();
+  }
+}
+
+/** Do work of the asker that comes after a wait, and count its time. */
+export function counted<T>(work: () => T): T {
+  const from = performance.now();
+  try {
+    return work();
+  } finally {
+    held(performance.now() - from);
   }
 }
 

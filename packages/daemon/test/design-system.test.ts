@@ -140,6 +140,17 @@ describe("the Design System's tools", () => {
     expect(view.css).toMatch(/\[data-theme="dark"\] \{\n {2}--ds-color-paper: #111111;/);
   });
 
+  it("keep the order of the items and each change, when one call saves many", async () => {
+    const names = Array.from({ length: 12 }, (_, at) => `Row ${12 - at}`);
+    await tool("write_design_system", { section: "spacing", items: names.map((name) => ({ name, value: "4px" })) });
+    await tool("write_design_system", { section: "spacing", items: [{ name: "Row 7", value: "9px" }, { name: "Row 7", usage: "Between rows" }] });
+    const rows = async () => (await client.call<DesignSystemView>("GET", base())).entries.filter((entry) => entry.section === "spacing");
+    expect((await rows()).map((entry) => entry.name)).toEqual(names);
+    expect((await rows()).find((entry) => entry.name === "Row 7")!.data).toMatchObject({ value: "9px", usage: "Between rows" });
+    await tool("write_design_system", { section: "spacing", remove: names });
+    expect(await rows()).toEqual([]);
+  });
+
   it("refuse a value that could break out of its own variable, and say why", async () => {
     const answer = await tool("write_design_system", { section: "colours", items: [{ name: "Bad", light: "red; } body { display: none" }] });
     expect(answer.data!.problems).toEqual([expect.stringMatching(/"Bad": light: A value may not hold/)]);
