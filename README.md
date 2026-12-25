@@ -61,13 +61,13 @@ Ask “What needs to happen before release?” in either workspace. All agents i
 - **Private project context.** Save a decision or a guide in the workspace’s Context center. Another agent in the same workspace can use it without access to the original conversation.
 - **Threads and documents.** Track a change through review and merge in its thread. Keep editable release notes beside the work.
 - **Schedules and approvals.** Schedule a weekly issue review for one project. Answer an agent’s approval request in the dashboard, on Slack or on Discord.
-- **Agent choice.** Use Claude Code or Codex. Each agent has its own settings, and you can restart it independently.
+- **Agent choice.** Choose Claude Code, Codex or Gemini through Antigravity CLI. Each agent has its own settings, and you can restart it independently.
 
 Catervas is free under the MIT License. Bring your own model key or plan and pay the model provider directly. Run agents as local programs or choose Docker for stronger isolation.
 
 ## Get started
 
-You need Node.js 22 or newer and Git, on macOS, Linux or Windows (through WSL). Catervas builds two of its parts on your computer. If the build tools for them are missing, `scripts/start.sh` names them and offers to install them.
+Use Git on macOS, Linux or Windows (through WSL). If Catervas needs Node.js or other tools, it lists them first. Type `y` and press **Enter** to approve the installation.
 
 ```bash
 git clone --branch main https://github.com/abdshaat/Catervas.git
@@ -79,7 +79,7 @@ Catervas opens the dashboard in your browser. Keep its link private, because any
 
 ### Prepare a Mac
 
-Do these steps first if your Mac does not have Node.js and Git yet. To open a terminal, press **Command (⌘) and Space**, type `Terminal`, and press **Enter**.
+Do these steps first if your Mac does not have Git yet. To open a terminal, press **Command (⌘) and Space**, type `Terminal`, and press **Enter**.
 
 1. Paste this command, press **Enter**, and choose **Install** in the window that opens. It installs Git and the build tools that Catervas needs. If the terminal says that the tools are already installed, go to step 2.
 
@@ -87,9 +87,7 @@ Do these steps first if your Mac does not have Node.js and Git yet. To open a te
    xcode-select --install
    ```
 
-2. Open [nodejs.org/en/download](https://nodejs.org/en/download), choose version **24** and **macOS Installer**, and open the downloaded file.
-3. When both installations are finished, open a new Terminal window and run `node --version`. A number that starts with `v22` or higher is correct.
-4. Run the three commands under [Get started](#get-started).
+2. Run the three commands under [Get started](#get-started).
 
 To start Catervas again later, run `cd ~/Catervas`, then `scripts/start.sh`. If a step fails, read [When setup goes wrong](https://docs.catervas.com/guide/getting-started#when-setup-goes-wrong).
 
@@ -113,26 +111,54 @@ The names and logos of other services in the video belong to their owners. These
 
 ## FAQ
 
-### Can I use a different GitHub account for each project?
+<details>
+<summary><b>Can I use a different GitHub account for each project?</b></summary>
 
 Yes. Each workspace connects its own GitHub account, so your client work, your own products and your open source work stay separate. Commits and pull requests carry the name of the account that belongs to that workspace. You do not sign out of one account to work in another.
 
 Before you connect a second account, switch to it on github.com, because the approval goes to the account that your browser uses. [Connect GitHub](https://docs.catervas.com/guide/github) has the steps.
 
-### Why not run Claude Code or Codex in a separate folder for each project?
+</details>
+
+<details>
+<summary><b>Why not run Claude Code or Codex in a separate folder for each project?</b></summary>
 
 A folder separates the code, but not the accounts. Claude Code and Codex normally keep one sign-in for your whole computer, and `gh` uses one active GitHub account at a time. When you change clients, you must change these accounts too.
 
 In Catervas, each agent has its own settings, sign-ins, skills and history. Agents for different clients can work at the same time, each in the accounts of its own project. You see all of them in one dashboard.
 
-### Can I use the Claude or ChatGPT plan that I already pay for?
+</details>
 
-Yes. Claude Code takes a Claude plan or an Anthropic API key, and Codex takes a ChatGPT plan. Catervas is free and adds no charge for model use. The limits of your plan still apply.
+<details>
+<summary><b>Can I use the Claude or ChatGPT plan that I already pay for?</b></summary>
+
+Yes. Claude Code takes a Claude plan or an Anthropic API key, and Codex takes a ChatGPT plan. Gemini uses a Gemini API key from Google AI Studio. Catervas is free and adds no charge for model use. The limits of your plan still apply.
 
 Each agent has its own sign-in. Use one ChatGPT plan in one agent only, because two agents on the same plan sign each other out. [Give agents a model](https://docs.catervas.com/guide/signing-in) explains the choices.
 
-### Do my code and conversations go to Catervas?
+</details>
+
+<details>
+<summary><b>Do my code and conversations go to Catervas?</b></summary>
 
 No. Catervas runs on your computer and keeps your projects, conversations and sign-ins there. The sign-ins are encrypted, and you do not need a Catervas account.
 
 Your agents send their work to the company that makes the model, such as Anthropic or OpenAI, and to the services that you connect. Some sign-ins, such as Google and Slack, go through catervas.com, which does not keep them. [What passes through catervas.com](https://docs.catervas.com/guide/own-apps#what-passes-through-catervas-com) gives the details.
+
+</details>
+
+## Thanks
+
+Catervas stands on the work of many open-source projects. Thank you to the people who make them:
+
+- [BlockNote](https://www.blocknotejs.org): the editor for documents
+- [Lucide](https://lucide.dev): the symbols in the dashboard
+- [xterm.js](https://xtermjs.org) and [node-pty](https://github.com/microsoft/node-pty): the terminal of an agent
+- [Fastify](https://fastify.dev): the local server
+- [SQLite](https://www.sqlite.org) and [better-sqlite3](https://github.com/WiseLibs/better-sqlite3): the storage on your computer
+- [Zod](https://zod.dev): the checks of incoming data
+- [discord.js](https://discord.js.org): the connection to Discord
+- [docx](https://docx.js.org) and [pdfmake](https://pdfmake.github.io/docs/): documents as Word and PDF files
+- [VitePress](https://vitepress.dev): the documentation website
+
+The [`package.json`](package.json) files in this repository name every package that we use.

@@ -75,7 +75,8 @@ export function ConnectModel({
   // An agent on Claude Code signs in to Claude itself, on this computer or in a container.
   const signsIn = center?.agent.claudeSignIn === true;
   const claudeWaits = useCatervas().claudeConnectors[agent.id]?.signingIn != null;
-  const takesKey = kinds.includes("claude") || kinds.includes("anthropic");
+  const gemini = kinds.includes("google");
+  const takesKey = gemini || kinds.includes("claude") || kinds.includes("anthropic");
 
   // A sign-in that began before this page was loaded goes on, and shows here.
   useEffect(() => {
@@ -105,7 +106,7 @@ export function ConnectModel({
   }
 
   async function saveKey() {
-    if (pastedKeyKind(key) === null) {
+    if (!gemini && pastedKeyKind(key) === null) {
       setProblem(WORDS.refused(agent.name, signsIn));
       return;
     }
@@ -181,7 +182,7 @@ export function ConnectModel({
 
       {takesKey && (
         <form
-          className="px-4 pt-3"
+          className={gemini ? "px-4 py-3" : "px-4 pt-3"}
           onSubmit={(event) => {
             event.preventDefault();
             void saveKey();
@@ -189,7 +190,7 @@ export function ConnectModel({
         >
           <label htmlFor={keyId} className="flex items-center gap-1.5 text-[13px] font-medium">
             <KeyRound size={14} aria-hidden className="text-ink-3" />
-            {signsIn ? WORDS.apiKeyLabel : WORDS.keyLabel}
+            {gemini ? "Paste a Gemini API key" : signsIn ? WORDS.apiKeyLabel : WORDS.keyLabel}
           </label>
           <div className="mt-1.5 flex items-center gap-2">
             <input
@@ -198,7 +199,7 @@ export function ConnectModel({
               autoComplete="off"
               spellCheck={false}
               value={key}
-              placeholder="sk-ant-…"
+              placeholder={gemini ? "AIza… or AQ.…" : "sk-ant-…"}
               aria-invalid={problem !== null}
               aria-describedby={`${keyId}-where`}
               disabled={busy === "key"}
@@ -224,13 +225,17 @@ export function ConnectModel({
             </p>
           )}
           <ul id={`${keyId}-where`} className="mt-2 space-y-0.5 text-[12px] text-pretty text-ink-3">
-            {!signsIn && <li>{WORDS.claudeWhere}</li>}
-            <li>{WORDS.anthropicWhere}</li>
+            {gemini ? <li>Get a key from Google AI Studio at aistudio.google.com.</li> : (
+              <>
+                {!signsIn && <li>{WORDS.claudeWhere}</li>}
+                <li>{WORDS.anthropicWhere}</li>
+              </>
+            )}
           </ul>
         </form>
       )}
 
-      <div className="px-3 pt-2 pb-3">
+      {!gemini && <div className="px-3 pt-2 pb-3">
         <Button
           variant="quiet"
           dense
@@ -242,7 +247,7 @@ export function ConnectModel({
         >
           {WORDS.otherWay}
         </Button>
-      </div>
+      </div>}
     </section>
   );
 }

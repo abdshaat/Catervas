@@ -22,9 +22,9 @@ A workspace can have several agents that you talk to, and agents that only run i
 
 ### Agent program
 
-An **agent program** is the program that gives an AI model its tools, such as Claude Code or Codex. These are the two agent programs that Catervas supports. Catervas does not include them. It runs the ones that are on your computer, and it offers to install a missing program with the command that its makers publish.
+An **agent program** is the program that gives an AI model its tools, such as Claude Code, Codex or Antigravity CLI for Gemini. Catervas does not include them. It runs the ones that are on your computer, and it offers to install a missing program with the command that its makers publish.
 
-An agent needs an AI key or plan of your own, from the company that makes the model. Catervas provides no AI model, and you pay that company directly. Each agent has its own **Model center**, in the workspace's Settings, and it takes its model only from there. Claude Code takes your Claude plan, by a sign-in on Anthropic's page, or an Anthropic API key. Codex takes a ChatGPT plan. Read more in [Giving agents a model](/guide/signing-in).
+An agent needs an AI key or plan of your own, from the company that makes the model. Catervas provides no AI model, and you pay that company directly. Each agent has its own **Model center**, in the workspace's Settings, and it takes its model only from there. Claude Code takes your Claude plan, by a sign-in on Anthropic's page, or an Anthropic API key. Codex takes a ChatGPT plan. Gemini takes a Gemini API key. Read more in [Giving agents a model](/guide/signing-in).
 
 ### Cato
 

@@ -10,6 +10,8 @@ New versions come out often. When one is out, a line at the top of the dashboard
 
 An automatic test suite runs the whole product against stand-ins for the agent programs, so that the tests need no account and no model. People also tried many features with real Claude Code and Codex agents on Linux.
 
+The Gemini check used Antigravity CLI on Linux and a local service that simulated Google’s replies. The check did not use a live Google key.
+
 ## What is not tried with the real service yet
 
 These parts ran only against stand-ins. A stand-in behaves the way the service's own documentation describes:
@@ -21,7 +23,7 @@ These parts ran only against stand-ins. A stand-in behaves the way the service's
 
 ## What comes later
 
-- Other agent programs beside Claude Code and Codex.
+- More agent programs beyond Claude Code, Codex and Gemini.
 - More than one user account.
 
 If something does not work for you, please tell us in [Catervas's issues on GitHub](https://github.com/abdshaat/Catervas/issues).

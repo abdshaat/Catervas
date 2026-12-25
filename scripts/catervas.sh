@@ -4,6 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+source scripts/use-node.sh
 
 if ! command -v node >/dev/null 2>&1 || [ ! -f packages/cli/dist/main.js ]; then
   echo "Catervas is not built in this folder yet. Run scripts/start.sh first." >&2

@@ -21,7 +21,7 @@ export type ChatItem =
       /** A message that reached the agent in the middle of its work, which it read without stopping. */
       steered?: true;
     }
-  | { kind: "assistant"; key: number; text: string }
+  | { kind: "assistant"; key: number; text: string; replyModel?: string }
   | { kind: "thought"; key: number; text: string }
   | {
       kind: "tool";
@@ -138,6 +138,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   const permissions = new Map<string, Extract<ChatItem, { kind: "permission" }>>();
   const modeRequests: { permission: Extract<ChatItem, { kind: "permission" }>; toolCallId: string }[] = [];
   let busy = false;
+  let turnStart = 0;
   // A turn beginning or ending starts a new bubble, so that two messages from
   // the person, with an agent turn between them that said nothing, are not
   // shown glued together as one.
@@ -188,11 +189,14 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           newBubble = true;
           break;
         }
-        if (latest && latest.kind === event.role && !newBubble) latest.text += event.text;
+        if (latest && latest.kind === event.role && !newBubble) {
+          latest.text += event.text;
+          if (latest.kind === "assistant" && event.replyModel) latest.replyModel = event.replyModel;
+        }
         else if (event.role === "user" && nextAuthor) {
           items.push({ kind: "user", key: seq, text: event.text, author: nextAuthor });
           nextAuthor = null;
-        } else items.push({ kind: event.role, key: seq, text: event.text });
+        } else items.push({ kind: event.role, key: seq, text: event.text, ...(event.replyModel && { replyModel: event.replyModel }) });
         newBubble = false;
         break;
       case "message.author":
@@ -311,7 +315,20 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         }
         break;
       }
+      case "model.report":
+        // A routing notice alone cannot verify who answered. Usage belongs to this turn only.
+        if (event.source === "usage" && busy) {
+          for (let index = items.length - 1; index >= turnStart; index--) {
+            const reply = items[index]!;
+            if (reply.kind === "assistant") {
+              reply.replyModel ??= event.model;
+              break;
+            }
+          }
+        }
+        break;
       case "turn.start":
+        turnStart = items.length;
         busy = true;
         newBubble = true;
         break;

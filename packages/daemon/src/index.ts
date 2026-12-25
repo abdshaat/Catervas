@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadManifests, registerAdapter } from "@catervas/adapters";
+import { getAdapter, loadManifests, registerAdapter } from "@catervas/adapters";
 import { catervasHome, daemonPaths, DEFAULT_OWNER, setting } from "@catervas/core";
 import { DockerRuntime, LocalRuntime } from "@catervas/runtimes";
 import { buildApi } from "./api.js";
@@ -13,6 +13,7 @@ import { Backups } from "./backup.js";
 import { confirmUpdate, keepBeforeUpdate } from "./before-update.js";
 import { compactDatabase, compactsAtStart } from "./sql.js";
 import { Storage } from "./storage.js";
+import { Usage } from "./usage.js";
 import type { Sockets } from "./sockets.js";
 import { DiscordLink, type SurfaceFactory } from "./discord-bridge.js";
 import { discordSurface } from "./discord.js";
@@ -107,6 +108,8 @@ export {
 export type { VoiceService, VoiceStatus } from "./voice.js";
 export { FIRST_USES, type FirstUseChoice, type FirstUseView } from "./first-use.js";
 export { OLD_DAYS, type OldDays, type OldKind, type OldThings, type StoragePart, type StorageView } from "./storage.js";
+export { USAGE_DAYS, type UsageByKind, type UsageDays, type UsageThread, type UsageThreadView, type UsageTotals, type UsageView } from "./usage.js";
+export type { UsageKind } from "./usage-records.js";
 export { bringBack, roomForUpdate, unprovenUpdate, workedVersion, type UnprovenUpdate } from "./before-update.js";
 export { createBackup, listBackups, restoreBackup, type BackupInfo, type BackupProgress, type BackupState } from "./backup.js";
 export { systemKeyStore, type KeyStore } from "./keychain.js";
@@ -463,9 +466,21 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     },
     backingUp: () => backups.state().phase === "running",
   });
+  // How many tokens each thread draws. A thread is read again when a reply told its cost, which Claude Code does at its end.
+  const usage = new Usage(home, store, {
+    agents: () => manager.list().map((agent) => ({ id: agent.id, name: agent.name, programId: agent.harness.id, program: getAdapter(agent.harness.id)?.displayName ?? agent.harness.id })),
+    sessions: (agentId) => manager.usageSessions(agentId),
+    settled: (agentId, sessionId) => manager.threadSettled(agentId, sessionId),
+  });
+  manager.on("event", (agentId, stored) => {
+    if (stored.event.type !== "cost.total" || stored.sessionId === null) return;
+    const session = store.getSession(agentId, stored.sessionId);
+    if (session) usage.replyEnded(agentId, session.harnessSessionId);
+  });
   const { app, answer, routes } = await buildApi({
     backups,
     storage,
+    usage,
     manager,
     updates,
     library,
@@ -592,6 +607,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       phones.close();
       await backups.close();
       await storage.close();
+      await usage.close();
       // Closing stops new connections at once, then waits for open requests to end.
       // Those still open after the grace period are cut, so that closing always ends.
       const cut = setTimeout(() => {

@@ -46,6 +46,9 @@ import type {
   OldDays,
   OldKind,
   StorageView,
+  UsageDays,
+  UsageThreadView,
+  UsageView,
   CatalogEntry,
   DiscordStatus,
   Finding,
@@ -1285,6 +1288,8 @@ class Store {
       const list = this.state.sessions[agentId];
       if (list) this.set({ sessions: { ...this.state.sessions, [agentId]: list.map((each) => (each.id === sessionId ? view : each)) } });
     }
+    if (view && !view.modelPause) this.sendWaiting(agentId, sessionId);
+    if (!view) await this.loadSessions(agentId);
     return view !== undefined;
   }
 
@@ -1621,6 +1626,7 @@ class Store {
     const sessions = this.state.sessions[agentId] ?? [];
     const selected = sessions.find((session) => session.id === sessionId);
     // A conversation from before a restart is carried on where the harness can pick it up again.
+    if (selected?.modelPause) return null;
     const target =
       selected?.live || selected?.resumable ? selected.id : await this.newSession(agentId);
     if (!target) return null;
@@ -1823,6 +1829,7 @@ class Store {
   private sendWaiting(agentId: string, sessionId: string): void {
     const key = `${agentId} ${sessionId}`;
     if (this.isLocal(sessionId) || this.deleting.has(sessionId)) return;
+    if (this.state.sessions[agentId]?.find(row => row.id === sessionId)?.modelPause) return;
     const first = this.state.waiting[key]?.[0];
     const held = this.heldChoices.get(key);
     if ((!first && !held) || this.sending.has(key) || this.state.submitting[key]) return;
@@ -2322,6 +2329,21 @@ class Store {
 
   measureStorage(): Promise<StorageView | undefined> {
     return this.attempt(() => call<StorageView>("POST", "/api/storage/measure"));
+  }
+
+  /** How many tokens the threads of a workspace or an agent drew in a period, and on what. */
+  tokenUsage({ days, group, agent }: { days: UsageDays; group: string; agent: string }): Promise<UsageView | { error: string }> {
+    const query = new URLSearchParams({ days: String(days), ...(group && { group }), ...(agent && { agent }) });
+    return this.fetchForPage<UsageView>(`/api/usage?${query}`);
+  }
+
+  /** Read what is new in the session records. The answer comes before the reading ends. */
+  measureUsage(): Promise<void> {
+    return call<void>("POST", "/api/usage/measure").catch(() => undefined);
+  }
+
+  threadUsage(agentId: string, sessionId: string, days: UsageDays): Promise<UsageThreadView | { error: string }> {
+    return this.fetchForPage<UsageThreadView>(`/api/agents/${agentId}/sessions/${sessionId}/usage?days=${days}`);
   }
 
   /** Delete what is older than so many days, of these kinds. It is gone for good. */

@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
 import { agentPaths } from "@catervas/core";
-import type { HarnessView } from "../src/index.js";
+import type { AgentView, GroupView, HarnessView } from "../src/index.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 let home: string;
@@ -21,6 +21,7 @@ beforeAll(async () => {
       `exec "${process.execPath}" "${fakeAgentPath}"\n`,
     { mode: 0o755 },
   );
+  fs.writeFileSync(path.join(bin, "agy"), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.0.0; else test "$2" = "--help"; fi\n', { mode: 0o755 });
   process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
 
   // Support for it is added with a manifest file and no code.
@@ -89,7 +90,21 @@ describe("the list of harnesses", () => {
     expect(harnesses.find((harness) => harness.id === "claude-code")?.effort?.map((level) => level.label)).toEqual(["Low", "Medium", "High", "Extra high"]);
     // The programs that come with Catervas (owner, 21 December 2026), then those of this computer's manifests.
     expect(harnesses.map((harness) => harness.id).slice(0, 2)).toEqual(["claude-code", "codex"]);
-    expect(harnesses.map((harness) => harness.id).sort()).toEqual(["absent", "claude-code", "codex", "toy", "waiting"]);
+    expect(harnesses.map((harness) => harness.id).sort()).toEqual(["absent", "claude-code", "codex", "gemini", "toy", "waiting"]);
+  });
+
+  it("keeps new Gemini agents and copies stopped until each has its own Google key", async () => {
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: "Gemini" });
+    const agent = await client.createAgent({ groupId: group.id, harness: { id: "gemini" } });
+    expect(agent.state).toBe("stopped");
+    const url = `/api/agents/${agent.id}`;
+    await expect(client.call("POST", url + "/start")).rejects.toMatchObject({ status: 409 });
+    await expect(client.call("POST", url + "/model-center/keys", { key: "sk-ant-wrong" })).rejects.toMatchObject({ status: 400 });
+    await client.call("POST", url + "/model-center/keys", { key: "AQ.sample-google-key" });
+    const copy = await client.call<AgentView>("POST", url + "/duplicate");
+    expect(copy.state).toBe("stopped");
+    expect(client.daemon.manager.modelCenter.read(copy.id).sources).toEqual([]);
+    expect(client.daemon.manager.modelCenter.read(agent.id).sources).toHaveLength(1);
   });
 
   it("says which harnesses can run in a container", async () => {

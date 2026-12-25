@@ -336,7 +336,7 @@ describe("a paired phone", () => {
     const thread = `/api/agents/${agent.id}/sessions/${session.id}`;
     const read = await link.call<PhoneCommands>("GET", `/api/agents/${agent.id}/commands`);
     expect(read.listed).toContainEqual({ name: "hello", description: "Say hello without asking the model", hint: null });
-    expect(read.model!.choices.map((each) => each.name)).toEqual(["Small", "Large"]);
+    expect(read.model!.choices.map((each) => each.name)).toEqual(["Default (automatic)", "Small", "Large"]);
     expect(Object.keys(read).sort()).toEqual(["effort", "listed", "model"]);
 
     const before = (await link.call<PhoneCommands>("GET", `${thread}/commands`)).model!.value;

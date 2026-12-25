@@ -1,6 +1,8 @@
+import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause } from "./thread-model.js";
 import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mail.js";
 import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
 import { conversationKey, type OldConversation } from "./storage.js";
+import { dayOf, type UsageSession } from "./usage.js";
 import { requestIsOpen } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -27,6 +29,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   bridgeDir,
+  answersYes,
   ensureBridge,
   builtinAdapters,
   getAdapter,
@@ -1142,6 +1145,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private noteSpending(agentId: string, sessionId: string, total: number): void {
     try {
       const added = this.store.takeSessionCost(agentId, sessionId, total);
+      if (added > 0) this.store.addUsageCost(agentId, dayOf(Date.now()), added);
       const record = this.store.getAgent(agentId);
       const groupId = record?.spec.group?.groupId;
       if (!record || !groupId || added <= 0) return;
@@ -1151,6 +1155,27 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The record of spending must never stop an agent's work.
       console.error(`The workspace's spending could not be written: ${(error as Error).message}`);
     }
+  }
+
+  /** An agent's threads, as Usage in Settings lists them (usage.ts). */
+  usageSessions(agentId: string): UsageSession[] {
+    const record = this.record(agentId);
+    const fromRuns = this.store.runSessions(agentId);
+    const live = record.state === "running" ? this.live.get(agentId) : undefined;
+    return this.store.listSessions(agentId).map((session) => ({
+      sessionId: session.id,
+      programId: session.harnessSessionId,
+      title: session.title,
+      createdAt: session.createdAt,
+      lastActiveAt: session.lastActiveAt ?? session.createdAt,
+      working: live?.busy.has(session.id) === true,
+      job: fromRuns.get(session.id)?.name ?? null,
+    }));
+  }
+
+  /** Whether nothing is left to do in a thread. */
+  threadSettled(agentId: string, sessionId: string): boolean {
+    return this.threads.view(agentId, sessionId).state.settled;
   }
 
   /** What a workspace's agents spent on model use, this month first and then the months before, as their programs reported it. */
@@ -1312,7 +1337,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       throw error;
     }
     // An agent that only runs jobs waits, stopped, for its first run.
-    if (input.start && !spec.jobsOnly) await this.start(spec.id);
+    if (input.start && !spec.jobsOnly && spec.harness.id !== "gemini") await this.start(spec.id);
     return this.get(spec.id);
   }
 
@@ -1563,7 +1588,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // An agent in no workspace has jobs of its own, and the copy gets a copy of each, switched off. A copy in a
     // workspace already sees the workspace's jobs.
     if (!spec.group) this.copyOwnJobs(copy.id, spec.ownerId, this.ownJobs(id));
-    return this.start(copy.id);
+    return spec.harness.id === "gemini" ? this.get(copy.id) : this.start(copy.id);
   }
 
   // ---- connectors and skills --------------------------------------------
@@ -1839,7 +1864,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The agent works without it, and the person can give it from the Ecosystems tab.
       console.error(`Could not give ${made.name} the ecosystem "${space.ecosystem}": ${(error as Error).message}`);
     }
-    if (start) await this.start(made.id);
+    if (start && plan.harness !== "gemini") await this.start(made.id);
     return this.get(made.id);
   }
 
@@ -3291,6 +3316,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           const stored = this.store.getSession(agentId, sessionId);
           if (now.state !== "running" || !stored) continue;
           const session = stored.epoch === now.epoch ? stored : await this.resume(now, stored);
+          await this.checkModel(now, session);
           // The person can cancel, write, disable the switch or stop the agent during any await above.
           // Claim only immediately before delivery. A daemon restart must never send the same continuation twice.
           if (!current() || ready() !== target || this.liveState(agentId).busy.has(sessionId) || !this.limitResumes.claim(sessionId)) continue;
@@ -5019,6 +5045,55 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.changed(id);
   }
 
+  private readonly checkingModel = new Set<string>();
+
+  private holdModel(agentId: string, sessionId: string, reported?: string): void {
+    this.store.setSessionChoice(agentId, sessionId, MODEL_CHECK, reported ? "reported:" + reported : UNKNOWN);
+    this.changed(agentId);
+  }
+
+  private requireModel(record: AgentRecord, sessionId: string) {
+    const id = record.spec.id;
+    const choices = this.store.sessionChoices(id, sessionId);
+    if (!choices[MODEL_CHECK] && !["claude-code", "codex"].includes(record.spec.harness.id)) return;
+    const option = this.live.get(id)?.threadOptions.get(sessionId)?.find(isModelOption) ?? record.options.find(isModelOption);
+    const pause = modelPause(choices, option);
+    if (pause) {
+      const reason = pause.reported ? `The program reported ${pause.reported}.` : "Confirm the model for this thread.";
+      throw new CatervasError(412, `Message paused. ${reason} Choose a model before you continue.`);
+    }
+    const configId = option?.id ?? "model";
+    const value = choices[configId];
+    if (value) return { configId, value };
+    if (choices[MODEL_CHECK]) throw new CatervasError(412, "Confirm the model for this thread.");
+  }
+
+  /** Ask the program again. Its earlier menu is not proof of the selection for this message. */
+  private async checkModel(record: AgentRecord, session: SessionRecord): Promise<void> {
+    const { id, agentId } = session;
+    const choice = this.requireModel(record, id);
+    if (!choice) return;
+    if (this.checkingModel.has(id)) throw new CatervasError(STILL_WORKING_STATUS, "Wait for the model check to finish.");
+    if (record.epoch !== session.epoch || this.record(agentId).epoch !== session.epoch) {
+      throw new CatervasError(412, "The thread changed. Send the message again.");
+    }
+    const offered = this.live.get(agentId)?.threadOptions.get(id)?.find(isModelOption);
+    if (offered && !offered.choices.some(item => item.value === choice.value)) {
+      this.holdModel(agentId, id, offered.value);
+      throw new CatervasError(412, "The program no longer offers this model. Choose a model to continue.");
+    }
+    this.checkingModel.add(id);
+    try {
+      await this.giveThreadOption(record, session, choice.configId, choice.value, true);
+      const current = this.requireModel(this.record(agentId), id);
+      if (current?.value !== choice.value || this.record(agentId).epoch !== session.epoch) {
+        throw new CatervasError(412, "The thread changed. Send the message again.");
+      }
+    } finally {
+      this.checkingModel.delete(id);
+    }
+  }
+
   /**
    * Change the model or the effort of one thread alone (owner, 19 December 2026: one thread on Opus while another
    * runs on Sonnet). The choice is kept with the thread, so that it opens on it again after a restart, and an open
@@ -5039,8 +5114,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       throw new CatervasError(400, "This agent chooses its model from the workspace's Model center list.");
     }
     this.refuseWhileWriting(record, sessionId);
-    await this.giveThreadOption(record, session, optionId, value);
+    if (this.checkingModel.has(sessionId)) throw new CatervasError(412, "Wait for the model check to finish.");
+    const model = isModelOption(option);
+    if (model) this.checkingModel.add(sessionId);
+    try {
+      await this.giveThreadOption(record, session, optionId, value, model);
+    } finally {
+      if (model) this.checkingModel.delete(sessionId);
+    }
     this.store.setSessionChoice(agentId, sessionId, optionId, value);
+    if (model) this.store.setSessionChoice(agentId, sessionId, MODEL_CHECK, READY);
     this.changed(agentId);
     return this.views.sessionView(this.record(agentId), session);
   }
@@ -5056,16 +5139,23 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Give one harness option to a thread that is open in the agent's current run. A thread that is not open gets it
    * when it is picked up again (`sessionSettings`).
    */
-  private async giveThreadOption(record: AgentRecord, session: SessionRecord, configId: string, value: string): Promise<void> {
+  private async giveThreadOption(record: AgentRecord, session: SessionRecord, configId: string, value: string, verify = false): Promise<void> {
     const live = this.live.get(record.spec.id);
     if (record.state !== "running" || !live?.client || session.epoch !== record.epoch) return;
     let reply: { options?: HarnessOption[] };
     try {
       reply = (await live.client.request("session.setOption", { sessionId: session.harnessSessionId, configId, value })) as { options?: HarnessOption[] };
     } catch (error) {
+      if (verify) this.holdModel(record.spec.id, session.id);
       throw new CatervasError(502, `The agent program did not accept the change for this thread: ${(error as Error).message}`);
     }
-    // Another choice can depend on this one: the effort levels on offer follow the model.
+    if (verify) {
+      const reported = reply?.options?.find(option => option.id === configId)?.value;
+      if (reported !== value) {
+        this.holdModel(record.spec.id, session.id, reported);
+        throw new CatervasError(412, `The program did not confirm ${value}. Choose a model to continue.`);
+      }
+    }
     this.noteThreadChoices(record, session.id, reply.options);
   }
 
@@ -5079,8 +5169,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.liveState(record.spec.id).threadOptions.set(sessionId, [...options]);
     // With no source in use and none to choose, the agent runs on its program's own sign-in and the program's own models.
     const onCenter = this.modelInUse.has(record.spec.id) || this.modelPicks(record.spec) !== undefined;
+    const saved = this.store.sessionChoices(record.spec.id, sessionId);
     for (const option of options) {
       if (!isThreadOption(option) || typeof option.value !== "string" || option.value === "") continue;
+      if (isModelOption(option) && (saved[MODEL_CHECK] ||
+        ["claude-code", "codex"].includes(record.spec.harness.id))) continue;
       if (onCenter && isModelOption(option)) {
         const inUse = this.modelInUse.get(record.spec.id);
         // A thread that chose a model of another key keeps that choice while it runs on this key, so that it goes
@@ -5106,7 +5199,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A model chosen while the agent ran on its program's own sign-in means nothing on a source of the Model center.
     const passedOver = this.modelPicks(record.spec) === undefined ? undefined : modelOptionOf(adapter);
     for (const [optionId, value] of Object.entries(choices)) {
-      if (optionId === passedOver) continue;
+      if (optionId === passedOver || optionId === MODEL_CHECK) continue;
       if (optionId === MODEL_PICK_SETTING) {
         const picked = readModelPick(value);
         const inUse = this.modelInUse.get(record.spec.id);
@@ -5151,6 +5244,24 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
 
       const { adapter, detected } = await this.usable(spec.harness.id, spec.runtime.type);
+      if (adapter.id === "gemini") {
+        if (!this.modelCenterSource(spec, adapter, true, preferSource)) {
+          throw new CatervasError(409, "Add a Gemini API key in this agent’s Model center before you start Gemini.");
+        }
+        const settings = this.harnessFiles(id).find(file => file.id === "settings")?.content;
+        let provider: unknown;
+        try {
+          provider = JSON.parse(settings || "{}").modelProvider;
+        } catch {
+          throw new CatervasError(409, "Check the JSON in Gemini settings.");
+        }
+        if (settings == null || (provider !== undefined && provider !== "gemini")) {
+          throw new CatervasError(409, "Set modelProvider to gemini in the agent’s settings.");
+        }
+        if (!await answersYes(detected.path, ["acp", "--help"], { home: agentPaths(id, this.catervasHome).home, env: this.host.env })) {
+          throw new CatervasError(409, "Update Antigravity CLI to a version that supports ACP.");
+        }
+      }
       this.setState(id, "starting");
       try {
         await runtime.prepare(spec);
@@ -5184,6 +5295,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         // When every source it can use rests at its limit, it starts on the one whose rest ends first rather than
         // with no key at all (owner's fault of 19 December 2026).
         const fromCenter = this.modelCenterSource(spec, adapter, true, preferSource);
+        if (adapter.id === "gemini" && !fromCenter) {
+          throw new CatervasError(409, "Add a Gemini API key in this agent’s Model center before you start Gemini.");
+        }
         if (fromCenter) await this.launchWithModelSource(spec, adapter, launch, view, fromCenter);
         else {
           this.modelInUse.delete(id);
@@ -5745,7 +5859,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     let options = opened.options;
     if (choices.model !== undefined && !modelKnown && Array.isArray(options)) {
       const model = options.find((each) => each.category === "model" && each.choices.some((choice) => choice.value === choices.model));
-      if (model && model.value !== choices.model) {
+      if (model) {
         const reply = (await client
           .request("session.setOption", { sessionId: harnessSessionId, configId: model.id, value: choices.model })
           .catch(() => null)) as { options?: HarnessOption[] } | null;
@@ -5781,6 +5895,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       createdAt: Date.now(),
     };
     this.store.insertSession(session, record.spec.ownerId);
+    const model = options?.find(isModelOption) ?? record.options.find(isModelOption);
+    if (!this.modelPicks(record.spec) && (model || choices.model || settings.model)) {
+      const key = model?.id ?? "model";
+      const wanted = choices.model ?? settings[key] ?? model?.value;
+      if (wanted) {
+        this.store.setSessionChoice(agentId, id, key, wanted);
+        const current = options?.find(isModelOption);
+        const confirmed = current?.value === wanted && current.choices.some(item => item.value === wanted);
+        const status = confirmed ? READY : current?.value ? "reported:" + current.value : UNKNOWN;
+        this.store.setSessionChoice(agentId, id, MODEL_CHECK, status);
+      }
+    }
     this.noteThreadChoices(record, session.id, options);
     this.liveState(agentId).sessions.set(harnessSessionId, session.id);
     return this.views.sessionView(record, session);
@@ -5869,8 +5995,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     await this.takeBetterModelSource(agentId);
     const record = this.record(agentId);
     const stored = this.store.getSession(agentId, sessionId)!;
+    this.requireModel(record, sessionId);
     // Writing in a conversation from before a restart picks it up again, where the harness can.
     const session = stored.epoch === record.epoch ? stored : await this.resume(record, stored);
+    if (this.live.get(agentId)?.busy.has(sessionId)) {
+      throw new CatervasError(STILL_WORKING_STATUS, `${record.spec.name} still works on the last message of this thread.`);
+    }
     let sent = text;
     // Files the person attached are saved in the agent's project folder, and the message says where they are.
     const files = this.uploads.claim(agentId, uploads);
@@ -5912,6 +6042,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
     }
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
+    await this.checkModel(record, session);
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }) });
     await this.client(agentId)
       .request("session.prompt", {
@@ -5965,6 +6096,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!isCommandText(text)) sent = personLine(shared.name, shared.role) + text;
       this.append(agentId, sessionId, { type: "message.author", personId: author.personId, name: shared.name });
     }
+    await this.checkModel(record, stored);
     let answer: { outcome?: SteerOutcome } | undefined;
     try {
       answer = await this.client(agentId).request("session.steer", { sessionId: stored.harnessSessionId, text: sent });
@@ -6784,6 +6916,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.store.setOptions(agentId, this.keepAgentChoices(record, stored.event.options));
         this.noteHarnessChoices(record, live, stored.event.options);
         if (this.store.getSession(agentId, stored.sessionId)) this.noteThreadChoices(record, stored.sessionId, stored.event.options);
+      }
+    }
+    const report = stored.event.type === "model.report" ? stored.event.model :
+      stored.event.type === "message.delta" && stored.event.role === "assistant" && !stored.event.parent
+        ? stored.event.replyModel : undefined;
+    if (stored.sessionId && report) {
+      const choices = this.store.sessionChoices(agentId, stored.sessionId);
+      const key = live.threadOptions.get(stored.sessionId)?.find(isModelOption)?.id ?? "model";
+      const wanted = choices[key];
+      if (wanted && choices[MODEL_CHECK] === READY && !matchesReply(wanted, report)) {
+        this.holdModel(agentId, stored.sessionId, report);
       }
     }
     if (stored.event.type === "cost.total" && stored.sessionId !== null) this.noteSpending(agentId, stored.sessionId, stored.event.usd);

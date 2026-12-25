@@ -6,6 +6,14 @@ const harness = (id: string, change: Partial<HarnessView> = {}) =>
   ({ id, name: id === "codex" ? "Codex" : "Claude Code", installed: true, supported: true, install: { command: "x", docs: "https://example.com" }, context: [], ...change }) as unknown as HarnessView;
 
 describe("the programs of the start page", () => {
+  it("offers Gemini through Antigravity CLI and explains the key before setup", () => {
+    const [ready] = startPrograms([harness("gemini", { name: "Gemini" })], {});
+    expect(ready).toMatchObject({ id: "gemini", plan: "google", name: "Gemini" });
+    expect(QUICK_WORDS.after(ready!)).toContain("Gemini API key");
+    expect(QUICK_WORDS.after(ready!)).not.toContain("approve");
+    const [missing] = startPrograms([harness("gemini", { installed: false, name: "Gemini" })], {});
+    expect(QUICK_WORDS.button(missing!)).toContain("Install Antigravity CLI");
+  });
   it("offers first the one that the person already uses on this computer", () => {
     const both = [harness("claude-code"), harness("codex")];
     expect(startPrograms(both, {}).map((each) => each.id)).toEqual(["claude-code", "codex"]);
