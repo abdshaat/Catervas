@@ -194,6 +194,9 @@ export class ChatGptConnectors {
       return `{${['"_default"={enabled=false}', ...each].join(",")}}`;
     };
     return [
+      // On a Mac, Codex otherwise keeps the sign-ins of its MCP servers in the keychain by name and address alone, so
+      // agents of two workspaces would share one account of a service. The agent's own folder keeps them apart.
+      'mcp_oauth_credentials_store="file"',
       `features.apps=${saved.on.connector.length > 0}`,
       `apps=${table("connector")}`,
       // The switch for all plugins would also take the ones in the agent's own settings file, which are no part of the

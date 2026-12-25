@@ -162,7 +162,7 @@ export function Home({
           <div className="flex items-center gap-1">
             {offersLibrary(offers) && (
               <Button variant="quiet" icon={<LibrarySymbol size={14} />} onClick={openDirectory}>
-                Catervas Skills & Connectors
+                Catervas Skills
               </Button>
             )}
             <NewAgent variant="button" harnesses={harnesses} containers={containers} groups={groups} />
@@ -295,7 +295,7 @@ export function Home({
             </Panel>
           </div>
         </div>
-        {/* The directory of connectors and skills, which used to be a page of its own at the foot of the sidebar. */}
+        {/* The directory of skills, which used to be a page of its own at the foot of the sidebar. */}
         {offersLibrary(offers) && (
           <div className="border-t border-line pt-6">
             <Directory />

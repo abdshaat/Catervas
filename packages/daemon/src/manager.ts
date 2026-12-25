@@ -14,7 +14,6 @@ import type { AutomaticMessage, HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, modelPickValue, readModelPick, sameSource, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
-import { SEARCH_CONSOLE, SEARCH_CONSOLE_CONNECTOR, SEARCH_CONSOLE_URL, keepVisibilitySignIn } from "./search-console.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
 import { forgetEmailSecrets, noteJobsFromEmail } from "./email-left.js";
 import { archiveBoards, noteJobsFromBoard } from "./board-left.js";
@@ -50,7 +49,6 @@ import {
   answersMessage,
   answerWords,
   readChatAnswers,
-  signInQuestion,
   type ChatAnswer,
   type ChatQuestion,
   DEFAULT_OWNER,
@@ -67,7 +65,6 @@ import {
   type AgentExport,
   type AgentSpec,
   type AgentState,
-  type ConnectorConfig,
   type CreateAgentInput,
   type CreateGroupInput,
   workspaceAgentName,
@@ -77,15 +74,6 @@ import {
   type HarnessOption,
   type McpServerSpec,
   type PermissionOption,
-  ConnectorAccess,
-  EMPTY_ACCESS,
-  applyAccessChange,
-  categoriesOf,
-  decide,
-  levelFor,
-  connectorAccessView,
-  type AccessChange,
-  type AccessView,
   type SignInMethod,
   type SteerOutcome,
   type StoredEvent,
@@ -112,6 +100,7 @@ import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
 import { WorkspaceItems } from "./items.js";
+import { formerConnections } from "./former-connections.js";
 import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type WorkspaceCaller } from "./workspace-mcp.js";
 import { ARTIFACT_TOOL_NAMES, artifactCallIsForDesignSystem } from "./artifact-tools.js";
 import { addWaitingLessons, proposalOrigin } from "./context/proposals.js";
@@ -125,11 +114,9 @@ import { DiskProjectFolder } from "./project-folder.js";
 import type { LoopBook } from "./loop-book.js";
 import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type JobLimits, type SessionChoices } from "./job-runs.js";
 import { Notices, chatAgentOf, turnNews, type NoticeLimits } from "./notices.js";
-import { JobBook, parseJobSave, type JobAccessNeed, type JobOwner } from "./job-book.js";
+import { JobBook, parseJobSave, type JobOwner } from "./job-book.js";
 import { MARKER, skillDescription, skillName, syncSkills, type Library, type SkillInfo } from "./library.js";
 import { SKILL_TEXT, isInside, readSkill, skillInstructions, type SkillContents } from "./skill-files.js";
-import { CATALOG, addableBySignIn, currentConnector } from "./catalog.js";
-import { ConnectorGate, type GateAnswer, type GateQuestion } from "./connector-gate.js";
 import { chosenEcosystem, ECOSYSTEMS, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
 import { layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
 import { briefing, briefingIn, withBriefing, withoutBriefing } from "./briefing.js";
@@ -141,14 +128,11 @@ import { ClaudeConnectors } from "./claude-connectors.js";
 import { readCodexAccount, type CodexAccount } from "./codex-account.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
 import { agentChatGptFile, chatGptAccount, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
-import type { ConnectorSignIn } from "./oauth.js";
 import { RequestRefused, RunnerClient } from "./runner-client.js";
 import { WorkspaceManager, type WorkspaceHost } from "./manager-workspaces.js";
 import { ManagerViews, waitingSessions } from "./manager-views.js";
 import {
   harnessKeyKey,
-  isGroupId,
-  secretKey,
   type AgentUses,
   type AgentView,
   type GroupView,
@@ -166,17 +150,16 @@ import { isThreadToolName } from "./thread-tools.js";
 import { ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
-import { NO_LIMITS, type CallLimits } from "./call-limits.js";
 import { LoggedUsage, noLimits, type Limits, type Usage } from "./sockets.js";
 
 export { CatervasError };
-export type { AgentView, ConnectorView, GroupView, HarnessFileView, HarnessView, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
+export type { AgentView, GroupView, HarnessFileView, HarnessView, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
 
 /** A skill in an agent's own home folder, as its Skills tab lists it. */
 export interface HomeSkill {
   name: string;
   description: string;
-  /** True when Catervas Skills & Connectors has it. */
+  /** True when Catervas Skills has it. */
   onShelf: boolean;
   /** True when the shelf has an older one that came from this agent. */
   changed: boolean;
@@ -307,7 +290,7 @@ export function artifactToolOf(name: string | undefined): string | null {
 export function isAskInChatToolName(name: string | undefined): boolean {
   if (typeof name !== "string") return false;
   const match = /^(?:mcp__)?([a-z0-9-]+)(?:__|[.:/])([a-z_]+)$/.exec(name);
-  return match !== null && match[1] === WORKSPACE_CONNECTOR && (match[2] === "ask_in_chat" || match[2] === "ask_to_sign_in" || match[2] === "show_in_chat");
+  return match !== null && match[1] === WORKSPACE_CONNECTOR && (match[2] === "ask_in_chat" || match[2] === "show_in_chat");
 }
 
 /** How the id of an approval request begins when Catervas itself asks it, and not the harness. */
@@ -317,11 +300,6 @@ const MAIL_DRAFTS = "catervas-drafts-";
 const draftsKey = (agentId: string) => `mail-drafts/${agentId}`;
 /** How the id of a card of questions an agent asked inside its chat with ask_in_chat begins. */
 const CHAT_QUESTION = "chatq-";
-
-/** A connector's title for the person, from Catervas's list, or its own name. */
-function connectorTitle(name: string): string {
-  return CATALOG.find((entry) => entry.name === name)?.title ?? name;
-}
 
 /** What a stand-in model key holds after its kind's start: it marks the key as Catervas's, before the agent's secret. */
 const MODEL_STAND_IN_MARK = "catervas-standin-";
@@ -355,8 +333,7 @@ interface ManagerEvents {
 /** What adding an ecosystem gave an agent, and what became of its instructions. */
 export interface EcosystemAdded {
   agent: AgentView;
-  /** The connectors and skills given now; what the agent could already use is not among them. */
-  connectors: string[];
+  /** The skills given now; what the agent could already use is not among them. */
   skills: string[];
   /** Whether the instructions were written, were there already, found no room, or the agent's program has no such file. */
   instructions: "written" | "already" | "no-room" | "no-file";
@@ -375,8 +352,6 @@ export interface ManagerOptions {
    * gives the path of its program. A stand-in in the tests, so that they never run npm. Left out, `ensureBridge`.
    */
   ensureHelper?: (catervasHome: string, spec: BridgeSpec) => Promise<string>;
-  /** Google's Search Console service, which the Search Console connector reaches; a stand-in in the tests. */
-  searchConsoleUrl?: string;
   store: Store;
   runtimes: Partial<Record<AgentSpec["runtime"]["type"], RuntimeDriver>>;
   /** The first port of the first block given to an agent. Tests give each run its own, apart from a real Catervas's. */
@@ -387,12 +362,11 @@ export interface ManagerOptions {
   vault: Secrets;
   /** How the connection tests of the Model center reach the makers; tests give a fixture. */
   modelHttp?: HttpFetch;
-  signIn: ConnectorSignIn;
   github: GitHub;
   /** Where repositories are cloned from, and the program git calls for an agent's sign-in. */
   cloneUrl: string;
   credentialHelper: string;
-  /** The daemon's own address, which agents use to reach signed-in connectors through it. */
+  /** The daemon's own address, which agents use to reach Catervas's own tools. */
   baseUrl: () => string;
   /** The address at which an agent in a container can reach the daemon, if there is one. */
   containerBaseUrl: () => string | null;
@@ -406,8 +380,6 @@ export interface ManagerOptions {
   limits?: Limits;
   /** What happened that costs money. Left out, it is written to `usage.log` among the logs. */
   usage?: Usage;
-  /** Catervas's limits on calls to the services it reaches with Catervas's own apps. Left out, none. */
-  callLimits?: Pick<CallLimits, "run">;
 }
 
 const DETECTION_TTL_MS = 30_000;
@@ -427,6 +399,8 @@ const STILL_WORKING = "This session is still working on its last message.";
 /** "Locked": the message was not taken, and can go when the reply that is written now has ended. The dashboard knows it. */
 const STILL_WORKING_STATUS = 423;
 
+/** Set once a Catervas without connectors of its own has started, so that agents from before start again one time. */
+const CONNECTORS_LEFT_KEY = "connectors-left";
 /** Where Catervas keeps that an agent still has to start again for a change of its account's connectors. */
 const accountRestartKey = (agentId: string) => `account-restart/${agentId}`;
 const PORT_BLOCK = 20;
@@ -560,7 +534,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly modelHttp: HttpFetch;
   private readonly limits: Limits;
   private readonly costs: Usage;
-  private readonly signIn: ConnectorSignIn;
   private readonly github: GitHub;
   private readonly cloneUrl: string;
   private readonly credentialHelper: string;
@@ -591,29 +564,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly detections = new Map<string, { at: number; found: DetectedHarness | null }>();
   private detaching = false;
 
-  /** Catervas's limits on calls to the services it reaches with Catervas's own apps. */
-  readonly callLimits: Pick<CallLimits, "run">;
-
-  /** Catervas's own check of every connector tool call against the person's levels of access. */
-  readonly connectorGate: ConnectorGate = new ConnectorGate({
-    subject: (agentId, connector) => this.gateSubject(agentId, connector),
-    saveTools: (agentId, connector, tools) => this.saveConnectorAccess(agentId, connector, "holder", (access) => ({ ...access, tools })),
-    setOwnLevel: (agentId, connector, category, level) =>
-      this.saveConnectorAccess(agentId, connector, "agent", (access) => ({ ...access, levels: { ...access.levels, [category]: level } })),
-    ask: (question, signal) => this.askAboutTool(question, signal),
-    refused: (agentId, conversation, line) => {
-      const sessionId = conversation && this.store.getSession(agentId, conversation) ? conversation : ([...this.liveState(agentId).busy].pop() ?? null);
-      this.append(agentId, sessionId, { type: "access.refused", ...line });
-    },
-  });
-
-  /** Google's Search Console service, which a workspace's Search Console connector reaches; a stand-in in the tests. */
-  private readonly searchConsoleUrl: string | undefined;
-
   constructor(options: ManagerOptions) {
     super();
-    this.searchConsoleUrl = options.searchConsoleUrl;
-    this.callLimits = options.callLimits ?? NO_LIMITS;
     this.store = options.store;
     this.limitResumes = new LimitResumes(this.store);
     this.people = new People(options.store);
@@ -641,7 +593,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     };
     this.limits = options.limits ?? noLimits;
     this.costs = options.usage ?? new LoggedUsage(daemonPaths(options.catervasHome).logs);
-    this.signIn = options.signIn;
     this.github = options.github;
     this.cloneUrl = options.cloneUrl;
     this.credentialHelper = options.credentialHelper;
@@ -703,8 +654,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.views = new ManagerViews({
       store: this.store,
       catervasHome: this.catervasHome,
-      vault: this.vault,
-      signIn: this.signIn,
       github: this.github,
       host: {
         live: this.live,
@@ -730,7 +679,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       store: this.store,
       catervasHome: this.catervasHome,
       vault: this.vault,
-      signIn: this.signIn,
       github: this.github,
       jobs: options.jobs,
       notices: options.notices,
@@ -740,12 +688,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           event === "groups" ? this.emit("groups", value as GroupView[]) : this.emit("notices", value as string)) as WorkspaceHost["emit"],
         record: (agentId) => this.record(agentId),
         writeGitIdentity: (spec) => this.writeGitIdentity(spec),
-        attachConnectorTo: (holder, connectorId, secrets) => this.attachConnectorTo(holder, connectorId, secrets),
-        detachConnectorFrom: (holder, name) => this.detachConnectorFrom(holder, name),
-        setConnectorKeysOf: (holder, name, secrets) => this.setConnectorKeysOf(holder, name, secrets),
         attachSkillTo: (holder, name) => this.attachSkillTo(holder, name),
         detachSkillFrom: (holder, name) => this.detachSkillFrom(holder, name),
-        signInConnectorOf: (holder, name) => this.signInConnectorOf(holder, name),
         views: this.views,
         changed: (agentId) => this.changed(agentId),
       },
@@ -774,8 +718,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         effortLevels: (agentId) => this.effortLevels(agentId),
         modelChoices: (agentId) => this.modelChoices(agentId),
         jobShelf: () => this.jobShelf(),
-        jobMissingKeys: (jobId, name) => this.jobMissingKeys(jobId, name),
-        jobAccessNeeds: (jobId, runnerId) => this.jobAccessNeeds(jobId, runnerId),
         lendJobSkills: (agentId, runId, names) => this.lendJobSkills(agentId, runId, names),
         takeBackJobSkills: (agentId, runId) => this.takeBackJobSkills(agentId, runId),
         runJobCode: (agentId, code, options) => this.runJobCode(agentId, code, options),
@@ -1189,21 +1131,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!notes) this.activityNotes.set(agentId, (notes = new ActivityNotes()));
     const draft = notes.read(stored);
     if (!draft) return;
-    const { connector, ...entry } = draft;
-    this.addActivity(agentId, stored.sessionId, connector ? { ...entry, account: this.connectorAccountOf(agentId, connector) } : entry);
-  }
-
-  /**
-   * The account an agent's connector acts as, as the service named it when the person signed in, read at the moment
-   * of the action. Null for a connector with a key or no sign-in, and for a sign-in whose service did not say who
-   * signed in.
-   */
-  private connectorAccountOf(agentId: string, connector: string): string | null {
-    const record = this.store.getAgent(agentId);
-    if (!record) return null;
-    const used = this.uses(record.spec).connectors.find((each) => each.config.name === connector);
-    if (!used || used.config.kind !== "http" || !used.config.signIn) return null;
-    return this.signIn.accountOf(used.holderId, connector);
+    this.addActivity(agentId, stored.sessionId, draft);
   }
 
   private addActivity(agentId: string, sessionId: string | null, entry: Partial<Omit<WorkspaceActivity, "id" | "agent" | "at">> & Pick<WorkspaceActivity, "kind" | "what">): void {
@@ -1315,7 +1243,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     try {
       await runtime.prepare(spec);
-      if (input.importContext && adapter.context) this.importContext(spec, adapter);
+      if (input.importContext && adapter.context) adapter.context.import(this.host, agentPaths(spec.id, this.catervasHome));
       if (options.defaultInstructions !== false) this.addDefaultInstructions(spec.id);
       this.giveFileSkills(spec.id);
       this.setState(spec.id, "stopped");
@@ -1352,21 +1280,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     } catch (error) {
       console.error(`Could not give ${record.spec.name} the skills for attached files: ${(error as Error).message}`);
     }
-  }
-
-  /**
-   * Give a new agent a copy of the user's existing setup of its harness: the
-   * files are copied into its profile and the connectors become its own, with
-   * anything that may be a key put in the vault.
-   */
-  private importContext(spec: AgentSpec, adapter: HarnessAdapter): void {
-    const imported = adapter.context!.import(this.host, agentPaths(spec.id, this.catervasHome));
-    for (const { config, secrets } of imported) {
-      for (const [name, value] of Object.entries(secrets)) {
-        this.vault.set(secretKey(spec.id, config.name, name), value);
-      }
-    }
-    this.store.updateSpec({ ...spec, connectors: imported.map((connector) => connector.config) });
   }
 
   /**
@@ -1472,7 +1385,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       group: uses.group?.name ?? null,
       github: account?.login ?? null,
       repositories: account ? (uses.github?.repositories ?? null) : null,
-      connectors: uses.connectors.map((each) => each.config.name),
+      program: spec.harness.id,
+      formerConnections: formerConnections(spec, uses.group),
       // Only an agent in a workspace has pages and spreadsheets to write.
       ...(spec.group && {
         pages: {
@@ -1545,14 +1459,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // A copy of an agent in a group is made in the same group.
       ...(this.workspaces.groupOf(spec) && { groupId: spec.group!.groupId }),
     }, { defaultInstructions: false, ownerId: spec.ownerId });
-    // The copy gets its own connectors, secret values and skills. From here on
-    // the two agents share nothing.
-    for (const connector of spec.connectors) {
-      for (const secret of connector.secrets) {
-        const value = this.vault.get(secretKey(id, connector.name, secret));
-        if (value !== undefined) this.vault.set(secretKey(copy.id, connector.name, secret), value);
-      }
-    }
+    // The copy gets its own skills. From here on the two agents share nothing.
     const from = agentPaths(id, this.catervasHome).skills;
     const to = agentPaths(copy.id, this.catervasHome).skills;
     // The copy has exactly the original's skills, so the ones it was given when it was made are taken away first.
@@ -1567,7 +1474,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     );
     this.store.updateSpec({
       ...this.record(copy.id).spec,
-      connectors: spec.connectors,
       skills: spec.skills,
       github: spec.github,
       prTemplate: spec.prTemplate,
@@ -1578,67 +1484,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return spec.harness.id === "gemini" ? this.get(copy.id) : this.start(copy.id);
   }
 
-  // ---- connectors and skills --------------------------------------------
-
-  /** Give an agent its own copy of a connector from the library, with its own secret values. */
-  async attachConnector(agentId: string, connectorId: string, secrets: Record<string, string>): Promise<AgentView> {
-    await this.attachConnectorTo(this.own(agentId), connectorId, secrets);
-    return this.get(agentId);
-  }
-
-  detachConnector(agentId: string, name: string): AgentView {
-    this.detachConnectorFrom(this.own(agentId), name);
-    return this.get(agentId);
-  }
-
-  /** Give an agent the keys one of its connectors needs, for example after an import. */
-  async setConnectorKeys(agentId: string, name: string, secrets: Record<string, string>): Promise<AgentView> {
-    await this.setConnectorKeysOf(this.own(agentId), name, secrets);
-    return this.get(agentId);
-  }
-
-  /** Resolves once the holder's running agents have been restarted to use the connector. */
-  private attachConnectorTo(holder: Holder, connectorId: string, secrets: Record<string, string>): Promise<void> {
-    return this.attachConnectorConfigTo(holder, this.library.connector(connectorId).config, secrets);
-  }
-
-  /** Give a holder a connector by its settings, whether or not it is on the shelf. */
-  private attachConnectorConfigTo(holder: Holder, config: ConnectorConfig, secrets: Record<string, string>): Promise<void> {
-    if (holder.connectors.some((connector) => connector.name === config.name)) {
-      throw new CatervasError(409, `${holder.name} already has a connector named "${config.name}".`);
-    }
-    const missing = config.secrets.filter((name) => !secrets[name]);
-    if (missing.length > 0) {
-      throw new CatervasError(400, `This connector needs a value for: ${missing.join(", ")}.`);
-    }
-    for (const name of config.secrets) {
-      this.vault.set(secretKey(holder.id, config.name, name), secrets[name]!);
-    }
-    holder.save({ connectors: [...holder.connectors, config] });
-    // A connector signed in to through the browser cannot be used until that
-    // sign-in is finished, so its restart waits for the sign-in instead.
-    const waitsForSignIn =
-      config.kind === "http" && config.signIn && !this.signIn.isSignedIn(holder.id, config.name);
-    return waitsForSignIn ? Promise.resolve() : this.connectionChanged(holder.id, config.name);
-  }
-
-  private detachConnectorFrom(holder: Holder, name: string): void {
-    if (!holder.connectors.some((connector) => connector.name === name)) {
-      throw new CatervasError(404, `${holder.name} has no connector named "${name}".`);
-    }
-    this.vault.removePrefix(`agent/${holder.id}/connector/${name}/`);
-    holder.save({ connectors: holder.connectors.filter((connector) => connector.name !== name) });
-  }
-
-  private setConnectorKeysOf(holder: Holder, name: string, secrets: Record<string, string>): Promise<void> {
-    const connector = holder.connectors.find((candidate) => candidate.name === name);
-    if (!connector) throw new CatervasError(404, `${holder.name} has no connector named "${name}".`);
-    for (const key of connector.secrets) {
-      if (secrets[key]) this.vault.set(secretKey(holder.id, name, key), secrets[key]);
-    }
-    holder.save({});
-    return this.connectionChanged(holder.id, name);
-  }
+  // ---- skills ------------------------------------------------------------
 
   private attachSkillTo(holder: Holder, name: string): void {
     if (holder.skills.includes(name)) {
@@ -1668,7 +1514,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return {
       id: spec.id,
       name: spec.name,
-      connectors: spec.connectors,
       skills: spec.skills,
       github: spec.github,
       skillsDir: agentPaths(spec.id, this.catervasHome).skills,
@@ -1681,22 +1526,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Everything an agent can use: its own connections, and what it has from its
-   * group. Its own come first and win: a group's connector or skill is left out
-   * when the agent has one of the same name, and the group's GitHub account is
-   * used only when the agent has none of its own. Each connector comes with the
-   * id of whoever holds its keys and sign-in.
+   * group. Its own come first and win: a group's skill is left out when the
+   * agent has one of the same name, and the group's GitHub account is used only
+   * when the agent has none of its own.
    */
   private uses(spec: AgentSpec): AgentUses {
     const group = this.workspaces.groupOf(spec);
     const ownDir = agentPaths(spec.id, this.catervasHome).skills;
     return {
       group,
-      connectors: [
-        ...spec.connectors.map((config) => ({ config, holderId: spec.id, inherited: false })),
-        ...(group?.connectors ?? [])
-          .filter((config) => !spec.connectors.some((own) => own.name === config.name))
-          .map((config) => ({ config, holderId: group!.id, inherited: true })),
-      ],
       skills: [
         ...spec.skills.map((name) => ({ name, dir: ownDir, inherited: false })),
         ...(group?.skills ?? [])
@@ -1846,7 +1684,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (space === null) return made;
     try {
       const ecosystem = ECOSYSTEMS.find((each) => each.id === space.ecosystem)!;
-      await this.addEcosystem(made.id, ecosystem.id, { connectors: ecosystem.connectors.core, skills: ecosystem.skills.core });
+      await this.addEcosystem(made.id, ecosystem.id, { skills: ecosystem.skills.core });
     } catch (error) {
       // The agent works without it, and the person can give it from the Ecosystems tab.
       console.error(`Could not give ${made.name} the ecosystem "${space.ecosystem}": ${(error as Error).message}`);
@@ -1882,7 +1720,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Close a workspace when its work ends and it is handed to the client: delete each of its
-   * agents, with their folders, connectors, keys and sign-ins, then the workspace itself with its own sign-ins. The
+   * agents, with their folders, keys and sign-ins, then the workspace itself with its own sign-ins. The
    * person downloads the workspace for the client first; nothing of it is kept after.
    */
   async closeGroup(id: string): Promise<void> {
@@ -1895,32 +1733,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.workspaces.groupSpec(id);
   }
 
-  attachGroupConnector(id: string, connectorId: string, secrets: Record<string, string>): Promise<GroupView> {
-    return this.workspaces.attachGroupConnector(id, connectorId, secrets);
-  }
-
-  detachGroupConnector(id: string, name: string): GroupView {
-    return this.workspaces.detachGroupConnector(id, name);
-  }
-
-  setGroupConnectorKeys(id: string, name: string, secrets: Record<string, string>): Promise<GroupView> {
-    return this.workspaces.setGroupConnectorKeys(id, name, secrets);
-  }
-
   attachGroupSkill(id: string, name: string): GroupView {
     return this.workspaces.attachGroupSkill(id, name);
   }
 
   detachGroupSkill(id: string, name: string): GroupView {
     return this.workspaces.detachGroupSkill(id, name);
-  }
-
-  beginGroupSignIn(id: string, name: string): Promise<string> {
-    return this.workspaces.beginGroupSignIn(id, name);
-  }
-
-  groupSignOut(id: string, name: string): Promise<GroupView> {
-    return this.workspaces.groupSignOut(id, name);
   }
 
   ownJobsOwner(agentId: string): JobOwner {
@@ -1932,7 +1750,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Write an agent out as a document that can make the same setup again. No keys, no sign-ins. */
   exportAgent(agentId: string): AgentExport {
     const { spec } = this.record(agentId);
-    // For an agent in a group, the file also holds the connectors and skills it
+    // For an agent in a group, the file also holds the skills it
     // has from the group, so that it makes a complete agent anywhere.
     const used = this.uses(spec);
     // The skills for attached files are left out while they are as the catalogue has them, because every agent
@@ -1969,7 +1787,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       toolchains: spec.toolchains,
       approvals: spec.approvals,
       autostart: spec.autostart,
-      connectors: used.connectors.map((each) => each.config),
       skills,
       harnessFiles: this.ownHarnessFiles(agentId),
       prTemplate: spec.prTemplate,
@@ -2009,7 +1826,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /** Make a new agent from an exported document. Its connectors arrive without their keys. */
+  /** Make a new agent from an exported document. A file from before 25 December 2026 can name connectors, which are ignored. */
   async importAgent(document: AgentExport, ownerId: string = DEFAULT_OWNER): Promise<AgentView> {
     const taken = new Set(this.store.listAgents().map((record) => record.spec.name));
     let name = document.name;
@@ -2051,7 +1868,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     this.store.updateSpec({
       ...this.record(created.id).spec,
-      connectors: document.connectors,
       // The skills in the file, and the ones every new agent is given for attached files.
       skills: [...new Set([...this.record(created.id).spec.skills, ...document.skills.map((skill) => skill.name)])],
       prTemplate: document.prTemplate,
@@ -2199,49 +2015,32 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * Give an agent the parts of an ecosystem the person chose, in one step. Each
-   * connector and skill becomes the agent's own copy, taken straight from the
+   * Give an agent the skills of an ecosystem the person chose, in one step.
+   * Each skill becomes the agent's own copy, taken straight from the
    * ready-made library; the shelf of this Catervas is never changed, because
-   * only the owner of the machine may put things on it. A part the agent can
-   * already use, as its own or from its workspace, is left out, so that a
-   * workspace's connector and its sign-in keep being used. A connector that
-   * signs in through the browser is added unsigned, and waits for the person to
-   * sign in on its card. The ecosystem's instructions go at the end of the
-   * agent's instructions file, once. Resolves after the running agent has been
-   * restarted to use the new connections, with what was given.
+   * only the owner of the machine may put things on it. A skill the agent can
+   * already use, as its own or from its workspace, is left out. The
+   * ecosystem's instructions go at the end of the agent's instructions file,
+   * once. Resolves with what was given.
    */
   async addEcosystem(
     agentId: string,
     ecosystemId: string,
-    chosen: { connectors: string[]; skills: string[] },
+    chosen: { skills: string[] },
   ): Promise<EcosystemAdded> {
     const ecosystem = chosenEcosystem(ecosystemId, chosen);
     const uses = this.uses(this.record(agentId).spec);
-    const entries = [...new Set(chosen.connectors)]
-      .filter((name) => !uses.connectors.some((each) => each.config.name === name))
-      .map((name) => CATALOG.find((entry) => entry.name === name)!);
-    const keyed = entries.filter((entry) => entry.connector.secrets.length > 0);
-    if (keyed.length > 0) {
-      throw new CatervasError(
-        400,
-        `${keyed.map((entry) => entry.title).join(", ")} ${keyed.length === 1 ? "needs a key" : "need keys"}, so ${keyed.length === 1 ? "it is" : "they are"} added from ${keyed.length === 1 ? "its own card" : "their own cards"}.`,
-      );
-    }
-
     const skills = [...new Set(chosen.skills)].filter((name) => !uses.skills.some((each) => each.name === name));
     for (const name of skills) {
       const holder = this.own(agentId);
       this.library.copyCatalogSkill(name, path.join(holder.skillsDir, name));
       holder.save({ skills: [...holder.skills, name] });
     }
-    const restarts: Promise<void>[] = [];
-    for (const entry of entries) restarts.push(this.attachConnectorConfigTo(this.own(agentId), entry.connector, {}));
     const instructions = this.addEcosystemInstructions(agentId, ecosystem);
-    await Promise.all(restarts);
     // Kept with the agent, so that the Agents page can say which ecosystems each agent was given.
     const given = this.record(agentId).spec;
     if (!(given.ecosystems ?? []).includes(ecosystem.id)) this.store.updateSpec({ ...given, ecosystems: [...(given.ecosystems ?? []), ecosystem.id] });
-    return { agent: this.get(agentId), connectors: entries.map((entry) => entry.name), skills, instructions };
+    return { agent: this.get(agentId), skills, instructions };
   }
 
   /** Put an ecosystem's instructions after what the agent's instructions file already says, unless they are there. */
@@ -2256,7 +2055,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.writeHarnessFile(agentId, file.id, existing === "" ? section : `${existing}\n\n${section}`);
       return "written";
     } catch (error) {
-      // An instructions file with no room left keeps what it has; the connectors and skills are still given.
+      // An instructions file with no room left keeps what it has; the skills are still given.
       if (!(error instanceof CatervasError)) throw error;
       return "no-room";
     }
@@ -3416,21 +3215,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /**
-   * A workspace signed in to Search Console for Visibility, which left Catervas, keeps that sign-in for its Search
-   * Console connector, so that nobody signs in again. At each start, once for each workspace,
-   * the sign-in is copied and the workspace is given the connector, which every agent of the workspace then has. It
-   * runs before any agent starts, so no agent is restarted for it.
-   */
-  private keepSearchConsoleSignIns(): void {
-    for (const { spec } of this.store.listGroups()) {
-      if (!keepVisibilitySignIn(this.vault, spec.id)) continue;
-      if (spec.connectors.some((connector) => connector.name === SEARCH_CONSOLE)) continue;
-      const url = this.searchConsoleUrl ?? SEARCH_CONSOLE_URL;
-      this.store.saveGroup({ ...spec, connectors: [...spec.connectors, { ...SEARCH_CONSOLE_CONNECTOR, url } as ConnectorConfig] });
-    }
-  }
-
   // ---- terminal ---------------------------------------------------------------
 
   /**
@@ -3981,115 +3765,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.changed(agentId);
   }
 
-  /** Begin a browser sign-in for one agent's connector. Returns the page to open. */
-  async beginSignIn(agentId: string, name: string): Promise<string> {
-    const connector = this.signInConnectorOf(this.own(agentId), name);
-    return this.signIn.begin(agentId, name, connector);
-  }
-
-  /** The browser came back from the service: finish the sign-in, for the agent or group that began it. */
-  async completeSignIn(state: string, code: string, iss?: string, wait = true): Promise<AgentView | GroupView> {
-    const { agentId: holderId, connector } = await this.signIn.complete(state, code, iss);
-    try {
-      if (isGroupId(holderId)) this.workspaces.checkSignInConnector(holderId, connector);
-      else this.signInConnectorOf(this.own(holderId), connector);
-    } catch (error) {
-      // The workspace, the agent or the connector was removed while the page was open: nothing of the sign-in stays.
-      await this.signIn.signOut(holderId, connector);
-      throw error;
-    }
-    // The page that says "Connected" is shown once the agent can use the connection. A phone does not wait for that,
-    // because the restart of several busy agents can take longer than its patience.
-    const ready = this.connectionChanged(holderId, connector);
-    if (wait) await ready;
-    else void ready.catch(() => undefined);
-    return isGroupId(holderId) ? this.workspaces.groupChanged(holderId) : this.changed(holderId);
-  }
-
-  async signOut(agentId: string, name: string): Promise<AgentView> {
-    this.signInConnectorOf(this.own(agentId), name);
-    await this.signIn.signOut(agentId, name);
-    return this.changed(agentId);
-  }
-
-  /**
-   * Where a signed-in connector really lives, and the agent's current sign-in
-   * for it. Used when the daemon passes an agent's request on to the service.
-   */
-  async upstream(
-    agentId: string,
-    name: string,
-    presentedSecret: string | undefined,
-    forceRenew = false,
-  ): Promise<{ url: string; accessToken: string }> {
-    const { used, connector } = this.signedInConnectorFor(agentId, name, presentedSecret);
-    const accessToken = await this.signIn.accessToken(used.holderId, name, forceRenew);
-    if (accessToken === null) {
-      void this.changed(agentId);
-      if (this.signIn.hasLapsed(used.holderId, name)) {
-        throw new CatervasError(
-          401,
-          `Google no longer accepts this agent's sign-in to ${name}. While a Google app is in its test state, Google ends each sign-in after seven days. Press Connect for it in the dashboard to sign in again.`,
-        );
-      }
-      throw new CatervasError(
-        401,
-        `This agent is not signed in to ${name}. Press Connect for it in the dashboard.`,
-      );
-    }
-    return { url: connector.url, accessToken };
-  }
-
-  /**
-   * The service whose tools Catervas answers itself for this connector, such as Google's or Microsoft's calendar
-   * or Slack's messages, or null when requests are passed on to the connector's own server. Checks the agent's
-   * secret, as every request does.
-   */
-  ownServiceOf(
-    agentId: string,
-    name: string,
-    presentedSecret: string | undefined,
-  ): { provider: "google"; service: "calendar" | "search-console" } | { provider: "microsoft"; service: "calendar" } | { provider: "slack"; service: "messages" } | null {
-    // A connector reached with keys, or run as a program, is passed on to its own server.
-    this.checkAgentSecret(agentId, presentedSecret);
-    const { spec } = this.record(agentId);
-    const used = this.uses(spec).connectors.find((each) => each.config.name === name);
-    if (!used) throw new CatervasError(404, `${spec.name} has no connector named "${name}".`);
-    if (used.config.kind !== "http" || !used.config.signIn) return null;
-    const connector = used.config;
-    if (connector.google?.service) return { provider: "google", service: connector.google.service };
-    if (connector.microsoft?.service) return { provider: "microsoft", service: connector.microsoft.service };
-    if (connector.slack?.service) return { provider: "slack", service: connector.slack.service };
-    return null;
-  }
-
-  /** The signed-in connector an agent's request is for, once the agent's own secret is checked. */
-  private signedInConnectorFor(agentId: string, name: string, presentedSecret: string | undefined) {
-    const expected = this.vault.get(proxySecretKey(agentId));
-    if (expected === undefined || presentedSecret !== expected) {
-      throw new CatervasError(401, "This request did not come from the agent it claims to be.");
-    }
-    // A connector the agent has from its group is passed on with the group's sign-in.
-    const { spec } = this.record(agentId);
-    const used = this.uses(spec).connectors.find((each) => each.config.name === name);
-    if (!used) throw new CatervasError(404, `${spec.name} has no connector named "${name}".`);
-    const connector = used.config;
-    if (connector.kind !== "http" || !connector.signIn) {
-      throw new CatervasError(400, `"${name}" does not use a browser sign-in.`);
-    }
-    return { used, connector };
-  }
-
-  private signInConnectorOf(holder: Holder, name: string) {
-    const connector = holder.connectors.find((candidate) => candidate.name === name);
-    if (!connector) throw new CatervasError(404, `${holder.name} has no connector named "${name}".`);
-    if (connector.kind !== "http" || !connector.signIn) {
-      throw new CatervasError(400, `"${name}" does not use a browser sign-in.`);
-    }
-    return connector;
-  }
-
-  /** The secret an agent presents to the daemon to prove a connector request is its own. */
+  /** The secret an agent presents to the daemon to prove a request is its own. */
   private proxySecret(agentId: string): string {
     const key = proxySecretKey(agentId);
     let secret = this.vault.get(key);
@@ -4130,7 +3806,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       },
       askInChat: this.chatAsker(agentId, conversation),
       askPerson: (question) => this.askPerson(agentId, conversation, question),
-      askToSignIn: this.signInAsker(agentId, conversation),
       addSkill: this.skillAdder(agentId),
       showAskedCard: this.askedCardShower(agentId, conversation),
       showItemChanged: this.itemChangeShower(agentId, conversation),
@@ -4206,60 +3881,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const id = `${CHAT_QUESTION}${randomBytes(8).toString("hex")}`;
       this.append(agentId, session.id, { type: "question.asked", id, questions });
       return id;
-    };
-  }
-
-  /**
-   * How ask_to_sign_in shows a card with a Sign in button in the conversation its call came from (owner, 8 December
-   * 2026), checked as for ask_in_chat. The connector must be one the agent holds, itself or from its workspace, that
-   * signs in from a browser page; otherwise the agent is told what to do instead.
-   */
-  private signInAsker(agentId: string, conversation: string | undefined): WorkspaceCaller["askToSignIn"] {
-    const asker = this.chatAsker(agentId, conversation);
-    if (typeof asker !== "function") {
-      // The same reasons as for questions in the chat, in words about a sign-in card.
-      const record = this.record(agentId);
-      const session = conversation ? this.store.getSession(agentId, conversation) : undefined;
-      return !session || session.epoch !== record.epoch
-        ? "Catervas cannot tell which conversation this call came from, so it cannot show a sign-in card in the chat. Ask with ask_the_person instead."
-        : "This conversation is a run of a job, which nobody reads as it goes. Ask the person with ask_the_person to sign in from your Connectors tab.";
-    }
-    return async (name, reason) => {
-      const record = this.record(agentId);
-      const held = this.uses(record.spec).connectors;
-      const used = held.find((each) => each.config.name === name);
-      if (!used) {
-        // A library service that signs in through the browser and needs no key: the card adds it, then signs in.
-        // Anything else still goes through the Connectors tab.
-        const entry = addableBySignIn(name);
-        if (!entry) {
-          const names = held.map((each) => each.config.name);
-          throw new CatervasError(
-            404,
-            `You hold no connector named "${name}"${names.length > 0 ? `; yours are ${names.join(", ")}` : ""}, and Catervas Skills & Connectors has no service of that name that signs in through the browser without a key. To use it, ask the person to add it in your Connectors tab.`,
-          );
-        }
-        let question: ChatQuestion;
-        try {
-          question = signInQuestion({ name, title: entry.title, workspace: false, add: true }, reason);
-        } catch (error) {
-          throw new CatervasError(400, (error as Error).message);
-        }
-        asker([question]);
-        return entry.title;
-      }
-      const title = connectorTitle(name);
-      if (used.config.kind !== "http" || !used.config.signIn) {
-        throw new CatervasError(409, `${title} has no sign-in page: it uses a key or needs none. If it lacks a key, ask the person to give it in your Connectors tab.`);
-      }
-      let question: ChatQuestion;
-      try {
-        question = signInQuestion({ name, title, workspace: isGroupId(used.holderId) }, reason);
-      } catch (error) {
-        throw new CatervasError(400, (error as Error).message);
-      }
-      asker([question]);
-      return title;
     };
   }
 
@@ -4492,179 +4113,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     };
   }
 
-  /** Ask the person about one connector tool call at Ask, with the three answers the spec names. */
-  private async askAboutTool(question: GateQuestion, signal: AbortSignal | undefined): Promise<GateAnswer> {
-    const name = this.store.getAgent(question.agentId)?.spec.name ?? "The agent";
-    this.noteJobAccessAsk(question);
-    const text = [
-      `${name} wants to use "${question.tool}" (${question.category}) in ${question.title}.`,
-      ...(question.details ? [question.details] : []),
-    ].join("\n");
-    const choice = await this.askOwnerChoice(
-      question.agentId,
-      question.conversation ?? null,
-      text,
-      question.kind,
-      [
-        { id: "allow", label: "Allow once", kind: "allow_once" },
-        { id: "reject", label: "Refuse", kind: "reject_once" },
-        { id: "always", label: `Always allow ${question.category} for ${name}`, kind: "allow_always" },
-      ],
-      signal,
-    );
-    if (choice === null) return "withdrawn";
-    return choice === "always" ? "always" : choice === "allow" ? "once" : "refuse";
-  }
-
-  /**
-   * When the question comes from a run of a job, keep its connector and category with the job, so that the job's
-   * screen can say that a run waits for the person there. The conversation is found as `askOwnerChoice` finds it.
-   */
-  private noteJobAccessAsk(question: GateQuestion): void {
-    const { agentId } = question;
-    const sessionId =
-      question.conversation !== undefined && this.store.getSession(agentId, question.conversation)
-        ? question.conversation
-        : ([...this.liveState(agentId).busy].pop() ?? null);
-    if (sessionId === null) return;
-    const jobId = this.jobs.jobOfSession(agentId, sessionId);
-    // A loop is kept as a job too, but it has no job screen to show the line on.
-    if (jobId === null || this.store.getJob(jobId)?.loop !== null) return;
-    this.store.noteJobAccessAsk(jobId, question.connector, question.category, Date.now());
-  }
-
-  /**
-   * The categories a job's runs had to ask about that would still be asked about now, for the agent that runs it:
-   * one the person since set to Always allow or Denied, or a connector the agent no longer has, is left out, and so
-   * is everything for an agent set to Allow everything, which is never asked.
-   */
-  jobAccessNeeds(jobId: string, runnerId: string): JobAccessNeed[] {
-    return this.store.jobAccessAsks(jobId).flatMap(({ connector, category: name }) => {
-      const subject = this.gateSubject(runnerId, connector);
-      if (!subject) return [];
-      const category = categoriesOf(connector, subject.held).find((each) => each.name === name);
-      if (!category) return [];
-      const { level } = levelFor(category, subject.own, subject.workspace);
-      return decide(level, subject.spec.approvals) === "ask" ? [{ connector, title: subject.title, category: name }] : [];
-    });
-  }
-
-  /** The connector as an agent uses it, for the check of its tool calls. */
-  private gateSubject(agentId: string, connector: string) {
-    const spec = this.store.getAgent(agentId)?.spec;
-    if (!spec) return null;
-    const uses = this.uses(spec);
-    const used = uses.connectors.find((each) => each.config.name === connector);
-    if (!used) return null;
-    const workspace = used.inherited ? uses.group?.access[connector] : undefined;
-    const own = spec.access[connector];
-    const held = (used.inherited ? workspace : own) ?? EMPTY_ACCESS;
-    return { spec, connector, title: connectorTitle(connector), own, workspace, held };
-  }
-
-  /**
-   * Change what is set for one connector: on the agent itself ("agent"), or with whoever holds the connector
-   * ("holder"), which is the workspace for a connector the agent has from it.
-   */
-  private saveConnectorAccess(
-    agentId: string,
-    connector: string,
-    where: "agent" | "holder",
-    change: (access: ConnectorAccess) => ConnectorAccess,
-  ): void {
-    const spec = this.store.getAgent(agentId)?.spec;
-    if (!spec) return;
-    const uses = this.uses(spec);
-    const used = uses.connectors.find((each) => each.config.name === connector);
-    if (where === "holder" && used?.inherited && uses.group) {
-      this.saveGroupAccess(uses.group.id, connector, change);
-      return;
-    }
-    const latest = this.record(agentId).spec;
-    this.store.updateSpec({ ...latest, access: { ...latest.access, [connector]: ConnectorAccess.parse(change(latest.access[connector] ?? EMPTY_ACCESS)) } });
-    this.changed(agentId);
-  }
-
-  /** The Access screen of an agent: each of its connectors with its categories and their levels. */
-  accessOf(agentId: string): AccessView {
-    const spec = this.record(agentId).spec;
-    const uses = this.uses(spec);
-    return {
-      allowsEverything: spec.approvals === "auto-all",
-      connectors: uses.connectors.map(({ config, inherited }) => {
-        const own = spec.access[config.name];
-        const workspace = inherited ? uses.group?.access[config.name] : undefined;
-        return connectorAccessView({
-          connector: config.name,
-          title: connectorTitle(config.name),
-          inherited,
-          held: (inherited ? workspace : own) ?? EMPTY_ACCESS,
-          own,
-          workspace,
-        });
-      }),
-    };
-  }
-
-  /**
-   * Change an agent's levels for one connector. For a connector the agent has from its workspace, only the agent's
-   * own levels change here; its tools are moved on the workspace's screen. A change counts on the next tool call.
-   */
-  setAccess(agentId: string, connector: string, change: AccessChange): AccessView {
-    const spec = this.record(agentId).spec;
-    const used = this.uses(spec).connectors.find((each) => each.config.name === connector);
-    if (!used) throw new CatervasError(404, `${spec.name} has no connector named "${connector}".`);
-    if (used.inherited && change.moves && Object.keys(change.moves).length > 0) {
-      throw new CatervasError(400, `"${connector}" is the workspace's connector, so its tools are moved in the workspace's settings.`);
-    }
-    if (used.inherited && change.looked) {
-      this.saveConnectorAccess(agentId, connector, "holder", (access) => applyAccessChange(access, { looked: change.looked }));
-    }
-    this.saveConnectorAccess(agentId, connector, "agent", (access) =>
-      applyAccessChange(access, used.inherited ? { levels: change.levels } : change),
-    );
-    return this.accessOf(agentId);
-  }
-
-  /** The Access screen of a workspace, for the connectors it gives every agent in it. */
-  groupAccessOf(groupId: string): AccessView {
-    const group = this.workspaces.groupSpec(groupId);
-    const members = this.workspaces.members(groupId);
-    return {
-      allowsEverything: false,
-      connectors: group.connectors.map((config) =>
-        connectorAccessView({
-          connector: config.name,
-          title: connectorTitle(config.name),
-          inherited: false,
-          held: group.access[config.name] ?? EMPTY_ACCESS,
-          own: undefined,
-          workspace: group.access[config.name],
-          agents: members.filter((member) => !member.connectors.some((own) => own.name === config.name)).map((member) => member.access[config.name]),
-          forWorkspace: true,
-        }),
-      ),
-    };
-  }
-
-  /** Change a workspace's levels, or where its connector's tools are, for every agent in it. */
-  setGroupAccess(groupId: string, connector: string, change: AccessChange): AccessView {
-    const group = this.workspaces.groupSpec(groupId);
-    if (!group.connectors.some((each) => each.name === connector)) {
-      throw new CatervasError(404, `The workspace ${group.name} has no connector named "${connector}".`);
-    }
-    this.saveGroupAccess(groupId, connector, (access) => applyAccessChange(access, change));
-    for (const member of this.workspaces.members(groupId)) this.changed(member.id);
-    return this.groupAccessOf(groupId);
-  }
-
-  /** Change what a workspace has set for one of its connectors. */
-  saveGroupAccess(groupId: string, connector: string, change: (access: ConnectorAccess) => ConnectorAccess): void {
-    const latest = this.workspaces.groupSpec(groupId);
-    this.store.saveGroup({ ...latest, access: { ...latest.access, [connector]: ConnectorAccess.parse(change(latest.access[connector] ?? EMPTY_ACCESS)) } });
-    this.workspaces.groupChanged(groupId);
-  }
-
   /** Close a question Catervas asked, with the owner's choice or null when it was withdrawn. */
   private settleOwnerQuestion(id: string, choice: string | null): void {
     const question = this.ownerQuestions.get(id);
@@ -4680,7 +4128,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     { agentId: string; sessionId: string | null; resolve: (choice: string | null) => void }
   >();
 
-  /** The agent's connectors in the form a harness is given, with secret values filled in. */
+  /** Catervas's own tools in the form a harness is given: the workspace and the jobs. */
   private mcpServers(spec: AgentSpec): McpServerSpec[] {
     // Every agent in a workspace can reach that workspace's pages, board of cards and jobs.
     const workspace: McpServerSpec[] = spec.group
@@ -4704,54 +4152,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       url: `${this.daemonUrlFor(spec)}/agent/${spec.id}/jobs`,
       headers: [{ name: "Authorization", value: `Bearer ${this.proxySecret(spec.id)}` }],
     };
-    return [...this.connectorServers(spec), ...workspace, jobs];
-  }
-
-  private connectorServers(spec: AgentSpec): McpServerSpec[] {
-    return this.uses(spec).connectors.map(({ config, holderId }) => this.serverFor(spec, config, holderId));
-  }
-
-  /**
-   * One connector in the form a harness is given. Every connector reaches the agent program through Catervas, so
-   * that each tool call is checked against the person's levels of access: one on the network is pointed at the
-   * daemon, which adds the agent's sign-in or keys and passes the request on, so neither enters the agent's
-   * environment; a program on the computer is started through `connector-gate.mjs`, which asks the daemon before
-   * each call. The conversation's own id goes with each request, so that a question shows in the conversation
-   * that asked it.
-   */
-  private serverFor(spec: AgentSpec, saved: ConnectorConfig, holderId: string): McpServerSpec {
-    const connector = currentConnector(saved);
-    if (connector.kind === "http") {
-      return {
-        type: "http",
-        name: connector.name,
-        url: `${this.daemonUrlFor(spec)}/mcp/${spec.id}/${connector.name}`,
-        headers: [
-          { name: "Authorization", value: `Bearer ${this.proxySecret(spec.id)}` },
-          { name: "X-Catervas-Conversation", value: CONVERSATION_PLACEHOLDER },
-        ],
-      };
-    }
-    const secrets = Object.fromEntries(
-      connector.secrets.map((name) => [name, this.vault.get(secretKey(holderId, connector.name, name)) ?? ""]),
-    );
-    const env = Object.entries({
-      ...connector.env,
-      ...secrets,
-      CATERVAS_GATE_URL: `${this.daemonUrlFor(spec)}/agent/${spec.id}/connector-gate/${connector.name}`,
-      CATERVAS_GATE_SECRET: this.proxySecret(spec.id),
-    }).map(([name, value]) => ({ name, value }));
-    return {
-      name: connector.name,
-      command: spec.runtime.type === "docker" ? "node" : process.execPath,
-      args: [this.connectorGateProgram, connector.command, ...connector.args],
-      env,
-    };
-  }
-
-  /** The program that stands between an agent program and a connector that runs on the computer. */
-  private get connectorGateProgram(): string {
-    return path.join(path.dirname(this.credentialHelper), "connector-gate.mjs");
+    return [...workspace, jobs];
   }
 
   /** Throws unless the secret is the agent's own. */
@@ -4760,32 +4161,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (expected === undefined || presentedSecret !== expected) {
       throw new CatervasError(401, "This request did not come from the agent it claims to be.");
     }
-  }
-
-  /**
-   * Where the daemon passes an agent's request to a connector on the network, and the headers that go with it:
-   * the agent's sign-in for a connector signed in to through the browser, or the keys whoever holds it was given.
-   */
-  async passOnTarget(
-    agentId: string,
-    name: string,
-    presentedSecret: string | undefined,
-    forceRenew = false,
-  ): Promise<{ url: string; headers: Record<string, string> }> {
-    this.checkAgentSecret(agentId, presentedSecret);
-    const { spec } = this.record(agentId);
-    const used = this.uses(spec).connectors.find((each) => each.config.name === name);
-    if (!used) throw new CatervasError(404, `${spec.name} has no connector named "${name}".`);
-    const connector = used.config;
-    if (connector.kind !== "http") throw new CatervasError(400, `"${name}" is not reached over the network.`);
-    if (connector.signIn) {
-      const { url, accessToken } = await this.upstream(agentId, name, presentedSecret, forceRenew);
-      return { url, headers: { authorization: `Bearer ${accessToken}` } };
-    }
-    const headers: Record<string, string> = {};
-    for (const [header, value] of Object.entries(connector.headers)) headers[header.toLowerCase()] = value;
-    for (const secret of connector.secrets) headers[secret.toLowerCase()] = this.vault.get(secretKey(used.holderId, name, secret)) ?? "";
-    return { url: connector.url, headers };
   }
 
   // ---- what a job adds to its agent for its runs alone -------------------------
@@ -4798,48 +4173,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return option.choices.map((choice) => ({ value: choice.value, label: choice.name || choice.value }));
   }
 
-  /** The connectors and skills on the shelf, which a job can be given. */
-  jobShelf(): { connectors: { name: string; title: string; secrets: string[]; signIn: boolean }[]; skills: { name: string; description: string }[] } {
+  /** The skills on the shelf, which a job can be given. */
+  jobShelf(): { skills: { name: string; description: string }[] } {
     return {
-      connectors: this.library.savedConnectors().map(({ config }) => ({
-        name: config.name,
-        title: config.name,
-        secrets: config.secrets,
-        signIn: config.kind === "http" && config.signIn,
-      })),
       skills: this.library.listSkills().map(({ name, description }) => ({ name, description })),
     };
-  }
-
-  /** Of a shelf connector's keys, those a job does not hold yet. */
-  jobMissingKeys(jobId: string, name: string): string[] {
-    const found = this.library.savedConnectors().find(({ config }) => config.name === name);
-    if (!found) return [];
-    return found.config.secrets.filter((key) => !this.vault.get(secretKey(jobId, name, key)));
-  }
-
-  /** Keep the keys a job's connector needs. They are the job's own, used in its runs alone. */
-  setJobKeys(jobId: string, name: string, values: Record<string, string>): void {
-    const found = this.library.savedConnectors().find(({ config }) => config.name === name);
-    if (!found) throw new CatervasError(404, `There is no connector called "${name}" on the shelf.`);
-    for (const [key, value] of Object.entries(values)) {
-      if (!found.config.secrets.includes(key)) {
-        throw new CatervasError(400, `${name} has no key called "${key}". Its keys are: ${found.config.secrets.join(", ") || "none"}.`);
-      }
-      // An empty value forgets the key: it is then missing again, as before it was given.
-      this.vault.set(secretKey(jobId, name, key), value);
-    }
-  }
-
-  /** A job's own connectors, from the shelf, as one of its run's conversations is given them. */
-  private jobServers(spec: AgentSpec, wanted: { jobId: string; names: string[] }): McpServerSpec[] {
-    const shelf = this.library.savedConnectors();
-    return wanted.names.flatMap((name) => {
-      const found = shelf.find(({ config }) => config.name === name);
-      // One taken off the shelf since, or signed in through the browser, which a job cannot hold, is left out.
-      if (!found || (found.config.kind === "http" && found.config.signIn)) return [];
-      return [this.serverFor(spec, found.config, wanted.jobId)];
-    });
   }
 
   /** The folder, inside the agent's project folder, where a run's own skills are lent to it. */
@@ -5179,7 +4517,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.startOnSource(id);
   }
 
-  /** A fingerprint of the connectors that an agent gets at a start, to tell whether a later choice changed them. It holds no secret. */
+  /** A fingerprint of the connections that an agent gets at a start, to tell whether a later choice changed them. It holds no secret. */
   private connectionsOf(spec: AgentSpec, planId: string | null, version: string | null): string {
     const all = [
       this.mcpServers(spec),
@@ -5443,17 +4781,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * A holder's connections changed in a way its running agents only see when
-   * they start. Restart each of them now, without waiting for anyone to press
-   * a button. Resolves once they are running again; a restart that fails
-   * shows on the agent itself, and a task carried on goes on afterwards.
-   */
-  private async connectionChanged(holderId: string, connector: string): Promise<void> {
-    const ids = isGroupId(holderId) ? this.workspaces.members(holderId).map((member) => member.id) : [holderId];
-    await Promise.all(ids.map((id) => this.restartToConnect(id, [connector]).catch(() => undefined)));
-  }
-
-  /**
    * Restart a running agent so that it picks up changed connections, and let
    * every task it was in the middle of carry on. Before stopping it notes the
    * conversations with a turn still open. After starting it writes in each
@@ -5561,7 +4888,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.uploads.start();
     this.splitWorkspaceModelCenters();
     this.moveOwnModelAccess();
-    this.keepSearchConsoleSignIns();
     // Jobs that belonged to Visibility, which left Catervas, go to their workspace's first agent, switched off, with a note.
     const handed = handOverJobsFromVisibility(this.store, this.jobBook, (groupId) => this.workspaces.members(groupId));
     if (handed > 0) console.log(`Catervas gave ${handed === 1 ? "1 job" : `${handed} jobs`} that belonged to Visibility to their workspace's first agent, switched off.`);
@@ -5598,6 +4924,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     // Agents made before Catervas gave every agent the skills for attached files get them now, once.
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
+    const connectorsLeft = this.store.hostSetting(CONNECTORS_LEFT_KEY) === "1";
+    this.store.setHostSetting(CONNECTORS_LEFT_KEY, "1");
     for (const record of this.store.listAgents()) {
       const { spec } = record;
       const runtime = this.runtimes[spec.runtime.type];
@@ -5628,6 +4956,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           if (this.offersChatGptConnectors(spec) && this.modelInUse.get(spec.id)?.kind === "chatgpt" && !fs.existsSync(this.codexStart(spec.id))) {
             this.restartForAccount(spec.id, "the connectors and skills of the person's ChatGPT account");
           }
+          // One that an older Catervas started still holds the connectors of Catervas, which no longer answer. And one
+          // without any would send the person to a page for connectors that is gone, because it was told of it.
+          if (!connectorsLeft) this.restartForAccount(spec.id, "services through your own program");
           const owed = this.store.hostSetting(accountRestartKey(spec.id));
           if (owed) this.restartForAccount(spec.id, owed);
           continue;
@@ -5750,21 +5081,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return option !== undefined;
   }
 
-  /** The connectors a job gave each of its run's conversations, by Catervas's id for it, to give them again on pick-up. */
-  private readonly sessionConnectors = new Map<string, { jobId: string; names: string[] }>();
-
-  /**
-   * The connectors a job gave one of its run's conversations: from memory, or, after Catervas was restarted, from
-   * what the run keeps, so that a conversation picked up again still has them.
-   */
-  private runConnectors(agentId: string, sessionId: string): { jobId: string; names: string[] } | null {
-    const known = this.sessionConnectors.get(sessionId);
-    if (known) return known;
-    const kept = this.store.runSessionConnectors(agentId, sessionId);
-    if (kept) this.sessionConnectors.set(sessionId, kept);
-    return kept;
-  }
-
   private withEffort(record: AgentRecord, settings: Record<string, string>, effort: string): boolean {
     const option = record.options.find(
       (each) => each.category === "thought_level" && each.choices.some((choice) => choice.value === effort),
@@ -5786,13 +5102,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const effortKnown = choices.effort !== undefined && this.withEffort(record, settings, choices.effort);
     const modelKnown = choices.model !== undefined && this.withChoice(record, settings, "model", choices.model);
     let opened: { sessionId: string; options?: HarnessOption[] };
-    // The id is chosen first, so that the conversation's connectors are told it when it opens.
+    // The id is chosen first, so that Catervas's own tools are told it when the conversation opens.
     const id = newId("ses");
-    const extraServers = choices.connectors ? this.jobServers(record.spec, choices.connectors) : [];
     // The workspace's context as it is now, so that a change since the agent started reaches this conversation.
     this.writeContext(record.spec);
     try {
-      opened = await client.request("session.new", { settings, conversation: id, ...(extraServers.length > 0 && { extraServers }) });
+      opened = await client.request("session.new", { settings, conversation: id });
     } catch (error) {
       const harness = getAdapter(record.spec.harness.id)?.displayName ?? "The harness";
       const said = (error as Error).message;
@@ -5828,7 +5143,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (Array.isArray(reply?.options) && reply.options.length > 0) options = reply.options;
       }
     }
-    if (choices.connectors) this.sessionConnectors.set(id, choices.connectors);
     if (choices.effort !== undefined && !effortKnown && Array.isArray(options)) {
       const effort = options.find(
         (each) => each.category === "thought_level" && each.choices.some((choice) => choice.value === choices.effort),
@@ -5899,7 +5213,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             // The key and model in use now are given even where the harness does not list them.
             ...(this.modelInUse.get(agentId)?.reopen && { force: Object.keys(this.modelInUse.get(agentId)!.reopen!) }),
             conversation: session.id,
-            ...(this.runConnectors(agentId, session.id) && { extraServers: this.jobServers(record.spec, this.runConnectors(agentId, session.id)!) }),
           },
           this.loadTimeoutMs,
         );
@@ -6945,7 +6258,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private answerOfCatervas(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): PermissionOption | null {
     // Once only: an answer that holds for good is the person's to give.
     const allow = event.options.find((option) => option.kind === "allow_once") ?? null;
-    if (this.isConnectorTool(agentId, event)) return allow;
     if (!this.store.getAgent(agentId)?.spec.group) return null;
     // Only the tool's own name counts, which the harness gives apart from the words it shows.
     // The words shown are no proof: for a shell command they are the command itself, so a
@@ -6971,20 +6283,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const call = this.store.recentEventsOfType(agentId, "tool.call", 50).find((stored) => stored.event.type === "tool.call" && stored.event.id === toolCallId);
     if (!call || call.event.type !== "tool.call") return false;
     return artifactCallIsForDesignSystem(this.items, groupId, tool, call.event.input);
-  }
-
-  /**
-   * A harness that is set to ask does so before it uses a connector's tool. Catervas checks that same call itself
-   * against the person's levels of access, and asks the person there when the level says Ask, so the harness's own
-   * question is answered yes here, once, and the person is asked at most once. Only the tool's own name counts, and
-   * only for a connector this agent has: every one of them reaches the agent program through Catervas's check.
-   */
-  private isConnectorTool(agentId: string, event: Extract<AgentEvent, { type: "permission.request" }>): boolean {
-    if (event.id.startsWith(OWNER_QUESTION) || typeof event.toolName !== "string") return false;
-    const match = /^mcp__([a-z0-9-]+)__([A-Za-z0-9_.-]+)$/.exec(event.toolName);
-    if (!match) return false;
-    const spec = this.store.getAgent(agentId)?.spec;
-    return spec !== undefined && this.uses(spec).connectors.some((each) => each.config.name === match[1]);
   }
 
   /** Add an event of the daemon's own making to an agent's history. */

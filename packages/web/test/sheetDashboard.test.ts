@@ -21,7 +21,7 @@ import { artifactsOf } from "../src/workspaceItems";
 const groupId = "grp_a";
 const plan: WorkspaceItemSummary = { id: "page_a", name: "Plan", kind: "page", createdAt: 1, updatedAt: 1, updatedBy: null };
 const sheet: WorkspaceItemSummary = { ...plan, id: "sheet_a", name: "Budget", kind: "sheet", parentId: plan.id, path: "Plan/Budget", updatedAt: 3 };
-const group = { id: groupId, name: "Studio", items: [plan, sheet], connectors: [], skills: [], github: null } as unknown as GroupView;
+const group = { id: groupId, name: "Studio", items: [plan, sheet], skills: [], github: null } as unknown as GroupView;
 
 afterEach(() => {
   vi.unstubAllGlobals();

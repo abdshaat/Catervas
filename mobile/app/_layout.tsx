@@ -16,8 +16,8 @@ import { Sidebar } from "../src/Sidebar";
 import { useColours } from "../src/theme";
 
 /** Screens with one thing to do, which close by their own button. The sidebar does not open over them. */
-const APART = [/^\/add$/, /^\/new-workspace$/, /^\/sign-in\//, /^\/service\//];
-const SHEETS = ["add", "new-workspace", "sign-in/[agent]", "service/[name]"];
+const APART = [/^\/add$/, /^\/new-workspace$/, /^\/sign-in\//];
+const SHEETS = ["add", "new-workspace", "sign-in/[agent]"];
 
 export default function Layout() {
   const colours = useColours();

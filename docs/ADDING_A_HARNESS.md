@@ -58,8 +58,7 @@ This describes an imaginary harness whose program is called `sample`, which spea
     "copy": [
       { "path": "INSTRUCTIONS.md", "label": "instructions" },
       { "path": "skills", "label": "skill" }
-    ],
-    "mcp": { "file": "{{home}}/.sample/mcp.json", "key": "mcpServers" }
+    ]
   }
 }
 ```
@@ -147,7 +146,8 @@ The `context` part lets Catervas ask "Bring over your existing setup?" when an a
 - `source` is the folder that holds the person's own setup. `sourceEnv` names a variable that, when the person has set it, points to that folder instead.
 - `target` is the matching folder inside the agent.
 - `copy` lists the files and folders to copy, each with a word for what it is. The word is used to tell the person what was found, for example "instructions, 2 skills".
-- `mcp` names a JSON file that lists the person's connectors, and the key they are listed under. Catervas turns each one into a connector of the agent and moves anything that looks like a key into its encrypted store.
+
+The person's own MCP servers are not copied. The agent connects services itself, with an account for its own project.
 
 The copy happens once. Afterwards the agent's setup is its own, and nothing the agent does changes the person's own setup.
 

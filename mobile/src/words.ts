@@ -150,9 +150,6 @@ export function answered(questions: readonly PhoneQuestion[], answers: readonly 
   return questions.every((_, index) => (answers[index]?.picked.length ?? 0) > 0 || (answers[index]?.own ?? "").trim() !== "");
 }
 
-/** A sign-in opens a page that must come back to the computer, so it is done there. */
-export const onlyOnComputer = (questions: readonly PhoneQuestion[]): boolean => questions.some((each) => each.kind === "sign-in");
-
 /** Put new events among those that are there, each once, in their order. */
 export function mergeEvents(have: readonly StoredEvent[], more: readonly StoredEvent[]): StoredEvent[] {
   if (more.length === 0) return have as StoredEvent[];

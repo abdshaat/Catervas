@@ -133,7 +133,7 @@ export function finishedCalls(events: StoredEvent[], sessionId: string): number 
 export function settingsFix(
   job: DraftSource & { version: number; efforts: { value: string }[] | null },
   settings: JobChatSettings,
-): (ReturnType<typeof wakeToSave> & { name: string; steps: ReturnType<typeof stepsToSave>; runner: string; effort: string; model: string | null; connectors: string[]; skills: string[]; version: number }) | null {
+): (ReturnType<typeof wakeToSave> & { name: string; steps: ReturnType<typeof stepsToSave>; runner: string; effort: string; model: string | null; skills: string[]; version: number }) | null {
   const draft = draftOf(job);
   // A program without effort levels keeps what the job has; one without the chosen level gets it refused by the daemon.
   const effort = job.efforts && job.efforts.some((level) => level.value === settings.effort) ? settings.effort : draft.effort;
@@ -151,7 +151,6 @@ export function settingsFix(
     runner: settings.runner,
     effort,
     model: settings.model,
-    connectors: draft.connectors,
     skills: draft.skills,
     version: job.version,
   };

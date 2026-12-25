@@ -579,7 +579,7 @@ function lastActive(session: SessionView): number {
   return session.lastActiveAt ?? session.createdAt;
 }
 
-/** Catervas Skills & Connectors, Settings and the person, at the foot of the sidebar. */
+/** Catervas Skills, Settings and the person, at the foot of the sidebar. */
 function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView[]; onShown: () => void }) {
   const { offers, page, groups } = useCatervas();
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
@@ -589,7 +589,7 @@ function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView
       {(offers.shelf || offers.agents) && (
         <SideRow
           icon={<LibrarySymbol size={16} />}
-          label="Catervas Skills & Connectors"
+          label="Catervas Skills"
           active={page === "library"}
           onClick={() => {
             store.showPage("library");

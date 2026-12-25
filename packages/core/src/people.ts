@@ -162,19 +162,6 @@ export function personOpening(text: string): { name: string; role: Role; body: s
   return { name: match[1]!, role: match[2] === "an Owner" ? "owner" : "member", body, note };
 }
 
-/** What a person did to a connection. */
-export type ConnectionChangeKind = "added" | "removed" | "keys" | "signed-in" | "signed-out";
-
-/** One change a person made to a connection of a workspace or of an agent. */
-export interface ConnectionChange {
-  connector: string;
-  change: ConnectionChangeKind;
-  personId: string;
-  /** Their name when they made it. */
-  name: string;
-  at: number;
-}
-
 /**
  * Who an approval request is put to first. The person whose message led to it is asked first; a request no
  * person's message led to, such as one from a scheduled job or after a teammate's message, is put to the

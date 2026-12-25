@@ -11,7 +11,7 @@ function listed(parts: string[]): string {
   return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
-type Holding = Pick<GroupView, "items" | "connectors" | "skills" | "github">;
+type Holding = Pick<GroupView, "items" | "skills" | "github">;
 
 /** The work a person made in a workspace: its pages and sheets. */
 export function workIn(group: Holding): string[] {
@@ -32,7 +32,6 @@ export function workIn(group: Holding): string[] {
 export function workspaceLoss(group: Holding): string {
   const work = workIn(group);
   const setup: string[] = [];
-  if (group.connectors.length > 0) setup.push(counted(group.connectors.length, "connector with its keys and sign-ins", "connectors with their keys and sign-ins"));
   if (group.skills.length > 0) setup.push(counted(group.skills.length, "skill", "skills"));
   if (group.github) setup.push(`its link to the GitHub account ${group.github.login}`);
   if (work.length === 0 && setup.length === 0) return "It holds nothing else, so nothing more is lost.";

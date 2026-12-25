@@ -103,7 +103,7 @@ Catervas adds this card by itself, however the agent made the change. For exampl
 
 You can also ask the agent to show you a page, for example "show me the launch plan". The agent then puts a card for the page under its reply. That card says only what the page is, because the agent did not make or change it.
 
-When an agent makes or changes a page in Notion through the Notion connector, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
+When an agent makes or changes a page in Notion through its Notion connection, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
 
 ### Finding a conversation
 
@@ -300,7 +300,7 @@ Each agent has one of three settings, in its Settings under **Safety**:
 
 A change takes effect the next time that the agent starts.
 
-The tools of connectors have their own levels, in the agent's Settings under **Access**. For an agent set to **Allow everything**, connector tools at **Ask** run with no question, and tools at **Denied** still refuse. The page [Connectors and skills](/guide/connectors-and-skills#levels-of-access) explains the levels.
+The same setting counts for the services that the agent connected, because the agent program asks before it uses them.
 
 ## Questions and decisions for you
 

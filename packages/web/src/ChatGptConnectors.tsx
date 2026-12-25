@@ -241,7 +241,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
           </Note>
         )}
         <Note>
-          Codex asks you before it changes or sends something with a connector, unless {agent.name}'s mode or approvals let it act alone. It can read without a question. Catervas's levels of access do not cover these connectors.
+          Codex asks you before it changes or sends something with a connector, unless {agent.name}'s mode or approvals let it act alone. It can read without a question.
         </Note>
       </div>
     </>

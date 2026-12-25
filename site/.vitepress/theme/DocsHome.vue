@@ -66,13 +66,13 @@ const sections = [
   },
   {
     title: "Connections",
-    text: "GitHub, about 150 connectors and about three hundred skills.",
+    text: "GitHub, your services and about three hundred skills.",
     symbol: "connections",
     tint: "#2ecf9a",
     links: [
       ["GitHub", "/guide/github"],
       ["Connectors and skills", "/guide/connectors-and-skills"],
-      ["Signing in to Microsoft, Google, Slack and GitHub", "/guide/own-apps"],
+      ["Signing in to GitHub and email", "/guide/own-apps"],
     ],
   },
   {

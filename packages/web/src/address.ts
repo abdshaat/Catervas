@@ -12,7 +12,7 @@ import type { GlobalSection } from "./globalSettingsLogic";
  * | ---------------------------------- | ----------------------------------------------- |
  * | Home (or Welcome, with no agents)  | `/`                                             |
  * | The first-use question             | `/start`                                        |
- * | Waiting on you, Connectors, …      | `/waiting`, `/library`, `/discord`, `/voice`    |
+ * | Waiting on you, Catervas Skills, … | `/waiting`, `/library`, `/discord`, `/voice`    |
  * | Settings and one of its sections   | `/settings`, `/settings/backups`                |
  * | Every agent                        | `/agents`                                       |
  * | An agent, on a tab, in a chat      | `/agents/ag_1`, `/agents/ag_1/skills`, `?conversation=ses_1` |
@@ -32,7 +32,7 @@ import type { GlobalSection } from "./globalSettingsLogic";
  */
 
 const ALONE = new Set(["waiting", "library", "discord", "voice"]);
-const AGENT_TABS = new Set<string>(["chat", "connectors", "claude-connectors", "chatgpt-connectors", "skills", "loops", "terminal", "customize", "jobs"]);
+const AGENT_TABS = new Set<string>(["chat", "claude-connectors", "chatgpt-connectors", "skills", "loops", "terminal", "customize", "jobs"]);
 const SECTIONS = new Set<string>(["appearance", "accounts", "usage", "loops", "backups", "check"]);
 
 const part = (value: string) => encodeURIComponent(value);

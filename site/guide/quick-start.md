@@ -84,5 +84,5 @@ To name the project, choose its kind and connect GitHub before the first task, p
 
 - [Concepts](/guide/concepts) explains workspaces, agents, threads, jobs and the other ideas of Catervas.
 - [GitHub](/guide/github) connects the workspace to its own GitHub account.
-- [Connectors and skills](/guide/connectors-and-skills) gives the agent services such as Notion, and written instructions for tasks.
+- [Connectors and skills](/guide/connectors-and-skills) tells how an agent connects to services such as Notion, and how you give it written instructions for tasks.
 - [Threads](/guide/threads) explains how Catervas follows each request until it is finished.
