@@ -90,6 +90,14 @@ Every connector of your Claude account is off at first. Switch on the ones that 
 - **Claude Code keeps the sign-in** in the agent's own folder on this computer. Catervas reads your email address, your plan and the names of your connectors, and not the sign-in.
 - **To show the address of a Gmail account**, Catervas looks at one conversation with an email that you sent, and keeps only the sender's address. It does this without a model. If you use Gmail with several addresses, it shows the one of that email.
 
+### Remove a connector from the list
+
+Press the bin at the end of the connector's row. The connector leaves the list of this agent, and the agent cannot use it. Other agents keep it.
+
+To bring it back, open **removed connectors** under the list and press **Put back**. It is off until you switch it on.
+
+The connector is still in your Claude account, because Catervas cannot delete it there. To delete it there too, use the page of your connectors at claude.ai.
+
 ### Give each workspace its own Google account
 
 You can sign in to the same Claude account in several workspaces. A connected account still belongs to one workspace only. When one workspace has your Gmail on, the others show **Used by** and the name of that workspace, and cannot switch it on.
