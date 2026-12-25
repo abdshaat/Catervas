@@ -19,6 +19,7 @@ import {
   gridChanges,
   bounds,
   changeColumn,
+  columnNameError,
   copyCells,
   pasteCells,
   valueFor,
@@ -514,7 +515,8 @@ function ColumnDialog({ data, column, onChange, onClose }: Omit<Props, "readOnly
                 .filter(Boolean),
             ),
           ];
-          if (!name.trim()) return setError("Enter a column name.");
+          const nameError = columnNameError(name);
+          if (nameError) return setError(nameError);
           if (type === "choice" && !options.length) return setError("Add at least one choice.");
           try {
             const problem = onChange(

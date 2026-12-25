@@ -60,6 +60,7 @@ try {
       await dialog.getByText("Save", { exact: true }).click();
       await dialog.getByRole("alert").waitFor();
       assert.equal(await name.inputValue(), invalid);
+      if (invalid.length === 121) assert.match(await dialog.getByRole("alert").innerText(), /column name.*120 characters/i);
     }
     await name.fill("Total");
     await Promise.all([saved(), dialog.getByText("Save", { exact: true }).click()]);

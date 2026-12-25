@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CellEditor, SheetGrid } from "../src/SheetGrid";
-import { changeColumn, copyCells, pasteCells, valueFor, visibleRows } from "../src/sheetCells";
+import { changeColumn, columnNameError, copyCells, pasteCells, valueFor, visibleRows } from "../src/sheetCells";
 
 const sheet: SheetData = {
   columns: [
@@ -97,6 +97,12 @@ describe("sheet grid", () => {
     const date = { id: "date", name: "Due", type: "date" } as const;
     expect(() => valueFor(date, "2025-02-29")).toThrow("Due");
     expect(valueFor(date, "2024-02-29")).toBe("2024-02-29");
+  });
+
+  it("explains the column name limit and accepts the exact boundary", () => {
+    expect(columnNameError("x".repeat(121))).toMatch(/column name.*120 characters/i);
+    expect(columnNameError("x".repeat(120))).toBe("");
+    expect(columnNameError("  ")).toMatch(/enter a column name/i);
   });
 
   it("converts only the affected cells and refuses to discard choices in use", () => {
