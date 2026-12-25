@@ -155,6 +155,21 @@ it("keeps what each day cost at API prices", async () => {
   expect((await read("days=0")).cost).toMatchObject({ usd: 7 });
 });
 
+it("reads a thread by itself after a reply, and adds what the reply cost to its day", async () => {
+  const agent = await client.createAgent({ approvals: "auto-all" });
+  const id = await thread(agent.id, RECORD);
+  write(agent.id, `${RECORD}.jsonl`, requestLines("r1", { cacheRead: 100, at: new Date().toISOString() }));
+  write(agent.id, `${OTHER}.jsonl`, requestLines("r2", { cacheRead: 7, at: new Date().toISOString() }));
+  const other = await client.newSession(agent.id);
+  await client.ask(agent.id, other.id, "spend 0.25");
+  inDatabase(`UPDATE sessions SET harness_session_id = ? WHERE id = ?`, OTHER, other.id);
+  // Nobody asks for a reading here. Only the thread that got a reply is read.
+  client.daemon.manager.emit("event", agent.id, { seq: 0, sessionId: id, ts: Date.now(), event: { type: "cost.total", usd: 1 } });
+  const view = () => client.call<UsageView>("GET", "/api/usage?days=1");
+  await expect.poll(async () => (await view()).totals.tokens, { timeout: 10_000 }).toBe(100);
+  expect((await view()).cost?.usd).toBeCloseTo(0.25, 6);
+}, 20_000);
+
 it("starts a period of 7 days six days before today, also when the clock changes", () => {
   const noon = new Date(2026, 9, 28, 0, 30).getTime();
   expect(firstDay(7, noon)).toBe("2026-10-22");
