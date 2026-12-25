@@ -16,13 +16,21 @@ Local agents also share your computer's network. Two agents that each start a se
 
 ## In a container
 
-The agent runs inside its own Docker container, a closed space with its own files and its own network. It cannot reach your personal files, Catervas's own files or your other agents. Catervas keeps its files outside the container, so the files stay safe when Catervas rebuilds the container.
+The agent runs inside its own Docker container, a closed space with its own files and its own network. It does not see your personal files, Catervas's own files or the folders of your other agents. Catervas keeps its files outside the container, so the files stay safe when Catervas rebuilds the container.
 
 The agent's home folder is also outside the container. So its settings, its skills and its Claude sign-in stay when you stop the agent or when Catervas makes a new container for it. See [An agent in a container](/guide/signing-in#an-agent-in-a-container).
 
 An agent in a container has a **Container** section in its Settings. In that section, you can limit how much memory and processor time the agent can use. You can also see what it uses now.
 
 Containers still share your computer's operating system kernel. As a result, a container is a much stronger wall than local mode, but not a perfect one. Use this mode for agents that run code that you did not review.
+
+### What a container does not stop
+
+- **The network.** The agent can use the internet. It can also reach devices on your home or office network, and services on your computer that listen to other devices.
+- **Work inside the container.** An approval is a question about what the agent program wants to do. A program that already runs in the container, such as a script that you allowed, can change the agent's own files and use the network without another question.
+- **The agent's own sign-ins.** The agent can use each account that you connect to it, so a program in its container can use the account too.
+- **The other agents of its workspace.** They share pages and other artifacts, and they can give each other work. When an agent in a container gives work to an agent on your computer, Catervas asks you first, whatever the approval setting is. An agent in a container also cannot say what an agent on your computer does in a job.
+- **Helper programs.** Some agent programs need a small helper program. Catervas downloads a fixed version and compares it with a known checksum. When that download is not available, `npm` installs the same version, and then Catervas does not compare the checksum itself.
 
 ## Side by side
 
@@ -32,8 +40,8 @@ Containers still share your computer's operating system kernel. As a result, a c
 | One agent's settings or memory leaking into another by accident | Prevented | Prevented |
 | An agent reading Catervas's saved keys, or another agent's secrets, on purpose | Not prevented | Prevented |
 | An agent reading your personal files | Not prevented | Prevented, except folders you share with it |
-| An agent using all the memory or processor | Not prevented | Limited |
-| One agent reaching another over the network | Not prevented | Prevented |
+| An agent using all the memory or processor | Not prevented | Prevented after you set a limit in **Container**. The number of its processes always has a limit |
+| One agent reaching another over the network | Not prevented | Prevented, except through a port that you or an agent opened to other devices |
 
 ## The dashboard itself
 

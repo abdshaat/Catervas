@@ -81,7 +81,7 @@ const POLICIES: { id: ApprovalPolicy; title: string; detail: string }[] = [
   {
     id: "auto-read",
     title: "Allow reading, ask for the rest",
-    detail: "Reading and searching go ahead. Changes and commands wait for you.",
+    detail: "Reading and searching files go ahead. Web pages, changes and commands wait for you.",
   },
   {
     id: "auto-all",
