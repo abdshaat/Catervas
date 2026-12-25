@@ -1,5 +1,5 @@
 import { Chooser } from "./Chooser";
-import { ArrowUp, FileText, MessageSquare, Plus, SquareSlash } from "lucide-react";
+import { ArrowUp, FileText, MessageSquare, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
 import { acceptedExtensions, acceptedKinds } from "@catervas/core";
@@ -295,19 +295,6 @@ function HomeBox({ agent, candidates, onChosen }: { agent: AgentView; candidates
           onClick={() => chooser.current?.click()}
         >
           <Plus size={16} aria-hidden />
-        </Button>
-        <Button
-          iconOnly
-          type="button"
-          variant="quiet"
-          aria-label="Commands"
-          title="Show the commands and skills. You can also type /."
-          aria-pressed={slash.button.pressed}
-          disabled={slash.button.disabled}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={slash.button.press}
-        >
-          <SquareSlash size={16} aria-hidden />
         </Button>
         <Chooser
           label="Which agent"

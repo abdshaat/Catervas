@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AgentView, SessionView } from "../src/index.js";
+import { MODEL_CHECK } from "../src/thread-model.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 let home: string;
@@ -254,3 +255,22 @@ it("withholds the next prompt if the program no longer confirms the model", asyn
   await setThreadOption(agent.id, thread.id, "model", "large");
   expect(await client.ask(agent.id, thread.id, "raw-model")).toBe("large");
 });
+
+for (const restart of [false, true]) {
+  it(`continues a thread from before the model check on its saved model, and asks nothing${restart ? ", also after a restart" : ""}`, async () => {
+    const agent = await client.createAgent();
+    const thread = await client.newSession(agent.id);
+    await setThreadOption(agent.id, thread.id, "model", "large");
+    // An older Catervas kept the model alone, with no mark of a check.
+    const { db } = (client.daemon.manager as unknown as { store: { db: { prepare(sql: string): { run(...values: string[]): { changes: number } } } } }).store;
+    expect(db.prepare("DELETE FROM session_choices WHERE session_id = ? AND option_id = ?").run(thread.id, MODEL_CHECK).changes).toBe(1);
+    if (restart) await client.call("POST", `/api/agents/${agent.id}/restart`);
+
+    expect((await threadOf(agent.id, thread.id)).modelPause).toBeUndefined();
+    expect(await client.ask(agent.id, thread.id, "raw-model")).toBe("large");
+    expect((await threadOf(agent.id, thread.id)).modelPause).toBeUndefined();
+    // From its first message on, the thread is watched as any other.
+    await client.ask(agent.id, thread.id, "other-model");
+    expect((await threadOf(agent.id, thread.id)).modelPause).toMatchObject({ wanted: "large", reported: "small" });
+  });
+}

@@ -195,7 +195,7 @@ export function choiceFor<T extends CommandChoice>(choices: readonly T[], words:
   return exact ?? (found.length === 1 ? found[0]! : null);
 }
 
-/** What the / button leaves in the box: a "/" in an empty one, which opens the list, and what is written in another. */
+/** What the / button of the phone app leaves in the box: a "/" in an empty one, which opens the list, and what is written in another. */
 export function startMenu(text: string): string {
   return text.trim() === "" ? "/" : text;
 }
