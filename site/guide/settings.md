@@ -26,6 +26,19 @@ When you connect an account here, Catervas only knows about it. To let an agent 
 
 **Forget…** removes an account from Catervas. **Forget…** asks first, and says how many agents and workspaces use the account, because each of them loses the account at once. An agent that loses its model account has no saved sign-in until you choose one. An agent or workspace that loses its GitHub account stops acting as it until you connect one.
 
+## Usage
+
+**Usage** shows how many tokens each thread draws, and on what. Choose a period, a workspace and an agent. The numbers count input, cache and output tokens together.
+
+- **Tokens by kind of work** splits the tokens into Coding, Sub-agents, Reasoning, Connectors, Replies, Read and search, and Summaries. The totals are the numbers that the API reports. The split is an estimate, because one request can do several things.
+- The bar under the kinds shows how much came from the prompt cache. Each request sends the whole context again, so cache reads are most of the tokens. They cost a fraction of the input price.
+- **Threads** lists the thread that draws most first. Press a thread to see its kinds of work, its sub-agents by name and its context now. **Open thread** opens it.
+- **Cost at API prices** adds what the agent programs report. On a subscription, it is not a bill. Catervas notes it from the day that you first used a version with this part.
+
+Catervas reads the session records that Claude Code keeps on this computer. The first time takes a while, and the page says how far it is. The numbers stay when you delete a thread or its records. The line **Deleted threads and terminal use** holds them, together with the use of Claude Code in an agent's terminal.
+
+Catervas does not measure other agent programs, such as Codex, yet. Their threads show **Not measured yet** and are not in the totals.
+
 ## Loops
 
 This section sets how long a loop can continue before it stops and asks you whether to continue. The loop stops after a number of rounds or a number of hours of work, whichever comes first. The limits start at 20 rounds or 2 hours. Each loop that has no limits of its own uses these limits from its next start. [Loops](/guide/loops) explains what a loop is.

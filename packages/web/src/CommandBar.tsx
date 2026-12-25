@@ -177,6 +177,16 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         run: () => store.showGlobalSettings("accounts"),
       },
       {
+        id: "settings-usage",
+        label: "Usage",
+        also: "tokens cost thread sub-agents reasoning prompt cache spending",
+        where: "Settings",
+        icon: <SettingsIcon size={15} />,
+        section: "Go to",
+        onlyWhenSearching: true,
+        run: () => store.showGlobalSettings("usage"),
+      },
+      {
         id: "settings-backups",
         label: "Backups",
         also: "backup restore copy space disk storage size delete old data",
