@@ -16,8 +16,10 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PLAN_WARNINGS } from "@catervas/core";
 import type { AgentView, GroupView, JobDetail, JobRunEntry, JobSummary } from "@catervas/daemon";
 import { firstRunner } from "./newJobChatLogic";
+import { PlanWarning } from "./PlanWarning";
 import {
   addStep,
   changeStep,
@@ -504,7 +506,7 @@ function JobHeader({
   );
 }
 
-function WakesUp({
+export function WakesUp({
   draft,
   onChange,
   problems,
@@ -562,6 +564,7 @@ function WakesUp({
           <p className="text-[12px] text-ink-3">
             Only comments from the repository&apos;s owner, its organisation&apos;s members and people invited to work on it wake the job, and never a comment from this workspace&apos;s own GitHub account. Catervas looks for new comments once a minute.
           </p>
+          <PlanWarning warning={PLAN_WARNINGS.otherPeople} />
         </div>
       ) : (
         <>

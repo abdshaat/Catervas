@@ -25,6 +25,8 @@ import {
   modelKindOfKey,
   modelKindsWords,
   modelKindWords,
+  PLAN_WARNINGS,
+  twicePlanned,
   type ModelCenterView,
   type ModelSource,
   type ModelSourceKind,
@@ -33,6 +35,7 @@ import type { ModelSignIn } from "@catervas/core";
 import type { AgentView, GroupView } from "@catervas/daemon";
 import { AutomaticSwitches } from "./AutomaticMessages";
 import { PlanSignIn } from "./PlanSignIn";
+import { PlanWarning } from "./PlanWarning";
 import { ClaudeSignInState } from "./ClaudeSignIn";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal, Switch } from "./ui";
@@ -434,6 +437,7 @@ function OrderPart({ agentId, view, now }: { agentId: string; view: ModelCenterV
             Stops after number 1. The fallbacks wait.
           </p>
         )}
+        {view.atLimit === "fallback" && twicePlanned(view).map((kind) => <PlanWarning key={kind} warning={PLAN_WARNINGS.secondPlan[kind]} />)}
         <ol className="overflow-hidden rounded-xl border border-line" aria-label="Order of use">
           {order.map((id, at) => {
             const source = byId.get(id)!;
@@ -614,7 +618,7 @@ function SourcesPart({
 }
 
 /** One box for every key: Catervas reads its start, shows the maker, and saves it in the maker's place. */
-function PasteBox({
+export function PasteBox({
   agentId,
   view,
   inputRef,
@@ -634,6 +638,8 @@ function PasteBox({
   const unknown = key.trim().length > 6 && found === null;
   const mismatch = preset !== null && found !== null && found !== preset;
   const unusable = found !== null && !view.agent.kinds.includes(found);
+  // The box still takes a Claude token, and says the risk before the person saves it (owner, 25 December 2026).
+  const token = !unusable && (preset === "claude" || found === "claude");
   const problemId = useId();
   const save = async () => {
     if (!found || unusable || saving) return;
@@ -650,6 +656,26 @@ function PasteBox({
   const shown = problem ?? (unknown ? `Catervas does not know this kind of key. ${view.agent.program} can use ${keyMakers(view)}.` : mismatch ? `This is ${MODEL_SOURCE_INFO[found].name}, not ${MODEL_SOURCE_INFO[preset].name}.` : unusable ? `${view.agent.program} cannot use ${modelKindWords(found)}. It can use ${keyMakers(view)}.` : null);
   return (
     <div className="space-y-1.5">
+      <div aria-live="polite">
+        {token && (
+          <PlanWarning warning={view.agent.claudeSignIn ? PLAN_WARNINGS.claudeToken : PLAN_WARNINGS.claudeTokenOnly}>
+            {view.agent.claudeSignIn && !view.sources.some((source) => source.signIn) && (
+              <Button
+                dense
+                className="mt-1.5"
+                onClick={() => {
+                  setKey("");
+                  setProblem(null);
+                  onPreset(null);
+                  void store.signInClaude(agentId);
+                }}
+              >
+                Sign in to Claude
+              </Button>
+            )}
+          </PlanWarning>
+        )}
+      </div>
       <form
         className={`flex h-11 items-center gap-2 rounded-xl border bg-input pr-1.5 pl-3 transition-colors focus-within:border-focus ${
           shown ? "border-fail" : found ? "border-ink" : "border-line-mid"
@@ -748,6 +774,8 @@ function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; 
   const claude = useCatervas().claudeConnectors[agentId];
   const busy = (kind === "chatgpt" && view.signingIn !== null) || (signsIn && claude?.signingIn != null);
   const full = signsIn && sources.some((source) => source.signIn);
+  // A second ChatGPT plan is added only after the person read its risk.
+  const [asking, setAsking] = useState(false);
   return (
     <div className={`flex flex-col gap-2 rounded-xl border p-3 ${sources.length === 0 ? "border-dashed border-line-mid bg-sunken" : "border-line bg-canvas"}`}>
       <div className="flex items-center gap-2.5">
@@ -755,11 +783,21 @@ function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; 
         <span className={`text-[13.5px] font-semibold ${sources.length === 0 ? "text-ink-2" : ""}`}>{info.name}</span>
         {sources.length > 0 && <span className="rounded-full bg-active px-1.5 text-[11px] font-semibold text-ink-2">{sources.length}</span>}
         <span className="flex-1" />
-        {!full && <Button dense variant="quiet" icon={busy ? <LoaderCircle size={13} aria-hidden className="animate-spin" /> : <Plus size={14} aria-hidden />} onClick={onAdd} disabled={busy} aria-label={`Add ${info.subscription ? "a" : "a key for"} ${info.name}`}>
+        {!full && <Button dense variant="quiet" icon={busy ? <LoaderCircle size={13} aria-hidden className="animate-spin" /> : <Plus size={14} aria-hidden />} onClick={() => (kind === "chatgpt" && sources.length > 0 ? setAsking(true) : onAdd())} disabled={busy || asking} aria-label={`Add ${info.subscription ? "a" : "a key for"} ${info.name}`}>
           {signsIn ? "Sign in" : "Add"}
         </Button>}
         <Tip label={info.name} side="end" steps={signsIn ? CLAUDE_SIGN_IN_STEPS : kindSteps(kind)} />
       </div>
+      {asking && (
+        <AddPlanAsk
+          onContinue={() => {
+            setAsking(false);
+            onAdd();
+          }}
+          onCancel={() => setAsking(false)}
+        />
+      )}
+      {kind === "claude" && sources.some((source) => !source.signIn) && <PlanWarning warning={signsIn ? PLAN_WARNINGS.claudeToken : PLAN_WARNINGS.claudeTokenOnly} />}
       {sources.length > 0 && (
         <ul className="divide-y divide-line">
           {sources.map((source) => (
@@ -767,6 +805,28 @@ function KindCard({ kind, agentId, view, now, onAdd }: { kind: ModelSourceKind; 
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** What a person reads before one more ChatGPT plan is added to an agent that has one. */
+export function AddPlanAsk({ onContinue, onCancel }: { onContinue: () => void; onCancel: () => void }) {
+  return (
+    <div
+      className="space-y-2"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onCancel();
+      }}
+    >
+      <PlanWarning warning={PLAN_WARNINGS.secondPlan.chatgpt} />
+      <div className="flex justify-end gap-1.5">
+        <Button dense variant="quiet" autoFocus onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button dense onClick={onContinue}>
+          Continue
+        </Button>
+      </div>
     </div>
   );
 }
