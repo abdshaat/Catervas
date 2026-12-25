@@ -5,6 +5,9 @@ import {
   checkWorkflow,
   previousWake,
   isCodeOnly,
+  isLimitRefusal,
+  limitResetsAt,
+  MODEL_LIMIT_MARGIN_MS,
   CODE_LIMITS,
   stepLabel,
   type LinkExit,
@@ -107,7 +110,17 @@ export interface JobLimits {
   tickMs: number;
   /** How many runs of one job are kept in its history. */
   history: number;
+  /** How many times in a row one step may be refused at a usage limit before the run ends. Threads stop at three too. */
+  limitRefusals: number;
 }
+
+/**
+ * How an agent stands after its model refused a run at a usage limit. "ready": it can work again now, possibly on
+ * another key that it was moved to. "wait": every key it can use still rests. "off": the person switched off that
+ * Catervas goes on by itself after a limit. "unknown": it runs on a sign-in of its own, of which Catervas knows only
+ * what the refusal said.
+ */
+export type AfterLimit = "ready" | "wait" | "off" | "unknown";
 
 export const JOB_LIMITS: JobLimits = {
   stepsPerPass: 30,
@@ -121,6 +134,7 @@ export const JOB_LIMITS: JobLimits = {
   memoryRetryMs: 30_000,
   tickMs: 30_000,
   history: 60,
+  limitRefusals: 3,
 };
 
 /** What running jobs needs from the rest of Catervas. */
@@ -174,6 +188,8 @@ export interface JobHost {
    */
   runThread?(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped", words?: RunThreadWords): void;
   prompt(agentId: string, sessionId: string, text: string): Promise<void>;
+  /** How the agent stands after a usage limit. It moves the agent to another key where the person allows that. */
+  afterLimit?(agentId: string): Promise<AfterLimit>;
   endTurn(agentId: string, sessionId: string): Promise<void>;
   /** Write a line of Catervas's own into a conversation, to say that a run failed or was stopped. */
   say(agentId: string, sessionId: string | null, message: string): void;
@@ -284,7 +300,23 @@ export function modelRefusal(message: string): string | null {
   }
   // Claude Code's own words for a key it was given and the provider refused.
   if (/Invalid API key|Credit balance is too low/i.test(message)) return message.replace(/^Internal error:\s*/, "").trim();
+  // The program's own words for a plan at its limit, which have no status: "You've hit your 5-hour limit · resets 4pm".
+  // Until 25 December 2026 they were not known here, so a run sent its step four times in four seconds and ended with
+  // "was cut short 4 times". A provider that is only overloaded, or says no more than "try again later", may pass.
+  if (isLimitRefusal(message.replace(/overloaded_error|try again (later|in)/gi, ""))) return message.replace(/^Internal error:\s*/, "").trim();
   return null;
+}
+
+/** Whether a refusal that `modelRefusal` found is a usage limit, which ends by itself, and not a wrong key. */
+function isUsageLimit(message: string): boolean {
+  return !/API Error:\s*(?!429)\d{3}\b/.test(message) && isLimitRefusal(message);
+}
+
+/** A moment in words on this computer's clock, such as "3:25 PM", with the day when it is not today. */
+function momentWords(at: number, now: number): string {
+  const time = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (new Date(at).toDateString() === new Date(now).toDateString()) return time;
+  return `${new Date(at).toLocaleDateString("en-US", { weekday: "short" })} ${time}`;
 }
 
 const ACTIVE: ReadonlySet<JobRunState> = new Set(["waiting", "running", "asking"]);
@@ -534,6 +566,10 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     // A run that is waiting for its agent looks again, in case nothing else has told it the agent is free.
     for (const agentId of new Set([...this.runs.values()].filter((run) => run.state === "waiting").map((run) => run.agentId))) {
       if (agentId) this.pump(agentId);
+    }
+    // A run that waits for a usage limit looks whether its agent can work again.
+    for (const run of this.runs.values()) {
+      if (run.agentId !== null && run.progress.limit) void this.queue.add(run.agentId, () => this.tryAfterLimit(run));
     }
   }
 
@@ -795,7 +831,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   async stopLoop(runId: string, now = false): Promise<"stopped" | "after-round"> {
     const run = this.runs.get(runId);
     if (!run || !run.progress.loop) throw new CatervasError(404, "That loop is no longer going.");
-    if (!now && run.state === "running") {
+    if (!now && run.state === "running" && !run.progress.limit) {
       run.progress.loop.stopAfterRound = true;
       this.store.saveRun(run);
       this.changed();
@@ -812,6 +848,24 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     run.progress.loop.stopAfterRound = false;
     this.store.saveRun(run);
     this.changed();
+  }
+
+  /**
+   * The job was given to another agent. A run that does not work now, because it waits for the agent before to be free
+   * or for its usage limit, ends, so that the job can run with the new agent at once. A run that works goes on.
+   */
+  onRunnerChanged(jobId: string, runnerId: string | null): void {
+    for (const run of this.runs.values()) {
+      const agentId = run.agentId;
+      if (run.jobId !== jobId || agentId === null || agentId === runnerId) continue;
+      void this.queue.add(agentId, async () => {
+        const idle = run.state === "waiting" || (run.progress.limit !== undefined && !this.memory(run).turnOpen);
+        if (!this.runs.has(run.id) || !idle) return;
+        const to = runnerId === null ? "no agent" : this.agentName(runnerId);
+        const what = run.state === "waiting" ? `had not begun with ${this.agentName(agentId)}` : `waited for the usage limit of ${this.agentName(agentId)}`;
+        await this.end(run, run.state === "waiting" ? "skipped" : "stopped", `The job was given to ${to} while this run ${what}. Press Run now to start it again.`);
+      });
+    }
   }
 
   /** End a run because the person asked. The agent's reply, if one is being written, is stopped. */
@@ -866,8 +920,15 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     });
   }
 
+  /** The conversations of a run that still exist. The person can delete one, and then nothing leads to it any more. */
+  chatsOf(run: JobRunRecord): string[] {
+    const { agentId } = run;
+    return agentId === null ? [] : run.progress.sessionIds.filter((id) => this.store.getSession(agentId, id) !== null);
+  }
+
   /** A run as the dashboard shows it. */
   view(run: JobRunRecord): JobRunView {
+    const chats = this.chatsOf(run);
     const step = ACTIVE.has(run.state) ? run.workflow.steps.find((each) => each.id === run.progress.stepId) : undefined;
     return {
       id: run.id,
@@ -881,8 +942,12 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       agentId: run.agentId,
       pass: run.progress.pass,
       step: step ? { id: step.id, label: stepLabel(step) } : null,
-      sessionIds: run.progress.sessionIds,
-      reports: run.progress.reports,
+      sessionIds: chats,
+      // What the agent said in a deleted conversation goes with it. What code printed was never said in one.
+      reports:
+        chats.length > 0 || run.progress.sessionIds.length === 0
+          ? run.progress.reports
+          : run.progress.reports.filter((report) => run.workflow.steps.find((each) => each.id === report.stepId)?.kind === "code"),
     };
   }
 
@@ -1296,6 +1361,9 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     progress.result = null;
     progress.reminded = false;
     progress.carriedOn = 0;
+    delete progress.limit;
+    delete progress.limitRefusals;
+    run.reason = null;
     if (step.kind === "ask") {
       progress.code = null;
       progress.message = null;
@@ -1570,6 +1638,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     // The model call was refused: sending the step again would be refused the same way, so the run ends at once,
     // with the reason. Found on staging, 22 November: a workspace with no model key ended "cut short 4 times".
     const refused = reason === "error" && !interrupted && agent.state === "running" && memory.lastError !== null ? modelRefusal(memory.lastError) : null;
+    if (refused !== null && isUsageLimit(memory.lastError!)) return this.atLimit(run, refused);
     if (refused !== null) {
       const step = run.workflow.steps.find((each) => each.id === run.progress.stepId);
       return this.end(run, "failed", `${this.agentName(agentId)} could not work on "${step ? stepLabel(step) : "the step"}", because the model call was refused: ${refused}`);
@@ -1605,6 +1674,63 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   }
 
   /**
+   * The model refused the step at a usage limit. The run goes on at once when the agent has another key that is ready.
+   * Otherwise it waits for the reset that the maker named, as threads do, so that the day's run is not lost. It ends
+   * with the reason when the maker names no time, when the reset is further away than a missed wake-up is caught up on,
+   * after several refusals in a row, or when the person switched off that Catervas goes on after a limit.
+   */
+  private async atLimit(run: JobRunRecord, words: string): Promise<void> {
+    const agentId = run.agentId!;
+    const progress = run.progress;
+    const worked = progress.sessionId !== null && this.store.usedToolInLastTurn(agentId, progress.sessionId);
+    progress.limitRefusals = (worked ? 0 : (progress.limitRefusals ?? 0)) + 1;
+    const now = this.now();
+    const resets = limitResetsAt(words, now);
+    const until = resets === null ? null : Math.max(resets, now) + MODEL_LIMIT_MARGIN_MS;
+    const step = run.workflow.steps.find((each) => each.id === progress.stepId);
+    const name = this.agentName(agentId);
+    const stop = (why: string) => this.end(run, "failed", `${name} could not work on "${step ? stepLabel(step) : "the step"}", because the model call was refused: ${words}${why}`);
+    if (progress.limitRefusals >= this.limits.limitRefusals) return stop(`. That was refusal ${progress.limitRefusals} in a row, so the run did not try again.`);
+    const after = (await this.host.afterLimit?.(agentId)) ?? "unknown";
+    if (!this.runs.has(run.id) || run.state !== "running" || this.memory(run).turnOpen) return;
+    if (after === "off") return stop(". Catervas is set not to go on by itself after a limit.");
+    if (after === "ready") return this.goOnAfterLimit(run);
+    if (until === null) return stop("");
+    if (until - now > this.limits.catchUpMs) return stop(". That is more than twelve hours away, so the run did not wait.");
+    progress.limit = { until };
+    run.reason = `${name} reached its usage limit. The run goes on by itself after ${momentWords(until, now)}.`;
+    this.store.saveRun(run);
+    this.host.say(agentId, progress.sessionId, run.reason);
+    this.changed();
+  }
+
+  /** Go on with a run that waits for a usage limit, if its agent can work again. */
+  private async tryAfterLimit(run: JobRunRecord): Promise<void> {
+    const agentId = run.agentId!;
+    const { limit } = run.progress;
+    if (!limit || !this.runs.has(run.id) || run.state !== "running" || this.memory(run).turnOpen || this.memory(run).pending !== null) return;
+    const agent = this.host.agent(agentId);
+    if (agent && agent.state !== "running" && agent.stoppedBy === "person") {
+      return this.end(run, "stopped", `${agent.spec.name} was stopped while the run was going.`);
+    }
+    const after = (await this.host.afterLimit?.(agentId)) ?? "unknown";
+    if (!this.runs.has(run.id) || run.state !== "running" || run.progress.limit !== limit || this.memory(run).turnOpen) return;
+    if (after === "off") return this.end(run, "stopped", "Going on after a usage limit was switched off while the run waited for one.");
+    if (after === "ready" || (after === "unknown" && this.now() >= limit.until)) await this.goOnAfterLimit(run);
+  }
+
+  /** Send the step again after a usage limit. It counts as no fault of the agent, so not as a step cut short. */
+  private async goOnAfterLimit(run: JobRunRecord): Promise<void> {
+    delete run.progress.limit;
+    run.reason = null;
+    this.store.saveRun(run);
+    await this.deliver(
+      run,
+      `The usage limit that stopped this step has ended. Look at what is already done, carry on from there, and report the step when it is finished.\n\n${run.progress.message ?? ""}`,
+    );
+  }
+
+  /**
    * Go on with a step whose reply was cut short, because the agent stopped,
    * the computer restarted or Catervas itself was away. The agent is started
    * if it is not running, and the step is sent again, at most a few times.
@@ -1613,6 +1739,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     this.wakeups.clear(`restart:${run.id}`);
     const progress = run.progress;
     if (progress.result) return this.advance(run);
+    // It waits for a usage limit: a start of its agent or of Catervas does not end that.
+    if (progress.limit) return this.tryAfterLimit(run);
     const step = run.workflow.steps.find((each) => each.id === progress.stepId);
     if (!step || progress.code === null || progress.message === null) {
       // Catervas went down between two steps: begin the pass's step again from the drawing.
@@ -1921,6 +2049,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     progress.questionId = null;
     progress.code = null;
     progress.result = null;
+    delete progress.limit;
     run.state = state;
     run.reason = reason;
     run.endedAt = this.now();

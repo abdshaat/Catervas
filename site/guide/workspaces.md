@@ -426,6 +426,9 @@ A few things to know:
 - **Catervas must be running at the wake-up time.** If the computer was off or asleep, the job runs once when Catervas is back, if the wake-up is less than twelve hours old. Catervas lists an older wake-up as **Missed**.
 - **One run at a time.** While a run of a job still goes or waits for your answer, Catervas lists the job's next wake-up as **Skipped**. An agent with two jobs does them one after the other.
 - **A run has limits**: 30 steps in one pass, 20 passes, and 4 hours of the agent's work. Time spent waiting for you does not count. When a run reaches a limit, Catervas stops it. The run then says which limit it reached.
+- **A run waits for a usage limit.** When the agent's plan is at its limit, the run waits for the reset and then goes on with the same step. The Schedule says from what time. If the agent has another key that is ready, the run goes on with that key at once. The run ends with the reason in these cases: the reset is more than twelve hours away, the model's maker names no time, or one step meets a limit three times in a row. It also ends if **Continue after reset** or the agent's **Continue after a limit** is off.
+- **You can give the job to another agent.** If a run waits for the agent before, that run ends. Press **Run now** to start the job with the new agent. If the new agent does not offer the job's model, the run uses the agent's own model.
+- **When you delete the conversation of a run, the run stays in the list** with its result, but nothing opens the conversation any more.
 - **A job that has something to fix does not run**, even when it is switched on. Its page says what to fix.
 - **Jobs that were set up before Catervas could run them are switched off.** Switch each one on in the **Schedule** list.
 - **Changing a job does not change a run that is already going.** The run finishes with the steps it began with.

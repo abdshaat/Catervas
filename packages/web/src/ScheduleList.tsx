@@ -383,8 +383,8 @@ function JobRow({ owner, job, agents, now, need }: { owner: JobsOwner; job: JobS
               Step {newest.atStep.number} of {Math.max(job.stepCount, newest.atStep.number)}
             </span>
           )}
-          {newest.atStep && <span className="min-w-0 truncate">{newest.atStep.label}</span>}
-          {newest.atStep && (
+          {newest.reason ? <span className="min-w-0">{newest.reason}</span> : newest.atStep && <span className="min-w-0 truncate">{newest.atStep.label}</span>}
+          {newest.atStep && !newest.reason && (
             <span aria-hidden className="h-1 max-w-[260px] min-w-16 flex-1 overflow-hidden rounded-sm bg-work-soft">
               <i className="block h-full rounded-sm bg-work" style={{ width: `${(Math.max(newest.atStep.number - 0.5, 0) / Math.max(job.stepCount, newest.atStep.number)) * 100}%` }} />
             </span>
@@ -477,6 +477,7 @@ function EveryRun({ jobs, onClose }: { jobs: JobSummary[]; onClose: () => void }
                 <i aria-hidden className={`size-2 shrink-0 rounded-full ${MARK_TONE[bar]}`} />
                 <span className="w-24 shrink-0 text-ink-2">{BAR_WORDS[bar]}</span>
                 <span className="min-w-0 flex-1 truncate font-medium">{job.name}</span>
+                {run.chatDeleted && <span className="shrink-0 text-[12px] text-ink-3">Conversation deleted</span>}
                 <span className="tabular shrink-0 text-[12px] text-ink-3">{wakeWords(new Date(run.at))}</span>
                 <span className="tabular w-24 shrink-0 text-right text-[12px] text-ink-3/75">{run.durationMs !== null ? lengthWords(run.durationMs) : ""}</span>
               </button>
