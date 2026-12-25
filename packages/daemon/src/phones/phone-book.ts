@@ -151,9 +151,11 @@ interface KeptBrowsers {
   browsers: KnownBrowser[];
   /** The keys of the browsers that the person removed here. They stay out, whatever the account service says. */
   removed: string[];
+  /** The ids of removed browsers that the account service did not hear of yet. They are still signed in there. */
+  untold: string[];
 }
 
-const NO_BROWSERS: KeptBrowsers = { on: true, computer: null, browsers: [], removed: [] };
+const NO_BROWSERS: KeptBrowsers = { on: true, computer: null, browsers: [], removed: [], untold: [] };
 const BROWSERS_KEY = "dashboard/book";
 /** Each sign-in of a browser is a new entry, so old ones leave after this time and the list keeps to this length. */
 const BROWSER_KEPT_MS = 30 * 24 * 60 * 60_000;
@@ -232,8 +234,18 @@ export class BrowserBook {
     const kept = this.read();
     const browser = kept.browsers.find((each) => each.id === id);
     if (!browser) return false;
-    this.write({ ...kept, browsers: kept.browsers.filter((each) => each.id !== id), removed: [...kept.removed, browser.key].slice(-REMOVED_LIMIT) });
+    this.write({ ...kept, browsers: kept.browsers.filter((each) => each.id !== id), removed: [...kept.removed, browser.key].slice(-REMOVED_LIMIT), untold: [...kept.untold, id].slice(-REMOVED_LIMIT) });
     return true;
+  }
+
+  get untold(): string[] {
+    return this.read().untold;
+  }
+
+  /** The account service heard that this browser was removed. */
+  told(id: string): void {
+    const kept = this.read();
+    this.write({ ...kept, untold: kept.untold.filter((each) => each !== id) });
   }
 
   /** The account link ended: forget the browsers. What the person chose stays, and so do the ones they removed. */

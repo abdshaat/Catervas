@@ -233,14 +233,19 @@ export class Phones extends EventEmitter<{ device: [DeviceNews] }> {
     }
   }
 
-  /** Tell the account service of the phones that were removed here, and again after a while when it did not hear it. */
+  /** Tell the account service of the phones and browsers that were removed here, and again after a while when it did not hear it. */
   private async tellRemoved(): Promise<void> {
     if (this.telling || this.closed || this.options.account.computer === null) return;
     this.telling = true;
     // An id stays among the removed ones until a list no longer names it, so that a late answer never brings it back.
     for (const id of this.untold()) if (await this.options.account.removePhone(id)) this.told.set(id, this.now());
+    for (const id of this.dashboard.untold) if (await this.options.account.removePhone(id)) this.dashboard.told(id);
     this.telling = false;
-    if (this.untold().length > 0) this.later(() => void this.tellRemoved());
+    if (this.removalWaits()) this.later(() => void this.tellRemoved());
+  }
+
+  private removalWaits(): boolean {
+    return this.untold().length > 0 || this.dashboard.untold.length > 0;
   }
 
   private untold(): string[] {
@@ -329,7 +334,7 @@ export class Phones extends EventEmitter<{ device: [DeviceNews] }> {
     this.settle();
     void this.learnRelay();
     this.looks = setInterval(() => void this.look(), this.options.freshMs ?? FRESH_MS).unref();
-    if (this.book.removed.length > 0) void this.tellRemoved();
+    if (this.book.removed.length > 0 || this.dashboard.untold.length > 0) void this.tellRemoved();
   }
 
   close(): void {
@@ -357,7 +362,7 @@ export class Phones extends EventEmitter<{ device: [DeviceNews] }> {
       phones: phones.map(({ id, name, platform, key, addedAt, lastSeenAt, way, allowed }) => ({ id, name, platform, addedAt, lastSeenAt, way, allowed, code: keyCode(key), connected: connected.has(id) })),
       limit: PHONES_LIMIT,
       pairingUntil: this.pairing?.until ?? null,
-      removalWaits: this.untold().length > 0,
+      removalWaits: this.removalWaits(),
       browsers: this.dashboard.view(),
     };
   }
@@ -404,7 +409,10 @@ export class Phones extends EventEmitter<{ device: [DeviceNews] }> {
 
   /** Remove a phone or a browser on this computer: its connection ends now, and the account service is told when it can be reached. */
   async remove(id: string): Promise<PhonesView> {
-    if (await this.dashboard.remove(id)) return this.view();
+    if (this.dashboard.remove(id)) {
+      await this.tellRemoved();
+      return this.view();
+    }
     if (!this.book.phones(this.options.account.computer).some((phone) => phone.id === id)) throw new CatervasError(404, "This computer has no such phone.");
     this.forget(id, true);
     await this.tellRemoved();

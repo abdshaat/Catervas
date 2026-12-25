@@ -166,7 +166,7 @@ describe("Remove", () => {
     await chrome.is("online");
     // The account service cannot be reached, so it goes on to name this browser.
     accounts.away.add("/phones/");
-    expect((await client.call<PhonesView>("DELETE", `/api/phones/${chrome.id}`)).browsers.known).toEqual([]);
+    expect(await client.call<PhonesView>("DELETE", `/api/phones/${chrome.id}`)).toMatchObject({ removalWaits: true, browsers: { known: [] } });
     await chrome.is("removed");
     expect(accounts.browsers.has(chrome.id)).toBe(true);
     // The same key under a new id is the same browser.
@@ -175,6 +175,9 @@ describe("Remove", () => {
     expect((await phones()).browsers.known).toEqual([]);
 
     accounts.away.clear();
+    // Catervas tells the account service again by itself.
+    await expect.poll(async () => (await phones()).removalWaits).toBe(false);
+    expect(accounts.browsers.has(chrome.id)).toBe(false);
     const next = browser();
     await next.is("online");
     await client.call("DELETE", `/api/phones/${next.id}`);

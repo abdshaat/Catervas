@@ -115,12 +115,19 @@ export class DashboardHost {
   }
 
   /** Remove a browser: its connection ends now, and its key stays out also while the account service still lists it. */
-  async remove(id: string): Promise<boolean> {
+  remove(id: string): boolean {
     if (!this.book.remove(id)) return false;
     this.link.cut(id, CLOSED.refused);
-    // This also ends its sign-in to the account, where the account service can be reached. The no above holds either way.
-    await this.options.account.removePhone(id);
     return true;
+  }
+
+  /** The removed browsers whose sign-in to the account did not end yet. `Phones` tells the account service of them. */
+  get untold(): string[] {
+    return this.book.untold;
+  }
+
+  told(id: string): void {
+    this.book.told(id);
   }
 
   /** The account link ended: the browsers belonged to it. */

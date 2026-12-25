@@ -107,7 +107,7 @@ export function PhonesSection() {
 
       {phones.removalWaits && (
         <p role="alert" className="mt-2 max-w-prose text-[13px] text-ink-2">
-          catervas.com did not answer, so a phone that you removed can still reach your other computers. Catervas tries again by itself. You can also remove it on your account page.
+          catervas.com did not answer, so a phone or browser that you removed is still signed in to your account. It cannot reach this computer, but it can possibly reach your other computers. Catervas tries again by itself. You can also remove it on your account page.
         </p>
       )}
       {phones.offered && phones.on && phones.linked && !code && phones.phones.length < phones.limit && here && (

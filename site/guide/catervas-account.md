@@ -46,7 +46,7 @@ A browser that signs in to your account can use your main computer without a que
 
 On your main computer, open **Settings**, then **Accounts**, then **Phones and browsers**. The list shows each browser and each [phone](/guide/phone) that connected, with its first and its last time. There you can:
 
-- **Remove a device.** Press **Remove…** and confirm. Its connection ends at once, and it cannot connect again. Catervas also asks catervas.com to sign it out.
+- **Remove a device.** Press **Remove…** and confirm. Its connection ends at once, and it cannot connect again. Catervas also asks catervas.com to sign it out. If catervas.com does not answer, Settings tells you, and Catervas asks again by itself.
 - **Say yes to each new device yourself.** Switch on **Ask here before a new device connects**. A new browser then waits and shows a code of twenty digits. Press **Allow** on your main computer only if all twenty digits are the same.
 - **Let no browser in.** Switch off **Let browsers reach this computer**. The dashboard in a browser then says that your main computer is offline.
 
