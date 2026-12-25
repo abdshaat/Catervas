@@ -96,11 +96,22 @@ describe("the button that removes a connector", () => {
     for (const name of ["Notion", "Plane", "Old one"]) expect(html).toContain(`aria-label="Remove ${name} from the list of Rosa"`);
     const two = draw({ account, connectors: [row("Gmail", { address: "one@example.com" }), row("Gmail 1f2e3d4c", { service: "Gmail" })] });
     expect(two).toContain('aria-label="Remove Gmail, one@example.com, from the list of Rosa"');
+    expect(two).toContain('aria-label="Remove Gmail, Gmail 1f2e3d4c, from the list of Rosa"');
     expect(two.match(/aria-label="Remove Gmail/g)).toHaveLength(2);
+    const taken = draw({ account, connectors: [row("Gmail", { usedBy: { agent: "Leo", workspace: "Client one" } }), row("Gmail 1f2e3d4c", { service: "Gmail", on: true })] });
+    expect(taken).toContain('aria-label="Remove Gmail, the account of Client one, from the list of Rosa"');
+    expect(taken).toContain('aria-label="Remove Gmail, the account of Shop, from the list of Rosa"');
+  });
+
+  it("tells two removed accounts of one connector apart, and does not offer that connector as a new one", () => {
+    const html = draw({ account, removed: [{ id: "one", name: "Gmail", service: "Gmail", address: "one@example.com" }, { id: "two", name: "Gmail 1f2e3d4c", service: "Gmail", address: null }] });
+    expect(html).toContain('aria-label="Put Gmail, one@example.com, back in the list of Rosa"');
+    expect(html).toContain('aria-label="Put Gmail 1f2e3d4c back in the list of Rosa"');
+    expect(html).not.toContain('aria-label="Connect Gmail at claude.ai"');
   });
 
   it("leaves a way to put it back, and says that Claude still has it", () => {
-    const html = draw({ account, connectors: [row("Gmail")], removed: [{ id: "srv_Notion", name: "Notion", address: null }] });
+    const html = draw({ account, connectors: [row("Gmail")], removed: [{ id: "srv_Notion", name: "Notion", service: "Notion", address: null }] });
     expect(html).toContain("1 removed connector");
     expect(html).toContain('aria-label="Put Notion back in the list of Rosa"');
     expect(html).toContain("still in your Claude account");
@@ -110,7 +121,7 @@ describe("the button that removes a connector", () => {
   });
 
   it("does not call the account empty when everything in it was removed", () => {
-    const html = draw({ account, removed: [{ id: "srv_Notion", name: "Notion", address: null }] });
+    const html = draw({ account, removed: [{ id: "srv_Notion", name: "Notion", service: "Notion", address: null }] });
     expect(html).not.toContain("No connectors in this Claude account yet");
     expect(html).toContain("You removed every connector from this list");
   });

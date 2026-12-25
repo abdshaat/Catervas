@@ -114,7 +114,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
   const services = servicesOf(view.connectors);
   const on = view.connectors.filter((each) => each.on).length;
   // What was removed is still in the account, so there is nothing to connect.
-  const popular = popularLeft([...services, ...view.removed]);
+  const popular = popularLeft([...services, ...view.removed.map((each) => ({ name: each.service }))]);
   const { catalog } = useCatervas();
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -248,20 +248,24 @@ function Removed({ agent, removed, summary, onPutBack }: { agent: AgentView; rem
         {removed.length === 1 ? "1 removed connector" : `${removed.length} removed connectors`}
       </summary>
       <ul className="panel mt-2 divide-y divide-line">
-        {removed.map((each) => (
-          <li key={each.id} className="flex items-center gap-3.5 px-4 py-2">
-            <ServiceLogo name={each.name} src={claudeLogo(each.name)} size={28} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] leading-5" title={each.name}>
-                {each.name}
+        {removed.map((each) => {
+          // Without an address, only claude.ai's own name tells two accounts of one connector apart.
+          const name = each.address ? each.service : each.name;
+          return (
+            <li key={each.id} className="flex items-center gap-3.5 px-4 py-2">
+              <ServiceLogo name={each.service} src={claudeLogo(each.service)} size={28} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] leading-5" title={name}>
+                  {name}
+                </span>
+                {each.address && <span className="block text-[12px] leading-5 [overflow-wrap:anywhere] text-ink-3">{each.address}</span>}
               </span>
-              {each.address && <span className="block text-[12px] leading-5 [overflow-wrap:anywhere] text-ink-3">{each.address}</span>}
-            </span>
-            <Button dense onClick={() => onPutBack(each.id)} aria-label={`Put ${accountWords(each)} back in the list of ${agent.name}`}>
-              Put back
-            </Button>
-          </li>
-        ))}
+              <Button dense onClick={() => onPutBack(each.id)} aria-label={`Put ${accountWords(name, each.address)} back in the list of ${agent.name}`}>
+                Put back
+              </Button>
+            </li>
+          );
+        })}
       </ul>
       <p className="mt-2 text-[12px] text-pretty text-ink-3">
         {agent.name} cannot use {removed.length === 1 ? "this connector. It is" : "these connectors. They are"} still in your Claude account. To delete a connector there too, open{" "}
@@ -274,15 +278,15 @@ function Removed({ agent, removed, summary, onPutBack }: { agent: AgentView; rem
   );
 }
 
-/** "Gmail, one@example.com," where the address is known, so that the buttons of two accounts sound different. */
-function accountWords({ name, address }: { name: string; address: string | null }): string {
-  return address ? `${name}, ${address},` : name;
+/** "Gmail, one@example.com," so that the buttons of two accounts of one connector sound different. */
+function accountWords(name: string, which: string | null): string {
+  return which ? `${name}, ${which},` : name;
 }
 
 /** The small bin at the end of a row. Nothing is lost by it, so it asks nothing: the connector can be put back below the list. */
-function RemoveButton({ agent, account, name, onRemove }: { agent: AgentView; account: Service["accounts"][number]; name: string; onRemove: (id: string) => void }) {
+function RemoveButton({ agent, account, name, which, onRemove }: { agent: AgentView; account: Service["accounts"][number]; name: string; which: string | null; onRemove: (id: string) => void }) {
   return (
-    <Button variant="quiet" iconOnly dense title="Remove from this list" aria-label={`Remove ${accountWords({ name, address: account.address })} from the list of ${agent.name}`} onClick={() => onRemove(account.id)}>
+    <Button variant="quiet" iconOnly dense title="Remove from this list" aria-label={`Remove ${accountWords(name, which)} from the list of ${agent.name}`} onClick={() => onRemove(account.id)}>
       <Trash2 size={13} aria-hidden />
     </Button>
   );
@@ -324,7 +328,7 @@ function ServiceRow({ agent, service, way, onChoose, onRemove }: { agent: AgentV
           </Button>
         )}
         {only && <AccountSwitch agent={agent} account={only} label={`${name} for ${agent.name}`} />}
-        {only && <RemoveButton agent={agent} account={only} name={name} onRemove={onRemove} />}
+        {only && <RemoveButton agent={agent} account={only} name={name} which={only.address} onRemove={onRemove} />}
       </div>
       {!only && (
         // A well of its own, a small logo and the connector's name in each row: without them the accounts read as connectors.
@@ -334,6 +338,7 @@ function ServiceRow({ agent, service, way, onChoose, onRemove }: { agent: AgentV
             // claude.ai names the first account as the connector itself, which says nothing in a row inside that connector.
             const first = each.name === name;
             const title = each.address ?? owner ?? (each.on ? `Account of ${here}` : first ? "First account" : each.name);
+            const which = each.address ?? (owner ? `the account of ${each.usedBy!.workspace ?? each.usedBy!.agent}` : each.on ? `the account of ${here}` : first ? "the first account" : each.name);
             return (
               <li key={each.id} className="flex items-center gap-3 py-2">
                 {logo && <img src={logo} alt="" width={16} height={16} className="mt-0.5 shrink-0 self-start" />}
@@ -347,8 +352,8 @@ function ServiceRow({ agent, service, way, onChoose, onRemove }: { agent: AgentV
                     <State agent={agent} account={each} of={name} />
                   )}
                 </span>
-                <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${each.address ?? (each.on ? `the account of ${here}` : first ? "the first account" : each.name)}`} />
-                <RemoveButton agent={agent} account={each} name={each.address ? name : each.name} onRemove={onRemove} />
+                <AccountSwitch agent={agent} account={each} label={`${name} for ${agent.name}, ${which}`} />
+                <RemoveButton agent={agent} account={each} name={name} which={which} onRemove={onRemove} />
               </li>
             );
           })}

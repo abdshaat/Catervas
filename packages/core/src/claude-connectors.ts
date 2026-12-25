@@ -37,7 +37,7 @@ export interface ClaudeConnectorsView {
     usedBy: { agent: string; workspace: string | null } | null;
   })[];
   /** The ones that the person took off this agent's list. Claude still has them, so each can be put back. */
-  removed: { id: string; name: string; address: string | null }[];
+  removed: { id: string; name: string; service: string; address: string | null }[];
   /** When the list was last read. */
   checkedAt: number | null;
   /** The account or the list is read right now. */

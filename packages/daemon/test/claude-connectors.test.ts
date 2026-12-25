@@ -412,7 +412,7 @@ describe("an agent's Claude connectors", { timeout: 120_000 }, () => {
     const names = (now: ClaudeConnectorsView) => now.connectors.map((each) => each.name);
     const without = await client.call<ClaudeConnectorsView>("PUT", `/api/agents/${agent.id}/claude-connectors/removed`, { id: "srv_Plane", removed: true });
     expect(names(without)).toEqual(["Gmail", "Notion"]);
-    expect(without.removed).toEqual([{ id: "srv_Plane", name: "Plane", address: null }]);
+    expect(without.removed).toEqual([{ id: "srv_Plane", name: "Plane", service: "Plane", address: null }]);
     expect(names(await view(other.id))).toContain("Plane");
     const back = await client.call<ClaudeConnectorsView>("PUT", `/api/agents/${agent.id}/claude-connectors/removed`, { id: "srv_Plane", removed: false });
     expect(names(back)).toContain("Plane");

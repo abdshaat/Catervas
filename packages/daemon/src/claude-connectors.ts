@@ -269,7 +269,7 @@ export class ClaudeConnectors {
     return {
       account: saved.account,
       connectors: shown(saved).map(({ id, name, url, state }) => ({ id, name, service: serviceOf({ name, url }, saved.connectors), address: address(id), state, on: on.has(id), usedBy: usedBy(id) })),
-      removed: saved.connectors.filter((each) => saved.removed.includes(each.id)).map((each) => ({ id: each.id, name: serviceOf(each, saved.connectors), address: address(each.id) })),
+      removed: saved.connectors.filter((each) => saved.removed.includes(each.id)).map((each) => ({ id: each.id, name: each.name, service: serviceOf(each, saved.connectors), address: address(each.id) })),
       checkedAt: saved.checkedAt,
       checking: live.reading > 0,
       signingIn: live.signingIn ? { page: live.signingIn.page, codePage: live.signingIn.codePage } : null,
