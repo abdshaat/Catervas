@@ -13,6 +13,7 @@ import { when } from "./pageVersions";
 import { store, useCatervas } from "./store";
 import { useThemeMode } from "./themeMode";
 import { artifactsOf } from "./workspaceItems";
+import { ownFetch } from "./pageKey";
 import { Copyable, DownloadButton, Notice, SearchBox, StateChip, StateChooser, ThreadLink } from "./DesignSystemParts";
 import { CommentThreads, pinNumbers } from "./DesignSystemComments";
 import { deleteItem, DeletedItems, History, HistoryLine } from "./DesignSystemHistory";
@@ -122,7 +123,7 @@ function OneDesignSystem({ group, systemId, onBack }: { group: GroupView; system
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch(base);
+      const response = await ownFetch(base);
       const data = await response.json().catch(() => undefined);
       // A design system deleted from another screen, or by an old link, returns the person to the library.
       if (response.status === 404) return back.current(data?.error ?? "That design system is no longer in this workspace.", true);

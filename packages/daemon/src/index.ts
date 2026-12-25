@@ -287,6 +287,20 @@ function markOrNothing(): string | undefined {
   }
 }
 
+/**
+ * Close the data folder to the other users of this computer. It holds every conversation. Until 25 December 2026, a
+ * folder that the start command made was open for reading, so a folder that exists is closed at each start.
+ */
+function closeToOthers(home: string): void {
+  if (process.platform === "win32") return;
+  try {
+    const { mode } = fs.statSync(home);
+    if ((mode & 0o077) !== 0) fs.chmodSync(home, 0o700);
+  } catch (error) {
+    console.error(`Other users of this computer can possibly read ${home}, because Catervas could not close it: ${(error as Error).message}`);
+  }
+}
+
 export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> {
   const portBase = options.portBase ?? (Number(process.env.CATERVAS_PORT_BASE) || undefined);
   // Read first, while the files on the disk are still the ones that this process loaded.
@@ -294,6 +308,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   const home = options.home ?? catervasHome();
   const paths = daemonPaths(home);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  closeToOthers(home);
   fs.mkdirSync(paths.logs, { recursive: true });
 
   const version = options.version ?? ownInstall()?.version ?? null;

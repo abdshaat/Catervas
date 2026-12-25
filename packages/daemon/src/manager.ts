@@ -151,7 +151,7 @@ import { isThreadToolName } from "./thread-tools.js";
 import { ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
-import { LoggedUsage, noLimits, type Limits, type Usage } from "./sockets.js";
+import { LoggedUsage, noLimits, sameToken, type Limits, type Usage } from "./sockets.js";
 
 export { CatervasError };
 export type { AgentView, GroupView, HarnessFileView, HarnessView, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
@@ -3840,7 +3840,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     repoPath = "",
   ): Promise<{ username: string; password: string }> {
     const expected = this.vault.get(proxySecretKey(agentId));
-    if (expected === undefined || presentedSecret !== expected) {
+    if (expected === undefined || !sameToken(presentedSecret, expected)) {
       throw new CatervasError(401, "This request did not come from the agent it claims to be.");
     }
     const { github } = this.uses(this.record(agentId).spec);
@@ -3950,7 +3950,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   workspaceCaller(agentId: string, presentedSecret: string | undefined, conversation?: string): WorkspaceCaller {
     const expected = this.vault.get(proxySecretKey(agentId));
-    if (expected === undefined || presentedSecret !== expected) {
+    if (expected === undefined || !sameToken(presentedSecret, expected)) {
       throw new CatervasError(401, "This request did not come from the agent it claims to be.");
     }
     const { spec } = this.record(agentId);
@@ -4217,7 +4217,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Check that a request to the jobs connector is the agent's own, and give back the agent's id. */
   jobsCaller(agentId: string, presentedSecret: string | undefined): string {
     const expected = this.vault.get(proxySecretKey(agentId));
-    if (expected === undefined || presentedSecret !== expected) {
+    if (expected === undefined || !sameToken(presentedSecret, expected)) {
       throw new CatervasError(401, "This request did not come from the agent it claims to be.");
     }
     return this.record(agentId).spec.id;
@@ -4326,7 +4326,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Throws unless the secret is the agent's own. */
   checkAgentSecret(agentId: string, presentedSecret: string | undefined): void {
     const expected = this.vault.get(proxySecretKey(agentId));
-    if (expected === undefined || presentedSecret !== expected) {
+    if (expected === undefined || !sameToken(presentedSecret, expected)) {
       throw new CatervasError(401, "This request did not come from the agent it claims to be.");
     }
   }

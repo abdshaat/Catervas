@@ -73,6 +73,7 @@ import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place
 import { addsStep, placeAt, showAddress } from "./address";
 import type { DesignSection } from "./designSystemApi";
 import type { ChoiceRoute, ModelAtLimit, ModelCenterView, ClaudeConnectorsView, ChatGptConnectorsView, ModelSourceKind } from "@catervas/core";
+import { keepPageKey, liveProtocols, provePage, shownAddress } from "./pageKey";
 import { NOT_ANSWERING, readLink, retryDelay, startWith, whyNotReceived } from "./connection";
 import { typesNow, updateRuns } from "./updateNoticeLogic";
 import { afterSuccess, nameOf, raised } from "./problems";
@@ -692,18 +693,19 @@ class Store {
   }
 
   /**
-   * Trade the secret in the address, if there is one, for a cookie, and take it
-   * out of the address bar whether or not it could be used. True when a secret
-   * was traded.
+   * Trade the code or the secret in the address, if there is one, for a cookie and
+   * the page's own key, and take it out of the address bar whether or not it could
+   * be used. True when it was traded.
    */
   private async takeLink(): Promise<boolean> {
     const link = readLink(window.location.hash);
     if (!link.clear) return false;
     // Out of the address bar first, so that it is gone even if the trade fails.
     history.replaceState(null, "", window.location.pathname + window.location.search);
-    if (link.token === null) return false;
+    if (link.given === null) return false;
     try {
-      await call("POST", "/api/auth", { token: link.token });
+      const { page } = await call<{ page?: string }>("POST", "/api/auth", link.given);
+      if (page) await keepPageKey(page);
       return true;
     } catch {
       // The signed-out screen says what to do.
@@ -714,7 +716,7 @@ class Store {
   private watchingLink = false;
 
   async init(): Promise<void> {
-    // Catervas opens the dashboard with its secret after the "#". Trade it for a
+    // Catervas opens the dashboard with a code after the "#". Trade it for a
     // cookie straight away and take it out of the address bar.
     await this.takeLink();
     // A link pasted into a tab that is already open changes only the part after
@@ -840,7 +842,7 @@ class Store {
     window.addEventListener("online", this.connectNow);
     this.reconnecting = false;
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${protocol}://${window.location.host}/api/stream`);
+    const socket = new WebSocket(`${protocol}://${window.location.host}/api/stream`, liveProtocols());
     this.socket = socket;
     let opened = false;
     socket.onopen = () => {
@@ -870,7 +872,8 @@ class Store {
       const wait = retryDelay(this.retry);
       this.retry += 1;
       this.reconnecting = true;
-      this.nextTry = setTimeout(() => this.connect(), wait);
+      // Catervas possibly started again, and then it wants a new proof of this page.
+      this.nextTry = setTimeout(() => void provePage().then(() => this.connectNow()), wait);
     };
   }
 
@@ -3507,9 +3510,9 @@ class Store {
     void this.selectAgent(agentId);
   }
 
-  /** Where a workspace's picture is fetched from. */
-  fileUrl(groupId: string, fileId: string): string {
-    return `/api/groups/${groupId}/files/${encodeURIComponent(fileId)}`;
+  /** Where a workspace's picture is fetched from, or with `download`, where the browser saves it from. */
+  fileUrl(groupId: string, fileId: string, download = false): string {
+    return shownAddress(`/api/groups/${groupId}/files/${encodeURIComponent(fileId)}${download ? "?download" : ""}`);
   }
 
   /** Send one file for a message the person is writing to an agent, as raw bytes. Catervas checks it now. */

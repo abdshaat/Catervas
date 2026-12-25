@@ -155,9 +155,12 @@ describe("catervas desktop", () => {
     fs.writeFileSync(path.join(home, "update-run.json"), JSON.stringify({ version: "9.9.9", from: "0.1.2", pid: process.pid, startedAt: Date.now(), phase: "starting" }));
     const during = start();
     expect(during).toContain("Catervas is running.");
-    expect(during).not.toContain("token");
+    expect(during).not.toMatch(/token|code=/);
     fs.rmSync(path.join(home, "update-run.json"));
-    expect(start()).toContain("#token=");
+    // The link holds a code that works once, and never the secret itself.
+    const link = start();
+    expect(link).toMatch(/#code=[a-f0-9]{48}\n/);
+    expect(link).not.toContain("token");
   }, 60_000);
 
   it("says why when Catervas cannot start", async () => {

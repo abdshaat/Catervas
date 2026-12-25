@@ -54,6 +54,8 @@ const at = (where: Where, right: Right, refused?: string): Access => ({ right, w
 export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/health": open,
   "POST /api/auth": open,
+  // The random number of this start, over which the dashboard's page makes its proof. It is no secret.
+  "GET /api/auth": open,
   // The browser's return from the account service, protected by its one-time state.
   "GET /api/account/callback": open,
 
@@ -118,6 +120,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/account/skip": machine,
   "POST /api/account/refresh": machine,
   "POST /api/account/sign-out": machine,
+  "POST /api/auth/code": machine,
   // Phones that control this computer: only its owner, and never a phone itself (phones/phone-routes.ts).
   "GET /api/phones": machine,
   "PUT /api/phones": machine,

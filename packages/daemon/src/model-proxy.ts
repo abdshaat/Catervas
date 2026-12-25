@@ -9,7 +9,7 @@ const MODEL_BODY_LIMIT = 64 * 1024 * 1024;
 /** Request headers that stay behind: the stand-in key, and those that belong to the hop from the agent to Catervas. */
 const DROPPED = new Set(["host", "connection", "content-length", "transfer-encoding", "authorization", "x-api-key", "x-goog-api-key", "accept-encoding"]);
 /** Answer headers that stay behind, because Catervas passes on the body already unpacked and in pieces of its own. */
-const NOT_RETURNED = new Set(["content-encoding", "content-length", "transfer-encoding", "connection"]);
+const NOT_RETURNED = new Set(["content-encoding", "content-length", "transfer-encoding", "connection", "set-cookie"]);
 
 /**
  * The maker's address, or, for development and tests, the same path on the address in CATERVAS_MODEL_UPSTREAM, such
@@ -44,6 +44,12 @@ export async function registerModelProxy(app: FastifyInstance, manager: AgentMan
     scope.removeAllContentTypeParsers();
     scope.addContentTypeParser("*", { parseAs: "buffer" }, (_request, body, done) => done(null, body));
 
+    // The secret is checked before the body is read, so that nobody without one can fill the memory with large bodies.
+    scope.addHook("onRequest", async (request) => {
+      const { agentId, kind, source } = request.params as { agentId: string; kind: string; source: string };
+      manager.modelProxyTarget(agentId, kind, source, presentedKey(request.headers, new URL(request.url, "http://catervas.local").searchParams));
+    });
+
     // A long conversation with pictures can be many megabytes; the maker sets its own limit.
     scope.all<{ Params: { agentId: string; kind: string; source: string; "*": string } }>("/agent/:agentId/model/:kind/:source/*", { bodyLimit: MODEL_BODY_LIMIT }, async (request, reply) => {
       const { agentId, kind, source } = request.params;
@@ -53,7 +59,10 @@ export async function registerModelProxy(app: FastifyInstance, manager: AgentMan
       // Google takes the key in the address too; the stand-in never goes on.
       query.delete("key");
       const search = query.toString();
-      const address = `${upstreamOf(target.upstream)}/${request.params["*"]}${search ? `?${search}` : ""}`;
+      const upstream = upstreamOf(target.upstream);
+      const address = `${upstream}/${request.params["*"]}${search ? `?${search}` : ""}`;
+      // The key opens the maker's models. An address with ".." in it leads elsewhere at the maker, so it is refused.
+      if (!new URL(address).href.startsWith(`${new URL(upstream).href.replace(/\/$/, "")}/`)) throw new CatervasError(400, "This address is not one of the model service.");
 
       const headers: Record<string, string> = {};
       for (const [name, value] of Object.entries(request.headers)) {
@@ -71,7 +80,7 @@ export async function registerModelProxy(app: FastifyInstance, manager: AgentMan
       const body = request.body instanceof Buffer && request.body.length > 0 ? request.body : undefined;
       let response: Response;
       try {
-        response = await fetch(address, { method: request.method, headers, body, signal: controller.signal });
+        response = await fetch(address, { method: request.method, headers, body, signal: controller.signal, redirect: "manual" });
       } catch {
         throw new CatervasError(502, `Catervas could not reach ${new URL(address).host}.`);
       }
@@ -79,6 +88,8 @@ export async function registerModelProxy(app: FastifyInstance, manager: AgentMan
       response.headers.forEach((value, name) => {
         if (!NOT_RETURNED.has(name)) reply.header(name, value);
       });
+      // The answer comes from another company. If a browser ever opens it, it is no page of Catervas.
+      reply.header("content-security-policy", "sandbox; default-src 'none'").header("x-content-type-options", "nosniff");
       if (!response.body) return reply.send();
       return reply.send(Readable.fromWeb(response.body as never));
     });
