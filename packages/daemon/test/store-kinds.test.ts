@@ -101,3 +101,26 @@ it("retains the result of a browser action across restarts without repeating unf
     expect(again.account.browserReceipt("device", "second")?.status).toBeNull();
   } finally { again.close(); }
 });
+
+it("commits browser work and the receipt together and permits one dispatch", () => {
+  home = tempHome();
+  const file = path.join(home, "catervas.db");
+  const store = new Store(file);
+  const work = JSON.stringify(["POST", "/api/agents/a/sessions/s/prompt", { text: "Hello" }]);
+  try {
+    expect(store.account.claimBrowserAction("one", "action", "first", work)).toBe(true);
+    expect(store.account.claimBrowserAction("one", "action", "second", "different")).toBe(false);
+  } finally {
+    store.close();
+  }
+  const again = new Store(file);
+  try {
+    expect(again.account.browserReceipt("one", "action")).toMatchObject({ queued: 1, status: null, fingerprint: "first" });
+    expect(again.account.takeBrowserAction("two", "action")).toBeNull();
+    expect(again.account.takeBrowserAction("one", "action")).toBe(work);
+    expect(again.account.takeBrowserAction("one", "action")).toBeNull();
+    expect(again.account.browserReceipt("one", "action")).toMatchObject({ queued: 0, status: null });
+  } finally {
+    again.close();
+  }
+});

@@ -298,3 +298,13 @@ it("remembers the dashboard choice without a local account or a reusable sign-in
   expect(account.skipWelcome().remote).toBeFalsy();
   expect(accounts.requests).toEqual([]);
 });
+
+it("stops identifying this computer as main when the service withdraws dashboard access", async () => {
+  await link();
+  const key = "catervas-account/link";
+  vault.set(key, JSON.stringify({ ...JSON.parse(vault.get(key)!), dashboard: true }));
+  expect(account.view().dashboard).toBe(true);
+  expect((await account.refresh()).dashboard).toBeFalsy();
+  expect(account.view().linked).toBe(true);
+  expect(new CatervasAccount(vault, accounts.origin, INSTALLATION).view().dashboard).toBeFalsy();
+});
