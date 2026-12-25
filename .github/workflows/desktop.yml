@@ -2,14 +2,53 @@
 # (WSL 2), and on a Mac. CI (ci.yml) runs it for each change that can reach the app, and its required check "test" waits
 # for it. A release runs it too, so what people download is what was tried.
 name: Desktop app
+#
+# How it stays quick: no job waits for more than the one file that it needs. A job that walks through the app prepares its
+# computer while another one builds the app, and then takes the file (scripts/wait-for-artifact.mjs). Each file is built
+# one time, so every walk tries the very file that people download.
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      # Build and walk also where the change cannot reach the app, as a release does.
+      always: { type: boolean, default: false }
 permissions:
   contents: read
+  # To see whether another job of the run has uploaded its file.
+  actions: read
+env:
+  # A download that stands still is asked for again after 15 seconds. pnpm's own limit is a minute.
+  npm_config_fetch_timeout: "15000"
 jobs:
+  # Whether this change can reach the desktop app. Only then the app is built and walked through.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      desktop: ${{ steps.look.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v4
+        # The merge of the pull request and the commit before it, which is all that the comparison needs.
+        with: { fetch-depth: 2 }
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }}
+          ASKED: ${{ inputs.always }}
+        run: |
+          desktop=false
+          if [ "$ASKED" = true ] || [ "$EVENT" = workflow_dispatch ]; then desktop=true
+          elif [ "$EVENT" = pull_request ]; then
+            # When the comparison fails, the app is tested.
+            changed=$(git diff --name-only HEAD^1 HEAD) || changed="desktop/"
+            if echo "$changed" | grep -qE '^(desktop/|scripts/runtime/|scripts/old-data/|scripts/(together|wait-for-artifact)\.mjs$|packages/|pnpm-lock\.yaml$|package\.json$|\.github/workflows/(ci|desktop)\.yml$)'; then desktop=true; fi
+          fi
+          echo "The desktop app is tested: $desktop"
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+
   # The parts that need no other computer: the app's own tests, and those of what it stands on in the repository.
   parts:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -20,6 +59,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm vitest run packages/core/test/tunnel.test.ts packages/cli/test packages/adapters/test packages/daemon/test/browser-sign-in.test.ts packages/daemon/test/plan-sign-in.test.ts packages/daemon/test/codex-plan.test.ts packages/web/test/quickStart.test.ts packages/web/test/connectModel.test.ts packages/web/test/modelCenter.test.ts
+        env: { CATERVAS_TEST_WORKERS: "4" }
       - run: pnpm install --frozen-lockfile
         if: always()
         working-directory: desktop
@@ -38,7 +78,8 @@ jobs:
         with: { name: pages, path: desktop/e2e/shots/pages, if-no-files-found: warn }
 
   # The ready-made Catervas, on the oldest system it is for, so that it runs on every newer one too. The built files
-  # are the same for every system, so the Mac takes them from here and adds only its own native parts.
+  # are the same for every system, so the Mac takes them from here and adds only its own native parts. Everything else
+  # waits for this job, so it starts without waiting for "changes", and does nothing that another job can do.
   runtime:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
@@ -50,51 +91,66 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: node scripts/runtime/build.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: runtime-linux-x64, path: "release/catervas-runtime-*", retention-days: 3, compression-level: 0, overwrite: true }
       - run: tar -czf built.tgz packages/*/dist release/catervas-*.tgz
       - uses: actions/upload-artifact@v4
-        with: { name: built, path: built.tgz, retention-days: 1, compression-level: 0 }
-      - uses: actions/upload-artifact@v4
-        with: { name: runtime-linux-x64, path: "release/catervas-runtime-*", retention-days: 3, compression-level: 0 }
-      - run: node scripts/runtime/check.mjs
-      - name: Updates of the ready-made Catervas, good ones and broken ones
-        run: node scripts/runtime/update.mjs
+        with: { name: built, path: built.tgz, retention-days: 1, compression-level: 0, overwrite: true }
+
+  runtime-check:
+    needs: [changes, runtime]
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24.24.0, cache: pnpm }
+      - uses: actions/download-artifact@v4
+        with: { name: built }
+      - uses: actions/download-artifact@v4
+        with: { name: runtime-linux-x64, path: release }
+      - run: tar -xzf built.tgz && pnpm install --frozen-lockfile
+      - name: It runs on a bare computer, and so do its updates, good ones and broken ones
+        run: node scripts/together.mjs "node scripts/runtime/check.mjs" "node scripts/runtime/update.mjs"
 
   mac:
-    needs: runtime
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: macos-15
     timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      # Without this one, the build leaves out every signature for a pull request, and nobody sees how it is.
+      CSC_FOR_PULL_REQUEST: "true"
+      # A signature without a name, and the rights that go with it.
+      UNSIGNED: -c.mac.identity=- -c.mac.entitlements=mac/entitlements.unsigned.plist -c.mac.entitlementsInherit=mac/entitlements.unsigned.plist
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24.24.0, cache: pnpm, cache-dependency-path: "**/pnpm-lock.yaml" }
+      - run: pnpm install --frozen-lockfile && pnpm -C desktop install --frozen-lockfile && bash desktop/e2e/mac.sh
+      - run: node scripts/wait-for-artifact.mjs built runtime
       - uses: actions/download-artifact@v4
         with: { name: built }
-      - run: tar -xzf built.tgz && pnpm install --frozen-lockfile
+      - run: tar -xzf built.tgz
       - run: node scripts/runtime/build.mjs
         env: { CATERVAS_PACKED: "yes" }
-      - run: node scripts/runtime/check.mjs
-      - name: Updates of the ready-made Catervas, good ones and broken ones
-        run: node scripts/runtime/update.mjs
-      - run: pnpm install --frozen-lockfile && node scripts/build.mjs
-        working-directory: desktop
-      - run: pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version") -c.mac.identity=- -c.mac.entitlements=mac/entitlements.unsigned.plist -c.mac.entitlementsInherit=mac/entitlements.unsigned.plist
-        working-directory: desktop
-        # Without the second one, the build leaves out every signature for a pull request, and nobody sees how it is.
-        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false", CSC_FOR_PULL_REQUEST: "true" }
+      - name: The ready-made Catervas with its updates, good ones and broken ones, and beside them the build of the app
+        run: >
+          node scripts/together.mjs
+          "node scripts/runtime/check.mjs && node scripts/runtime/update.mjs"
+          "cd desktop && node scripts/build.mjs && pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('./package.json').version") $UNSIGNED"
       - uses: actions/upload-artifact@v4
-        with: { name: Catervas-Mac, path: "release/desktop/*.dmg", retention-days: 14, compression-level: 0 }
-      - name: Every program in the app, as Apple's check sees it
-        run: node desktop/e2e/apple.mjs release/desktop/mac-arm64/Catervas.app
-      - name: The next version of the app, for its update
-        working-directory: desktop
-        # Without the second one, the build leaves out every signature for a pull request, and nobody sees how it is.
-        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false", CSC_FOR_PULL_REQUEST: "true" }
-        run: |
-          node ../scripts/runtime/next.mjs 99.0.0 darwin-arm64
-          node scripts/build.mjs
-          pnpm exec electron-builder --publish never --dir -c.extraMetadata.version=99.0.0 -c.mac.identity=- -c.mac.entitlements=mac/entitlements.unsigned.plist -c.mac.entitlementsInherit=mac/entitlements.unsigned.plist -c.directories.output=../release/next
-      - run: bash desktop/e2e/mac.sh
+        with: { name: Catervas-Mac, path: "release/desktop/*.dmg", retention-days: 14, compression-level: 0, overwrite: true }
+      - name: Every program in the app, as Apple's check sees it, and the next version of the app for its update
+        run: >
+          node scripts/together.mjs
+          "node desktop/e2e/apple.mjs release/desktop/mac-arm64/Catervas.app"
+          "cd desktop && node ../scripts/runtime/next.mjs 99.0.0 darwin-arm64 && node scripts/build.mjs && pnpm exec electron-builder --publish never --dir -c.extraMetadata.version=99.0.0 $UNSIGNED -c.directories.output=../release/next"
       - name: Walk through the app
         timeout-minutes: 12
         working-directory: desktop
@@ -104,22 +160,15 @@ jobs:
         if: always()
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: walk-mac, path: desktop/e2e/shots, if-no-files-found: warn }
+        with: { name: walk-mac, path: desktop/e2e/shots, if-no-files-found: warn, overwrite: true }
 
-  # Windows computers: one as most are, and one where Windows does not carry its browser's connections into Linux
-  # (localhostForwarding=false), so that the app must do it.
-  windows:
-    needs: runtime
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { app: installer, forwarding: "true" }
-          - { app: installer, forwarding: "false" }
-          # The package for the Microsoft Store, which Windows keeps apart from the rest of the computer.
-          - { app: store, forwarding: "true" }
+  # Builds the installer. Then this computer, which has no Linux yet, is that of a person on their first day: they open
+  # the installer and see its window. The walks below install in silence.
+  installer:
+    needs: [changes, runtime]
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -132,61 +181,54 @@ jobs:
       - run: node scripts/build.mjs
         working-directory: desktop
       - name: The installer
-        if: matrix.app == 'installer'
+        # How hard the files are pressed together, from 1 to 9. A change takes level 1: 9 seconds, for a file of 200 MB
+        # that nobody downloads. A release takes 5: 50 seconds and 180 MB. Level 9 took 170 seconds, for 179 MB.
+        env: { ELECTRON_BUILDER_COMPRESSION_LEVEL: "${{ inputs.always && '5' || '1' }}" }
         run: pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version")
         working-directory: desktop
         shell: bash
-      - name: The package for the Microsoft Store
-        if: matrix.app == 'store'
+      - uses: actions/upload-artifact@v4
+        with: { name: Catervas-Setup, path: "release/desktop/Catervas-Setup-*.exe", retention-days: 14, compression-level: 0, overwrite: true }
+      - name: The first day, from the installer to the removal
         working-directory: desktop
         shell: bash
-        run: node scripts/store.mjs
-        # From the page "Product identity" of Partner Center. Without them, the package is good for a test only.
-        env:
-          STORE_IDENTITY: ${{ vars.STORE_IDENTITY }}
-          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
-          STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
+        timeout-minutes: 15
+        run: node e2e/first-day.mjs ../release/desktop/Catervas-Setup-*.exe
       - uses: actions/upload-artifact@v4
-        if: matrix.app == 'store'
-        # Its name keeps it out of the files of a release (release.yml), where nobody can open it without a signature.
-        with: { name: Store-package, path: "release/desktop/Catervas-Store-*.appx", retention-days: 14, compression-level: 0 }
-      - uses: actions/upload-artifact@v4
-        if: matrix.app == 'installer' && matrix.forwarding == 'true'
-        with: { name: Catervas-Setup, path: "release/desktop/Catervas-Setup-*.exe", retention-days: 14, compression-level: 0 }
-      - name: The next version of the installer, for its update
-        if: matrix.app == 'installer' && matrix.forwarding == 'true'
+        if: always()
+        with: { name: first-day, path: desktop/e2e/shots, if-no-files-found: warn, overwrite: true }
+
+  # The installer once more under a later version number, for its update in the walk. Nobody downloads it.
+  next-installer:
+    needs: [changes, runtime]
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env: { ELECTRON_BUILDER_COMPRESSION_LEVEL: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
+      - uses: actions/download-artifact@v4
+        with: { name: runtime-linux-x64, path: release }
+      - run: pnpm install --frozen-lockfile
         working-directory: desktop
+      - working-directory: desktop
         shell: bash
         run: |
           node ../scripts/runtime/next.mjs 99.0.0 linux-x64
           node scripts/build.mjs
           pnpm exec electron-builder --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=../release/next
-          echo "WALK_NEXT=../release/next/Catervas-Setup-99.0.0.exe" >> "$GITHUB_ENV"
-      - name: Prepare a Linux system
-        timeout-minutes: 12
-        shell: pwsh
-        run: |
-          "[wsl2]`nlocalhostForwarding=${{ matrix.forwarding }}" | Set-Content "$env:USERPROFILE\.wslconfig"
-          ./desktop/e2e/linux.ps1
-      - name: Walk through the installed app
-        # A walk takes about 4 minutes. One that hangs must not hold a change or a release for the whole job's time.
-        timeout-minutes: 15
-        working-directory: desktop
-        shell: bash
-        env: { WALK_MODEL: "yes" }
-        run: node e2e/walk.mjs ../release/desktop/${{ matrix.app == 'store' && 'Catervas-Store-*.appx' || 'Catervas-Setup-*.exe' }}
-      - name: What the stand-in model was asked
-        if: always()
-        shell: bash
-        run: MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u root --exec tail -n 40 /opt/walk/model.log
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "walk-windows-${{ matrix.app }}-${{ matrix.forwarding }}", path: desktop/e2e/shots, if-no-files-found: warn }
+        # Its name keeps it out of the files of a release (release.yml).
+        with: { name: next-installer, path: "release/next/Catervas-Setup-99.0.0.exe", retention-days: 1, compression-level: 0, overwrite: true }
 
-  # A person with no Linux in Windows yet, who opens the installer and sees its window. The walk above installs in silence.
-  first-day:
-    needs: windows
-    if: ${{ !cancelled() }}
+  # Builds the package for the Microsoft Store. Then Microsoft's own check of a package, which its Store runs too before
+  # a person sees the app: here the one test that takes 2 of its 3 minutes, and in "store-check" all of the others.
+  store:
+    needs: [changes, runtime]
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -195,30 +237,95 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
       - uses: actions/download-artifact@v4
-        with: { name: Catervas-Setup, path: installer }
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+        with: { name: runtime-linux-x64, path: release }
+      - run: pnpm install --frozen-lockfile
         working-directory: desktop
-      - name: The first day, from the installer to the removal
+      - run: node scripts/build.mjs
         working-directory: desktop
-        shell: bash
-        timeout-minutes: 15
-        run: node e2e/first-day.mjs ../installer/Catervas-Setup-*.exe
+      - name: The package for the Microsoft Store
+        working-directory: desktop
+        run: node scripts/store.mjs
+        # From the page "Product identity" of Partner Center. Without them, the package is good for a test only.
+        env:
+          STORE_IDENTITY: ${{ vars.STORE_IDENTITY }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
+      - uses: actions/upload-artifact@v4
+        # Its name keeps it out of the files of a release (release.yml), where nobody can open it without a signature.
+        with: { name: Store-package, path: "release/desktop/Catervas-Store-*.appx", retention-days: 14, compression-level: 0, overwrite: true }
+      - shell: pwsh
+        run: ./desktop/e2e/certify.ps1 (Get-ChildItem release/desktop/Catervas-Store-*.appx).FullName -part slow
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: first-day, path: desktop/e2e/shots, if-no-files-found: warn }
+        with: { name: store-check-slow, path: store-check.*, if-no-files-found: warn, overwrite: true }
 
-  # Microsoft's own check of a package, which its Store runs too before a person sees the app.
   store-check:
-    needs: windows
-    if: ${{ !cancelled() }}
+    needs: [changes, runtime]
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-2025
     timeout-minutes: 30
+    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/wait-for-artifact.mjs Store-package store
       - uses: actions/download-artifact@v4
         with: { name: Store-package, path: package }
       - shell: pwsh
-        run: ./desktop/e2e/certify.ps1 (Get-ChildItem package/*.appx).FullName
+        run: ./desktop/e2e/certify.ps1 (Get-ChildItem package/*.appx).FullName -part rest
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: store-check, path: store-check.*, if-no-files-found: warn }
+        with: { name: store-check, path: store-check.*, if-no-files-found: warn, overwrite: true }
+
+  # Windows computers: one as most are, and one where Windows does not carry its browser's connections into Linux
+  # (localhostForwarding=false), so that the app must do it.
+  windows:
+    needs: [changes, runtime]
+    if: needs.changes.outputs.desktop == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: installer, forwarding: "true" }
+          - { app: installer, forwarding: "false" }
+          # The package for the Microsoft Store, which Windows keeps apart from the rest of the computer.
+          - { app: store, forwarding: "true" }
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: desktop
+      - name: Prepare a Linux system
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          "[wsl2]`nlocalhostForwarding=${{ matrix.forwarding }}" | Set-Content "$env:USERPROFILE\.wslconfig"
+          ./desktop/e2e/linux.ps1
+      - run: node scripts/wait-for-artifact.mjs ${{ matrix.app == 'store' && 'Store-package store' || 'Catervas-Setup installer' }}
+      - uses: actions/download-artifact@v4
+        with: { name: "${{ matrix.app == 'store' && 'Store-package' || 'Catervas-Setup' }}", path: app }
+      - if: matrix.app == 'installer' && matrix.forwarding == 'true'
+        run: node scripts/wait-for-artifact.mjs next-installer next-installer
+      - if: matrix.app == 'installer' && matrix.forwarding == 'true'
+        uses: actions/download-artifact@v4
+        with: { name: next-installer, path: next }
+      - name: Walk through the installed app
+        # A walk takes about 2 minutes. One that hangs must not hold a change or a release for the whole job's time.
+        timeout-minutes: 15
+        working-directory: desktop
+        shell: bash
+        env:
+          WALK_MODEL: "yes"
+          WALK_NEXT: ${{ matrix.app == 'installer' && matrix.forwarding == 'true' && '../next/Catervas-Setup-99.0.0.exe' || '' }}
+        run: node e2e/walk.mjs ../app/Catervas-*
+      - name: What the stand-in model was asked
+        if: always()
+        shell: bash
+        run: MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u root --exec tail -n 40 /opt/walk/model.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "walk-windows-${{ matrix.app }}-${{ matrix.forwarding }}", path: desktop/e2e/shots, if-no-files-found: warn, overwrite: true }

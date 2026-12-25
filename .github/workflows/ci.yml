@@ -9,43 +9,28 @@ on:
   workflow_call:
     inputs:
       desktop: { type: boolean, default: false }
+permissions:
+  contents: read
+  # The jobs of the desktop app look for each other's files.
+  actions: read
+env:
+  # A download that stands still is asked for again after 15 seconds. pnpm's own limit is a minute, and one such
+  # download once made a check of 1 minute take 4.
+  npm_config_fetch_timeout: "15000"
 # A new push to a pull request stops the run still going for its older commit, which nobody reads any more. Runs on
 # development and main always finish so each merge has a test result.
 concurrency:
   group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Whether this change can reach the desktop app. Only then the app is built and walked through, which takes the longest.
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      desktop: ${{ steps.look.outputs.desktop }}
-    steps:
-      - uses: actions/checkout@v4
-        # The merge of the pull request and the commit before it, which is all that the comparison needs.
-        with: { fetch-depth: 2 }
-      - id: look
-        env:
-          EVENT: ${{ github.event_name }}
-          ASKED: ${{ inputs.desktop }}
-        run: |
-          desktop=false
-          if [ "$ASKED" = true ] || [ "$EVENT" = workflow_dispatch ]; then desktop=true
-          elif [ "$EVENT" = pull_request ]; then
-            # When the comparison fails, the app is tested.
-            changed=$(git diff --name-only HEAD^1 HEAD) || changed="desktop/"
-            if echo "$changed" | grep -qE '^(desktop/|scripts/runtime/|scripts/old-data/|packages/|pnpm-lock\.yaml$|package\.json$|\.github/workflows/(ci|desktop)\.yml$)'; then desktop=true; fi
-          fi
-          echo "The desktop app is tested: $desktop"
-          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+  # The desktop app for Windows and the Mac. It looks by itself whether this change can reach the app (desktop.yml).
   desktop:
-    needs: changes
-    if: needs.changes.outputs.desktop == 'true'
     uses: ./.github/workflows/desktop.yml
-  # The Node tests, divided into four parts that run at the same time, each on its own GitHub computer. On one
-  # computer they run one file at a time (fileParallelism: false in vitest.config.ts), because they share its Docker
-  # and its ports, and the 241 files took about 12.5 of the run's 14 minutes. Each computer here has its own Docker,
-  # so the parts cannot disturb each other. Vitest decides which files go into which part.
+    with:
+      always: ${{ inputs.desktop == true }}
+  # The Node tests, divided into four parts of the same length (vitest.sequencer.ts), each on its own GitHub computer.
+  # Each computer has four cores and runs four files at a time, every one with ports of its own (vitest.setup.ts). On a
+  # person's computer they run one file at a time.
   node-tests:
     name: node tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
@@ -67,6 +52,7 @@ jobs:
       - run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
         env:
           CATERVAS_REQUIRE_DOCKER: "1"
+          CATERVAS_TEST_WORKERS: "4"
   # Everything else that `pnpm test` and the old single job did, once, beside the Node tests.
   other-checks:
     runs-on: ubuntu-latest
@@ -79,10 +65,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      # Builds the public website, which also fails on any broken link between its pages.
-      - run: pnpm --filter @catervas/site build
-      # Installs the finished package into an empty folder and runs an agent from it.
-      - run: node scripts/check-package.mjs
+      # The first builds the public website, which also fails on any broken link between its pages. The second installs
+      # the finished package into an empty folder and runs an agent from it.
+      - run: node scripts/together.mjs "pnpm --filter @catervas/site build" "node scripts/check-package.mjs"
   # Updates as a person does them: from the newest release to this code, to a good next one, and to a broken one, after
   # which Catervas must go back by itself with all of the person's work.
   updates:
@@ -119,11 +104,7 @@ jobs:
       - run: pnpm build
       - run: pnpm install --frozen-lockfile
         working-directory: mobile
-      - run: pnpm typecheck
-        working-directory: mobile
-      - run: pnpm test
-        working-directory: mobile
-      - run: pnpm bundle:phones
+      - run: node ../scripts/together.mjs "pnpm typecheck" "pnpm test" "pnpm bundle:phones"
         working-directory: mobile
   # A walk through the app's web build against a real daemon, in a browser of a phone's size.
   phone-walk:
@@ -143,9 +124,8 @@ jobs:
       - run: pnpm build
       - run: pnpm install --frozen-lockfile
         working-directory: mobile
-      - run: pnpm bundle:web
-        working-directory: mobile
-      - run: pnpm exec playwright install --with-deps chromium
+      # GitHub's computers have what a browser needs of the system, because they come with one.
+      - run: node ../scripts/together.mjs "pnpm bundle:web" "pnpm exec playwright install --only-shell chromium"
         working-directory: mobile
       - run: pnpm walk
         working-directory: mobile
@@ -229,7 +209,7 @@ jobs:
   # when every part above passed. It runs even when one of them failed or was skipped, because GitHub counts a
   # skipped required check as passed.
   test:
-    needs: [node-tests, other-checks, updates, from-source-on-mac, from-source-on-ubuntu, phone-app, phone-walk, changes, desktop]
+    needs: [node-tests, other-checks, updates, from-source-on-mac, from-source-on-ubuntu, phone-app, phone-walk, desktop]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -242,10 +222,9 @@ jobs:
           UBUNTU: ${{ needs.from-source-on-ubuntu.result }}
           PHONE_APP: ${{ needs.phone-app.result }}
           PHONE_WALK: ${{ needs.phone-walk.result }}
-          DESKTOP_WANTED: ${{ needs.changes.outputs.desktop }}
           DESKTOP: ${{ needs.desktop.result }}
         run: |
           echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. Updates: $UPDATES. From source on a Mac: $MAC. From source on a clean Ubuntu: $UBUNTU. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK. Desktop app: $DESKTOP."
           [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$UPDATES" = success ] && [ "$MAC" = success ] && [ "$UBUNTU" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]
-          # Skipped is good only where the change cannot reach the desktop app, which the first job said in so many words.
-          [ "$DESKTOP" = success ] || { [ "$DESKTOP" = skipped ] && [ "$DESKTOP_WANTED" = false ]; }
+          # Its own first job decides whether the change can reach the app. It then succeeds with the other jobs left out.
+          [ "$DESKTOP" = success ]
