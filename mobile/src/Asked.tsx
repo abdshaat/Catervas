@@ -1,15 +1,13 @@
-import { useRouter } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { phone } from "./app";
 import { Markdown } from "./MarkdownText";
-import { useOlder } from "./Older";
 import { usePart } from "./phone";
 import { FONT, useColours } from "./theme";
 import { Button, Dot, Words } from "./ui";
-import { answered, answeredWords, isPlan, onlyOnComputer, orderedOptions, saidWords } from "./words";
+import { answered, answeredWords, isPlan, orderedOptions, saidWords } from "./words";
 
 /** The card of something that waits on the person, with the thread it belongs to at its top where that is not on the screen. */
 export function AskCard({ head, children }: { head?: ReactNode; children: ReactNode }) {
@@ -99,10 +97,6 @@ export function Questions({ agentId, sessionId, id, questions, onSaid }: { agent
   const colours = useColours();
   const [answers, setAnswers] = useState<ChatAnswer[]>(() => questions.map(() => NOTHING));
   const [busy, setBusy] = useState(false);
-  const router = useRouter();
-  const older = useOlder();
-  const group = usePart(phone, (state) => state.agents.find((each) => each.id === agentId)?.groupId ?? null);
-  const signedIn = usePart(phone, (state) => (group ? state.services[group] : undefined)?.find((each) => each.name === questions[0]?.connector?.name)?.state === "connected");
   const change = (index: number, answer: ChatAnswer) => setAnswers((have) => have.map((each, at) => (at === index ? answer : each)));
   const send = async () => {
     setBusy(true);
@@ -110,48 +104,6 @@ export function Questions({ agentId, sessionId, id, questions, onSaid }: { agent
     if (await phone.answer(agentId, sessionId, id, given)) onSaid?.(answeredWords(given), false);
     setBusy(false);
   };
-  const service = questions[0]?.connector;
-  // A service of the workspace can be signed in to here. One that a single agent holds is signed in to on the computer.
-  if (onlyOnComputer(questions) && service && (service.workspace || service.add) && group && !older) {
-    const say = async (choice: string) => {
-      setBusy(true);
-      if (await phone.answer(agentId, sessionId, id, [{ picked: [choice], own: null }])) onSaid?.(`${service.title}: ${choice}`, false);
-      setBusy(false);
-    };
-    const [done = "I signed in", later = "Not now"] = questions[0]!.choices;
-    return (
-      <View style={{ gap: 6 }}>
-        <Asks>Asks you</Asks>
-        <Words size={17} bold>
-          {questions[0]!.question}
-        </Words>
-        <Button kind={signedIn ? "plain" : "primary"} onPress={() => router.push({ pathname: "/service/[name]", params: { name: service.name, title: service.title, group } })} style={{ marginTop: 10 }}>
-          {signedIn ? `${service.title} is connected` : `Sign in to ${service.title}`}
-        </Button>
-        <View style={{ flexDirection: "row", gap: 8, marginTop: 2 }}>
-          <Button kind={signedIn ? "primary" : "plain"} disabled={busy} onPress={() => void say(done)} style={{ flex: 1 }}>
-            {done}
-          </Button>
-          <Button disabled={busy} onPress={() => void say(later)} style={{ flex: 1 }}>
-            {later}
-          </Button>
-        </View>
-      </View>
-    );
-  }
-  if (onlyOnComputer(questions)) {
-    return (
-      <View style={{ gap: 6 }}>
-        <Asks>Asks you</Asks>
-        <Words size={17} bold>
-          {questions[0]!.question}
-        </Words>
-        <Words size={15} tone="ink2">
-          Sign in on your computer. The sign-in page must come back to it.
-        </Words>
-      </View>
-    );
-  }
   return (
     <View>
       <Asks>Asks you</Asks>

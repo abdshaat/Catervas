@@ -59,12 +59,16 @@ describe("what Codex is started with", () => {
   const connectors = new ChatGptConnectors({ hostSetting: () => JSON.stringify(saved), setHostSetting() {}, plan: () => null, read: () => Promise.reject(new Error()), useSource() {}, changed() {}, restart() {}, elsewhere: () => [], accountOf: () => null });
 
   it("names what is on, switches the rest off, and gives a second plan nothing of the first one", () => {
+    // The first line keeps the sign-ins of the services an agent connects itself in its own folder. Codex otherwise puts
+    // them in the computer's keychain by name and address alone, where agents of two workspaces share one account.
+    const apart = 'mcp_oauth_credentials_store="file"';
     expect(connectors.overrides("a", "one", "codex-cli 0.177.4")).toEqual([
+      apart,
       "features.apps=true",
       'apps={"_default"={enabled=false},"gmail"={enabled=true},"notion"={enabled=false}}',
       'plugins={"_default"={enabled=false},"odd \\"name\\"@m"={enabled=false}}',
     ]);
-    const nothing = ["features.apps=false", 'apps={"_default"={enabled=false}}', 'plugins={"_default"={enabled=false}}'];
+    const nothing = [apart, "features.apps=false", 'apps={"_default"={enabled=false}}', 'plugins={"_default"={enabled=false}}'];
     expect(connectors.overrides("a", "two", null)).toEqual(nothing);
     expect(connectors.overrides("a", null, "codex-cli 0.163.0")).toEqual(nothing);
   });

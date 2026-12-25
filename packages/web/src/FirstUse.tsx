@@ -25,7 +25,6 @@ import {
 } from "./firstUseLogic";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, LogoLockup } from "./ui";
-import { openDirectory } from "./Directory";
 import { suggestedWhere } from "./where";
 import { workspacePrograms } from "./workspaceProgramLogic";
 
@@ -629,9 +628,6 @@ function go(action: StepAction): void {
       return;
     case "open-page":
       store.showItem(action.groupId, action.itemId);
-      return;
-    case "library":
-      openDirectory();
       return;
     case "workspace":
       store.showGroup(action.groupId, action.tab);

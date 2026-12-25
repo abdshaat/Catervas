@@ -38,7 +38,7 @@ export interface ExportSource {
   pages: { id: string; name: string; path: string; emoji: string | null; parentId: string | null; markdown: string; versions: { number: number; madeAt: number; madeBy: string | null; name: string; markdown: string }[] }[];
   /** Every thread of the workspace's agents with its requests (threads, 19 December 2026; before, the board). */
   threads: ExportThread[];
-  jobs: { id: string; name: string; on: boolean; wakes: string; runsAs: string | null; effort: string; model: string | null; connectors: string[]; skills: string[]; loop: boolean; steps: unknown[] }[];
+  jobs: { id: string; name: string; on: boolean; wakes: string; runsAs: string | null; effort: string; model: string | null; skills: string[]; loop: boolean; steps: unknown[] }[];
   /** Each file with its size in bytes, as the database lists it, and a way to read its bytes when they are needed. */
   files: { id: string; name: string; type: string; size: number; bytes: () => Promise<Uint8Array> }[];
   people: { name: string; email: string | null; role: string }[];
@@ -98,7 +98,6 @@ export function exportSourceOf(parts: ExportParts, groupId: string, name: string
         runsAs: summary.agent?.name ?? null,
         effort: summary.effort,
         model: summary.model,
-        connectors: summary.connectors,
         skills: summary.skills,
         loop: job.loop !== null,
         steps: describeWorkflow(job.workflow).steps,

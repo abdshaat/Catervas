@@ -35,7 +35,7 @@ const OWNERS: readonly [RegExp, string][] = [
   [/guide/, "Context center"],
   [/design_system/, "Design System"],
   // What an agent made for other agents, on the shelf of the machine (owner, 23 December 2026).
-  [/skill/, "Skills & Connectors"],
+  [/skill/, "Skills"],
   [/goal/, "Goal"],
   [/run_context|run_status|evidence|deliver_run|_repair|_improvement|_deployment|_recovery/, "Software factory"],
   [/job|loop|finish_step/, "Jobs"],

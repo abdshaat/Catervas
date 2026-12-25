@@ -282,8 +282,8 @@ export const AgentEvent = z.discriminatedUnion("type", [
     name: z.string().nullable(),
   }),
   /**
-   * Catervas refused a connector tool call because the person set its category to Denied. The person sees one
-   * quiet line saying so; the agent is told in the tool's answer.
+   * Catervas refused a tool call of one of its own connectors because the person set its category to Denied. Those
+   * connectors left on 25 December 2026, so this is only in conversations from before. The person sees one quiet line.
    */
   z.object({
     type: z.literal("access.refused"),

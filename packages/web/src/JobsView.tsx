@@ -16,8 +16,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AgentView, GroupView, JobAccessNeed, JobDetail, JobRunEntry, JobSummary } from "@catervas/daemon";
-import { accessNeedWords } from "./connectorAccessLogic";
+import type { AgentView, GroupView, JobDetail, JobRunEntry, JobSummary } from "@catervas/daemon";
 import { firstRunner } from "./newJobChatLogic";
 import {
   addStep,
@@ -239,7 +238,6 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
         runner: draft.runner,
         effort: draft.effort,
         model: draft.model,
-        connectors: draft.connectors,
         skills: draft.skills,
         ...(detail && { version: detail.version }),
       });
@@ -305,11 +303,10 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
         />
       </label>
       )}
-      {detail?.agent && detail.accessNeeds.length > 0 && <AccessNeeds agentId={detail.agent.id} needs={detail.accessNeeds} />}
       <WakesUp draft={draft} onChange={update} problems={problems.wake} inWorkspace={owner.kind === "group"} groupId={owner.kind === "group" ? owner.id : null} />
       {codeOnlyDraft(draft) ? (
         // A job made only of code steps calls no AI model, so the model's settings mean nothing for it.
-        <p className="text-[12px] text-ink-2">This job only runs code, so it uses no AI model, effort or connectors. It runs even when no model credit is left.</p>
+        <p className="text-[12px] text-ink-2">This job only runs code, so it uses no AI model, effort or skills. It runs even when no model credit is left.</p>
       ) : (
       <>
       <div className="space-y-1">
@@ -343,9 +340,7 @@ function JobEditor({ owner, agents, jobId }: { owner: JobsOwner; agents: AgentVi
         draft={draft}
         update={update}
         detail={detail}
-        jobId={jobId}
         runner={owner.kind === "agent" ? agents.find((agent) => agent.id === owner.id) : runner}
-        onDetail={setDetail}
       />
       </>
       )}
@@ -1225,26 +1220,6 @@ export function JobsComingUp({ jobs, limit = 5, showOwner = true }: { jobs: List
         );
       })}
       {jobs.length > limit && <li className="border-t border-line px-4 py-2 text-[12px] text-ink-3">{jobs.length - limit} more</li>}
-    </ul>
-  );
-}
-
-/**
- * Under the agent that runs a job, a line for each category of a connector its runs had to ask about and that is
- * still at Ask, with a link to the level (the screen design of levels of access, section "Jobs"). Catervas writes
- * it after the first run that asked, and it goes once the level is no longer Ask.
- */
-function AccessNeeds({ agentId, needs }: { agentId: string; needs: JobAccessNeed[] }) {
-  return (
-    <ul className="space-y-1" aria-label="Levels of access this job waits on">
-      {needs.map((need) => (
-        <li key={`${need.connector}/${need.category}`} className="text-[12px] text-wait-ink">
-          {accessNeedWords(need)}{" "}
-          <button type="button" className="font-medium underline underline-offset-2" onClick={() => store.openSettings(agentId, "access")}>
-            Change the level
-          </button>
-        </li>
-      ))}
     </ul>
   );
 }

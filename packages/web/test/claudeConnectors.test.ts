@@ -10,11 +10,12 @@ import { CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, ownAccountWay, planW
 import { claudeLogo, connectorId } from "../src/claudeLogo";
 import { POPULAR_CONNECTORS } from "../src/claudePopular";
 import { ConnectModel } from "../src/ConnectModel";
+import { connectMessage } from "../src/connectService";
 import { placeAt } from "../src/address";
 import { store } from "../src/store";
 
 /** The tab Claude Connectors of an agent on Claude Code (owner, 22 December 2026). */
-const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, connectors: [], claudeConnectors: true, state: "running" } as unknown as AgentView;
+const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, claudeConnectors: true, state: "running" } as unknown as AgentView;
 const base: ClaudeConnectorsView = { account: null, connectors: [], checkedAt: null, checking: false, signingIn: null, problem: null, justAdded: [], nothingNew: false, otherKey: false, limitedUntil: null };
 type Row = ClaudeConnectorsView["connectors"][number];
 const row = (name: string, more: Partial<Row> = {}): Row => ({ id: `srv_${name}`, name, service: name, address: null, state: "ready", on: false, usedBy: null, ...more });
@@ -26,8 +27,8 @@ const draw = (view: Partial<ClaudeConnectorsView> | null) => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("the tab", () => {
-  it("sits beside Connectors, only for an agent whose program can use a Claude account", () => {
-    expect(agentTabsFor({ group: null, claudeConnectors: true }).slice(0, 4)).toEqual(["chat", "connectors", "claude-connectors", "skills"]);
+  it("sits beside the chat, only for an agent whose program can use a Claude account", () => {
+    expect(agentTabsFor({ group: null, claudeConnectors: true }).slice(0, 3)).toEqual(["chat", "claude-connectors", "skills"]);
     expect(agentTabsFor({ group: null })).not.toContain("claude-connectors");
     expect(AGENT_TAB_LABELS["claude-connectors"]).toBe("Claude Connectors");
   });
@@ -80,8 +81,8 @@ describe("after the sign-in", () => {
     expect(draw({ account, connectors, limitedUntil: Date.now() + 60_000 })).toContain("at its limit until");
   });
 
-  it("says that Catervas's levels of access do not cover these connectors", () => {
-    expect(draw({ account, connectors })).toContain("levels of access");
+  it("says that Claude Code asks before it uses one", () => {
+    expect(draw({ account, connectors })).toContain("Claude Code asks you before it uses one of these connectors");
   });
 
   it("names what was just switched on, and what to do with an empty account", () => {
@@ -92,7 +93,6 @@ describe("after the sign-in", () => {
 
 describe("a connection that another workspace has", () => {
   const usedBy = { agent: "Leo", workspace: "Client one" };
-  const catalog = [{ title: "Notion" }];
 
   it("has no switch, says who has it, and offers an account of this workspace's own", () => {
     const html = draw({ account, connectors: [row("Gmail", { usedBy })] });
@@ -166,12 +166,15 @@ describe("a connection that another workspace has", () => {
     expect(draw({ account, connectors: [row("Gmail", { usedBy })] })).not.toContain("Nothing new came");
   });
 
-  it("is replaced by a connector of Catervas's own where Claude holds only one account of the service", () => {
-    const way = (name: string) => ownAccountWay({ name, accounts: [row(name, { usedBy })] }, catalog);
+  it("is replaced by a connection that the agent makes itself where Claude holds only one account of the service", () => {
+    const way = (name: string) => ownAccountWay({ name, accounts: [row(name, { usedBy })] });
     expect(["Gmail", "Google Drive", "Google Calendar"].map(way)).toEqual(["claude", "claude", "claude"]);
-    expect(way("Notion")).toBe("catervas");
-    expect(way("HubSpot")).toBe("none");
-    expect(ownAccountWay({ name: "Gmail", accounts: [row("Gmail", { usedBy }), row("Gmail 1f2e3d4c", { service: "Gmail" })] }, catalog)).toBeNull();
+    expect(["Notion", "HubSpot"].map(way)).toEqual(["agent", "agent"]);
+    const html = draw({ account, connectors: [row("Notion", { usedBy })] });
+    expect(html).toContain('aria-label="Ask Rosa to connect another Notion account"');
+    expect(html).toContain("Rosa can connect another account itself, for this workspace alone.");
+    expect(connectMessage("Notion", "Shop")).toMatch(/^Connect Notion with my account for Shop\. Use your own MCP connection/);
+    expect(ownAccountWay({ name: "Gmail", accounts: [row("Gmail", { usedBy }), row("Gmail 1f2e3d4c", { service: "Gmail" })] })).toBeNull();
     expect(usedByWords({ agent: "Leo", workspace: null })).toBe("Used by Leo");
   });
 });

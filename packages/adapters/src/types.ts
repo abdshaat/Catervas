@@ -1,5 +1,5 @@
-import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, McpServerSpec, ModelSourceKind, SignInMethod, SteerOutcome } from "@catervas/core";
-import type { ContextSummary, ImportedConnector } from "./context.js";
+import type { AutomaticMessage, AgentEvent, AgentPaths, AgentSpec, HarnessOption, ModelSourceKind, SignInMethod, SteerOutcome } from "@catervas/core";
+import type { ContextSummary } from "./context.js";
 
 /**
  * Stands for "the Node.js program" in a launch command. Where that program is
@@ -291,7 +291,7 @@ export interface HarnessAdapter {
   /** The user's own existing setup of this harness, which a new agent can be given a copy of. */
   context?: {
     inspect(host: HostInfo): ContextSummary;
-    import(host: HostInfo, paths: AgentPaths): ImportedConnector[];
+    import(host: HostInfo, paths: AgentPaths): void;
   };
 }
 
@@ -308,10 +308,8 @@ export interface HarnessConnection {
   newSession(
     cwd: string,
     settings: Record<string, string>,
-    /** Catervas's own id for the conversation, given to its connectors in place of `CONVERSATION_PLACEHOLDER`. */
+    /** Catervas's own id for the conversation, given to Catervas's own tools in place of `CONVERSATION_PLACEHOLDER`. */
     conversation?: string,
-    /** Connectors this conversation alone is given, on top of the agent's, such as a job's own. */
-    extraServers?: McpServerSpec[],
   ): Promise<{ sessionId: string; options: HarnessOption[] }>;
   /** Whether the harness can pick up a conversation from before it was restarted. */
   canResume(): boolean;
@@ -321,7 +319,6 @@ export interface HarnessConnection {
     cwd: string,
     settings: Record<string, string>,
     conversation?: string,
-    extraServers?: McpServerSpec[],
     /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */
     force?: readonly string[],
   ): Promise<{ sessionId: string; options: HarnessOption[] }>;

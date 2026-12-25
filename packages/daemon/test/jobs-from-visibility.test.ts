@@ -120,7 +120,7 @@ describe("the jobs Visibility owned, after it left", () => {
       const answer = await call("tools/call", { name: "read_visibility", arguments: {} });
       expect(answer.isError).toBe(true);
       expect(answer.content[0].text).toContain("Visibility left Catervas");
-      expect(answer.content[0].text).toContain("Google Search Console connector");
+      expect(answer.content[0].text).toContain("export from Google Search Console");
     } finally {
       await client.destroyAll();
       await client.daemon.close();

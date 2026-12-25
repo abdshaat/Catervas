@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The window of the desktop app has no tabs. It takes each address that the dashboard "opens" and hands it to the
 // person's own browser, and it never opens "about:blank".
-const agent = { id: "a", name: "Alex", state: "running", group: { id: "g" }, connectors: [{ name: "linear", signedIn: false }] };
 const page = "https://linear.app/oauth/authorize?state=1";
 let opened: string[];
 let moved: string[];
@@ -21,13 +20,11 @@ function browser(userAgent: string) {
     location: { set href(address: string) { moved.push(address); } },
   });
   vi.stubGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
-  vi.stubGlobal("fetch", async () => Response.json({ url: page }));
 }
 async function signIn() {
   vi.resetModules();
-  const { store } = await import("../src/store");
-  Object.assign(store.snapshot(), { agents: [agent], connectors: [], ownApps: [] });
-  await store.signIn("a", "linear");
+  const { newSignInTab, showSignInPage } = await import("../src/desktopApp");
+  showSignInPage(newSignInTab(), page);
 }
 beforeEach(() => void vi.resetModules());
 afterEach(() => vi.unstubAllGlobals());

@@ -1,5 +1,5 @@
 import type { ChatQuestion, FirstReader, ModelPicks, WorkspaceColour } from "@catervas/core";
-import type { WaitingItem, AgentSpec, ConnectorConfig, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption, McpServerSpec } from "@catervas/core";
+import type { WaitingItem, AgentSpec, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption } from "@catervas/core";
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
 import type { DeletedPage, WorkspaceItemSummary } from "./items.js";
@@ -8,15 +8,6 @@ import type { RunnerClient } from "./runner-client.js";
 
 // What the three parts of the manager share: the agent part in manager.ts, the workspace part in
 // manager-workspaces.ts and the views that web calls are sent, in manager-views.ts.
-
-/**
- * Where one secret value of a connector is kept in the vault. The holder is the
- * agent the connector belongs to, or the group whose agents share it; a group's
- * id is used exactly as an agent's id is.
- */
-export function secretKey(holderId: string, connector: string, name: string): string {
-  return `agent/${holderId}/connector/${connector}/secret/${name}`;
-}
 
 export function isGroupId(id: string): boolean {
   return id.startsWith("grp_");
@@ -27,32 +18,19 @@ export function harnessKeyKey(agentId: string): string {
 }
 
 /**
- * Whoever holds a set of connections: one agent, or a group of agents that
- * share them.
+ * Whoever holds a set of skills and a GitHub account: one agent, or a group of
+ * agents that share them.
  */
 export interface Holder {
   id: string;
   name: string;
-  connectors: ConnectorConfig[];
   skills: string[];
   github: AgentSpec["github"];
   /** The folder with the holder's own copies of its skills. */
   skillsDir: string;
   /** Save a change to what it holds, and tell the dashboard. */
-  save(patch: { connectors?: ConnectorConfig[]; skills?: string[] }): void;
+  save(patch: { skills?: string[] }): void;
 }
-
-/** A connector as the dashboard sees it. */
-export type ConnectorView = ConnectorConfig & {
-  /** For a connector with a browser sign-in: whether this agent is signed in. Otherwise null. */
-  signedIn: boolean | null;
-  /** True when Google ended the sign-in by itself, as it does after seven days while its app is in its test state. */
-  signInLapsed: boolean;
-  /** True when the agent has it from its group. It is then changed on the group's page. */
-  inherited: boolean;
-  /** Names of the keys this connector needs that the agent has not been given yet. */
-  missing: string[];
-};
 
 /** A group as the dashboard sees it. Secret values are never included. */
 export interface GroupView {
@@ -64,8 +42,6 @@ export interface GroupView {
   logo: string | null;
   /** Its colour, shown on its tile and on the tufts of its agents' Cato. */
   colour: WorkspaceColour;
-  /** The connectors every agent in the group uses, with one set of keys and sign-ins. */
-  connectors: ConnectorView[];
   skills: string[];
   /** The GitHub account every agent in the group acts as, if any. */
   github: GitHubAccount | null;
@@ -129,12 +105,6 @@ export interface AgentView {
   jobsOnly: boolean;
   /** The group this agent is in, if any. */
   group: { id: string; name: string } | null;
-  /**
-   * The connectors this agent can use: its own, and those it has from its
-   * group. Where both have one of the same name, only the agent's own is here.
-   * Secret values are never included.
-   */
-  connectors: ConnectorView[];
   /** Set where the agent can use the connectors of the person's own Claude account: its tab Claude Connectors. */
   claudeConnectors?: true;
   /** Set where the agent can use the connectors and skills of the person's own ChatGPT account: its tab ChatGPT Connectors. */
@@ -312,10 +282,9 @@ export interface Live {
   lastToolCall: Map<string, number>;
 }
 
-/** Everything an agent can use: its own connections, and what it has from its workspace. */
+/** Everything an agent can use: its own skills and GitHub account, and what it has from its workspace. */
 export type AgentUses = {
   group: GroupSpec | null;
-  connectors: { config: ConnectorConfig; holderId: string; inherited: boolean }[];
   skills: { name: string; dir: string; inherited: boolean }[];
   /**
    * The GitHub account it acts as. `repositories` is the workspace's choice of repositories when the account is the

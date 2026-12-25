@@ -5,12 +5,12 @@
 export interface HostOffers {
   /** Making and running agents, with their harnesses, toolchains, runtimes and saved harness accounts. */
   agents: boolean;
-  /** This Catervas's own shelf of connectors and skills, and the catalogs to add from. */
+  /** This Catervas's own shelf of skills, and the catalog to add from. */
   shelf: boolean;
   /** Personal Gmail and Outlook accounts, managed by this service. */
   personalMail: boolean;
   /**
-   * The Ecosystems section of "Connectors and skills": ready-made bundles of connectors and skills given to an
+   * The Ecosystems section of "Catervas Skills": ready-made bundles of skills given to an
    * agent in one step. A host that offers it without the shelf shows that page with this section only.
    */
   ecosystems: boolean;
@@ -46,8 +46,6 @@ export interface HostOffers {
    * the close of the workspace with its agents and sign-ins, on the workspace's Shared access tab.
    */
   handover: boolean;
-  /** Levels of access to connectors: Denied, Ask or Always allow for each category of a connector's tools. */
-  connectorAccess: boolean;
   /**
    * The Design System under Apps: the look and the voice of a workspace's project, with live previews of what its
    * agent makes.
@@ -66,11 +64,7 @@ export interface HostOffers {
   modelCenter: boolean;
   /** A new workspace made with its own agent, named after it, and a page called "Welcome". */
   workspaceStarter: boolean;
-  /**
-   * Apps of the person's own with Microsoft, Google, Slack and GitHub, which they register by numbered steps the
-   * dashboard shows when they first press a sign-in button. A Catervas on a person's own machine carries no app of
-   * its own with those services.
-   */
+  /** An app of the person's own with GitHub, which they register by numbered steps the dashboard shows. */
   ownApps: boolean;
   /**
    * A notice when a newer release of Catervas exists, with its release note and the command that installs it.
@@ -94,7 +88,6 @@ export const EVERYTHING_OFFERED: HostOffers = {
   activity: true,
   exports: true,
   handover: true,
-  connectorAccess: true,
   designSystem: true,
   firstUse: true,
   settings: true,

@@ -5,7 +5,7 @@ import { useEffect, useId, useRef } from "react";
 import { AccountMark, JustAdded, Note, PopularConnectors, Problem, SomeLogos, Steps } from "./AccountConnectors";
 import { ServiceLogo } from "./Catalog";
 import { ClaudeSignInButton, ClaudeSignInWaiting, Spinner } from "./ClaudeSignIn";
-import { wantAgentTab } from "./agentTabs";
+import { connectMessage } from "./connectService";
 import { CLAUDE_CONNECTORS_PAGE, CLAUDE_DIRECTORY_PAGE, connectPage, endsSoonWords, ownAccountWay, planWords, popularLeft, restEndWords, servicesOf, usedByWords, type Service } from "./claudeConnectorsLogic";
 import { claudeLogo } from "./claudeLogo";
 import { POPULAR_CONNECTORS } from "./claudePopular";
@@ -114,7 +114,6 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
   const services = servicesOf(view.connectors);
   const on = view.connectors.filter((each) => each.on).length;
   const popular = popularLeft(services);
-  const { catalog } = useCatervas();
   const headingId = useId();
   return (
     <>
@@ -192,7 +191,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
         ) : (
           <ul className="panel divide-y divide-line">
             {services.map((service) => (
-              <ServiceRow key={service.name} agent={agent} service={service} way={ownAccountWay(service, catalog)} onChoose={onChoose} />
+              <ServiceRow key={service.name} agent={agent} service={service} way={ownAccountWay(service)} onChoose={onChoose} />
             ))}
           </ul>
         )}
@@ -219,7 +218,7 @@ function SignedIn({ agent, view, account, onChoose }: { agent: AgentView; view: 
         )}
         {services.some((each) => each.name === "Gmail") && <Note>To show the address of a Gmail account, Catervas looks at one conversation with a sent email. It keeps only the address of the sender.</Note>}
         <Note>
-          Catervas's levels of access do not cover these connectors. Claude Code asks you before it uses one, unless {agent.name}'s mode or approvals let it act alone.
+          Claude Code asks you before it uses one of these connectors, unless {agent.name}'s mode or approvals let it act alone.
         </Note>
       </div>
     </>
@@ -256,9 +255,9 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
             Connect another account <ExternalLink size={12} aria-hidden />
           </Button>
         )}
-        {way === "catervas" && (
-          <Button dense onClick={() => wantAgentTab("connectors")} aria-label={`Connect another ${name} account in Catervas`}>
-            Connect in Catervas
+        {way === "agent" && (
+          <Button dense onClick={() => void store.promptFromHome(agent.id, connectMessage(name, here))} aria-label={`Ask ${agent.name} to connect another ${name} account`}>
+            Ask {agent.name}
           </Button>
         )}
         {only && <AccountSwitch agent={agent} account={only} label={`${name} for ${agent.name}`} />}
@@ -294,9 +293,7 @@ function ServiceRow({ agent, service, way, onChoose }: { agent: AgentView; servi
         <p className="mt-1 pl-[50px] text-[12px] text-pretty text-ink-3">
           {way === "claude"
             ? `At claude.ai, open ${name} and press "Add another account". Sign in with the account for ${agent.name}. It is on here when you come back.`
-            : way === "catervas"
-              ? `Claude has only one connection to ${name}. Catervas can connect another one, for ${agent.name} alone.`
-              : `Claude has only one connection to ${name}. For another one, sign ${agent.name} in to another Claude account.`}
+            : `Claude has only one connection to ${name}. ${agent.name} can connect another account itself, for this workspace alone.`}
         </p>
       )}
     </li>

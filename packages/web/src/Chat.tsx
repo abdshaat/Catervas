@@ -33,7 +33,6 @@ import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { store, useCatervas } from "./store";
 import { canWrite } from "./agentState";
-import { connectorTitle } from "./connectorNames";
 import { clock, HOLD_MS, insertSpoken, isShortcut, SHORTCUT } from "./voice";
 import { Button, Cato, onSinglePress, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
 import { PersonMark } from "./PersonMark";
@@ -364,7 +363,6 @@ export function Chat({
               Newest
             </Button>
           )}
-          <ConnectorNotices agent={agent} />
           {needsModel && (
             <ConnectModel
               key={agent.id}
@@ -460,48 +458,6 @@ function OpenModelCenter({ agent }: { agent: AgentView }) {
     <Button dense onClick={() => store.openModelCenter(groupId, agent.id)}>
       Open the Model center
     </Button>
-  );
-}
-
-/** Says so above the message box when a connector cannot work yet, and leads to the agent's Connectors tab, where it is fixed. */
-function ConnectorNotices({ agent }: { agent: AgentView }) {
-  const { catalog } = useCatervas();
-  const problems = agent.connectors.flatMap((connector) => {
-    const title = connectorTitle(connector.name, catalog);
-    if (connector.signedIn === false) {
-      return [
-        {
-          name: connector.name,
-          text: connector.signInLapsed
-            ? `Google ended ${title}'s sign-in after seven days, as it does while a Google app is in its test state. Connect it again on the Connectors tab.`
-            : `${title} is not signed in, so ${agent.name} cannot use it. Connect it on the Connectors tab.`,
-        },
-      ];
-    }
-    if (connector.missing.length > 0) {
-      return [
-        {
-          name: connector.name,
-          text: `${title} is missing a key, so ${agent.name} cannot use it. Add the key on the Connectors tab.`,
-        },
-      ];
-    }
-    return [];
-  });
-  if (problems.length === 0) return null;
-  return (
-    <div className="space-y-2">
-      {problems.map((problem) => (
-        <div
-          key={problem.name}
-          role="status"
-          className="notice flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-[13px]"
-        >
-          <span className="min-w-0 flex-1">{problem.text}</span>
-          <Button onClick={() => void store.selectAgent(agent.id, "connectors")}>Open Connectors</Button>
-        </div>
-      ))}
-    </div>
   );
 }
 

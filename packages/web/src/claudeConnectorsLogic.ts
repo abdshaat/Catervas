@@ -60,15 +60,13 @@ export function usedByWords(usedBy: { agent: string; workspace: string | null })
 }
 
 /**
- * How this workspace gets an account of its own, where others have every account of a service: a second account in Claude, a
- * connector of Catervas's own, or neither. Null where nothing is to be said, as when a second one is there already.
+ * How this workspace gets an account of its own, where others have every account of a service: a second account in Claude,
+ * or a connection that the agent makes itself. Null where nothing is to be said, as when a second one is there already.
  */
-export function ownAccountWay({ name, accounts }: Service, catalog: { title: string }[]): "claude" | "catervas" | "none" | null {
+export function ownAccountWay({ name, accounts }: Service): "claude" | "agent" | null {
   const free = accounts.some((each) => each.usedBy === null && each.state !== "problem");
   if (free || accounts.every((each) => each.usedBy === null)) return null;
-  const service = connectorId(name);
-  if (SEVERAL.has(service)) return "claude";
-  return catalog.some((each) => connectorId(each.title) === service) ? "catervas" : "none";
+  return SEVERAL.has(connectorId(name)) ? "claude" : "agent";
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

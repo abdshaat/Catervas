@@ -1,19 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { ConnectorConfig } from "@catervas/core";
-import { shelfConnector, skillCatalogDir, skillCatalogEntries } from "./catalog.js";
+import { skillCatalogDir, skillCatalogEntries } from "./catalog.js";
 import { CatervasError } from "./errors.js";
-import { newId } from "./names.js";
 import { SKILL_NAME, SKILL_TEXT, copySkill, readSkill, sameSkill, skillInstructions, type SkillContents } from "./skill-files.js";
-import type { Store } from "./store.js";
-import { WHITEBOARD_LEFT_CONNECTOR, WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
-import { JOBS_CONNECTOR } from "./job-runs.js";
-
-export interface LibraryConnector {
-  id: string;
-  config: ConnectorConfig;
-}
 
 export interface SkillInfo {
   name: string;
@@ -29,37 +19,6 @@ export const SkillInput = z.object({
   body: z.string().refine((text) => text.trim() !== "", "Write the skill's instructions."),
 });
 
-/** A name of a key the connector needs: an environment variable or a header. */
-const KEY_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
-
-/**
- * Refuses a connector a person adds by hand when its address is not a web
- * address, or when the names of the keys it needs are malformed or repeated.
- */
-export function connectorProblem(config: ConnectorConfig): void {
-  if (config.kind === "http") {
-    let protocol = "";
-    try {
-      protocol = new URL(config.url).protocol;
-    } catch {
-      // The schema has already checked that it is an address.
-    }
-    if (protocol !== "http:" && protocol !== "https:") {
-      throw new CatervasError(400, "The connector's address must start with http:// or https://.");
-    }
-  }
-  const seen = new Set<string>();
-  for (const name of config.secrets) {
-    if (!KEY_NAME.test(name)) {
-      throw new CatervasError(
-        400,
-        `"${name}" cannot be the name of a key. Use letters, digits, underscores and dashes, starting with a letter.`,
-      );
-    }
-    if (seen.has(name)) throw new CatervasError(400, `The key "${name}" is listed twice.`);
-    seen.add(name);
-  }
-}
 export type SkillInput = z.infer<typeof SkillInput>;
 
 /**
@@ -96,7 +55,7 @@ export function skillName(text: string): string | null {
 export const MARKER = ".catervas-skill";
 
 /**
- * The shared shelf of connectors and skills. An agent never uses these
+ * The shared shelf of skills. An agent never uses these
  * directly: attaching one gives the agent its own copy, which can then change
  * without affecting any other agent.
  */
@@ -105,60 +64,9 @@ export class Library {
   /** Which agent made each skill that came from one, beside the skills, so that a copy given away does not carry it. */
   private readonly makersFile: string;
 
-  constructor(
-    private readonly store: Store,
-    catervasHome: string,
-  ) {
+  constructor(catervasHome: string) {
     this.skillsRoot = path.join(catervasHome, "library", "skills");
     this.makersFile = path.join(catervasHome, "library", "skill-makers.json");
-  }
-
-  /** The shelf, each connector as it is given to an agent or a workspace from now on. */
-  listConnectors(): LibraryConnector[] {
-    return this.store.listConnectors().map(({ id, config }) => ({ id, config: shelfConnector(config) }));
-  }
-
-  /**
-   * The shelf as it was saved, for jobs. A job reads its connectors from the shelf at each run and cannot hold a
-   * browser sign-in, so a job that uses a replaced program with a key goes on with that program.
-   */
-  savedConnectors(): LibraryConnector[] {
-    return this.store.listConnectors();
-  }
-
-  addConnector(config: ConnectorConfig): LibraryConnector {
-    if (config.name === WORKSPACE_CONNECTOR) {
-      throw new CatervasError(
-        409,
-        `The name "${WORKSPACE_CONNECTOR}" is kept for the connector that reaches a workspace's pages, board and jobs. Choose another name.`,
-      );
-    }
-    if (config.name === JOBS_CONNECTOR) {
-      throw new CatervasError(409, `The name "${JOBS_CONNECTOR}" is kept for the connector through which an agent reports a step of a job. Choose another name.`);
-    }
-    // Whiteboards left Catervas, but their connector's old name stays kept, so that a skill or job that still names
-    // it never reaches a person's own connector by mistake.
-    if (config.name === WHITEBOARD_LEFT_CONNECTOR) {
-      throw new CatervasError(409, `The name "${WHITEBOARD_LEFT_CONNECTOR}" is kept by Catervas. Choose another name.`);
-    }
-    if (this.listConnectors().some((connector) => connector.config.name === config.name)) {
-      throw new CatervasError(409, `A connector named "${config.name}" already exists.`);
-    }
-    connectorProblem(config);
-    const connector = { id: newId("con"), config };
-    this.store.insertConnector(connector);
-    return connector;
-  }
-
-  connector(id: string): LibraryConnector {
-    const connector = this.listConnectors().find((candidate) => candidate.id === id);
-    if (!connector) throw new CatervasError(404, "There is no connector with that id.");
-    return connector;
-  }
-
-  removeConnector(id: string): void {
-    this.connector(id);
-    this.store.deleteConnector(id);
   }
 
   listSkills(): SkillInfo[] {
@@ -217,7 +125,7 @@ export class Library {
     const shelved = path.join(this.skillsRoot, name);
     if (!fs.existsSync(shelved)) return { onShelf: false, changed: false, cannot: null };
     const same = sameSkill(dir, shelved);
-    if (!same && this.makers()[name]?.id !== agentId) return no(`Catervas Skills & Connectors already has another skill named "${name}".`);
+    if (!same && this.makers()[name]?.id !== agentId) return no(`Catervas Skills already has another skill named "${name}".`);
     return { onShelf: true, changed: !same, cannot: null };
   }
 
@@ -230,7 +138,7 @@ export class Library {
     if (description === "") throw new CatervasError(400, `The skill "${name}" has no description at the top of its ${SKILL_TEXT}. An agent reads it to decide when to use the skill.`);
     const { onShelf, changed, cannot } = this.standing(name, dir, by.id);
     if (cannot) throw new CatervasError(409, cannot);
-    if (onShelf && !(replace && changed)) throw new CatervasError(409, `Catervas Skills & Connectors already has the skill "${name}".`);
+    if (onShelf && !(replace && changed)) throw new CatervasError(409, `Catervas Skills already has the skill "${name}".`);
     fs.mkdirSync(this.skillsRoot, { recursive: true });
     // Copied beside its place first, so that the shelf never holds half a skill.
     const target = path.join(this.skillsRoot, name);

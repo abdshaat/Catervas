@@ -25,7 +25,6 @@ import { Chat } from "./Chat";
 import { CommandBar } from "./CommandBar";
 import { ConversationBar } from "./Conversations";
 import { Discord } from "./Discord";
-import { AgentConnectors } from "./AgentConnectors";
 import { ChatGptConnectors } from "./ChatGptConnectors";
 import { ClaudeConnectors } from "./ClaudeConnectors";
 import { GlobalSettings } from "./GlobalSettings";
@@ -44,7 +43,7 @@ import { AgentMenuButton, AGENT_TAB_ICONS } from "./Menu";
 import { agentTabsFor, AGENT_TAB_LABELS, onAgentTabWanted, type AgentTab } from "./agentTabs";
 import { ItemMenu } from "./ItemMenu";
 import { COMMAND_KEY, waitingCount } from "./Rail";
-import { Connectors, Settings } from "./Settings";
+import { Settings } from "./Settings";
 import { AgentJobsView } from "./JobsView";
 import { LoopsView } from "./LoopsView";
 import { SkillsPage } from "./Skills";
@@ -290,8 +289,6 @@ export function App() {
           <Library
             key={space}
             workspaceTargets={new Set([...agentsHere.map((agent) => agent.id), ...(spaceGroupId ? [spaceGroupId] : [])])}
-            connectors={state.connectors}
-            catalog={state.catalog}
             skills={state.skills}
             skillCatalog={state.skillCatalog}
             agents={state.agents}
@@ -324,10 +321,8 @@ export function App() {
             groups={state.groups}
             selectedId={state.selectedGroupId}
             agents={state.agents}
-            connectors={state.connectors}
             skills={state.skills}
             skillCatalog={state.skillCatalog}
-            catalog={state.catalog}
             github={state.github}
             restartWaiting={state.restartWaiting}
             sessions={state.sessions}
@@ -371,8 +366,6 @@ export function App() {
             tab={agentTab}
             onTab={(tab) => store.showAgentTab(tab)}
             onBack={() => setNarrow("list")}
-            connectors={state.connectors}
-            catalog={state.catalog}
           />
         ) : state.page === "agents" && !noAgents ? (
           <AgentsOverview agents={agentsHere} onOpen={openAgent} onBack={() => setNarrow("list")} />
@@ -405,7 +398,7 @@ export function App() {
 const PAGE_TITLES: Record<string, string> = {
   home: "Home",
   waiting: "Waiting on you",
-  library: "Catervas Skills & Connectors",
+  library: "Catervas Skills",
   discord: "Discord",
   voice: "Voice typing",
   settings: "Settings",
@@ -636,12 +629,8 @@ function AgentPage({
   tab,
   onTab: setTab,
   onBack,
-  connectors,
-  catalog,
 }: {
   onBack: () => void;
-  connectors: React.ComponentProps<typeof Settings>["connectors"];
-  catalog: React.ComponentProps<typeof Settings>["catalog"];
   restartWaiting: boolean;
   skills: React.ComponentProps<typeof Settings>["skills"];
   skillCatalog: React.ComponentProps<typeof Settings>["skillCatalog"];
@@ -771,9 +760,7 @@ function AgentPage({
           ) : tab === "terminal" ? (
             <Terminal agent={agent} />
           ) : tab === "customize" ? (
-            <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} onOpenConnectors={() => setTab("connectors")} />
-          ) : tab === "connectors" ? (
-            <AgentConnectors agent={agent} />
+            <CustomizePage agent={agent} restartWaiting={restartWaiting} onOpenSkills={() => setTab("skills")} />
           ) : tab === "claude-connectors" && agent.claudeConnectors ? (
             <ClaudeConnectors key={agent.id} agent={agent} />
           ) : tab === "chatgpt-connectors" && agent.chatgptConnectors ? (
@@ -817,12 +804,10 @@ function CustomizePage({
   agent,
   restartWaiting,
   onOpenSkills,
-  onOpenConnectors,
 }: {
   agent: AgentView;
   restartWaiting: boolean;
   onOpenSkills: () => void;
-  onOpenConnectors: () => void;
 }) {
   const state = useCatervas();
   // The section asked for by a menu, the state pill or a notice, with a number that changes on each ask, so that asking
@@ -841,14 +826,11 @@ function CustomizePage({
       askedAt={ask.n}
       confirmDelete={ask.confirmDelete}
       toolchains={state.toolchains}
-      connectors={state.connectors}
       skills={state.skills}
       skillCatalog={state.skillCatalog}
-      catalog={state.catalog}
       github={state.github}
       restartWaiting={restartWaiting}
       onOpenSkills={onOpenSkills}
-      onOpenConnectors={onOpenConnectors}
     />
   );
 }

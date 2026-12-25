@@ -1,4 +1,3 @@
-import { SEARCH_CONSOLE, VISIBILITY_SIGN_IN } from "./search-console.js";
 import { WorkspaceExports } from "./workspace-exports.js";
 import { DesignSystem } from "./design-system.js";
 import { exportSourceOf, type ExportSource, type ExportThread } from "./workspace-export.js";
@@ -26,13 +25,12 @@ import type { Sockets } from "./sockets.js";
 import type { GitHub, RepositoryCheck } from "./github.js";
 import { WorkspaceItems } from "./items.js";
 import { LoopBook } from "./loop-book.js";
-import { JobBook, type JobAccessNeed, type JobOwner, type JobShelf } from "./job-book.js";
+import { JobBook, type JobOwner, type JobShelf } from "./job-book.js";
 import { JobRunner, type CodeResult, type SessionChoices } from "./job-runs.js";
 import type { ManagerOptions } from "./manager.js";
 import type { GroupView, Holder, RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 import type { ManagerViews } from "./manager-views.js";
 import { newId } from "./names.js";
-import type { ConnectorSignIn, SignInTarget } from "./oauth.js";
 import type { AgentRecord, Store } from "./store.js";
 import { Notices, chatAgentOf } from "./notices.js";
 import { PullRequestCommentWatch } from "./pr-comment-watch.js";
@@ -68,16 +66,13 @@ export interface WorkspaceAgents {
   newSession(agentId: string, choices?: SessionChoices): Promise<{ id: string }>;
   /** The models the agent's program offers, as its last conversation said, or null while none has said. */
   modelChoices?(agentId: string): { value: string; label: string }[] | null;
-  /** The connectors and skills on the shelf, which a job can be given; left out where there is no shelf. */
+  /** The skills on the shelf, which a job can be given; left out where there is no shelf. */
   jobShelf?(): JobShelf;
-  jobMissingKeys?(jobId: string, name: string): string[];
-  /** The categories of connectors a job's runs asked about that are still at Ask for the agent that runs it. */
-  jobAccessNeeds?(jobId: string, runnerId: string): JobAccessNeed[];
   lendJobSkills?(agentId: string, runId: string, names: string[]): { name: string; path: string; description: string }[];
   takeBackJobSkills?(agentId: string, runId: string): void;
   /** Run a job's Run code step in the agent's own environment, with no conversation; left out where code cannot run yet. */
   runJobCode?(agentId: string, code: string, options: { timeoutMs: number; outputLimit: number; signal: AbortSignal }): Promise<CodeResult>;
-  /** Forget every key a deleted job held for its connectors. */
+  /** Forget every key a deleted job still holds, from when jobs had connectors of their own. */
   forgetJobKeys?(jobId: string): void;
   prompt(agentId: string, sessionId: string, text: string): Promise<void>;
   /**
@@ -106,12 +101,8 @@ export interface WorkspaceHost {
   record(agentId: string): AgentRecord;
   /** Write an agent's git name and sign-in again, after its workspace's GitHub account changed. */
   writeGitIdentity(spec: AgentSpec): void;
-  attachConnectorTo(holder: Holder, connectorId: string, secrets: Record<string, string>): Promise<void>;
-  detachConnectorFrom(holder: Holder, name: string): void;
-  setConnectorKeysOf(holder: Holder, name: string, secrets: Record<string, string>): Promise<void>;
   attachSkillTo(holder: Holder, name: string): void;
   detachSkillFrom(holder: Holder, name: string): void;
-  signInConnectorOf(holder: Holder, name: string): SignInTarget;
   /** What web calls are sent. */
   readonly views: ManagerViews;
   changed(agentId: string): void;
@@ -121,7 +112,6 @@ export interface WorkspaceManagerOptions {
   store: Store;
   catervasHome: string;
   vault: Secrets;
-  signIn: ConnectorSignIn;
   github: GitHub;
   host: WorkspaceHost;
   agents: WorkspaceAgents;
@@ -140,7 +130,6 @@ export class WorkspaceManager {
   private readonly store: Store;
   private readonly catervasHome: string;
   private readonly vault: Secrets;
-  private readonly signIn: ConnectorSignIn;
   private readonly github: GitHub;
   private readonly host: WorkspaceHost;
 
@@ -169,7 +158,6 @@ export class WorkspaceManager {
     this.store = options.store;
     this.catervasHome = options.catervasHome;
     this.vault = options.vault;
-    this.signIn = options.signIn;
     this.github = options.github;
     this.host = options.host;
     const agents = options.agents;
@@ -261,8 +249,6 @@ export class WorkspaceManager {
         efforts: (agentId) => agents.effortLevels(agentId),
         ...(agents.modelChoices && { models: (agentId: string) => agents.modelChoices!(agentId) }),
         ...(agents.jobShelf && { shelf: () => agents.jobShelf!() }),
-        ...(agents.jobMissingKeys && { missingKeys: (jobId: string, name: string) => agents.jobMissingKeys!(jobId, name) }),
-        ...(agents.jobAccessNeeds && { accessNeeds: (jobId: string, runnerId: string) => agents.jobAccessNeeds!(jobId, runnerId) }),
         ...(agents.forgetJobKeys && { forgetKeys: (jobId: string) => agents.forgetJobKeys!(jobId) }),
         runsCode: agents.runJobCode !== undefined,
         pullRequestRepositories: (groupId: string) => {
@@ -319,11 +305,10 @@ export class WorkspaceManager {
 
   // ---- groups ------------------------------------------------------------------
   //
-  // A group is one set of connections that several agents can use: one GitHub
-  // account, one set of connectors with their keys and browser sign-ins, and
-  // one set of skills. An agent in a group has these in addition to its own,
-  // which stay private to it. Where the agent has its own GitHub account, or
-  // its own connector or skill of the same name, its own is the one it uses.
+  // A group is what several agents can use together: one GitHub account and one
+  // set of skills. An agent in a group has these in addition to its own, which
+  // stay private to it. Where the agent has its own GitHub account, or its own
+  // skill of the same name, its own is the one it uses.
   // Everything else about the agent is its own alone: its home folder, its
   // workspace, its conversations, its harness, and whatever the harness keeps
   // in that home folder, such as scheduled tasks and workflows.
@@ -536,21 +521,6 @@ export class WorkspaceManager {
     this.host.emit("groups", this.host.views.groups());
   }
 
-  async attachGroupConnector(id: string, connectorId: string, secrets: Record<string, string>): Promise<GroupView> {
-    await this.host.attachConnectorTo(this.groupHolder(this.groupSpec(id)), connectorId, secrets);
-    return this.host.views.group(id);
-  }
-
-  detachGroupConnector(id: string, name: string): GroupView {
-    this.host.detachConnectorFrom(this.groupHolder(this.groupSpec(id)), name);
-    return this.host.views.group(id);
-  }
-
-  async setGroupConnectorKeys(id: string, name: string, secrets: Record<string, string>): Promise<GroupView> {
-    await this.host.setConnectorKeysOf(this.groupHolder(this.groupSpec(id)), name, secrets);
-    return this.host.views.group(id);
-  }
-
   attachGroupSkill(id: string, name: string): GroupView {
     this.host.attachSkillTo(this.groupHolder(this.groupSpec(id)), name);
     return this.host.views.group(id);
@@ -559,25 +529,6 @@ export class WorkspaceManager {
   detachGroupSkill(id: string, name: string): GroupView {
     this.host.detachSkillFrom(this.groupHolder(this.groupSpec(id)), name);
     return this.host.views.group(id);
-  }
-
-  /** Begin a browser sign-in that every agent in the group will use. Returns the page to open. */
-  async beginGroupSignIn(id: string, name: string): Promise<string> {
-    const connector = this.host.signInConnectorOf(this.groupHolder(this.groupSpec(id)), name);
-    return this.signIn.begin(id, name, connector);
-  }
-
-  /** Refuses with the reason when the workspace no longer has this connector. */
-  checkSignInConnector(id: string, name: string): void {
-    this.host.signInConnectorOf(this.groupHolder(this.groupSpec(id)), name);
-  }
-
-  async groupSignOut(id: string, name: string): Promise<GroupView> {
-    this.host.signInConnectorOf(this.groupHolder(this.groupSpec(id)), name);
-    await this.signIn.signOut(id, name);
-    // The old copy Visibility kept of a Search Console sign-in goes too, so that nothing can copy it back.
-    if (name === SEARCH_CONSOLE) this.vault.removePrefix(`agent/${id}/connector/${VISIBILITY_SIGN_IN}/`);
-    return this.groupChanged(id);
   }
 
   groupSpec(id: string): GroupSpec {
@@ -609,7 +560,6 @@ export class WorkspaceManager {
     return {
       id: spec.id,
       name: spec.name,
-      connectors: spec.connectors,
       skills: spec.skills,
       github: spec.github,
       skillsDir: this.groupSkillsDir(spec.id),

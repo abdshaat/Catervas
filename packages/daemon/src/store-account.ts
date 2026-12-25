@@ -1,11 +1,8 @@
 import {
-  ConnectorConfig,
   DEFAULT_OWNER,
   GroupSpec,
   personName,
   sameEmail,
-  type ConnectionChange,
-  type ConnectionChangeKind,
   type InvitationView,
   type MemberView,
   type PersonRecord,
@@ -23,32 +20,12 @@ import type {
 
 /**
  * Account data: what belongs to the person and lists their workspaces, rather than to one workspace or one
- * agent. These are the connectors and named accounts of the shelf, and the workspaces themselves. On one machine it
+ * agent. These are the named accounts, and the workspaces themselves. On one machine it
  * is kept in `catervas.db` with the rest; in the cloud it is the one database shared by every workspace.
  * See "Where the data lives" in section 16 of the page "Plan" in the Catervas workspace.
  */
 export class AccountData {
   constructor(private readonly db: SqlDatabase) {}
-
-  listConnectors(): { id: string; config: ConnectorConfig }[] {
-    const rows = this.db.prepare(`SELECT id, config FROM connectors ORDER BY name`).all() as {
-      id: string;
-      config: string;
-    }[];
-    return rows.map((row) => ({ id: row.id, config: ConnectorConfig.parse(JSON.parse(row.config)) }));
-  }
-
-  insertConnector(connector: { id: string; config: ConnectorConfig }): void {
-    this.db
-      .prepare(
-        `INSERT INTO connectors (id, owner_id, name, config, created_at) VALUES (?, ?, ?, ?, ?)`,
-      )
-      .run(connector.id, "owner", connector.config.name, JSON.stringify(connector.config), Date.now());
-  }
-
-  deleteConnector(id: string): void {
-    this.db.prepare(`DELETE FROM connectors WHERE id = ?`).run(id);
-  }
 
   listAccounts(): GitHubAccount[] {
     const rows = this.db
@@ -288,24 +265,6 @@ export class AccountData {
       }
       this.db.prepare(`DELETE FROM memberships WHERE group_id = ? AND person_id = ?`).run(groupId, personId);
     });
-  }
-
-  /** Keep who changed a connection of a workspace or of an agent. */
-  noteConnectionChange(owner: { groupId: string } | { agentId: string }, change: Omit<ConnectionChange, "change"> & { change: ConnectionChangeKind }): void {
-    this.db
-      .prepare(
-        `INSERT INTO connection_changes (group_id, agent_id, connector, change, person_id, person_name, at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run("groupId" in owner ? owner.groupId : null, "agentId" in owner ? owner.agentId : null, change.connector, change.change, change.personId, change.name, change.at);
-  }
-
-  /** The changes people made to the connections of a workspace or of an agent, newest first. */
-  connectionChanges(owner: { groupId: string } | { agentId: string }, limit = 100): ConnectionChange[] {
-    const [column, value] = "groupId" in owner ? ["group_id", owner.groupId] : ["agent_id", owner.agentId];
-    const rows = this.db
-      .prepare(`SELECT connector, change, person_id, person_name, at FROM connection_changes WHERE ${column} = ? ORDER BY at DESC, id DESC LIMIT ?`)
-      .all(value, limit) as { connector: string; change: ConnectionChangeKind; person_id: string; person_name: string; at: number }[];
-    return rows.map((row) => ({ connector: row.connector, change: row.change, personId: row.person_id, name: row.person_name, at: row.at }));
   }
 
   private ownerCount(groupId: string): number {

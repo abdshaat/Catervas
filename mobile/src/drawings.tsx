@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 import Svg, { G, Path, Rect } from "react-native-svg";
 import { programOf, TUFT_PATH } from "../../packages/web/src/cato";
-import { LOGOS } from "../../packages/web/src/logos";
 import { FONT, useColours, YELLOW, type Colours } from "./theme";
 
 /** The line symbols of the design system, drawn in the colour of the words beside them. */
@@ -28,7 +27,6 @@ const PATHS = {
   timer: ["M10 2.500h4", "m12 14 3-3", "M4 14a8 8 0 1 0 16 0a8 8 0 1 0-16 0"],
   plus: ["M12 5v14M5 12h14"],
   dots: ["M5.500 12h.01M12 12h.01M18.500 12h.01"],
-  plug: ["M12 22v-5", "M9 8V2M15 8V2", "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"],
   person: ["M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0", "M4.500 20.500c.8-3.700 3.800-6 7.500-6s6.700 2.300 7.500 6"],
   search: ["M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0", "m20.500 20.500-4.400-4.400"],
   palette: ["M12 3a9 9 0 0 0 0 18c1.500 0 2.200-1 2.200-2 0-1.400-1-1.700-1-2.900 0-1 .8-1.600 1.800-1.600H17a4 4 0 0 0 4-4C21 6.500 17 3 12 3z", "M8 11h.01M11 7.500h.01M15.500 8.500h.01"],
@@ -74,25 +72,6 @@ export function PlanMark({ kind, size = 36 }: { kind: "claude" | "chatgpt"; size
 }
 const CLAUDE_STAR = "M12 1.8v20.4M1.8 12h20.4M4.8 4.8l14.4 14.4M19.2 4.8 4.8 19.2M7.2 2.6l9.6 18.8M16.8 2.6 7.2 21.4M2.6 7.2l18.8 9.6M21.4 7.2 2.6 16.8";
 const OPENAI_KNOT = "M22.282 9.821a6 6 0 0 0-.516-4.91a6.05 6.05 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a6 6 0 0 0-3.998 2.9a6.05 6.05 0 0 0 .743 7.097a5.98 5.98 0 0 0 .51 4.911a6.05 6.05 0 0 0 6.515 2.9A6 6 0 0 0 13.26 24a6.06 6.06 0 0 0 5.772-4.206a6 6 0 0 0 3.997-2.9a6.06 6.06 0 0 0-.747-7.073M13.26 22.43a4.48 4.48 0 0 1-2.876-1.04l.141-.081l4.779-2.758a.8.8 0 0 0 .392-.681v-6.737l2.02 1.168a.07.07 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494M3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085l4.783 2.759a.77.77 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646M2.34 7.896a4.5 4.5 0 0 1 2.366-1.973V11.6a.77.77 0 0 0 .388.677l5.815 3.354l-2.02 1.168a.08.08 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.08.08 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667m2.01-3.023l-.141-.085l-4.774-2.782a.78.78 0 0 0-.785 0L9.409 9.23V6.897a.07.07 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.8.8 0 0 0-.393.681zm1.097-2.365l2.602-1.5l2.607 1.5v2.999l-2.597 1.5l-2.607-1.5Z";
-
-/** The mark of a service, or its first letter where there is none. */
-export function ServiceMark({ name, title, size = 36 }: { name: string; title: string; size?: number }) {
-  const colours = useColours();
-  const path = LOGOS[name];
-  return (
-    <View aria-hidden style={{ width: size, height: size, borderRadius: size * 0.28, borderCurve: "continuous", alignItems: "center", justifyContent: "center", backgroundColor: colours.sunken }}>
-      {path ? (
-        <Svg width={size * 0.54} height={size * 0.54} viewBox="0 0 24 24">
-          <Path d={path} fill={colours.ink} />
-        </Svg>
-      ) : (
-        <Text allowFontScaling={false} style={{ color: colours.ink2, fontFamily: FONT.bold, fontSize: size * 0.42 }}>
-          {title.charAt(0).toUpperCase()}
-        </Text>
-      )}
-    </View>
-  );
-}
 
 /** The body takes the colour of the agent's program, as `.cato` in packages/web/src/styles.css. */
 const BODY = { claude: "#D97757", codex: "#FFFFFF", other: "#C9C3B8", brand: YELLOW } as const;

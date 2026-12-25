@@ -1,305 +1,137 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { AgentView, LibraryConnector } from "../src/index.js";
-import { OUTLOOK_READ_SCOPE } from "../src/outlook-calendar.js";
-import type { OwnAppView } from "../src/own-apps.js";
-import { FakeMicrosoft, FakeRelay } from "./fakes.js";
-import { Client, boot, tempHome } from "./helpers.js";
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { ANSWERED_BY, SignInRelay } from "../src/sign-in-relay.js";
 
 /*
- * Every sign-in through catervas.com (owner, 27 November 2026). Catervas on a person's own computer carries no app
- * of its own with Microsoft, Google, Slack or GitHub; it signs people in through Catervas's sign-in relay, which
- * holds Catervas's apps, unless the person registered an app of their own. Here the relay is a stand-in in front of
- * Microsoft's stand-in, and each agent signs in to its Outlook connector.
+ * Every sign-in through catervas.com (owner, 27 November 2026). Catervas on a person's own computer carries no app of
+ * its own with GitHub, Microsoft or Google. Catervas's sign-in relay holds them, for GitHub and for a person's own mail.
+ * These tests check what Catervas asks the relay. The whole way of a mail sign-in is in personal-mail-account.test.ts,
+ * and that of GitHub in github-renewal.test.ts.
  */
 
-let client: Client;
-let microsoft: FakeMicrosoft;
-let relay: FakeRelay;
-let home: string;
-let outlookConnector: LibraryConnector;
-let googleConnector: LibraryConnector;
+const RELAY = "https://relay.example";
+const INSTALLATION = "inst-0123456789abcdefABCD";
+type Sent = { url: string; init?: RequestInit };
 
-/** Follow the browser's way from the first page to Catervas's own "Connected" page, one redirect at a time. */
-async function follow(start: string): Promise<{ text: string; went: string[] }> {
-  const went: string[] = [];
-  let at = start;
-  for (let step = 0; step < 6; step++) {
-    went.push(at);
-    const response = await fetch(at, { redirect: "manual" });
-    const next = response.headers.get("location");
-    if (!next) return { text: await response.text(), went };
-    at = new URL(next, at).href;
-  }
-  throw new Error(`Too many redirects: ${went.join(" → ")}`);
+/** A relay that answers each request as told, and keeps what it was sent. */
+function relayThat(answer: (sent: Sent) => Response | Promise<Response>, now?: () => number) {
+  const sent: Sent[] = [];
+  const relay = new SignInRelay(
+    RELAY,
+    async (url, init) => {
+      sent.push({ url, init });
+      return answer({ url, init });
+    },
+    now,
+    INSTALLATION,
+  );
+  return { relay, sent, bodyOf: (index: number) => JSON.parse(String(sent[index]!.init?.body)) as Record<string, unknown> };
 }
-
-/** An agent with the Outlook connector, started so that it can be handed the connector. */
-async function agentWithOutlook(): Promise<AgentView> {
-  const agent = await client.createAgent({ start: false });
-  await client.call("POST", `/api/agents/${agent.id}/connectors`, { connectorId: outlookConnector.id });
-  return client.call<AgentView>("POST", `/api/agents/${agent.id}/start`);
-}
-
-async function signIn(agent: AgentView, as = "alice") {
-  const { url } = await client.call<{ url: string }>("POST", `/api/agents/${agent.id}/connectors/outlook/sign-in`);
-  return { url, ...(await follow(`${url}&login=${as}`)) };
-}
-
-/** Whether the agent's Outlook connector is signed in, and whether its sign-in ended. */
-const outlook = async (agent: AgentView) => {
-  const found = (await client.agent(agent.id)).connectors.find((each) => each.name === "outlook")!;
-  return { signedIn: found.signedIn, ended: found.signInLapsed === true };
-};
-
-let rpcId = 0;
-/** Read the agent's calendars with its Outlook connector: the answer, or the error the agent is told. */
-async function read(agent: AgentView): Promise<{ error?: string }> {
-  const session = await client.newSession(agent.id);
-  const servers = JSON.parse(await client.ask(agent.id, session.id, "connectors"));
-  const server = servers.find((each: { url: string }) => each.url.endsWith("/outlook"));
-  const response = await fetch(server.url, {
-    method: "POST",
-    headers: { authorization: server.headers[0].value, "content-type": "application/json", accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name: "list_calendars", arguments: {} } }),
-  });
-  const body = (await response.json()) as { result: { isError?: boolean; content: { text: string }[] } };
-  return body.result.isError ? { error: body.result.content[0]!.text } : {};
-}
-
-const bootOptions = () => ({ microsoft: { ...microsoft.endpoints, serviceOrigin: microsoft.origin }, signInRelay: relay.origin });
-
-beforeAll(async () => {
-  microsoft = new FakeMicrosoft();
-  await microsoft.start();
-  relay = new FakeRelay(microsoft);
-  await relay.start();
-  // Microsoft's stand-in is where Graph is, but this Catervas has no app of its own with Microsoft: the relay has.
-  home = tempHome();
-  client = await boot(home, undefined, bootOptions());
-  outlookConnector = await client.call<LibraryConnector>("POST", "/api/connectors", {
-    kind: "http",
-    name: "outlook",
-    url: microsoft.graphUrl,
-    signIn: true,
-    microsoft: { scopes: [OUTLOOK_READ_SCOPE], service: "calendar" },
-  });
-  googleConnector = await client.call<LibraryConnector>("POST", "/api/connectors", {
-    kind: "http",
-    name: "google-calendar",
-    url: "https://www.googleapis.com/calendar/v3",
-    signIn: true,
-    google: { scopes: ["https://www.googleapis.com/auth/calendar.readonly"], service: "calendar" },
-  });
-  for (const account of ["alice", "bob", "carol", "dave"]) {
-    microsoft.profiles.set(account, { displayName: account, mail: `${account}@contoso.com`, userPrincipalName: `${account}@contoso.com` });
-    microsoft.setCalendars(account, [
-      {
-        id: `${account}-main`,
-        name: "Calendar",
-        isDefaultCalendar: true,
-        owner: { name: account, address: `${account}@contoso.com` },
-        events: [{ id: `${account}-standup`, subject: "Stand-up", start: "2026-12-01T09:00:00", end: "2026-12-01T09:15:00", daily: 30 }],
-      },
-    ]);
-  }
-});
-
-afterAll(async () => {
-  await client.destroyAll();
-  await relay.stop();
-  await microsoft.stop();
-});
-
-describe("signing in through catervas.com", () => {
-  it("says which services the relay can sign people in to, beside the person's own apps", async () => {
-    const apps = await client.call<OwnAppView[]>("GET", "/api/own-apps");
-    expect(apps.map((app) => [app.provider, app.ready, app.relay])).toEqual([
-      ["microsoft", false, true],
-      ["google", false, false],
-      ["slack", false, false],
-      ["github", false, false],
-    ]);
-  });
-
-  it("goes through the relay with a challenge only this Catervas can answer, and comes back signed in", async () => {
-    const agent = await agentWithOutlook();
-    const { url, text, went } = await signIn(agent);
-    const asked = new URL(url);
-    expect(asked.origin + asked.pathname).toBe(`${relay.origin}/start`);
-    expect(asked.searchParams.get("provider")).toBe("microsoft");
-    expect(asked.searchParams.get("scope")).toContain("offline_access");
-    expect(asked.searchParams.get("return")).toBe(`${client.daemon.url}/api/oauth/callback`);
-    expect(asked.searchParams.get("challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    // The browser went to Microsoft with the relay's app, never Catervas's own.
-    expect(went.some((step) => step.startsWith(microsoft.endpoints.authorizationEndpoint))).toBe(true);
-    expect(text).toContain("Connected");
-    expect(await outlook(agent)).toMatchObject({ signedIn: true, ended: false });
-    // The sign-in made through the relay reads Microsoft Graph directly, from this computer.
-    expect(await read(agent)).toEqual({});
-  });
-
-  it("renews the sign-in through the relay, which adds Catervas's app secret", async () => {
-    const agent = await agentWithOutlook();
-    await signIn(agent, "bob");
-    const before = relay.renewals;
-    microsoft.expireAccess();
-    expect(await read(agent)).toEqual({});
-    expect(relay.renewals).toBe(before + 1);
-    expect((await outlook(agent)).signedIn).toBe(true);
-  });
-
-  it("keeps the sign-in when catervas.com cannot renew it, and carries on once it can", async () => {
-    const agent = await agentWithOutlook();
-    await signIn(agent, "carol");
-    relay.mode = "down";
-    try {
-      microsoft.expireAccess();
-      // The relay says what went wrong on its side, and Catervas passes that on.
-      expect((await read(agent)).error).toContain("catervas.com did not renew this sign-in: Microsoft could not be reached.");
-      expect(await outlook(agent)).toMatchObject({ signedIn: true, ended: false });
-    } finally {
-      relay.mode = "ok";
-    }
-    expect(await read(agent)).toEqual({});
-  });
-
-  it("sends the same random installation number with every sign-in and renewal, for the relay to count by", async () => {
-    const agent = await agentWithOutlook();
-    await signIn(agent, "alice");
-    microsoft.expireAccess();
-    await read(agent);
-    const installation = relay.starts.at(-1)!.get("installation");
-    expect(installation).toMatch(/^[A-Za-z0-9_-]{24}$/);
-    expect(relay.installations.length).toBeGreaterThan(1);
-    expect(new Set(relay.installations)).toEqual(new Set([installation]));
-  });
-
-  it("lets the sign-in go when Microsoft itself refuses it", async () => {
-    const agent = await agentWithOutlook();
-    await signIn(agent, "dave");
-    microsoft.endSignIns("dave");
-    microsoft.expireAccess();
-    // The agent is told it is not signed in, and the person signs in again.
-    expect((await read(agent)).error).toMatch(/not signed in to outlook/);
-    expect((await outlook(agent)).signedIn).toBe(false);
-  });
-
-  it("asks for an app of the person's own where the relay is not ready for a service", async () => {
-    const agent = await client.createAgent({ start: false });
-    await client.call("POST", `/api/agents/${agent.id}/connectors`, { connectorId: googleConnector.id });
-    await expect(client.call("POST", `/api/agents/${agent.id}/connectors/google-calendar/sign-in`)).rejects.toMatchObject({
-      status: 400,
-      message: expect.stringContaining("needs an app of your own with Google"),
-    });
-  });
-  // Last of these, because catervas.com asks this copy of Catervas to wait ten minutes before it renews again.
-  it("says what catervas.com said when it refuses a renewal, keeps the sign-in, and waits as long as it asked", async () => {
-    const agent = await agentWithOutlook();
-    await signIn(agent, "bob");
-    relay.mode = "too-many";
-    try {
-      microsoft.expireAccess();
-      expect((await read(agent)).error).toContain("renewed its sign-ins too often today");
-      expect(await outlook(agent)).toMatchObject({ signedIn: true, ended: false });
-      // catervas.com asked for ten minutes: the next reads do not ask it again meanwhile.
-      const asked = relay.renewals;
-      expect((await read(agent)).error).toContain("renewed its sign-ins too often today");
-      expect(relay.renewals).toBe(asked);
-    } finally {
-      relay.mode = "ok";
-    }
-  });
-});
-
-describe("the person's own app instead of the relay", () => {
-  it("signs in with the person's own app when they registered one, straight to Microsoft", async () => {
-    const agent = await agentWithOutlook();
-    await client.call<OwnAppView>("PUT", "/api/own-apps/microsoft", { clientId: microsoft.clientId });
-    try {
-      const { url } = await client.call<{ url: string }>("POST", `/api/agents/${agent.id}/connectors/outlook/sign-in`);
-      expect(url.startsWith(microsoft.endpoints.authorizationEndpoint)).toBe(true);
-      expect(new URL(url).searchParams.get("client_id")).toBe(microsoft.clientId);
-      expect((await follow(`${url}&login=alice`)).text).toContain("Connected");
-      // When the person's own app is taken away, the relay cannot renew a sign-in made with it: they are asked to sign in again, once.
-      await client.call("DELETE", "/api/own-apps/microsoft");
-      microsoft.expireAccess();
-      await read(agent);
-      expect(await outlook(agent)).toMatchObject({ signedIn: false, ended: true });
-    } finally {
-      await client.call("DELETE", "/api/own-apps/microsoft").catch(() => undefined);
-    }
-  });
-});
 
 describe("asking the relay what it is ready for", () => {
   it("answers everyone who asks while the first question is on its way, and asks again only when the answer is old", async () => {
-    const { SignInRelay } = await import("../src/sign-in-relay.js");
-    let asked = 0;
     let clock = 0;
     let release: () => void = () => undefined;
-    const send = async () => {
-      asked++;
-      await new Promise<void>((settle) => {
-        release = settle;
-      });
-      return Response.json({ microsoft: true, google: false, slack: false, github: null });
-    };
-    const one = new SignInRelay("https://relay.example", send, () => clock);
-    const first = one.apps();
-    const second = one.apps();
+    const { relay, sent } = relayThat(
+      async () => {
+        await new Promise<void>((settle) => {
+          release = settle;
+        });
+        return Response.json({ github: { clientId: "relay-app" }, mail: { outlook: "open", gmail: "testers" } });
+      },
+      () => clock,
+    );
+    const first = relay.apps();
+    const second = relay.apps();
     release();
-    expect((await first).microsoft).toBe(true);
-    expect((await second).microsoft).toBe(true);
-    expect(asked).toBe(1);
+    expect(await first).toEqual({ github: { clientId: "relay-app" }, mail: { outlook: "open", gmail: "testers" } });
+    expect((await second).github).toEqual({ clientId: "relay-app" });
+    expect(sent).toHaveLength(1);
     clock += 6 * 60_000;
-    const later = one.apps();
+    const later = relay.apps();
     release();
     await later;
-    expect(asked).toBe(2);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("offers only what it knows: no mail from an older relay, and nothing for a service whose connectors left", async () => {
+    const { relay } = relayThat(() => Response.json({ microsoft: true, google: true, slack: true, github: null }));
+    expect(await relay.apps()).toEqual({ github: null, mail: { outlook: "off", gmail: "off" } });
+  });
+
+  it("offers nothing while the relay cannot be reached, and keeps what it knew when that happens later", async () => {
+    let clock = 1;
+    let down = true;
+    const { relay, sent } = relayThat(
+      () => {
+        if (down) throw new Error("no way there");
+        return Response.json({ github: { clientId: "relay-app" } });
+      },
+      () => clock,
+    );
+    expect((await relay.apps()).github).toBeNull();
+    // It is not asked again at once.
+    await relay.apps();
+    expect(sent).toHaveLength(1);
+    down = false;
+    clock += 61_000;
+    expect((await relay.apps()).github).toEqual({ clientId: "relay-app" });
+    down = true;
+    clock += 6 * 60_000;
+    expect((await relay.apps()).github).toEqual({ clientId: "relay-app" });
   });
 });
 
-// Run last: it restarts Catervas.
-describe("an agent's Outlook connector signed in through catervas.com", () => {
-  it("asks the person to sign in once, and never again on later reads, renewals, trouble at catervas.com or a restart", async () => {
-    // A fresh start, so that the wait catervas.com asked for in an earlier test does not hold here.
-    await client.daemon.close();
-    client = await boot(home, undefined, bootOptions());
-    const agent = await agentWithOutlook();
-    const { url, text } = await signIn(agent, "alice");
-    expect(new URL(url).origin).toBe(relay.origin);
-    expect(text).toContain("Connected");
-    const starts = relay.starts.length;
-    const expectSignedIn = async () => expect(await outlook(agent)).toEqual({ signedIn: true, ended: false });
+describe("a sign-in through the relay", () => {
+  it("starts with a challenge that only this Catervas can answer, and this copy's random number", () => {
+    const { relay } = relayThat(() => new Response());
+    const challenge = createHash("sha256").update("verifier").digest("base64url");
+    const url = new URL(relay.startUrl("microsoft-mail", ["offline_access", "Mail.Read"], "http://127.0.0.1:4777/back", challenge, "state-1", { connection: "con_1" }));
+    expect(url.origin + url.pathname).toBe(`${RELAY}/start`);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      provider: "microsoft-mail",
+      scope: "offline_access Mail.Read",
+      return: "http://127.0.0.1:4777/back",
+      challenge,
+      state: "state-1",
+      installation: INSTALLATION,
+      connection: "con_1",
+    });
+  });
 
-    // Read after read, the calendar is read with the same sign-in.
-    for (let visit = 0; visit < 3; visit++) {
-      expect(await read(agent)).toEqual({});
-      await expectSignedIn();
-    }
-    // Microsoft's short-lived key runs out: Catervas renews it through catervas.com by itself.
-    const renewals = relay.renewals;
-    microsoft.expireAccess();
-    expect(await read(agent)).toEqual({});
-    expect(relay.renewals).toBe(renewals + 1);
-    // catervas.com cannot renew it for a while: the agent is told it could not read, but the sign-in is kept.
-    relay.mode = "down";
-    try {
-      microsoft.expireAccess();
-      expect((await read(agent)).error).toMatch(/did not renew/);
-      await expectSignedIn();
-    } finally {
-      relay.mode = "ok";
-    }
-    expect(await read(agent)).toEqual({});
-    // Catervas restarts: the sign-in is still there.
-    await client.daemon.close();
-    client = await boot(home, undefined, bootOptions());
-    // The agent is started again, so that it is handed the connector at this Catervas's new address.
-    await client.call("POST", `/api/agents/${agent.id}/restart`);
-    await expectSignedIn();
-    expect(await read(agent)).toEqual({});
-    // Not once more did the person go through catervas.com to Microsoft's sign-in page.
-    expect(relay.starts.length).toBe(starts);
+  it("is collected with the verifier, and only an answer of the service itself is taken", async () => {
+    let by = "provider";
+    const { relay, bodyOf } = relayThat(() => Response.json({ access_token: "AT" }, { headers: { [ANSWERED_BY]: by } }));
+    expect(await (await relay.collect("code-1", "verifier")).json()).toEqual({ access_token: "AT" });
+    expect(bodyOf(0)).toEqual({ code: "code-1", verifier: "verifier", installation: INSTALLATION });
+    by = "relay";
+    await expect(relay.collect("code-2", "verifier")).rejects.toMatchObject({ status: 502, message: expect.stringContaining("could not finish this sign-in") });
+  });
+
+  it("says in plain words that catervas.com could not be reached to finish it", async () => {
+    const { relay } = relayThat(() => {
+      throw new Error("no way there");
+    });
+    await expect(relay.collect("code-1", "verifier")).rejects.toMatchObject({ status: 502, message: expect.stringContaining("could not reach catervas.com") });
+  });
+
+  it("is renewed with the same random number: GitHub without a proof, mail only with the account's proof", async () => {
+    const { relay, sent, bodyOf } = relayThat(() => Response.json({}, { headers: { [ANSWERED_BY]: "provider" } }));
+    await relay.renew("github", "RT-1");
+    expect(bodyOf(0)).toEqual({ provider: "github", refresh_token: "RT-1", installation: INSTALLATION });
+    let signed = "";
+    await relay.renewMail("google-mail", "RT-2", "con_1", (body) => {
+      signed = body;
+      return { computer: "cmp_1", proof: "proof-1" };
+    });
+    expect(bodyOf(1)).toEqual({ provider: "google-mail", refresh_token: "RT-2", connection: "con_1", installation: INSTALLATION });
+    // The proof is over the very body that is sent.
+    expect(signed).toBe(sent[1]!.init?.body);
+    expect(sent[1]!.init?.headers).toMatchObject({ "x-catervas-computer": "cmp_1", "x-catervas-proof": "proof-1" });
+    // A copy with no linked account asks catervas.com nothing.
+    const refused = await relay.renewMail("google-mail", "RT-2", "con_1", () => null);
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get(ANSWERED_BY)).toBe("relay");
+    expect(sent).toHaveLength(2);
   });
 });

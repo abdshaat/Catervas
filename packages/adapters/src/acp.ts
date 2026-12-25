@@ -159,7 +159,7 @@ export class AcpConnection implements HarnessConnection {
   /** How each conversation was opened or picked up, to pick it up again after the harness forgot it. */
   private readonly opened = new Map<
     string,
-    { cwd: string; settings: Record<string, string>; conversation?: string; extraServers: McpServerSpec[] }
+    { cwd: string; settings: Record<string, string>; conversation?: string }
   >();
   /** The options each conversation was last known to have. */
   private readonly known = new Map<string, HarnessOption[]>();
@@ -191,7 +191,7 @@ export class AcpConnection implements HarnessConnection {
     private readonly output: Writable,
     private readonly emit: EmitFn,
     private readonly harnessId: string,
-    /** The agent's connectors, handed to the harness when a conversation opens. */
+    /** Catervas's own tools for the agent, handed to the harness when a conversation opens. */
     private readonly mcpServers: McpServerSpec[] = [],
     /** The note that tells the harness it runs under Catervas, added to its own system prompt. */
     private readonly systemPrompt?: string,
@@ -267,14 +267,12 @@ export class AcpConnection implements HarnessConnection {
   }
 
   /**
-   * The agent's connectors, less those the harness has no way to reach, as one conversation is given them: a
+   * Catervas's own tools, less those the harness has no way to reach, as one conversation is given them: a
    * header that stands for the conversation carries `conversation`, Catervas's own id for it, or is left out.
    */
-  private usableServers(conversation: string | undefined, extra: McpServerSpec[] = []): McpServerSpec[] {
-    // A conversation's own connectors come after the agent's, and one of the same name as the agent's is left out.
-    const own = extra.filter((server) => !this.mcpServers.some((each) => each.name === server.name));
+  private usableServers(conversation: string | undefined): McpServerSpec[] {
     // A harness that cannot reach servers over the network is not given any.
-    return [...this.mcpServers, ...own]
+    return this.mcpServers
       .filter((server) => !("type" in server) || this.supportsHttpMcp)
       .map((server) => {
         if (!("type" in server) || !server.headers.some((header) => header.value === CONVERSATION_PLACEHOLDER)) return server;
@@ -315,11 +313,10 @@ export class AcpConnection implements HarnessConnection {
     cwd: string,
     settings: Record<string, string>,
     conversation?: string,
-    extraServers: McpServerSpec[] = [],
   ): Promise<{ sessionId: string; options: HarnessOption[] }> {
     const result = await this.request("session/new", {
       cwd,
-      mcpServers: this.usableServers(conversation, extraServers),
+      mcpServers: this.usableServers(conversation),
       ...this.systemPromptParams(),
       ...this.claudeCodeParams(),
     });
@@ -327,7 +324,7 @@ export class AcpConnection implements HarnessConnection {
       throw new Error("The harness did not return a session id.");
     }
     const sessionId: string = result.sessionId;
-    this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }), extraServers });
+    this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
     return { sessionId, options: this.remember(sessionId, await this.applySettings(sessionId, result.configOptions, settings)) };
   }
 
@@ -341,7 +338,6 @@ export class AcpConnection implements HarnessConnection {
     cwd: string,
     settings: Record<string, string>,
     conversation?: string,
-    extraServers: McpServerSpec[] = [],
     force: readonly string[] = [],
   ): Promise<{ sessionId: string; options: HarnessOption[] }> {
     if (!this.canLoad) throw new HarnessRefusal("This harness cannot pick a conversation up again.");
@@ -351,14 +347,14 @@ export class AcpConnection implements HarnessConnection {
       result = await this.request("session/load", {
         sessionId,
         cwd,
-        mcpServers: this.usableServers(conversation, extraServers),
+        mcpServers: this.usableServers(conversation),
         ...this.systemPromptParams(),
         ...this.claudeCodeParams(),
       });
     } finally {
       this.replaying.delete(sessionId);
     }
-    this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }), extraServers });
+    this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
     return {
       sessionId,
       options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings, force)),
@@ -552,7 +548,7 @@ export class AcpConnection implements HarnessConnection {
       if (this.harnessId === "gemini" || !this.canLoad || !opened || !FORGOTTEN.test((error as Error).message)) throw error;
       try {
         const model = this.known.get(sessionId)?.find(option => option.category === "model" || option.id === "model");
-        const loaded = await this.loadSession(sessionId, opened.cwd, opened.settings, opened.conversation, opened.extraServers);
+        const loaded = await this.loadSession(sessionId, opened.cwd, opened.settings, opened.conversation);
         if (model && opened.settings[model.id] && !loaded.options.some(option =>
           option.id === model.id && option.value === opened.settings[model.id])) {
           throw new Error("The program did not confirm the selected model.");

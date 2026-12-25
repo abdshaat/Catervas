@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { AccessByConnector } from "./access-levels.js";
 import { Workflow, WORKFLOW_LIMITS } from "./workflow.js";
 import { PrTemplate } from "./pr-template.js";
 import { GOAL_LIMIT, GoalSpec, NO_GOAL } from "./goal.js";
@@ -191,9 +190,10 @@ const ConnectorName = z
   .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "Use lowercase letters, digits and dashes.");
 
 /**
- * A connector: an MCP server an agent can use. Secret values are never part of
- * this description; it only names which of its settings are secret, and the
- * values are kept in the vault for one agent.
+ * A connector of Catervas itself, as agents and workspaces had them until 25 December 2026. Nothing uses one any
+ * more: an agent connects services with its own program. Those that were saved are still read, so that an agent can be
+ * told what it had (former-connections.ts in the daemon) and an earlier release finds them as they were. Secret
+ * values were never part of this description; it only names them.
  */
 export const ConnectorConfig = z.discriminatedUnion("kind", [
   z.object({
@@ -269,7 +269,7 @@ export const AgentSpec = z.object({
   toolchains: z.array(z.string()).nullable(),
   approvals: ApprovalPolicy,
   autostart: z.boolean(),
-  /** This agent's own copies of the connectors attached to it. */
+  /** The connectors of Catervas this agent had before 25 December 2026 (see ConnectorConfig). */
   connectors: z.array(ConnectorConfig).default([]),
   /** Names of the skills attached to it. The agent keeps its own copy of each. */
   skills: z.array(z.string()).default([]),
@@ -285,7 +285,7 @@ export const AgentSpec = z.object({
   /**
    * The group this agent was made in, if any. It is chosen when the agent is
    * made and never changes. An agent in a group can use the group's GitHub
-   * account, connectors and skills in addition to its own.
+   * account and skills in addition to its own.
    */
   group: z.object({ groupId: z.string() }).nullable().default(null),
   /**
@@ -301,11 +301,8 @@ export const AgentSpec = z.object({
    * the agent's only chat, so that the person can approve or deny what the agent asks.
    */
   jobsOnly: z.boolean().default(false),
-  /**
-   * The levels of access the person set for this agent's connectors, by connector name: for its own connectors,
-   * and its own levels for connectors it has from its workspace, which win over the workspace's.
-   */
-  access: AccessByConnector.default({}),
+  /** The levels of access to those connectors, kept only for an earlier release. */
+  access: z.record(z.string(), z.unknown()).default({}),
 });
 export type AgentSpec = z.infer<typeof AgentSpec>;
 
@@ -321,9 +318,8 @@ function fromOlderGroup(value: unknown): unknown {
 }
 
 /**
- * A group: one GitHub account, one set of connectors with their keys and
- * sign-ins, and one set of skills, used by every agent that is put in it.
- * Secret values are kept in the vault under the group, never here.
+ * A group: one GitHub account and one set of skills, used by every agent that
+ * is put in it. Secret values are kept in the vault under the group, never here.
  */
 export const GroupSpec = z.preprocess(fromOlderGroup, z.object({
   continueOpenRequests: z.boolean().optional(),
@@ -335,6 +331,7 @@ export const GroupSpec = z.preprocess(fromOlderGroup, z.object({
   logo: WorkspaceLogo.nullable().default(null),
   /** The workspace's colour, or null for a workspace made before colours existed (see workspaceColourOf). */
   colour: WorkspaceColour.nullable().default(null),
+  /** The connectors of Catervas this workspace had before 25 December 2026 (see ConnectorConfig). */
   connectors: z.array(ConnectorConfig).default([]),
   skills: z.array(z.string()).default([]),
   github: z.object({ accountId: z.string() }).nullable().default(null),
@@ -347,8 +344,8 @@ export const GroupSpec = z.preprocess(fromOlderGroup, z.object({
   /** The goal the person set for the workspace's agent. */
   goal: GoalSpec.default(NO_GOAL),
   // "kanban", the board's rules, left with the board (threads, 19 December 2026); a saved spec that holds it is read without it.
-  /** The levels of access the person set for the workspace's connectors, by connector name, for every agent in it. */
-  access: AccessByConnector.default({}),
+  /** The levels of access to those connectors, kept only for an earlier release. */
+  access: z.record(z.string(), z.unknown()).default({}),
   /**
    * The workspace's first agent, which Catervas makes itself. "no" is a workspace made without one: Catervas never adds
    * an agent to it. "pending" is a new workspace whose first agent is owed, and Catervas makes it once, also after a
@@ -464,7 +461,7 @@ export const AgentExport = z.object({
   toolchains: z.array(z.string()).nullable().default(null),
   approvals: ApprovalPolicy.default("ask"),
   autostart: z.boolean().default(false),
-  connectors: z.array(ConnectorConfig).default([]),
+  // "connectors", in a file saved before 25 December 2026, is ignored: Catervas has no connectors of its own any more.
   /** Each skill with the text of its files, so the file is complete in itself. */
   skills: z
     // Files that are no text, such as a font, are in `binary`, in base64. A file from before 23 December 2026 has none.

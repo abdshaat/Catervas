@@ -4,22 +4,19 @@ import {
   agentPaths,
   workspaceColourOf,
   type AgentActivity,
-  type ConnectorConfig,
 } from "@catervas/core";
 import { getAdapter, retiredProgram, retiredProgramWords } from "@catervas/adapters";
 import type { GitHub } from "./github.js";
-import { isGroupId, secretKey, type AgentUses, type AgentView, type ConnectorView, type GroupView, type Live, type OpenChatQuestion, type PendingPermission, type SessionView } from "./manager-shared.js";
+import type { AgentUses, AgentView, GroupView, Live, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
 import type { WorkspaceManager } from "./manager-workspaces.js";
-import type { ConnectorSignIn } from "./oauth.js";
 import type { AgentRecord, SessionRecord, Store } from "./store.js";
-import type { Secrets } from "./vault.js";
 
 /** What the views read from the rest of the manager. */
 export interface ViewsHost {
   /** What each running agent is doing now, by agent. */
   readonly live: ReadonlyMap<string, Live>;
   liveState(agentId: string): Live;
-  /** Everything an agent can use: its own connections and its workspace's. */
+  /** Everything an agent can use: its own and its workspace's. */
   uses(spec: AgentRecord["spec"]): AgentUses;
   /** The folders in an agent's project folder that are git repositories. */
   repositories(agentId: string): string[];
@@ -40,29 +37,23 @@ export interface ViewsHost {
 export interface ManagerViewsOptions {
   store: Store;
   catervasHome: string;
-  vault: Secrets;
-  signIn: ConnectorSignIn;
   github: GitHub;
   host: ViewsHost;
 }
 
 /**
- * What serves web calls: an agent, a conversation, a connector and a workspace as the dashboard is sent them,
+ * What serves web calls: an agent, a conversation and a workspace as the dashboard is sent them,
  * made from what the agent and workspace parts keep. It changes nothing.
  */
 export class ManagerViews {
   private readonly store: Store;
   private readonly catervasHome: string;
-  private readonly vault: Secrets;
-  private readonly signIn: ConnectorSignIn;
   private readonly github: GitHub;
   private readonly host: ViewsHost;
 
   constructor(options: ManagerViewsOptions) {
     this.store = options.store;
     this.catervasHome = options.catervasHome;
-    this.vault = options.vault;
-    this.signIn = options.signIn;
     this.github = options.github;
     this.host = options.host;
   }
@@ -76,10 +67,6 @@ export class ManagerViews {
       continueOpenRequests: spec.continueOpenRequests !== false,
       resumeAfterReset: spec.resumeAfterReset !== false,
       colour: workspaceColourOf(spec),
-      connectors: spec.connectors.map((connector) => ({
-        ...this.connectorView(spec.id, connector),
-        inherited: false,
-      })),
       skills: spec.skills,
       github: spec.github
         ? (this.github.accounts().find((account) => account.id === spec.github!.accountId) ?? null)
@@ -131,7 +118,6 @@ export class ManagerViews {
       approvals: spec.approvals,
       autostart: spec.autostart,
       jobsOnly: spec.jobsOnly === true,
-      connectors: used.connectors.map((each) => this.connectorView(each.holderId, each.config)),
       ...(this.host.offersClaudeConnectors(spec) && { claudeConnectors: true as const }),
       ...(this.host.offersChatGptConnectors(spec) && { chatgptConnectors: true as const }),
       skills: spec.skills,
@@ -221,21 +207,6 @@ export class ManagerViews {
       ...(Object.keys(visible).length > 0 && { choices: visible }),
       ...(pause && { modelPause: pause }),
       ...(threadOptions && { options: threadOptions }),
-    };
-  }
-
-  connectorView(holderId: string, connector: ConnectorConfig): ConnectorView {
-    return {
-      ...connector,
-      inherited: isGroupId(holderId),
-      signedIn:
-        connector.kind === "http" && connector.signIn
-          ? this.signIn.isSignedIn(holderId, connector.name)
-          : null,
-      signInLapsed: connector.kind === "http" && this.signIn.hasLapsed(holderId, connector.name),
-      missing: connector.secrets.filter(
-        (name) => !this.vault.has(secretKey(holderId, connector.name, name)),
-      ),
     };
   }
 }
