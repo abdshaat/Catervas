@@ -105,7 +105,7 @@ describe("the versions of an item", () => {
   });
 
   it("show and come back for React code too", async () => {
-    const button = await add("components", "Button", { react: "export function Button() { return <button>Old words</button>; }" });
+    const button = await add("components", "Button", { react: "export function Button() { return <button>Old words</button>; }", examples: [{ name: "Main", code: "<Button />" }] });
     await change(button.id, { react: "export function Button() { return <button>New words</button>; }" });
     expect(await frame(button.id, "theme=light&version=1")).toContain("Old words");
     await restore(button.id, 1);
