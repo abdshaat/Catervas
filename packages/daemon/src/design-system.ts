@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { changedFields, DesignVersions, type DesignContent, type DesignDeleted, type DesignVersion } from "./design-system-versions.js";
 import { examplesOf, isReact, knowsImport, missingPackages, modulesIn, planReact, readReact } from "./design-system-react.js";
 import type { Knows } from "./design-system-modules.js";
+import type { FromFiles } from "./design-system-files.js";
 import { checkStyles, classesWithoutRules, sheetOf, stylesFor } from "./design-system-styles.js";
 import { readyForReact } from "./react-code.js";
 
@@ -1055,6 +1056,24 @@ export class DesignSystem {
     const self = entries.find((entry) => entry.name.toLowerCase() === name && entry.section === String(section ?? "").trim().toLowerCase())?.id ?? "";
     const files = row ? (this.sections(groupId, row.id).overview.data.files as Record<string, string> | undefined) : undefined;
     return { knows: (from, names, tags) => knowsImport(from, names, tags, self, entries), styles: files?.styles ?? null };
+  }
+
+  /** The files of the project that the items of an agent's reading came from, for `changedFiles` (design-system-files.ts). */
+  fromFiles(groupId: string, systemId: string, args: { section?: unknown; item?: unknown }): FromFiles[] {
+    const section = given(args.section) ? sectionOf(args.section) : undefined;
+    const one = given(args.item) ? this.findEntry(groupId, systemId, String(args.item), section).id : undefined;
+    const filesOf = (name: string, data: Record<string, unknown>): FromFiles => ({
+      name,
+      files: [
+        ...Object.entries((data.files as Record<string, string> | undefined) ?? {}).map(([field, path]) => ({ path, code: String((field === "file" ? (data.svg ?? data.dataUrl) : data[field]) ?? "") })),
+        ...(modulesIn(data)?.files ?? []).map(({ path, code }) => ({ path, code })),
+      ],
+    });
+    const overview = one === undefined && (section === undefined || section === "overview") ? [filesOf(SECTION_TITLES.overview, this.sections(groupId, systemId).overview.data)] : [];
+    const entries = this.entries(groupId, systemId)
+      .filter((entry) => (one === undefined ? section === undefined || entry.section === section : entry.id === one))
+      .sort((a, b) => DESIGN_SECTIONS.indexOf(a.section) - DESIGN_SECTIONS.indexOf(b.section));
+    return [...overview, ...entries.map((entry) => filesOf(entry.name, entry.data))].filter((each) => each.files.length > 0);
   }
 
   /** The design system that an agent's call names by its id, its name or its path, or the first one, or none. */

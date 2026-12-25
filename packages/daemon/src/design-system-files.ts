@@ -6,13 +6,16 @@ import type { ProjectFolder } from "./project-folder.js";
 /*
  * The code of a design system's items from files of the agent's project (25 December 2026). An agent writes a component
  * as a file of the project and names that file, so that it never types the same code two times. The files are read
- * when the item is saved. A later change of a file reaches the design system when the agent names it again.
+ * when the item is saved. A later change of a file reaches the design system when the agent names it again. An agent
+ * that reads the design system learns which files changed since then.
  */
 
 /** The most characters of one part of an item, as design-system.ts keeps them, and the most bytes of a picture or a font. */
 const CODE_MAX = 120_000;
 const SVG_MAX = 300_000;
 const ASSET_MAX = 2_200_000;
+/** The most changed files that one line names. */
+const NAMED_MAX = 5;
 
 const CODE_FIELDS = ["react", "html", "css", "js"];
 const CODE_SECTIONS = ["components", "animations", "mockups"];
@@ -119,4 +122,46 @@ async function assetOf(file: string, kind: unknown, folder: ProjectFolder): Prom
   if (!type) throw new CatervasError(400, `"${file}" is not a picture or a font. Give an SVG, PNG, JPEG, GIF, WebP, WOFF2, WOFF, TTF or OTF file.`);
   const { bytes } = await folder.read(file, { most: ASSET_MAX, tooLarge: () => new CatervasError(400, `"${file}" is larger than 2 MB. Give a smaller file, such as a WOFF2 font or a WebP picture.`), what: "an asset of a design system" });
   return { data_url: `data:${type};base64,${Buffer.from(bytes).toString("base64")}`, ...(kind === undefined && type.startsWith("font/") && { kind: "font" }) };
+}
+
+/** An item, or the Overview, with the files of the project that it came from and what each held when it was saved. */
+export interface FromFiles {
+  name: string;
+  files: { path: string; code: string }[];
+}
+
+/**
+ * The files that are not in the project as the design system has them, one line for each item. An agent of another
+ * project has none of the files, and then there is nothing to say.
+ */
+export async function changedFiles(kept: FromFiles[], folder: ProjectFolder): Promise<string[]> {
+  const now = new Map<string, Uint8Array | "long" | null>();
+  for (const { path: file } of kept.flatMap((each) => each.files)) if (!now.has(file)) now.set(file, await bytesNow(file, folder));
+  if ([...now.values()].every((bytes) => bytes === null)) return [];
+  return kept.flatMap(({ name, files }) => {
+    const lines = files.flatMap(({ path: file, code }) => {
+      const bytes = now.get(file)!;
+      return bytes === null ? [`${file} (no longer there)`] : bytes === "long" || !holds(bytes, code) ? [file] : [];
+    });
+    // One helper can come with many items, so a long list of files does not repeat on every line.
+    return lines.length > 0 ? [`${name}: ${lines.slice(0, NAMED_MAX).join(", ")}${lines.length > NAMED_MAX ? ` and ${lines.length - NAMED_MAX} more` : ""}`] : [];
+  });
+}
+
+async function bytesNow(file: string, folder: ProjectFolder): Promise<Uint8Array | "long" | null> {
+  const long = new CatervasError(413, `"${file}" is too long.`);
+  try {
+    return (await folder.read(file, { most: ASSET_MAX, tooLarge: () => long, what: "code of a design system" })).bytes;
+  } catch (error) {
+    if (error === long) return "long";
+    if (error instanceof CatervasError) return null;
+    throw error;
+  }
+}
+
+/** Whether a file holds what was kept of it: a picture or a font as a data address, everything else as its text. */
+function holds(bytes: Uint8Array, code: string): boolean {
+  const data = /^data:[^,]*;base64,/.exec(code)?.[0];
+  if (data) return Buffer.from(bytes).toString("base64") === code.slice(data.length);
+  return new TextDecoder().decode(bytes) === code.replace(/^\uFEFF/, "");
 }

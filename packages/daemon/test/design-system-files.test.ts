@@ -119,3 +119,68 @@ describe("an item from files of the project", () => {
     expect((await write("components", [{ name: "Thing", html: "<b>x</b>", files: { css: "inside.css" } }])).error).toMatch(/not inside your project folder/);
   });
 });
+
+describe("a file of the project that changed after its item was saved", () => {
+  const read = (args: Record<string, unknown> = {}) => tool("read_artifact", { artifact: systemId, ...args });
+  const all = async () => {
+    put("src/words.ts", 'export const words = { save: "Save" };\n');
+    put("src/ui/button.tsx", 'import { words } from "../words";\nexport const Button = () => <button className="btn">{words.save}</button>;\n');
+    put("src/ui/button.css", ".btn { color: teal; }");
+    put("public/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    put("public/shop.png", Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    put("src/index.css", ":root { --ink: #111; }");
+    const saved = await write("components", [{ name: "Button", files: { react: "src/ui/button.tsx", css: "src/ui/button.css" }, examples: [{ name: "Main", code: "<Button />" }] }, { name: "Note", html: "<p>Note</p>" }]);
+    expect(saved.saved).toEqual(["Button", "Note"]);
+    await write("assets", [{ name: "Logo", kind: "logo", files: { file: "public/logo.svg" } }, { name: "Shop", kind: "picture", files: { file: "public/shop.png" } }]);
+    await tool("edit_artifact", { artifact: systemId, section: "overview", fields: { summary: "A shop.", files: { styles: "src/index.css" } } });
+  };
+
+  it("is not named while every file is as it was", async () => {
+    await all();
+    for (const answer of [await read(), await read({ section: "components" }), await read({ item: "Button" })]) {
+      expect(answer.error).toBeUndefined();
+      expect(answer).not.toHaveProperty("changedInProject");
+    }
+  });
+
+  it("is named with its item when an agent reads the design system, also a file that came with the item", async () => {
+    await all();
+    put("src/words.ts", 'export const words = { save: "Keep" };\n');
+    put("src/ui/button.css", ".btn { color: red; }");
+    put("public/shop.png", Buffer.from([0x89, 0x50, 0x4e, 0x48]));
+    put("src/index.css", ":root { --ink: #222; }");
+    fs.rmSync(path.join(project, "public/logo.svg"));
+    const answer = await read();
+    expect(answer.changedInProject).toEqual(["Overview: src/index.css", "Button: src/ui/button.css, src/words.ts", "Logo: public/logo.svg (no longer there)", "Shop: public/shop.png"]);
+    expect(answer.nextStep).toMatch(/changedInProject/);
+    // A section and an item speak of their own files alone, and so does the older tool.
+    expect((await read({ section: "assets" })).changedInProject).toEqual(["Logo: public/logo.svg (no longer there)", "Shop: public/shop.png"]);
+    expect((await read({ item: "Button" })).changedInProject).toEqual(["Button: src/ui/button.css, src/words.ts"]);
+    expect(await read({ item: "Note" })).not.toHaveProperty("changedInProject");
+    expect((await tool("read_design_system", { system: systemId, section: "overview" })).changedInProject).toEqual(["Overview: src/index.css"]);
+  });
+
+  it("is one of five at most on a line", async () => {
+    const parts = [1, 2, 3, 4, 5, 6, 7].map((n) => `part${n}`);
+    for (const part of parts) put(`src/${part}.ts`, `export const ${part} = 1;\n`);
+    put("src/All.tsx", `${parts.map((part) => `import { ${part} } from "./${part}";`).join("\n")}\nexport const All = () => <b>{${parts.join(" + ")}}</b>;\n`);
+    await write("components", [{ name: "All", files: { react: "src/All.tsx" }, examples: [{ name: "Main", code: "<All />" }] }]);
+    for (const part of parts) put(`src/${part}.ts`, `export const ${part} = 2;\n`);
+    expect((await read()).changedInProject).toEqual(["All: src/part1.ts, src/part2.ts, src/part3.ts, src/part4.ts, src/part5.ts and 2 more"]);
+  });
+
+  it("is no longer named after the agent gives the files again", async () => {
+    await all();
+    put("src/words.ts", 'export const words = { save: "Keep" };\n');
+    expect((await read()).changedInProject).toEqual(["Button: src/words.ts"]);
+    await write("components", [{ name: "Button", files: { react: "src/ui/button.tsx" } }]);
+    expect(await read()).not.toHaveProperty("changedInProject");
+  });
+
+  it("is not named for an agent whose project has none of the files", async () => {
+    await all();
+    fs.rmSync(project, { recursive: true });
+    fs.mkdirSync(project);
+    expect(await read()).not.toHaveProperty("changedInProject");
+  });
+});
