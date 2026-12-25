@@ -69,6 +69,7 @@ it("does not take a wrong clock or a full count for a removed browser", async ()
 async function endOf(devices: typeof browsers | null): Promise<number> {
   const relay = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   ends.push(() => new Promise((done) => relay.close(done)));
+  await new Promise((done) => relay.once("listening", done));
   const computer = new Promise<WebSocket>((done) => relay.once("connection", done));
   let told: (address: string | null) => void = () => {};
   let key = "";
