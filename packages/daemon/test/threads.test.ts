@@ -359,6 +359,19 @@ it("shows a thread what changed in a required guide it read, once, in place of t
   await tool(writer, "delete_artifact", { artifact: name });
 });
 
+it("leaves a request that waits for its merge open when the run that made it ends", async () => {
+  const { id } = await client.newSession(agent.id);
+  const threads = client.daemon.manager.threads;
+  threads.runMoment(agent.id, id, "Fix the issues", "opened", { request: 'Round 1 of the loop "Fix the issues"' });
+  const code = threads.add(agent.id, id, "Fix the order form", true);
+  threads.settle(agent.id, id, code.id, "Opened the pull request.", ["https://github.com/catervas/website/pull/7"]);
+  threads.runMoment(agent.id, id, "Fix the issues", "done", { result: "Opened a pull request for the order form." });
+  expect(Object.fromEntries(threads.view(agent.id, id).requests.map((each) => [each.words, each.state]))).toEqual({
+    'Round 1 of the loop "Fix the issues"': "settled",
+    "Fix the order form": "merge",
+  });
+});
+
 it("keeps a completed job pending until a review and ignores duplicate reviews", async () => {
   const { id } = await client.newSession(agent.id);
   const threads = client.daemon.manager.threads;

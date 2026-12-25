@@ -2007,11 +2007,17 @@ class Store {
     return call<LoopView>("POST", `/api/agents/${agentId}/loops/${loopId}/stop`, { now });
   }
 
-  /** Ask the agent to write a loop from the person's words. Opens the conversation in which it does. */
-  async describeLoop(agentId: string, words: string): Promise<void> {
+  /** Take back Stop after this round, so that the loop goes on. */
+  keepLoopGoing(agentId: string, loopId: string): Promise<LoopView> {
+    return call<LoopView>("POST", `/api/agents/${agentId}/loops/${loopId}/stop`, { undo: true });
+  }
+
+  /** Ask the agent to write a loop from the person's words. Says the conversation in which it does. */
+  async describeLoop(agentId: string, words: string): Promise<string> {
     const { sessionId } = await call<{ sessionId: string }>("POST", `/api/agents/${agentId}/loops/describe`, { words });
     await this.loadSessions(agentId).catch(() => undefined);
     this.selectSession(agentId, sessionId);
+    return sessionId;
   }
 
   /** The templates a new loop can start from: the workspace's own, then the built-in ones. */

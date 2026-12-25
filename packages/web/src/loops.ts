@@ -20,7 +20,7 @@ export interface LoopDraft {
   conversations: "each" | "one";
 }
 
-/** A new loop: the person's example from the page "Product Ideas", ready to change. */
+/** A new loop with nothing written in it yet. */
 export function emptyLoop(defaults: { rounds: number; minutes: number }): LoopDraft {
   return {
     name: "",
@@ -53,13 +53,16 @@ export function hoursText(minutes: number): string {
   return Number.isInteger(hours) ? String(hours) : String(Math.round(hours * 100) / 100);
 }
 
-/** What a draft is saved as, or the sentence that says what to fix. */
+/** A field of the loop's screen that a sentence about a mistake belongs to, so that the keyboard can go there. */
+export type LoopField = "name" | "work" | "goOn" | "rounds" | "hours";
+
+/** What a draft is saved as, or the sentence that says what to fix and in which field. */
 export function loopToSave(
   draft: LoopDraft,
-): { save: { name: string; work: string; goOn: string; rounds: number | null; minutes: number | null; effort: string; conversations: "each" | "one" } } | { problem: string } {
-  if (draft.name.trim() === "") return { problem: "Give the loop a name." };
-  if (draft.work.trim() === "") return { problem: "Write what the agent does each round." };
-  if (draft.goOn.trim() === "") return { problem: "Write the yes-or-no question the agent answers after each round." };
+): { save: { name: string; work: string; goOn: string; rounds: number | null; minutes: number | null; effort: string; conversations: "each" | "one" } } | { problem: string; field: LoopField } {
+  if (draft.name.trim() === "") return { problem: "Give the loop a name.", field: "name" };
+  if (draft.work.trim() === "") return { problem: "Write what the agent does each round.", field: "work" };
+  if (draft.goOn.trim() === "") return { problem: "Write the yes-or-no question the agent answers after each round.", field: "goOn" };
   let rounds: number | null = null;
   let minutes: number | null = null;
   if (draft.ownLimits) {
@@ -71,12 +74,12 @@ export function loopToSave(
 }
 
 /** Rounds and hours as typed, as the numbers they are saved as, or the sentence that says what to fix. */
-export function limitsOf(roundsText: string, hoursTyped: string): { rounds: number; minutes: number } | { problem: string } {
+export function limitsOf(roundsText: string, hoursTyped: string): { rounds: number; minutes: number } | { problem: string; field: "rounds" | "hours" } {
   const rounds = Number(roundsText.trim());
-  if (!Number.isInteger(rounds) || rounds < 1 || rounds > 500) return { problem: "Rounds must be a whole number from 1 to 500." };
+  if (!Number.isInteger(rounds) || rounds < 1 || rounds > 500) return { problem: "Rounds must be a whole number from 1 to 500.", field: "rounds" };
   const hours = Number(hoursTyped.trim().replace(",", "."));
   const minutes = Math.round(hours * 60);
-  if (!Number.isFinite(hours) || minutes < 1 || minutes > 24 * 60) return { problem: "Hours of work must be a number above 0 and at most 24, such as 2 or 1.5." };
+  if (!Number.isFinite(hours) || minutes < 1 || minutes > 24 * 60) return { problem: "Hours of work must be a number above 0 and at most 24, such as 2 or 1.5.", field: "hours" };
   return { rounds, minutes };
 }
 
@@ -114,10 +117,10 @@ export function loopRunLine(loop: LoopView): string {
     if (loop.state === "waiting") return loop.run.reason ?? "Waiting for the agent to be free.";
     if (loop.state === "asking") {
       return loop.run.waitingFor === "failed"
-        ? `Round ${run.round} could not be done. Answer in Waiting on you or in its conversation: try again, or stop.`
-        : `It reached its limit after ${rounds}. Answer in Waiting on you or in its conversation: go on, or stop.`;
+        ? `Round ${run.round} could not be done.`
+        : `It reached its limit after ${rounds}.`;
     }
-    return `Round ${run.round}, ${workedWords(run.workedMs)} of work so far.`;
+    return `Round ${run.round}, ${workedWords(run.workedMs)} of work so far. It asks you after round ${run.until.round} or ${workedWords(run.until.workMs)} of work.`;
   }
   const how = run.state === "done" ? "Finished" : run.state === "failed" ? "Failed" : "Stopped";
   return `${how} after ${rounds} and ${workedWords(run.workedMs)} of work${run.reason ? `. ${run.reason}` : "."}`;
@@ -129,13 +132,44 @@ export const CONVERSATION_CHOICES = [
   { value: "one", label: "One conversation for all rounds" },
 ] as const;
 
+/** How many rounds a loop's list of rounds shows before "Show all". */
+export const ROUNDS_SHOWN = 8;
+
 /**
- * The rounds of a run to link to their conversations: the newest ones, at most `most`, and how many earlier rounds
+ * The rounds of a run with what the agent did in each, the newest first: at most `most`, and how many earlier rounds
  * are left out. Empty when every round went on in one conversation.
  */
-export function roundLinks(run: LoopRunView | null, most = 8): { shown: { round: number; sessionId: string }[]; hidden: number } {
-  const rounds = run?.rounds ?? [];
-  return { shown: rounds.slice(-most), hidden: Math.max(0, rounds.length - most) };
+export function roundLinks(run: LoopRunView | null, most = ROUNDS_SHOWN): { shown: LoopRunView["rounds"]; hidden: number } {
+  const rounds = [...(run?.rounds ?? [])].reverse();
+  return { shown: rounds.slice(0, most), hidden: Math.max(0, rounds.length - most) };
+}
+
+/**
+ * How near a run is to where it stops and asks, from 0 to 1: by its finished rounds or by its work, whichever is
+ * nearer. A loop has no known end, so this is never how much of the work is done.
+ */
+export function limitPart(run: LoopRunView): number {
+  const rounds = run.until.round > 0 ? (run.round - 1) / run.until.round : 0;
+  const work = run.until.workMs > 0 ? run.workedMs / run.until.workMs : 0;
+  return Math.min(1, Math.max(0, rounds, work));
+}
+
+/**
+ * The loops as the tab lists them: the one that goes or waits for the person apart, for the top of the tab, and the
+ * others by when they last ran or changed, the newest first. Until 25 December 2026 they stood in the order they were
+ * made, all under the box for a new loop, so a loop that ran could be below the edge of the screen.
+ */
+export function loopOrder(loops: readonly LoopView[]): { going: LoopView[]; others: LoopView[] } {
+  const latest = (loop: LoopView) => Math.max(loop.last?.endedAt ?? 0, loop.updatedAt);
+  return {
+    going: loops.filter((loop) => loop.state !== "stopped"),
+    others: loops.filter((loop) => loop.state === "stopped").sort((a, b) => latest(b) - latest(a)),
+  };
+}
+
+/** A copy of a loop to change and save as a new one. */
+export function copyOfLoop(loop: LoopView): LoopDraft {
+  return { ...draftOfLoop(loop), name: `${loop.name.slice(0, 73)} (copy)` };
 }
 
 /** The effort choices of a loop: as the agent is set, then the levels its harness offers. */

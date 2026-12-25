@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { buildWorkflow, checkWorkflow, describeWorkflow, WORKFLOW_LIMITS, type Workflow } from "@catervas/core";
 import { z, ZodError } from "zod";
 import { CatervasError } from "./errors.js";
-import { AGENT_EFFORT, loopLimitWords, type EffortLevels, type JobRunner, type LoopLimits } from "./job-runs.js";
+import { AGENT_EFFORT, loopLimitWords, roundSummary, type EffortLevels, type JobRunner, type LoopLimits } from "./job-runs.js";
 import { BUILT_IN_LOOP_TEMPLATES, LOOP_SYMBOLS, isLoopSymbol, type LoopSymbol, type LoopTemplateView } from "./loop-templates.js";
 import { NO_JOB_EXTRAS, type JobRow, type JobRunRecord, type JobRunState, type LoopConversations, type LoopTemplateRow, type Store } from "./store.js";
 
@@ -93,6 +93,8 @@ export interface LoopView {
   run: LoopRunView | null;
   /** Its last run that ended. */
   last: LoopRunView | null;
+  /** When its words or its settings last changed. */
+  updatedAt: number;
   version: number;
 }
 
@@ -111,15 +113,21 @@ export interface LoopRunView {
   stopAfterRound: boolean;
   /** Why it waits for the person, while it does. */
   waitingFor: "limit" | "failed" | null;
-  /** The agent's one-line summary of the last step it reported. */
+  /**
+   * Where it stops and asks: the last round, and the work in all, that it may reach. After the person says to go on,
+   * both lie further on.
+   */
+  until: { round: number; workMs: number };
+  /** What the agent said, in one line, that it did in the last round it reported. */
   lastSummary: string;
   /** Its conversation now: the one of the round under way, or of the last round. */
   sessionId: string | null;
   /**
    * The conversation of each round, in order, when each round had its own; empty when every round went on in one
-   * conversation. A round that had to be opened again, after a restart, shows its newest conversation.
+   * conversation. A round that had to be opened again, after a restart, shows its newest conversation. `summary` is
+   * what the agent said it did in that round, in one line, or empty while the round is under way.
    */
-  rounds: { round: number; sessionId: string }[];
+  rounds: { round: number; sessionId: string; summary: string }[];
 }
 
 /** What the loop book needs from the rest of Catervas. */
@@ -245,8 +253,9 @@ export class LoopBook {
       effort: job.effort,
       efforts: this.host.efforts(job.loop!.agentId),
       state,
-      run: going ? runView(going) : null,
+      run: going ? { ...runView(going), workedMs: this.runner.workedMs(going) } : null,
       last: last ? runView(last) : null,
+      updatedAt: job.updatedAt,
       version: job.version,
     };
   }
@@ -277,7 +286,7 @@ export class LoopBook {
   save(agentId: string, loopId: string, input: LoopSave): LoopView {
     const job = this.loop(agentId, loopId);
     if (input.version !== undefined && input.version !== job.version) {
-      throw new CatervasError(409, "This loop was changed somewhere else since you opened it, so your change was not saved. The newest version is shown now.");
+      throw new CatervasError(409, "This loop was changed somewhere else since you opened it, so your change was not saved.");
     }
     const agent = this.agent(agentId);
     const workflow = this.build(input, job.id, job.workflow.runnerId, agent.groupId);
@@ -324,6 +333,15 @@ export class LoopBook {
     return this.detail(agentId, job.id);
   }
 
+  /** Take back Stop after this round, while that round is still under way. */
+  keepGoing(agentId: string, loopId: string): LoopView {
+    const job = this.loop(agentId, loopId);
+    const going = this.runner.goingRun(job.id);
+    if (!going) throw new CatervasError(409, "This loop has stopped already. Press Start to run it again.");
+    this.runner.keepLoopGoing(going.id);
+    return this.detail(agentId, job.id);
+  }
+
   /**
    * Ask the agent to write a loop the person described in words. The agent is sent the description in a
    * conversation of its own, and saves the loop with its save_loop tool, stopped, for the person to read, change
@@ -342,8 +360,8 @@ export class LoopBook {
       "",
       "A loop is one piece of work that you repeat in rounds. After each round you answer a yes-or-no question, and the loop goes on while the answer is yes. Write the loop with the save_loop tool of the catervas-jobs connection:",
       "- name: a short name for it, in a few words;",
-      "- work: what you do in one round, in plain words, as an instruction to yourself, such as \"Take the most urgent card in To do, move it to Doing, do it, and move it to Done.\";",
-      "- go_on: the yes-or-no question you answer after each round, where yes means there is more to do, such as \"Are there still cards in To do?\".",
+      "- work: what you do in one round, in plain words, as an instruction to yourself, such as \"Take the oldest open issue on GitHub, fix it on a branch of its own, and open a pull request.\";",
+      "- go_on: the yes-or-no question you answer after each round, where yes means there is more to do, such as \"Is there still an open issue?\".",
       "Leave the limits out unless the person named some. Do not start the loop and do not do any of its work now: the person reads it on the Loops tab and starts it there. When it is saved, say in one or two sentences what you wrote.",
     ].join("\n");
     const sessionId = await this.host.converse(agentId, "Writing a loop", message);
@@ -480,7 +498,7 @@ function newId(): string {
 
 function runView(record: JobRunRecord): LoopRunView {
   const progress = record.progress;
-  const summary = [...progress.reports].reverse().find((report) => report.summary !== "")?.summary ?? "";
+  const loop = progress.loop;
   return {
     id: record.id,
     state: record.state,
@@ -491,11 +509,14 @@ function runView(record: JobRunRecord): LoopRunView {
     endedAt: record.endedAt,
     stopAfterRound: progress.loop?.stopAfterRound ?? false,
     waitingFor: progress.loop?.pause?.kind ?? null,
-    lastSummary: summary.split("\n")[0]!.slice(0, 300),
+    until: loop ? { round: loop.fromRound + loop.rounds - 1, workMs: loop.fromWorkMs + loop.workMs } : { round: progress.pass, workMs: progress.workMs },
+    lastSummary: oneLine(roundSummary(progress.reports)),
     sessionId: progress.sessionIds.at(-1) ?? null,
-    rounds: roundsOf(progress.loop?.roundSessions ?? []),
+    rounds: roundsOf(loop?.roundSessions ?? []).map((each) => ({ ...each, summary: oneLine(roundSummary(progress.reports, each.round)) })),
   };
 }
+
+const oneLine = (text: string) => text.split("\n")[0]!.slice(0, 300);
 
 /** The newest conversation of each round, in the order of the rounds. */
 function roundsOf(list: { round: number; sessionId: string }[]): { round: number; sessionId: string }[] {

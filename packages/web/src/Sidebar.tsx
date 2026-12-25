@@ -472,12 +472,15 @@ export function ConversationSideRow({
   active,
   onShown,
   nested = true,
+  label,
 }: {
   agent: AgentView;
   session: SessionView;
   active: boolean;
   onShown: () => void;
   nested?: boolean;
+  /** Shown in place of the title, such as "Round 3" under the loop's newest round. The title stays as its tooltip. */
+  label?: string;
 }) {
   const title = session.title ?? UNTITLED;
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
@@ -502,7 +505,7 @@ export function ConversationSideRow({
           }}
           className="flex min-w-0 flex-1 items-center self-stretch text-left"
         >
-          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <span className="min-w-0 flex-1 truncate">{label ?? title}</span>
         </button>
         <ConversationPulls agent={agent} session={session} />
         <span className={`${at ? "flex" : "hidden"} group-focus-within/conv:flex group-hover/conv:flex [@media(hover:none)]:flex`}>

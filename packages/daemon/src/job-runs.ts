@@ -58,7 +58,7 @@ export const JOB_QUESTION = "catervas-job-";
 export const JOB_RUN_EFFORT = DEFAULT_JOB_EFFORT;
 /**
  * The effort a loop is saved with to say that its rounds think as hard as the agent is set to. A loop does real
- * work, such as the cards on the board, round after round, so it is not run at a job's low effort unless the person
+ * work, such as the open issues of a project, round after round, so it is not run at a job's low effort unless the person
  * chooses that for it.
  */
 export const AGENT_EFFORT = "agent";
@@ -169,7 +169,7 @@ export interface JobHost {
    * Threads (19 December 2026): a run's conversation is a thread with one request, named after the job, which the
    * run's end settles when it ended as done, closes when a person stopped it, and leaves open when it failed.
    */
-  runThread?(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped"): void;
+  runThread?(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped", words?: RunThreadWords): void;
   prompt(agentId: string, sessionId: string, text: string): Promise<void>;
   endTurn(agentId: string, sessionId: string): Promise<void>;
   /** Write a line of Catervas's own into a conversation, to say that a run failed or was stopped. */
@@ -309,6 +309,21 @@ function isToolOf(name: string, connector: string, tool: string): boolean {
   if (joined) return joined[1] === connector && joined[2] === tool;
   const shown = /^([a-z_]+) \(([a-z0-9-]+)\)$/.exec(name);
   return shown !== null && shown[1] === tool && shown[2] === connector;
+}
+
+/** What a run's thread says: its one request, and what came of it. Left out, the words of a job. */
+export interface RunThreadWords {
+  request?: string;
+  result?: string;
+}
+
+/**
+ * What the agent said it did in a round, or in the newest round that says so when none is named. The answer to the
+ * loop's question is used only when the work itself was reported without a word.
+ */
+export function roundSummary(reports: readonly JobStepReport[], round?: number): string {
+  const said = [...reports].reverse().filter((report) => report.summary !== "" && (round === undefined || report.pass === round));
+  return (said.find((report) => report.result !== "yes" && report.result !== "no") ?? said[0])?.summary ?? "";
 }
 
 /** A loop's limit in words, such as "20 rounds or 2 hours". */
@@ -787,6 +802,15 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     return "stopped";
   }
 
+  /** Take back a Stop that waits for the end of the round, so that the loop goes on. */
+  keepLoopGoing(runId: string): void {
+    const run = this.runs.get(runId);
+    if (!run || !run.progress.loop) throw new CatervasError(404, "That loop is no longer going.");
+    run.progress.loop.stopAfterRound = false;
+    this.store.saveRun(run);
+    this.changed();
+  }
+
   /** End a run because the person asked. The agent's reply, if one is being written, is stopped. */
   async stopRun(runId: string): Promise<void> {
     const run = this.runs.get(runId);
@@ -809,6 +833,12 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   /** The runs of one job as they are kept, newest first, with the steps each was made with. */
   records(jobId: string, limit = this.limits.history): JobRunRecord[] {
     return this.store.runsOfJob(jobId, limit).map((run) => this.runs.get(run.id) ?? run);
+  }
+
+  /** How long the agent has worked in a run, with the reply it is writing now. A run's own count grows only as each reply ends. */
+  workedMs(run: JobRunRecord): number {
+    const memory = this.going.get(run.id);
+    return run.progress.workMs + (memory?.turnOpen ? Math.max(0, this.now() - memory.turnStartedAt) : 0);
   }
 
   /** How every job stands. */
@@ -1436,7 +1466,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
           this.store.addRunSession(agentId, session.id, run.id);
           if (progress.loop?.eachRound) (progress.loop.roundSessions ??= []).push({ round: progress.pass, sessionId: session.id });
           this.host.titleSession(agentId, session.id, this.sessionTitle(run));
-          this.host.runThread?.(agentId, session.id, run.name, "opened");
+          this.host.runThread?.(agentId, session.id, run.name, "opened", progress.loop && { request: progress.loop.eachRound ? `Round ${progress.pass} of the loop "${run.name}"` : `Run the loop "${run.name}"` });
           opened = true;
         }
         if (!opened && this.host.busy(agentId).includes(progress.sessionId)) {
@@ -1657,9 +1687,12 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       // The end of a round of a loop. The next round goes on, in a new conversation or the same one as the loop is
       // set, unless the person pressed Stop or the loop has reached its limit, when it asks the person first.
       const loop = progress.loop;
-      if (loop.stopAfterRound) return this.end(run, "stopped", `You stopped it after round ${progress.pass}.`);
+      if (loop.stopAfterRound) {
+        this.settleRound(run);
+        return this.end(run, "stopped", `You stopped it after round ${progress.pass}.`);
+      }
       if (progress.pass - loop.fromRound + 1 >= loop.rounds || progress.workMs - loop.fromWorkMs >= loop.workMs) {
-        return this.pauseLoop(run, "limit", link.to, false, this.lastSummary(run));
+        return this.pauseLoop(run, "limit", link.to, false, roundSummary(progress.reports));
       }
       this.nextRound(run);
       return this.toStep(run, link.to, note);
@@ -1682,10 +1715,22 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   /** Begin the next round of a loop: in a new conversation when each round has its own. */
   private nextRound(run: JobRunRecord): void {
     const progress = run.progress;
+    this.settleRound(run);
     progress.pass += 1;
     progress.stepsInPass = 0;
     progress.changes = {};
     if (progress.loop?.eachRound) progress.sessionId = null;
+  }
+
+  /**
+   * A finished round with a conversation of its own is a finished thread. Until 25 December 2026 its thread stayed
+   * open until the whole loop ended, so a loop of 20 rounds put 19 finished rounds on Waiting on you.
+   */
+  private settleRound(run: JobRunRecord): void {
+    const progress = run.progress;
+    if (!progress.loop?.eachRound || progress.sessionId === null || run.agentId === null) return;
+    const result = roundSummary(progress.reports, progress.pass);
+    this.host.runThread?.(run.agentId, progress.sessionId, run.name, "done", result === "" ? {} : { result });
   }
 
   /** What opens a loop's conversation: the loop's, or the round's when each round has a conversation of its own. */
@@ -1694,7 +1739,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       ? [
           `This conversation is round ${run.progress.pass} of the loop "${run.name}", which the person started from your Loops tab. A loop repeats one piece of work in rounds, and each round has a new conversation, so you do not see what earlier rounds said. Catervas sends you the work as a step, and then a yes-or-no question: whether the loop should go on. Answer "yes" while there is more of the work to do, and "no" once there is none, which ends the loop. Nobody may be reading along, so do not stop to ask a question: do each step as far as you can and report it with the finish_step tool.`,
           "",
-          "What a later round needs to know goes where it can read it: on the board, in pages or in git. Look there for what earlier rounds did before you begin.",
+          "What a later round needs to know goes where it can read it: in pages, on GitHub or in git. Look there for what earlier rounds did before you begin.",
         ]
       : [
           `This conversation is the loop "${run.name}", which the person started from your Loops tab. A loop repeats one piece of work in rounds. Each round, Catervas sends you the work as a step, and then a yes-or-no question: whether the loop should go on. Answer "yes" while there is more of the work to do, and "no" once there is none, which ends the loop. Nobody may be reading along, so do not stop to ask a question: do each step as far as you can and report it with the finish_step tool.`,
@@ -1710,11 +1755,6 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     return lines.join("\n");
   }
 
-  /** The newest summary the agent wrote in this run, for a question to the person. */
-  private lastSummary(run: JobRunRecord): string {
-    return [...run.progress.reports].reverse().find((report) => report.summary !== "" && !["approved", "rejected", "changes"].includes(report.result))?.summary ?? "";
-  }
-
   /** The loop's limit of work came while the agent was in the middle of a step: its reply was stopped, and the person is asked. */
   private async loopLimitMidStep(run: JobRunRecord): Promise<void> {
     const memory = this.memory(run);
@@ -1727,7 +1767,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     run.progress.waitingForPerson = false;
     if (run.progress.result) return this.advance(run);
     if (run.progress.stepId === null) return this.end(run, "failed", "The run lost track of the step it was on.");
-    this.pauseLoop(run, "limit", run.progress.stepId, true, this.lastSummary(run));
+    this.pauseLoop(run, "limit", run.progress.stepId, true, roundSummary(run.progress.reports));
   }
 
   /** Make a loop wait for the person: at its limit, or after a step that could not be done. */
@@ -1753,7 +1793,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       const rounds = progress.pass - loop.fromRound + 1;
       const minutes = Math.round((progress.workMs - loop.fromWorkMs) / 60_000);
       question = [
-        `ask you, for the loop "${run.name}": it has reached its limit, after ${rounds === 1 ? "1 round" : `${rounds} rounds`} and ${minutes === 1 ? "1 minute" : `${minutes} minutes`} of work${loop.fromRound > 1 ? " since you last said to go on" : ""}. Should it go on for up to ${loopLimitWords(loop)} more?`,
+        `ask you, for the loop "${run.name}": it has reached its limit, after ${rounds === 1 ? "1 round" : `${rounds} rounds`} and ${minutes < 1 ? "less than a minute" : minutes === 1 ? "1 minute" : `${minutes} minutes`} of work${loop.fromRound > 1 ? " since you last said to go on" : ""}. Should it go on for up to ${loopLimitWords(loop)} more?`,
         ...(pause.summary ? ["", `What it reported last: ${pause.summary}`] : []),
       ].join("\n");
       options = [
