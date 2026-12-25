@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SlashCommand } from "@catervas/core";
-import { choiceFor, commandQuery, matchChoices, matchCommands, menuCommands, needsWords, readCommand, startMenu, unknownCommand, type MenuCommand } from "../src/slashCommands.js";
+import { choiceFor, commandQuery, matchChoices, matchCommands, menuCommands, needsWords, readCommand, unknownCommand, type MenuCommand } from "../src/slashCommands.js";
 
 const command = (name: string, description = "", hint: string | null = null): SlashCommand => ({ name, description, hint });
 
@@ -174,13 +174,5 @@ describe("the values of a command", () => {
     // "claude" fits two.
     expect(choiceFor(choices, "claude")).toBeNull();
     expect(choiceFor(choices, "")).toBeNull();
-  });
-});
-
-describe("the / button", () => {
-  it("opens the menu in an empty box and keeps what is written in another", () => {
-    expect(startMenu("")).toBe("/");
-    expect(startMenu("  ")).toBe("/");
-    expect(startMenu("hello")).toBe("hello");
   });
 });

@@ -1,9 +1,14 @@
 import { expect, it } from "vitest";
-import { matchesReply, MODEL_CHECK, modelPause, READY } from "../src/thread-model.js";
+import { matchesReply, MODEL_CHECK, modelPause, READY, UNKNOWN } from "../src/thread-model.js";
 
-it("asks once for an ambiguous old saved model and accepts a deliberate choice", () => {
-  expect(modelPause({ model: "opus" }, undefined)).toMatchObject({ wanted: "opus", legacy: true });
+it("asks nothing in a thread from before the check, and nothing after a deliberate choice", () => {
+  expect(modelPause({ model: "opus" }, undefined)).toBeUndefined();
   expect(modelPause({ model: "opus", [MODEL_CHECK]: READY }, undefined)).toBeUndefined();
+});
+
+it("pauses when the program reported another model or confirmed none", () => {
+  expect(modelPause({ model: "opus", [MODEL_CHECK]: "reported:fable" }, undefined)).toEqual({ option: "model", wanted: "opus", reported: "fable" });
+  expect(modelPause({ model: "opus", [MODEL_CHECK]: UNKNOWN }, undefined)).toEqual({ option: "model", wanted: "opus" });
 });
 
 it("compares a Claude family only to that family and exact IDs only to the same version", () => {
