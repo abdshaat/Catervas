@@ -6,6 +6,8 @@ name: Desktop app
 # How it stays quick: no job waits for more than the one file that it needs. A job that walks through the app prepares its
 # computer while another one builds the app, and then takes the file (scripts/wait-for-artifact.mjs). Each file is built
 # one time, so every walk tries the very file that people download.
+#
+# The longest way through it is "runtime", then "installer", then a walk. Everything else runs beside these three.
 on:
   workflow_dispatch:
   workflow_call:
@@ -90,30 +92,40 @@ jobs:
         with: { node-version: 24.24.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: node scripts/runtime/build.mjs
-      - uses: actions/upload-artifact@v4
-        with: { name: runtime-linux-x64, path: "release/catervas-runtime-*", retention-days: 3, compression-level: 0, overwrite: true }
-      - run: tar -czf built.tgz packages/*/dist release/catervas-*.tgz
+      # The Mac needs only these, so they go out before the rest is made.
+      - run: node scripts/pack.mjs && tar -czf built.tgz packages/*/dist release/catervas-*.tgz
       - uses: actions/upload-artifact@v4
         with: { name: built, path: built.tgz, retention-days: 1, compression-level: 0, overwrite: true }
+      - run: node scripts/runtime/build.mjs
+        env: { CATERVAS_PACKED: "yes" }
+      - uses: actions/upload-artifact@v4
+        with: { name: runtime-linux-x64, path: "release/catervas-runtime-*", retention-days: 3, compression-level: 0, overwrite: true }
 
+  # The ready-made Catervas on a bare computer, and its updates, good ones and broken ones. The Mac's is made by "mac".
   runtime-check:
     needs: [changes, runtime]
     if: needs.changes.outputs.desktop == 'true'
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: ubuntu-22.04, archive: runtime-linux-x64, maker: runtime }
+          - { system: macos-15, archive: runtime-darwin-arm64, maker: mac }
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 24.24.0, cache: pnpm }
+        with: { node-version: 24.24.0, cache: pnpm, cache-dependency-path: "**/pnpm-lock.yaml" }
       - uses: actions/download-artifact@v4
         with: { name: built }
-      - uses: actions/download-artifact@v4
-        with: { name: runtime-linux-x64, path: release }
       - run: tar -xzf built.tgz && pnpm install --frozen-lockfile
-      - name: It runs on a bare computer, and so do its updates, good ones and broken ones
-        run: node scripts/together.mjs "node scripts/runtime/check.mjs" "node scripts/runtime/update.mjs"
+      - run: node scripts/wait-for-artifact.mjs ${{ matrix.archive }} ${{ matrix.maker }}
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: "${{ matrix.archive }}", path: release }
+      - run: node scripts/together.mjs "node scripts/runtime/check.mjs" "node scripts/runtime/update.mjs"
 
   mac:
     needs: changes
@@ -124,6 +136,8 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       # Without this one, the build leaves out every signature for a pull request, and nobody sees how it is.
       CSC_FOR_PULL_REQUEST: "true"
+      # Only for the .zip beside the .dmg, which nobody downloads.
+      ELECTRON_BUILDER_COMPRESSION_LEVEL: "1"
       # A signature without a name, and the rights that go with it.
       UNSIGNED: -c.mac.identity=- -c.mac.entitlements=mac/entitlements.unsigned.plist -c.mac.entitlementsInherit=mac/entitlements.unsigned.plist
     steps:
@@ -140,11 +154,10 @@ jobs:
       - run: tar -xzf built.tgz
       - run: node scripts/runtime/build.mjs
         env: { CATERVAS_PACKED: "yes" }
-      - name: The ready-made Catervas with its updates, good ones and broken ones, and beside them the build of the app
-        run: >
-          node scripts/together.mjs
-          "node scripts/runtime/check.mjs && node scripts/runtime/update.mjs"
-          "cd desktop && node scripts/build.mjs && pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('./package.json').version") $UNSIGNED"
+      - uses: actions/upload-artifact@v4
+        with: { name: runtime-darwin-arm64, path: "release/catervas-runtime-*", retention-days: 1, compression-level: 0, overwrite: true }
+      - run: node scripts/build.mjs && pnpm exec electron-builder --publish never -c.extraMetadata.version=$(node -p "require('../package.json').version") $UNSIGNED
+        working-directory: desktop
       - uses: actions/upload-artifact@v4
         with: { name: Catervas-Mac, path: "release/desktop/*.dmg", retention-days: 14, compression-level: 0, overwrite: true }
       - name: Every program in the app, as Apple's check sees it, and the next version of the app for its update
@@ -166,7 +179,7 @@ jobs:
   # Builds the installer. Then this computer, which has no Linux yet, is that of a person on their first day: they open
   # the installer and see its window. The walks below install in silence.
   installer:
-    needs: [changes, runtime]
+    needs: changes
     if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-2025
     timeout-minutes: 30
@@ -175,10 +188,12 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
-      - uses: actions/download-artifact@v4
-        with: { name: runtime-linux-x64, path: release }
       - run: pnpm install --frozen-lockfile
         working-directory: desktop
+      - run: node scripts/wait-for-artifact.mjs runtime-linux-x64 runtime
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: runtime-linux-x64, path: release }
       - run: node scripts/build.mjs
         working-directory: desktop
       - name: The installer
@@ -201,7 +216,7 @@ jobs:
 
   # The installer once more under a later version number, for its update in the walk. Nobody downloads it.
   next-installer:
-    needs: [changes, runtime]
+    needs: changes
     if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-2025
     timeout-minutes: 15
@@ -211,10 +226,12 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
-      - uses: actions/download-artifact@v4
-        with: { name: runtime-linux-x64, path: release }
       - run: pnpm install --frozen-lockfile
         working-directory: desktop
+      - run: node scripts/wait-for-artifact.mjs runtime-linux-x64 runtime
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: runtime-linux-x64, path: release }
       - working-directory: desktop
         shell: bash
         run: |
@@ -229,7 +246,7 @@ jobs:
   # before a person sees the app. A release runs it whole. A change runs the same tests without the step that gathers
   # information (certify.ps1).
   store:
-    needs: [changes, runtime]
+    needs: changes
     if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-2025
     timeout-minutes: 30
@@ -238,10 +255,12 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
-      - uses: actions/download-artifact@v4
-        with: { name: runtime-linux-x64, path: release }
       - run: pnpm install --frozen-lockfile
         working-directory: desktop
+      - run: node scripts/wait-for-artifact.mjs runtime-linux-x64 runtime
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: runtime-linux-x64, path: release }
       - run: node scripts/build.mjs
         working-directory: desktop
       - name: The package for the Microsoft Store
@@ -264,7 +283,6 @@ jobs:
   # Windows computers: one as most are, and one where Windows does not carry its browser's connections into Linux
   # (localhostForwarding=false), so that the app must do it.
   windows:
-    # Not after "runtime": it takes longer to prepare Linux than to build the app.
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     strategy:
