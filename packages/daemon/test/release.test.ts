@@ -134,7 +134,7 @@ describe("a release", () => {
   it("goes out only after every test and the walk through the desktop app", () => {
     const read = (name: string) => fs.readFileSync(path.join(root, ".github", "workflows", name), "utf8");
     const workflow = read("release.yml");
-    expect(workflow).toMatch(/\n  publish:\n    needs: \[draft, checks\]\n(?!    if:)/);
+    expect(workflow).toMatch(/\n  publish:\n    needs: \[plan, draft, checks\]\n(?!    if:)/);
     expect(workflow).toMatch(/uses: \.\/\.github\/workflows\/ci\.yml\n    with:\n      desktop: true/);
     // The check that a merge needs waits for the desktop app too.
     expect(read("ci.yml")).toMatch(/\n  test:\n    needs: \[[^\]]*\bdesktop\b[^\]]*\]/);
