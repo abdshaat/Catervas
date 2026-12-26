@@ -61,13 +61,14 @@ type WhenNear = (card: Element, draw: () => void) => () => void;
 
 /**
  * One settled thread. A workspace gathers thousands of them, so a card far from the screen is only its frame with the
- * thread's title, in the same size, and is drawn whole once the person comes near it. It then stays whole.
+ * thread's title, in the same size, and is drawn whole once the person comes near it. A card that was whole once
+ * stays whole, also when newer threads push it down: made anew, it would lose the focus and the request it shows.
  */
 function SettledCard({ thread, onOpen, drawn, whenNear }: { thread: WorkspaceThread; onOpen: (agentId: string) => void; drawn: boolean; whenNear: WhenNear }) {
-  const [near, setNear] = useState(false);
+  const [whole, setWhole] = useState(drawn);
+  if (drawn && !whole) setWhole(true);
   const frame = useRef<HTMLLIElement>(null);
-  const whole = drawn || near;
-  useEffect(() => (whole || !frame.current ? undefined : whenNear(frame.current, () => setNear(true))), [whole, whenNear]);
+  useEffect(() => (whole || !frame.current ? undefined : whenNear(frame.current, () => setWhole(true))), [whole, whenNear]);
   if (whole) return <ThreadCard thread={thread} onOpen={onOpen} outcome when={settledAt(thread)} />;
   return (
     <li ref={frame} className="panel h-56 min-w-0 px-4 py-3.5">
