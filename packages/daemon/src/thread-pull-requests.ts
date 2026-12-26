@@ -70,6 +70,19 @@ interface Known {
   searched: Map<string, number>;
 }
 
+/** A commit whose checks all ended, so that Catervas reads them less often until `until`. */
+interface RestingChecks {
+  agentId: string;
+  groupId: string;
+  requestId: string;
+  sessionId: string;
+  words: string;
+  url: string;
+  repo: string;
+  sha: string;
+  until: number;
+}
+
 /** Catervas closed while a look went on. The look ends without a word. */
 class Closed extends Error {}
 
@@ -97,6 +110,10 @@ export class ThreadPullRequests {
   private readonly scanned = new Map<string, number>();
   /** By workspace, sign-in and repository. Empty after a start, so that the first look asks about everything. */
   private readonly known = new Map<string, Known>();
+  /** By request, pull request and commit. */
+  private readonly resting = new Map<string, RestingChecks>();
+  /** The pull requests of requests that this look came to, as "<request> <address>". */
+  private readonly looked = new Set<string>();
   private expected: Expected[] = [];
   /** The pull requests that this look found first, as "<conversation> <address>". */
   private readonly fresh = new Set<string>();
@@ -136,6 +153,7 @@ export class ThreadPullRequests {
     for (const [key, until] of this.retryAt) if (until <= this.now()) this.retryAt.delete(key);
     try {
       this.fresh.clear();
+      this.looked.clear();
       await this.readHistory();
       // First, so that a request with a second open pull request does not settle at the merge of the first.
       await this.scan();
@@ -176,6 +194,7 @@ export class ThreadPullRequests {
           }
         }
       }
+      await this.readLeftChecks();
     } catch (error) {
       if (!(error instanceof Closed)) throw error;
     } finally {
@@ -467,11 +486,12 @@ export class ThreadPullRequests {
       pulls.map((pull) => this.few(async () => {
         // A closed one is asked about again, because somebody can reopen it.
         if ((pull.state === "merged" && pull.checkedAt > 0) || !mayAsk(account.repositories, pull.repo)) return pull;
+        this.looked.add(`${requestId} ${pull.url.toLowerCase()}`);
         const body = await this.pull(groupId, account, pull);
         if (body === null) return pull;
         const state = stateFrom(body);
         const sha = typeof body.head?.sha === "string" ? (body.head.sha as string) : null;
-        const failedChecks = state === "open" && sha ? await this.failedChecks(agentId, sessionId, account.accountId, pull, sha, words) : (pull.failedChecks ?? []);
+        const failedChecks = await this.failedChecks({ agentId, groupId, requestId, sessionId, words, url: pull.url, repo: pull.repo }, account.accountId, pull.failedChecks ?? [], state === "open" ? sha : null);
         return {
           ...pull,
           state,
@@ -504,23 +524,56 @@ export class ThreadPullRequests {
   /**
    * The checks of an open pull request's newest commit that failed, as GitHub's check runs say. Each new failure counts
    * once as a fault of the thread (gap 2 of "Threads: plan for the four gaps before the merge"). Gives the failures
-   * counted so far.
+   * counted so far. `sha` is null when the pull request is not open. An earlier commit whose checks rested is read one
+   * last time, because a check can fail during the rest.
    */
-  private async failedChecks(agentId: string, sessionId: string, accountId: string, pull: LinkedPullRequest, sha: string, words: string): Promise<string[]> {
-    const counted = [...(pull.failedChecks ?? [])];
-    const key = `checks ${sessionId} ${pull.repo} ${sha}`;
-    if ((this.retryAt.get(key) ?? 0) > this.now()) return counted;
-    const answer = await this.get(accountId, `/repos/${pull.repo}/commits/${sha}/check-runs?per_page=50`);
-    const runs = answer.status === 200 && Array.isArray(answer.body?.check_runs) ? (answer.body.check_runs as { name?: unknown; conclusion?: unknown }[]) : [];
+  private async failedChecks(of: Omit<RestingChecks, "sha" | "until">, accountId: string, before: readonly string[], sha: string | null): Promise<string[]> {
+    const counted = [...before];
+    for (const [key, rest] of this.resting) {
+      if (rest.requestId === of.requestId && samePull(rest.url, of.url) && rest.sha !== sha) await this.readLast(key, rest, accountId, counted);
+    }
+    if (sha !== null) {
+      const key = `${of.requestId} ${of.url.toLowerCase()} ${sha}`;
+      if ((this.resting.get(key)?.until ?? 0) > this.now()) return counted.slice(-50);
+      const checks = await this.readChecks(of, sha, accountId, counted);
+      if (checks === "ended") this.resting.set(key, { ...of, sha, until: this.now() + CHECKS_REST_MS });
+      else if (checks === "running") this.resting.delete(key);
+    }
+    return counted.slice(-50);
+  }
+
+  /** The last look at the checks of a commit that nobody waits for any more. Without an answer, the next looks try again for a short time. */
+  private async readLast(key: string, rest: RestingChecks, accountId: string, counted: string[]): Promise<void> {
+    const checks = await this.readChecks(rest, rest.sha, accountId, counted);
+    if (checks !== null || this.now() >= rest.until + CHECKS_REST_MS) this.resting.delete(key);
+  }
+
+  /** The last look at the checks that rested when their request ended, such as one that the person settled. */
+  private async readLeftChecks(): Promise<void> {
+    for (const [key, rest] of this.resting) {
+      if (this.looked.has(`${rest.requestId} ${rest.url.toLowerCase()}`)) continue;
+      const account = this.host.account(rest.groupId);
+      const request = this.store.threadRequest(rest.agentId, rest.requestId);
+      if (!account || !request || !mayAsk(account.repositories, rest.repo)) this.resting.delete(key);
+      // GitHub refused this repository in this look, so it refuses this question too.
+      else if (account.repositories !== null && this.knownOf(rest.groupId, account, rest.repo).read === "refused") continue;
+      else await this.readLast(key, rest, account.accountId, [...(request.pullRequests.find((pull) => samePull(pull.url, rest.url))?.failedChecks ?? [])]);
+    }
+  }
+
+  /** Count the failed checks of a commit that are not in `counted` yet, and add them. Null when GitHub does not answer. */
+  private async readChecks(of: Omit<RestingChecks, "sha" | "until">, sha: string, accountId: string, counted: string[]): Promise<"ended" | "running" | null> {
+    const answer = await this.get(accountId, `/repos/${of.repo}/commits/${sha}/check-runs?per_page=50`);
+    if (answer.status !== 200 || !Array.isArray(answer.body?.check_runs)) return null;
+    const runs = answer.body.check_runs as { name?: unknown; conclusion?: unknown }[];
     for (const run of runs) {
       if (typeof run.name !== "string" || (run.conclusion !== "failure" && run.conclusion !== "timed_out")) continue;
       const mark = `${sha.slice(0, 12)}:${run.name}`;
       if (counted.includes(mark)) continue;
       counted.push(mark);
-      this.threads.checkFailed(agentId, sessionId, pull.repo, run.name, pull.url, words);
+      this.threads.checkFailed(of.agentId, of.sessionId, of.repo, run.name, of.url, of.words);
     }
-    if (runs.length > 0 && runs.every((run) => typeof run.conclusion === "string")) this.retryAt.set(key, this.now() + CHECKS_REST_MS);
-    return counted.slice(-50);
+    return runs.length > 0 && runs.every((run) => typeof run.conclusion === "string") ? "ended" : "running";
   }
 }
 

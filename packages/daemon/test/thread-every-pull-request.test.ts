@@ -766,6 +766,100 @@ describe("the questions to GitHub", () => {
     expect(world.faults).toEqual(["check failed: catervas/site: test", "check failed: catervas/site: lint"]);
   });
 
+  describe("read the checks one last time, when they rest and a check fails after them", () => {
+    const lint = ["check failed: catervas/site: lint"];
+    let pull: Listed;
+    const push = (sha: string) => Object.assign(pull, { updated_at: new Date(world.now).toISOString(), head: { ...pull.head, sha } });
+    const checksRead = (asked: string[]) => asked.filter((route) => route.includes("/check-runs")).map((route) => route.split("/").at(-2));
+    beforeEach(async () => {
+      world.threads.add("alice", s, "Fix it", true);
+      pull = world.open(1, own());
+      world.checks.set("sha1", [{ name: "test", conclusion: "success" }]);
+      world.checks.set("sha2", [{ name: "test", conclusion: "success" }]);
+      await world.look();
+      world.checks.get("sha1")!.push({ name: "lint", conclusion: "failure" });
+      expect(checksRead(await asks())).toEqual([]);
+    });
+
+    it.each(["merged", "closed"] as const)("and the pull request is %s", async (to) => {
+      world.change(1, to);
+      expect(checksRead(await asks())).toEqual(["sha1"]);
+      expect(world.faults.filter((each) => each.startsWith("check"))).toEqual(lint);
+      expect(stateOf().state).toBe(to === "merged" ? "settled" : "open");
+      expect(checksRead(await asks())).toEqual([]);
+    });
+
+    it("and the merge comes when the rest ended", async () => {
+      for (let look = 0; look < 3; look++) await world.look();
+      world.change(1, "merged");
+      await world.look();
+      expect(world.faults).toEqual(lint);
+    });
+
+    it("and a new commit comes, also when the branch goes back to the earlier commit", async () => {
+      push("sha2");
+      expect(checksRead(await asks())).toEqual(["sha1", "sha2"]);
+      expect(world.faults).toEqual(lint);
+      expect(checksRead(await asks())).toEqual([]);
+      push("sha1");
+      await world.look();
+      expect(world.faults).toEqual(lint);
+    });
+
+    it("and the pull request becomes a draft", async () => {
+      Object.assign(pull, { draft: true, updated_at: new Date(world.now).toISOString() });
+      await world.look();
+      expect(world.faults).toEqual(lint);
+    });
+
+    it("and the person settles the thread", async () => {
+      world.threads.settleByPerson("alice", s);
+      expect(checksRead(await asks())).toEqual(["sha1"]);
+      expect(world.faults).toEqual(lint);
+      expect(checksRead(await asks())).toEqual([]);
+    });
+
+    it("and the access to the repository is away for some time", async () => {
+      world.threads.settleByPerson("alice", s);
+      world.refuses.set("/catervas/site/", 404);
+      for (let look = 0; look < 15; look++) expect((await asks()).filter((route) => route.includes("/catervas/site/"))).toHaveLength(1);
+      world.refuses.clear();
+      await world.look();
+      expect(world.faults).toEqual(lint);
+    });
+
+    it.each(["merge", "commit"])("and GitHub does not answer about them at first, after a %s", async (after) => {
+      world.refuses.set("/check-runs", 502);
+      if (after === "merge") world.change(1, "merged");
+      else push("sha2");
+      await world.look();
+      expect(world.faults).toEqual([]);
+      world.refuses.clear();
+      await world.look();
+      expect(world.faults).toEqual(lint);
+    });
+
+    it("but not for ever when GitHub never answers, and not in a repository that is no longer connected", async () => {
+      world.refuses.set("/check-runs", 502);
+      world.change(1, "merged");
+      for (let look = 0; look < 15; look++) await world.look();
+      expect(checksRead(await asks())).toEqual([]);
+
+      world.refuses.clear();
+      const other = world.session("ses_bbbbbbbbbb");
+      world.threads.add("alice", other, "Fix this too", true);
+      world.open(2, own(other));
+      await world.look();
+      world.threads.settleByPerson("alice", other);
+      repositories.splice(0, 1);
+      try {
+        expect(checksRead(await asks())).toEqual([]);
+      } finally {
+        repositories.unshift("catervas/site");
+      }
+    });
+  });
+
   it("find after some hours what GitHub's list left out", async () => {
     world.threads.add("alice", s, "Fix it", true);
     const at = new Date(world.now).toISOString();
