@@ -232,6 +232,9 @@ jobs:
           DESKTOP: ${{ needs.desktop.result }}
         run: |
           echo "Node tests: $NODE_TESTS. Other checks: $OTHER_CHECKS. Updates: $UPDATES. From source on a Mac: $MAC. From source on a clean Ubuntu: $UBUNTU. Phone app: $PHONE_APP. Phone walk: $PHONE_WALK. Desktop app: $DESKTOP."
-          [ "$NODE_TESTS" = success ] && [ "$OTHER_CHECKS" = success ] && [ "$UPDATES" = success ] && [ "$MAC" = success ] && [ "$UBUNTU" = success ] && [ "$PHONE_APP" = success ] && [ "$PHONE_WALK" = success ]
+          # One command for each part: bash goes on after a failed "[ ... ] && [ ... ]" that is not the last line.
+          for result in "$NODE_TESTS" "$OTHER_CHECKS" "$UPDATES" "$MAC" "$UBUNTU" "$PHONE_APP" "$PHONE_WALK"; do
+            [ "$result" = success ] || exit 1
+          done
           # Its own first job decides whether the change can reach the app. It then succeeds with the other jobs left out.
           [ "$DESKTOP" = success ]
