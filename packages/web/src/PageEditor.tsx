@@ -10,6 +10,7 @@ import { editorSafe } from "./editorSafe";
 import { typedFormula } from "./formula";
 import { FormulaView } from "./FormulaView";
 import { PageMark } from "./PageMark";
+import { pageContent } from "./pageContent";
 import { siblingsOf } from "./pageTree";
 import { store, useCatervas } from "./store";
 import { useThemeMode } from "./themeMode";
@@ -107,7 +108,7 @@ const NEW_PAGE_NAME = "New page";
  * formatting bar over selected text. The pages inside it are listed at its foot, apart from its text.
  *
  * The page is built from the editor's own blocks when the owner saved it last,
- * and from its Markdown when an agent did. Every save sends both.
+ * and from its Markdown when an agent did. A save sends the blocks (`pageContent`).
  */
 export default function PageEditor({
   content,
@@ -120,7 +121,8 @@ export default function PageEditor({
   compact = false,
 }: {
   content: unknown;
-  onChange: (read: () => PageContent) => void;
+  /** `read` gives what the editor holds at that moment, and with `forSaving` only what a save needs. */
+  onChange: (read: (forSaving?: boolean) => PageContent) => void;
   /** The page's name, which a screen reader gives the editing area. */
   label?: string;
   groupId: string;
@@ -247,7 +249,7 @@ export default function PageEditor({
           onChange={() => {
             if (building.current || !editable) return;
             formulaTyped();
-            onChange(() => ({ markdown: editor.blocksToMarkdownLossy(editor.document), blocks: editor.document }));
+            onChange((forSaving) => pageContent(editor, forSaving));
           }}
         >
           <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />
