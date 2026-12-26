@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ComputerLink } from "@catervas/remote";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Held } from "../../src/computers";
 import { FakeAccounts } from "../../../packages/daemon/test/fake-accounts";
 import { FakePhoneRelay } from "../../../packages/daemon/test/fake-phone-relay";
@@ -299,5 +300,104 @@ describe("the threads of the app", () => {
       broken = false;
     }
     expect(kept).toBe(before);
+  });
+});
+
+/* A slow line carries one answer after another, so what the phone asks for first is what the person sees first. */
+describe("the order in which the app reads", () => {
+  /** What the phone asked for since the last look, in order, and the answers that are held back. */
+  const asked: string[] = [];
+  const holds = new Map<string, Promise<void>>();
+  const lists = () => asked.filter((path) => path.endsWith("/threads"));
+  const hold = (path: string) => {
+    let go = () => {};
+    holds.set(path, new Promise((resolve) => (go = resolve)));
+    return () => (holds.delete(path), go());
+  };
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 400));
+  let groups: string[] = [];
+
+  beforeAll(async () => {
+    for (const name of ["Second", "Third"]) await client.call("POST", "/api/groups", { name });
+    groups = (await client.call<{ id: string }[]>("GET", "/api/groups")).map((each) => each.id);
+  });
+  beforeEach(async () => {
+    await expect.poll(() => groups.every((id) => phone.get().threads[id]), { timeout: 10_000 }).toBe(true);
+    const call = ComputerLink.prototype.call;
+    vi.spyOn(ComputerLink.prototype, "call").mockImplementation(async function (this: ComputerLink, method, path, ...rest) {
+      asked.push(path);
+      const answer = await call.call(this, method, path, ...rest);
+      await holds.get(path);
+      return answer as never;
+    });
+    asked.length = 0;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    holds.clear();
+  });
+
+  it("reads a thread that was opened during the connection before any list of threads", async () => {
+    const own = await client.newSession(agentId);
+    await client.ask(agentId, own.id, "echo first of all");
+    phone.wakeful(false);
+    const history = `/api/agents/${agentId}/sessions/${own.id}/history`;
+    const go = hold(history);
+    phone.wakeful(true);
+    expect(phone.get().link).toBe("connecting");
+    await phone.openChat(agentId, own.id);
+    await expect.poll(() => asked).toContain(history);
+    await pause();
+    expect(lists()).toEqual([]);
+    go();
+    await expect.poll(() => new Set(lists()).size).toBe(groups.length);
+    expect(words(own.id)).toContain("first of all");
+  });
+
+  it("reads the open thread first when the connection ended while it opened", async () => {
+    const own = await client.newSession(agentId);
+    await client.ask(agentId, own.id, "echo in a tunnel");
+    phone.wakeful(false);
+    await phone.openChat(agentId, own.id);
+    expect(words(own.id)).not.toContain("in a tunnel");
+    const history = `/api/agents/${agentId}/sessions/${own.id}/history`;
+    asked.length = 0;
+    phone.wakeful(true);
+    await expect.poll(() => lists().length, { timeout: 4_000 }).toBeGreaterThan(0);
+    expect(asked.indexOf(history)).toBeGreaterThanOrEqual(0);
+    expect(asked.indexOf(history)).toBeLessThan(asked.indexOf(lists()[0]!));
+    await expect.poll(() => words(own.id)).toContain("in a tunnel");
+    phone.closeProblem();
+  });
+
+  it("reads the open thread first when its agent did so much meanwhile that it is read afresh", async () => {
+    // An agent of its own, because the other tests read only the first thousand events.
+    const busy = (await client.createAgent({ groupId: groups[0]! })).id;
+    const own = await client.newSession(busy);
+    await expect.poll(() => phone.get().agents.map((each) => each.id)).toContain(busy);
+    await phone.openChat(busy, own.id);
+    phone.wakeful(false);
+    const history = `/api/agents/${busy}/sessions/${own.id}/history`;
+    await client.prompt(busy, own.id, "stream 1100 1");
+    await expect.poll(async () => JSON.stringify(await client.call("GET", history)), { timeout: 20_000 }).toContain("chunk 1100");
+    asked.length = 0;
+    const go = hold(history);
+    phone.wakeful(true);
+    await expect.poll(() => asked).toContain(history);
+    await pause();
+    expect(lists()).toEqual([]);
+    go();
+    await expect.poll(() => JSON.stringify(phone.get().chats[`${busy}/${own.id}`])).toContain("chunk 1100");
+    await expect.poll(() => new Set(lists()).size).toBe(groups.length);
+  });
+
+  it("reads the lists at once when the open thread is gone from the computer", async () => {
+    phone.wakeful(false);
+    await phone.openChat("ag_gone", "ses_gone");
+    const began = Date.now();
+    phone.wakeful(true);
+    await expect.poll(() => lists().length).toBe(groups.length);
+    expect(Date.now() - began).toBeLessThan(4_000);
+    phone.closeProblem();
   });
 });
