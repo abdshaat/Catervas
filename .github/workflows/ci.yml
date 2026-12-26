@@ -116,7 +116,8 @@ jobs:
             pnpm-lock.yaml
             mobile/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      # Shared dashboard sources need daemon types. This job needs neither the runner bundle nor the dashboard build.
+      - run: pnpm exec tsc -b packages/daemon
       - run: pnpm install --frozen-lockfile
         working-directory: mobile
       - run: node ../scripts/together.mjs "pnpm typecheck" "pnpm test" "pnpm bundle:phones"
