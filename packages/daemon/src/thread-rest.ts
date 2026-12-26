@@ -114,7 +114,10 @@ export class ThreadRest {
 
   private async lookOnce(): Promise<void> {
     const now = this.now();
-    for (const thread of this.host.quiet()) {
+    const threads = this.host.quiet();
+    // With no quiet thread there is nothing to release. open() still checks before it starts work.
+    if (!threads.length) return;
+    for (const thread of threads) {
       if (this.closed) return;
       if (now - thread.lastUsed >= (thread.job ? this.times.jobIdleMs : this.times.idleMs)) await this.host.rest(thread, false);
     }
@@ -194,7 +197,8 @@ async function limitedMemory(total: number, free: number): Promise<Memory | null
     if (!Number.isFinite(limit) || limit >= total) return null;
     const used = Number((await read("memory.current")).trim());
     // Files kept in memory make room as soon as a program needs it.
-    const files = Number(/^inactive_file (\d+)$/m.exec(await read("memory.stat"))?.[1] ?? 0) + Number(/^active_file (\d+)$/m.exec(await read("memory.stat"))?.[1] ?? 0);
+    const stat = await read("memory.stat");
+    const files = Number(/^inactive_file (\d+)$/m.exec(stat)?.[1] ?? 0) + Number(/^active_file (\d+)$/m.exec(stat)?.[1] ?? 0);
     return { total: limit, available: Math.min(free, limit - used + files) };
   } catch {
     return null;
