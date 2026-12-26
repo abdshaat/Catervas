@@ -499,6 +499,8 @@ interface ModelRefusal {
   /** When the maker refused, and the number of that event in the agent's history. */
   at: number;
   seq: number;
+  /** The program had started the turn by itself, such as after a subagent ended, so the refusal answers no message. */
+  ownTurn: boolean;
   /** The source that refused. The agent can be on another one by the time the refusal is looked at. */
   inUse: ModelInUse;
 }
@@ -3157,7 +3159,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * conversation, not the message: after the reset the agent only needs a cue to continue its existing work.
    */
   private async onModelRefusal(agentId: string, refusal: ModelRefusal): Promise<void> {
-    const { sessionId, message, timeWords, at, inUse } = refusal;
+    const { sessionId, message, timeWords, at, ownTurn, inUse } = refusal;
     if (!isLimitRefusal(message)) return;
     if (this.modelMoving.has(agentId)) {
       // The source it moves to can be at its limit too, and a thread it refuses must not be lost.
@@ -3201,13 +3203,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         return;
       }
       // The message is held in memory only. After a restart of Catervas the agent gets the cue to continue instead.
-      const last = this.lastPrompts.get(`${agentId} ${sessionId}`);
+      // So does an agent whose own turn was refused, because the last message has its answer already.
+      const last = ownTurn ? undefined : this.lastPrompts.get(`${agentId} ${sessionId}`);
       const again = last?.text.trim() ? last : waiting ? { text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" as const, author: undefined } : null;
       say(`\n\n${inUse.label} reached its limit.${back} ${record.spec.name} moves to ${next.source.label}${again === null ? "" : again === last ? " and sends your message again" : " and continues this thread"}.`);
       try {
         // The refused reply has ended. Left marked as being written, the restart would note it as cut short and send
         // the general note that the agent was restarted in place of the person's own message, which goes next.
         if (again) this.liveState(agentId).busy.delete(sessionId);
+        // The same holds for what a thread between replies still waits on: the cue to continue goes to it once.
+        if (again && ownTurn) this.liveState(agentId).waiting.delete(sessionId);
         // A late refusal of the source before this one finds the agent moved already.
         if (this.modelInUse.get(agentId)?.sourceId !== next.source.id) await this.moveModel(agentId);
         if (again) await this.deliverPrompt(agentId, sessionId, again.text, again.author, [], again.automatic, again === last && last.keepsQuestions);
@@ -6790,6 +6795,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         timeWords: [raw.event.message, ...said.reverse()],
         at: raw.ts,
         seq: raw.seq + this.store.seqOffset(agentId),
+        ownTurn: sessionId !== null && !live.busy.has(sessionId),
         inUse: this.modelInUse.get(agentId)!,
       });
     }
