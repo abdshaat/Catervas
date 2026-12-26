@@ -87,7 +87,8 @@ describe.skipIf(process.platform === "win32")("a runner that Catervas comes back
         client.close();
         return events.map((stored) => stored.seq);
       } catch (error) {
-        if (Date.now() > deadline || fs.existsSync(address.kind === "unix" ? address.path : "")) throw error;
+        // The runner does not listen yet. It can begin to between the refusal and this line, so only the refusal itself tells.
+        if (Date.now() > deadline || !["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
