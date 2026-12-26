@@ -81,9 +81,10 @@ jobs:
         with: { name: pages, path: desktop/e2e/shots/pages, if-no-files-found: warn }
 
   # The ready-made Catervas, on the oldest system it is for, so that it runs on every newer one too. The built files
-  # are the same for every system, so the Mac takes them from here and adds only its own native parts. Everything else
-  # waits for this job, so it starts without waiting for "changes", and does nothing that another job can do.
+  # are the same for every system. Only desktop jobs use these files, so follow their decision too.
   runtime:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
