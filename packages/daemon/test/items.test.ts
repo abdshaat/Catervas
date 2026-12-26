@@ -106,6 +106,31 @@ describe("a workspace's documents and spreadsheets in the dashboard", () => {
     expect(groups.find((g) => g.id === website.id)!.items).toEqual([]);
   });
 
+  it("keeps the original location, pin and emoji when another field of an edit is invalid", async () => {
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: "Artifact edits" });
+    const create = (path: string, name: string) =>
+      client.call<{ id: string }>("POST", `/api/groups/${group.id}/${path}`, path === "items" ? { kind: "page", name } : { name });
+    const folder = await create("items", "Folder");
+    const page = await create("items", "Draft");
+    const sheet = await create("sheets", "List");
+    const design = await create("design-systems", "Design");
+    await create("design-systems", "Taken");
+    const items = async () => (await client.call<GroupView[]>("GET", "/api/groups")).find((g) => g.id === group.id)!.items;
+    const before = await items();
+    for (const [id, changes, status] of [
+      [page.id, { name: " ", emoji: "📁", pinned: true }, 400],
+      [page.id, { emoji: "bad" }, 400],
+      [sheet.id, { name: " " }, 400],
+      [design.id, { name: "Taken" }, 409],
+    ] as const) {
+      await expect(client.call("PATCH", `/api/items/${id}`, { parentId: folder.id, ...changes })).rejects.toMatchObject({ status });
+      expect(await items()).toEqual(before);
+    }
+    await client.call("PATCH", `/api/items/${page.id}`, { parentId: folder.id, name: "Ready", emoji: "📁" });
+    expect((await items()).find((item) => item.id === page.id)).toMatchObject({ parentId: folder.id, name: "Ready", emoji: "📁" });
+    await client.call("DELETE", `/api/groups/${group.id}`);
+  });
+
   it("rejects malformed editor blocks without changing the saved page", async () => {
     const doc = await client.call<WorkspaceItem>("POST", `/api/groups/${billing.id}/items`, {
       kind: "page",

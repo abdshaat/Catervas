@@ -58,7 +58,7 @@ import { inTurns } from "./asker.js";
 import { CatervasError, type AgentManager, type AgentView, type GroupView } from "./manager.js";
 import { MAX_ATTACHMENTS } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
-import type { ItemChange, WorkspaceItemSummary } from "./items.js";
+import { cleanEmoji, type ItemChange, type WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
 import { exportFormatOf, exportHeaders, exportPage } from "./page-export.js";
 import { registerModelProxy } from "./model-proxy.js";
@@ -165,7 +165,7 @@ const NewItemBody = z.object({
 /** A page's new name, another page to sit inside (null for the top level), or an emoji (null or empty to remove it). */
 const ChangeItemBody = z
   .object({
-    name: z.string().min(1).max(200).optional(),
+    name: z.string().min(1).max(200).refine((name) => name.trim() !== "", "Give it a name.").optional(),
     parentId: z.string().max(100).nullable().optional(),
     /** For a page, with parentId: the page beside it to put it just before, or null for after the last of them. */
     before: z.string().max(100).nullable().optional(),
@@ -1013,6 +1013,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     }
     if (kind === "design_system") {
       if (body.emoji !== undefined) throw new CatervasError(400, "A design system has no emoji.");
+      // Check the name before a move publishes the new location to every open dashboard.
+      if (body.parentId !== undefined && body.name !== undefined) {
+        manager.designSystem.checkName(manager.items.workspaceOf(request.params.id)!, body.name, request.params.id);
+      }
       if (body.parentId !== undefined) manager.items.move(request.params.id, body.parentId, undefined, body.before);
       if (body.name !== undefined) {
         manager.designSystem.renameSystem(manager.items.workspaceOf(request.params.id)!, request.params.id, body.name);
@@ -1020,6 +1024,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (body.pinned !== undefined) manager.items.setPinned(request.params.id, body.pinned);
       return manager.items.artifactSummary(request.params.id);
     }
+    if (body.parentId !== undefined && body.emoji !== undefined) cleanEmoji(body.emoji);
     if (body.parentId !== undefined) manager.items.movePage(request.params.id, body.parentId, undefined, body.before);
     if (body.emoji !== undefined) manager.items.setEmoji(request.params.id, body.emoji);
     if (body.pinned !== undefined) manager.items.setPinned(request.params.id, body.pinned);

@@ -841,7 +841,7 @@ export class DesignSystem {
     return { systems: this.systems(groupId), stamp: this.stamp(groupId), agent: this.chatAgent(groupId)?.name ?? null };
   }
 
-  private checkName(groupId: string, name: unknown, except: string | null): string {
+  checkName(groupId: string, name: unknown, except: string | null): string {
     const words = typeof name === "string" ? name.trim().replace(/\s+/g, " ") : "";
     if (words === "") throw new CatervasError(400, "Give the design system a name.");
     if (words.length > NAME_MAX) throw new CatervasError(400, `A name may hold at most ${NAME_MAX} characters.`);
