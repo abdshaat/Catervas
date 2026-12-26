@@ -779,20 +779,26 @@ export class AgentData {
   /**
    * The events of one conversation that say what it made and used, for its overview: tool calls and their updates,
    * items changed, files given and the person's messages. A tool's input and answer can be long, such as a whole file
-   * written or read, so they are kept only for the calls `keepWhole` picks by the name each call ended with.
+   * written or read, so they are kept only for the calls `keepWhole` picks by the name each call ended with. With
+   * `after`, only the events after that number, and `nameOf` gives the name of a call that began before them.
    */
-  overviewEvents(agentId: string, sessionId: string, keepWhole: (name: string) => boolean): StoredEvent[] {
+  overviewEvents(
+    agentId: string,
+    sessionId: string,
+    keepWhole: (name: string) => boolean,
+    after: { seq: number; nameOf: (callId: string) => string | undefined } = { seq: -1, nameOf: () => undefined },
+  ): StoredEvent[] {
     const rows = this.db
       .prepare(
         `SELECT seq, session_id, ts, type,
                 CASE WHEN type IN ('tool.call', 'tool.update') THEN json_remove(payload, '$.output', '$.input') ELSE payload END AS payload
          FROM events INDEXED BY events_session
-         WHERE agent_id = ? AND session_id = ?
+         WHERE agent_id = ? AND session_id = ? AND seq > ?
            AND (type IN ('tool.call', 'tool.update', 'item.changed', 'file.given')
                 OR (type = 'message.delta' AND json_extract(payload, '$.role') = 'user'))
          ORDER BY seq`,
       )
-      .all(agentId, sessionId) as (EventRow & { type: string })[];
+      .all(agentId, sessionId, after.seq) as (EventRow & { type: string })[];
     const names = new Map<string, string>();
     const callOf = new Map<number, string>();
     for (const row of rows) {
@@ -804,9 +810,23 @@ export class AgentData {
     const read = this.db.prepare(`SELECT payload FROM events WHERE agent_id = ? AND seq = ?`);
     return rows.map((row) => {
       const id = callOf.get(row.seq);
-      const whole = id !== undefined && keepWhole(names.get(id) ?? "");
+      const whole = id !== undefined && keepWhole(names.get(id) ?? after.nameOf(id) ?? "");
       return toEvent(whole ? { ...row, payload: (read.get(agentId, row.seq) as { payload: string }).payload } : row);
     });
+  }
+
+  /**
+   * The numbers of a conversation's first and last event, null when it has none, and which shortening of its tool
+   * output was the last. While the first and the shortening stay, no event of the conversation up to the last changed.
+   */
+  eventsMark(agentId: string, sessionId: string): { first: number | null; last: number | null; trimmedAt: number | null } {
+    return this.db
+      .prepare(
+        `SELECT (SELECT MIN(seq) FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ?) AS first,
+                (SELECT MAX(seq) FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ?) AS last,
+                (SELECT last_active_at FROM session_trims WHERE agent_id = ? AND session_id = ?) AS trimmedAt`,
+      )
+      .get(agentId, sessionId, agentId, sessionId, agentId, sessionId) as { first: number | null; last: number | null; trimmedAt: number | null };
   }
 
   /** The most recent events of one type, newest first. */

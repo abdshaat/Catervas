@@ -855,7 +855,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // Who has a page or spreadsheet open: the people on a dashboard, and the agents that read it lately.
   const viewersOf = (itemId: string) => ({ itemId, people: presence.viewers(itemId), agents: manager.items.agentReaders(itemId) });
   routes.get<{ Params: Params }>("/api/items/:id/viewers", async (request) => {
-    if (manager.items.kindOf(request.params.id) !== "sheet") manager.items.get(request.params.id);
+    const kind = manager.items.kindOf(request.params.id);
+    // Only the refusal reads the item: a page's text is long, and the dashboard asks again every minute.
+    if (kind !== "sheet" && kind !== "page") manager.items.get(request.params.id);
     return viewersOf(request.params.id);
   });
 
@@ -894,7 +896,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   // The whole workspace as one zip file for its client, and closing it once it is handed over.
   routes.get<{ Params: Params }>("/api/groups/:id/export/download", async (request, reply) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     const { name, body } = await manager.exports.forClient(request.params.id);
     return reply
       .header("content-type", "application/zip")
@@ -921,7 +923,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     "/api/groups/:id/files",
     { bodyLimit: MAX_FILE_BYTES },
     async (request, reply) => {
-      manager.group(request.params.id);
+      manager.groupSpec(request.params.id);
       if (!Buffer.isBuffer(request.body)) {
         throw new CatervasError(415, "Send the picture itself, with the type the browser gives it, such as image/png.");
       }
@@ -929,7 +931,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     },
   );
   routes.get<{ Params: Params }>("/api/groups/:id/files", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return manager.files.list(request.params.id);
   });
   routes.get<{ Params: Params & { fileId: string }; Querystring: { download?: string } }>("/api/groups/:id/files/:fileId", async (request, reply) => {
@@ -954,7 +956,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   routes.post<{ Params: Params }>("/api/groups/:id/sheets", async (request, reply) => {
     const body = NewSheetBody.parse(request.body);
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return reply.code(201).send(manager.items.createSheet(request.params.id, body.name, {}, null, body.parentId));
   });
   routes.get<{ Params: Params }>("/api/items/:id/sheet", async (request) => manager.items.readSheet(request.params.id));
@@ -979,7 +981,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // A workspace's pages ("items"). The spreadsheets kept from before are not given: asked for, one is not found.
   routes.post<{ Params: Params }>("/api/groups/:id/items", async (request, reply) => {
     const body = NewItemBody.parse(request.body);
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return reply.code(201).send(manager.items.createPage(request.params.id, body.name, null, "", body.parentId ?? null, body.emoji ?? null));
   });
   routes.get<{ Params: Params }>("/api/items/:id", async (request) => manager.items.get(request.params.id));
@@ -1041,7 +1043,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   routes.delete<{ Params: Params }>("/api/items/:id/for-good", async (request) => manager.items.removeForGood(request.params.id));
   routes.post<{ Params: Params }>("/api/groups/:id/deleted-pages/seen", async (request, reply) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     manager.items.deletedListSeen(request.params.id);
     return reply.code(204).send();
   });
@@ -1143,24 +1145,24 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     });
   }
   routes.get<{ Params: Params }>("/api/groups/:id/spending-by-month", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return manager.spending(request.params.id);
   });
   // What the workspace's agents did, and as which account, newest first; "before" pages back through older entries.
   routes.get<{ Params: Params; Querystring: { before?: string } }>("/api/groups/:id/activity", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     const before = Number(request.query?.before);
     return manager.activity(request.params.id, Number.isInteger(before) && before > 0 ? before : null);
   });
   // The artifacts whose name or text holds the words, for the command bar's search. Guides show only in the Context center.
   routes.get<{ Params: Params; Querystring: { words?: string } }>("/api/groups/:id/pages/search", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return pageTextAnswer(await inTurns(manager.items.searchSteps(request.params.id, String(request.query?.words ?? "").slice(0, 200), false)));
   });
   // The Design System (design-system.ts): the look and the voice of the workspace's project, under Apps.
   registerDesignSystemRoutes(routes, {
     designSystem: (groupId) => {
-      manager.group(groupId);
+      manager.groupSpec(groupId);
       return manager.designSystem;
     },
     whoAsks: (request) => {
@@ -1171,7 +1173,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The Context center (context/): the context files the agents read in each conversation, their versions and proposals.
   registerContextRoutes(routes, {
     context: (groupId) => {
-      manager.group(groupId);
+      manager.groupSpec(groupId);
       return manager.context;
     },
     whoAsks: (request) => {
@@ -1179,32 +1181,32 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
     },
     items: (groupId) => {
-      manager.group(groupId);
+      manager.groupSpec(groupId);
       return manager.items;
     },
   });
   // The code map of each repository the workspace connects (context/codemap/).
   registerCodemapRoutes(routes, {
     codemap: (groupId) => {
-      manager.group(groupId);
+      manager.groupSpec(groupId);
       return manager.codemap;
     },
   });
   // A workspace's export on a schedule into storage the company owns. Only an Owner sets it; agents have no tool for it.
   routes.get<{ Params: Params }>("/api/groups/:id/export", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return manager.exports.view(request.params.id);
   });
   routes.put<{ Params: Params }>("/api/groups/:id/export", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return manager.exports.save(request.params.id, request.body ?? {}, personOf(request).id);
   });
   routes.delete<{ Params: Params }>("/api/groups/:id/export", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return manager.exports.remove(request.params.id);
   });
   routes.post<{ Params: Params }>("/api/groups/:id/export/run", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     const made = await manager.exports.run(request.params.id);
     return { ...made, view: manager.exports.view(request.params.id) };
   });
@@ -1215,11 +1217,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   // Notices from Catervas that need the person and belong to no thread, such as failed exports (threads, gap 3).
   routes.get<{ Params: Params }>("/api/groups/:id/notices", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return { notices: manager.workspaceNotices(request.params.id) };
   });
   routes.post<{ Params: Params & { notice?: string } }>("/api/groups/:id/notices/:notice/dismiss", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     manager.dismissNotice(request.params.id, (request.params as { notice: string }).notice);
     return { ok: true };
   });

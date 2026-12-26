@@ -108,6 +108,11 @@ export function notionLinks(toolName: string, output: unknown, input?: unknown):
   return [...found.values()].slice(0, 5);
 }
 
+/** What `notionLinks` uses of a tool's input, which can be as long as the text of a whole page, in the form of an input. */
+export function pagesGiven(input: unknown): { page_id: string }[] {
+  return [...pageIdsIn(input)].map((id) => ({ page_id: id }));
+}
+
 /** The page numbers a tool was given, under a name such as "page_id" or "pageId", without their dashes. */
 function pageIdsIn(value: unknown, into = new Set<string>(), depth = 0): Set<string> {
   if (depth > 6 || !value || typeof value !== "object") return into;
