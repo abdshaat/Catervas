@@ -384,6 +384,21 @@ describe("the closed frame", () => {
     expect(html).toContain('src="asset:missing"');
   });
 
+  it("holds only the pictures that it uses", async () => {
+    for (const name of ["Forest", "Harbour"]) await client.call("POST", `${base()}/entries`, { section: "assets", name, data: { kind: "picture", dataUrl: `data:image/png;base64,${name}` } });
+    const frame = async (name: string, data: object) => {
+      const saved = await client.call<DesignEntry>("POST", `${base()}/entries`, { section: "components", name, data });
+      return (await raw("GET", `${base()}/frame/${saved.id}`)).text();
+    };
+    expect(await frame("Plain", { html: "<p>x</p>" })).not.toContain("--ds-asset-");
+    const one = await frame("Card", { html: "<div class=card></div>", css: ".card { background: var(--ds-asset-forest); }" });
+    expect(one).toContain('--ds-asset-forest: url("data:image/png;base64,Forest")');
+    expect(one).not.toContain("--ds-asset-harbour:");
+    const all = await frame("Slides", { html: "<p>x</p>", js: 'for (const each of ["forest", "harbour"]) document.body.style.background = `var(--ds-asset-${each})`;' });
+    expect(all).toContain("--ds-asset-forest:");
+    expect(all).toContain("--ds-asset-harbour:");
+  });
+
   it("is not served for a colour, which has no code", async () => {
     const view = await client.call<DesignSystemView>("GET", base());
     const paper = view.entries.find((entry) => entry.name === "Paper")!;
