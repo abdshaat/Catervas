@@ -4,6 +4,7 @@ import type { ContextCenter } from "../context-center.js";
 import { codemapNotePath } from "../delivery.js";
 import { buildCodemap, missingPaths, type CodeParser } from "./map.js";
 import type { CodemapSource } from "./github-source.js";
+import { KeptParses } from "./kept.js";
 import { parseFiles, readFromWire, slimRead, type RepositoryRead } from "./read.js";
 
 /*
@@ -23,6 +24,8 @@ export interface CodemapHost {
   /** The parser, made when a build needs it. */
   parser?(): Promise<CodeParser>;
   limits?: ContextLimits;
+  /** The folder where what the parser read is kept for the next build. Left out, each build parses every file. */
+  kept?: string;
 }
 
 /** One area of a finished build. */
@@ -74,9 +77,16 @@ export class CodemapBuilder {
   /** The end of the last build that somebody asked for. */
   private last: Promise<void> = Promise.resolve();
   private readonly limits: ContextLimits;
+  private readonly kept: KeptParses | null;
 
   constructor(private readonly host: CodemapHost) {
     this.limits = host.limits ?? CONTEXT_LIMITS;
+    this.kept = host.kept === undefined ? null : new KeptParses(host.kept);
+  }
+
+  /** Delete what was kept for a repository that none of these workspaces, which are all there are, connects any more. */
+  forgetLeft(groupIds: readonly string[]): void {
+    this.kept?.keepOnly(groupIds.flatMap((groupId) => (this.host.connection(groupId)?.repositories ?? []).map((repository) => ({ groupId, repository }))));
   }
 
   /**
@@ -164,7 +174,7 @@ export class CodemapBuilder {
     const source = this.host.source(accountId);
     const commit = await source.commitOf(repository, branch);
     // buildCodemap gets the slim read: the file list, the manifests' text and the parsed names, checked by readFromWire.
-    const { files, parsed } = readFromWire(slimRead(await this.read(repository, commit, source)));
+    const { files, parsed } = readFromWire(slimRead(await this.read(groupId, repository, commit, source)));
 
     const indexBudget = this.indexBudget(groupId, repository, connectedCount);
     const noteLimit = belowCleanup(this.limits.files["codemap-note"], this.limits);
@@ -215,11 +225,14 @@ export class CodemapBuilder {
   }
 
   /** The files of `commit` and what the parser read in them. */
-  private async read(repository: string, commit: string, source: CodemapSource): Promise<RepositoryRead> {
+  private async read(groupId: string, repository: string, commit: string, source: CodemapSource): Promise<RepositoryRead> {
     if (!this.host.parser) throw new CatervasError(500, "This Catervas has no parser for the code map.");
     const files = await source.files(repository, commit);
+    const inner = await this.host.parser();
+    const { parser, save } = this.kept?.parser(inner, groupId, repository) ?? { parser: inner, save: () => {} };
     // Parsing runs on the daemon's one thread, so other work gets a turn between every few files.
-    const parsed = await parseFiles(files, await this.host.parser(), () => new Promise((resolve) => setImmediate(resolve)));
+    const parsed = await parseFiles(files, parser, () => new Promise((resolve) => setImmediate(resolve)));
+    save();
     return { files, parsed };
   }
 

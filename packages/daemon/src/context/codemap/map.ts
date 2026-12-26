@@ -19,6 +19,8 @@ export interface ParsedFile {
 
 /** The parser the map is made with. The installed version gives tree-sitter (tree-sitter.ts); a test can give its own. */
 export interface CodeParser {
+  /** Changes whenever the same text can give another result. Without it, no result is kept for the next build. */
+  version?: string | undefined;
   /** The grammar that reads this file, or null when the parser knows none. */
   grammarOf(path: string): string | null;
   /** The names and imports of one file, or null when it cannot be read. */
