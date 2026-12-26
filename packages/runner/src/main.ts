@@ -146,6 +146,8 @@ function autoApprove(event: Extract<AgentEvent, { type: "permission.request" }>)
 }
 
 function eventsAfter(after: number): StoredEvent[] {
+  // Most often Catervas has every event, and then the journal holds nothing for it.
+  if (after >= seq) return [];
   const first = tail[0];
   if (first !== undefined && first.seq <= after + 1) {
     return tail.filter((stored) => stored.seq > after);
