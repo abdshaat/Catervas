@@ -143,6 +143,9 @@ export function readCommands(raw: unknown): SlashCommand[] {
 /** The harness itself answered a request by refusing it, as opposed to the request failing on the way. */
 export class HarnessRefusal extends Error {}
 
+/** Claude Code's own words when a plan's limit refuses a call: "You've hit your 5-hour limit · resets 4pm". */
+const LIMIT_WORDS = /^\s*You['’]ve hit your (?:[\w'-]+ ){0,3}limit\b/i;
+
 /** How a harness says that it no longer holds a conversation. claude-agent-acp says "Resource not found". */
 const FORGOTTEN = /^(Resource|Session) not found\b/i;
 
@@ -547,6 +550,7 @@ export class AcpConnection implements HarnessConnection {
     this.emit(sessionId, { type: "message.delta", role: "user", text, ...(automatic && { automatic }) });
     this.emit(sessionId, { type: "turn.start" });
     this.prompting.add(sessionId);
+    this.ownTurns.delete(sessionId);
     if (isCommandText(text)) this.commandAnswers.set(sessionId, null);
     try {
       this.checkModel(this.known.get(sessionId) ?? []);
@@ -622,6 +626,8 @@ export class AcpConnection implements HarnessConnection {
       this.schedules.delete(sessionId);
       this.opened.delete(sessionId);
       this.known.delete(sessionId);
+      this.refusing.delete(sessionId);
+      this.ownTurns.delete(sessionId);
       if (opened?.conversation !== undefined) this.connectors?.endConversation(opened.conversation);
     });
     this.goingToClose.set(sessionId, closing);
@@ -850,6 +856,7 @@ export class AcpConnection implements HarnessConnection {
     const events = this.withParent(update, this.translate(update));
     if (events.length === 0) this.raw(sessionId, update);
     for (const event of events) this.emit(sessionId, event);
+    if (sessionId !== null) this.noteOwnTurnLimit(sessionId, update);
   }
 
   /** Whether an update is a command's whole answer, sent a second time. */
@@ -959,15 +966,51 @@ export class AcpConnection implements HarnessConnection {
   private noteRateLimit(sessionId: string, update: any): void {
     if (update.sessionUpdate !== "usage_update") return;
     const limit = update._meta?.["_claude/rateLimit"];
-    if (!limit || limit.status !== "rejected") return;
+    if (!limit) return;
     // An account that pays for extra usage goes on working past its plan's limit.
-    if (limit.isUsingOverage === true || limit.overageInUse === true || limit.overageStatus === "allowed" || limit.overageStatus === "allowed_warning") return;
-    if (!this.prompting.has(sessionId) || this.limited.has(sessionId)) return;
-    this.limited.add(sessionId);
+    const paysMore = limit.isUsingOverage === true || limit.overageInUse === true || limit.overageStatus === "allowed" || limit.overageStatus === "allowed_warning";
+    if (limit.status !== "rejected" || paysMore) {
+      this.refusing.delete(sessionId);
+      this.ownTurns.delete(sessionId);
+      return;
+    }
     const resets = typeof limit.resetsAt === "number" && Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
     const when = resets && !Number.isNaN(resets.getTime()) ? ` It resets at ${resets.toISOString().slice(0, 16).replace("T", " ")} UTC.` : "";
-    this.emit(sessionId, { type: "error", message: `Usage limit reached: the model refuses more work for now.${when}` });
+    this.refusing.set(sessionId, `Usage limit reached: the model refuses more work for now.${when}`);
+    if (!this.prompting.has(sessionId) || this.limited.has(sessionId)) return;
+    this.limited.add(sessionId);
+    this.emit(sessionId, { type: "error", message: this.refusing.get(sessionId)! });
     this.cancel(sessionId);
+  }
+
+  /** What Catervas says of the usage limit that refuses each conversation's calls, from the bridge's last word on it. */
+  private refusing = new Map<string, string>();
+
+  /** Conversations whose own turn was refused, and whether Catervas said so already. */
+  private ownTurns = new Map<string, "refused" | "said">();
+
+  /**
+   * Claude Code also starts turns by itself, such as when a subagent in the background ends. A limit that refuses
+   * such a turn answers no message, so no reply fails: Claude Code only says its words, and the turn is over. Until
+   * 26 December 2026 Catervas noted nothing then, so the conversation did not continue after the reset.
+   * The words alone are no proof, because a model can write them, and neither is the limit alone, because it can
+   * refuse only a subagent on another model. It is said once the turn is over and the conversation is at rest.
+   */
+  private noteOwnTurnLimit(sessionId: string, update: any): void {
+    if (this.prompting.has(sessionId)) return;
+    if (update.sessionUpdate === "agent_message_chunk") {
+      const main = update._meta?.claudeCode?.parentToolUseId === undefined;
+      if (main && !this.ownTurns.has(sessionId) && LIMIT_WORDS.test(contentText(update.content) ?? "")) this.ownTurns.set(sessionId, "refused");
+      return;
+    }
+    if (update.sessionUpdate !== "usage_update" || update.cost === undefined || this.ownTurns.get(sessionId) !== "refused") return;
+    const message = this.refusing.get(sessionId);
+    if (message === undefined) {
+      this.ownTurns.delete(sessionId);
+      return;
+    }
+    this.ownTurns.set(sessionId, "said");
+    this.emit(sessionId, { type: "error", message });
   }
 
   /** The input last passed on for each tool call still going, so that the same input is not passed on with every update. */

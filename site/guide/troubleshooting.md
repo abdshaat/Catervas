@@ -132,7 +132,7 @@ catervas.com answered but did not renew the sign-in. The message gives the reaso
 
 ### "Usage limit reached: the model refuses more work for now"
 
-Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Catervas continues the conversation by itself after that time. If you switched **Continue after a limit** off, send your message again. If your plan pays for extra usage, the agent goes on working and you do not see this message.
+Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Catervas continues the conversation by itself after that time, also when the limit stops a helper that works in the background after the reply ended. If you switched **Continue after a limit** off, send your message again. If your plan pays for extra usage, the agent goes on working and you do not see this message.
 
 Claude Code can also say "You've hit your 5-hour limit", with the time of the reset on your computer's clock. Catervas takes both messages for a limit. If the agent's Model center has another key that it can use, the agent moves to it and sends your message again. See [The order, and what happens at a limit](/guide/signing-in#the-order-and-what-happens-at-a-limit).
 
