@@ -158,6 +158,14 @@ export class AcpConnection implements HarnessConnection {
   private supportsSystemPrompt = false;
   /** Whether the harness can pick up a conversation from before it was restarted. */
   private canLoad = false;
+  /** Whether the harness can also pick one up without playing it back, with the request `session/resume`. */
+  private resuming = false;
+  /**
+   * Conversations that this connection saw from their start, or from their playback on, with no task list in them.
+   * Claude Code's helper (claude-agent-acp 0.116.0) keeps the task list of a conversation in its memory and builds it
+   * again only from the playback: without it, a later change of one task sends a list without the others.
+   */
+  private readonly withoutTasks = new Set<string>();
   /** Conversations being picked up again right now, whose playback is not recorded. */
   private readonly replaying = new Set<string>();
   /** How each conversation was opened or picked up, to pick it up again after the harness forgot it. */
@@ -233,6 +241,7 @@ export class AcpConnection implements HarnessConnection {
     this.steering = result?._meta?.steering?.supported === true;
     const sessionCapabilities = result?.agentCapabilities?.sessionCapabilities;
     this.closing = typeof sessionCapabilities?.close === "object" && sessionCapabilities.close !== null;
+    this.resuming = typeof sessionCapabilities?.resume === "object" && sessionCapabilities.resume !== null;
     this.supportsSystemPrompt =
       typeof sessionCapabilities === "object" && sessionCapabilities !== null && "systemPrompt" in sessionCapabilities;
     const methods = Array.isArray(result?.authMethods) ? result.authMethods : [];
@@ -361,14 +370,16 @@ export class AcpConnection implements HarnessConnection {
       throw new Error("The harness did not return a session id.");
     }
     const sessionId: string = result.sessionId;
+    this.withoutTasks.add(sessionId);
     this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
     return { sessionId, options: this.remember(sessionId, await this.applySettings(sessionId, result.configOptions, settings)) };
   }
 
   /**
-   * Pick up a conversation the harness still holds from before it was
+   * Pick up a conversation the harness still holds from before it rested or was
    * restarted. While it loads, the harness plays the whole conversation back;
    * that is already in the agent's history, so it is not recorded a second time.
+   * Where nothing is lost without the playback, the harness is asked for none.
    */
   async loadSession(
     sessionId: string,
@@ -382,13 +393,24 @@ export class AcpConnection implements HarnessConnection {
     this.replaying.add(sessionId);
     let result: any;
     try {
-      result = await this.inTurn(() => this.request("session/load", {
-        sessionId,
-        cwd,
-        mcpServers: this.usableServers(conversation),
-        ...this.systemPromptParams(),
-        ...this.claudeCodeParams(),
-      }));
+      result = await this.inTurn(async () => {
+        const params = {
+          sessionId,
+          cwd,
+          mcpServers: this.usableServers(conversation),
+          ...this.systemPromptParams(),
+          ...this.claudeCodeParams(),
+        };
+        if (this.needsNoPlayback(sessionId)) {
+          const resumed = await this.request("session/resume", params).catch(() => null);
+          if (Array.isArray(resumed?.configOptions)) return resumed;
+        }
+        this.withoutTasks.add(sessionId);
+        return this.request("session/load", params).catch((error) => {
+          this.withoutTasks.delete(sessionId);
+          throw error;
+        });
+      });
     } finally {
       this.replaying.delete(sessionId);
     }
@@ -397,6 +419,12 @@ export class AcpConnection implements HarnessConnection {
       sessionId,
       options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings, force)),
     };
+  }
+
+  /** Whether a conversation can be picked up without its playback. Only for the helpers whose code was read for this. */
+  private needsNoPlayback(sessionId: string): boolean {
+    if (!this.resuming) return false;
+    return this.harnessId === "codex" || (this.harnessId === "claude-code" && this.withoutTasks.has(sessionId));
   }
 
   /** Apply the same Gemini restriction to new, restored and asynchronously updated model lists. */
@@ -818,6 +846,7 @@ export class AcpConnection implements HarnessConnection {
       if (title !== "") this.emit(sessionId, { type: "title.update", title });
       return;
     }
+    if (sessionId !== null && update.sessionUpdate === "plan") this.withoutTasks.delete(sessionId);
     // A conversation being picked up again is played back by the harness. It is
     // already recorded, and the options it ends up with come with the answer to the load.
     if (sessionId !== null && this.replaying.has(sessionId)) return;
