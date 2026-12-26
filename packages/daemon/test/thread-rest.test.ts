@@ -35,6 +35,18 @@ describe("which threads rest, and when", () => {
   }
   const ago = (ms: number) => 1_000_000_000 - ms;
 
+  it("measures memory for a new thread even when idle checks need no measurement", async () => {
+    let samples = 0;
+    const { rest } = setup([], () => {
+      samples++;
+      return roomy;
+    });
+    await rest.look();
+    expect(samples).toBe(0);
+    await rest.open(async () => true);
+    expect(samples).toBe(1);
+  });
+
   it("lets a thread rest after an hour without use, and a run of a job sooner", async () => {
     const { rest, rested } = setup([thread("new", ago(30 * 60_000)), thread("old", ago(66 * 60_000)), thread("job", ago(6 * 60_000), true)], () => roomy);
     await rest.look();
