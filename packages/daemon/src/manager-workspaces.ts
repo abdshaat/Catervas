@@ -169,7 +169,7 @@ export class WorkspaceManager {
     this.items = new WorkspaceItems(this.store);
     // The sidebar lists each workspace's pages and spreadsheets.
     this.items.on("list", () => this.host.emit("groups", this.host.views.groups()));
-    this.exports = new WorkspaceExports(this.store, this.vault, (groupId) => this.exportSource(groupId));
+    this.exports = new WorkspaceExports(this.store, this.vault, (groupId, textLimit) => this.exportSource(groupId, textLimit));
     this.exports.noticesChanged = (groupId) => this.host.emit("notices", groupId);
     this.designSystem = new DesignSystem(
       this.store,
@@ -584,10 +584,10 @@ export class WorkspaceManager {
    * What a workspace's export is built from: its content, read as the dashboard reads it (`exportSourceOf`, which the
    * cloud's workspace object uses too). Nothing from the vault is read, so no key, password or sign-in can end up in it.
    */
-  exportSource(groupId: string): ExportSource {
+  async exportSource(groupId: string, textLimit?: number): Promise<ExportSource> {
     const people = this.store.account.members(groupId).map((member) => ({ name: member.name, email: member.email ?? null, role: member.role }));
     const parts = { store: this.store, items: this.items, threads: (id: string) => this.agentsHost.threadsOf?.(id) ?? [], jobBook: this.jobBook, files: this.files };
-    return exportSourceOf(parts, groupId, this.groupSpec(groupId).name, people);
+    return exportSourceOf(parts, groupId, this.groupSpec(groupId).name, people, textLimit);
   }
 
 }

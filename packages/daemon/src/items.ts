@@ -1355,6 +1355,11 @@ export class WorkspaceItems extends EventEmitter<{
     return { ...info, content: { markdown: blocksToMarkdown(blocks), blocks: blocks.length > 0 ? blocks : null } };
   }
 
+  /** Every version of a page, the oldest first, each with its Markdown as `readVersion` gives it (`PageStore.history`). */
+  history(id: string, groupId?: string): Generator<VersionInfo & { markdown: string | null }> {
+    return this.store.pages.history(this.pageRecord(id, groupId, true).id);
+  }
+
   /**
    * Make a new version with an earlier version's text, name and emoji together, standing alone as `readVersion` reads
    * it. Nothing is lost: the versions after it stay, and the pages inside stay where they are, as they are not part of

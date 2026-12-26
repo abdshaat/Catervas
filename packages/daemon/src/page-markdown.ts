@@ -576,12 +576,37 @@ function nodesOf(block: PageBlock): RootContent[] {
   }
 }
 
+function written(children: RootContent[]): string {
+  return toMarkdown({ type: "root", children }, { extensions: [gfmToMarkdown()], bullet: "-", listItemIndent: "one", fences: true, rule: "-" });
+}
+
+/** Without the line break the writer puts at the end, as a document's Markdown was kept before. */
+const withoutEnd = (markdown: string) => markdown.replace(/(?<!\n)\n+$/, "");
+
 /** A page's blocks as Markdown, written in one standard way. */
 export function blocksToMarkdown(blocks: PageBlock[]): string {
-  const root: Root = { type: "root", children: toNodes(blocks) };
-  if (root.children.length === 0) return "";
-  // Without the line break the writer puts at the end, as a document's Markdown was kept before.
-  return toMarkdown(root, { extensions: [gfmToMarkdown()], bullet: "-", listItemIndent: "one", fences: true, rule: "-" }).replace(/(?<!\n)\n+$/, "");
+  const children = toNodes(blocks);
+  return children.length === 0 ? "" : withoutEnd(written(children));
+}
+
+/** What is written after a passage, to know where the passage ends: it possibly ends with a line break of its own. */
+const AFTER: RootContent = { type: "html", value: "-" };
+const AFTER_WRITTEN = "\n\n-\n";
+
+/**
+ * Blocks side by side in a page as a passage of its Markdown, for `joinPassages`, or null when they write nothing. The
+ * writer looks from one part of a page to the next only where two lists meet, which get different marks. So with
+ * `apart`, blocks that write a list give null too: only a passage without one can be written without those beside it.
+ */
+export function passageOf(blocks: PageBlock[], apart: boolean): string | null {
+  const children = toNodes(blocks);
+  if (children.length === 0 || (apart && children.some((node) => node.type === "list"))) return null;
+  return written([...children, AFTER]).slice(0, -AFTER_WRITTEN.length);
+}
+
+/** The passages of a page as its whole Markdown, the same as `blocksToMarkdown` gives for all of its blocks. */
+export function joinPassages(passages: string[]): string {
+  return withoutEnd(passages.join("\n\n"));
 }
 
 // ---- Keeping what an agent did not change ----------------------------------------------------------------
