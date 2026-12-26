@@ -19,6 +19,7 @@ import {
   gridChanges,
   bounds,
   changeColumn,
+  columnNameError,
   copyCells,
   pasteCells,
   valueFor,
@@ -44,7 +45,7 @@ const colours = ["work", "run", "wait", "idle", "fail"];
 const origin = { r: 0, c: 0 };
 const single = (point: Point): Range => ({ start: point, end: point });
 
-type Props = { data: SheetData; onChange: (changes: SheetChanges) => void; readOnly: boolean };
+type Props = { data: SheetData; onChange: (changes: SheetChanges) => string | void; readOnly: boolean };
 type Edit = { rowId: string; columnId: string; initial: string };
 
 export function SheetGrid({ data, onChange, readOnly }: Props) {
@@ -112,11 +113,13 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
 
   function change(changes: SheetChanges) {
     if (readOnly) return;
-    setError("");
-    onChange(gridChanges(data, padded, changes));
+    const problem = onChange(gridChanges(data, padded, changes));
+    setError(problem && !column ? problem : "");
+    return problem;
   }
 
   function resetView() {
+    setError("");
     setRange(single(origin));
     if (grid.current) grid.current.scrollTop = 0;
   }
@@ -331,7 +334,7 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
           if (!text) return;
           event.preventDefault();
           try {
-            change(pasteCells(rows, columns, { r: top, c: left }, text));
+            change(pasteCells(rows, columns, { r: top, c: left }, text, !!filter.trim()));
           } catch (reason) {
             setError((reason as Error).message);
           }
@@ -433,17 +436,14 @@ export function SheetGrid({ data, onChange, readOnly }: Props) {
           data={data}
           column={column === "new" ? undefined : column}
           onClose={() => setColumn(undefined)}
-          onChange={(changes) => {
-            change(changes);
-            setColumn(undefined);
-          }}
+          onChange={change}
         />
       )}
     </section>
   );
 }
 
-function CellEditor({
+export function CellEditor({
   column,
   initial,
   onFinish,
@@ -457,21 +457,24 @@ function CellEditor({
   function finish(input?: string, key = "", shift = false) {
     if (done.current) return;
     done.current = true;
-    if (!onFinish(input, key, shift)) done.current = false;
+    // A textarea normalises CRLF to LF. Accepting the original text must not rewrite the cell.
+    const unchanged = input === initial.replace(/\r\n?/g, "\n");
+    if (!onFinish(unchanged ? initial : input, key, shift)) done.current = false;
   }
   const props = {
     autoFocus: true,
     defaultValue: initial,
     "aria-label": column.name,
     autoComplete: "off",
-    onBlur: (event: React.FocusEvent<HTMLInputElement>) => finish(event.currentTarget.value),
-    onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    onBlur: (event: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => finish(event.currentTarget.value),
+    onKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
       event.stopPropagation();
       if (event.nativeEvent.isComposing || !["Enter", "Escape", "Tab"].includes(event.key)) return;
       event.preventDefault();
       finish(event.key === "Escape" ? undefined : event.currentTarget.value, event.key, event.shiftKey);
     },
   };
+  if (column.type === "text" && /[\r\n]/.test(initial)) return <textarea {...props} rows={1} />;
   return column.type === "choice" ? (
     <Chooser
       look="field"
@@ -512,10 +515,11 @@ function ColumnDialog({ data, column, onChange, onClose }: Omit<Props, "readOnly
                 .filter(Boolean),
             ),
           ];
-          if (!name.trim()) return setError("Enter a column name.");
+          const nameError = columnNameError(name);
+          if (nameError) return setError(nameError);
           if (type === "choice" && !options.length) return setError("Add at least one choice.");
           try {
-            onChange(
+            const problem = onChange(
               changeColumn(data, {
                 id: column?.id ?? crypto.randomUUID(),
                 name: name.trim(),
@@ -524,6 +528,8 @@ function ColumnDialog({ data, column, onChange, onClose }: Omit<Props, "readOnly
                 ...(type === "choice" && { options }),
               }),
             );
+            if (problem) setError(problem);
+            else onClose();
           } catch (reason) {
             setError(`Check the existing cells. ${(reason as Error).message}`);
           }
@@ -561,7 +567,11 @@ function ColumnDialog({ data, column, onChange, onClose }: Omit<Props, "readOnly
               variant="danger"
               question="Remove this column and its cells?"
               confirmLabel="Remove"
-              onConfirm={() => onChange({ removeColumns: [column.id] })}
+              onConfirm={() => {
+                const problem = onChange({ removeColumns: [column.id] });
+                if (problem) setError(problem);
+                else onClose();
+              }}
             >
               Remove
             </ConfirmButton>

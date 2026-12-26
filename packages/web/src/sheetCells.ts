@@ -1,4 +1,4 @@
-import { sheetGrid, type SheetChanges, type SheetColumn, type SheetData } from "@catervas/core";
+import { sheetGrid, TABLE_LIMITS, type SheetChanges, type SheetColumn, type SheetData } from "@catervas/core";
 
 export type Row = SheetData["rows"][number];
 export type Sort = { id: string; descending: boolean };
@@ -61,6 +61,12 @@ export function valueFor(column: SheetColumn, input: string) {
       if (column.options?.includes(text)) return text;
       throw new Error(`Choose one of the options for ${column.name}.`);
   }
+}
+
+export function columnNameError(name: string): string {
+  const length = name.trim().length;
+  if (!length) return "Enter a column name.";
+  return length > TABLE_LIMITS.name ? `A column name can have at most ${TABLE_LIMITS.name} characters.` : "";
 }
 
 /** Do not lose existing values when a column changes type or loses a choice. */
@@ -127,8 +133,11 @@ function parseTable(text: string) {
 }
 
 /** Validate the entire paste before the parent receives a single change. */
-export function pasteCells(rows: Row[], columns: SheetColumn[], point: Point, text: string): SheetChanges {
+export function pasteCells(rows: Row[], columns: SheetColumn[], point: Point, text: string, filtered = false): SheetChanges {
   const lines = parseTable(text);
+  if (filtered && point.r + lines.length > rows.length) {
+    throw new Error("The paste needs more visible rows. Clear the filter or paste fewer rows.");
+  }
   const width = lines.reduce((max, line) => Math.max(max, point.c + line.length), columns.length);
   if (width > 100) throw new Error("A sheet can hold 100 columns.");
   const fields = sheetGrid({ columns, rows: [] }, 0, width).columns;
