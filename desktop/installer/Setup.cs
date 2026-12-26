@@ -4,6 +4,8 @@
 //
 //   setup-window.exe <folder of the installer> <folder of the app> <size in KB> <number of the installer> <the app> <install or update>
 //
+// With the one word "awake" it shows nothing: it only keeps Linux awake while the app updates itself.
+//
 // It writes "shown" into the folder of the installer when its window is there, and the work begins then. A file "done"
 // says that the app is in its place. This program then opens the app, waits for its window, and writes "closed" before
 // it ends, so that the installer can clean up. "opened" says that it opened the app. Without that file, the installer does.
@@ -42,6 +44,10 @@ static class Setup {
 
   [STAThread]
   static int Main(string[] given) {
+    if (given.Length == 1 && given[0] == "awake") {
+      KeepLinuxAwake();
+      return 0;
+    }
     if (given.Length < 6) return 2;
     plugins = given[0];
     folder = given[1];
@@ -160,7 +166,7 @@ static class Setup {
       var chosen = File.Exists(settings) ? System.Text.RegularExpressions.Regex.Match(File.ReadAllText(settings), "\"linux\": \"([A-Za-z0-9._-]+)\"") : null;
       var wsl = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), Environment.Is64BitProcess ? "System32" : "Sysnative", "wsl.exe");
       var which = chosen != null && chosen.Success ? "--distribution " + chosen.Groups[1].Value + " " : "";
-      Process.Start(new ProcessStartInfo(wsl, which + "--exec /bin/sleep 180") { UseShellExecute = false, CreateNoWindow = true });
+      Process.Start(new ProcessStartInfo(wsl, which + "--exec /bin/sleep 180") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows) });
     } catch (Exception) {
       // The app then starts Catervas again, with the same workspaces.
     }

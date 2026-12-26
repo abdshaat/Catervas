@@ -328,12 +328,16 @@ try {
     const versionOfApp = () => spawnSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Item '${program}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion`], { encoding: "utf8" }).stdout.trim();
     const running = () => spawnSync("powershell.exe", ["-NoProfile", "-Command", "@(Get-Process Catervas -ErrorAction SilentlyContinue).Count"], { encoding: "utf8" }).stdout.trim() !== "0";
 
+    // Each terminal window of Windows 11 has one of these.
+    const terminals = () => spawnSync("powershell.exe", ["-NoProfile", "-Command", "@(Get-Process OpenConsole -ErrorAction SilentlyContinue).Count"], { encoding: "utf8" }).stdout.trim();
+
     app = openApp();
     browser = await browserOf();
     const page = await pageAt(browser, dashboardUrl);
     await page.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 60_000 });
     await sleep(8_000);
     const old = versionOfApp();
+    const open = terminals();
     check(`the app stays as it is while Catervas has the same version (${old})`, asked.length === 0 && old.startsWith(before.version));
     await shoot(page, "20-before-the-update");
 
@@ -351,6 +355,7 @@ try {
     for (const until = Date.now() + 150_000; Date.now() < until && !followed; await sleep(2_000)) followed = /Catervas 99\.0\.0 with 99\.0\.0[^]*dashboard shown/.test(appLog().slice(log));
     check(`the app followed by itself and shows the dashboard (${old}, then ${versionOfApp()})`, followed && versionOfApp().startsWith("99.0.0") && running());
     mark("the wait for the app ended");
+    check(`no terminal window opened (${open}, then ${terminals()})`, terminals() === open);
     // Longer than Windows leaves Linux awake without a connection.
     await sleep(20_000);
     fs.writeFileSync(path.join(film, "stop"), "");

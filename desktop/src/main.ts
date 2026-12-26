@@ -14,7 +14,7 @@ import { readSettings, saveSettings } from "./settings.js";
 import type { Frame } from "./setup/page.js";
 import { shown, type Progress } from "./setup/words.js";
 import { openDoor, type Door } from "./socks.js";
-import { keepLinuxAwake, linuxSystems, openAfterRestart, windowsProgram } from "./wsl.js";
+import { linuxSystems, openAfterRestart, windowsProgram } from "./wsl.js";
 
 /** What scripts/build.mjs learned about the archive when the app was built. It travels inside the signed app. */
 declare const ARCHIVE: Omit<Archive, "file"> & { name: string };
@@ -426,9 +426,8 @@ async function main(): Promise<void> {
       install: (file, { version, tries, asked }) => {
         if (shellWindow && !shellWindow.isDestroyed()) keepPlace(shellWindow);
         change({ update: { version, tries, hidden: !asked && !seen() } });
-        if (catervas.system) keepLinuxAwake(catervas.system);
         return new Promise((resolve) => {
-          // The installer closes the app when it is ready to, and opens the new one. So an installer that Windows does
+          // The installer closes the app when it is ready to, keeps Linux awake meanwhile, and opens the new app. So an installer that Windows does
           // not start leaves the app as it is. A person who asked for it sees its window.
           const child = spawn(file, asked ? [] : ["/S", "--updated", "--force-run"], { detached: true, stdio: "ignore", cwd: app.getPath("temp") });
           const ended = (how: string) => {
