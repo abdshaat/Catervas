@@ -30,6 +30,7 @@ import {
   type RunnerStatus,
   type StoredEvent,
 } from "@catervas/core";
+import { LARGE_JOURNAL, journalLines, numberOfLine } from "@catervas/core/event-journal";
 import { WebSocketServer } from "ws";
 
 const HANDSHAKE_TIMEOUT_MS = 30_000;
@@ -76,6 +77,8 @@ interface Link {
   send(frame: RunnerFrame): void;
   /** Send what `work` sends as one write, where the connection can. */
   together(work: () => void): void;
+  /** Wait until what was sent has gone out. False when the connection has closed. */
+  sent(): Promise<boolean>;
   /** Close once what was sent has gone out. */
   end(): void;
   /** Close at once. */
@@ -145,19 +148,58 @@ function autoApprove(event: Extract<AgentEvent, { type: "permission.request" }>)
   queueMicrotask(() => connection.resolvePermission(event.id, allow.id));
 }
 
-function eventsAfter(after: number): StoredEvent[] {
+/** The events after a number, or null when they are in a journal that is too large to read whole. */
+function eventsAfter(after: number): StoredEvent[] | null {
+  // Most often Catervas has every event, and then the journal holds nothing for it.
+  if (after >= seq) return [];
   const first = tail[0];
   if (first !== undefined && first.seq <= after + 1) {
     return tail.filter((stored) => stored.seq > after);
   }
   // The daemon is further behind than memory reaches: read the journal file.
+  if (fs.statSync(launch.journal).size > LARGE_JOURNAL) return null;
   const events: StoredEvent[] = [];
   for (const line of fs.readFileSync(launch.journal, "utf8").split("\n")) {
-    if (line.trim() === "") continue;
-    const stored = JSON.parse(line) as StoredEvent;
-    if (stored.seq > after) events.push(stored);
+    const stored = eventOfLine(line);
+    if (stored && stored.seq > after) events.push(stored);
   }
   return events;
+}
+
+function eventOfLine(line: string): StoredEvent | null {
+  if (line.trim() === "") return null;
+  try {
+    return JSON.parse(line) as StoredEvent | null;
+  } catch {
+    // Such as a line that was cut off when the disk was full.
+    log("a line of the journal could not be read");
+    return null;
+  }
+}
+
+/**
+ * Send the events after a number from a journal that is too large to read whole, with a wait after each piece until it
+ * has gone out, so that they do not fill the memory. Events that come meanwhile are in the journal too. `atEnd` runs in
+ * the same step in which the journal ends, so that a link attached there misses nothing and gets nothing twice.
+ */
+async function sendLargeJournal(link: Link, after: number, atEnd: () => void): Promise<boolean> {
+  const opened = fs.openSync(launch.journal, "r");
+  try {
+    for (const line of journalLines(opened)) {
+      if (line.length === 0) {
+        if (!(await link.sent())) return false;
+        continue;
+      }
+      const number = numberOfLine(line);
+      if (number !== null && number <= after) continue;
+      const stored = eventOfLine(line.toString("utf8"));
+      if (stored && stored.seq > after) link.send({ t: "event", ...stored });
+    }
+    atEnd();
+    return true;
+  } finally {
+    fs.closeSync(opened);
+  }
 }
 
 log(`starting ${launch.command} ${launch.args.join(" ")}`);
@@ -397,7 +439,13 @@ function accept(link: Link): (text: string) => void {
       lastSeq: seq,
     });
   if (trusted) greet();
-  return (text) => {
+  /** What arrives while a large journal goes out, which is dealt with after it, in its order. */
+  let held: string[] | null = null;
+  const receive = (text: string): void => {
+    if (held) {
+      held.push(text);
+      return;
+    }
     let frame: DaemonFrame;
     try {
       frame = JSON.parse(text) as DaemonFrame;
@@ -414,8 +462,24 @@ function accept(link: Link): (text: string) => void {
     // What an answer follows goes out before it.
     if (frame.t === "attach") {
       sendWaiting();
-      for (const stored of eventsAfter(frame.after)) link.send({ t: "event", ...stored });
-      attached.add(link);
+      const events = eventsAfter(frame.after);
+      if (events) {
+        for (const stored of events) link.send({ t: "event", ...stored });
+        attached.add(link);
+        return;
+      }
+      held = [];
+      sendLargeJournal(link, frame.after, () => attached.add(link)).then(
+        (whole) => {
+          const waited = held ?? [];
+          held = null;
+          if (whole) for (const each of waited) receive(each);
+        },
+        (error: Error) => {
+          log(`the journal could not be sent: ${error.message}`);
+          link.drop();
+        },
+      );
     } else if (frame.t === "ack") {
       const acked = frame.seq;
       // The events are in the order of their numbers, and most often every one of them is stored by now.
@@ -441,6 +505,7 @@ function accept(link: Link): (text: string) => void {
       );
     }
   };
+  return receive;
 }
 
 function serveSockets(): net.Server {
@@ -452,6 +517,15 @@ function serveSockets(): net.Server {
         work();
         socket.uncork();
       },
+      sent: () =>
+        new Promise((resolve) => {
+          const done = () => {
+            socket.off("drain", done).off("close", done);
+            resolve(!socket.destroyed);
+          };
+          if (socket.destroyed || !socket.writableNeedDrain) setImmediate(done);
+          else socket.once("drain", done).once("close", done);
+        }),
       end: () => socket.end(),
       drop: () => socket.destroy(),
     };
@@ -473,6 +547,10 @@ function serveWebSockets(): http.Server {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(frame));
       },
       together: (work) => work(),
+      sent: async () => {
+        while (socket.readyState === socket.OPEN && socket.bufferedAmount > 0) await new Promise((resolve) => setTimeout(resolve, 2));
+        return socket.readyState === socket.OPEN;
+      },
       end: () => socket.close(1000),
       drop: () => socket.terminate(),
     };
