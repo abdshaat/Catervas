@@ -1,0 +1,39 @@
+import { designCss, fontFamilyName, type DesignEntry } from "./design-system.js";
+
+/*
+ * Which pictures and fonts a preview needs (26 December 2026). Each preview is a closed page that can load nothing, so
+ * they go inside it, and a design system can hold up to 60 MB of them. A section shows many previews, and with every
+ * file in each of them, a hundred small buttons came to hundreds of megabytes. So a preview holds only those that its
+ * code can reach. With any doubt a file goes in: one too many only takes time, and one too few shows a wrong picture.
+ */
+
+/** Code that reads the rules or the fonts of its page, so that no name of a file has to be in it. */
+const READS_PAGE = /styleSheets|cssRules|document\.fonts|\\?["'`]style\\?["'`]|\bstyle\s*\[/;
+/** The start of a name with no dash after it, which other code puts together, or a sign that CSS writes as a number. */
+const HIDDEN_NAME = /--ds(?!-)|\bds-[a-z0-9-]*\\{1,2}[0-9a-f]/i;
+
+/** The entries without the files that `code`, all that goes into the preview besides the design's values, does not use. */
+export function withoutUnusedFiles(entries: DesignEntry[], code: string): DesignEntry[] {
+  const others = entries.filter((entry) => entry.section !== "assets");
+  if (others.length === entries.length || READS_PAGE.test(code) || HIDDEN_NAME.test(code)) return entries;
+  const types = others.filter((entry) => entry.section === "typography");
+  // The fonts of the type styles are left out here, because every preview has the rules of all of them.
+  const values = designCss(others.filter((entry) => entry.section !== "typography"));
+  const names = [...new Set([...`${code}\n${values}`.matchAll(/\bds-([a-z0-9-]*)/gi)].map((match) => match[1]!.toLowerCase()))];
+  // A name in the code can be only the start of one: `"--ds-asset-" + name`.
+  const named = (whole: string) => names.some((name) => whole.startsWith(name));
+
+  const typesUsed = types.filter((type) => named(`text-${type.slug}`) || named(`font-${type.slug}-family`) || names.some((name) => name.startsWith(`font-${type.slug}-family`)));
+  const text = [code, values, ...typesUsed.map((type) => String(type.data.family))].join(";\n").toLowerCase();
+  // A type style can take its font from another value, such as var(--font), whose name is not looked for.
+  const fontsHidden = types.some((type) => String(type.data.family).includes("("));
+  const familyOf = (entry: DesignEntry) => fontFamilyName(entry.data.family)?.toLowerCase().replace(/\s+/g, " ") ?? "";
+  const families = entries.filter((entry) => entry.section === "assets" && entry.data.kind === "font").map(familyOf).filter(Boolean).sort((a, b) => b.length - a.length);
+  // Code can put the name of a font together: `"Space " + kind`. So its first word counts too, except in a whole name that plainly ends there.
+  const rest = families.reduce((left, family) => left.replace(new RegExp(`${family.replace(/[^a-z0-9 ]/g, "\\$&")}(?=["'\`\\\\]*\\s*(?:[,;})<]|$))`, "gu"), " "), text);
+  const usesFont = (entry: DesignEntry) => {
+    const family = familyOf(entry);
+    return fontsHidden || family === "" || text.includes(family) || rest.includes(family.split(" ")[0]!);
+  };
+  return entries.filter((entry) => entry.section !== "assets" || (entry.data.kind === "font" ? usesFont(entry) : named(`asset-${entry.slug}`)));
+}
