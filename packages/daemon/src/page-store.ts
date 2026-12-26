@@ -4,6 +4,7 @@ import zlib from "node:zlib";
 import { CatervasError } from "./errors.js";
 import type { SqlDatabase } from "./sql.js";
 import { blocksToMarkdown, editorSafe, markdownToBlocks, newBlockId, standAlone, type NameOf, type PageBlock } from "./page-markdown.js";
+import { partChange, partView, type PartChange, type PartRow, type PartView } from "./page-part.js";
 
 /*
  * Pages stored as blocks, with every version kept the way Git keeps files (connected pages, stage 1,
@@ -37,6 +38,12 @@ export const SITTING_MS = 10 * 60 * 1000;
  * than reading it, and a search needs that of every page that may hold its words.
  */
 export const KEPT_MARKDOWN = 12_000_000;
+
+/** From this length on, an agent's change of one passage reads and stores only what is around it (page-part.ts). */
+const PART_FROM = 8_000;
+/** How many pages, and how many characters of them, are kept ready for the next such change. */
+const PART_PAGES = 20;
+const PART_CHARACTERS = 1_000_000;
 
 /** How deep pages, sheets and design systems can sit inside each other. */
 const MOST_DEEP = 20;
@@ -147,6 +154,11 @@ export function fingerprint(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 24);
 }
 
+/** A key for a page's blocks, each given as the block it sits inside and its fingerprint. */
+function blocksKey(entries: string[]): string {
+  return createHash("sha1").update(entries.join("\n")).digest("base64");
+}
+
 export function pack(text: string): Buffer {
   return zlib.deflateRawSync(Buffer.from(text), { level: 9, dictionary: DICTIONARY });
 }
@@ -162,6 +174,10 @@ function delta(before: Entry[], after: Entry[]): { at: number; remove: number; a
   let end = 0;
   while (end < before.length - start && end < after.length - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
   return { at: start, remove: before.length - start - end, add: after.slice(start, after.length - end) };
+}
+
+function sameRows(a: PartRow[], b: PartRow[]): boolean {
+  return a.length === b.length && a.every((row, at) => row.id === b[at]!.id && row.hash === b[at]!.hash && row.parent_id === b[at]!.parent_id && row.kind === b[at]!.kind);
 }
 
 export class PageStore {
@@ -212,11 +228,14 @@ export class PageStore {
     const had = this.kept.get(pageId);
     // A key that the caller read before can be old by now, so new Markdown always gets the key of the blocks it is made of.
     const key = known !== undefined && had?.key === known ? known : (this.blockKeys({ pageId }).get(pageId) ?? "");
-    if (had) {
-      this.kept.delete(pageId);
-      this.keptCharacters -= had.markdown.length;
-    }
     const markdown = had?.key === key ? had.markdown : blocksToMarkdown(this.blocks(pageId));
+    this.keepMarkdown(pageId, key, markdown);
+    return markdown;
+  }
+
+  private keepMarkdown(pageId: string, key: string, markdown: string): void {
+    this.keptCharacters -= this.kept.get(pageId)?.markdown.length ?? 0;
+    this.kept.delete(pageId);
     this.kept.set(pageId, { key, markdown });
     this.keptCharacters += markdown.length;
     for (const [id, oldest] of this.kept) {
@@ -224,7 +243,6 @@ export class PageStore {
       this.kept.delete(id);
       this.keptCharacters -= oldest.markdown.length;
     }
-    return markdown;
   }
 
   /** Whether the Markdown of a page is kept for these blocks, so that reading it costs nothing. */
@@ -247,7 +265,7 @@ export class PageStore {
       if (list) list.push(entry);
       else lists.set(row.page_id, [entry]);
     }
-    return new Map([...lists].map(([id, list]) => [id, createHash("sha1").update(list.join("\n")).digest("base64")]));
+    return new Map([...lists].map(([id, list]) => [id, blocksKey(list)]));
   }
 
   /**
@@ -347,6 +365,86 @@ export class PageStore {
     const insert = this.db.prepare(`INSERT INTO page_blocks (id, page_id, parent_id, position, kind, hash) VALUES (?, ?, ?, ?, ?, ?)`);
     for (const row of rows) insert.run(`${pageId}/${row.id}`, pageId, row.parent_id === null ? null : `${pageId}/${row.parent_id}`, row.position, row.kind, row.hash);
     return entries;
+  }
+
+  // ---- A change of one passage ---------------------------------------------------------------------
+
+  /** From which length a page takes a change by its part. A test sets it to 0. */
+  partFrom = PART_FROM;
+  /** Pages ready for a change of a part, the one used longest ago first. Each holds only for the rows it was made from. */
+  private readonly views = new Map<string, PartView>();
+  /** For each page, how many changes in a row had to read it whole. */
+  private readonly misses = new Map<string, number>();
+
+  /**
+   * What an agent's change of one passage stores, worked out from the blocks around it, or null when the page is to be
+   * read whole, as with any doubt. It stores nothing. `next` is the whole Markdown after the change.
+   */
+  planPart(pageId: string, next: string): PartChange | null {
+    if (next.length < this.partFrom) return null;
+    const missed = this.misses.get(pageId) ?? 0;
+    this.misses.delete(pageId);
+    this.misses.set(pageId, missed + 1);
+    if (this.misses.size > 1000) this.misses.delete(this.misses.keys().next().value!);
+    // A page that is not made for this way is looked at again only now and then, so that it costs nearly nothing.
+    if (missed >= 2 && missed % 20 !== 0) return null;
+    let plan: PartChange | null = null;
+    try {
+      const view = this.viewOf(pageId);
+      plan = view && partChange(pageId, view, next, (block) => {
+        const words = canonical(contentOf(block));
+        return { words, hash: fingerprint(words) };
+      });
+    } catch {
+      // Reading the page whole decides, and says what is wrong when something is.
+    }
+    if (plan) this.misses.delete(pageId);
+    else this.views.delete(pageId);
+    return plan;
+  }
+
+  private rowsOf(pageId: string): (PartRow & { position: number })[] {
+    return this.db
+      .prepare(`SELECT id, parent_id, position, kind, hash FROM page_blocks WHERE page_id = ? ORDER BY position`)
+      .all(pageId) as (PartRow & { position: number })[];
+  }
+
+  private viewOf(pageId: string): PartView | null {
+    const rows = this.rowsOf(pageId);
+    if (rows.some((row, index) => row.position !== index)) return null;
+    const had = this.views.get(pageId);
+    if (had && sameRows(had.rows, rows)) return had;
+    return partView(rows, this.blocks(pageId), this.markdown(pageId));
+  }
+
+  /**
+   * Store a planned change and record it as a version, as `save` does for a whole page. Runs inside a transaction. It
+   * throws when the stored rows are then not the planned ones, so that nothing of it stays.
+   */
+  savePart(pageId: string, plan: PartChange, name: string, by: string, now = Date.now()): void {
+    const group = this.groupOf(pageId);
+    this.db.prepare(`DELETE FROM page_blocks WHERE page_id = ? AND position >= ? AND position < ?`).run(pageId, plan.at, plan.at + plan.remove);
+    const moved = plan.add.length - plan.remove;
+    if (moved !== 0) this.db.prepare(`UPDATE page_blocks SET position = position + ? WHERE page_id = ? AND position >= ?`).run(moved, pageId, plan.at + plan.remove);
+    const insert = this.db.prepare(`INSERT INTO page_blocks (id, page_id, parent_id, position, kind, hash) VALUES (?, ?, ?, ?, ?, ?)`);
+    plan.add.forEach(({ row, words }, index) => {
+      this.keep(group, words);
+      insert.run(row.id, pageId, row.parent_id, plan.at + index, row.kind, row.hash);
+    });
+    const rows = this.rowsOf(pageId);
+    if (!sameRows(plan.rows, rows) || rows.some((row, index) => row.position !== index)) throw new Error("A change of one passage did not store what it planned.");
+    this.record(pageId, this.currentList(pageId), name, by, now);
+    // Both are used only for as long as the page's rows are these, so a change that is undone leaves nothing wrong.
+    this.keepMarkdown(pageId, blocksKey(rows.map((row) => `${row.parent_id ?? ""}:${row.hash}`)), plan.markdown);
+    this.views.delete(pageId);
+    if (!plan.view) return;
+    this.views.set(pageId, plan.view);
+    let characters = 0;
+    for (const [id, view] of [...this.views].reverse()) {
+      characters += view.markdown.length;
+      if (id !== pageId && characters > PART_CHARACTERS) this.views.delete(id);
+    }
+    if (this.views.size > PART_PAGES) this.views.delete(this.views.keys().next().value!);
   }
 
   /** Record a change of name, which is a version of its own, as a version holds the name. */

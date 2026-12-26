@@ -361,7 +361,7 @@ function hasFewSigns(markdown: string): boolean {
  */
 const MOST_PARTS = 20_000;
 
-function partsIn(content: PageBlock["content"]): number {
+export function partsIn(content: PageBlock["content"]): number {
   if (typeof content !== "object") return 0;
   if (!Array.isArray(content)) return content.rows.reduce((sum, row) => sum + cellsOf(row).reduce((all, cell) => all + 1 + partsIn(cell), 0), 0);
   let count = content.length;
@@ -407,6 +407,22 @@ export function readMarkdown(markdown: string): PageBlock[] {
   const masked = maskFormulas(markdown);
   try {
     return parse(masked).children.flatMap((node) => blocksOf(node, masked));
+  } finally {
+    maskedFormulas = [];
+  }
+}
+
+/**
+ * A part of a page as blocks, for a change that reads only what is around it (page-part.ts), with how long the last
+ * thing at its top is as written. Null when the part is too long or has too many signs to be read at once.
+ */
+export function readPart(markdown: string): { blocks: PageBlock[]; lastLength: number } | null {
+  if (!hasFewSigns(markdown)) return null;
+  const masked = maskFormulas(markdown);
+  try {
+    const nodes = parse(masked).children;
+    const from = nodes.at(-1)?.position?.start.offset;
+    return { blocks: nodes.flatMap((node) => blocksOf(node, masked)), lastLength: from === undefined ? 0 : masked.length - from };
   } finally {
     maskedFormulas = [];
   }
@@ -614,6 +630,11 @@ function shape(block: PageBlock): unknown {
   return { type: block.type === "toggleListItem" ? "bulletListItem" : block.type, props, content, children: (block.children ?? []).map(shape) };
 }
 
+/** What `keepUnchanged` goes by: two blocks with the same key say the same to an agent. */
+export function shapeKey(block: PageBlock): string {
+  return JSON.stringify(shape(block));
+}
+
 /**
  * Blocks an agent wrote, with each one that says the same as a block of the page before kept as that
  * block, with its id and whatever Markdown cannot hold, such as a coloured word. Blocks are matched in order,
@@ -623,14 +644,14 @@ export function keepUnchanged(before: PageBlock[], after: PageBlock[]): PageBloc
   // The places of each block of before, with those that are used up or passed taken off its end.
   const places = new Map<string, number[]>();
   for (let at = before.length - 1; at >= 0; at--) {
-    const key = JSON.stringify(shape(before[at]!));
+    const key = shapeKey(before[at]!);
     const same = places.get(key);
     if (same) same.push(at);
     else places.set(key, [at]);
   }
   let from = 0;
   return after.map((block) => {
-    const same = places.get(JSON.stringify(shape(block)));
+    const same = places.get(shapeKey(block));
     while (same && same.length > 0 && same[same.length - 1]! < from) same.pop();
     const at = same?.pop();
     if (at === undefined) return block;

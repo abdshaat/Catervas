@@ -222,14 +222,14 @@ function artifactName(record: ItemRecord): string {
   return record.kind === "design_system" ? "design system" : record.kind;
 }
 
-function full(record: ItemRecord, store: Store): WorkspaceItem {
+function full(record: ItemRecord, store: Store, content = pageContent(record, store)): WorkspaceItem {
   const deleted = record.kind === "page" ? store.pages.deletedRow(record.id) : null;
   return {
     ...summaryOf(store, record),
     groupId: record.groupId,
     revision: record.revision,
     ...(deleted && { deleted: { by: deleted.deletedBy, at: deleted.deletedAt, rootId: deleted.rootId } }),
-    content: pageContent(record, store),
+    content,
   };
 }
 
@@ -1279,6 +1279,32 @@ export class WorkspaceItems extends EventEmitter<{
     return this.savePage(record, blocks, by, revision);
   }
 
+  /**
+   * Store a page in which an agent changed one passage: only what is around the passage is read and stored
+   * (page-part.ts), with the same result as `saveMarkdown`, which stores the page whenever that is in doubt.
+   */
+  private savePassage(record: ItemRecord, markdown: string, by: string): WorkspaceItem {
+    const pages = this.store.pages;
+    const plan = pages.planPart(record.id, withoutInnerLines(markdown, this.insideOf(record)));
+    if (!plan) return this.saveMarkdown(record, markdown, by, record.revision);
+    this.refuseUnlessAppended(record, plan.markdown);
+    let saved: ItemRecord | undefined;
+    try {
+      saved = this.store.inTransaction(() => {
+        const bumped = this.store.saveItemContent(record.id, "", by, record.revision);
+        if (bumped) pages.savePart(record.id, plan, bumped.name, by);
+        return bumped;
+      });
+    } catch {
+      // Nothing of it stayed. The page is stored whole, or the error comes again from there.
+      return this.saveMarkdown(record, markdown, by, record.revision);
+    }
+    if (!saved) throw stale(this.record(record.id));
+    const item = full(saved, this.store, { markdown: plan.markdown, blocks: plan.blocks.length > 0 ? plan.blocks : null });
+    this.emit("item", item);
+    return item;
+  }
+
   // ---- What agents do ------------------------------------------------------
 
   /**
@@ -1557,7 +1583,7 @@ export class WorkspaceItems extends EventEmitter<{
     if (place === "many") {
       throw new CatervasError(409, `That passage appears more than once in "${record.name}". Include more of the text around it so it appears only once.`);
     }
-    return this.saveMarkdown(record, withPassage(markdown, place, find, replace), by, record.revision);
+    return this.savePassage(record, withPassage(markdown, place, find, replace), by);
   }
 
   /** Add Markdown at the end of a page's text. */
@@ -1565,7 +1591,7 @@ export class WorkspaceItems extends EventEmitter<{
     const record = this.resolve(groupId, idOrName, "page");
     const markdown = this.markdownOf(record);
     const joined = markdown.trim() === "" ? text : `${markdown.trimEnd()}\n\n${text}`;
-    return this.saveMarkdown(record, joined, by, record.revision);
+    return this.savePassage(record, joined, by);
   }
 
 }
