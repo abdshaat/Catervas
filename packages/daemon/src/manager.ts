@@ -820,6 +820,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       },
       source: (accountId) => githubSource((route, accept) => this.github.download(accountId, route, accept)),
       parser: async () => (await import("./context/codemap/tree-sitter.js")).treeSitterParser(),
+      kept: path.join(this.catervasHome, "codemap"),
     });
     // context-codemap-check: after each merge to a mapped repository's base branch, build its map again and mark the
     // notes that fell behind as old, with no model (context/codemap/check.ts).

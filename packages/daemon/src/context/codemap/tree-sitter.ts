@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs";
 import { createRequire } from "node:module";
 import type { CodeParser, ParsedFile } from "./map.js";
 
@@ -182,7 +184,7 @@ function readTree(tree: Tree, grammar: string): ParsedFile {
 type Sitter = typeof import("@vscode/tree-sitter-wasm");
 
 /** The runtime and each grammar, loaded once for the daemon's life, as each is compiled from WebAssembly. */
-let loaded: Promise<{ sitter: Sitter; language(grammar: string): Promise<Language | null> }> | null = null;
+let loaded: Promise<{ sitter: Sitter; version: string; language(grammar: string): Promise<Language | null> }> | null = null;
 
 function loadSitter() {
   loaded ??= (async () => {
@@ -190,8 +192,12 @@ function loadSitter() {
     const sitter = require("@vscode/tree-sitter-wasm") as Sitter;
     await sitter.Parser.init();
     const languages = new Map<string, Promise<Language | null>>();
+    // This file and the grammars decide what a text gives, so a change of either is another version.
+    const { version: grammars } = require("@vscode/tree-sitter-wasm/package.json") as { version: string };
+    const version = createHash("sha256").update(fs.readFileSync(new URL(import.meta.url))).update(`\n${grammars}`).digest("base64url");
     return {
       sitter,
+      version,
       language(grammar: string) {
         let language = languages.get(grammar);
         if (!language) {
@@ -215,11 +221,12 @@ const MOST_SLOW_MS = 30_000;
 
 /** Make a tree-sitter parser for one build. It loads each grammar the first time any build needs it. */
 export async function treeSitterParser(): Promise<CodeParser> {
-  const { sitter, language: load } = await loadSitter();
+  const { sitter, version, language: load } = await loadSitter();
   const parser: Parser = new sitter.Parser();
   // Some files that nobody writes, such as one of only quotes, need an hour. Such a file is left out of the map.
   let slow = 0;
   return {
+    version,
     grammarOf: (path) => GRAMMARS[ending(path)] ?? null,
     async parse(path, text) {
       const grammar = GRAMMARS[ending(path)];
