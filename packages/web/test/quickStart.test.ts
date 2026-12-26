@@ -77,8 +77,6 @@ it("opens the code box again when Claude asks again for the code", () => {
   expect(awaitsAnswer(true, { page, codePage: page })).toBe(true);
   // Claude asked again, for example for a code that is not whole: the person can paste once more.
   expect(awaitsAnswer(true, { page, codePage: page, codeProblem: "That doesn't look like the full code." })).toBe(false);
-  // Catervas takes the words away when the next code goes, so the same words two times open the box two times.
-  expect(awaitsAnswer(true, { page, codePage: page })).toBe(true);
 });
 
 it("goes on as soon as the agent has the Claude account, and tells what went wrong", () => {

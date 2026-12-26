@@ -125,10 +125,11 @@ describe("building a conversation from events", () => {
 });
 
 describe("an agent's seal", () => {
-  it("uses the initials of a two-word name and stays the same for the same agent", () => {
-    expect(seal("billing-backend", "ag_1").letters).toBe("BB");
-    expect(seal("solo", "ag_1").letters).toBe("SO");
-    expect(seal("billing-backend", "ag_1")).toEqual(seal("billing-backend", "ag_1"));
+  it("changes the initials on a rename and keeps the colour of the agent", () => {
+    const before = seal("billing-backend", "ag_1");
+    expect(before.letters).toBe("BB");
+    expect(seal("solo", "ag_1")).toEqual({ letters: "SO", hue: before.hue });
+    expect(seal("billing-backend", "ag_2").hue).not.toBe(before.hue);
   });
 });
 
