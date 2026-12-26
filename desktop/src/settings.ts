@@ -12,20 +12,24 @@ export interface Settings {
   /** Whether the dashboard was open before, so that a usual start shows only the logo. */
   used: boolean;
   window: { width: number; height: number; x?: number; y?: number; maximized?: boolean } | null;
+  /** The last update of the app itself: how often it was tried, and whether the window was hidden then. */
+  update: { version: string; tries: number; hidden: boolean } | null;
 }
 
-const EMPTY: Settings = { linux: null, toldAboutTray: false, dark: false, used: false, window: null };
+const EMPTY: Settings = { linux: null, toldAboutTray: false, dark: false, used: false, window: null, update: null };
 
 export function readSettings(folder: string): Settings {
   try {
     const saved = JSON.parse(fs.readFileSync(path.join(folder, "settings.json"), "utf8")) as Partial<Settings>;
     const size = saved.window;
+    const last = saved.update;
     return {
       linux: typeof saved.linux === "string" ? saved.linux : null,
       toldAboutTray: saved.toldAboutTray === true,
       dark: saved.dark === true,
       used: saved.used === true,
       window: size && Number.isFinite(size.width) && Number.isFinite(size.height) ? size : null,
+      update: last && typeof last.version === "string" && Number.isInteger(last.tries) ? { version: last.version, tries: last.tries, hidden: last.hidden === true } : null,
     };
   } catch {
     return { ...EMPTY };

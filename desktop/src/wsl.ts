@@ -149,3 +149,13 @@ export async function openAfterRestart(program: string, store: boolean): Promise
   if (store) return;
   await windowsProgram("reg.exe", ["add", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", "/v", "Catervas", "/t", "REG_SZ", "/d", `"${program}"`, "/f"]);
 }
+
+/**
+ * Hold Linux awake while the installer has the app closed. Windows stops Linux 15 seconds after the last connection to
+ * it, and Catervas and its agents with it. The program goes on when the app ends, and ends by itself.
+ */
+export function keepLinuxAwake(system: string): void {
+  const child = spawn(wslProgram(), ["--distribution", system, "--exec", "/bin/sleep", "180"], { detached: true, windowsHide: true, stdio: "ignore" });
+  child.on("error", () => undefined);
+  child.unref();
+}

@@ -341,9 +341,30 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
   /** Whether the Catervas that runs belongs to the app, so that the app starts it again when it ends by itself. */
   let ours = false;
   let busy = false;
+  /** The person asked for the Catervas of the app. */
+  let replacing = false;
   /** One start, update or stop at a time: two at once took each other's port. */
   let turn: Promise<void> = Promise.resolve();
   const inTurn = (work: () => Promise<void>): Promise<void> => (turn = turn.then(work).catch((error: Error) => void (leaving || failed(error))));
+  /** The process of the Catervas that the app knows of. */
+  let told = 0;
+  /**
+   * A Catervas of the person's own started again, such as after an update. The app hears its version, because it
+   * follows it (desktop/src/app-update.ts).
+   */
+  async function lookAgain(): Promise<void> {
+    if (ours || busy || replacing || leaving || told === 0) return;
+    const info = running();
+    if (!info || info.pid === told || updateUnderWay(paths.home) || !(await healthy(info.port))) return;
+    if (ours || busy || replacing || leaving || running()?.pid !== info.pid) return;
+    ours = own?.kind === "ready" && info.kind === "ready";
+    tell(info, false);
+  }
+  const tell = (info: DaemonInfo, started: boolean) => {
+    told = info.pid;
+    tunnel.send(hello(info, started));
+  };
+
   /** Start Catervas again after it ended without being told to, such as when Linux ran out of memory. */
   async function watch(): Promise<void> {
     // An update of a copy of the repository has Catervas stopped, and starts it again itself.
@@ -416,7 +437,7 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     }
     if (info) {
       ours = own?.kind === "ready" && info.kind === "ready";
-      return tunnel.send(hello(info, false));
+      return tell(info, false);
     }
     if (replace) fs.rmSync(failedFile, { force: true });
     returned = false;
@@ -427,12 +448,11 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     if (leaving) return;
     if (started) {
       ours = true;
-      return tunnel.send(hello(started, true));
+      return tell(started, true);
     }
     tunnel.send({ type: "problem", text: `Catervas did not start. ${lastLine(log)}`.trim(), log } satisfies DesktopHello);
   }
 
-  let replacing = false;
   tunnel.on("message", (message) => {
     const type = (message as { type?: unknown } | null)?.type;
     if (type === "ping") tunnel.send({ type: "pong" });
@@ -456,7 +476,7 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
   });
   const failed = (error: Error) => tunnel.send({ type: "problem", text: `Catervas did not start. ${error.message}`, log } satisfies DesktopHello);
   await inTurn(() => open(false));
-  setInterval(() => void watch(), 2_000).unref();
+  setInterval(() => void lookAgain().then(watch), 2_000).unref();
   if (own?.kind === "ready") {
     setTimeout(() => {
       try {

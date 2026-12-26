@@ -102,6 +102,8 @@ describe("a release", () => {
     step("draft", { TAG: "v0.3.0" });
     // The apps are switched on, and none came.
     expect(step("publish", { TAG: "v0.3.0", VERSION: "0.3.0", REHEARSAL: "no", DESKTOP_RELEASE: "yes" })).toMatchObject({ code: 1 });
+    // Also when only the app for Windows is, which the installed apps wait for.
+    expect(step("publish", { TAG: "v0.3.0", VERSION: "0.3.0", REHEARSAL: "no", DESKTOP_RELEASE: "windows" })).toMatchObject({ code: 1 });
     fs.mkdirSync(path.join(place, "files"));
     fs.writeFileSync(path.join(place, "files", "Catervas-Setup-0.3.0.exe"), "app");
     expect(step("publish", { TAG: "v0.3.0", VERSION: "0.3.0", REHEARSAL: "no", DESKTOP_RELEASE: "yes", HALF: "yes" }).out).toMatch(/not whole/);
