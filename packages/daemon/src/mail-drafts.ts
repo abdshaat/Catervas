@@ -118,7 +118,9 @@ export class MailDrafts {
 
   /** The chat is deleted, and what waits in it. Its card goes with the chat. */
   forget(p: DraftPlace, thread: string): void {
-    this.keep(p, this.batches(p).filter((each) => each.thread !== thread));
+    const batches = this.batches(p);
+    // Most chats hold no email. Keeping the same drafts again writes the whole file of secrets again.
+    if (batches.some((each) => each.thread === thread)) this.keep(p, batches.filter((each) => each.thread !== thread));
   }
 
   /** Take the drafts out of a chat, to put them in another place. The card of the chat goes away without a word. */

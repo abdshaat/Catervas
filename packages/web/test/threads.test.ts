@@ -240,7 +240,7 @@ describe("the threads in the store", () => {
     const store = source("store.ts");
     expect(store).toMatch(/message\.type === "threads"\)[\s\S]*?this\.threadsSoon\(message\.groupId as string\)/);
     expect(store).toMatch(/threadsSoon\(groupId: string\): void \{[\s\S]*?\}, 300\)/);
-    expect(store).toMatch(/call<\{ threads: WorkspaceThread\[\] \}>\("GET", `\/api\/groups\/\$\{groupId\}\/threads`\)/);
+    expect(store).toMatch(/callForNews<\{ threads: WorkspaceThread\[\] \}>\("GET", `\/api\/groups\/\$\{groupId\}\/threads`\)/);
     expect(store).toMatch(/\/requests\/\$\{encodeURIComponent\(requestId\)\}\/close`/);
   });
 });
