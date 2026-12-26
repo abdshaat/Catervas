@@ -43,7 +43,7 @@ export function useItemSync(itemId: string) {
   const [notice, setNotice] = useState<SyncNotice | null>(null);
 
   const revision = useRef(0);
-  const pending = useRef<(() => unknown) | null>(null);
+  const pending = useRef<((forSaving?: boolean) => unknown) | null>(null);
   const saving = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** A newer version that arrived while the owner had changes of their own. */
@@ -92,7 +92,7 @@ export function useItemSync(itemId: string) {
     setStatus("saving");
     let again: number | null = SAVE_AFTER_MS;
     try {
-      const saved = await store.saveItem(itemId, read(), revision.current);
+      const saved = await store.saveItem(itemId, read(true), revision.current);
       revision.current = saved.revision;
       setItem(saved);
       setSaveError(null);
@@ -133,9 +133,9 @@ export function useItemSync(itemId: string) {
     [flush],
   );
 
-  /** The editor changed. `read` gives its content at the moment of saving. */
+  /** The editor changed. `read` gives its content at the moment of saving, and with `forSaving` only what a save needs. */
   const changed = useCallback(
-    (read: () => unknown) => {
+    (read: (forSaving?: boolean) => unknown) => {
       pending.current = read;
       setStatus("unsaved");
       if (notice?.kind === "replaced") setNotice(null);
