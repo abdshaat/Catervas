@@ -100,7 +100,7 @@ The agent can give the same kinds of file that you can attach. Each file that it
 
 ### Opening what the agent made or changed
 
-When an agent makes or changes a page in its workspace, a card under its reply names the page. The card also says whether the agent made the page or changed it. Press **Open** on the card to go directly to the page. Each page shows one time under a reply, however many times the agent changed it in that reply. If somebody deleted the page after that, the card says so and has no button.
+When an agent makes or changes a page in its workspace, a card under its reply names the page. The card also says whether the agent made the page or changed it. Press **Open** on the card to go directly to the page. Each page shows one time under a reply, however many times the agent changed it in that reply. If somebody deleted the page after that, the card says so and has no button. A change to a [guide](/guide/context-center#guides), which is a page for agents, shows no card. You find guides in the Context center.
 
 Catervas adds this card by itself, however the agent made the change. For example, an agent can change a page with a script of its own. Then the card shows in the conversation that the agent replies in at that moment. If the agent replies in no conversation at that moment, no card shows.
 
@@ -442,7 +442,7 @@ Each time an agent starts, Catervas also tells it that it works inside Catervas.
 - that you read its work in the chat, not in a terminal
 - to ask you to add a connection in Catervas, and not to ask for a password
 
-An agent in a workspace also learns that it can make [pages](/guide/artifacts) for you, in the same plain style. You can ask such an agent for a document, a report, notes or a list. By default, it then makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
+An agent in a workspace also learns that it can make [pages](/guide/artifacts) for you, in the same plain style. When you ask such an agent for a document, it makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
 
 Claude Code gets this note together with its own built-in instructions, so the note does not show in the instructions file. Codex finds the note at the top of its instructions file, between two marker lines. Catervas writes that part again at every start, so a change inside it does not last. Write your own instructions below it.
 

@@ -321,7 +321,7 @@ describe("the agents' tools, as the requirements name them", () => {
     // artifact of the kind "document": the nine artifact tools and the instructions that teach them say so. No old
     // document tool is named, and every other tool still never says document.
     const artifactTools = ["list_artifacts", "create_artifact", "read_artifact", "edit_artifact", "rewrite_artifact", "rename_artifact", "move_artifact", "delete_artifact", "artifact_versions"];
-    expect(instructions).toMatch(/a document artifact/);
+    expect(instructions).toMatch(/Documents: make one with create_artifact/);
     expect(instructions).not.toMatch(/\b(create|read|write|edit|append_to)_document\b/);
     expect(instructions).not.toMatch(/\bblocks?\b/i);
     expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(artifactTools));

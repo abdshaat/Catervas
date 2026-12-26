@@ -12,9 +12,9 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 
 | The person asks for | The agent uses |
 | --- | --- |
-| A doc, a report, notes, a plan or a summary | A document, with `create_artifact` |
+| A document | `create_artifact` |
 | A change to a document that exists | The same document, with `edit_artifact` or `rewrite_artifact`. Catervas keeps the earlier versions |
-| A list of things to track in rows | A table in a document, with `create_artifact` and `edit_artifact` |
+| A sheet for data in rows | `create_artifact` and `edit_artifact` |
 | A website, an app or a screen | The design system: the agent reads it with `read_artifact` first, and fills it with `edit_artifact` |
 | Slides or a deck | A PowerPoint file, made with the `pptx` skill and given with `give_file` |
 | A file, or a changed copy of a file they sent | `give_file`, with the file from the project folder |

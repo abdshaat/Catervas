@@ -85,6 +85,22 @@ describe("telling an agent it runs under Catervas", () => {
     expect(await instructions(agent.id)).toBe(voice);
   });
 
+  it("takes the old rule on long reports out of an agent's instructions at its next start, and leaves the person's words", async () => {
+    const agent = await client.createAgent();
+    const rule = "- A long report, such as a review, research or a plan, goes into a page or a pull request,\n  and the reply names it in a sentence or two.\n";
+    expect(voice).not.toContain(rule);
+    const old = voice.replace("\n## Voice", `${rule}\n## Voice`);
+    expect(old).toContain(rule);
+    await client.call("PUT", `/api/agents/${agent.id}/files/instructions`, { content: `Mine.\n\n${old}` });
+    await restart(agent.id);
+    expect(await instructions(agent.id)).toBe(`Mine.\n\n${voice}`);
+    // Words the person changed are theirs.
+    const own = `${voice}\n- A long report goes into a page.\n`;
+    await client.call("PUT", `/api/agents/${agent.id}/files/instructions`, { content: own });
+    await restart(agent.id);
+    expect(await instructions(agent.id)).toBe(own);
+  });
+
   it("gives the note again to a conversation picked up after a restart", async () => {
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);
@@ -108,8 +124,9 @@ describe("telling an agent it runs under Catervas", () => {
     expect(note).toContain("## Catervas's own tools for the person's work");
     // Since the plan "Artifacts" (owner, 19 December 2026) the note teaches one set of tools for documents and design
     // systems first, and says that the older page tools still work.
-    expect(note).toContain("- A doc, a report, notes, a plan or a summary: a document artifact, with create_artifact.");
-    expect(note).toContain("Read one with read_artifact, change it\n  with edit_artifact or rewrite_artifact, and see them all with list_artifacts.");
+    expect(note).toContain("- Documents: create_artifact makes one, read_artifact reads one, edit_artifact and rewrite_artifact\n  change one, and list_artifacts lists them all.");
+    // Owner, 25 December 2026: nothing sends the agent to a document for a report, notes, a plan, a summary or a list.
+    expect(note).not.toMatch(/long report|a plan or a summary|A list of things to keep track of/);
     expect(note).toContain("The older page tools, such as create_page, still work.");
     // Owner, 25 December 2026: a change goes into the document that exists, which keeps its versions, not into a new one.
     expect(note).toContain("- A change to a document that exists: change that same document");
@@ -120,8 +137,7 @@ describe("telling an agent it runs under Catervas", () => {
     // Links between pages left Catervas (owner, 18 December 2026): another document is named in plain words.
     expect(note).toContain("name another document in plain words.");
     expect(note).not.toContain("[[");
-    // Spreadsheets left Catervas: a list to keep track of is a table in a page.
-    expect(note).toContain("- A list of things to keep track of: a table in a document, written with create_artifact");
+    expect(note).toContain('- Sheets hold data in rows: create_artifact with kind "sheet"');
     // Since threads (19 December 2026) work is tracked as the requests of each thread, not as cards.
     expect(note).toContain("- Each conversation is a thread. Record each request of the person with add_request before you start");
     expect(note).not.toMatch(/create_board_card|read_task_board/);
@@ -147,10 +163,9 @@ describe("telling an agent it runs under Catervas", () => {
     // And how to take part in a run: one step at a time, each reported with finish_step.
     expect(note).toContain("## When Catervas runs a job with you");
     expect(note).toContain("call the finish_step tool of the connection called catervas-jobs");
-    // Brief by default, with long reports kept in the workspace.
+    // Brief by default.
     expect(note).toContain("Keep your replies short. Start with the result");
     expect(note).toContain("Give the full explanation, your reasoning and the evidence when the person asks for them");
-    expect(note).toContain("into a page of the workspace or a\n  pull request");
     // "A comment is short" was about comments on cards, which left with the board.
     expect(note).not.toContain("comment_on_board_card");
 
@@ -198,9 +213,9 @@ describe("telling an agent it runs under Catervas", () => {
       expect(note).toContain("## Writing a plan before you build");
       expect(note).toContain("Then ask whether to go ahead, and wait for the answer before you build");
     }
-    // An agent in a workspace writes the plan in a document; one in no workspace has none and writes it in its reply.
-    expect(inWorkspace).toContain("a document, made with create_artifact, that names each part");
-    expect(own).toContain("name each part in your reply");
+    // The plan goes in the reply, not in a document (owner, 25 December 2026).
+    for (const note of [inWorkspace, own]) expect(note).toContain("name each part in your reply");
+    expect(inWorkspace).not.toContain("a document, made with create_artifact");
   });
 
   it("tells an agent in a workspace how Catervas hands it work, and leaves out what can change while it runs", async () => {

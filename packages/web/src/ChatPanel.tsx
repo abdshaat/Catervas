@@ -1,7 +1,7 @@
 import { ConnectorsSymbol, SkillsSymbol } from "./placeSymbols";
 import { BookOpen, Bot, Box, Check, ChevronDown, Circle, Download, FileText, Globe, LoaderCircle, Paperclip, Pencil, Sparkles, SquareTerminal, X } from "lucide-react";
 import { attachmentKind, attachmentSize, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
-import type { AgentView, WorkspaceThread } from "@catervas/daemon";
+import type { AgentView, GroupView, WorkspaceThread } from "@catervas/daemon";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ChatItem } from "./chatLogic";
 import { mergedOverview, replyCheckpoints, type CheckpointStep, type Step } from "./chatSteps";
@@ -10,12 +10,13 @@ import { LOGOS } from "./logos";
 import { goneWords, itemCardLook, KIND_WORD, leftCatervas, useItemNow } from "./ChangedItemCard";
 import { ServiceLogo } from "./Catalog";
 import { SkillCard } from "./SkillCard";
-import { store } from "./store";
+import { store, useCatervas } from "./store";
 import { SubagentRows } from "./SubagentThread";
 import type { Subagent } from "./subagents";
 import { DetailPill, OtherPullRequests, RequestRow } from "./Threads";
 import { REASON_WORDS } from "./threadsLogic";
 import { Button, SymbolTile } from "./ui";
+import { guidesOf } from "./workspaceItems";
 import { clampPanelWidth, KEY_STEP, PANEL_DEFAULT, PANEL_MIN, rememberedPanelWidth, roomForPanel, savePanelWidth } from "./chatPanelWidth";
 
 /** At this width and wider the panel sits beside the chat (`xl` in Chat.tsx); narrower, it covers the chat. */
@@ -158,6 +159,13 @@ export function panelHasContent(items: ChatItem[], overview: ConversationOvervie
   );
 }
 
+/** The overview without the guides of the Context center, which older conversations still name among what they made. */
+export function withoutGuides(overview: ConversationOverview, groups: GroupView[]): ConversationOverview {
+  const guides = new Set(groups.flatMap((group) => guidesOf(group).map((guide) => guide.id)));
+  const outputs = overview.outputs.filter((output) => output.kind !== "item" || !guides.has(output.itemId));
+  return outputs.length === overview.outputs.length ? overview : { ...overview, outputs };
+}
+
 /**
  * What a conversation made and used, worked out by Catervas over all of it and brought up to date with the turns
  * held. It is fetched again when the conversation changes and whenever a reply ends.
@@ -174,9 +182,10 @@ export function useConversationOverview(agentId: string, sessionId: string | nul
       current = false;
     };
   }, [agentId, sessionId, busy]);
+  const { groups } = useCatervas();
   return useMemo(
-    () => mergedOverview(fetched?.sessionId === sessionId ? fetched.overview : null, events, sessionId ?? ""),
-    [fetched, events, sessionId],
+    () => withoutGuides(mergedOverview(fetched?.sessionId === sessionId ? fetched.overview : null, events, sessionId ?? ""), groups),
+    [fetched, events, sessionId, groups],
   );
 }
 

@@ -68,9 +68,10 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "  computer, or another service, unless the person asks for that. Look a tool up before you first use",
     "  it: its description says how it works.",
     // One set of tools for all kinds of artifact (plan "Artifacts", 19 December 2026); the older page tools still work.
-    "- A doc, a report, notes, a plan or a summary: a document artifact, with create_artifact.",
-    "  Read one with read_artifact, change it",
-    "  with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Documents and design",
+    // It says how to work with a document, not when to make one: a list of what belongs in a document made agents write
+    // one for most requests (owner, 25 December 2026).
+    "- Documents: create_artifact makes one, read_artifact reads one, edit_artifact and rewrite_artifact",
+    "  change one, and list_artifacts lists them all. Documents and design",
     "  systems sit inside each other, and every document stands alone, so that it exports on its own:",
     "  name another document in plain words. The older page tools, such as create_page, still work.",
     // An agent asked for a change sometimes made a second document beside the first (owner, 25 December 2026).
@@ -78,9 +79,7 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "  rewrite_artifact for the whole text. Each change keeps the earlier version, so nothing is lost.",
     "  Never make a new document or a copy for a change, unless the person asks for one. If you do not",
     "  have its id, find it with list_artifacts or search_pages. If several fit, ask which one.",
-    "- A list of things to keep track of: a table in a document, written with create_artifact,",
-    "  only if the person asks for the list in a document. Otherwise use a sheet.",
-    '- A sheet for data in rows: use create_artifact with kind "sheet", columns and rows. Use read_artifact',
+    '- Sheets hold data in rows: create_artifact with kind "sheet", columns and rows. Use read_artifact',
     "  for the current revision before edit_artifact or a restore with artifact_versions.",
     "  Edit the same sheet by ID or use a range such as B2:D8 in saved order. To move rows or columns,",
     "  give rowOrder or columnOrder with all final IDs. To send the sheet",
@@ -179,9 +178,10 @@ export function briefing(facts: BriefingFacts): string {
     "  decide or act. Leave out how you got there, a list of each step you took and a closing summary.",
     "  Give the full explanation, your reasoning and the evidence when the person asks for them, and",
     "  quote an error in full when the person has to act on it.",
-    facts.pages
-      ? "- Put a long report, such as a review, research or a plan, into a page of the workspace or a\n  pull request, and say in a sentence or two what it is called and what it found."
-      : "- Put a long report, such as a review, research or a plan, into a file in your project folder or a\n  pull request, and say in a sentence or two where it is and what it found.",
+    // An agent in a workspace has no such line: it made agents write a page for most requests (owner, 25 December 2026).
+    ...(facts.pages
+      ? []
+      : ["- Put a long report, such as a review, research or a plan, into a file in your project folder or a\n  pull request, and say in a sentence or two where it is and what it found."]),
     "- Nobody can answer a program that stops to ask a question in the terminal. Run commands so that",
     "  they never wait for typed input, for example with the option that skips interactive questions.",
     "  Git is already set never to ask.",
@@ -312,9 +312,7 @@ export function briefing(facts: BriefingFacts): string {
     "",
     "- When the person asks you to build something with several parts that work together, such as a",
     "  data pipeline, a system of services or a process with several steps, write the plan first:",
-    facts.pages
-      ? "  a document, made with create_artifact, that names each part and says how it hands work to the next."
-      : "  name each part in your reply and say how it hands work to the next.",
+    "  name each part in your reply and say how it hands work to the next.",
     "  Then ask whether to go ahead, and wait for the answer before you build, unless the person has",
     "  said not to wait. Small changes need no plan.",
   );

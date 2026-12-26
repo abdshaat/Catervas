@@ -1472,9 +1472,13 @@ export class WorkspaceItems extends EventEmitter<{
     return atOnce(this.searchSteps(groupId, query));
   }
 
-  /** The same search, one page for each step, so that a search of many long pages gives other work its turn. */
-  *searchSteps(groupId: string, query: string): Generator<undefined, { words: string[]; found: PageFound[] }> {
-    const records = this.artifactRows(groupId);
+  /**
+   * The same search, one page for each step, so that a search of many long pages gives other work its turn. With
+   * `withGuides` false it leaves out the guides of the Context center, as the person's search does: they are for agents.
+   */
+  *searchSteps(groupId: string, query: string, withGuides = true): Generator<undefined, { words: string[]; found: PageFound[] }> {
+    const marks = withGuides ? null : this.store.workspaces.guideMarks(groupId);
+    const records = this.artifactRows(groupId).filter((record) => !marks?.has(record.id));
     const tree = this.pageTree(groupId);
     // A page whose name and stored text hold none of the words is never turned into Markdown at all.
     const words = searchWords(query);

@@ -452,6 +452,12 @@ export const DEFAULT_INSTRUCTIONS_PATH = fileURLToPath(
 );
 /** The line that opens the default instructions, so that they are never added twice. */
 const DEFAULT_INSTRUCTIONS_MARK = "<!-- catervas:voice -->";
+/**
+ * A rule the default instructions held until 25 December 2026. It made agents write a page for most requests, so it
+ * left the default, and an agent made before that loses it at its next start. Only these exact words are taken out.
+ */
+const OLD_REPORT_RULE =
+  "- A long report, such as a review, research or a plan, goes into a page or a pull request,\n  and the reply names it in a sentence or two.\n";
 function hasDefaultInstructions(content: string): boolean {
   return content.includes(DEFAULT_INSTRUCTIONS_MARK);
 }
@@ -1382,6 +1388,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.writeHarnessFile(agentId, file.id, existing === "" ? text : `${existing}\n\n${text}`);
     } catch (error) {
       // Instructions brought over that leave no room for this text are kept as they are.
+      if (!(error instanceof CatervasError)) throw error;
+    }
+  }
+
+  /** Take the rule that left the default instructions out of an agent's own copy, when the person did not change it. */
+  private dropOldReportRule(agentId: string): void {
+    const file = this.harnessFiles(agentId).find((each) => each.id === "instructions");
+    if (!file?.content || !hasDefaultInstructions(file.content) || !file.content.includes(OLD_REPORT_RULE)) return;
+    try {
+      this.writeHarnessFile(agentId, file.id, file.content.replace(OLD_REPORT_RULE, ""));
+    } catch (error) {
       if (!(error instanceof CatervasError)) throw error;
     }
   }
@@ -4936,6 +4953,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         });
         if (adapter.skillsDir) syncSkills(this.uses(spec).skills, adapter.skillsDir(paths), paths.home);
         this.writeGitIdentity(spec);
+        this.dropOldReportRule(spec.id);
         const note = this.briefingFor(spec, view);
         if (adapter.briefing !== "session") this.writeBriefing(spec.id, note);
         this.writeContext(spec);
