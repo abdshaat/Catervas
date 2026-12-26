@@ -6989,27 +6989,30 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // Written together, because one write for each event is slow. An agent in a container can also write a journal
       // of millions of events, so this ends after a time that no real journal needs.
       const until = Date.now() + JOURNAL_MS;
-      this.store.saveTogether(() => {
-        const tooLate = () => {
-          if (Date.now() <= until) return false;
-          console.warn(`catervas: the last events of ${record.spec.name} are too many, so the rest is left out.`);
-          return true;
-        };
-        try {
-          for (const stored of missingEvents(lines, () => this.runnerSeq(agentId), tooLate)) {
-            try {
-              this.ingest(record, stored);
-            } catch (error) {
-              console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
+      try {
+        this.store.saveTogether(() => {
+          const tooLate = () => {
+            if (Date.now() <= until) return false;
+            console.warn(`catervas: the last events of ${record.spec.name} are too many, so the rest is left out.`);
+            return true;
+          };
+          try {
+            for (const stored of missingEvents(lines, () => this.runnerSeq(agentId), tooLate)) {
+              try {
+                this.ingest(record, stored);
+              } catch (error) {
+                console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
+              }
             }
+          } catch (error) {
+            // A large journal is read here, and what came before the fault is kept.
+            if (!large) throw error;
+            unreadable(error);
           }
-        } catch (error) {
-          // A large journal is read here, and what came before the fault is kept.
-          if (!large) throw error;
-          unreadable(error);
-        }
-      });
-      if (opened !== null) fs.closeSync(opened);
+        });
+      } finally {
+        if (opened !== null) fs.closeSync(opened);
+      }
       try {
         if (agentPlace(run, journal) !== null) {
           removeAgentPlace(run, journal);
