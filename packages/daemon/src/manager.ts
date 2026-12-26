@@ -5602,6 +5602,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             // The key and model in use now are given even where the harness does not list them.
             ...(this.modelInUse.get(agentId)?.reopen && { force: Object.keys(this.modelInUse.get(agentId)!.reopen!) }),
             conversation: session.id,
+            ...(this.store.hasOwnTitle(agentId, session.id) && { titled: true }),
           },
           this.loadTimeoutMs,
         ));

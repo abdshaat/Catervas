@@ -166,6 +166,15 @@ export class AcpConnection implements HarnessConnection {
    * again only from the playback: without it, a later change of one task sends a list without the others.
    */
   private readonly withoutTasks = new Set<string>();
+  /**
+   * Conversations of Codex that have a title of its own making. Its helper (codex-acp 2.6.0) makes the title after a whole
+   * reply, but never in a conversation that was picked up without its playback, so one that waits for its title is loaded.
+   */
+  private readonly titled = new Set<string>();
+  /** The start of the last message sent in each conversation. Until Codex made a title, its helper gives this as one. */
+  private readonly lastAsked = new Map<string, string>();
+  /** The title given at the start of a playback, until the first message played back shows whether it only repeats that. */
+  private readonly playedTitle = new Map<string, string>();
   /** Conversations being picked up again right now, whose playback is not recorded. */
   private readonly replaying = new Set<string>();
   /** How each conversation was opened or picked up, to pick it up again after the harness forgot it. */
@@ -380,6 +389,7 @@ export class AcpConnection implements HarnessConnection {
    * restarted. While it loads, the harness plays the whole conversation back;
    * that is already in the agent's history, so it is not recorded a second time.
    * Where nothing is lost without the playback, the harness is asked for none.
+   * `titled` says that Catervas saved a title of the program's own making for it.
    */
   async loadSession(
     sessionId: string,
@@ -387,7 +397,9 @@ export class AcpConnection implements HarnessConnection {
     settings: Record<string, string>,
     conversation?: string,
     force: readonly string[] = [],
+    titled = false,
   ): Promise<{ sessionId: string; options: HarnessOption[] }> {
+    if (titled) this.titled.add(sessionId);
     if (!this.canLoad) throw new HarnessRefusal("This harness cannot pick a conversation up again.");
     await this.goingToClose.get(sessionId)?.catch(() => undefined);
     this.replaying.add(sessionId);
@@ -413,6 +425,7 @@ export class AcpConnection implements HarnessConnection {
       });
     } finally {
       this.replaying.delete(sessionId);
+      this.playedTitle.delete(sessionId);
     }
     this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
     return {
@@ -424,7 +437,32 @@ export class AcpConnection implements HarnessConnection {
   /** Whether a conversation can be picked up without its playback. Only for the helpers whose code was read for this. */
   private needsNoPlayback(sessionId: string): boolean {
     if (!this.resuming) return false;
-    return this.harnessId === "codex" || (this.harnessId === "claude-code" && this.withoutTasks.has(sessionId));
+    if (this.harnessId === "codex") return this.titled.has(sessionId);
+    return this.harnessId === "claude-code" && this.withoutTasks.has(sessionId);
+  }
+
+  /** Whether a title that Codex gives is of its own making, and not the start of the person's message. Unsure is no. */
+  private ownTitle(sessionId: string | null, title: string): boolean {
+    if (this.harnessId !== "codex" || sessionId === null) return false;
+    if (this.replaying.has(sessionId)) {
+      this.playedTitle.set(sessionId, title);
+      return false;
+    }
+    const asked = this.lastAsked.get(sessionId);
+    if (asked === undefined || repeats(title, asked)) return false;
+    this.titled.add(sessionId);
+    return true;
+  }
+
+  /** Compare the title given at the start of a playback with the message that follows it, which must be the first one. */
+  private comparePlayedTitle(sessionId: string, update: any): void {
+    const title = this.playedTitle.get(sessionId);
+    if (title === undefined) return;
+    this.playedTitle.delete(sessionId);
+    const first = update.sessionUpdate === "user_message_chunk" ? contentText(update.content) : null;
+    if (first === null || repeats(title, first)) return;
+    this.titled.add(sessionId);
+    this.emit(sessionId, { type: "title.update", title, own: true });
   }
 
   /** Apply the same Gemini restriction to new, restored and asynchronously updated model lists. */
@@ -578,6 +616,7 @@ export class AcpConnection implements HarnessConnection {
     this.emit(sessionId, { type: "message.delta", role: "user", text, ...(automatic && { automatic }) });
     this.emit(sessionId, { type: "turn.start" });
     this.prompting.add(sessionId);
+    if (this.harnessId === "codex") this.lastAsked.set(sessionId, oneLine(text).slice(0, 300));
     this.ownTurns.delete(sessionId);
     if (isCommandText(text)) this.commandAnswers.set(sessionId, null);
     try {
@@ -656,6 +695,7 @@ export class AcpConnection implements HarnessConnection {
       this.known.delete(sessionId);
       this.refusing.delete(sessionId);
       this.ownTurns.delete(sessionId);
+      this.lastAsked.delete(sessionId);
       if (opened?.conversation !== undefined) this.connectors?.endConversation(opened.conversation);
     });
     this.goingToClose.set(sessionId, closing);
@@ -842,14 +882,17 @@ export class AcpConnection implements HarnessConnection {
     // The harness's own title for the conversation. Claude Code's bridge sends it
     // a few seconds into the first answer, and again when a conversation is picked up.
     if (update.sessionUpdate === "session_info_update") {
-      const title = typeof update.title === "string" ? update.title.replace(/\s+/g, " ").trim() : "";
-      if (title !== "") this.emit(sessionId, { type: "title.update", title });
+      const title = typeof update.title === "string" ? oneLine(update.title) : "";
+      if (title !== "") this.emit(sessionId, { type: "title.update", title, ...(this.ownTitle(sessionId, title) && { own: true }) });
       return;
     }
     if (sessionId !== null && update.sessionUpdate === "plan") this.withoutTasks.delete(sessionId);
     // A conversation being picked up again is played back by the harness. It is
     // already recorded, and the options it ends up with come with the answer to the load.
-    if (sessionId !== null && this.replaying.has(sessionId)) return;
+    if (sessionId !== null && this.replaying.has(sessionId)) {
+      this.comparePlayedTitle(sessionId, update);
+      return;
+    }
     if (update.sessionUpdate === "config_option_update" || update.sessionUpdate === "current_mode_update") {
       this.optionsChanged(sessionId, update);
       return;
@@ -1157,6 +1200,18 @@ export class AcpConnection implements HarnessConnection {
         return [];
     }
   }
+}
+
+/** A text on one line, as a title is. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/** Whether a title, which can be cut at its end, is the start of a message, or the message the start of it. */
+function repeats(title: string, message: string): boolean {
+  const start = title.replace(/…$/, "").trim();
+  const said = oneLine(message);
+  return said.startsWith(start) || start.startsWith(said);
 }
 
 /** Whether a tool's input says something: not missing and not an empty object. */
