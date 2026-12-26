@@ -22,10 +22,12 @@ import { systemKeyStore } from "./keychain.js";
  * A backup can hold many gigabytes, and Catervas makes it while people and agents work. So no step here may hold the
  * process for long: on 22 December 2026 a copy of 51 GB in one piece stopped a whole Catervas for 15 minutes.
  *
- * A file whose bytes are the same as in the newest backup is not stored again: it gets a second name in the new backup
- * (a hard link). Each backup stays whole on its own, whichever other is deleted. Only two backups ever share a file,
- * never a backup and what Catervas or an agent works on. So nothing may write to a file inside a finished backup, and a
- * restore copies. The bytes are compared, because size and time do not tell: npm gives every file the same time.
+ * A file whose bytes are the same as in the backup before the newest is not stored again: it gets a second name in the
+ * new backup (a hard link). The newest itself never shares with the new one. So the two newest hold a file of their own
+ * each, and a damaged place on the disk leaves a good copy in the other. Each backup stays whole on its own, whichever
+ * other is deleted. Only backups ever share a file, never a backup and what Catervas or an agent works on. So nothing may
+ * write to a file inside a finished backup, and a restore copies. The bytes are compared, because size and time do not
+ * tell: npm gives every file the same time.
  */
 export interface BackupInfo {
   name: string;
@@ -114,8 +116,8 @@ function codeOf(error: unknown): string | undefined {
 
 /**
  * One file, folder or link to copy. `rel` is its place in an agent's home, or null anywhere else. `root` is the folder
- * it is in that an agent can change while the backup is made, or null. `earlier` is its place in the newest backup, or
- * null where that has no such folder.
+ * it is in that an agent can change while the backup is made, or null. `earlier` is its place in the backup to share
+ * with, or null where that has no such folder.
  */
 interface Part {
   from: string;
@@ -171,6 +173,14 @@ async function walk(parts: Part[], visitor: Visitor, signal?: AbortSignal): Prom
   }
 }
 
+/** What the files of a backup need to know to be shared. `dir` is the backup that is made. */
+interface Links {
+  /** False once the disk refused a second name. */
+  work: boolean;
+  dir: string;
+  newest: string;
+}
+
 const readPart = promisify(fs.read);
 
 /** Whether two open files hold the same `size` bytes and no more. It ends at the first part that differs. */
@@ -189,7 +199,7 @@ async function sameBytes(one: number, other: number, size: number): Promise<bool
  * Give the file of an earlier backup a second name, when it holds the same as the file to copy. Answers whether it did.
  * Any problem here means a copy, as in the first backup.
  */
-async function shareEarlier({ from, to, earlier }: Part, opened: number | null, links: { work: boolean }): Promise<boolean> {
+async function shareEarlier({ from, to, earlier }: Part, opened: number | null, links: Links): Promise<boolean> {
   if (earlier === null || !links.work) return false;
   let mine: number | null = null;
   let its: number | null = null;
@@ -199,6 +209,9 @@ async function shareEarlier({ from, to, earlier }: Part, opened: number | null, 
     const [there, now] = [fs.fstatSync(its), fs.fstatSync(mine)];
     // A person can have moved a file out of a backup by hand. What is in use is never shared.
     if (!there.isFile() || there.size !== now.size || there.mode !== now.mode || (there.ino === now.ino && there.dev === now.dev)) return false;
+    // The newest can have this very file: an earlier Catervas shared with the newest, and a backup between can be deleted.
+    const newest = fs.statSync(path.join(links.newest, path.relative(links.dir, to)), { throwIfNoEntry: false });
+    if (newest && newest.ino === there.ino && newest.dev === there.dev) return false;
     if (!(await sameBytes(mine, its, now.size))) return false;
     // A disk that knows no second names refuses every one, so the other files are not compared for nothing.
     links.work = false;
@@ -214,11 +227,11 @@ async function shareEarlier({ from, to, earlier }: Part, opened: number | null, 
 }
 
 /**
- * Copy a file, or share it with the newest backup. One that an agent can change is opened first and then read from that
+ * Copy a file, or share it with an earlier backup. One that an agent can change is opened first and then read from that
  * opening, so that a link the agent puts there meanwhile does not bring a file of this computer into the backup, and
  * with it later into the agent's folder.
  */
-async function copyPart(part: Part, links: { work: boolean }): Promise<void> {
+async function copyPart(part: Part, links: Links): Promise<void> {
   const { from, to, root } = part;
   const opened = root === null ? null : openAgentFile(root, from);
   if (root !== null && opened === null) throw Object.assign(new Error(`${from} is gone.`), { code: "ENOENT" });
@@ -372,9 +385,9 @@ export async function createBackup(home: string, key?: Buffer, options: BackupOp
   for (let count = 2; own.has(dir); count++) dir = path.join(backupsDir(home), `${UNFINISHED}${stamp}-${count}-${process.pid}`);
   own.add(dir);
   try {
-    const newest = listBackups(home)[0];
-    const parts = await partsOf(home, dir, newest === undefined ? null : path.join(backupsDir(home), newest.name));
-    const links = { work: true };
+    const [newest, before] = listBackups(home).map((backup) => path.join(backupsDir(home), backup.name));
+    const parts = await partsOf(home, dir, before ?? null);
+    const links: Links = { work: true, dir, newest: newest ?? dir };
     const database = (await fs.promises.stat(daemonPaths(home).db)).size;
     const progress: BackupProgress = { stage: "counting", done: 0, files: 0, totalFiles: 0, bytes: 0, totalBytes: database };
     const say = () => onProgress?.({ ...progress });
