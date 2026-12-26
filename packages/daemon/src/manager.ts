@@ -891,7 +891,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         const login = this.github.accounts().find((account) => account.id === accountId)?.login;
         return { accountId, repositories: spec.repositories ?? null, ...(login !== undefined && { login }) };
       },
-      get: (accountId, route) => this.github.apiGet(accountId, route),
+      get: (accountId, route, etag) => this.github.apiGet(accountId, route, etag),
       changed: (agentId, sessionId) => {
         if (!this.store.getAgent(agentId)) return;
         this.changed(agentId);

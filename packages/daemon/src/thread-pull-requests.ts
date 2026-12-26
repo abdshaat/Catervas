@@ -41,8 +41,8 @@ const PAGES = 10;
 const CLOCK_MS = 2 * 60_000;
 /** How long Catervas trusts the lists alone. After that it asks about a branch or a pull request itself, in case a list left one out. */
 const TRUST_MS = 6 * 3_600_000;
-/** How long the checks of a commit rest once all of them ended. Somebody can still run one again. */
-const CHECKS_REST_MS = 10 * 60_000;
+/** How long Catervas tries to read the checks of a commit one last time, when GitHub does not answer. */
+const LAST_READ_MS = 20 * 60_000;
 /** How long Catervas looks for the pull request of a command that did not print its address. */
 const EXPECT_MS = 30 * 60_000;
 /** Set once the conversations from before every pull request was kept were read. */
@@ -70,8 +70,8 @@ interface Known {
   searched: Map<string, number>;
 }
 
-/** A commit whose checks all ended, so that Catervas reads them less often until `until`. */
-interface RestingChecks {
+/** A commit whose checks Catervas read. */
+interface CommitChecks {
   agentId: string;
   groupId: string;
   requestId: string;
@@ -80,6 +80,9 @@ interface RestingChecks {
   url: string;
   repo: string;
   sha: string;
+  /** GitHub's mark of its last answer. With it, GitHub says "not changed", which does not count against its limit. */
+  etag?: string | undefined;
+  /** When Catervas stops asking, once nobody waits for the commit any more. */
   until: number;
 }
 
@@ -91,8 +94,11 @@ export interface ThreadPullRequestsHost {
   agents(): { agentId: string; groupId: string }[];
   /** The workspace's GitHub sign-in and the repositories the person chose, or null without a sign-in. */
   account(groupId: string): { accountId: string; repositories: string[] | null; login?: string } | null;
-  /** A GET of GitHub's API with the sign-in. The status is null when GitHub cannot be reached. */
-  get(accountId: string, route: string): Promise<{ status: number | null; body: any }>;
+  /**
+   * A GET of GitHub's API with the sign-in. The status is null when GitHub cannot be reached, and 304 when the answer
+   * is still the one that came with this `etag`.
+   */
+  get(accountId: string, route: string, etag?: string): Promise<{ status: number | null; body: any; etag?: string }>;
   /** The pull requests of a conversation changed. */
   changed?(agentId: string, sessionId: string): void;
 }
@@ -111,7 +117,7 @@ export class ThreadPullRequests {
   /** By workspace, sign-in and repository. Empty after a start, so that the first look asks about everything. */
   private readonly known = new Map<string, Known>();
   /** By request, pull request and commit. */
-  private readonly resting = new Map<string, RestingChecks>();
+  private readonly checks = new Map<string, CommitChecks>();
   /** The pull requests of requests that this look came to, as "<request> <address>". */
   private readonly looked = new Set<string>();
   private expected: Expected[] = [];
@@ -140,8 +146,8 @@ export class ThreadPullRequests {
   }
 
   /** A GET of GitHub's API. Catervas can close while GitHub answers, and its data is then closed too. */
-  private async get(accountId: string, route: string): Promise<{ status: number | null; body: any }> {
-    const answer = await this.host.get(accountId, route);
+  private async get(accountId: string, route: string, etag?: string): Promise<{ status: number | null; body: any; etag?: string }> {
+    const answer = await this.host.get(accountId, route, etag);
     if (this.closed) throw new Closed();
     return answer;
   }
@@ -524,46 +530,46 @@ export class ThreadPullRequests {
   /**
    * The checks of an open pull request's newest commit that failed, as GitHub's check runs say. Each new failure counts
    * once as a fault of the thread (gap 2 of "Threads: plan for the four gaps before the merge"). Gives the failures
-   * counted so far. `sha` is null when the pull request is not open. An earlier commit whose checks rested is read one
-   * last time, because a check can fail during the rest.
+   * counted so far. `sha` is null when the pull request is not open. The earlier commit is read one last time, because
+   * a check can fail after the last look.
    */
-  private async failedChecks(of: Omit<RestingChecks, "sha" | "until">, accountId: string, before: readonly string[], sha: string | null): Promise<string[]> {
+  private async failedChecks(of: Omit<CommitChecks, "sha" | "until" | "etag">, accountId: string, before: readonly string[], sha: string | null): Promise<string[]> {
     const counted = [...before];
-    for (const [key, rest] of this.resting) {
-      if (rest.requestId === of.requestId && samePull(rest.url, of.url) && rest.sha !== sha) await this.readLast(key, rest, accountId, counted);
+    for (const [key, read] of this.checks) {
+      if (read.requestId === of.requestId && samePull(read.url, of.url) && read.sha !== sha) await this.readLast(key, read, accountId, counted);
     }
     if (sha !== null) {
       const key = `${of.requestId} ${of.url.toLowerCase()} ${sha}`;
-      if ((this.resting.get(key)?.until ?? 0) > this.now()) return counted.slice(-50);
-      const checks = await this.readChecks(of, sha, accountId, counted);
-      if (checks === "ended") this.resting.set(key, { ...of, sha, until: this.now() + CHECKS_REST_MS });
-      else if (checks === "running") this.resting.delete(key);
+      const answer = await this.readChecks({ ...of, sha, etag: this.checks.get(key)?.etag }, accountId, counted);
+      if (answer) this.checks.set(key, { ...of, sha, etag: answer.etag, until: this.now() + LAST_READ_MS });
     }
     return counted.slice(-50);
   }
 
   /** The last look at the checks of a commit that nobody waits for any more. Without an answer, the next looks try again for a short time. */
-  private async readLast(key: string, rest: RestingChecks, accountId: string, counted: string[]): Promise<void> {
-    const checks = await this.readChecks(rest, rest.sha, accountId, counted);
-    if (checks !== null || this.now() >= rest.until + CHECKS_REST_MS) this.resting.delete(key);
+  private async readLast(key: string, read: CommitChecks, accountId: string, counted: string[]): Promise<void> {
+    if ((await this.readChecks(read, accountId, counted)) || this.now() >= read.until) this.checks.delete(key);
   }
 
-  /** The last look at the checks that rested when their request ended, such as one that the person settled. */
+  /** The last look at the checks of a request that ended, such as one that the person settled. */
   private async readLeftChecks(): Promise<void> {
-    for (const [key, rest] of this.resting) {
-      if (this.looked.has(`${rest.requestId} ${rest.url.toLowerCase()}`)) continue;
-      const account = this.host.account(rest.groupId);
-      const request = this.store.threadRequest(rest.agentId, rest.requestId);
-      if (!account || !request || !mayAsk(account.repositories, rest.repo)) this.resting.delete(key);
+    for (const [key, read] of this.checks) {
+      if (this.looked.has(`${read.requestId} ${read.url.toLowerCase()}`)) continue;
+      const account = this.host.account(read.groupId);
+      const request = this.store.threadRequest(read.agentId, read.requestId);
+      if (!account || !request || !mayAsk(account.repositories, read.repo)) this.checks.delete(key);
       // GitHub refused this repository in this look, so it refuses this question too.
-      else if (account.repositories !== null && this.knownOf(rest.groupId, account, rest.repo).read === "refused") continue;
-      else await this.readLast(key, rest, account.accountId, [...(request.pullRequests.find((pull) => samePull(pull.url, rest.url))?.failedChecks ?? [])]);
+      else if (account.repositories !== null && this.knownOf(read.groupId, account, read.repo).read === "refused") continue;
+      else await this.readLast(key, read, account.accountId, [...(request.pullRequests.find((pull) => samePull(pull.url, read.url))?.failedChecks ?? [])]);
     }
   }
 
-  /** Count the failed checks of a commit that are not in `counted` yet, and add them. Null when GitHub does not answer. */
-  private async readChecks(of: Omit<RestingChecks, "sha" | "until">, sha: string, accountId: string, counted: string[]): Promise<"ended" | "running" | null> {
-    const answer = await this.get(accountId, `/repos/${of.repo}/commits/${sha}/check-runs?per_page=50`);
+  /** Count the failed checks of a commit that are not in `counted` yet, and add them. Gives the mark of the answer, or null when GitHub does not answer. */
+  private async readChecks(of: Omit<CommitChecks, "until">, accountId: string, counted: string[]): Promise<{ etag?: string | undefined } | null> {
+    const { sha } = of;
+    const answer = await this.get(accountId, `/repos/${of.repo}/commits/${sha}/check-runs?per_page=50`, of.etag);
+    // Nothing changed since the last answer, whose failures are counted.
+    if (answer.status === 304) return { etag: of.etag };
     if (answer.status !== 200 || !Array.isArray(answer.body?.check_runs)) return null;
     const runs = answer.body.check_runs as { name?: unknown; conclusion?: unknown }[];
     for (const run of runs) {
@@ -573,7 +579,7 @@ export class ThreadPullRequests {
       counted.push(mark);
       this.threads.checkFailed(of.agentId, of.sessionId, of.repo, run.name, of.url, of.words);
     }
-    return runs.length > 0 && runs.every((run) => typeof run.conclusion === "string") ? "ended" : "running";
+    return { etag: answer.etag };
   }
 }
 

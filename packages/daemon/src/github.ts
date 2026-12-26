@@ -587,10 +587,10 @@ export class GitHub {
    * A GET of GitHub's API with an account's sign-in, for the software factory's delivery check. The status is null
    * when the account has no sign-in or GitHub cannot be reached.
    */
-  async apiGet(accountId: string, route: string): Promise<{ status: number | null; body: any }> {
+  async apiGet(accountId: string, route: string, etag?: string): Promise<{ status: number | null; body: any; etag?: string }> {
     const token = await this.token(accountId);
     if (!token) return { status: null, body: null };
-    return this.get(route, token);
+    return this.get(route, token, etag);
   }
 
   /**
@@ -667,19 +667,24 @@ export class GitHub {
     return response;
   }
 
-  /** Ask GitHub, keeping its answer. The status is null when GitHub could not be reached at all. */
-  private async get(route: string, token: string): Promise<{ status: number | null; body: any }> {
+  /**
+   * Ask GitHub, keeping its answer. The status is null when GitHub could not be reached at all, and 304 when the
+   * answer is still the one that came with this `etag`. GitHub does not count such a question against its limit.
+   */
+  private async get(route: string, token: string, etag?: string): Promise<{ status: number | null; body: any; etag?: string }> {
     try {
       const response = await (this.config.fetch ?? fetch)(`${this.config.apiUrl}${route}`, {
         headers: {
           accept: "application/vnd.github+json",
           authorization: `Bearer ${token}`,
           "user-agent": "catervas",
+          ...(etag !== undefined && { "if-none-match": etag }),
         },
         signal: AbortSignal.timeout(15_000),
       });
       const body = await response.json().catch(() => null);
-      return { status: response.status, body };
+      const mark = response.headers.get("etag");
+      return { status: response.status, body, ...(mark !== null && { etag: mark }) };
     } catch {
       return { status: null, body: null };
     }
