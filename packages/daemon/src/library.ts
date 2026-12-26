@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { UnsafePlace, agentPlace, copyToAgentFolder, listAgentFolder, makeAgentFolder, removeAgentPlace, writeAgentFile } from "@catervas/core/agent-files";
+import { UnsafePlace, agentFolderMark, agentPlace, copyToAgentFolder, listAgentFolder, makeAgentFolder, removeAgentPlace, writeAgentFile } from "@catervas/core/agent-files";
 import { skillCatalogDir, skillCatalogEntries } from "./catalog.js";
 import { CatervasError } from "./errors.js";
 import { SKILL_NAME, SKILL_TEXT, copySkill, readSkill, sameSkill, skillInstructions, type SkillContents, type SkillFolder } from "./skill-files.js";
@@ -254,8 +254,12 @@ export class Library {
  * one of the same name to give: the agent's own is the one it uses, and its files may be nowhere else.
  * The folder is in the agent's home folder, `home`, which the agent can change. One that leads out of there is left
  * alone, and the agent starts without the skills.
+ *
+ * A skill whose folder and copy are both as they were after the last copying stays as it is, because copying every file
+ * holds up everybody's work. `record` is the file that says how they were, outside the agent's reach. Without it, or when
+ * it is of no use, everything is copied.
  */
-export function syncSkills(skills: { name: string; dir: string }[], harnessSkillsDir: string, home: string): void {
+export function syncSkills(skills: { name: string; dir: string }[], harnessSkillsDir: string, home: string, record?: string): void {
   try {
     makeAgentFolder(home, harnessSkillsDir);
   } catch (error) {
@@ -263,17 +267,65 @@ export function syncSkills(skills: { name: string; dir: string }[], harnessSkill
     console.error(`Catervas gave no skills to an agent: ${error.message}`);
     return;
   }
+  const before = record === undefined ? {} : readCopies(record);
+  const after: Record<string, SkillCopy> = {};
+  if (record !== undefined) {
+    for (const { name, dir } of skills) {
+      const was = Object.hasOwn(before, name) ? before[name] : undefined;
+      if (was && was.from === markOf(path.join(dir, name)) && was.to === markOf(home, path.join(harnessSkillsDir, name))) after[name] = was;
+    }
+  }
   for (const entry of listAgentFolder(home, harnessSkillsDir)) {
+    if (Object.hasOwn(after, entry.name)) continue;
     const dir = path.join(harnessSkillsDir, entry.name);
     // What Catervas put there is a folder. A link is of the agent or the person, and can lead anywhere.
     if (entry.isDirectory() && agentPlace(home, path.join(dir, MARKER))) removeAgentPlace(home, dir);
   }
   for (const { name, dir } of skills) {
+    if (Object.hasOwn(after, name)) continue;
     const source = path.join(dir, name);
     if (!fs.existsSync(source)) continue;
     const destination = path.join(harnessSkillsDir, name);
     if (agentPlace(home, destination)) continue;
-    copyToAgentFolder(source, home, destination);
+    // Read before the copying, so that a change to the skill meanwhile is seen at the next start.
+    const from = markOf(source);
+    // First, so that a copying that is cut off leaves a folder that is known as Catervas's own, and is made anew.
     writeAgentFile(home, path.join(destination, MARKER), "");
+    copyToAgentFolder(source, home, destination);
+    const to = markOf(home, destination);
+    if (from !== null && to !== null) after[name] = { from, to };
+  }
+  if (record === undefined || JSON.stringify(after) === JSON.stringify(before)) return;
+  try {
+    fs.mkdirSync(path.dirname(record), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(record, JSON.stringify(after), { mode: 0o600 });
+  } catch (error) {
+    // The skills are there. The next start copies them again.
+    console.error(`Catervas could not note which skills an agent has: ${(error as Error).message}`);
+  }
+}
+
+/** How a skill's folder and the agent's copy of it were when it was copied. */
+interface SkillCopy {
+  from: string;
+  to: string;
+}
+
+/** What was noted of the copies of an agent's skills. Nothing when there is no note, or one that cannot be read. */
+function readCopies(record: string): Record<string, SkillCopy> {
+  try {
+    const noted = JSON.parse(fs.readFileSync(record, "utf8")) as unknown;
+    return typeof noted === "object" && noted !== null ? (noted as Record<string, SkillCopy>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The mark of a folder, or null for one that is not there or that leads elsewhere, which is then copied. */
+function markOf(root: string, place = root): string | null {
+  try {
+    return agentFolderMark(root, place);
+  } catch {
+    return null;
   }
 }

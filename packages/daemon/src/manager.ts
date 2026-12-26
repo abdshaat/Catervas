@@ -4956,7 +4956,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             target: { ...view, bin: adapter.docker?.bin ?? detected.path },
           }),
         });
-        if (adapter.skillsDir) syncSkills(this.uses(spec).skills, adapter.skillsDir(paths), paths.home);
+        if (adapter.skillsDir) syncSkills(this.uses(spec).skills, adapter.skillsDir(paths), paths.home, path.join(paths.kept, "skills.json"));
         this.writeGitIdentity(spec);
         this.dropOldReportRule(spec.id);
         const note = this.briefingFor(spec, view);
