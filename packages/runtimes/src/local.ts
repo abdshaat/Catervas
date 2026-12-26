@@ -29,6 +29,8 @@ const START_TIMEOUT_MS = 15_000;
 const STOP_TIMEOUT_MS = 10_000;
 /** How long a program the agent left running is given to stop when asked, before it is made to. */
 const LEFTOVER_TIMEOUT_MS = 3_000;
+/** How long one look at an agent's ports answers for every tab, on a computer that does not list its sockets in a file. */
+const PORTS_KEPT_MS = 3_000;
 
 /**
  * Host variables an agent is allowed to inherit. Everything else is left out on
@@ -64,6 +66,15 @@ export interface LocalRuntimeOptions {
   /** The real user's environment and home. Overridable for tests. */
   hostEnv?: NodeJS.ProcessEnv;
   realHome?: string;
+  /** The folder of the computer's own lists of sockets, `tcp` and `tcp6`. Overridable for tests. */
+  socketTables?: string;
+}
+
+/** What a look at an agent's ports found, kept while `sockets` is still what listens in its block and `until` is not over. */
+interface PortsLook {
+  sockets: string;
+  until: number;
+  ports: Promise<number[]>;
 }
 
 function isAlive(pid: number): boolean {
@@ -132,16 +143,38 @@ export function checkSocketFolder(folder: string, make = false): void {
   if ((found.mode & 0o077) !== 0) fs.chmodSync(folder, 0o700);
 }
 
+/**
+ * Every socket that listens on this computer, with its port and a name that no other socket has, read from the lists
+ * that Linux keeps. Null where there are no lists, as on macOS. It is also null when they name no listening socket at
+ * all: Catervas itself listens on one, so such a list does not tell the truth, as in the first version of WSL.
+ */
+async function listeningSockets(folder: string): Promise<{ port: number; name: string }[] | null> {
+  const read = (file: string) => fs.promises.readFile(path.join(folder, file), "latin1").catch(() => "");
+  const found: { port: number; name: string }[] = [];
+  for (const table of await Promise.all([read("tcp"), read("tcp6")])) {
+    for (const line of table.split("\n")) {
+      // The columns: number, own address, other address, state (0A is listening), five more, and the socket's inode.
+      const [, address = "", , state, , , , , , inode] = line.trim().split(/\s+/);
+      if (state === "0A") found.push({ port: Number.parseInt(address.slice(address.lastIndexOf(":") + 1), 16), name: `${address}/${inode}` });
+    }
+  }
+  return found.length > 0 ? found : null;
+}
+
 /** Runs agents as ordinary processes on this machine, each with its own profile. */
 export class LocalRuntime implements RuntimeDriver {
   private readonly catervasHome: string;
   private readonly hostEnv: NodeJS.ProcessEnv;
   private readonly realHome: string;
+  private readonly socketTables: string;
+  /** The last look at the ports of each agent, by the agent's id. */
+  private readonly looks = new Map<string, PortsLook>();
 
   constructor(options: LocalRuntimeOptions) {
     this.catervasHome = options.catervasHome;
     this.hostEnv = options.hostEnv ?? process.env;
     this.realHome = options.realHome ?? os.homedir();
+    this.socketTables = options.socketTables ?? "/proc/net";
   }
 
   paths(agent: AgentSpec): AgentPaths {
@@ -398,6 +431,7 @@ export class LocalRuntime implements RuntimeDriver {
     fs.rmSync(paths.pid, { force: true });
     fs.rmSync(paths.socket, { force: true });
     fs.rmSync(path.join(paths.kept, "address.json"), { force: true });
+    this.looks.delete(agent.id);
   }
 
   /**
@@ -484,41 +518,69 @@ export class LocalRuntime implements RuntimeDriver {
   }
 
   /**
-   * The ports the agent is serving on. Only ports inside its own block count,
-   * as in a container. Dev tools also open ports of their own, such as a
-   * debugger's or a helper's, and those are not something to preview.
-   * Two questions are asked and the answers joined: which ports the agent's
-   * own processes are listening on, and which ports in the agent's own block
-   * have something listening. The second catches a server whose process cannot
-   * be recognised as the agent's.
+   * The ports the agent is serving on. Every open chat asks this every few
+   * seconds, and a full look is expensive, so one is made only when what
+   * listens in the agent's block changed. Where the computer keeps no list of
+   * its sockets to tell that, one look answers for a few seconds.
    */
   async listeningPorts(agent: AgentSpec): Promise<number[]> {
+    if (agent.ports === null) return [];
+    const { start, count } = agent.ports;
+    // Read before the look, so that a server that starts or stops during the look is a change for the next question.
+    const table = await listeningSockets(this.socketTables);
+    const inBlock = table?.filter(({ port }) => port >= start && port < start + count);
+    if (inBlock && (inBlock.length === 0 || !this.alive(agent))) return [];
+    const sockets = inBlock ? inBlock.map(({ name }) => name).sort().join(" ") : "";
+    const kept = this.looks.get(agent.id);
+    if (kept?.sockets === sockets && performance.now() < kept.until) return kept.ports;
+
+    const look: PortsLook = { sockets, until: Infinity, ports: this.lookAtPorts(agent) };
+    this.looks.set(agent.id, look);
+    const ports = await look.ports.catch((error: unknown) => {
+      this.looks.delete(agent.id);
+      throw error;
+    });
+    if (!inBlock) look.until = performance.now() + PORTS_KEPT_MS;
+    // A port that listens and was not found can answer a moment later, so this look does not count for the next question.
+    else if (inBlock.some(({ port }) => !ports.includes(port))) look.until = 0;
+    return ports;
+  }
+
+  /**
+   * A full look at the ports the agent is serving on. Only ports inside its
+   * own block count, as in a container. Dev tools also open ports of their
+   * own, such as a debugger's or a helper's, and those are not something to
+   * preview. Two questions are asked and the answers joined: which ports in
+   * the agent's own block the agent's own processes are listening on, and
+   * which of them answer. The second catches a server whose process cannot be
+   * recognised as the agent's.
+   */
+  private async lookAtPorts(agent: AgentSpec): Promise<number[]> {
     const pids = this.confirmedPids(agent);
-    if (pids === null || pids.harnessPid === null) return [];
-    const lsof = (selector: string[]) =>
-      new Promise<number[]>((resolve) => {
-        execFile(
-          "lsof",
-          ["-a", ...selector, "-iTCP", "-sTCP:LISTEN", "-nP", "-Fn"],
-          { timeout: 5_000 },
-          (_error, stdout) => {
-            // lsof exits with an error when it finds nothing, which is a normal
-            // answer, and is simply absent on some machines.
-            resolve(
-              (stdout ?? "")
-                .split("\n")
-                .filter((line) => line.startsWith("n"))
-                .map((line) => Number(line.slice(line.lastIndexOf(":") + 1)))
-                .filter((port) => Number.isInteger(port) && port > 0),
-            );
-          },
-        );
-      });
-    const owned = this.agentPids(agent);
-    const range =
-      agent.ports === null
-        ? []
-        : Array.from({ length: agent.ports.count }, (_, index) => agent.ports!.start + index);
+    if (pids === null || pids.harnessPid === null || agent.ports === null) return [];
+    const { start, count } = agent.ports;
+    const range = Array.from({ length: count }, (_, index) => start + index);
+    /** Every program that listens in the block, with its process and its group. */
+    const listeners = new Promise<{ pid: number; group: number; port: number }[]>((resolve) => {
+      execFile(
+        "lsof",
+        ["-a", `-iTCP:${start}-${start + count - 1}`, "-sTCP:LISTEN", "-nP", "-Fpgn"],
+        { timeout: 5_000 },
+        (_error, stdout) => {
+          // lsof exits with an error when it finds nothing, which is a normal
+          // answer, and is simply absent on some machines.
+          const found: { pid: number; group: number; port: number }[] = [];
+          let pid = 0;
+          let group = 0;
+          for (const line of (stdout ?? "").split("\n")) {
+            if (line.startsWith("p")) pid = Number(line.slice(1));
+            else if (line.startsWith("g")) group = Number(line.slice(1));
+            else if (line.startsWith("n")) found.push({ pid, group, port: Number(line.slice(line.lastIndexOf(":") + 1)) });
+          }
+          resolve(found);
+        },
+      );
+    });
     const answers = (port: number, host: string) =>
       new Promise<boolean>((resolve) => {
         const socket = net.connect({ port, host });
@@ -532,20 +594,20 @@ export class LocalRuntime implements RuntimeDriver {
         });
         socket.once("error", () => resolve(false));
       });
-    const [byGroup, byProcess, inBlock] = await Promise.all([
-      lsof(["-g", String(pids.harnessPid)]),
-      owned.length > 0 ? lsof(["-p", owned.join(",")]) : Promise.resolve([]),
+    const [listening, answering] = await Promise.all([
+      listeners,
       // A server may listen on the older kind of address, the newer kind, or both.
-      Promise.all(
-        range.map(async (port) =>
-          (await answers(port, "127.0.0.1")) || (await answers(port, "::1")) ? port : null,
-        ),
-      ),
+      Promise.all(range.map(async (port) => (await answers(port, "127.0.0.1")) || (await answers(port, "::1")))),
     ]);
-    const ports = [...byGroup, ...byProcess, ...inBlock.filter((port) => port !== null)].filter((port) =>
-      range.includes(port),
-    );
-    return [...new Set(ports)].sort((a, b) => a - b);
+    const ports = new Set(range.filter((_, index) => answering[index]));
+    for (const { group, port } of listening) if (group === pids.harnessPid) ports.add(port);
+    // Reading every process's environment is the expensive part, so it is done only for a port still in doubt.
+    const doubtful = listening.filter(({ port }) => !ports.has(port));
+    if (doubtful.length > 0) {
+      const owned = new Set(this.agentPids(agent));
+      for (const { pid, port } of doubtful) if (owned.has(pid)) ports.add(port);
+    }
+    return range.filter((port) => ports.has(port));
   }
 
   run(agent: AgentSpec, command: string, args: string[], options: RunOptions): Promise<RunResult> {
