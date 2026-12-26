@@ -252,7 +252,9 @@ function finish(code: number | null): void {
     broadcast({ t: "exit", code });
     log(`harness exited with code ${code}`);
     for (const link of attached) link.end();
-    server.close();
+    // The server is closed once each connection has ended, which it does when its reader has read everything. A reader
+    // that is too slow does not hold the end up.
+    server.close(() => process.exit(0));
     fs.rmSync(launch.pidFile, { force: true });
     if (launch.listen.kind === "unix") fs.rmSync(launch.listen.path, { force: true });
     setTimeout(() => process.exit(0), 200);
