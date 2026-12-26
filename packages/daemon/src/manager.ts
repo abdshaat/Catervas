@@ -377,6 +377,10 @@ export interface ManagerOptions {
   ensureHelper?: (catervasHome: string, spec: BridgeSpec) => Promise<string>;
   store: Store;
   runtimes: Partial<Record<AgentSpec["runtime"]["type"], RuntimeDriver>>;
+  /** Docker, once it is known whether it runs here; null where it does not. */
+  docker?: Promise<RuntimeDriver | null>;
+  /** The opening of the address that agents in containers reach Catervas at, which comes after Catervas listens. */
+  door?: () => Promise<void> | undefined;
   /** The first port of the first block given to an agent. Tests give each run its own, apart from a real Catervas's. */
   portBase?: number;
   /** The real user's environment and home, where installed harnesses are looked for. */
@@ -547,6 +551,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Where a message's files are saved for its agent. */
   private readonly attachments: AttachmentDrop;
   private readonly runtimes: ManagerOptions["runtimes"];
+  /** Resolves when it is known whether Docker runs here. */
+  private readonly dockerKnown: Promise<void>;
+  private readonly door: ManagerOptions["door"];
+  /** The agents that Catervas is reaching at its start (see `boot`). */
+  private readonly reaching = new Map<string, Promise<void>>();
+  private allReached: Promise<void> = Promise.resolve();
+  /** The turn of the last agent that starts. */
+  private startTurn: Promise<void> = Promise.resolve();
+  /** Those that went down and that nobody meant to be stopped (see `startAgents`). */
+  private readonly toStart: string[] = [];
   private readonly live = new Map<string, Live>();
   private readonly locks = new Map<string, Promise<unknown>>();
   /** Conversations being picked up again right now, so that two messages do not both try. */
@@ -629,7 +643,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.ensureHelper = options.ensureHelper ?? ensureBridge;
     this.uploads = new Uploads(path.join(options.catervasHome, "uploads"));
     this.attachments = new FolderAttachments((agentId) => agentPaths(agentId, options.catervasHome).workspace);
-    this.runtimes = options.runtimes;
+    this.runtimes = { ...options.runtimes };
+    this.dockerKnown = (options.docker ?? Promise.resolve(null)).then((docker) => {
+      if (docker) this.runtimes.docker = docker;
+    });
+    this.door = options.door;
     this.portBase = options.portBase ?? PORT_BASE;
     this.host = options.host;
     this.library = options.library;
@@ -939,7 +957,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Which ways of running an agent are available on this machine. */
-  runtimeTypes(): AgentSpec["runtime"]["type"][] {
+  async runtimeTypes(): Promise<AgentSpec["runtime"]["type"][]> {
+    await this.dockerKnown;
     return Object.keys(this.runtimes) as AgentSpec["runtime"]["type"][];
   }
 
@@ -1298,6 +1317,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     options: { defaultInstructions?: boolean; ownerId?: string } = {},
   ): Promise<AgentView> {
     if (ownModelCredentialIn(input) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
+    if (input.runtime?.type === "docker") {
+      await this.dockerKnown;
+      await this.door?.();
+    }
     const { adapter } = await this.usable(input.harness.id, input.runtime?.type ?? "local");
     const taken = new Set(this.store.listAgents().map((record) => record.spec.name));
     if (input.name !== undefined && taken.has(input.name)) {
@@ -4935,6 +4958,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
       this.setState(id, "starting");
       try {
+        // Much of a start holds up the whole service. Where many start at once, Catervas answers between two of them.
+        await (this.startTurn = this.startTurn.then(() => new Promise<void>((resolve) => setImmediate(resolve))));
         await runtime.prepare(spec);
         this.collectLeftovers(record);
         const epoch = this.store.bumpEpoch(id);
@@ -5257,6 +5282,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /**
    * Called when the daemon starts. Agents whose runner kept going while the
    * daemon was away are picked up again where they are; the rest are tidied up.
+   * That goes on after this has ended, because a runner that hangs takes 15
+   * seconds to be given up: see `agentsReached`.
    */
   async boot(): Promise<void> {
     this.uploads.start();
@@ -5300,82 +5327,132 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
     const connectorsLeft = this.store.hostSetting(CONNECTORS_LEFT_KEY) === "1";
     this.store.setHostSetting(CONNECTORS_LEFT_KEY, "1");
-    for (const record of this.store.listAgents()) {
-      const { spec } = record;
-      const runtime = this.runtimes[spec.runtime.type];
-      if (!runtime) continue;
-      if (retiredProgram(spec.harness.id) !== null) {
-        // Its program left Catervas while this agent still ran: it stops for good, and its conversations stay to read.
-        if (await runtime.isRunning(spec)) await runtime.stop(spec).catch(() => undefined);
-        this.collectLeftovers(record);
-        this.setState(spec.id, "stopped");
-        this.store.setStoppedBy(spec.id, "person");
-        continue;
-      }
+    const found = this.store.listAgents();
+    for (const { spec, state } of found) {
+      if (retiredProgram(spec.harness.id) !== null) continue;
       // The key it was started with, which a Catervas that went down meanwhile no longer held in memory. It is read
       // first: what the agent did meanwhile comes in next, and can hold a refusal of that key.
       this.recallModelInUse(spec.id);
-      if (await runtime.isRunning(spec)) {
-        try {
-          const client = await this.attach(record);
-          const status = await client.request("status", {});
-          this.liveState(spec.id).signInMethods = Array.isArray(status.signInMethods)
-            ? status.signInMethods
-            : [];
-          this.liveState(spec.id).canResume = status.canResume === true;
-          this.liveState(spec.id).canSteer = status.canSteer === true;
-          this.liveState(spec.id).canRest = status.canRest === true;
-          this.setState(spec.id, "running");
-          // A message Catervas still owed when it went down, in the middle of a restart.
-          this.carryOn(spec.id);
-          // One that an older Catervas started has every connector and plugin of its ChatGPT account until it starts again.
-          if (this.offersChatGptConnectors(spec) && this.modelInUse.get(spec.id)?.kind === "chatgpt" && !fs.existsSync(this.codexStart(spec.id))) {
-            this.restartForAccount(spec.id, "the connectors and skills of the person's ChatGPT account");
-          }
-          // One that an older Catervas started still holds the connectors of Catervas, which no longer answer. And one
-          // without any would send the person to a page for connectors that is gone, because it was told of it.
-          if (!connectorsLeft) this.restartForAccount(spec.id, "services through your own program");
-          const owed = this.store.hostSetting(accountRestartKey(spec.id));
-          if (owed) this.restartForAccount(spec.id, owed);
-          continue;
-        } catch {
-          await runtime.stop(spec).catch(() => undefined);
+      // Until Catervas has reached it, nobody can say that it runs. Whatever wants an agent that is starting waits for it.
+      if (state === "running" || state === "stopping") this.setState(spec.id, "starting");
+    }
+    // Together, so that one that does not answer holds up no other. Each holds the agent's lock.
+    for (const record of found) this.reaching.set(record.spec.id, this.locked(record.spec.id, () => this.reach(record, connectorsLeft)));
+    this.allReached = Promise.all(this.reaching.values()).then(() => {
+      this.reaching.clear();
+      if (!this.detaching) this.upgradeClaudeConnectors();
+    });
+    // Whoever waits for it hears of a failure, which can come before anyone does.
+    this.allReached.catch(() => undefined);
+  }
+
+  /** Resolves when the agents that Catervas found at its start are reached, or are given up and tidied. */
+  agentsReached(): Promise<void> {
+    return this.allReached;
+  }
+
+  /** The same for one agent, and whether it runs then. A start or a stop of it that goes on ends first. */
+  async agentReached(id: string): Promise<boolean> {
+    await this.reaching.get(id);
+    await this.locks.get(id);
+    return this.store.getAgent(id)?.state === "running";
+  }
+
+  /**
+   * Start the agents again that went down with the computer or with Catervas. Called when all are reached and just before
+   * the jobs begin, so that a started agent finds its jobs' runs known, and does not carry one on beside them.
+   */
+  startAgents(): void {
+    for (const id of this.toStart.splice(0)) void this.start(id).catch(() => undefined);
+  }
+
+  /** Reach one agent at the start of Catervas, or tidy it up when its runner is gone or does not answer. */
+  private async reach(record: AgentRecord, connectorsLeft: boolean): Promise<void> {
+    const { spec } = record;
+    if (spec.runtime.type === "docker") await this.dockerKnown;
+    const runtime = this.runtimes[spec.runtime.type];
+    if (!runtime) {
+      if (this.store.getAgent(spec.id)?.state !== record.state) this.setState(spec.id, record.state);
+      return;
+    }
+    if (retiredProgram(spec.harness.id) !== null) {
+      // Its program left Catervas while this agent still ran: it stops for good, and its conversations stay to read.
+      if (await runtime.isRunning(spec)) await runtime.stop(spec).catch(() => undefined);
+      this.collectLeftovers(record);
+      this.setState(spec.id, "stopped");
+      this.store.setStoppedBy(spec.id, "person");
+      return;
+    }
+    if (await runtime.isRunning(spec)) {
+      try {
+        const client = await this.attach(record);
+        if (this.detaching) return client.close();
+        const status = await client.request("status", {});
+        this.liveState(spec.id).signInMethods = Array.isArray(status.signInMethods)
+          ? status.signInMethods
+          : [];
+        this.liveState(spec.id).canResume = status.canResume === true;
+        this.liveState(spec.id).canSteer = status.canSteer === true;
+        this.liveState(spec.id).canRest = status.canRest === true;
+        this.setState(spec.id, "running");
+        // A message Catervas still owed when it went down, in the middle of a restart.
+        this.carryOn(spec.id);
+        // One that an older Catervas started has every connector and plugin of its ChatGPT account until it starts again.
+        if (this.offersChatGptConnectors(spec) && this.modelInUse.get(spec.id)?.kind === "chatgpt" && !fs.existsSync(this.codexStart(spec.id))) {
+          this.restartForAccount(spec.id, "the connectors and skills of the person's ChatGPT account");
         }
-      }
-      // The agent is not there. Whether to bring it back depends on who took it
-      // down. The person: it stays stopped. Nobody, because it went down with
-      // the computer or died while the daemon was away, or Catervas itself, in the
-      // middle of a restart: it is started again.
-      const takenDown =
-        record.stoppedBy === "person" || record.state === "stopped" || record.state === "error"
-          ? record.stoppedBy
-          : "catervas";
-      const stoppedByPerson = new Set(
-        this.store.interruptedTurns(spec.id, "person").map((turn) => turn.sessionId),
-      );
-      const { cutShort, waiting } = this.collectLeftovers(record);
-      this.store.clearInterrupted(spec.id, { source: "person" });
-      if (record.state !== "stopped" && record.state !== "error") {
-        this.setState(spec.id, "stopped");
-      }
-      if (takenDown === "catervas" && record.state !== "error") {
-        this.store.setStoppedBy(spec.id, "catervas");
-        this.interruptedByCatervas(
-          spec.id,
-          // A reply that a usage limit ended continues after the limit, not at once.
-          cutShort.filter((sessionId) => !stoppedByPerson.has(sessionId) && !this.limitResumes.isPending(sessionId)),
-          carryOnAfterStopMessage(false),
-        );
-        this.interruptedByCatervas(
-          spec.id,
-          waiting.filter((sessionId) => !stoppedByPerson.has(sessionId)),
-          carryOnWaitingMessage("unexpected"),
-        );
-        void this.start(spec.id).catch(() => undefined);
-      } else if (spec.autostart && !spec.jobsOnly) {
-        void this.start(spec.id).catch(() => undefined);
+        // One that an older Catervas started still holds the connectors of Catervas, which no longer answer. And one
+        // without any would send the person to a page for connectors that is gone, because it was told of it.
+        if (!connectorsLeft) this.restartForAccount(spec.id, "services through your own program");
+        const owed = this.store.hostSetting(accountRestartKey(spec.id));
+        if (owed) this.restartForAccount(spec.id, owed);
+        // A connection that changed before it was reached.
+        const changed = this.restartWhenIdle.get(spec.id);
+        if (changed) void this.restartToConnect(spec.id, changed).catch(() => undefined);
+        return;
+      } catch {
+        // Catervas stops. The runner stays for the next start.
+        if (this.detaching) return;
+        await runtime.stop(spec).catch(() => undefined);
+        if (this.detaching) return;
       }
     }
+    // The agent is not there. Whether to bring it back depends on who took it
+    // down. The person: it stays stopped. Nobody, because it went down with
+    // the computer or died while the daemon was away, or Catervas itself, in the
+    // middle of a restart: it is started again.
+    const takenDown =
+      record.stoppedBy === "person" || record.state === "stopped" || record.state === "error"
+        ? record.stoppedBy
+        : "catervas";
+    const stoppedByPerson = new Set(
+      this.store.interruptedTurns(spec.id, "person").map((turn) => turn.sessionId),
+    );
+    const { cutShort, waiting } = this.collectLeftovers(record);
+    this.store.clearInterrupted(spec.id, { source: "person" });
+    if (record.state !== "stopped" && record.state !== "error") {
+      this.setState(spec.id, "stopped");
+    }
+    if (takenDown === "catervas" && record.state !== "error") {
+      this.store.setStoppedBy(spec.id, "catervas");
+      this.interruptedByCatervas(
+        spec.id,
+        // A reply that a usage limit ended continues after the limit, not at once.
+        cutShort.filter((sessionId) => !stoppedByPerson.has(sessionId) && !this.limitResumes.isPending(sessionId)),
+        carryOnAfterStopMessage(false),
+      );
+      this.interruptedByCatervas(
+        spec.id,
+        waiting.filter((sessionId) => !stoppedByPerson.has(sessionId)),
+        carryOnWaitingMessage("unexpected"),
+      );
+      this.toStart.push(spec.id);
+    } else if (spec.autostart && !spec.jobsOnly) {
+      this.toStart.push(spec.id);
+    }
+  }
+
+  private upgradeClaudeConnectors(): void {
     // One agent after the other, so that a connection that two workspaces had on under one name goes to one of them.
     void (async () => {
       for (const { spec } of this.store.listAgents()) if (this.offersClaudeConnectors(spec)) await this.claudeConnectors.upgrade(spec.id);
@@ -7068,7 +7145,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         });
         connected.on("close", () => this.onRunnerGone(agentId, connected));
       },
-      (work) => this.store.saveTogether(work),
+      // One that answers while Catervas stops keeps its events for the next start.
+      (work) => (this.detaching ? undefined : this.store.saveTogether(work)),
       agentId,
     );
     live.client = client;
