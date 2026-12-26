@@ -32,50 +32,9 @@ interface Entry {
 
 const SECTIONS: Entry["section"][] = ["Agents", "Go to", "Workspaces", "Artifacts", "Threads", "Actions"];
 
-/** How long the bar still shows what it held after it was closed: a little longer than its way out in styles.css. */
-const LEAVE_MS = 200;
-
-/**
- * The command bar: type to go to any screen, agent, workspace or page, or to start and stop agents. While it is
- * closed only its empty dialog is on the page: a workspace can hold thousands of entries, and each change in Catervas
- * worked them all out again for a bar nobody saw.
- */
+/** The command bar: type to go to any screen, agent, workspace or page, or to start and stop agents. */
 export function CommandBar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  // Each opening starts with an empty search box, also one that comes while the bar is still on its way out.
-  const [opening, setOpening] = useState({ open, count: 0 });
-  if (opening.open !== open) setOpening({ open, count: opening.count + (open ? 1 : 0) });
-  const [left, setLeft] = useState(!open);
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (open) {
-      setLeft(false);
-      if (!element.open) element.showModal();
-      return;
-    }
-    if (element.open) element.close();
-    const timer = setTimeout(() => setLeft(true), LEAVE_MS);
-    return () => clearTimeout(timer);
-  }, [open]);
-  return (
-    <dialog
-      ref={dialog}
-      aria-label="Go to or do something"
-      onClose={onClose}
-      onClick={(event) => {
-        // A click on the dimmed backdrop, outside the box, closes the bar.
-        if (event.target === dialog.current) onClose();
-      }}
-      className="command m-0 mx-auto mt-[12vh] w-[min(560px,calc(100vw-2rem))] max-w-none bg-transparent p-0 text-ink backdrop:bg-black/50"
-    >
-      {(open || !left) && <CommandList key={opening.count} onClose={onClose} />}
-    </dialog>
-  );
-}
-
-/** What the open bar holds: the search box and everything it finds. */
-function CommandList({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const state = useCatervas();
@@ -90,7 +49,7 @@ function CommandList({ onClose }: { onClose: () => void }) {
   const [pageHits, setPageHits] = useState<{ words: string; pages: PageTextHit[] }>({ words: "", pages: [] });
   useEffect(() => {
     const words = query.trim();
-    if (here === null || words.length < 2) {
+    if (!open || here === null || words.length < 2) {
       setPageHits({ words: "", pages: [] });
       return;
     }
@@ -108,7 +67,17 @@ function CommandList({ onClose }: { onClose: () => void }) {
       current = false;
       clearTimeout(timer);
     };
-  }, [query, here]);
+  }, [open, query, here]);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (open && !element.open) {
+      setQuery("");
+      setActive(0);
+      element.showModal();
+    } else if (!open && element.open) element.close();
+  }, [open]);
 
   const entries = useMemo<Entry[]>(() => {
     const list: Entry[] = [];
@@ -258,8 +227,8 @@ function CommandList({ onClose }: { onClose: () => void }) {
       // The workspace's artifacts, pages and design systems in one section. Where each is, so that two of the same name
       // can be told apart: the artifacts it sits inside, which find it too. A design system says that it is one.
       const items = artifactsOf(group);
-      for (const [at, hit] of itemHits(group.name, items).entries()) {
-        const item = items[at]!;
+      for (const hit of itemHits(group.name, items)) {
+        const item = items.find((each) => each.id === hit.itemId)!;
         const system = item.kind === "design_system";
         list.push({
           id: `item-${item.id}`,
@@ -391,77 +360,88 @@ function CommandList({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="pop overflow-hidden !rounded-xl">
-      <div className="flex items-center gap-2.5 border-b border-line px-3.5">
-        <Search size={16} aria-hidden className="shrink-0 text-ink-3" />
-        <input
-          autoFocus
-          value={query}
-          role="combobox"
-          aria-expanded
-          aria-controls="command-results"
-          aria-activedescendant={ordered[pick] ? `command-${ordered[pick].id}` : undefined}
-          aria-label={hereName ? `Search ${hereName}: its pages, threads and agents, or make one` : "Search pages and threads, go to an agent or workspace, or make one"}
-          placeholder={hereName ? `Search ${hereName}…` : "Search, go to or make…"}
-          spellCheck={false}
-          autoComplete="off"
-          className="bare h-12 min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-ink-3"
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setActive(0);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              const step = event.key === "ArrowDown" ? 1 : -1;
-              setActive((pick + step + ordered.length) % Math.max(1, ordered.length));
-            } else if (event.key === "Enter") {
-              event.preventDefault();
-              run(ordered[pick]);
-            }
-          }}
-        />
-        <kbd className="shrink-0 rounded-[5px] border border-line px-1.5 py-0.5 font-sans text-[11px] text-ink-3">Esc</kbd>
-      </div>
-      <ul id="command-results" role="listbox" aria-label="Results" className="max-h-[min(420px,60vh)] overflow-y-auto p-1.5">
-        {ordered.length === 0 && (
-          <li className="px-3 py-6 text-center text-[13px] text-ink-3">Nothing matches “{query.trim()}”.</li>
-        )}
-        {ordered.map((entry, index) => {
-          const first = index === 0 || ordered[index - 1]!.section !== entry.section;
-          const agent = entry.id.startsWith("agent-")
-            ? state.agents.find((each) => `agent-${each.id}` === entry.id)
-            : undefined;
-          return (
-            <li key={entry.id} role="presentation">
-              {first && <p className="px-2.5 pt-2 pb-1 text-[12px] font-medium text-ink-3">{entry.section}</p>}
-              <div
-                id={`command-${entry.id}`}
-                role="option"
-                aria-selected={index === pick}
-                className={`flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[13px] ${
-                  index === pick ? "bg-active text-ink" : "text-ink-2"
-                }`}
-                onMouseMove={() => index !== pick && setActive(index)}
-                onClick={() => run(entry)}
-              >
-                <span aria-hidden className="flex w-[18px] shrink-0 items-center justify-center text-ink-3">
-                  {entry.icon}
-                </span>
-                {/* The name comes first: a long path gives way before it does. */}
-                <span className="min-w-0 max-w-[65%] shrink-0 truncate">{entry.label}</span>
-                {entry.where && <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">{entry.where}</span>}
-                {agent && (
-                  <span className="ml-auto flex items-center gap-1.5 text-[12px] text-ink-3">
-                    <StatusDot status={statusOf(agent)} />
-                    {statusOf(agent).label}
+    <dialog
+      ref={dialog}
+      aria-label="Go to or do something"
+      onClose={onClose}
+      onClick={(event) => {
+        // A click on the dimmed backdrop, outside the box, closes the bar.
+        if (event.target === dialog.current) onClose();
+      }}
+      className="command m-0 mx-auto mt-[12vh] w-[min(560px,calc(100vw-2rem))] max-w-none bg-transparent p-0 text-ink backdrop:bg-black/50"
+    >
+      <div className="pop overflow-hidden !rounded-xl">
+        <div className="flex items-center gap-2.5 border-b border-line px-3.5">
+          <Search size={16} aria-hidden className="shrink-0 text-ink-3" />
+          <input
+            autoFocus
+            value={query}
+            role="combobox"
+            aria-expanded
+            aria-controls="command-results"
+            aria-activedescendant={ordered[pick] ? `command-${ordered[pick].id}` : undefined}
+            aria-label={hereName ? `Search ${hereName}: its pages, threads and agents, or make one` : "Search pages and threads, go to an agent or workspace, or make one"}
+            placeholder={hereName ? `Search ${hereName}…` : "Search, go to or make…"}
+            spellCheck={false}
+            autoComplete="off"
+            className="bare h-12 min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-ink-3"
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActive(0);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                const step = event.key === "ArrowDown" ? 1 : -1;
+                setActive((pick + step + ordered.length) % Math.max(1, ordered.length));
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                run(ordered[pick]);
+              }
+            }}
+          />
+          <kbd className="shrink-0 rounded-[5px] border border-line px-1.5 py-0.5 font-sans text-[11px] text-ink-3">Esc</kbd>
+        </div>
+        <ul id="command-results" role="listbox" aria-label="Results" className="max-h-[min(420px,60vh)] overflow-y-auto p-1.5">
+          {ordered.length === 0 && (
+            <li className="px-3 py-6 text-center text-[13px] text-ink-3">Nothing matches “{query.trim()}”.</li>
+          )}
+          {ordered.map((entry, index) => {
+            const first = index === 0 || ordered[index - 1]!.section !== entry.section;
+            const agent = entry.id.startsWith("agent-")
+              ? state.agents.find((each) => `agent-${each.id}` === entry.id)
+              : undefined;
+            return (
+              <li key={entry.id} role="presentation">
+                {first && <p className="px-2.5 pt-2 pb-1 text-[12px] font-medium text-ink-3">{entry.section}</p>}
+                <div
+                  id={`command-${entry.id}`}
+                  role="option"
+                  aria-selected={index === pick}
+                  className={`flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[13px] ${
+                    index === pick ? "bg-active text-ink" : "text-ink-2"
+                  }`}
+                  onMouseMove={() => index !== pick && setActive(index)}
+                  onClick={() => run(entry)}
+                >
+                  <span aria-hidden className="flex w-[18px] shrink-0 items-center justify-center text-ink-3">
+                    {entry.icon}
                   </span>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+                  {/* The name comes first: a long path gives way before it does. */}
+                  <span className="min-w-0 max-w-[65%] shrink-0 truncate">{entry.label}</span>
+                  {entry.where && <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">{entry.where}</span>}
+                  {agent && (
+                    <span className="ml-auto flex items-center gap-1.5 text-[12px] text-ink-3">
+                      <StatusDot status={statusOf(agent)} />
+                      {statusOf(agent).label}
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </dialog>
   );
 }

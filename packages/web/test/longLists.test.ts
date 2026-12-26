@@ -2,18 +2,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceThread } from "@catervas/daemon";
-import { CommandBar } from "../src/CommandBar.js";
-import { itemHits } from "../src/itemSearch.js";
-import { FIRST_CARDS, SettledView } from "../src/Settled.js";
+import { FIRST_CARDS, SettledView, watchNear } from "../src/Settled.js";
 import { store } from "../src/store.js";
-import { dayLabel, settledByDay } from "../src/threadsLogic.js";
-import type { WorkspaceItemSummary } from "../src/workspaceItems.js";
-
-// The theme is read in a browser only.
-vi.mock("../src/theme.js", async (original) => ({ ...(await original<typeof import("../src/theme.js")>()), useThemeChoice: () => "light" }));
+import { dayLabel, settledAt, settledByDay, type SettledDay } from "../src/threadsLogic.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const HOUR = 3_600_000;
@@ -61,29 +56,59 @@ describe("Settled with many threads", () => {
     for (const day of days) for (const thread of day.threads) expect(dayLabel(thread.lastActiveAt, NOW)).toBe(day.label);
     expect(new Set(days.map((day) => day.label)).size).toBe(days.length);
   });
+
+  it("groups any threads as the words of their days did, one thread at a time", () => {
+    /** How the days were made before: the words written for every thread, and compared. */
+    const before = (list: WorkspaceThread[], now: number) => {
+      const days: SettledDay[] = [];
+      for (const thread of list.filter((each) => each.state.settled).sort((a, b) => settledAt(b) - settledAt(a))) {
+        const label = dayLabel(settledAt(thread), now);
+        const last = days[days.length - 1];
+        if (last && last.label === label) last.threads.push(thread);
+        else days.push({ label, threads: [thread] });
+      }
+      return days;
+    };
+    let seed = 1;
+    const below = (most: number) => (seed = (seed * 48271) % 2147483647) % most;
+    for (let round = 0; round < 200; round++) {
+      const now = NOW - below(400 * 24) * HOUR;
+      const list = Array.from({ length: below(40) }, () => {
+        const thread = settled(below(3) === 0 ? below(800 * 24) : below(72));
+        return below(6) === 0 ? { ...thread, state: { settled: false } as never } : thread;
+      });
+      expect(settledByDay(list, now)).toEqual(before(list, now));
+    }
+  });
 });
 
-describe("the command bar with many pages", () => {
-  const page = (at: number, parentId: string | null = null): WorkspaceItemSummary =>
-    ({ id: `p${at}`, kind: "page", name: `Page ${at}`, parentId, path: `Page ${at}`, emoji: null, position: at, createdAt: 0, updatedAt: 0, updatedBy: null }) as WorkspaceItemSummary;
-
-  it("lists nothing while it is closed, and everything when it opens", () => {
-    const group = { id: "g1", name: "Client", items: Array.from({ length: 50 }, (_, at) => page(at)) };
-    vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), groups: [group], selectedGroupId: "g1", page: "groups" } as never);
-    const bar = (open: boolean) => renderToStaticMarkup(createElement(CommandBar, { open, onClose: () => {} }));
-    expect(count(bar(false), 'role="option"')).toBe(0);
-    expect(bar(false)).toContain("<dialog");
-    expect(count(bar(true), "Page 4")).toBeGreaterThan(0);
+describe("the cards of Settled that wait for the person to come near", () => {
+  it("are drawn whole at once in a browser that cannot say what is near", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const draw = vi.fn();
+    watchNear(() => null)({} as Element, draw)();
+    expect(draw).toHaveBeenCalledTimes(1);
   });
 
-  it("reads each page a few times to say where the pages are, and not once for each other page", () => {
-    let read = 0;
-    const items = Array.from({ length: 200 }, (_, at) => {
-      const { kind, ...rest } = page(at, at > 0 && at % 10 === 0 ? `p${at - 10}` : null);
-      return Object.defineProperty(rest, "kind", { enumerable: true, get: () => (read++, kind) }) as WorkspaceItemSummary;
+  it("are drawn when the browser says that they are near, and forgotten once they are gone", () => {
+    let say: (entries: { target: Element; isIntersecting: boolean }[]) => void = () => {};
+    const watched = new Set<Element>();
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(heard: typeof say) {
+        say = heard;
+      }
+      observe = (card: Element) => void watched.add(card);
+      unobserve = (card: Element) => void watched.delete(card);
     });
-    const hits = itemHits("Client", items);
-    expect(read).toBeLessThan(items.length * 10);
-    expect(hits[30]!.where).toBe("Client › Page 0 › Page 10 › Page 20");
+    const [near, far] = [{} as Element, {} as Element];
+    const [drawNear, drawFar] = [vi.fn(), vi.fn()];
+    const whenNear = watchNear(() => null);
+    whenNear(near, drawNear);
+    const forget = whenNear(far, drawFar);
+    say([{ target: near, isIntersecting: true }, { target: far, isIntersecting: false }]);
+    expect(drawNear).toHaveBeenCalledTimes(1);
+    expect(drawFar).not.toHaveBeenCalled();
+    forget();
+    expect([...watched]).toEqual([near]);
   });
 });

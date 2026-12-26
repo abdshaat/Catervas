@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { GroupView, WorkspaceThread } from "@catervas/daemon";
 import { store, useCatervas } from "./store";
@@ -25,7 +25,8 @@ export function SettledView({ group }: { group: GroupView }) {
   const days = useMemo(() => settledByDay(list ?? [], Date.now()), [list, today]);
   const open = (agentId: string) => void store.selectAgent(agentId);
   const whole = useWholePage();
-  const { place, whenNear } = useNear();
+  const place = useRef<HTMLDivElement>(null);
+  const [whenNear] = useState(() => watchNear(() => place.current?.closest("main") ?? null));
   let before = 0;
   return (
     <div ref={place} className="mx-auto w-full max-w-[820px]">
@@ -76,30 +77,29 @@ function SettledCard({ thread, onOpen, drawn, whenNear }: { thread: WorkspaceThr
 }
 
 /** Says when a card comes near the part of the page that is on the screen, with one watcher for all of them. */
-function useNear(): { place: React.RefObject<HTMLDivElement | null>; whenNear: WhenNear } {
-  const place = useRef<HTMLDivElement>(null);
-  const watcher = useRef<IntersectionObserver | null>(null);
-  const waiting = useRef(new Map<Element, () => void>());
-  const whenNear = useCallback<WhenNear>((card, draw) => {
+export function watchNear(scroller: () => Element | null): WhenNear {
+  const waiting = new Map<Element, () => void>();
+  let watcher: IntersectionObserver | null = null;
+  return (card, draw) => {
+    // A browser that cannot say what is near gets every card whole.
     if (typeof IntersectionObserver === "undefined") {
       draw();
       return () => {};
     }
-    watcher.current ??= new IntersectionObserver(
+    // The distance counts from the edge of what scrolls.
+    const at = (watcher ??= new IntersectionObserver(
       (entries) => {
-        for (const entry of entries) if (entry.isIntersecting) waiting.current.get(entry.target)?.();
+        for (const entry of entries) if (entry.isIntersecting) waiting.get(entry.target)?.();
       },
-      // The distance counts from the edge of what scrolls, which is the page's main part.
-      { root: place.current?.closest("main") ?? null, rootMargin: `${NEAR_PX}px 0px` },
-    );
-    waiting.current.set(card, draw);
-    watcher.current.observe(card);
+      { root: scroller(), rootMargin: `${NEAR_PX}px 0px` },
+    ));
+    waiting.set(card, draw);
+    at.observe(card);
     return () => {
-      waiting.current.delete(card);
-      watcher.current?.unobserve(card);
+      waiting.delete(card);
+      at.unobserve(card);
     };
-  }, []);
-  return { place, whenNear };
+  };
 }
 
 /** True once the person looks for words with the browser's own find, or prints: both need every card whole. */

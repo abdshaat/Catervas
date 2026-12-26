@@ -83,16 +83,7 @@ export function visibleRows(tree: PageNode[], isOpen: (id: string) => boolean): 
 
 /** The pages a page sits inside, from the top down, not including itself. An unknown page gives an empty list. */
 export function pageTrail(items: WorkspaceItemSummary[], pageId: string): PageSummary[] {
-  return trailIn(new Map(pagesOf(items).map((page) => [page.id, page])), pageId);
-}
-
-/** The same for every item of a list, by its id: the pages are put in order once, and not once for each item. */
-export function pageTrails(items: WorkspaceItemSummary[]): (pageId: string) => PageSummary[] {
   const byId = new Map(pagesOf(items).map((page) => [page.id, page]));
-  return (pageId) => trailIn(byId, pageId);
-}
-
-function trailIn(byId: Map<string, PageSummary>, pageId: string): PageSummary[] {
   const trail: PageSummary[] = [];
   const seen = new Set([pageId]);
   let at = byId.get(pageId);
