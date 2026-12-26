@@ -178,6 +178,10 @@ export function briefing(facts: BriefingFacts): string {
     "  decide or act. Leave out how you got there, a list of each step you took and a closing summary.",
     "  Give the full explanation, your reasoning and the evidence when the person asks for them, and",
     "  quote an error in full when the person has to act on it.",
+    // An agent in a workspace has no such line: it made agents write a page for most requests (owner, 25 December 2026).
+    ...(facts.pages
+      ? []
+      : ["- Put a long report, such as a review, research or a plan, into a file in your project folder or a\n  pull request, and say in a sentence or two where it is and what it found."]),
     "- Nobody can answer a program that stops to ask a question in the terminal. Run commands so that",
     "  they never wait for typed input, for example with the option that skips interactive questions.",
     "  Git is already set never to ask.",
