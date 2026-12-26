@@ -4,6 +4,7 @@ import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
+import { joinSession, joinThread, ListNews, newsNumber } from "./threadNews";
 import { EVERYTHING_OFFERED, type ActivityPage, type ConversationOverview, type ChatAnswer, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { artifactsOf, guidesOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
@@ -325,6 +326,11 @@ function base(id: string): string {
 }
 
 export async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
+  return (await callForNews<T>(method, route, body)).value;
+}
+
+/** The same, with the number of the newest news that a list of threads holds, or null where Catervas gives none. */
+async function callForNews<T>(method: string, route: string, body?: unknown): Promise<{ value: T; at: number | null }> {
   let response: Response;
   try {
     response = await request(route, {
@@ -340,7 +346,7 @@ export async function call<T>(method: string, route: string, body?: unknown): Pr
   if (!response.ok) {
     throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, typeof data?.output === "string" ? data.output : null);
   }
-  return data as T;
+  return { value: data as T, at: newsNumber(response) };
 }
 
 export { LOOSE_SPACE };
@@ -849,6 +855,7 @@ class Store {
     let opened = false;
     socket.onopen = () => {
       opened = true;
+      this.cutNews();
       const wasCutOff = this.retry > 0;
       this.retry = 0;
       // The notice that Catervas was not answering is no longer true.
@@ -867,6 +874,7 @@ class Store {
       if (this.socket !== socket) return;
       this.socket = null;
       this.live.clear();
+      this.cutNews();
       // A connection that was open and closed is tried again at once, quietly:
       // it is often back within a second. A try that itself fails means Catervas
       // is not there, and the person is told.
@@ -1003,9 +1011,13 @@ class Store {
       // a new connection, has new conversation states to show.
       // The marks beside each conversation also follow the agent: which one it is
       // working in, and the pull request one of them opened.
-      if (before && this.state.sessions[agent.id] && (before.state !== "running" || agent.state === "running")) {
+      // When only some of its threads changed, `threads` gives those a moment later.
+      const newsFollows = message.newsFollows === true && this.sessionNews.isWhole(agent.id);
+      if (before && !newsFollows && this.state.sessions[agent.id] && (before.state !== "running" || agent.state === "running")) {
         this.reloadSessionsSoon(agent.id);
       }
+      // The name and the state of an agent show in each of its threads.
+      if (agent.group && (before?.name !== agent.name || before?.state !== agent.state)) this.threadsSoon(agent.group.id);
       // A message sent just before the agent stopped will never be answered, so
       // the next one need not wait for it.
       if (agent.state !== "running") this.clearSentAt(agent.id);
@@ -1027,6 +1039,11 @@ class Store {
       }
     } else if (message.type === "groups") {
       const groups = message.groups as GroupView[];
+      // An agent came, went or moved, with its threads.
+      for (const group of groups) {
+        const before = this.state.groups.find((each) => each.id === group.id);
+        if (before && String(before.members) !== String(group.members)) this.threadsSoon(group.id);
+      }
       this.set({ groups });
     } else if (message.type === "first-use") {
       this.set({ firstUse: message.firstUse as FirstUseView });
@@ -1041,9 +1058,12 @@ class Store {
     } else if (message.type === "notices") {
       void this.loadNotices(message.groupId as string);
     } else if (message.type === "threads") {
-      // A thread's requests or state may have changed: the threads of its workspace are read again a moment later,
-      // once for a burst of changes, and only where they were read already.
-      this.threadsSoon(message.groupId as string);
+      // Where the news does not carry the thread, as from an older Catervas, the threads of its workspace are read again
+      // a moment later, once for a burst of changes, and only where they were read already.
+      if (message.at === undefined) {
+        this.threadsSoon(message.groupId as string);
+        if (this.state.sessions[message.agentId as string]) this.reloadSessionsSoon(message.agentId as string);
+      } else this.threadChanged(message);
     } else if (message.type === "modelCenter") {
       const agentId = message.agentId as string;
       if (this.state.modelCenters[agentId]) void this.loadModelCenter(agentId);
@@ -1064,6 +1084,8 @@ class Store {
       this.set({ viewers: { ...this.state.viewers, [viewers.itemId]: { itemId: viewers.itemId, people: viewers.people, agents: viewers.agents } } });
     } else if (message.type === "members") {
       const groupId = message.groupId as string;
+      // Which threads this person sees possibly changed too.
+      this.threadsSoon(groupId);
       const list = membersFromStream(message, this.state.people[groupId], this.state.me);
       if (list) this.set({ people: { ...this.state.people, [groupId]: list } });
     } else if (message.type === "itemChanged") {
@@ -1213,9 +1235,15 @@ class Store {
   /** Read an agent's thread list again. True when this reading was kept, false when it failed or a newer one overtook it. */
   async loadSessions(agentId: string, quiet = false): Promise<boolean> {
     const read = this.nextRead(agentId);
-    const get = () => call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`);
-    const list = quiet ? await get().catch(() => undefined) : await this.attempt(get);
-    if (!list || this.sessionReads.get(agentId) !== read) return false;
+    const ended = this.sessionNews.read(agentId);
+    const get = () => callForNews<SessionView[]>("GET", `/api/agents/${agentId}/sessions`);
+    const answer = quiet ? await get().catch(() => undefined) : await this.attempt(get);
+    const kept = answer !== undefined && this.sessionReads.get(agentId) === read;
+    const { news, again } = ended(kept, answer?.at ?? null);
+    if (!kept) return false;
+    const joined = news.reduce<SessionView[] | null>(joinSession, answer.value);
+    if (again || !joined) this.reloadSessionsSoon(agentId);
+    const list = joined ?? answer.value;
     const local = this.state.sessions[agentId]?.filter(row => this.isLocal(row.id)) ?? recoverLocal(agentId);
     const sessions = [...local, ...list.filter(row => !this.deleting.has(row.id))];
     if (quiet) {
@@ -3065,12 +3093,39 @@ class Store {
     if (!this.state.offers.agents) return;
     const asked = (this.threadReads.get(groupId) ?? 0) + 1;
     this.threadReads.set(groupId, asked);
-    const read = () => call<{ threads: WorkspaceThread[] }>("GET", `/api/groups/${groupId}/threads`);
+    const ended = this.threadNews.read(groupId);
+    const read = () => callForNews<{ threads: WorkspaceThread[] }>("GET", `/api/groups/${groupId}/threads`);
     void this.loadNotices(groupId);
     const answer = quiet ? await read().catch(() => undefined) : await this.attempt(read, "loadThreads");
-    if (answer && this.threadReads.get(groupId) === asked) {
-      this.set({ threads: { ...this.state.threads, [groupId]: answer.threads } });
-    }
+    const kept = answer !== undefined && this.threadReads.get(groupId) === asked;
+    const { news, again } = ended(kept, answer?.at ?? null);
+    if (!kept) return;
+    this.set({ threads: { ...this.state.threads, [groupId]: news.reduce(joinThread, answer.value.threads) } });
+    if (again) this.threadsSoon(groupId);
+  }
+
+  private readonly threadNews = new ListNews<WorkspaceThread>();
+  private readonly sessionNews = new ListNews<SessionView>();
+
+  private cutNews(): void {
+    this.threadNews.cut();
+    this.sessionNews.cut();
+  }
+
+  /** The news of a thread, with the thread as both lists hold it. It is joined into each list that is whole. */
+  private threadChanged(message: { groupId: string; agentId: string; sessionId: string; at: number; thread: WorkspaceThread | null; session: SessionView | null }): void {
+    const { groupId, agentId, sessionId: id, at } = message;
+    const thread = { id, at, row: message.thread };
+    const joins = this.threadNews.take(groupId, thread);
+    if (joins) this.set({ threads: { ...this.state.threads, [groupId]: joinThread(this.state.threads[groupId] ?? [], thread) } });
+    else if (joins === false) this.threadsSoon(groupId);
+    const session = { id, at, row: message.session };
+    const listed = this.sessionNews.take(agentId, session);
+    const rows = this.state.sessions[agentId];
+    if (!rows || listed === null) return;
+    const joined = listed && joinSession(rows, session);
+    if (joined) this.set({ sessions: { ...this.state.sessions, [agentId]: joined } });
+    else this.reloadSessionsSoon(agentId);
   }
 
   private noticeReads = new Map<string, number>();

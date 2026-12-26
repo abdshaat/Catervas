@@ -306,6 +306,18 @@ export class AgentData {
     return row ? toSession(row) : null;
   }
 
+  /** One session as `listSessions` gives it, with the time it was last used. */
+  listedSession(agentId: string, id: string): SessionRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT sessions.*, session_activity.last_active_at FROM sessions
+           LEFT JOIN session_activity ON session_activity.agent_id = sessions.agent_id AND session_activity.session_id = sessions.id
+         WHERE sessions.agent_id = ? AND sessions.id = ?`,
+      )
+      .get(agentId, id) as SessionRow | undefined;
+    return row ? toSession(row) : null;
+  }
+
   /** Find Catervas's session for the id a harness used during one run of the agent. */
   findSessionByHarnessId(
     agentId: string,
@@ -557,12 +569,6 @@ export class AgentData {
     } else {
       this.db.prepare(`DELETE FROM thread_settles WHERE agent_id = ? AND session_id = ?`).run(agentId, sessionId);
     }
-  }
-
-  /** The threads of an agent that the person settled by hand, each with the moment they did. */
-  threadSettles(agentId: string): Map<string, number> {
-    const rows = this.db.prepare(`SELECT session_id, settled_at FROM thread_settles WHERE agent_id = ?`).all(agentId) as { session_id: string; settled_at: number }[];
-    return new Map(rows.map((row) => [row.session_id, row.settled_at]));
   }
 
   /** Every thread of these agents that another agent handed over with hand_to_agent, with its marks. */

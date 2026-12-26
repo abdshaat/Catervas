@@ -160,6 +160,8 @@ import {
 } from "./manager-shared.js";
 import { REST_TIMES, ThreadRest, type Memory, type OpenThread, type RestTimes } from "./thread-rest.js";
 import { otherPullRequests, Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
+import { ThreadNews } from "./thread-news.js";
+import type { ThreadMarks } from "./store-agent.js";
 import type { WorkspaceNotice } from "./store-workspace.js";
 import { isThreadToolName } from "./thread-tools.js";
 import { mayAsk, ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
@@ -333,7 +335,8 @@ function proxySecretKey(agentId: string): string {
 
 interface ManagerEvents {
   event: [agentId: string, stored: StoredEvent];
-  agent: [view: AgentView];
+  /** With `newsFollows`, only some threads of the agent changed, and `threads` gives those a moment later. */
+  agent: [view: AgentView, newsFollows?: boolean];
   /** Sent with every group whenever a group, or who is in one, has changed. */
   groups: [views: GroupView[]];
   removed: [agentId: string];
@@ -347,8 +350,8 @@ interface ManagerEvents {
   "chatgpt-connectors": [agentId: string];
   /** An agent of a workspace did something that the workspace's record notes. */
   activity: [groupId: string];
-  /** A thread's requests or state may have changed (threads). */
-  threads: [groupId: string, agentId: string, sessionId: string];
+  /** A thread may have changed. `message` is the text for the live readers, made once and only when one asks for it. */
+  threads: [groupId: string, agentId: string, sessionId: string, message: () => string];
   /** A workspace's notices from Catervas changed (gap 3 of the threads plan). */
   notices: [groupId: string];
 }
@@ -1042,17 +1045,32 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   sessions(agentId: string): SessionView[] {
     const record = this.record(agentId);
     const sessions = this.store.listSessions(agentId);
-    // A pull request can be merged or closed on GitHub without the agent doing
-    // anything, so one still open is asked about again when the list is read.
-    for (const session of sessions) {
-      for (const pull of pullsOf(session.remote)) {
-        if (pull.state !== "merged" && Date.now() - pull.checkedAt > PULL_REQUEST_FRESH_MS) void this.refreshPullRequest(agentId, session.id, pull.url);
-      }
-    }
+    this.askPullRequestsAgain(agentId, sessions);
     const fromRuns = this.store.runSessions(agentId);
     const fromCatervas = record.spec.group ? this.store.teamConversations(agentId) : new Set<string>();
     const choices = this.store.allSessionChoices(agentId);
     return sessions.map((session) => this.views.sessionView(record, session, fromRuns, fromCatervas, choices.get(session.id) ?? {}));
+  }
+
+  /** When the pull requests of each agent's threads are looked at again. */
+  private readonly pullRequestsAt = new Map<string, number>();
+
+  /**
+   * A pull request can be merged or closed on GitHub without the agent doing anything, so one still open is asked about
+   * again when the list is read, or when a dashboard hears news of the agent and so does not read the list.
+   */
+  private askPullRequestsAgain(agentId: string, sessions = this.store.listSessions(agentId)): void {
+    const now = Date.now();
+    let next = now + PULL_REQUEST_FRESH_MS;
+    for (const session of sessions) {
+      for (const pull of pullsOf(session.remote)) {
+        if (pull.state === "merged") continue;
+        const until = pull.checkedAt + PULL_REQUEST_FRESH_MS;
+        if (until < now) void this.refreshPullRequest(agentId, session.id, pull.url);
+        else next = Math.min(next, until + 1);
+      }
+    }
+    this.pullRequestsAt.set(agentId, next);
   }
 
   /**
@@ -5391,6 +5409,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   shutdown(): void {
     clearInterval(this.planRenewal);
     for (const timer of this.toTell.values()) clearTimeout(timer);
+    this.threadNews.close();
     for (const timer of this.accountRestarts.values()) clearTimeout(timer);
     this.claudeConnectors.close();
     this.uploads.close();
@@ -5573,6 +5592,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.noteThreadChoices(record, session.id, options);
     this.liveState(agentId).sessions.set(harnessSessionId, session.id);
     this.liveState(agentId).awake.set(session.id, Date.now());
+    this.threadNews.add(agentId, session.id);
     return this.views.sessionView(record, session);
   }
 
@@ -5861,6 +5881,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (session.title === null && this.store.getSession(agentId, sessionId)?.title === null) {
       // Until the harness names the conversation, it goes by the start of the first message.
       this.store.setSessionTitle(agentId, sessionId, shortTitle(text.trim() === "" ? files[0]?.name ?? text : text));
+      this.threadNews.add(agentId, sessionId);
     }
   }
 
@@ -5991,6 +6012,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (group) for (const each of provider.options) this.mail.forgetThread({ agent: agentId, group: group.groupId, person: ownerId, provider: each }, sessionId);
     this.openChatQuestions.delete(agentId);
     this.changed(agentId);
+    this.threadNews.add(agentId, sessionId);
   }
 
   /**
@@ -6332,10 +6354,46 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The kinds of event that can change whether a thread is settled. */
   private static readonly THREAD_EVENTS = new Set(["turn.start", "turn.end", "permission.request", "permission.resolved", "question.asked", "question.answered", "waiting.update", "card.asked"]);
 
-  /** A thread's state may have changed: open dashboards of its workspace read the threads again. */
-  private tellThreads(agentId: string, sessionId: string): void {
+  /**
+   * What changed in the threads, for the open dashboards (thread-news.ts). Each change to a value of `threadRow` or of
+   * `sessionView` must come here, or tell of the whole agent with `changed`: a dashboard does not read the lists again.
+   */
+  private readonly threadNews = new ThreadNews((agentId, sessionId, whole) => {
     const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
-    if (groupId) this.emit("threads", groupId, agentId, sessionId);
+    if (!groupId || this.listenerCount("threads") === 0) return;
+    let text: string | undefined;
+    const news = () => {
+      try {
+        return whole ? {} : this.newsOf(agentId, sessionId);
+      } catch (error) {
+        // Without the thread in the news, the dashboards read the lists whole.
+        console.error(`Thread ${sessionId} could not be read for its news: ${(error as Error).message}`);
+        return {};
+      }
+    };
+    this.emit("threads", groupId, agentId, sessionId, () => (text ??= JSON.stringify({ type: "threads", groupId, agentId, sessionId, ...news() })));
+    if ((this.pullRequestsAt.get(agentId) ?? 0) <= Date.now()) this.askPullRequestsAgain(agentId);
+  });
+
+  /** The number of the newest news of a thread. A list of threads read now is as new as that (thread-news.ts). */
+  get newestThreadNews(): number {
+    return this.threadNews.newest;
+  }
+
+  /** One thread as both lists of threads hold it now, or null for one that was deleted. */
+  private newsOf(agentId: string, sessionId: string): { at: number; thread: WorkspaceThread | null; session: SessionView | null } {
+    const record = this.store.getAgent(agentId);
+    const session = record && this.store.listedSession(agentId, sessionId);
+    const row = record && session && {
+      thread: this.threadRow(record, session, this.store.threadRequests(agentId, sessionId), this.store.threadMarks(agentId, sessionId), true),
+      session: this.views.sessionView(record, session),
+    };
+    return { at: ++this.threadNews.newest, ...(row || { thread: null, session: null }) };
+  }
+
+  /** A thread's requests or state may have changed. */
+  private tellThreads(agentId: string, sessionId: string): void {
+    this.threadNews.add(agentId, sessionId);
     this.reportHandedThread(agentId, sessionId);
   }
 
@@ -6547,30 +6605,31 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (own) own.push(request);
         else bySession.set(request.sessionId, [request]);
       }
-      const settles = this.store.threadSettles(agentId);
       const marks = this.store.allThreadMarks(agentId);
-      for (const session of this.store.listSessions(agentId)) {
-        const own = bySession.get(session.id) ?? [];
-        const pulls = pullsOf(session.remote);
-        const stateWith = (end: boolean) => this.threads.stateOf(agentId, session.id, own, this.threadLiveFacts(agentId, session.id, record, end), marks.get(session.id), pulls);
-        // How the last reply ended changes only the words for a thread in which nothing happens.
-        let state = stateWith(false);
-        if (details && !state.settled && state.reason === "idle") state = stateWith(true);
-        threads.push({
-          agentId,
-          agentName: record.spec.name,
-          sessionId: session.id,
-          title: session.title,
-          createdAt: session.createdAt,
-          lastActiveAt: session.lastActiveAt ?? session.createdAt,
-          requests: own,
-          otherPullRequests: otherPullRequests(own, pulls),
-          state,
-          ...(settles.has(session.id) && { settledByPersonAt: settles.get(session.id) }),
-        });
-      }
+      for (const session of this.store.listSessions(agentId)) threads.push(this.threadRow(record, session, bySession.get(session.id) ?? [], marks.get(session.id)!, details));
     }
     return threads.sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+  }
+
+  private threadRow(record: AgentRecord, session: SessionRecord, own: ThreadView["requests"], marks: ThreadMarks, details: boolean): WorkspaceThread {
+    const agentId = record.spec.id;
+    const pulls = pullsOf(session.remote);
+    const stateWith = (end: boolean) => this.threads.stateOf(agentId, session.id, own, this.threadLiveFacts(agentId, session.id, record, end), marks, pulls);
+    // How the last reply ended changes only the words for a thread in which nothing happens.
+    let state = stateWith(false);
+    if (details && !state.settled && state.reason === "idle") state = stateWith(true);
+    return {
+      agentId,
+      agentName: record.spec.name,
+      sessionId: session.id,
+      title: session.title,
+      createdAt: session.createdAt,
+      lastActiveAt: session.lastActiveAt ?? session.createdAt,
+      requests: own,
+      otherPullRequests: otherPullRequests(own, pulls),
+      state,
+      ...(marks.personSettledAt > 0 && { settledByPersonAt: marks.personSettledAt }),
+    };
   }
 
   private openChatQuestions = new Map<string, OpenChatQuestion[]>();
@@ -6610,29 +6669,34 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** When each agent was last told of, and the news that waits. */
   private readonly toldAt = new Map<string, number>();
   private readonly toTell = new Map<string, NodeJS.Timeout>();
+  /** Those of them where more than single threads changed. */
+  private readonly toTellWhole = new Set<string>();
 
   /**
    * An event changed what an agent is in the middle of. The first change goes out at once. More of them in the same
    * tenth of a second go out as one, because each holds the whole agent and hundreds of threads can start together.
+   * With `newsFollows`, the change is one of a thread that `threadNews` has.
    */
-  private changedSoon(id: string): void {
+  private changedSoon(id: string, newsFollows: boolean): void {
+    if (!newsFollows) this.toTellWhole.add(id);
     if (this.toTell.has(id)) return;
     const wait = (this.toldAt.get(id) ?? 0) + TOLD_EVERY_MS - Date.now();
-    if (wait <= 0) return void this.changed(id);
+    if (wait <= 0) return void this.changed(id, !this.toTellWhole.has(id));
     const timer = setTimeout(() => {
       this.toTell.delete(id);
-      if (this.store.getAgent(id)) this.changed(id);
+      if (this.store.getAgent(id)) this.changed(id, !this.toTellWhole.has(id));
     }, wait);
     timer.unref();
     this.toTell.set(id, timer);
   }
 
-  private changed(id: string): AgentView {
+  private changed(id: string, newsFollows = false): AgentView {
     clearTimeout(this.toTell.get(id));
     this.toTell.delete(id);
+    this.toTellWhole.delete(id);
     this.toldAt.set(id, Date.now());
     const view = this.get(id);
-    this.emit("agent", view);
+    this.emit("agent", view, newsFollows && view.group !== null);
     return view;
   }
 
@@ -6876,7 +6940,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       }
     }
     this.emit("event", agentId, stored);
-    if (activityChanged) this.changedSoon(agentId);
+    // Options that the program changed can be the agent's own, which count for each of its threads.
+    if (activityChanged) this.changedSoon(agentId, stored.event.type !== "options.update");
+    if (activityChanged && stored.sessionId !== null) this.threadNews.add(agentId, stored.sessionId);
     this.jobs.onEvent(agentId, stored);
     if (stored.sessionId !== null && AgentManager.THREAD_EVENTS.has(stored.event.type)) this.tellThreads(agentId, stored.sessionId);
     if (stored.sessionId !== null && stored.event.type === "turn.end") this.threads.onTurnEnd(agentId, stored.sessionId);
