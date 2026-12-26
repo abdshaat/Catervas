@@ -124,7 +124,7 @@ Catervas tells you when a new release is available. You do not need to type a Gi
 
 Once a day, Catervas asks GitHub for the newest release. When a newer one exists, the dashboard shows a line at the top: "Catervas 0.1.3 is available". **What is new** opens the release note. Catervas never installs a release by itself.
 
-To install the release, press **Update**. Catervas stops for a short time, installs the release and starts again. Then the page loads the new version. Agents that run at that time continue to run.
+To install the release, press **Update**. Catervas builds the release in a second folder first, and you can go on with your work. Then Catervas stops for some seconds and starts again, and the page loads the new version. The second folder is beside your `Catervas` folder. Catervas deletes it at the end. Agents that run at that time continue to run.
 
 Before a new version opens your data, Catervas copies it. The copy holds your workspaces, conversations, saved keys and sign-ins, and it needs free space on your disk. If there is not enough, the update changes nothing and says so.
 

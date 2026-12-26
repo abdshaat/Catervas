@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds Catervas in this folder: installs or updates dependencies and rebuilds the whole project
 # from scratch. scripts/start.sh runs it before it starts Catervas, and `catervas update` runs it
-# after it fetched a new release.
+# after it fetched a new release. With `--prepared <folder>` it takes the build of the same release from
+# that folder, where `catervas update` made it while Catervas still ran.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -81,5 +82,26 @@ if [ -f scripts/build-key.mjs ]; then
 fi
 pnpm clean
 rm -rf packages/web/dist
+
+# The build of the second folder counts only when it was made from the very same files, for the same Node.js, and is
+# whole. In every other case the build below runs, as without it.
+take_prepared() {
+  local from="$1" dist name
+  [ -n "${build_key:-}" ] && [ "$(cat "$from/node_modules/.catervas-build" 2>/dev/null)" = "$build_key" ] || return 1
+  for name in runner/dist/runner.bundle.cjs cli/dist/main.js daemon/dist/main.js web/dist/index.html; do
+    [ -f "$from/packages/$name" ] || return 1
+  done
+  for dist in "$from"/packages/*/dist; do
+    name="$(basename "$(dirname "$dist")")"
+    if [ -f "packages/$name/package.json" ]; then mv "$dist" "packages/$name/dist" || return 1; fi
+  done
+}
+if [ "${1:-}" = --prepared ] && [ -n "${2:-}" ]; then
+  if take_prepared "$2"; then
+    printf '%s\n' "$build_key" > node_modules/.catervas-build
+    exit 0
+  fi
+  rm -rf packages/*/dist
+fi
 pnpm build || not_finished "build its parts"
 if [ -n "${build_key:-}" ]; then printf '%s\n' "$build_key" > node_modules/.catervas-build; fi

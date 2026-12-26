@@ -4,12 +4,16 @@
  * Agents that are running keep running, as they do whenever Catervas itself stops. The Update button of the dashboard
  * runs the same command (`packages/daemon/src/update-run.ts`).
  *
- * A copy of the repository is moved forward to the release's tag and built with scripts/build.sh. A Catervas
+ * The release is built in a second folder while Catervas still runs, so that Catervas is away for a moment only. Then
+ * the copy of the repository is moved forward to the release's tag, and the build moves into it. When the second folder
+ * does not work for any reason, Catervas stops first and scripts/build.sh builds the release in the copy itself. A Catervas
  * installed as a package gets the package attached to the release, through npm. When a copy cannot be built or does
  * not start with the new release, it goes back to the version from before, with the data from before. Nothing here
  * runs by itself: only the person starts it.
  */
 import { execFile, spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { compareVersions, ownCommand, type Install, type Release } from "@catervas/daemon";
 
 export interface UpdateSteps {
@@ -56,8 +60,39 @@ function git(root: string, args: string[]): Promise<{ ok: boolean; out: string }
   });
 }
 
+/** The folder in which a release is built while Catervas runs: beside its own, so that it is on the same disk. */
+export const secondFolder = (root: string): string => path.join(path.dirname(root), `.${path.basename(root)}-update`);
+
+/** Take the second folder away. One that git did not make for this copy is the person's own, and stays. */
+async function removeSecond(root: string): Promise<void> {
+  await git(root, ["worktree", "remove", "--force", secondFolder(root)]);
+  await git(root, ["worktree", "prune"]);
+}
+
+/** Build a release in the second folder. False when that did not work, and then nothing is left of it. */
+async function prepare(root: string, tag: string, run: NonNullable<UpdateSteps["run"]>): Promise<boolean> {
+  const second = secondFolder(root);
+  await removeSecond(root);
+  if (fs.existsSync(second)) return false;
+  // At a low priority, because the person and the agents work meanwhile.
+  const built = (await git(root, ["worktree", "add", "--quiet", "--detach", second, tag])).ok && (await run("nice", ["-n", "10", "bash", "scripts/build.sh"], second)) === 0;
+  if (!built) await removeSecond(root);
+  return built;
+}
+
 /** Install the newest release. True when Catervas is up to date at the end, false when something stopped it. */
 export async function update(steps: UpdateSteps): Promise<boolean> {
+  const second = { ready: false };
+  try {
+    return await installNewest(steps, second);
+  } finally {
+    // Only now, because it takes a moment in which Catervas could run already.
+    if (second.ready) await removeSecond(steps.install!.root);
+  }
+}
+
+/** `second` tells whether the second folder holds a build of the release. */
+async function installNewest(steps: UpdateSteps, second: { ready: boolean }): Promise<boolean> {
   const { install, say } = steps;
   const run = steps.run ?? shown;
   if (!install) {
@@ -90,6 +125,8 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
 
   /** The commit to go back to. */
   let before = "";
+  /** Whether the dashboard was told that the release is installed now. */
+  let told = false;
   if (install.kind === "clone") {
     const tag = `v${release.version}`;
     const changed = await git(install.root, ["status", "--porcelain", "--untracked-files=no"]);
@@ -112,6 +149,13 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
       return false;
     }
     before = (await git(install.root, ["rev-parse", "HEAD"])).out;
+    if (steps.running() && (await git(install.root, ["merge-base", "--is-ancestor", "HEAD", tag])).ok) {
+      say(`Catervas ${release.version} is built in a second folder first. Catervas runs meanwhile, and you can go on with your work.`);
+      steps.onPhase?.("installing", release.version);
+      told = true;
+      second.ready = await prepare(install.root, tag, run);
+      if (!second.ready) say(`\nThe second folder did not work, so Catervas stops now and is built in its own folder.\n`);
+    }
     const moved = await git(install.root, ["merge", "--ff-only", "--quiet", tag]);
     if (!moved.ok) {
       say(`This copy of Catervas holds changes that release ${release.version} does not have, so it was left as it is: ${moved.out}`);
@@ -131,7 +175,7 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
   const startWords = install.kind === "clone" ? `cd ${install.root} && scripts/start.sh` : "catervas start";
   // The Catervas that is started is the code on the disk, not this process, which still holds the old code.
   const entry = install.kind === "clone" ? "packages/cli/dist/main.js" : steps.self;
-  const build = () => run("bash", ["scripts/build.sh"], install.root);
+  const build = (more: string[] = []) => run("bash", ["scripts/build.sh", ...more], install.root);
 
   /** Go back to the version from before, and start it if Catervas ran. The files had no changes of the person. */
   const goBack = async (why: string): Promise<false> => {
@@ -145,8 +189,9 @@ export async function update(steps: UpdateSteps): Promise<boolean> {
     return false;
   };
 
-  steps.onPhase?.("installing", release.version);
-  const built = install.kind === "clone" ? await build() : await run("npm", ["install", "-g", release.packageUrl!], install.root);
+  if (!told) steps.onPhase?.("installing", release.version);
+  const move = second.ready ? ["--prepared", secondFolder(install.root)] : [];
+  const built = install.kind === "clone" ? await build(move) : await run("npm", ["install", "-g", release.packageUrl!], install.root);
   if (built !== 0) {
     if (install.kind === "clone") return goBack(`Catervas could not install ${release.version} on this computer.`);
     say(`\nThe update to ${release.version} did not finish, and Catervas is stopped. Read the lines above for the reason, then run: catervas update`);

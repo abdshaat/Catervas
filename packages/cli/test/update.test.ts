@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Install, Release } from "@catervas/daemon";
-import { update, type UpdateSteps } from "../src/update.js";
+import { secondFolder, update, type UpdateSteps } from "../src/update.js";
 
 /** Git as a person with no settings of their own would run it, so the owner's settings change nothing here. */
 function git(folder: string, ...args: string[]): string {
@@ -90,12 +90,67 @@ describe("catervas update, in a copy of the repository", () => {
     expect(said.at(-1)).toBe(`Start it with: cd ${copy} && scripts/start.sh`);
   });
 
-  it("stops a running Catervas first and starts the new one afterwards", async () => {
-    const { given, said, ran, start } = steps();
+  it("builds the release in a second folder while Catervas runs, then stops it, moves the build and starts the new one", async () => {
+    const second = secondFolder(copy);
+    const did: string[] = [];
+    const { given, said, start } = steps({
+      stop: async () => (did.push(`stop (${versionOf(copy)})`), true),
+      run: async (program, args, cwd) => {
+        did.push(`${[program === process.execPath ? "node" : program, ...args].join(" ")} in ${path.basename(cwd)} (${versionOf(cwd)}, Catervas has ${versionOf(copy)})`);
+        return 0;
+      },
+    });
+    start();
+    expect(await update(given)).toBe(true);
+    expect(did).toEqual([
+      "nice -n 10 bash scripts/build.sh in .copy-update (0.1.3, Catervas has 0.1.2)",
+      "stop (0.1.3)",
+      `bash scripts/build.sh --prepared ${second} in copy (0.1.3, Catervas has 0.1.3)`,
+      "node packages/cli/dist/main.js start --no-open --or-stop in copy (0.1.3, Catervas has 0.1.3)",
+    ]);
+    expect(said.at(-1)).toBe("Reload the dashboard in your browser to see the new version.");
+    expect(fs.existsSync(second)).toBe(false);
+    expect(git(copy, "worktree", "list").split("\n")).toHaveLength(1);
+  });
+
+  it("does not start a Catervas that the person stopped while the release was built", async () => {
+    const { given, said, ran, start } = steps({ run: async (program, args) => (ran.push([program, ...args].join(" ")), (on = false), 0) });
+    let on = true;
+    start();
+    expect(await update({ ...given, running: () => on })).toBe(true);
+    expect(ran).toEqual(["nice -n 10 bash scripts/build.sh", `bash scripts/build.sh --prepared ${secondFolder(copy)}`]);
+    expect(said.at(-1)).toBe(`Start it with: cd ${copy} && scripts/start.sh`);
+  });
+
+  it("builds in its own folder, as before, when the second folder does not work", async () => {
+    const own = ["stop", "bash scripts/build.sh", "node packages/cli/dist/main.js start --no-open --or-stop"];
+    const failing = steps();
+    failing.start();
+    const run = failing.given.run!;
+    expect(await update({ ...failing.given, run: async (program, args, cwd) => ((await run(program, args, cwd)), program === "nice" ? 1 : 0) })).toBe(true);
+    expect(failing.ran).toEqual(["nice -n 10 bash scripts/build.sh", ...own]);
+    expect(fs.existsSync(secondFolder(copy))).toBe(false);
+    expect(versionOf(copy)).toBe("0.1.3");
+  });
+
+  it("never touches a folder of the person with the name of the second folder", async () => {
+    fs.mkdirSync(secondFolder(copy));
+    fs.writeFileSync(path.join(secondFolder(copy), "mine.txt"), "mine");
+    const { given, ran, start } = steps();
     start();
     expect(await update(given)).toBe(true);
     expect(ran).toEqual(["stop", "bash scripts/build.sh", "node packages/cli/dist/main.js start --no-open --or-stop"]);
-    expect(said.at(-1)).toBe("Reload the dashboard in your browser to see the new version.");
+    expect(fs.readFileSync(path.join(secondFolder(copy), "mine.txt"), "utf8")).toBe("mine");
+  });
+
+  it("takes the second folder away that an update left when it was ended in the middle", async () => {
+    git(copy, "worktree", "add", "-q", "--detach", secondFolder(copy), "HEAD");
+    fs.writeFileSync(path.join(secondFolder(copy), "left.txt"), "left");
+    const { given, ran, start } = steps();
+    start();
+    expect(await update(given)).toBe(true);
+    expect(ran[0]).toBe("nice -n 10 bash scripts/build.sh");
+    expect(fs.existsSync(secondFolder(copy))).toBe(false);
   });
 
   it("does nothing when the newest release already runs, or when there is no release yet", async () => {
@@ -131,7 +186,8 @@ describe("catervas update, in a copy of the repository", () => {
     fs.writeFileSync(path.join(copy, "mine.txt"), "mine");
     git(copy, "add", "mine.txt");
     git(copy, "commit", "-q", "-m", "Mine");
-    const { given, said, ran } = steps();
+    const { given, said, ran, start } = steps();
+    start();
     expect(await update(given)).toBe(false);
     expect(said.at(-1)).toMatch(/holds changes that release 0\.1\.3 does not have/);
     expect(ran).toEqual([]);
@@ -142,7 +198,8 @@ describe("catervas update, in a copy of the repository", () => {
     const ran: string[] = [];
     let builds = 0;
     const { given, said, start } = steps({
-      run: async (_program, args) => {
+      run: async (program, args) => {
+        if (program === "nice") return 1;
         ran.push(`${args.join(" ")} (${versionOf(copy)})`);
         return args[0] === "scripts/build.sh" && ++builds === 1 ? 1 : 0;
       },
@@ -164,15 +221,15 @@ describe("catervas update, in a copy of the repository", () => {
     const { given, said, start } = steps({
       proven: async () => works,
       returnData: async () => void did.push("return"),
-      run: async (_program, args) => {
-        did.push(`${args.join(" ")} (${versionOf(copy)})`);
+      run: async (program, args) => {
+        if (program !== "nice") did.push(`${args.join(" ")} (${versionOf(copy)})`);
         return args[1] === "start" && ++starts === 1 ? code : 0;
       },
     });
     start();
     expect(await update(given)).toBe(false);
     expect(did).toEqual([
-      "scripts/build.sh (0.1.3)",
+      `scripts/build.sh --prepared ${secondFolder(copy)} (0.1.3)`,
       "packages/cli/dist/main.js start --no-open --or-stop (0.1.3)",
       "return",
       "scripts/build.sh (0.1.2)",

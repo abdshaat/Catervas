@@ -133,3 +133,51 @@ describe.runIf(LINUX)("the tools that Catervas is built with", () => {
     expect(said).not.toContain("corepack.cjs");
   });
 });
+
+describe.runIf(LINUX)("a build that an update made in a second folder", () => {
+  const PARTS = ["runner/dist/runner.bundle.cjs", "cli/dist/main.js", "daemon/dist/main.js", "web/dist/index.html"];
+  let second: string;
+  const write = (folder: string, name: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });
+    fs.writeFileSync(path.join(folder, name), text);
+  };
+  const take = (...args: string[]) => {
+    const result = spawnSync("/bin/bash", [path.join(dir, "scripts", "build.sh"), ...args], { env: { PATH: bin, HOME: dir }, encoding: "utf8", input: "" });
+    return { code: result.status, pnpm: fs.readFileSync(path.join(dir, "pnpm.log"), "utf8").trim().split("\n") };
+  };
+  const mainOf = () => fs.readFileSync(path.join(dir, "packages", "cli", "dist", "main.js"), "utf8");
+
+  beforeEach(() => {
+    for (const name of ["mv", "basename"]) fs.symlinkSync(["/usr/bin", "/bin"].map((each) => path.join(each, name)).find((each) => fs.existsSync(each))!, path.join(bin, name));
+    fs.mkdirSync(path.join(dir, "node_modules"));
+    write(dir, "scripts/build-key.mjs", 'console.log(process.argv[2] === "build" ? "these files" : "these parts");');
+    // The stand-in "builds" every part.
+    program("pnpm", `#!/bin/sh\necho "$1" >> "${path.join(dir, "pnpm.log")}"\nif [ "$1" = clean ]; then rm -rf packages/*/dist; fi\nif [ "$1" = build ]; then for part in ${PARTS.join(" ")}; do /bin/mkdir -p "$(dirname "packages/$part")"; echo built here > "packages/$part"; done; fi\n`);
+    second = path.join(dir, "second");
+    for (const part of PARTS) {
+      write(dir, `packages/${part.split("/")[0]}/package.json`, "{}");
+      write(dir, `packages/${part}`, "old");
+      write(second, `packages/${part}`, "built before");
+    }
+    write(second, "packages/gone/dist/main.js", "of a part that this release does not have");
+    write(second, "node_modules/.catervas-build", "these files\n");
+  });
+
+  it("is moved here, and nothing is built again", () => {
+    expect(take("--prepared", second)).toEqual({ code: 0, pnpm: ["install", "clean"] });
+    for (const part of PARTS) expect(fs.readFileSync(path.join(dir, "packages", part), "utf8")).toBe("built before");
+    expect(fs.existsSync(path.join(dir, "packages", "gone"))).toBe(false);
+    expect(fs.readFileSync(path.join(dir, "node_modules", ".catervas-build"), "utf8")).toBe("these files\n");
+  });
+
+  it.each([
+    ["was made from other files", () => write(second, "node_modules/.catervas-build", "other files\n")],
+    ["is not finished", () => fs.rmSync(path.join(second, "node_modules", ".catervas-build"))],
+    ["misses a part", () => fs.rmSync(path.join(second, "packages", "web", "dist", "index.html"))],
+    ["is gone", () => fs.rmSync(second, { recursive: true })],
+  ])("is left alone when it %s, and Catervas is built as before", (_what, change) => {
+    change();
+    expect(take("--prepared", second)).toEqual({ code: 0, pnpm: ["install", "clean", "build"] });
+    expect(mainOf()).toBe("built here\n");
+  });
+});
