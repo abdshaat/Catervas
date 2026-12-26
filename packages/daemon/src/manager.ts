@@ -6009,6 +6009,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   private mayGo(spec: AgentSpec, sessionId: string): boolean {
+    // A message on its way leaves no mark in the conversation until the agent's program takes it.
+    if (this.delivering.has(`${spec.id}/${sessionId}`)) return false;
     const requests = this.store.threadRequests(spec.id, sessionId);
     if (requests.some(requestIsOpen)) return false;
     const state = this.threads.stateOf(spec.id, sessionId, requests);
@@ -6035,16 +6037,32 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return all;
   }
 
-  /** Delete an old conversation, a long one in parts, so that nobody waits for it. Refused when somebody used it meanwhile. */
-  async deleteOldConversation({ agentId, sessionId, lastActiveAt }: OldConversation): Promise<void> {
+  /**
+   * Delete an old conversation, a long one in parts, and give way after each part and after the conversation, so that
+   * nobody waits for it. Refused when somebody used it meanwhile, which is looked at again before each part.
+   */
+  async deleteOldConversation(old: OldConversation): Promise<void> {
+    const giveWay = () => new Promise((resolve) => setImmediate(resolve));
+    while (this.stillOld(old)) {
+      if (this.store.deleteSomeEvents(old.agentId, old.sessionId, 1_000) === 1_000) {
+        await giveWay();
+        continue;
+      }
+      await this.deleteSession(old.agentId, old.sessionId);
+      await giveWay();
+      return;
+    }
+  }
+
+  /** Whether an old conversation is still there. Throws when somebody used it meanwhile. */
+  private stillOld({ agentId, sessionId, lastActiveAt }: OldConversation): boolean {
     const record = this.store.getAgent(agentId);
-    const session = this.store.listSessions(agentId).find((each) => each.id === sessionId);
-    if (!record || !session) return;
-    if ((session.lastActiveAt ?? session.createdAt) !== lastActiveAt || !this.mayGo(record.spec, sessionId)) {
+    const session = this.store.getSession(agentId, sessionId);
+    if (!record || !session) return false;
+    if ((this.store.lastActiveAt(agentId, sessionId) ?? session.createdAt) !== lastActiveAt || !this.mayGo(record.spec, sessionId)) {
       throw new CatervasError(409, "Somebody used this conversation in the meantime, so it stays.");
     }
-    while (this.store.deleteSomeEvents(agentId, sessionId, 1_000) === 1_000) await new Promise((resolve) => setImmediate(resolve));
-    await this.deleteSession(agentId, sessionId);
+    return true;
   }
 
   /** Give the room of deleted rows back to the disk, in small steps. Answers how many bytes stay free in the database. */

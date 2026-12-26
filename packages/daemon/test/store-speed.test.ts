@@ -64,8 +64,10 @@ describe("the database of an installed Catervas", () => {
     agents.lastPromptAuthor("a", "s");
     agents.userMessageAfter("a", "s", 0);
     agents.hasUserMessage("a", "s");
+    // 26 December 2026: each deletion of a conversation read every event of its agent.
+    agents.deleteSession("a", "s");
     const ofOneConversation = [...new Set(asked)].filter((sql) => /FROM events\b/.test(sql) && /session_id = \?/.test(sql));
-    expect(ofOneConversation.length).toBeGreaterThanOrEqual(8);
+    expect(ofOneConversation.length).toBeGreaterThanOrEqual(9);
     for (const sql of ofOneConversation) {
       const values = Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => 1);
       const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...values) as { detail: string }[]).map((row) => row.detail).join(" ");

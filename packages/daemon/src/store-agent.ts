@@ -332,6 +332,12 @@ export class AgentData {
     ).map(toSession);
   }
 
+  /** When a message was last sent or a reply last ended in a conversation, or null when that never happened. */
+  lastActiveAt(agentId: string, id: string): number | null {
+    const row = this.db.prepare(`SELECT last_active_at AS at FROM session_activity WHERE agent_id = ? AND session_id = ?`).get(agentId, id) as { at: number } | undefined;
+    return row?.at ?? null;
+  }
+
   setSessionTitle(agentId: string, id: string, title: string): void {
     this.db
       .prepare(`UPDATE sessions SET title = ? WHERE agent_id = ? AND id = ?`)
@@ -374,7 +380,7 @@ export class AgentData {
     this.db.transaction(() => {
       // Keep the highest number used, so that new events never reuse a deleted one's.
       this.db.prepare(`UPDATE agents SET seq_floor = ? WHERE id = ?`).run(this.maxSeq(agentId), agentId);
-      this.db.prepare(`DELETE FROM events WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
+      this.db.prepare(`DELETE FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM sessions WHERE agent_id = ? AND id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM interrupted_turns WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM session_activity WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
