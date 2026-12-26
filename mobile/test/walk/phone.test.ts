@@ -52,6 +52,8 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   phone?.wakeful(false);
+  // Lets go of the reads that the last phone still planned. The tests that count reads would count those too.
+  phone?.show(null);
   phone = make();
   await phone.begin();
   if (!kept.account) {
