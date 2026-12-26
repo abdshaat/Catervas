@@ -6983,15 +6983,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // of millions of events, so this ends after a time that no real journal needs.
       const until = Date.now() + JOURNAL_MS;
       this.store.saveTogether(() => {
-        for (const line of linesOf(bytes)) {
-          if (Date.now() > until) {
-            console.warn(`catervas: the last events of ${record.spec.name} are too many, so the rest is left out.`);
-            break;
-          }
-          const stored = eventOfLine(line);
-          // What the runner had already sent is in the history, perhaps under a
-          // number further on than the one it would be given now.
-          if (!stored || stored.seq <= this.runnerSeq(agentId) || stored.seq > this.runnerSeq(agentId) + JOURNAL_EVENTS) continue;
+        const tooLate = () => {
+          if (Date.now() <= until) return false;
+          console.warn(`catervas: the last events of ${record.spec.name} are too many, so the rest is left out.`);
+          return true;
+        };
+        for (const stored of missingEvents(bytes, () => this.runnerSeq(agentId), tooLate)) {
           try {
             this.ingest(record, stored);
           } catch (error) {
@@ -7106,7 +7103,7 @@ const JOURNAL_EVENTS = 10_000_000;
 const JOURNAL_MS = 5_000;
 
 /** The lines of a file that hold something, one at a time, so that a file of nothing but line ends costs no memory. */
-function* linesOf(bytes: Buffer | null): Generator<string> {
+function* linesOf(bytes: Buffer | null): Generator<Buffer> {
   for (let from = 0; bytes !== null && from < bytes.length; ) {
     if (bytes[from] === 10) {
       from += 1;
@@ -7114,10 +7111,43 @@ function* linesOf(bytes: Buffer | null): Generator<string> {
     }
     const next = bytes.indexOf(10, from);
     const end = next === -1 ? bytes.length : next;
-    yield bytes.toString("utf8", from, end);
+    yield bytes.subarray(from, end);
     from = end + 1;
   }
 }
+
+/**
+ * The events of a runner's journal that are not in the history. `saved` gives the number of the last event there. Nearly
+ * every event of a long journal is saved already, so for those only the number at the start of the line is read, and
+ * `saved` is asked again only after an event was given, because nothing else changes its answer meanwhile.
+ */
+export function* missingEvents(bytes: Buffer | null, saved: () => number, tooLate: () => boolean): Generator<StoredEvent> {
+  let last = saved();
+  for (const line of linesOf(bytes)) {
+    if (tooLate()) return;
+    // What the runner had already sent is in the history, perhaps under a
+    // number further on than the one it would be given now.
+    const number = numberOfLine(line);
+    if (number !== null && number <= last) continue;
+    const stored = eventOfLine(line.toString("utf8"));
+    if (!stored || stored.seq <= last || stored.seq > last + JOURNAL_EVENTS) continue;
+    yield stored;
+    last = saved();
+  }
+}
+
+/** The number of an event, from the start of its line as a runner writes it. Null for any other line, which is read whole. */
+function numberOfLine(line: Buffer): number | null {
+  for (let at = 0; at < NUMBER_FIRST.length; at++) if (line[at] !== NUMBER_FIRST[at]) return null;
+  let number = 0;
+  for (let at = NUMBER_FIRST.length; at < line.length; at++) {
+    const digit = line[at]! - 48;
+    if (digit >= 0 && digit <= 9) number = number * 10 + digit;
+    else return line[at] === 44 && at > NUMBER_FIRST.length ? number : null;
+  }
+  return null;
+}
+const NUMBER_FIRST = Buffer.from('{"seq":');
 
 /** An event of a runner's journal, or null for a line that is none, such as a last one the runner died while writing. */
 function eventOfLine(line: string): StoredEvent | null {
