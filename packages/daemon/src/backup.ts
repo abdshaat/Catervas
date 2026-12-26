@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 import { DB_NAME, daemonPaths, dbFile } from "@catervas/core";
 import { UnsafePlace, listAgentFolder, openAgentFile } from "@catervas/core/agent-files";
 import { systemKeyStore } from "./keychain.js";
@@ -20,6 +21,11 @@ import { systemKeyStore } from "./keychain.js";
  *
  * A backup can hold many gigabytes, and Catervas makes it while people and agents work. So no step here may hold the
  * process for long: on 22 December 2026 a copy of 51 GB in one piece stopped a whole Catervas for 15 minutes.
+ *
+ * A file whose bytes are the same as in the newest backup is not stored again: it gets a second name in the new backup
+ * (a hard link). Each backup stays whole on its own, whichever other is deleted. Only two backups ever share a file,
+ * never a backup and what Catervas or an agent works on. So nothing may write to a file inside a finished backup, and a
+ * restore copies. The bytes are compared, because size and time do not tell: npm gives every file the same time.
  */
 export interface BackupInfo {
   name: string;
@@ -83,6 +89,8 @@ const SPARE = 1_000_000_000;
 const AT_ONCE = 3;
 /** What a file costs beside its bytes, so that the bar also moves evenly through many small files. */
 const FILE_COST = 32_768;
+/** Files are compared in parts of this size. */
+const COMPARED_PART = 1024 * 1024;
 /** The database is written to the disk in parts of this size, so that its end does not wait for all of it. */
 const DATABASE_PART = 64 * 1024 * 1024;
 
@@ -106,23 +114,33 @@ function codeOf(error: unknown): string | undefined {
 
 /**
  * One file, folder or link to copy. `rel` is its place in an agent's home, or null anywhere else. `root` is the folder
- * it is in that an agent can change while the backup is made, or null.
+ * it is in that an agent can change while the backup is made, or null. `earlier` is its place in the newest backup, or
+ * null where that has no such folder.
  */
 interface Part {
   from: string;
   to: string;
   rel: string | null;
   root: string | null;
+  earlier: string | null;
 }
 
 /** The files and folders of a backup, apart from the database. */
-async function partsOf(home: string, dir: string): Promise<Part[]> {
-  const parts: Part[] = WHOLE.map((entry) => ({ from: path.join(home, entry), to: path.join(dir, entry), rel: null, root: null }));
+async function partsOf(home: string, dir: string, last: string | null): Promise<Part[]> {
+  const before = (...place: string[]) => (last === null ? null : path.join(last, ...place));
+  const parts: Part[] = WHOLE.map((entry) => ({
+    from: path.join(home, entry),
+    to: path.join(dir, entry),
+    rel: null,
+    root: null,
+    // Every backup has its own copy of the saved keys, because all of them together are only a few KB.
+    earlier: entry.startsWith("vault.") ? null : before(entry),
+  }));
   const agents = path.join(home, "agents");
   for (const agentId of await fs.promises.readdir(agents).catch(() => [])) {
     for (const part of PER_AGENT) {
       const from = path.join(agents, agentId, part);
-      parts.push({ from, to: path.join(dir, "agents", agentId, part), rel: part === "home" ? "" : null, root: from });
+      parts.push({ from, to: path.join(dir, "agents", agentId, part), rel: part === "home" ? "" : null, root: from, earlier: before("agents", agentId, part) });
     }
   }
   return parts;
@@ -153,14 +171,59 @@ async function walk(parts: Part[], visitor: Visitor, signal?: AbortSignal): Prom
   }
 }
 
+const readPart = promisify(fs.read);
+
+/** Whether two open files hold the same `size` bytes and no more. It ends at the first part that differs. */
+async function sameBytes(one: number, other: number, size: number): Promise<boolean> {
+  // One byte more than there was, to see that a file grew meanwhile.
+  const length = Math.min(size + 1, COMPARED_PART);
+  const [mine, its] = [Buffer.allocUnsafe(length), Buffer.allocUnsafe(length)];
+  for (let at = 0; ; at += length) {
+    const [read, itsRead] = await Promise.all([readPart(one, mine, 0, length, at), readPart(other, its, 0, length, at)]);
+    if (read.bytesRead !== itsRead.bytesRead || !mine.subarray(0, read.bytesRead).equals(its.subarray(0, read.bytesRead))) return false;
+    if (read.bytesRead < length) return at + read.bytesRead === size;
+  }
+}
+
 /**
- * Copy a file. One that an agent can change is opened first and then copied from that opening, so that a link the agent
- * puts there meanwhile does not bring a file of this computer into the backup, and with it later into the agent's folder.
+ * Give the file of an earlier backup a second name, when it holds the same as the file to copy. Answers whether it did.
+ * Any problem here means a copy, as in the first backup.
  */
-async function copyPart({ from, to, root }: Part): Promise<void> {
+async function shareEarlier({ from, to, earlier }: Part, opened: number | null, links: { work: boolean }): Promise<boolean> {
+  if (earlier === null || !links.work) return false;
+  let mine: number | null = null;
+  let its: number | null = null;
+  try {
+    its = fs.openSync(earlier, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    mine = opened ?? fs.openSync(from, "r");
+    const [there, now] = [fs.fstatSync(its), fs.fstatSync(mine)];
+    // A person can have moved a file out of a backup by hand. What is in use is never shared.
+    if (!there.isFile() || there.size !== now.size || there.mode !== now.mode || (there.ino === now.ino && there.dev === now.dev)) return false;
+    if (!(await sameBytes(mine, its, now.size))) return false;
+    // A disk that knows no second names refuses every one, so the other files are not compared for nothing.
+    links.work = false;
+    fs.linkSync(earlier, to);
+    links.work = true;
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (its !== null) fs.closeSync(its);
+    if (mine !== null && opened === null) fs.closeSync(mine);
+  }
+}
+
+/**
+ * Copy a file, or share it with the newest backup. One that an agent can change is opened first and then read from that
+ * opening, so that a link the agent puts there meanwhile does not bring a file of this computer into the backup, and
+ * with it later into the agent's folder.
+ */
+async function copyPart(part: Part, links: { work: boolean }): Promise<void> {
+  const { from, to, root } = part;
   const opened = root === null ? null : openAgentFile(root, from);
   if (root !== null && opened === null) throw Object.assign(new Error(`${from} is gone.`), { code: "ENOENT" });
   try {
+    if (await shareEarlier(part, opened, links)) return;
     // Where the disk can, the copy shares its room with the file until one of them changes.
     const source = opened !== null && process.platform === "linux" ? `/proc/self/fd/${opened}` : from;
     await fs.promises.copyFile(source, to, fs.constants.COPYFILE_FICLONE);
@@ -180,7 +243,9 @@ async function visit(part: Part, visitor: Visitor): Promise<Part[]> {
       const entries = part.root === null ? await fs.promises.readdir(part.from) : listAgentFolder(part.root, part.from).map((entry) => entry.name);
       await visitor.folder(part, stat.mode);
       const inside = part.rel === null ? () => null : (entry: string) => (part.rel ? `${part.rel}/${entry}` : entry);
-      return entries.map((entry) => ({ from: path.join(part.from, entry), to: path.join(part.to, entry), rel: inside(entry), root: part.root }));
+      // Only a real folder: a link there can lead to what an agent works on.
+      const earlier = part.earlier !== null && (await fs.promises.lstat(part.earlier).catch(() => null))?.isDirectory() ? part.earlier : null;
+      return entries.map((entry) => ({ from: path.join(part.from, entry), to: path.join(part.to, entry), rel: inside(entry), root: part.root, earlier: earlier && path.join(earlier, entry) }));
     }
   } catch (error) {
     const code = codeOf(error);
@@ -307,7 +372,9 @@ export async function createBackup(home: string, key?: Buffer, options: BackupOp
   for (let count = 2; own.has(dir); count++) dir = path.join(backupsDir(home), `${UNFINISHED}${stamp}-${count}-${process.pid}`);
   own.add(dir);
   try {
-    const parts = await partsOf(home, dir);
+    const newest = listBackups(home)[0];
+    const parts = await partsOf(home, dir, newest === undefined ? null : path.join(backupsDir(home), newest.name));
+    const links = { work: true };
     const database = (await fs.promises.stat(daemonPaths(home).db)).size;
     const progress: BackupProgress = { stage: "counting", done: 0, files: 0, totalFiles: 0, bytes: 0, totalBytes: database };
     const say = () => onProgress?.({ ...progress });
@@ -353,7 +420,7 @@ export async function createBackup(home: string, key?: Buffer, options: BackupOp
       link: async ({ from, to }) => fs.promises.symlink(await fs.promises.readlink(from), to),
       unread: () => void (unread += 1),
       file: async (part, bytes) => {
-        await copyPart(part);
+        await copyPart(part, links);
         written += bytes;
         progress.files += 1;
         progress.bytes += bytes;
