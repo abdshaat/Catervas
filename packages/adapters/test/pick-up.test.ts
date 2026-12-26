@@ -128,9 +128,11 @@ describe("the title of a conversation of Codex", () => {
   ] as const)("is learned from a load that plays back %s", async (_, history, then) => {
     const { connection, ways, events, again } = program("codex", { history: [...history] });
     await connection.start();
-    await connection.loadSession("s1", "/tmp", {});
+    const { ownTitle } = await connection.loadSession("s1", "/tmp", {});
     expect(ways()).toEqual(["load"]);
-    expect(events.filter((event) => event.own)).toHaveLength(then === "resume" ? 1 : 0);
+    // Catervas learns it from the answer. An event of a load comes before Catervas knows which thread it is about.
+    expect(ownTitle).toBe(then === "resume" ? true : undefined);
+    expect(events.filter((event) => event.own)).toEqual([]);
     await again();
     expect(ways()).toEqual([then]);
   });

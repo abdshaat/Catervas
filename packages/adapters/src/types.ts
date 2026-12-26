@@ -336,7 +336,7 @@ export interface HarnessConnection {
     force?: readonly string[],
     /** Whether Catervas saved a title of the harness's own making for it, a `title.update` with `own`. */
     titled?: boolean,
-  ): Promise<{ sessionId: string; options: HarnessOption[] }>;
+  ): Promise<{ sessionId: string; options: HarnessOption[]; /** Whether it has such a title, and Catervas did not say so. */ ownTitle?: true }>;
   /** Change one option in an open conversation, from its next message on. */
   setOption(sessionId: string, configId: string, value: string): Promise<HarnessOption[]>;
   /** Resolves when the turn has ended, however it ended. */

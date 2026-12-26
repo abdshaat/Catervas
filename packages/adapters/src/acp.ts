@@ -389,7 +389,9 @@ export class AcpConnection implements HarnessConnection {
    * restarted. While it loads, the harness plays the whole conversation back;
    * that is already in the agent's history, so it is not recorded a second time.
    * Where nothing is lost without the playback, the harness is asked for none.
-   * `titled` says that Catervas saved a title of the program's own making for it.
+   * `titled` says that Catervas knows of a title of the program's own making for it. The answer's `ownTitle` tells
+   * Catervas of one that it did not know of. An event sent during the load could not: it comes before Catervas knows
+   * which of its threads this is.
    */
   async loadSession(
     sessionId: string,
@@ -398,7 +400,7 @@ export class AcpConnection implements HarnessConnection {
     conversation?: string,
     force: readonly string[] = [],
     titled = false,
-  ): Promise<{ sessionId: string; options: HarnessOption[] }> {
+  ): Promise<{ sessionId: string; options: HarnessOption[]; ownTitle?: true }> {
     if (titled) this.titled.add(sessionId);
     if (!this.canLoad) throw new HarnessRefusal("This harness cannot pick a conversation up again.");
     await this.goingToClose.get(sessionId)?.catch(() => undefined);
@@ -431,6 +433,7 @@ export class AcpConnection implements HarnessConnection {
     return {
       sessionId,
       options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings, force)),
+      ...(!titled && this.titled.has(sessionId) && { ownTitle: true as const }),
     };
   }
 
@@ -460,9 +463,7 @@ export class AcpConnection implements HarnessConnection {
     if (title === undefined) return;
     this.playedTitle.delete(sessionId);
     const first = update.sessionUpdate === "user_message_chunk" ? contentText(update.content) : null;
-    if (first === null || repeats(title, first)) return;
-    this.titled.add(sessionId);
-    this.emit(sessionId, { type: "title.update", title, own: true });
+    if (first !== null && !repeats(title, first)) this.titled.add(sessionId);
   }
 
   /** Apply the same Gemini restriction to new, restored and asynchronously updated model lists. */
