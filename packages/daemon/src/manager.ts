@@ -94,9 +94,7 @@ import {
   type UpdateAgentInput,
   type UpdateGroupInput,
   daemonPaths,
-  conversationOverview,
   type ConversationOverview,
-  writesNotion,
   type ActivityPage,
   type WorkspaceActivity,
 } from "@catervas/core";
@@ -112,6 +110,7 @@ import { fewAtOnce } from "./asker.js";
 import { afterCommand, pullRequestsIn, pullsOf, RemoteCommands, samePull, type PullRequestMark } from "./remote.js";
 import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
+import { KeptOverviews } from "./kept-overviews.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
 import { WorkspaceItems } from "./items.js";
 import { formerConnections } from "./former-connections.js";
@@ -575,6 +574,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly locks = new Map<string, Promise<unknown>>();
   /** Conversations being picked up again right now, so that two messages do not both try. */
   private readonly resuming = new Map<string, Promise<SessionRecord>>();
+  private readonly overviews: KeptOverviews;
   /** Questions to GitHub about a conversation's pull request that are under way, by "<agent id> <conversation id>". */
   private readonly pullRequestChecks = new Map<string, Promise<void>>();
   /** At most ten questions to GitHub about pull requests at the same time. */
@@ -646,6 +646,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   constructor(options: ManagerOptions) {
     super();
     this.store = options.store;
+    this.overviews = new KeptOverviews(this.store);
     this.limitResumes = new LimitResumes(this.store);
     this.people = new People(options.store);
     this.rights = new Rights(options.store);
@@ -1325,9 +1326,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   overview(agentId: string, sessionId: string): ConversationOverview {
     this.record(agentId);
-    // Only a connector's tool that writes can name a Notion page, so only those answers are read.
-    const events = this.store.overviewEvents(agentId, sessionId, writesNotion);
-    return conversationOverview(events);
+    return this.overviews.read(agentId, sessionId);
   }
 
   /** The number of the agent's newest event, or 0 when it has none. */
