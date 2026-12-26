@@ -1,4 +1,4 @@
-import { pageTrail } from "./pageTree";
+import { pagesById, pageTrail } from "./pageTree";
 import { itemLabel, type WorkspaceItemSummary } from "./workspaceItems";
 
 /*
@@ -21,8 +21,9 @@ export interface ItemHit {
 }
 
 export function itemHits(workspace: string, items: WorkspaceItemSummary[]): ItemHit[] {
+  const byId = pagesById(items);
   return items.map((item) => {
-    const parents = pageTrail(items, item.id).map((page) => page.name);
+    const parents = pageTrail(items, item.id, byId).map((page) => page.name);
     const kind = item.kind === "page" ? "" : itemLabel(item);
     return {
       itemId: item.id,

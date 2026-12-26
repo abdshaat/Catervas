@@ -81,9 +81,14 @@ export function visibleRows(tree: PageNode[], isOpen: (id: string) => boolean): 
   return out;
 }
 
-/** The pages a page sits inside, from the top down, not including itself. An unknown page gives an empty list. */
-export function pageTrail(items: WorkspaceItemSummary[], pageId: string): PageSummary[] {
-  const byId = new Map(pagesOf(items).map((page) => [page.id, page]));
+/** The pages among a workspace's items, by their ids. */
+export const pagesById = (items: WorkspaceItemSummary[]): Map<string, PageSummary> => new Map(pagesOf(items).map((page) => [page.id, page]));
+
+/**
+ * The pages a page sits inside, from the top down, not including itself. An unknown page gives an empty list. Whoever
+ * asks for many pages of one list gives `byId`, so that it is made once and not once for each page.
+ */
+export function pageTrail(items: WorkspaceItemSummary[], pageId: string, byId = pagesById(items)): PageSummary[] {
   const trail: PageSummary[] = [];
   const seen = new Set([pageId]);
   let at = byId.get(pageId);

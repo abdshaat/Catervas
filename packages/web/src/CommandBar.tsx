@@ -32,6 +32,9 @@ interface Entry {
 
 const SECTIONS: Entry["section"][] = ["Agents", "Go to", "Workspaces", "Artifacts", "Threads", "Actions"];
 
+/** How long a closed bar keeps its list: a little longer than its way out in styles.css. */
+const LEAVE_MS = 200;
+
 /** The command bar: type to go to any screen, agent, workspace or page, or to start and stop agents. */
 export function CommandBar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -79,8 +82,19 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
     } else if (!open && element.open) element.close();
   }, [open]);
 
+  // A closed bar lists nothing. A workspace can hold thousands of entries, and each change in Catervas worked them all
+  // out again for a bar nobody saw. The list stays until the bar has faded out, so that it does not shrink on its way.
+  const [gone, setGone] = useState(!open);
+  useEffect(() => {
+    if (open) return setGone(false);
+    const timer = setTimeout(() => setGone(true), LEAVE_MS);
+    return () => clearTimeout(timer);
+  }, [open]);
+  const empty = gone && !open;
+
   const entries = useMemo<Entry[]>(() => {
     const list: Entry[] = [];
+    if (empty) return list;
     // Inside a workspace only its own agents and its own artifacts are searched; another workspace's never show.
     const shownAgents = space === null ? state.agents : agentsOn(space, state.agents, state.groups);
     const shownGroups = scope.kind === "all" ? state.groups : state.groups.filter((group) => group.id === here);
@@ -334,7 +348,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       run: () => setThemeChoice(dark ? "light" : "dark"),
     });
     return list;
-  }, [state.agents, state.groups, state.threads, theme, scope.kind, here, space, pageHits, query]);
+  }, [empty, state.agents, state.groups, state.threads, theme, scope.kind, here, space, pageHits, query]);
 
   const searching = query.trim() !== "";
   const shown = entries.filter((entry) => (searching ? matchesQuery(entry, query) : !entry.onlyWhenSearching));
