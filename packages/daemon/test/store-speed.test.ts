@@ -64,14 +64,41 @@ describe("the database of an installed Catervas", () => {
     agents.lastPromptAuthor("a", "s");
     agents.userMessageAfter("a", "s", 0);
     agents.hasUserMessage("a", "s");
+    // 26 December 2026: each deletion of a conversation read every event of its agent.
+    agents.deleteSession("a", "s");
     const ofOneConversation = [...new Set(asked)].filter((sql) => /FROM events\b/.test(sql) && /session_id = \?/.test(sql));
-    expect(ofOneConversation.length).toBeGreaterThanOrEqual(8);
+    expect(ofOneConversation.length).toBeGreaterThanOrEqual(9);
     for (const sql of ofOneConversation) {
       const values = Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => 1);
       const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...values) as { detail: string }[]).map((row) => row.detail).join(" ");
       expect(plan, sql).toMatch(/events_session/);
       expect(plan, sql).not.toContain("PRIMARY KEY");
     }
+    db.close();
+  });
+
+  it("deletes the same rows by the conversation's index as without it, in many random histories", () => {
+    const at = file();
+    new Store(at).close();
+    const db = openSqliteFile(at);
+    db.exec("PRAGMA foreign_keys = OFF; CREATE TEMP TABLE expected AS SELECT * FROM events");
+    const agents = new AgentData(db);
+    let seed = 7;
+    const any = (below: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % below;
+    const add = db.prepare("INSERT OR IGNORE INTO events (agent_id, seq, session_id, ts, type, payload) VALUES (?, ?, ?, 0, ?, '{}')");
+    const rows = (table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY agent_id, seq`).all();
+    for (let round = 0; round < 60; round++) {
+      // Events of two agents and of no conversation, with the same conversation ids in both agents.
+      db.transaction(() => {
+        for (let each = 0; each < any(200); each++) add.run(`a${any(2)}`, any(5_000), any(6) === 0 ? null : `s${any(5)}`, ["turn.start", "message.delta"][any(2)]!);
+      });
+      db.exec("DELETE FROM expected; INSERT INTO expected SELECT * FROM events");
+      const [agent, session] = [`a${any(2)}`, `s${any(6)}`];
+      db.prepare("DELETE FROM expected WHERE +agent_id = ? AND +session_id = ?").run(agent, session);
+      agents.deleteSession(agent, session);
+      expect(rows("events")).toEqual(rows("expected"));
+    }
+    expect(db.prepare("PRAGMA integrity_check").all()).toEqual([{ integrity_check: "ok" }]);
     db.close();
   });
 });

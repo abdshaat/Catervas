@@ -412,6 +412,8 @@ const JUST_FOUND_MS = 5_000;
 /** How long a switch of a Claude connector waits for the next one, before the agent starts again. */
 const ACCOUNT_RESTART_WAIT_MS = 1_500;
 const HARNESS_SIGN_IN_TIMEOUT_MS = 15 * 60_000;
+/** An old conversation with more events than this is deleted in parts, because in one step it would hold up everybody. */
+const LONG_CONVERSATION = 5_000;
 /**
  * Where agents' blocks of ports begin. This sits below the range operating
  * systems hand out by themselves for short-lived connections, so that a port
@@ -5654,6 +5656,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     keepsQuestions = false,
   ): Promise<void> {
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
+    if (this.deletingOld.has(`${agentId}/${sessionId}`)) throw new CatervasError(409, "This conversation is old, and Catervas deletes it now. Start a new one.");
     // This message goes on with the thread in place of the continuation after a limit, if it arrives.
     const waited = this.limitResumes.take(sessionId);
     try {
@@ -6014,6 +6017,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   private mayGo(spec: AgentSpec, sessionId: string): boolean {
+    // A message on its way leaves no mark in the conversation until the agent's program takes it.
+    if (this.delivering.has(`${spec.id}/${sessionId}`)) return false;
     const requests = this.store.threadRequests(spec.id, sessionId);
     if (requests.some(requestIsOpen)) return false;
     const state = this.threads.stateOf(spec.id, sessionId, requests);
@@ -6040,16 +6045,32 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return all;
   }
 
-  /** Delete an old conversation, a long one in parts, so that nobody waits for it. Refused when somebody used it meanwhile. */
+  /** Old conversations that are being deleted now. A message to one is refused, so that it never lands in half of it. */
+  private readonly deletingOld = new Set<string>();
+
+  /**
+   * Delete an old conversation, and give way to everybody else afterwards. Refused when somebody used it meanwhile.
+   * It goes in one step, so that it is there whole or not at all. Only a very long one goes in parts that give way.
+   */
   async deleteOldConversation({ agentId, sessionId, lastActiveAt }: OldConversation): Promise<void> {
     const record = this.store.getAgent(agentId);
-    const session = this.store.listSessions(agentId).find((each) => each.id === sessionId);
+    const session = this.store.getSession(agentId, sessionId);
     if (!record || !session) return;
-    if ((session.lastActiveAt ?? session.createdAt) !== lastActiveAt || !this.mayGo(record.spec, sessionId)) {
+    if ((this.store.lastActiveAt(agentId, sessionId) ?? session.createdAt) !== lastActiveAt || !this.mayGo(record.spec, sessionId)) {
       throw new CatervasError(409, "Somebody used this conversation in the meantime, so it stays.");
     }
-    while (this.store.deleteSomeEvents(agentId, sessionId, 1_000) === 1_000) await new Promise((resolve) => setImmediate(resolve));
-    await this.deleteSession(agentId, sessionId);
+    const giveWay = () => new Promise((resolve) => setImmediate(resolve));
+    const key = `${agentId}/${sessionId}`;
+    this.deletingOld.add(key);
+    try {
+      if (this.store.hasMoreEvents(agentId, sessionId, LONG_CONVERSATION)) {
+        while (this.store.deleteSomeEvents(agentId, sessionId, 1_000) === 1_000) await giveWay();
+      }
+      await this.deleteSession(agentId, sessionId);
+    } finally {
+      this.deletingOld.delete(key);
+    }
+    await giveWay();
   }
 
   /** Give the room of deleted rows back to the disk, in small steps. Answers how many bytes stay free in the database. */
