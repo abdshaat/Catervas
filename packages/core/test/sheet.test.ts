@@ -79,3 +79,38 @@ it("writes and clears addressed cells without replacing neighbours", () => {
   expect(() => changeSheet(data, { rowOrder: [] })).toThrow();
   expect(data.rows[24]!.cells[data.columns[24]!.id]).toBe("yes");
 });
+
+it("reorders a batch before the next range edit and keeps zero and false", () => {
+  const reordered = changeSheet(sheet, {
+    rowOrder: ["second", "first"],
+    columnOrder: ["cost", "paid", "name", "status", "due"],
+  });
+  const changed = changeSheet(reordered, { range: "a1:b1", values: [[0, false]] });
+  expect(changed.rows[0]).toEqual({ id: "second", cells: { cost: 0, paid: false, name: "=1+1" } });
+  expect(changeSheet(changed, { range: "A1:B1", clear: true })).toEqual(reordered);
+});
+
+it("handles the last column and avoids collisions with generated IDs and names", () => {
+  const initial = makeSheet({
+    columns: [{ id: "COL_1", name: "b", type: "text" }],
+    rows: [{ id: "ROW_1", cells: { COL_1: "keep" } }],
+  });
+  const result = changeSheet(initial, { range: "CV2", values: [["end"]] });
+  expect(result.columns[1]).toMatchObject({ id: "col_1_2", name: "B_2" });
+  expect(result.rows[1]).toEqual({ id: "row_1_2", cells: { col_99: "end" } });
+  expect(changeSheet(result, { range: "B3:CV4", clear: true })).toEqual(result);
+  expect(() => changeSheet(result, { columns: [{ id: "extra", name: "Extra", type: "text" }] })).toThrow(/100 columns/);
+});
+
+it.each([
+  null, undefined, { range: "A0", clear: true }, { range: "A50001", clear: true },
+  { range: "A1:B2:C3", clear: true }, { range: "B2:A2", clear: true }, { range: "A2:A1", clear: true },
+  { values: [[null]] }, { clear: true }, { range: "A1", clear: true, values: [[null]] },
+  { range: "A1", clear: true, removeRows: ["first"] }, { rowOrder: ["first", "absent"] },
+  { removeRows: ["absent"] }, { columns: [{ id: "cost", name: "Cost", type: "choice" }] },
+  { columns: [{ id: "cost", name: "Cost", type: "number", options: ["A"] }] },
+])("rejects invalid edits without changing the stored rows in case %#", (edit) => {
+  const before = structuredClone(sheet);
+  expect(() => changeSheet(sheet, edit)).toThrow();
+  expect(sheet).toEqual(before);
+});

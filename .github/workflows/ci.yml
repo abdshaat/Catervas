@@ -5,6 +5,11 @@ on:
   pull_request:
   # Lets an agent or the owner start a run by hand with `gh workflow run CI --ref <branch>`.
   workflow_dispatch:
+    inputs:
+      coverage:
+        description: Report coverage for each Node test group
+        type: boolean
+        default: false
   # A release runs the same checks on the very commit that it publishes (release.yml), with the desktop app always.
   workflow_call:
     inputs:
@@ -51,10 +56,16 @@ jobs:
       - run: pnpm build
       # The container tests leave themselves out where Docker is missing. Here they must run,
       # because they prove on every change that agents in containers are kept apart.
-      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/8
+      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/8 ${{ inputs.coverage && '--coverage --testTimeout=90000' || '' }}
         env:
           CATERVAS_REQUIRE_DOCKER: "1"
           CATERVAS_TEST_WORKERS: "2"
+      - if: inputs.coverage
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-${{ matrix.shard }}
+          path: coverage/coverage-final.json
+          if-no-files-found: error
   # Everything else that `pnpm test` and the old single job did, once, beside the Node tests.
   other-checks:
     runs-on: ubuntu-latest

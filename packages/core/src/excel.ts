@@ -23,12 +23,14 @@ const STYLE_WRAP = 3;
 const STYLE_NUMBER = 4;
 const MOST_PLACES = 8;
 
-/** Text fit for XML: the five marks escaped and the characters XML forbids taken out. */
+/** Drop characters that cannot survive in a workbook, before comparing sheet names. */
+function xmlCharacters(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "");
+}
+
 function xmlText(text: string): string {
   return (
-    text
-      // Control characters other than tab and line breaks, the two non-characters, and halves of a pair that lost the other half.
-      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "")
+    xmlCharacters(text)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
@@ -51,13 +53,14 @@ export function columnName(index: number): string {
 export function sheetNames(names: string[]): string[] {
   const taken = new Set<string>();
   return names.map((raw, index) => {
-    let base = raw.replace(/[:\\/?*[\]]/g, " ").replace(/\s+/g, " ").trim().replace(/^'+|'+$/g, "").trim();
+    let base = xmlCharacters(raw).replace(/[:\\/?*[\]]/g, " ").replace(/\s+/g, " ").trim();
+    // A cut can expose an apostrophe or split the last character.
+    base = xmlCharacters(base.replace(/^[\s']+/, "").slice(0, 31)).replace(/[\s']+$/, "");
     if (base === "" || base.toLowerCase() === "history") base = base === "" ? `Table ${index + 1}` : `${base} table`;
-    base = base.slice(0, 31).trim();
     let name = base;
     for (let n = 2; taken.has(name.toLowerCase()); n++) {
       const end = ` (${n})`;
-      name = base.slice(0, 31 - end.length).trimEnd() + end;
+      name = xmlCharacters(base.slice(0, 31 - end.length)).trimEnd() + end;
     }
     taken.add(name.toLowerCase());
     return name;

@@ -456,6 +456,8 @@ The record notes these actions:
 - each use of an outside service's tool, such as Notion;
 - each push to GitHub and each pull request that an agent opened, with the GitHub account that it used.
 
+When an agent exports a sheet, the entry names the sheet and the Excel file format. When an agent shares a skill, the entry shows the skill name without its folder path.
+
 When an agent changes a page, the entry also shows **Before the change**. This button opens the page's version from just before that change, so that you can compare it with the page now.
 
 For an outside service, the record names the service but not the account, because the agent program keeps the sign-in. Entries from before 25 December 2026 can also name the account.
