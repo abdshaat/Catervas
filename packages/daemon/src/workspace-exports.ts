@@ -4,7 +4,7 @@ import { CatervasError } from "./errors.js";
 import { S3Bucket, type S3Place } from "./s3.js";
 import type { Store } from "./store.js";
 import type { Secrets } from "./vault.js";
-import { buildExport, clientExport, fileSafe, lockExport, lockFor, type ExportLock, type ExportSource } from "./workspace-export.js";
+import { buildExport, CLIENT_EXPORT_TEXT_LIMIT, clientExport, fileSafe, lockExport, lockFor, type ExportLock, type ExportSource } from "./workspace-export.js";
 
 /*
  * Exports on a schedule: each workspace may have one, set by an Owner, into storage that speaks S3 (workspace-export.ts
@@ -86,8 +86,8 @@ export class WorkspaceExports {
   constructor(
     private readonly store: Store,
     private readonly vault: Secrets,
-    /** What a workspace's export is built from. */
-    private readonly source: (groupId: string) => ExportSource,
+    /** What a workspace's export is built from. A workspace with more text than the limit, when one is given, is refused. */
+    private readonly source: (groupId: string, textLimit?: number) => Promise<ExportSource>,
     private readonly now: () => number = Date.now,
     private readonly fetcher: typeof fetch = fetch,
   ) {}
@@ -172,7 +172,7 @@ export class WorkspaceExports {
    * holds no key, password or sign-in.
    */
   async forClient(groupId: string): Promise<{ name: string; body: ReadableStream<Uint8Array> }> {
-    return clientExport(this.source(groupId), new Date(this.now()));
+    return clientExport(await this.source(groupId, CLIENT_EXPORT_TEXT_LIMIT), new Date(this.now()));
   }
 
   /** Told when a workspace's notices change, so that Waiting on you reads them again. The manager sets it. */
@@ -218,7 +218,7 @@ export class WorkspaceExports {
     if (!secret) throw new CatervasError(400, "The storage's secret key is missing. Give it again under the workspace's Export settings.");
     const place: S3Place = { endpoint: record.settings.endpoint, region: record.settings.region, bucket: record.settings.bucket, accessKeyId: record.settings.accessKeyId, secretAccessKey: secret };
     const bucket = new S3Bucket(place, () => new Date(this.now()), this.fetcher);
-    const source = this.source(groupId);
+    const source = await this.source(groupId);
     const built = await buildExport(source, new Date(at));
     const ready = record.settings.lock ? lockExport(built, record.settings.lock) : built;
     const named = [record.settings.prefix, `${fileSafe(source.workspace.name, "workspace").replace(/\s+/g, "-")}-${groupId}`].filter(Boolean).join("/");

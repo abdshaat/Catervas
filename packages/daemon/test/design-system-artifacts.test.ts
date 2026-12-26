@@ -454,9 +454,8 @@ describe("design systems through the daemon", () => {
     }
     // The workspace's export holds the pages only, the one inside the design system too.
     expect(
-      client.daemon.manager.workspaces
-        .exportSource(launch.id)
-        .pages.map((each) => each.path)
+      (await client.daemon.manager.workspaces.exportSource(launch.id)).pages
+        .map((each) => each.path)
         .sort(),
     ).toEqual(["Plan", "Plan/Bakery brand/Inner"]);
     await client.call("DELETE", `/api/items/${inner.id}`);

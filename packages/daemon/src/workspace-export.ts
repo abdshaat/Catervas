@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, scryptSync, type KeyObject } from "node:crypto";
 import { describeWorkflow, zipStream } from "@catervas/core";
+import { turn } from "./asker.js";
 import { CatervasError } from "./errors.js";
 import type { WorkspaceFiles } from "./files.js";
 import type { WorkspaceItems } from "./items.js";
@@ -63,27 +64,45 @@ export interface ExportParts {
   files: WorkspaceFiles;
 }
 
+/** How long an export works on the versions of one page before other work of Catervas gets its turn. */
+const TURN_MS = 10;
+
 /**
  * What a workspace's export is built from, read through the same calls the dashboard uses. The people are given by
  * the host, which keeps them: the daemon in its account tables, the cloud in its account database.
+ *
+ * Other work gets its turn between two pages and inside a page with a long history, so the workspace can change
+ * meanwhile. The export holds the pages there were when it began, each as it was at one moment, without those removed
+ * for good before their turn. A workspace deleted meanwhile is an error, so that no export of what was left of it is
+ * kept in the place of a full one. A workspace with more text than `textLimit` is refused as soon as that is known.
  */
-export function exportSourceOf(parts: ExportParts, groupId: string, name: string, people: ExportSource["people"]): ExportSource {
+export async function exportSourceOf(parts: ExportParts, groupId: string, name: string, people: ExportSource["people"], textLimit = Infinity): Promise<ExportSource> {
   const { store, items, jobBook } = parts;
   const summaries = items.summaries(groupId);
-  const markdownOf = (content: unknown) => (content && typeof (content as { markdown?: unknown }).markdown === "string" ? (content as { markdown: string }).markdown : "");
-  const pages = summaries.map((item) => {
-    const full = items.get(item.id, groupId);
-    const versions = items.versions(item.id, groupId).map((version) => {
-      let markdown = "";
-      try {
-        markdown = items.readVersion(item.id, version.number, groupId).content.markdown;
-      } catch {
-        // A version that cannot be read is listed without its text.
-      }
-      return { number: version.number, madeAt: version.madeAt, madeBy: version.madeByPerson?.name ?? version.madeBy, name: version.name, markdown };
-    });
-    return { id: item.id, name: item.name, path: item.path ?? item.name, emoji: item.emoji ?? null, parentId: item.parentId ?? null, markdown: markdownOf(full.content), versions };
-  });
+  const pages: ExportSource["pages"] = [];
+  let size = 0;
+  for (const item of summaries) {
+    await turn();
+    if (store.getItem(item.id)?.groupId !== groupId) continue;
+    const markdown = items.textOf(item.id);
+    const history = items.history(item.id, groupId);
+    size += pageTextSize({ markdown, versions: [] });
+    const versions: ExportSource["pages"][number]["versions"] = [];
+    let since = performance.now();
+    for (const version of history) {
+      // A version that cannot be read is listed without its text.
+      versions.push({ number: version.number, madeAt: version.madeAt, madeBy: version.madeByPerson?.name ?? version.madeBy, name: version.name, markdown: version.markdown ?? "" });
+      size += version.markdown?.length ?? 0;
+      if (size > textLimit) throw tooMuchText();
+      if (performance.now() - since < TURN_MS) continue;
+      await turn();
+      since = performance.now();
+    }
+    // The newest first, as the dashboard lists them.
+    versions.reverse();
+    pages.push({ id: item.id, name: item.name, path: item.path ?? item.name, emoji: item.emoji ?? null, parentId: item.parentId ?? null, markdown, versions });
+  }
+  if (!store.listGroups().some((group) => group.spec.id === groupId)) throw new CatervasError(404, "This workspace was deleted while its export was made.");
   const threads = parts.threads(groupId);
   const jobs = store
     .listJobs()
@@ -183,7 +202,8 @@ export function threadsText(threads: readonly ExportThread[]): string {
 
 /**
  * Build every file of an export, in memory, with its manifest last. With `filesApart`, the workspace's own files are
- * left out of `files` and of the manifest, for `clientExport`, which sends them one at a time.
+ * left out of `files` and of the manifest, for `clientExport`, which sends them one at a time. Other work gets its turn
+ * between two pages.
  */
 export async function buildExport(source: ExportSource, madeAt: Date, options: { filesApart?: boolean } = {}): Promise<{ files: ExportFiles; manifest: ExportManifest }> {
   const files: ExportFiles = new Map();
@@ -207,13 +227,18 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
   );
 
   const pageName = uniqueNames();
-  const history: unknown[] = [];
+  // The history of all pages is by far the largest text of an export, so it is written one page at a time.
+  const history: Uint8Array[] = [];
   for (const page of source.pages) {
+    await turn();
     const name = pageName(page.path.split("/").map((part) => fileSafe(part, "Page")).join("/"));
     put(`pages/${name}.md`, text(`${page.emoji ? `${page.emoji} ` : ""}# ${page.name}\n\n${page.markdown}\n`));
-    history.push({ id: page.id, path: page.path, versions: page.versions });
+    // One page of the list, as it is written inside the whole list: without the list's own brackets and line breaks.
+    const entry = JSON.stringify([{ id: page.id, path: page.path, versions: page.versions }], null, 2).slice(2, -2);
+    history.push(text(`${history.length === 0 ? "[\n" : ",\n"}${entry}`));
   }
-  put("pages/history.json", json(history));
+  put("pages/history.json", history.length === 0 ? json([]) : Buffer.concat([...history, text("\n]\n")]));
+  await turn();
 
   put("threads.md", text(threadsText(source.threads)));
 
@@ -261,13 +286,14 @@ export const CLIENT_EXPORT_TEXT_LIMIT = 48 * 1024 * 1024;
 const ZIP_MOST_BYTES = 4_000_000_000;
 const ZIP_MOST_FILES = 65_000;
 
+const tooMuchText = () => new CatervasError(413, "This workspace holds too much text to download as one file. Delete pages it no longer needs, and try again.");
+
+/** The size of a page's text in an export, which holds it two times, and that of its versions. */
+const pageTextSize = (page: Pick<ExportSource["pages"][number], "markdown" | "versions">) => page.versions.reduce((size, version) => size + version.markdown.length, page.markdown.length * 2);
+
 /** The size of the text an export will hold besides the workspace's files, counted before anything is built. */
 function textSize(source: ExportSource): number {
-  let size = 0;
-  for (const page of source.pages) {
-    size += page.markdown.length * 2;
-    for (const version of page.versions) size += version.markdown.length;
-  }
+  let size = source.pages.reduce((sum, page) => sum + pageTextSize(page), 0);
   size += JSON.stringify(source.threads).length * 2 + JSON.stringify(source.jobs).length;
   return size;
 }
@@ -280,9 +306,7 @@ function textSize(source: ExportSource): number {
  * `textLimit` is refused before anything is built.
  */
 export async function clientExport(source: ExportSource, madeAt: Date, textLimit = CLIENT_EXPORT_TEXT_LIMIT): Promise<{ name: string; body: ReadableStream<Uint8Array> }> {
-  if (textSize(source) > textLimit) {
-    throw new CatervasError(413, "This workspace holds too much text to download as one file. Delete pages it no longer needs, and try again.");
-  }
+  if (textSize(source) > textLimit) throw tooMuchText();
   const fileBytes = source.files.reduce((sum, file) => sum + file.size, 0);
   if (fileBytes + textSize(source) > ZIP_MOST_BYTES || source.files.length + source.pages.length > ZIP_MOST_FILES) {
     throw new CatervasError(413, "This workspace holds more files than one zip file can hold. Delete files it no longer needs, and try again.");
@@ -290,7 +314,10 @@ export async function clientExport(source: ExportSource, madeAt: Date, textLimit
   const built = await buildExport(source, madeAt, { filesApart: true });
   const listed = [...built.manifest.files];
   async function* entries(): AsyncGenerator<{ path: string; bytes: Uint8Array }> {
-    for (const [path, bytes] of built.files) yield { path, bytes };
+    for (const [path, bytes] of built.files) {
+      await turn();
+      yield { path, bytes };
+    }
     built.files.clear();
     const fileName = uniqueNames();
     for (const file of source.files) {
