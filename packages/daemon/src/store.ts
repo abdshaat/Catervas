@@ -2363,6 +2363,12 @@ export interface JobRunRecord {
   progress: JobRunProgress;
 }
 
+/** What a run is shown from: a whole run, or one that `lastRuns` read without its steps and reports. */
+export type ShortRun = Omit<JobRunRecord, "ownerId" | "jobId" | "name" | "workflow" | "progress"> & {
+  workflow: Pick<Workflow, "steps">;
+  progress: Pick<JobRunProgress, "stepId" | "pass" | "sessionIds" | "reports">;
+};
+
 /** Where a job is drawn: on one whiteboard, as the frame its steps are in. */
 export interface JobDrawing {
   scope: BoardScope;

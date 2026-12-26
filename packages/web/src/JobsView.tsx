@@ -16,7 +16,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PLAN_WARNINGS } from "@catervas/core";
+import { grouped, PLAN_WARNINGS } from "@catervas/core";
 import type { AgentView, GroupView, JobDetail, JobRunEntry, JobSummary } from "@catervas/daemon";
 import { firstRunner } from "./newJobChatLogic";
 import { PlanWarning } from "./PlanWarning";
@@ -122,9 +122,27 @@ function OwnerJobs({ owner, agents, openJobId }: { owner: JobsOwner; agents: Age
   return <JobList owner={owner} agents={agents} />;
 }
 
+/** How often a list of jobs is read again at most while many runs change. */
+const READ_AGAIN_MS = 150;
+
+/**
+ * Changes when a list of jobs is to be read again: at once for a change after a quiet time, and once more for all the
+ * changes that follow within a moment, so that many runs at the same time do not have the whole list read for each step.
+ */
+function useJobsChanged(): unknown {
+  const { jobStatuses } = useCatervas();
+  const [changed, setChanged] = useState(jobStatuses);
+  const newest = useRef(jobStatuses);
+  newest.current = jobStatuses;
+  const [tell] = useState(() => grouped(() => setChanged(newest.current), READ_AGAIN_MS));
+  useEffect(() => tell(), [tell, jobStatuses]);
+  useEffect(() => tell.cancel, [tell]);
+  return changed;
+}
+
 /** Read an owner's jobs, and again whenever a job changes or a run begins or ends. */
 function useOwnerJobs(owner: JobsOwner): { jobs: JobSummary[] | null; problem: string | null } {
-  const { jobStatuses } = useCatervas();
+  const changed = useJobsChanged();
   const [jobs, setJobs] = useState<JobSummary[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const { kind, id } = owner;
@@ -141,7 +159,7 @@ function useOwnerJobs(owner: JobsOwner): { jobs: JobSummary[] | null; problem: s
     return () => {
       current = false;
     };
-  }, [kind, id, jobStatuses]);
+  }, [kind, id, changed]);
   return { jobs, problem };
 }
 
@@ -1149,7 +1167,7 @@ export interface ListedJob extends JobSummary {
 
 /** Every job of these workspaces and of these agents in no workspace, soonest wake-up first, read again when any job changes. */
 export function useListedJobs(groups: Pick<GroupView, "id" | "name">[], ownAgents: Pick<AgentView, "id" | "name">[]): ListedJob[] | null {
-  const { jobStatuses } = useCatervas();
+  const changed = useJobsChanged();
   const [jobs, setJobs] = useState<ListedJob[] | null>(null);
   const key = [...groups.map((each) => `${each.id}:${each.name}`), ...ownAgents.map((each) => `${each.id}:${each.name}`)].join("|");
   useEffect(() => {
@@ -1177,7 +1195,7 @@ export function useListedJobs(groups: Pick<GroupView, "id" | "name">[], ownAgent
       current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, jobStatuses]);
+  }, [key, changed]);
   return jobs;
 }
 
