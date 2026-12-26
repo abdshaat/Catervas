@@ -364,6 +364,11 @@ export class AgentData {
     return { bytes, next: end ? end.seq : null };
   }
 
+  /** Whether a conversation holds more events than `count`. */
+  hasMoreEvents(agentId: string, sessionId: string, count: number): boolean {
+    return this.db.prepare(`SELECT 1 FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? LIMIT 1 OFFSET ?`).get(agentId, sessionId, count) !== undefined;
+  }
+
   /** Delete some of the events of a conversation that is about to be deleted, so that a long one goes in parts. Answers how many went. */
   deleteSomeEvents(agentId: string, sessionId: string, limit: number): number {
     return this.db.transaction(() => {
@@ -372,20 +377,6 @@ export class AgentData {
       return this.db
         .prepare(`DELETE FROM events WHERE agent_id = ? AND seq IN (SELECT seq FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? LIMIT ?)`)
         .run(agentId, agentId, sessionId, limit).changes;
-    });
-  }
-
-  /** Delete the oldest events of an agent that is about to be deleted, so that a long history goes in parts. Answers whether more can be left. */
-  deleteOldestEvents(agentId: string, limit: number): boolean {
-    return this.db.transaction(() => {
-      const part = this.db
-        .prepare(`SELECT COUNT(*) AS count, MAX(seq) AS last FROM (SELECT seq FROM events WHERE agent_id = ? ORDER BY seq LIMIT ?)`)
-        .get(agentId, limit) as { count: number; last: number | null };
-      if (part.last === null) return false;
-      // As in deleteSession: when Catervas stops in the middle, the agent is still there and never uses a number again.
-      this.db.prepare(`UPDATE agents SET seq_floor = ? WHERE id = ?`).run(this.maxSeq(agentId), agentId);
-      this.db.prepare(`DELETE FROM events WHERE agent_id = ? AND seq <= ?`).run(agentId, part.last);
-      return part.count === limit;
     });
   }
 

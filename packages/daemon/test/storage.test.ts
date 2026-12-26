@@ -254,24 +254,6 @@ describe("the deletion of old data", () => {
     expect(await sessions(agent.id)).toEqual([]);
   });
 
-  it("gives way while an agent with a long history is deleted", async () => {
-    const agent = await client.createAgent({ start: false });
-    inDatabase(`INSERT INTO events (agent_id, seq, session_id, ts, type, payload) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2500) SELECT ?, 1000 + i, NULL, 1, 'turn.start', '{"type":"turn.start"}' FROM n`, agent.id);
-    const db = new Database(dbFile(home), { readonly: true });
-    const count = db.prepare(`SELECT count(*) AS n FROM events WHERE agent_id = ?`).pluck();
-    // What others see of the history while the deletion goes on.
-    const seen = new Set<unknown>();
-    let going = true;
-    const others = () => void (going && (seen.add(count.get(agent.id)), setImmediate(others)));
-    others();
-    await client.daemon.manager.destroy(agent.id);
-    going = false;
-    expect([...seen]).toEqual(expect.arrayContaining([1500, 500]));
-    expect(count.get(agent.id)).toBe(0);
-    expect(client.daemon.manager.list()).toEqual([]);
-    db.close();
-  });
-
   it("keeps an old conversation that a message is on its way to", async () => {
     const agent = await client.createAgent();
     const session = await conversation(agent.id, 90, null);
@@ -286,21 +268,43 @@ describe("the deletion of old data", () => {
     expect(reply(await client.events(agent.id))).toContain("are you there");
   });
 
-  it("stops in the middle of a long conversation when somebody writes in it, and keeps the message", async () => {
+  /** An old conversation with so many more events, and what others see of them while `work` goes on. */
+  const longOne = async (events: number) => {
     const agent = await client.createAgent();
     const session = await conversation(agent.id, 90, null);
-    inDatabase(`INSERT INTO events (agent_id, seq, session_id, ts, type, payload) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2500) SELECT ?, 100000 + i, ?, 1, 'tool.call', '{"type":"tool.call"}' FROM n`, agent.id, session);
+    inDatabase(`INSERT INTO events (agent_id, seq, session_id, ts, type, payload) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT ?, 100000 + i, ?, 1, 'tool.call', '{"type":"tool.call"}' FROM n`, events, agent.id, session);
+    const [old] = (await client.daemon.manager.oldConversations(Date.now() - 60 * DAY)).old;
+    const seenWhile = async (work: Promise<unknown>) => {
+      const db = new Database(dbFile(home), { readonly: true });
+      const count = db.prepare(`SELECT count(*) FROM events WHERE session_id = ?`).pluck();
+      const seen = new Set<unknown>();
+      let going = true;
+      const others = () => void (going && (seen.add(count.get(session)), setImmediate(others)));
+      others();
+      await work.finally(() => (going = false));
+      db.close();
+      return [...seen];
+    };
+    return { agent, session, old: old!, seenWhile };
+  };
+
+  it("deletes a conversation of usual length in one step, so that nobody sees half of it", async () => {
+    const { agent, old, seenWhile } = await longOne(4_000);
+    const seen = await seenWhile(client.daemon.manager.deleteOldConversation(old));
+    expect(seen.filter((count) => count !== 0 && Number(count) < 4_000)).toEqual([]);
+    expect(await sessions(agent.id)).toEqual([]);
+  });
+
+  it("refuses a message in a very long conversation that is half deleted, and takes messages elsewhere", async () => {
+    const { agent, session, old, seenWhile } = await longOne(6_500);
+    const other = await client.newSession(agent.id);
     const { manager } = client.daemon;
-    const [old] = (await manager.oldConversations(Date.now() - 60 * DAY)).old;
-    const deleted = manager.deleteOldConversation(old!);
-    // The first part is gone, and the deletion gives way.
-    const sent = manager.prompt(agent.id, session, "echo are you there");
-    await expect(deleted).rejects.toMatchObject({ status: 409 });
-    await sent;
-    expect(await sessions(agent.id)).toEqual([session]);
-    // The first reply went with the first part, so the only one left answers the new message.
-    const left = await client.waitForEvents(agent.id, (events) => turnsEnded(events) === 1);
-    expect(reply(left)).toContain("are you there");
+    const deleted = manager.deleteOldConversation(old);
+    await expect(manager.prompt(agent.id, session, "echo are you there")).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Start a new one") });
+    // More than one part, and others came between.
+    expect((await seenWhile(deleted)).length).toBeGreaterThan(2);
+    expect(await sessions(agent.id)).toEqual([other.id]);
+    expect(await client.ask(agent.id, other.id, "echo here I am")).toContain("here I am");
   });
 
   it("takes only 30 or 60 days and at least one kind", async () => {
