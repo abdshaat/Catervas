@@ -107,7 +107,7 @@ export function SheetEditor({ id, version }: { id: string; version?: number }) {
       if (!failed) void save();
       else unsaved.set(id, { revision: saved.current, content: draft.current, changes: pending.current });
     } catch (e) {
-      setError(message(e));
+      return message(e);
     }
   }
   async function restore(number: number) {

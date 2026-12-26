@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -102,6 +102,8 @@ describe("a release", () => {
     step("draft", { TAG: "v0.3.0" });
     // The apps are switched on, and none came.
     expect(step("publish", { TAG: "v0.3.0", VERSION: "0.3.0", REHEARSAL: "no", DESKTOP_RELEASE: "yes" })).toMatchObject({ code: 1 });
+    // Also when only the app for Windows is, which the installed apps wait for.
+    expect(step("publish", { TAG: "v0.3.0", VERSION: "0.3.0", REHEARSAL: "no", DESKTOP_RELEASE: "windows" })).toMatchObject({ code: 1 });
     fs.mkdirSync(path.join(place, "files"));
     fs.writeFileSync(path.join(place, "files", "Catervas-Setup-0.3.0.exe"), "app");
     expect(step("publish", { TAG: "v0.3.0", VERSION: "0.3.0", REHEARSAL: "no", DESKTOP_RELEASE: "yes", HALF: "yes" }).out).toMatch(/not whole/);
@@ -138,5 +140,20 @@ describe("a release", () => {
     expect(workflow).toMatch(/uses: \.\/\.github\/workflows\/ci\.yml\n    with:\n      desktop: true/);
     // The check that a merge needs waits for the desktop app too.
     expect(read("ci.yml")).toMatch(/\n  test:\n    needs: \[[^\]]*\bdesktop\b[^\]]*\]/);
+  });
+
+  it("lets a merge through only when every part of the tests passed", () => {
+    const job = fs.readFileSync(path.join(root, ".github", "workflows", "ci.yml"), "utf8").split("\n  test:\n")[1]!;
+    const parts = /needs: \[([^\]]+)\]/.exec(job)![1]!.split(", ");
+    const names = new Map([...job.matchAll(/(\w+): \$\{\{ needs\.([\w-]+)\.result \}\}/g)].map(([, name, part]) => [part!, name!]));
+    expect([...names.keys()].sort()).toEqual([...parts].sort());
+    const script = job.split("run: |\n")[1]!.split("\n").map((line) => line.trim()).join("\n");
+    // As GitHub runs a step.
+    const passes = (failed?: string, result = "failure") => {
+      const env = Object.fromEntries([...names].map(([part, name]) => [name, part === failed ? result : "success"]));
+      return spawnSync("bash", ["-e", "-c", script], { env: { PATH: process.env.PATH, ...env } }).status === 0;
+    };
+    expect(passes()).toBe(true);
+    for (const result of ["failure", "cancelled", "skipped"]) expect(parts.filter((part) => passes(part, result))).toEqual([]);
   });
 });

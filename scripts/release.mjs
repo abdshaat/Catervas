@@ -51,7 +51,7 @@ const steps = {
     if (draft().target_commitish !== commit) refuse(`The draft ${tag} is of another commit than the one that was tested.`);
     const wanted = [`catervas-${version}.tgz`];
     const files = fs.existsSync("files") ? fs.readdirSync("files").sort() : [];
-    if (desktop === "yes" && files.length === 0) refuse("The desktop app is switched on, and its files are not here.");
+    if ((desktop === "yes" || desktop === "windows") && files.length === 0) refuse("The desktop app is switched on, and its files are not here.");
     if (files.length > 0) {
       const sums = files.map((file) => `${createHash("sha256").update(fs.readFileSync(path.join("files", file))).digest("hex")}  ${file}\n`).join("");
       fs.writeFileSync("files/SHA256SUMS.txt", sums);

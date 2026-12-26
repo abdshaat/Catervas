@@ -40,9 +40,11 @@ export interface ActivityPage {
 
 /** What an agent's Catervas tool did, as a sentence, from the tool's name and what it was given; null for a tool that only reads. */
 export function catervasToolSentence(tool: string, input: Record<string, unknown>): { kind: ActivityKind; what: string } | null {
-  const say = (key: string) => {
+  const say = (key: string, basename = false) => {
     const value = input[key];
-    return typeof value === "string" && value.trim() !== "" ? `"${value.trim().slice(0, 120)}"` : null;
+    if (typeof value !== "string") return null;
+    const name = basename ? value.split(/[\\/]/).filter(Boolean).at(-1) : value;
+    return name?.trim() ? `"${name.trim().slice(0, 120)}"` : null;
   };
   switch (tool) {
     case "create_job":
@@ -68,12 +70,13 @@ export function catervasToolSentence(tool: string, input: Record<string, unknown
     case "ask_to_sign_in":
       return { kind: "question", what: `Asked you to sign in to ${say("connector") ?? "a connector"}` };
     case "add_skill":
-      return { kind: "file", what: `Shared the skill ${say("skill")?.split("/").at(-1) ?? "it made"}` };
+      return { kind: "file", what: `Shared the skill ${say("skill", true) ?? "it made"}` };
     case "show_in_chat":
       return { kind: "item", what: `Showed you ${say("item") ?? "an item"}` };
     case "give_file":
       return { kind: "file", what: `Gave you the file ${say("path") ?? say("name") ?? ""}`.trim() };
     case "export_page":
+      if (input.format === "xlsx") return { kind: "file", what: `Gave you ${say("page") ?? "a sheet"} as an Excel file` };
       return { kind: "file", what: `Gave you ${say("page") ?? "a page"} as a ${input.format === "pdf" ? "PDF" : "Word"} file` };
     case "add_knowledge":
       return { kind: "knowledge", what: "Wrote down something it learned in the Knowledge base" };

@@ -1,11 +1,11 @@
 ---
-description: The desktop app is not available yet. Learn what you will need to use Claude, ChatGPT or Gemini on Windows or a Mac.
+description: Install the desktop app for Windows and use Claude, ChatGPT or Gemini with it. The app for the Mac is not available yet.
 ---
 
 # The desktop app
 
-::: info Not available yet
-The app has no signature yet, so the releases of Catervas do not hold it. Until then, [install Catervas from its repository](/guide/getting-started). This page describes the app for the time when it is available.
+::: info Only for Windows now, and without a signature
+Each release after 0.1.14 holds the app for Windows. The app has no signature from Microsoft yet, so Windows can warn you when you open the installer. If Smart App Control is on, Windows blocks the app. Then [install Catervas from its repository](/guide/getting-started). The app for the Mac is not available yet. This page describes it for the time when it is.
 :::
 
 The desktop app is the quickest way to start. It brings everything that Catervas needs, so you install no Node.js and type no command.
@@ -28,7 +28,7 @@ Ubuntu then has a user with your name from Windows and no password. For a comman
 
 ## Install it and give your agent a task
 
-1. Download the app from [Catervas releases](https://github.com/abdshaat/Catervas/releases).
+1. Open [Catervas releases](https://github.com/abdshaat/Catervas/releases). For Windows, download the file `Catervas-Setup` of the newest release.
 2. Open the downloaded file. On Windows, a window shows how far the installation is, and then the app opens by itself. On a Mac, drag Catervas to **Applications** first.
 3. Type what your agent must do first, or press one of the ideas.
 4. Choose **Claude**, **ChatGPT** or **Gemini**. For Gemini, follow the [Gemini key steps](/guide/quick-start#gemini) instead of steps 5 and 6.
@@ -96,5 +96,13 @@ An agent without a container runs as you, so it can read your files. [Where agen
 Catervas tells you when a new release is available. Download the newest app and open it. Your workspaces stay as they are, and agents that run continue to run.
 
 If you started Catervas from the repository yourself, the app shows that Catervas. Then the line has the button **Update**, which updates it with one press.
+
+On Windows, the app then updates itself to the same version:
+
+1. It downloads the new app from the release on GitHub, and checks that the file is the one of the release.
+2. It waits until you do not use it for one minute, or until its window is closed. It also waits while a text on the page is not sent.
+3. It closes, installs the new version and opens again. This takes about 20 seconds, and your agents continue to work.
+
+To update it at once, open the menu of its symbol beside the clock and choose **Update the app to…**. The app does this only when the release holds an app for Windows. On a Mac, download the newest app yourself. The Microsoft Store updates an app that came from it.
 
 Before a new version opens your data, Catervas copies it. If the Catervas of the newest app does not work on your computer, the version from before goes on with your work as it was, and the app says so. It does not try that new version again by itself. To try it again, choose **Update Catervas to…** in the menu of its symbol.

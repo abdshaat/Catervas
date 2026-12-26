@@ -2,8 +2,8 @@ import type { SheetData } from "@catervas/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SheetGrid } from "../src/SheetGrid";
-import { changeColumn, copyCells, pasteCells, valueFor, visibleRows } from "../src/sheetCells";
+import { CellEditor, SheetGrid } from "../src/SheetGrid";
+import { changeColumn, columnNameError, copyCells, pasteCells, valueFor, visibleRows } from "../src/sheetCells";
 
 const sheet: SheetData = {
   columns: [
@@ -20,6 +20,15 @@ const sheet: SheetData = {
 };
 
 describe("sheet grid", () => {
+  it("opens multiline text in an editor that keeps line breaks on Enter", () => {
+    const html = renderToStaticMarkup(createElement(CellEditor, {
+      column: sheet.columns[0]!,
+      initial: "First line\nSecond line",
+      onFinish: () => true,
+    }));
+    expect(html).toMatch(/<textarea[^>]*>First line\nSecond line<\/textarea>/);
+  });
+
   it("renders a small window of rows and no edit actions in a version preview", () => {
     const rows = Array.from({ length: 10000 }, (_, i) => ({ id: String(i), cells: { a: `Entry ${i}` } }));
     const render = (readOnly: boolean) =>
@@ -73,12 +82,27 @@ describe("sheet grid", () => {
     expect(sheet.columns).toHaveLength(4);
   });
 
+  it("does not append hidden rows when a paste exceeds the filtered results", () => {
+    const none = visibleRows(sheet, "missing");
+    const one = visibleRows(sheet, "Call C");
+    const start = { r: 0, c: 0 };
+    expect(() => pasteCells(none, sheet.columns, start, "Hidden", true)).toThrow(/filter/);
+    expect(() => pasteCells(one, sheet.columns, start, "First\nHidden", true)).toThrow(/filter/);
+    expect(pasteCells(one, sheet.columns, start, "First", true).rows).toEqual([{ id: "two", cells: { a: "First" } }]);
+  });
+
   it("rejects partial pastes and impossible dates", () => {
     expect(() => pasteCells(sheet.rows, sheet.columns, { r: 0, c: 1 }, "1\tyes\n2\tno\tEast")).toThrow("Team");
     expect(() => valueFor(sheet.columns[1]!, "1e400")).toThrow("Cost");
     const date = { id: "date", name: "Due", type: "date" } as const;
     expect(() => valueFor(date, "2025-02-29")).toThrow("Due");
     expect(valueFor(date, "2024-02-29")).toBe("2024-02-29");
+  });
+
+  it("explains the column name limit and accepts the exact boundary", () => {
+    expect(columnNameError("x".repeat(121))).toMatch(/column name.*120 characters/i);
+    expect(columnNameError("x".repeat(120))).toBe("");
+    expect(columnNameError("  ")).toMatch(/enter a column name/i);
   });
 
   it("converts only the affected cells and refuses to discard choices in use", () => {

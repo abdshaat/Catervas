@@ -110,11 +110,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
-      # The installers go out only when a maintainer switched them on with the repository variable DESKTOP_RELEASE=yes,
-      # because Windows and macOS warn the people who open an app without a signature.
+      # The installers go out only when a maintainer switched them on with the repository variable DESKTOP_RELEASE,
+      # because Windows and macOS warn the people who open an app without a signature. "yes" is for every system.
+      # "windows" is for the installer of Windows alone, which an app that is installed needs to follow an update
+      # (desktop/src/app-update.ts). A Mac replaces an app by itself only when Apple knows its maker.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: vars.DESKTOP_RELEASE == 'yes' || needs.plan.outputs.rehearsal == 'yes'
-        with: { pattern: "Catervas-*", path: files, merge-multiple: true }
+        if: vars.DESKTOP_RELEASE == 'yes' || vars.DESKTOP_RELEASE == 'windows' || needs.plan.outputs.rehearsal == 'yes'
+        with: { pattern: "${{ vars.DESKTOP_RELEASE == 'windows' && 'Catervas-Setup' || 'Catervas-*' }}", path: files, merge-multiple: true }
       - name: Add the files of the desktop app, and make the release public
         env:
           GH_TOKEN: ${{ github.token }}

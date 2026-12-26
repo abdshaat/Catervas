@@ -197,3 +197,23 @@ describe("the note under a message", () => {
     expect(attachmentSize(15 * 1024 * 1024)).toBe("15 MB");
   });
 });
+
+describe("archive directory boundaries", () => {
+  it("accepts the longest ZIP comment even when the archive starts inside another buffer", () => {
+    const archive = zipOf({ "report.txt": "hello" }, "x".repeat(65535));
+    const surrounded = join(new Uint8Array([1]), archive, new Uint8Array([2]));
+    expect(zipEntryNames(surrounded.subarray(1, -1))).toEqual(["report.txt"]);
+  });
+
+  it("rejects an invalid directory offset and a name that extends beyond the archive", () => {
+    const archive = zipOf({ "report.txt": "hello" });
+    const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+    const offset = archive.length - 6;
+    const directory = view.getUint32(offset, true);
+    view.setUint32(offset, archive.length, true);
+    expect(zipEntryNames(archive)).toBeNull();
+    view.setUint32(offset, directory, true);
+    view.setUint16(directory + 28, 65535, true);
+    expect(zipEntryNames(archive)).toBeNull();
+  });
+});

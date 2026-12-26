@@ -198,12 +198,16 @@ function matches(field: Field, value: CellValue | undefined, rule: FilterRule): 
     case "notContains":
       return wanted === "" || !shown.includes(wanted);
     case "is":
-      if (field.type === "checkbox") return (value === true) === TRUE_WORDS.has(wanted);
-      if (field.type === "multiSelect") return wanted === "" || shown.split(", ").includes(wanted);
-      return wanted === "" || shown === wanted;
-    case "isNot":
-      if (field.type === "checkbox") return (value === true) !== TRUE_WORDS.has(wanted);
-      return wanted === "" || shown !== wanted;
+    case "isNot": {
+      if (field.type !== "checkbox" && wanted === "") return true;
+      // A choice label can itself contain a comma, so use the saved IDs.
+      const equal = field.type === "checkbox"
+        ? (value === true) === TRUE_WORDS.has(wanted)
+        : field.type === "multiSelect"
+          ? Array.isArray(value) && value.some((id) => choiceName(field, id)?.toLowerCase() === wanted)
+          : shown === wanted;
+      return rule.op === "is" ? equal : !equal;
+    }
     case "gt":
     case "lt": {
       if (wanted === "") return true;

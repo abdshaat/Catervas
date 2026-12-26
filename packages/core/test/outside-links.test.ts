@@ -52,3 +52,17 @@ describe("links to Notion pages an agent made or changed", () => {
     expect(notionLinks("mcp__linear__create_issue", answer)).toEqual([]);
   });
 });
+
+it("bounds cyclic input, ignores malformed IDs and deduplicates nested results", () => {
+  const id = "1a2b3c4d5e6f40718293a4b5c6d7e8f9";
+  const url = "https://notion.so/Report-" + id;
+  const input: Record<string, unknown> = { items: [null, { pageId: "bad" }, { page_id: id }] };
+  input.self = input;
+  const output: unknown[] = [null, { content: [url, url + "."] }];
+  output.push(output);
+  expect(notionLinks("notion/update", output, input)).toEqual([{ service: "notion", url, title: "Report" }]);
+  expect(notionLinks("notion/update", undefined, input)).toEqual([
+    { service: "notion", url: "https://www.notion.so/" + id, title: "Notion page" },
+  ]);
+  expect(isNotionAddress("not a URL")).toBe(false);
+});
