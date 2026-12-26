@@ -14,8 +14,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const count = (text: string, part: string) => text.split(part).length - 1;
-
 describe("the command bar with many pages", () => {
   const page = (at: number, parentId: string | null = null): WorkspaceItemSummary =>
     ({ id: `p${at}`, kind: "page", name: `Page ${at}`, parentId, path: `Page ${at}`, emoji: null, position: at, createdAt: 0, updatedAt: 0, updatedBy: null }) as WorkspaceItemSummary;
@@ -24,9 +22,11 @@ describe("the command bar with many pages", () => {
     const group = { id: "g1", name: "Client", items: Array.from({ length: 50 }, (_, at) => page(at)) };
     vi.spyOn(store, "snapshot").mockReturnValue({ ...store.snapshot(), groups: [group], selectedGroupId: "g1", page: "groups" } as never);
     const bar = (open: boolean) => renderToStaticMarkup(createElement(CommandBar, { open, onClose: () => {} }));
-    expect(count(bar(false), 'role="option"')).toBe(0);
-    expect(bar(false)).toContain("<dialog");
-    expect(count(bar(true), "Page 4")).toBeGreaterThan(0);
+    const closed = bar(false);
+    expect(closed).toContain("<dialog");
+    expect(closed).not.toContain('role="option"');
+    const names = Array.from(bar(true).matchAll(/>(Page \d+)</g), (match) => match[1]);
+    expect(names.sort()).toEqual(group.items.map((item) => item.name).sort());
   });
 
   it("reads each page a few times to say where the pages are, and not once for each other page", () => {
