@@ -231,8 +231,8 @@ export interface DaemonOptions {
 /** How long a new version of Catervas works before its update counts as good (before-update.ts). */
 const PROVEN_MS = 5_000;
 
-/** How long Catervas waits at its start for its agents before it answers without the rest of them. */
-const REACH_MS = 250;
+/** How long Catervas waits at its start for Docker, and then for its agents, before it answers without them. */
+const START_WAIT_MS = 1_000;
 
 /** Settings the owner of an installation can change, kept in config.json under Catervas's folder. */
 function readConfig(home: string): { githubClientId?: string } {
@@ -324,8 +324,9 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
 }
 
 /**
- * Start Catervas, and give it back as soon as it answers. One agent program that hangs, or a Docker that hangs, does not
- * keep the dashboard away: what it shows can be read at once, and a call that changes something waits for `ready`.
+ * Start Catervas, and give it back when it answers. The whole start is then complete, except when an agent program hangs
+ * or Docker does. That does not keep the dashboard away for long: the rest goes on behind it (`late`), what the dashboard
+ * shows can be read, and a call that changes something waits for `ready`.
  */
 export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDaemon> {
   const portBase = options.portBase ?? (Number(process.env.CATERVAS_PORT_BASE) || undefined);
@@ -346,8 +347,13 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
   const credentialHelper = fileURLToPath(
     new URL("../assets/git-credential-catervas.mjs", import.meta.url),
   );
-  // Nothing waits for the answer that needs no container, because a Docker that starts up itself can take seconds.
+  // At the first start of a new version Catervas waits for all of its start, however long that takes: the program that
+  // started it takes its answer as the sign that the update works, and must not get it before that is so.
+  const waitMs = unprovenUpdate(home) === null ? START_WAIT_MS : null;
   const docker = DockerRuntime.available().then((found) => (found ? new DockerRuntime({ catervasHome: home, mounts: [credentialHelper] }) : null));
+  const dockerInTime = await (waitMs === null ? docker : Promise.race([docker, delay(waitMs, undefined)]));
+  /** Whether Catervas answers before its start is complete. */
+  let late = dockerInTime === undefined;
   let containerBaseUrl: string | null = null;
   let opensDoor: Promise<void> | undefined;
   let begun = false;
@@ -425,8 +431,8 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
     catervasHome: home,
     store,
-    runtimes: { local },
-    docker,
+    runtimes: { local, ...(dockerInTime && { docker: dockerInTime }) },
+    ...(late && { docker }),
     door: () => opensDoor,
     ...(portBase !== undefined && { portBase }),
     host: { env: process.env, home: options.hostHome ?? os.homedir() },
@@ -443,14 +449,15 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     limits: options.sockets?.limits,
     usage: options.sockets?.usage,
   });
-  await manager.boot();
-  // Most agents answer within milliseconds. Catervas waits a moment for them, and answers with one that hangs still to
-  // come. At the first start of a new version it waits for all of them, however long that takes: the program that
-  // started it takes its answer as the sign that the update works, and must not get it before that is so.
-  const unproven = unprovenUpdate(home) !== null;
-  await (unproven ? manager.agentsReached() : Promise.race([manager.agentsReached(), delay(REACH_MS)]));
+  if (!(await manager.boot(waitMs))) late = true;
   const discord = new DiscordLink(manager, store, vault, options.discord ?? discordSurface);
   const slack = new SlackLinks(manager, vault, options.slack ?? slackSurface());
+  const agentsAreThere = () => {
+    manager.startAgents();
+    discord.boot();
+    slack.boot();
+  };
+  if (!late) agentsAreThere();
   const outsideChat = new OutsideChat(manager, { get: (key) => store.hostSetting(key), set: (key, value) => store.setHostSetting(key, value) });
 
   // The first-use checklist hears every reply, because a conversation is not always open in a browser.
@@ -501,7 +508,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     firstUse,
     token,
     settled: async (agentId) => {
-      if (begun) return;
+      if (!late || begun) return;
       // An agent with no job going on takes a message as soon as it is reached itself.
       if (agentId !== null && !store.activeRuns().some((run) => run.agentId === agentId) && (await manager.agentReached(agentId))) return;
       await ready;
@@ -582,6 +589,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
       containerBaseUrl = `http://host.docker.internal:${port}`;
     }
   });
+  if (!late) await opensDoor;
 
   let activeLimitCheck: Promise<void> | null = null;
   let limitTimer: NodeJS.Timeout | undefined;
@@ -591,13 +599,13 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
   };
   /** What Catervas does by itself, which looks at what the agents do. So it begins when all of them are reached. */
   const begin = async () => {
-    await manager.agentsReached();
-    // Agents in containers are given the address of the door.
-    if (store.listAgents().some(({ spec }) => spec.runtime.type === "docker")) await opensDoor;
-    if (closed) return;
-    discord.boot();
-    slack.boot();
-    manager.startAgents();
+    if (late) {
+      await manager.agentsReached();
+      // Agents in containers are given the address of the door.
+      if (store.listAgents().some(({ spec }) => spec.runtime.type === "docker")) await opensDoor;
+      if (closed) return;
+      agentsAreThere();
+    }
     // Jobs begin only now that agents can reach the daemon to report their steps.
     manager.jobs.boot();
     const checkLimits = () => {
@@ -623,7 +631,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
   const ready = begin();
   // Whoever started Catervas hears of a failure.
   ready.catch(() => undefined);
-  if (unproven) await ready;
+  if (!late) await ready;
   updates.start();
   phones.start();
   // The desktop app opens on the start page, so the helper of the first agent is fetched while the person reads it.

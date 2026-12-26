@@ -6,8 +6,8 @@ import { openDaemon, startDaemon, unprovenUpdate, type AgentView, type DaemonOpt
 import { Client, isAlive, reply, sleep, tempHome, turnsEnded } from "./helpers.js";
 
 /**
- * Catervas answers before it has reached every agent, so that one agent program that hangs, or a Docker that hangs,
- * does not keep the whole dashboard away. What changes something waits until the agents are reached.
+ * Catervas reaches its agents before it answers. When one agent program hangs, or Docker does, it answers after a second
+ * without it, so that the dashboard is not kept away. What changes something then waits until the agents are reached.
  */
 
 let home: string;
@@ -51,11 +51,38 @@ async function twoAgents(options: DaemonOptions = {}): Promise<{ held: AgentView
   return { held: await client.createAgent(), well: await client.createAgent({ approvals: "auto-all" }) };
 }
 
+/** Whether nothing of the start was still to come when Catervas answered. */
+const complete = () => Promise.race([opened!.ready.then(() => true), new Promise<boolean>((resolve) => setImmediate(() => resolve(false)))]);
+
 const told = (text: string, events: Awaited<ReturnType<Client["events"]>>) =>
   events.filter((stored) => stored.event.type === "message.delta" && stored.event.role === "user" && stored.event.text === text).length;
 
+describe("the start of Catervas when all of it answers", () => {
+  it("is complete before Catervas answers, also with an agent that is slow", async () => {
+    const agents = await twoAgents();
+    await client.daemon.close();
+    const pid = hold(agents.held.id);
+    setTimeout(() => process.kill(pid, "SIGCONT"), 500);
+
+    await open();
+    expect(await complete()).toBe(true);
+    expect((await client.call<AgentView[]>("GET", "/api/agents")).map((agent) => agent.state)).toEqual(["running", "running"]);
+    expect(runnerOf(agents.held.id)).toBe(pid);
+  }, 60_000);
+
+  it("is complete before Catervas answers after a crash, and the agents start again", async () => {
+    const agents = await twoAgents();
+    await client.daemon.close();
+    for (const agent of [agents.held, agents.well]) process.kill(runnerOf(agent.id), "SIGKILL");
+
+    await open();
+    expect(await complete()).toBe(true);
+    for (const agent of [agents.held, agents.well]) await client.waitForAgent(agent.id, (view) => view.state === "running");
+  }, 60_000);
+});
+
 describe("the start of Catervas with an agent program that hangs", () => {
-  it("answers at once, lets the other agents work, and takes up the late one with nothing lost", async () => {
+  it("answers without it, lets the other agents work, and takes up the late one with nothing lost", async () => {
     const agents = await twoAgents();
     const session = await client.newSession(agents.held.id);
     await client.prompt(agents.held.id, session.id, "tool");
@@ -67,12 +94,12 @@ describe("the start of Catervas with an agent program that hangs", () => {
     // It answers although one agent does not, and says so of that agent.
     const states = new Map((await client.call<AgentView[]>("GET", "/api/agents")).map((agent) => [agent.id, agent.state]));
     expect(states.get(agents.held.id)).toBe("starting");
-    expect(states.get(agents.well.id)).toBe("running");
     // The start command and the desktop app read this file.
     expect(JSON.parse(fs.readFileSync(daemonPaths(home).info, "utf8"))).toMatchObject({ pid: process.pid, port: client.daemon.port });
     // The other agent takes a new thread and a message meanwhile.
     const other = await client.newSession(agents.well.id);
     expect(await client.ask(agents.well.id, other.id, "hello")).toBe("echo: hello");
+    expect((await client.agent(agents.well.id)).state).toBe("running");
     expect((await client.agent(agents.held.id)).state).toBe("starting");
 
     process.kill(pid, "SIGCONT");
@@ -160,15 +187,18 @@ describe("the start of Catervas with an agent program that hangs", () => {
 });
 
 describe("the start of Catervas with a Docker that takes the call and does not answer", () => {
-  it("answers at once, and offers containers when Docker answers", async () => {
-    const bin = path.join(home, "bin");
-    const go = path.join(home, "go");
-    fs.mkdirSync(bin);
-    // It says that it runs once the file is there, and gives the address of its network.
-    fs.writeFileSync(path.join(bin, "docker"), `#!/bin/sh\nif [ "$1" = info ]; then while [ ! -e "${go}" ]; do sleep 0.05; done; echo 1; exit 0; fi\nif [ "$1" = network ]; then echo 127.0.0.1; exit 0; fi\nexit 1\n`, { mode: 0o755 });
-    const before = process.env.PATH;
-    process.env.PATH = `${bin}:${before}`;
-    try {
+  it("waits for a Docker that is only slow", async () => {
+    await withDocker(async (go) => {
+      setTimeout(() => fs.writeFileSync(go, ""), 500);
+      await open();
+      expect(fs.existsSync(go)).toBe(true);
+      expect(await complete()).toBe(true);
+      expect(await client.call<string[]>("GET", "/api/runtimes")).toEqual(["local", "docker"]);
+    });
+  }, 60_000);
+
+  it("answers without it, and offers containers when Docker answers", async () => {
+    await withDocker(async (go) => {
       const starts = open();
       const answered = await Promise.race([starts.then(() => true), sleep(4_000).then(() => false)]);
       expect(answered).toBe(true);
@@ -179,8 +209,21 @@ describe("the start of Catervas with a Docker that takes the call and does not a
       // The dashboard asks this once, so the answer waits for Docker's.
       expect(await places).toEqual(["local", "docker"]);
       await opened!.ready;
+    });
+  }, 60_000);
+
+  /** With a Docker that says that it runs once the file `go` is there, and gives the address of its network. */
+  async function withDocker(work: (go: string) => Promise<void>): Promise<void> {
+    const bin = path.join(home, "bin");
+    const go = path.join(home, "go");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "docker"), `#!/bin/sh\nif [ "$1" = info ]; then while [ ! -e "${go}" ]; do sleep 0.05; done; echo 1; exit 0; fi\nif [ "$1" = network ]; then echo 127.0.0.1; exit 0; fi\nexit 1\n`, { mode: 0o755 });
+    const before = process.env.PATH;
+    process.env.PATH = `${bin}:${before}`;
+    try {
+      await work(go);
     } finally {
       process.env.PATH = before;
     }
-  }, 60_000);
+  }
 });
