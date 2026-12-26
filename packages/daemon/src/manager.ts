@@ -442,6 +442,8 @@ const CONNECTORS_LEFT_KEY = "connectors-left";
 /** Where Catervas keeps that an agent still has to start again for a change of its account's connectors. */
 const accountRestartKey = (agentId: string) => `account-restart/${agentId}`;
 const PORT_BLOCK = 20;
+/** How long an agent on this computer waits for the ports that Docker holds. A well Docker answers in some 20 ms. */
+const DOCKER_PORTS_MS = 2_000;
 /** A harness file larger than this is not shown for editing. */
 const HARNESS_FILE_LIMIT = 256 * 1024;
 /**
@@ -1374,7 +1376,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       group: input.groupId === undefined ? null : { groupId: this.workspaces.groupSpec(input.groupId).id },
       // Every model access is the workspace's (owner, 13 December 2026), so an agent has no account of its own.
       harnessAccount: null,
-      ports: await this.allocatePorts(),
+      ports: await this.allocatePorts(input.runtime?.type ?? "local"),
       prTemplate: null,
       jobsOnly: input.jobsOnly ?? false,
       access: {},
@@ -3617,9 +3619,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * A block of ports no other agent has, so servers started by different agents do not collide. A block in
    * which another program on this machine already listens is passed over too, such as another Catervas or a
    * server the person runs, because an agent in a container could not be started on it: the container's ports
-   * are opened on this machine when it starts, and one that is in use stops it.
+   * are opened on this machine when it starts, and one that is in use stops it. An agent outside Docker does not wait
+   * long for a Docker that gives no answer.
    */
-  private async allocatePorts(): Promise<{ start: number; count: number }> {
+  private async allocatePorts(type: AgentSpec["runtime"]["type"]): Promise<{ start: number; count: number }> {
     const taken = new Set(this.store.listAgents().map((record) => record.spec.ports?.start));
     // The block that holds Catervas's own port is never given out, so an agent's servers cannot clash with it.
     const own = this.ownPort();
@@ -3627,7 +3630,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // Ports Docker has set aside for containers look free to a listening check, but Docker will not publish them twice.
     const reserved = new Set<number>();
     for (const runtime of Object.values(this.runtimes)) {
-      for (const port of (await runtime.reservedPorts?.()) ?? []) reserved.add(port);
+      for (const port of (await runtime.reservedPorts?.(type === "local" ? DOCKER_PORTS_MS : undefined)) ?? []) reserved.add(port);
     }
     const holdsReserved = (start: number) => Array.from({ length: PORT_BLOCK }, (_, i) => start + i).some((port) => reserved.has(port));
     let start = this.portBase;
@@ -4966,7 +4969,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!verdict.allowed) throw new CatervasError(403, verdict.reason);
       if (spec.ports === null) {
         // An agent made before port ranges existed is given one now.
-        spec = { ...spec, ports: await this.allocatePorts() };
+        spec = { ...spec, ports: await this.allocatePorts(spec.runtime.type) };
         this.store.updateSpec(spec);
       }
 

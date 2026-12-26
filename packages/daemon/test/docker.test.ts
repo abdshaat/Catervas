@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { agentPaths } from "@catervas/core";
+import { agentPaths, type AgentSpec } from "@catervas/core";
 import { DockerRuntime } from "@catervas/runtimes";
 import {
   startDaemon,
@@ -223,6 +223,30 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     ]);
     const page = await fetch(`http://127.0.0.1:${port}/`);
     expect(await page.text()).toBe("served by container-web");
+  }, 600_000);
+
+  it("show the same ports as a look with lsof in the container", async () => {
+    const agent = await inContainer();
+    const name = `catervas-${agent.id}`;
+    const published = execFileSync("docker", ["port", name]).toString().split("\n").map((line) => Number.parseInt(line, 10)).filter((port) => port > 0 && port !== 7700);
+    const start = Math.min(...published);
+    const spec = { ...agent, ports: { start, count: published.length } } as unknown as AgentSpec;
+    const files = new DockerRuntime({ catervasHome: home });
+    const lsof = new DockerRuntime({ catervasHome: home, files: { proc: "/nowhere", cgroups: "/nowhere" } });
+    const listen = (port: number, address: string, user: string[] = []) =>
+      execFileSync("docker", ["exec", "-d", ...user, name, "node", "-e", `require("net").createServer().listen(${port}, "${address}"); setTimeout(() => process.exit(), 4000)`]);
+    listen(start + 1, "0.0.0.0");
+    listen(start + 2, "127.0.0.1");
+    listen(start + 3, "::1");
+    listen(start + 4, "0.0.0.0", ["-u", "root"]);
+    await sleep(1500);
+    const seen = await lsof.listeningPorts(spec);
+    expect(seen).toEqual(expect.arrayContaining([start + 1, start + 2]));
+    expect(seen).not.toContain(start + 4);
+    expect(await files.listeningPorts(spec)).toEqual(seen);
+    await sleep(4000);
+    expect(await lsof.listeningPorts(spec)).toEqual([]);
+    expect(await files.listeningPorts(spec)).toEqual([]);
   }, 600_000);
 
   it("have a terminal inside the container", async () => {
