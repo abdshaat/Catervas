@@ -50,7 +50,7 @@ A backup does not include project folders, because they can be large. Also, the 
 
 A backup also leaves out the downloads that programs keep in an agent's own folder, such as `.cache` and `.npm`. Programs download these files again when they need them. If you restore a backup, Catervas does not remove the downloads that are there.
 
-A file that did not change since your newest backup is stored one time only, and both backups use it. As a result, a second backup usually takes much less room than its size in the list. You can delete any backup, and the others stay whole. The database and your saved keys are copied in full each time.
+Your first two backups are full copies. From the third backup, a file that did not change is not stored again: the new backup shares it with the backup before the last one. As a result, these backups usually take much less room than their size in the list. A new backup never shares a file with the backup right before it. If a place on your disk gets damaged, the other of the two still has a good copy. You can delete any backup, and the others stay whole. The database and your saved keys are copied in full each time.
 
 Caution: Do not change or move files inside a backup. The same file can belong to other backups too, so the change reaches them. If you need a file from a backup, copy it.
 
