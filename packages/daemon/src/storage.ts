@@ -95,8 +95,11 @@ function codeOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | null)?.code;
 }
 
-/** Measure a file or a folder, without following links. A folder that `takes` answers true for is left out. */
-export async function measure(target: string, seen: Set<string>, signal?: AbortSignal, takes?: (folder: string) => boolean): Promise<Measured> {
+/**
+ * Measure a file or a folder, without following links. A folder that `takes` answers true for is left out. `names`
+ * counts the names of each file over several places that go together: the last one of them frees its room.
+ */
+export async function measure(target: string, seen: Set<string>, signal?: AbortSignal, takes?: (folder: string) => boolean, names?: Map<string, number>): Promise<Measured> {
   const found: Measured = { bytes: 0, frees: 0, newest: 0 };
   const waiting = [target];
   const look = async (file: string): Promise<string[]> => {
@@ -111,6 +114,9 @@ export async function measure(target: string, seen: Set<string>, signal?: AbortS
       if (stat.nlink > 1) {
         // One file with several names takes its room one time.
         const id = `${stat.dev}:${stat.ino}`;
+        const met = (names?.get(id) ?? 0) + 1;
+        names?.set(id, met);
+        if (names && met === stat.nlink) found.frees += bytes;
         if (seen.has(id)) return [];
         seen.add(id);
       } else found.frees += bytes;
@@ -344,6 +350,8 @@ export class Storage {
           if (stat?.isFile() && stat.mtimeMs < before) items.push({ kind, bytes: stat.blocks * 512, remove: () => removeWhole(file) });
         }
       } else if (kind === "backups") {
+        // Backups share the files that did not change between them, so what one frees depends on the others that go.
+        const names = new Map<string, number>();
         for (const [at, backup] of listBackups(this.home).entries()) {
           if (backup.createdAt >= before) continue;
           // However old it is, the newest one is the only way back.
@@ -352,10 +360,9 @@ export class Storage {
             continue;
           }
           const dir = path.join(backupsDir(this.home), backup.name);
-          const bytes = (await measure(dir, new Set(), signal)).bytes;
           items.push({
             kind,
-            bytes,
+            bytes: (await measure(dir, new Set(), signal, undefined, names)).frees,
             remove: async () => {
               // Under the name of an unfinished one, so that a deletion that is cut off never leaves half a backup in the list.
               const leaving = path.join(backupsDir(this.home), `${UNFINISHED}${backup.name}-0`);

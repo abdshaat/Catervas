@@ -50,6 +50,10 @@ A backup does not include project folders, because they can be large. Also, the 
 
 A backup also leaves out the downloads that programs keep in an agent's own folder, such as `.cache` and `.npm`. Programs download these files again when they need them. If you restore a backup, Catervas does not remove the downloads that are there.
 
+A file that did not change since your newest backup is stored one time only, and both backups use it. As a result, a second backup usually takes much less room than its size in the list. You can delete any backup, and the others stay whole. The database and your saved keys are copied in full each time.
+
+Caution: Do not change or move files inside a backup. The same file can belong to other backups too, so the change reaches them. If you need a file from a backup, copy it.
+
 Catervas checks the room on your disk before it copies. If the backup would leave less than 1 GB free, Catervas does not start it, and tells you so.
 
 ::: warning A backup is as sensitive as Catervas itself
@@ -79,7 +83,7 @@ Stop Catervas and its agents before you restore a backup. The **Copy command** b
 
 In **Settings**, under **Backups**, the section **Data on this computer** shows how much Catervas and your agents keep in Catervas's folder. Each part has its own number:
 
-- **Backups**: the finished backups.
+- **Backups**: the finished backups. A file that several backups share counts one time, so this number can be smaller than the sizes in the list together.
 - **Copies from updates**: copies of the database that Catervas made before an update changed it.
 - **Conversations and pages**: the database.
 - **Downloads of programs**: files that your agents' programs download again when they need them.
