@@ -75,6 +75,9 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/** How often a stop looks whether a program has ended. A look asks the system about one number, so it costs next to nothing. */
+const LOOK_MS = 5;
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function signal(pid: number, name: NodeJS.Signals): void {
@@ -379,7 +382,7 @@ export class LocalRuntime implements RuntimeDriver {
     if (pids !== null) {
       signal(pids.runnerPid, "SIGTERM");
       const deadline = Date.now() + STOP_TIMEOUT_MS;
-      while (Date.now() < deadline && isAlive(pids.runnerPid)) await sleep(50);
+      while (Date.now() < deadline && isAlive(pids.runnerPid)) await sleep(LOOK_MS);
     }
     if (pids !== null && isAlive(pids.runnerPid)) {
       // The runner did not stop on request. Remove it and the harness's whole
@@ -393,7 +396,7 @@ export class LocalRuntime implements RuntimeDriver {
     const leftovers = this.agentPids(agent);
     for (const pid of leftovers) signal(pid, "SIGTERM");
     const patience = Date.now() + LEFTOVER_TIMEOUT_MS;
-    while (Date.now() < patience && leftovers.some(isAlive)) await sleep(50);
+    while (Date.now() < patience && leftovers.some(isAlive)) await sleep(LOOK_MS);
     for (const pid of leftovers) if (isAlive(pid)) signal(pid, "SIGKILL");
     fs.rmSync(paths.pid, { force: true });
     fs.rmSync(paths.socket, { force: true });
