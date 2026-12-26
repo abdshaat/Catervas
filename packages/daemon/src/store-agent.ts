@@ -369,6 +369,20 @@ export class AgentData {
     });
   }
 
+  /** Delete the oldest events of an agent that is about to be deleted, so that a long history goes in parts. Answers whether more can be left. */
+  deleteOldestEvents(agentId: string, limit: number): boolean {
+    return this.db.transaction(() => {
+      const part = this.db
+        .prepare(`SELECT COUNT(*) AS count, MAX(seq) AS last FROM (SELECT seq FROM events WHERE agent_id = ? ORDER BY seq LIMIT ?)`)
+        .get(agentId, limit) as { count: number; last: number | null };
+      if (part.last === null) return false;
+      // As in deleteSession: when Catervas stops in the middle, the agent is still there and never uses a number again.
+      this.db.prepare(`UPDATE agents SET seq_floor = ? WHERE id = ?`).run(this.maxSeq(agentId), agentId);
+      this.db.prepare(`DELETE FROM events WHERE agent_id = ? AND seq <= ?`).run(agentId, part.last);
+      return part.count === limit;
+    });
+  }
+
   /** Delete a conversation and every event recorded in it. */
   deleteSession(agentId: string, id: string): void {
     this.db.transaction(() => {
