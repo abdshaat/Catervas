@@ -2,9 +2,10 @@ import { useSyncExternalStore } from "react";
 import type { ChatAnswer, StoredEvent, ThreadRequest, ThreadState } from "@catervas/core";
 import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, readPairing, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneArtifact, type PhoneCommands, type PhoneGroup, type PhoneJob, type PhonePlan, type PhoneProgram, type PhoneReading } from "@catervas/remote";
 import { underAnotherKey, withAccountComputers, withComputer, type Held, type Keychain } from "./computers";
+import { shownSpace, spacesOf } from "./places";
 import { mergeEvents } from "./words";
 
-/** A thread as the computer lists it (`WorkspaceThread` of the daemon). */
+/** A thread as the computer lists it (`phoneThread` of the daemon). An older one sends more of each request. */
 export interface PhoneThread {
   agentId: string;
   sessionId: string;
@@ -12,7 +13,7 @@ export interface PhoneThread {
   title: string | null;
   lastActiveAt: number;
   state: ThreadState;
-  requests: ThreadRequest[];
+  requests: Pick<ThreadRequest, "state" | "result" | "endedAt">[];
   /** When the person settled it by hand, until their next message. */
   settledByPersonAt?: number;
 }
@@ -77,6 +78,8 @@ const NEW_CHAT: Chat = { events: [], more: false, loading: true, read: false };
 const KEPT_CHATS = 8;
 /** How long an agent may take to start. */
 const STARTS_MS = 30_000;
+/** How long the lists of threads wait for the thread on the screen. */
+const FIRST_MS = 5_000;
 const chatKey = (agentId: string, sessionId: string) => `${agentId}/${sessionId}`;
 
 /**
@@ -322,20 +325,68 @@ export class Phone {
     }
   }
 
+  /**
+   * Read everything after a new connection. On a slow line one answer waits for another, and the lists of threads are
+   * by far the longest. So the thread on the screen comes first, then the list of the workspace on the screen, and then
+   * the other lists one at a time, so that a thread that the person opens meanwhile waits for one list at most.
+   */
   private async load(): Promise<void> {
     const { link } = this;
     if (!link) return;
+    const turn = ++this.loads;
+    // The connection can end and come back in the middle. The newer round then reads everything, and this one ends.
+    const newest = () => this.link === link && this.loads === turn;
+    const key = this.open && chatKey(this.open.agentId, this.open.sessionId);
+    const chat = key && this.state.chats[key];
+    // Its agent is followed again now, and then it is read (hear), also when the connection ended during the last try.
+    if (key && chat && !chat.read) this.set({ chats: { ...this.state.chats, [key]: { ...chat, loading: true } } });
     try {
       const [groups, agents] = await Promise.all([link.call<PhoneGroup[]>("GET", "/api/groups"), link.call<PhoneAgent[]>("GET", "/api/agents")]);
-      if (this.link !== link) return;
+      if (!newest()) return;
       this.set({ groups, agents, loaded: true });
+      await this.openIsRead();
+      if (!newest()) return;
       void this.readSetup(link);
-      await Promise.all(groups.map((group) => this.readThreads(group.id)));
+      const left = new Set(groups.map((group) => group.id));
+      while (left.size > 0) {
+        const next = this.shownFirst(left);
+        left.delete(next);
+        await this.readThreads(next);
+        if (!newest()) return;
+      }
       // A thread that was opened while the computer was away.
       await this.readOpen();
     } catch {
       // The connection ended meanwhile. The next one reads everything again.
     }
+  }
+  /** Counts the rounds of reading, because one that lost its connection must not go on beside the next. */
+  private loads = 0;
+
+  /** Of these workspaces, the one that the person looks at, or else the first. */
+  private shownFirst(ids: ReadonlySet<string>): string {
+    const { groups, agents, choices } = this.state;
+    const shown = shownSpace(spacesOf(groups, agents), agents, choices.space);
+    return shown !== null && ids.has(shown) ? shown : [...ids][0]!;
+  }
+
+  /** Until the thread on the screen is read, or cannot be. Not for long, because an answer that never comes must hold nothing back. */
+  private openIsRead(): Promise<void> {
+    const waits = () => {
+      const { open } = this;
+      const chat = open && this.state.chats[chatKey(open.agentId, open.sessionId)];
+      return this.state.link === "online" && !!chat && !chat.read && chat.loading && this.state.agents.some((each) => each.id === open?.agentId);
+    };
+    if (!waits()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const end = () => {
+        clearTimeout(timer);
+        stop();
+        resolve();
+      };
+      const timer = setTimeout(end, FIRST_MS);
+      const stop = this.listen(() => !waits() && end());
+    });
   }
 
   /** What the screens beside the threads showed before is read again, because it changed unheard while the phone was away. */
@@ -365,7 +416,10 @@ export class Phone {
   readonly readJobs = (group: string): Promise<void> => this.read("jobs", group, `/api/groups/${group}/jobs`);
 
   private async readThreads(groupId: string): Promise<void> {
-    const read = await this.link?.call<{ threads: PhoneThread[] }>("GET", `/api/groups/${groupId}/threads`).catch(() => null);
+    const { link } = this;
+    await this.openIsRead();
+    if (this.link !== link) return;
+    const read = await link?.call<{ threads: PhoneThread[] }>("GET", `/api/groups/${groupId}/threads`).catch(() => null);
     if (read) this.set({ threads: { ...this.state.threads, [groupId]: read.threads } });
   }
 
@@ -451,15 +505,17 @@ export class Phone {
       return;
     }
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 5_000);
-      this.subscribed = {
+      const heard = {
         agentId,
         done: () => {
           clearTimeout(timer);
-          this.subscribed = null;
+          // Left in place, it would take the word of the next connection for itself, and nobody would read the thread then.
+          if (this.subscribed === heard) this.subscribed = null;
           resolve();
         },
       };
+      const timer = setTimeout(heard.done, 5_000);
+      this.subscribed = heard;
       this.link?.follow(agentId);
     });
     await this.readOpen();
