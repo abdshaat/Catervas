@@ -158,6 +158,7 @@ export class Threads {
       if (!(error instanceof TooLittleMemory)) throw error;
       // The thread could not open for the message, so the agent made no try. It is sent later.
       this.store.setThreadMarks(agentId, sessionId, { nudges: marks.nudges });
+      this.host.changed(agentId, sessionId);
       this.onTurnEnd(agentId, sessionId);
       return null;
     }

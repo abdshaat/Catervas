@@ -1,12 +1,13 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentPaths, dbFile } from "@catervas/core";
 import type { StorageView } from "../src/index.js";
 import { compactDatabase } from "../src/sql.js";
 import { Storage, measure } from "../src/storage.js";
-import { Client, backUp, boot, tempHome } from "./helpers.js";
+import { AgentData } from "../src/store-agent.js";
+import { Client, backUp, boot, reply, tempHome, turnsEnded } from "./helpers.js";
 
 /**
  * What Catervas keeps on this computer, and the deletion of what is older than 30 or 60 days (owner, 22 December
@@ -217,6 +218,93 @@ describe("the deletion of old data", () => {
     expect(old(view, 60, "conversations")).toMatchObject({ count: 0, kept: 1 });
     await clean(60, "conversations");
     expect(await sessions(agent.id)).toContain(open);
+  });
+
+  // 26 December 2026: only a conversation of more than 1,000 events gave way, so 2,300 short ones held everybody for a minute.
+  it("gives way to the others after each conversation, also after a short one", async () => {
+    const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Shop" });
+    const agent = await client.createAgent({ start: false, groupId: group.id });
+    const threads = 12;
+    for (let at = 0; at < threads; at++) {
+      inDatabase(`INSERT INTO sessions (agent_id, id, owner_id, harness_session_id, title, epoch, created_at) VALUES (?, ?, 'owner', ?, 'Old', 0, 1)`, agent.id, `ses_old${at}`, `old-${at}`);
+      inDatabase(`INSERT INTO events (agent_id, seq, session_id, ts, type, payload) VALUES (?, ?, ?, 1, 'turn.start', '{"type":"turn.start"}')`, agent.id, 1_000 + at, `ses_old${at}`);
+    }
+    const { manager } = client.daemon;
+    let turn = 0;
+    let going = true;
+    const others = () => void (turn++, going && setImmediate(others));
+    others();
+    const deletedIn: number[] = [];
+    const drop = manager.deleteSession.bind(manager);
+    manager.deleteSession = async (...which) => {
+      deletedIn.push(turn);
+      return drop(...which);
+    };
+    const vault = fs.readFileSync(path.join(home, "vault.enc"));
+    const listed = vi.spyOn(AgentData.prototype, "listSessions");
+    const view = await clean(30, "conversations");
+    going = false;
+    // The list of all conversations is read for the numbers on the page, and not again for each conversation that goes.
+    expect(listed.mock.calls.length).toBeLessThan(threads);
+    listed.mockRestore();
+    // None of them held an email, so the file with the keys was not written anew.
+    expect(fs.readFileSync(path.join(home, "vault.enc")).equals(vault)).toBe(true);
+    expect(view.cleaned).toMatchObject({ failed: 0, things: [{ count: threads }] });
+    expect(new Set(deletedIn).size).toBe(threads);
+    expect(await sessions(agent.id)).toEqual([]);
+  });
+
+  it("keeps an old conversation that a message is on its way to", async () => {
+    const agent = await client.createAgent();
+    const session = await conversation(agent.id, 90, null);
+    const { manager } = client.daemon;
+    const [old] = (await manager.oldConversations(Date.now() - 60 * DAY)).old;
+    expect(old?.sessionId).toBe(session);
+    // The program takes the message only later, for example when it has to pick the conversation up first.
+    const sent = manager.prompt(agent.id, session, "echo are you there");
+    await expect(manager.deleteOldConversation(old!)).rejects.toMatchObject({ status: 409 });
+    await sent;
+    await client.waitForEvents(agent.id, (events) => turnsEnded(events) === 2);
+    expect(reply(await client.events(agent.id))).toContain("are you there");
+  });
+
+  /** An old conversation with so many more events, and what others see of them while `work` goes on. */
+  const longOne = async (events: number) => {
+    const agent = await client.createAgent();
+    const session = await conversation(agent.id, 90, null);
+    inDatabase(`INSERT INTO events (agent_id, seq, session_id, ts, type, payload) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT ?, 100000 + i, ?, 1, 'tool.call', '{"type":"tool.call"}' FROM n`, events, agent.id, session);
+    const [old] = (await client.daemon.manager.oldConversations(Date.now() - 60 * DAY)).old;
+    const seenWhile = async (work: Promise<unknown>) => {
+      const db = new Database(dbFile(home), { readonly: true });
+      const count = db.prepare(`SELECT count(*) FROM events WHERE session_id = ?`).pluck();
+      const seen = new Set<unknown>();
+      let going = true;
+      const others = () => void (going && (seen.add(count.get(session)), setImmediate(others)));
+      others();
+      await work.finally(() => (going = false));
+      db.close();
+      return [...seen];
+    };
+    return { agent, session, old: old!, seenWhile };
+  };
+
+  it("deletes a conversation of usual length in one step, so that nobody sees half of it", async () => {
+    const { agent, old, seenWhile } = await longOne(4_000);
+    const seen = await seenWhile(client.daemon.manager.deleteOldConversation(old));
+    expect(seen.filter((count) => count !== 0 && Number(count) < 4_000)).toEqual([]);
+    expect(await sessions(agent.id)).toEqual([]);
+  });
+
+  it("refuses a message in a very long conversation that is half deleted, and takes messages elsewhere", async () => {
+    const { agent, session, old, seenWhile } = await longOne(6_500);
+    const other = await client.newSession(agent.id);
+    const { manager } = client.daemon;
+    const deleted = manager.deleteOldConversation(old);
+    await expect(manager.prompt(agent.id, session, "echo are you there")).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Start a new one") });
+    // More than one part, and others came between.
+    expect((await seenWhile(deleted)).length).toBeGreaterThan(2);
+    expect(await sessions(agent.id)).toEqual([other.id]);
+    expect(await client.ask(agent.id, other.id, "echo here I am")).toContain("here I am");
   });
 
   it("takes only 30 or 60 days and at least one kind", async () => {

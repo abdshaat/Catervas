@@ -40,65 +40,88 @@ export function toolUse(name: string, kind: string): { search: true } | { page: 
   return null;
 }
 
-export function conversationOverview(events: { seq: number; event: AgentEvent }[]): ConversationOverview {
-  const tools = new Map<string, { name: string; kind: string; input: unknown; status: string }>();
-  const outputs = new Map<string, ConversationOutput>();
-  const uploads: string[] = [];
-  const connectors = new Set<string>();
-  const skills = new Set<string>();
-  let searches = 0;
-  let pagesRead = 0;
-  let userText = "";
-  const endUserMessage = () => {
-    if (userText !== "") for (const file of readAttachmentNote(userText).files) uploads.push(file.name);
-    userText = "";
-  };
-  const put = (key: string, output: ConversationOutput) => {
-    const was = outputs.get(key);
-    outputs.delete(key);
+/**
+ * Works out the overview of a conversation from its events in their order, which can come in parts: after each part,
+ * `overview` is what it would be had they all come at once.
+ */
+export class OverviewReader {
+  private readonly tools = new Map<string, { name: string; kind: string; input: unknown; status: string }>();
+  private readonly outputs = new Map<string, ConversationOutput>();
+  private readonly uploads: string[] = [];
+  /** The person's message at the end so far, whose next words can come with the next part. */
+  private userText = "";
+
+  /** The latest name of a tool call that was read, or undefined when none by that id was. */
+  nameOf(callId: string): string | undefined {
+    return this.tools.get(callId)?.name;
+  }
+
+  add(events: { seq: number; event: AgentEvent }[]): void {
+    for (const { seq, event } of events) {
+      if (event.type === "message.delta" && event.role === "user") {
+        this.userText += event.text;
+        continue;
+      }
+      this.uploads.push(...this.lastUploads());
+      this.userText = "";
+      switch (event.type) {
+        case "tool.call":
+          this.tools.set(event.id, { name: event.name, kind: event.kind, input: event.input, status: "waiting" });
+          break;
+        case "tool.update": {
+          const tool = this.tools.get(event.id);
+          if (!tool) break;
+          if (event.name !== undefined) tool.name = event.name;
+          if (event.input !== undefined) tool.input = event.input;
+          tool.status = event.status;
+          if (event.status === "ok" && event.output !== undefined) {
+            for (const link of notionLinks(tool.name, event.output, tool.input)) this.put(`outside:${link.url}`, { kind: "outside", seq, link });
+          }
+          break;
+        }
+        case "item.changed":
+          this.put(`item:${event.itemId}`, { kind: "item", seq, groupId: event.groupId, itemId: event.itemId, name: event.name, itemKind: event.kind, made: event.made });
+          break;
+        case "file.given":
+          this.put(`file:${event.fileId}`, { kind: "file", seq, groupId: event.groupId, fileId: event.fileId, name: event.name, bytes: event.bytes, fileType: event.fileType });
+          break;
+      }
+    }
+  }
+
+  overview(): ConversationOverview {
+    const connectors = new Set<string>();
+    const skills = new Set<string>();
+    let searches = 0;
+    let pagesRead = 0;
+    // A call is counted by the name it ended with, which says more than the one it began with.
+    for (const tool of this.tools.values()) {
+      if (tool.status === "failed") continue;
+      const use = toolUse(tool.name, tool.kind);
+      if (!use) continue;
+      if ("search" in use) searches += 1;
+      else if ("page" in use) pagesRead += 1;
+      else if ("skill" in use) skills.add(use.skill);
+      else connectors.add(use.connector);
+    }
+    return { outputs: [...this.outputs.values()].reverse(), uploads: [...this.uploads, ...this.lastUploads()], connectors: [...connectors], searches, pagesRead, skills: [...skills] };
+  }
+
+  private lastUploads(): string[] {
+    return this.userText === "" ? [] : readAttachmentNote(this.userText).files.map((file) => file.name);
+  }
+
+  private put(key: string, output: ConversationOutput): void {
+    const was = this.outputs.get(key);
+    this.outputs.delete(key);
     // An item made earlier in the conversation stays "made" when it is changed later.
     if (was?.kind === "item" && output.kind === "item") output.made ||= was.made;
-    outputs.set(key, output);
-  };
-  for (const { seq, event } of events) {
-    if (event.type === "message.delta" && event.role === "user") {
-      userText += event.text;
-      continue;
-    }
-    endUserMessage();
-    switch (event.type) {
-      case "tool.call":
-        tools.set(event.id, { name: event.name, kind: event.kind, input: event.input, status: "waiting" });
-        break;
-      case "tool.update": {
-        const tool = tools.get(event.id);
-        if (!tool) break;
-        if (event.name !== undefined) tool.name = event.name;
-        if (event.input !== undefined) tool.input = event.input;
-        tool.status = event.status;
-        if (event.status === "ok" && event.output !== undefined) {
-          for (const link of notionLinks(tool.name, event.output, tool.input)) put(`outside:${link.url}`, { kind: "outside", seq, link });
-        }
-        break;
-      }
-      case "item.changed":
-        put(`item:${event.itemId}`, { kind: "item", seq, groupId: event.groupId, itemId: event.itemId, name: event.name, itemKind: event.kind, made: event.made });
-        break;
-      case "file.given":
-        put(`file:${event.fileId}`, { kind: "file", seq, groupId: event.groupId, fileId: event.fileId, name: event.name, bytes: event.bytes, fileType: event.fileType });
-        break;
-    }
+    this.outputs.set(key, output);
   }
-  endUserMessage();
-  // A call is counted by the name it ended with, which says more than the one it began with.
-  for (const tool of tools.values()) {
-    if (tool.status === "failed") continue;
-    const use = toolUse(tool.name, tool.kind);
-    if (!use) continue;
-    if ("search" in use) searches += 1;
-    else if ("page" in use) pagesRead += 1;
-    else if ("skill" in use) skills.add(use.skill);
-    else connectors.add(use.connector);
-  }
-  return { outputs: [...outputs.values()].reverse(), uploads, connectors: [...connectors], searches, pagesRead, skills: [...skills] };
+}
+
+export function conversationOverview(events: { seq: number; event: AgentEvent }[]): ConversationOverview {
+  const reader = new OverviewReader();
+  reader.add(events);
+  return reader.overview();
 }

@@ -46,7 +46,7 @@ export interface CodemapTreeSource extends Pick<CodemapSource, "commitOf"> {
 /** What the check needs from its host. */
 export interface CodemapCheckHost {
   context: ContextCenter;
-  builder: Pick<CodemapBuilder, "build" | "connected" | "followMoved">;
+  builder: Pick<CodemapBuilder, "build" | "connected" | "followMoved" | "forgetLeft">;
   /** Every workspace, by id. */
   workspaces(): string[];
   /** Where the check reads the code of a workspace's repositories, with its GitHub account. */
@@ -232,12 +232,15 @@ export class CodemapCheck {
   /** One check of every workspace, one at a time. A sweep that is still going is not started again. */
   sweep(): Promise<void> {
     this.sweeping ??= (async () => {
+      const workspaces = this.host.workspaces();
       try {
-        for (const groupId of this.host.workspaces()) await this.checkWorkspace(groupId);
-      } finally {
-        this.sweeping = null;
+        this.host.builder.forgetLeft(workspaces);
+      } catch (error) {
+        this.host.log?.(`${CODEMAP_CHECK_JOB}: ${error instanceof Error ? error.message : String(error)}`);
       }
-    })();
+      for (const groupId of workspaces) await this.checkWorkspace(groupId);
+      // Emptied outside, because a sweep of no workspace ends before `sweeping` is set, and no other one would start.
+    })().finally(() => (this.sweeping = null));
     return this.sweeping;
   }
 
