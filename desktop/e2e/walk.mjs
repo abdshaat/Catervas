@@ -3,7 +3,9 @@
 //
 //   node e2e/walk.mjs <installer, app program or package for the Microsoft Store>
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -224,8 +226,8 @@ try {
     await shoot(page, "07-answer");
   }
 
-  // With WALK_ONLY=update, the walk goes from the first answer to the update, and other walks try what lies between.
-  if (process.env.WALK_ONLY !== "update") {
+  // With WALK_ONLY, the walk goes from the first answer to an update, and other walks try what lies between.
+  if (!process.env.WALK_ONLY) {
     console.log(`the page's own errors: ${JSON.stringify([...new Set(problems)].slice(0, 6))}`);
 
     // ---- a second start -----------------------------------------------------------
@@ -297,8 +299,82 @@ try {
     await shoot(window, "11-opened-again");
   }
 
+  // ---- Catervas is updated, and the app follows by itself ------------------------------------------
+  if (process.env.WALK_ONLY === "follow") {
+    // The person's own Catervas, as a copy of the repository, on the data from above. It belongs to the person and not
+    // to the app, so the app only opens it.
+    const own = "$HOME/own-catervas";
+    const daemon = () => JSON.parse(inside("cat ~/.catervas/daemon.json"));
+    spawnSync("taskkill", ["/PID", String(app.pid), "/T", "/F"]);
+    await browser.close().catch(() => undefined);
+    inside(`~/.local/share/catervas-app/*/bin/catervas stop; cp -r ~/.local/share/catervas-app/* ${own} && mkdir -p ${own}/app/.git ${own}/app/scripts && touch ${own}/app/scripts/build.sh && sed -i 's/"ready": true/"ready": false/' ${own}/app/package.json`);
+    console.log(inside(`${own}/bin/catervas start --no-open 2>&1 | grep -v code=`));
+    const before = daemon();
+    check(`a Catervas of the person's own runs (${before.kind} ${before.version})`, before.kind === "clone" && before.version !== "99.0.0");
+
+    // GitHub's answers, with the next installer. The walk must not wait for a program while the app downloads it.
+    const next = path.resolve(process.env.WALK_NEXT);
+    const asked = [];
+    const releases = http.createServer((request, response) => {
+      asked.push(request.url);
+      const here = `http://127.0.0.1:${releases.address().port}`;
+      if (request.url === "/file") return void fs.createReadStream(next).pipe(response);
+      if (request.url !== "/tags/v99.0.0") return void response.writeHead(404).end("{}");
+      const digest = `sha256:${createHash("sha256").update(fs.readFileSync(next)).digest("hex")}`;
+      response.end(JSON.stringify({ tag_name: "v99.0.0", assets: [{ name: "Catervas-Setup-99.0.0.exe", size: fs.statSync(next).size, digest, browser_download_url: `${here}/file` }] }));
+    });
+    await new Promise((resolve) => releases.listen(0, "127.0.0.1", resolve));
+    process.env.CATERVAS_DESKTOP_RELEASES = `http://127.0.0.1:${releases.address().port}`;
+    const versionOfApp = () => spawnSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Item '${program}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion`], { encoding: "utf8" }).stdout.trim();
+    const running = () => spawnSync("powershell.exe", ["-NoProfile", "-Command", "@(Get-Process Catervas -ErrorAction SilentlyContinue).Count"], { encoding: "utf8" }).stdout.trim() !== "0";
+
+    app = openApp();
+    browser = await browserOf();
+    const page = await pageAt(browser, dashboardUrl);
+    await page.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 60_000 });
+    await sleep(8_000);
+    const old = versionOfApp();
+    check(`the app stays as it is while Catervas has the same version (${old})`, asked.length === 0 && old.startsWith(before.version));
+    await shoot(page, "20-before-the-update");
+
+    // What the Update button does with the running Catervas: stop it, change its files, start it. The app stays open,
+    // and from here on nobody touches it.
+    const film = path.join(shots, "film-follow");
+    spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.resolve("e2e/film.ps1"), "-To", film, "-Every", "500", "-Seconds", "240"], { stdio: "ignore" });
+    began = Date.now();
+    inside(`${own}/bin/catervas stop; sed -i 's/"version": "[^"]*"/"version": "99.0.0"/' ${own}/app/package.json; ${own}/bin/catervas start --no-open >/dev/null 2>&1`);
+    const updated = daemon();
+    check(`Catervas is updated (${before.version}, then ${updated.version})`, updated.version === "99.0.0" && updated.pid !== before.pid);
+    mark("Catervas is updated, and the app is still open");
+    const log = appLog().length;
+    let followed = false;
+    for (const until = Date.now() + 150_000; Date.now() < until && !followed; await sleep(2_000)) followed = /Catervas 99\.0\.0 with 99\.0\.0[^]*dashboard shown/.test(appLog().slice(log));
+    check(`the app followed by itself and shows the dashboard (${old}, then ${versionOfApp()})`, followed && versionOfApp().startsWith("99.0.0") && running());
+    mark("the wait for the app ended");
+    // Longer than Windows leaves Linux awake without a connection.
+    await sleep(20_000);
+    fs.writeFileSync(path.join(film, "stop"), "");
+    check("the same Catervas went on all the time", daemon().pid === updated.pid && inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
+    check("the app loaded the installer one time", asked.filter((each) => each === "/file").length === 1);
+    const kept = ["Catervas", "catervas-desktop"].map((name) => path.join(process.env.APPDATA, name, "updates")).filter((each) => fs.existsSync(each)).flatMap((each) => fs.readdirSync(each));
+    check(`nothing of the download stays (${kept})`, kept.length === 0);
+
+    // Only a start with this word lets the walk look at the page.
+    spawnSync("taskkill", ["/F", "/T", "/IM", "Catervas.exe"], { stdio: "ignore" });
+    await browser.close().catch(() => undefined);
+    await sleep(1_500);
+    app = openApp();
+    browser = await browserOf();
+    const after = await pageAt(browser, dashboardUrl);
+    await after.getByText("Build a one-page website for my bakery").first().waitFor({ timeout: 60_000 });
+    check(`the new app shows the same work (${await after.evaluate(() => /CatervasDesktop\/\S+/.exec(navigator.userAgent)?.[0])})`, (await after.evaluate(() => navigator.userAgent)).includes("CatervasDesktop/99.0.0"));
+    await sleep(600);
+    await shoot(after, "21-after-the-update");
+    releases.close();
+  }
+
   // ---- the next version of the app ---------------------------------------------------------
-  if (process.env.WALK_NEXT) {
+  if (process.env.WALK_NEXT && process.env.WALK_ONLY !== "follow") {
     const versionInside = () => inside(`sed -n 's/.*"version":"\\([^"]*\\)".*/\\1/p' ~/.catervas/daemon.json`);
     const before = versionInside();
     began = Date.now();

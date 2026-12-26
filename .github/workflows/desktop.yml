@@ -320,6 +320,8 @@ jobs:
           # The package for the Microsoft Store, which Windows keeps apart from the rest of the computer.
           - { app: store, forwarding: "true" }
           - { app: installer, forwarding: "true", only: update }
+          # The person updates their own Catervas, and the app that is open must follow by itself.
+          - { app: installer, forwarding: "true", only: follow }
     runs-on: windows-2025
     # Now and then this computer freezes while it installs Linux (3 times in about 240 until 25 December 2026). No limit of
     # a step ends that, only the limit of the job, about 5 minutes late. Run the failed job again then.
@@ -341,10 +343,10 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: "${{ matrix.app == 'store' && 'Store-package' || 'Catervas-Setup' }}", path: app }
-      - if: matrix.only == 'update'
+      - if: matrix.only
         run: node scripts/wait-for-artifact.mjs next-installer next-installer
         env: { GH_TOKEN: "${{ github.token }}" }
-      - if: matrix.only == 'update'
+      - if: matrix.only
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: next-installer, path: next }
       - name: Walk through the installed app
@@ -355,7 +357,7 @@ jobs:
         env:
           WALK_MODEL: "yes"
           WALK_ONLY: ${{ matrix.only }}
-          WALK_NEXT: ${{ matrix.only == 'update' && '../next/Catervas-Setup-99.0.0.exe' || '' }}
+          WALK_NEXT: ${{ matrix.only && '../next/Catervas-Setup-99.0.0.exe' || '' }}
         run: node e2e/walk.mjs ../app/Catervas-*
       - name: What the stand-in model was asked
         if: always()
@@ -363,4 +365,4 @@ jobs:
         run: MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -u root --exec tail -n 40 /opt/walk/model.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
-        with: { name: "walk-windows-${{ matrix.app }}-${{ matrix.forwarding }}${{ matrix.only && '-update' }}", path: desktop/e2e/shots, if-no-files-found: warn, overwrite: true }
+        with: { name: "walk-windows-${{ matrix.app }}-${{ matrix.forwarding }}${{ matrix.only && format('-{0}', matrix.only) }}", path: desktop/e2e/shots, if-no-files-found: warn, overwrite: true }
