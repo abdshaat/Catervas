@@ -256,10 +256,8 @@ describe("answering an agent's question from Discord", () => {
     await shows("trusted", "This channel belongs to");
     await discord.say("trusted", "tool");
     await shows("trusted", "tool ran");
-    await sleep(600);
+    await shows("trusted", "-# Used: run ls");
     expect(discord.texts("trusted").join("\n")).not.toContain("asks to use");
-    // With no question to say so, a short line names the tool that was used.
-    expect(discord.texts("trusted").join("\n")).toContain("-# Used: run ls");
   });
 });
 
