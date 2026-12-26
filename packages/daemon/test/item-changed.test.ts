@@ -81,7 +81,7 @@ describe("a page an agent makes or changes", () => {
     const { ada } = await workspace();
     const { call } = await toolsIn(ada);
     const guide = await call("create_guide", { name: "Runbook", markdown: "Use when: a deploy fails." });
-    const byFirstLine = await call("create_artifact", { kind: "document", name: "Rules", markdown: "Use when: starting any task." });
+    const byFirstLine = await call("create_artifact", { kind: "document", name: "Rules", markdown: "Use when: writing to a client." });
     expect(byFirstLine).toMatchObject({ guide: true });
     await call("edit_artifact", { artifact: guide.id, append: "Look at the log first." });
     await call("append_to_page", { page: "Rules", markdown: "Be brief." });
