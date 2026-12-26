@@ -10,11 +10,13 @@ import { designCss, fontFamilyName, type DesignEntry } from "./design-system.js"
 /** Code that reads the rules or the fonts of its page, so that no name of a file has to be in it. */
 const READS_PAGE = /styleSheets|cssRules|computedStyleMap|document\.(?:fonts|head)|documentElement\.(?:inner|outer)HTML|["'`][^"'`\n]{0,80}\bstyle\\?["'`]|\bstyle\s*\[/;
 /** The start of a name that other code goes on with, or a sign that CSS writes as a number. */
-const HIDDEN_NAME = /--ds(?!-)|\\?["'`]ds\\?["'`]|--\\?["'`$]|\bds-[a-z0-9-]*\\{1,2}[0-9a-f]|family\s*:[^;}]*\\[0-9a-f]/i;
+const HIDDEN_NAME = /--ds(?!-)|\\?["'`]ds\\?["'`]|--\\?["'`$]|\bds-[a-z0-9-]*\\{1,2}[0-9a-f]|\bfont\b[^;}]*\\[0-9a-f]/i;
 /** A letter written as a number, in a script or in HTML. */
 const HIDDEN_LETTER = /\\(?:u00|u\{|x)[4-7]|&#(?:x[4-7]|[6-9]\d|1[0-2]\d)/i;
 /** The name of a font that code can write in one way only. An apostrophe, an accent or a sign has several. */
 const PLAIN_FAMILY = /^[a-z0-9 _-]+$/;
+/** Fonts that a browser uses by itself, as Chrome does Arial for a button, so that the code does not name them. */
+const BROWSER_FAMILY = /^(?:arial|helvetica|times|times new roman|courier|courier new|segoe ui|roboto|menlo|consolas|georgia|verdana|tahoma|(?:dejavu|liberation|noto) .*)$/;
 
 /** The entries without the files that `code`, all that goes into the preview besides the design's values, does not use. */
 export function withoutUnusedFiles(entries: DesignEntry[], code: string): DesignEntry[] {
@@ -37,7 +39,7 @@ export function withoutUnusedFiles(entries: DesignEntry[], code: string): Design
   const rest = families.reduce((left, family) => left.replace(new RegExp(`${family}(?=["'\`\\\\]*\\s*(?:[,;})<]|$))`, "g"), " "), text);
   const usesFont = (entry: DesignEntry) => {
     const family = familyOf(entry);
-    if (fontsHidden || !PLAIN_FAMILY.test(family)) return true;
+    if (fontsHidden || !PLAIN_FAMILY.test(family) || BROWSER_FAMILY.test(family)) return true;
     const words = family.split(" ");
     return rest.includes(words[0]!) || words.every((word) => text.includes(word));
   };

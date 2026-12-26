@@ -59,6 +59,7 @@ describe("the pictures and fonts that a preview of a design system holds", () =>
     ["the start of a name in a value of its own", 'const start = "ds"; `--${start}-asset-hero`', [...PICTURES, ...FONTS]],
     ["a name that a script puts together from its first sign", '"--" + name', [...PICTURES, ...FONTS]],
     ["the name of a font with a sign written as a number", ".a{font-family:Fraunce\\73}", [...PICTURES, ...FONTS]],
+    ["the name of a font with a sign written as a number, in short", '.a{font:18px "\\49 nter"}', [...PICTURES, ...FONTS]],
     ["a sign written as a number in CSS", ".a{background:var(--ds-\\61sset-logo)}", [...PICTURES, ...FONTS]],
   ])("are all that it can use, with %s", (_, code, names) => {
     expect(held(code)).toEqual(names);
@@ -90,6 +91,10 @@ describe("the pictures and fonts that a preview of a design system holds", () =>
 
   it.each(["\"Tom's Hand\"", "C&C", "Ünï", "日本 フォント", "\\33 270 Nerd", "A.B (C) [D] $1 *"])("hold a font with a name that code can write in several ways, such as %s", (family) => {
     expect(held("<p>", [...system, font(family)])).toEqual([`Font ${family}`]);
+  });
+
+  it("hold a font that a browser gives a button by itself", () => {
+    expect(held("<button>Save</button>", [...system, font("Arial"), font("'Times New Roman'")])).toEqual(["Font Arial", "Font 'Times New Roman'"]);
   });
 
   it("hold a font whose name cannot be read", () => {
