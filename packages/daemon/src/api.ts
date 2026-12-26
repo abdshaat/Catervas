@@ -1431,6 +1431,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       let terminal;
       try {
         // Only an Owner opens a terminal in an agent's computer.
+        manager.rights.refuseLeaving(request.params.id);
         const place = manager.rights.placeOfAgent(request.params.id);
         if (place) manager.rights.check(personOfSocket(request).id, "terminal", place);
         terminal = await manager.openTerminal(
