@@ -5,7 +5,7 @@ description: Four steps to your first task. Each step says what to do, what you 
 # Quick start
 
 ::: tip Windows or a Mac?
-[A desktop app](/guide/desktop-app) that needs no terminal will come later. It is not available yet.
+[A desktop app](/guide/desktop-app) that needs no terminal is available for Windows. It has no signature yet, so Windows can warn you or block it.
 :::
 
 This page takes you from nothing to the first task done by your agent, in four steps. The first time takes about 30 minutes. Each step links to a page with more detail.

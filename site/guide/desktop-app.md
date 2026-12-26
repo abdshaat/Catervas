@@ -1,11 +1,11 @@
 ---
-description: The desktop app is not available yet. Learn what you will need to use Claude, ChatGPT or Gemini on Windows or a Mac.
+description: Install the desktop app for Windows and use Claude, ChatGPT or Gemini with it. The app for the Mac is not available yet.
 ---
 
 # The desktop app
 
-::: info Not available yet
-The app has no signature yet, so the releases of Catervas do not hold it. Until then, [install Catervas from its repository](/guide/getting-started). This page describes the app for the time when it is available.
+::: info Only for Windows now, and without a signature
+Each release after 0.1.14 holds the app for Windows. The app has no signature from Microsoft yet, so Windows can warn you when you open the installer. If Smart App Control is on, Windows blocks the app. Then [install Catervas from its repository](/guide/getting-started). The app for the Mac is not available yet. This page describes it for the time when it is.
 :::
 
 The desktop app is the quickest way to start. It brings everything that Catervas needs, so you install no Node.js and type no command.
@@ -28,7 +28,7 @@ Ubuntu then has a user with your name from Windows and no password. For a comman
 
 ## Install it and give your agent a task
 
-1. Download the app from [Catervas releases](https://github.com/abdshaat/Catervas/releases).
+1. Open [Catervas releases](https://github.com/abdshaat/Catervas/releases). For Windows, download the file `Catervas-Setup` of the newest release.
 2. Open the downloaded file. On Windows, a window shows how far the installation is, and then the app opens by itself. On a Mac, drag Catervas to **Applications** first.
 3. Type what your agent must do first, or press one of the ideas.
 4. Choose **Claude**, **ChatGPT** or **Gemini**. For Gemini, follow the [Gemini key steps](/guide/quick-start#gemini) instead of steps 5 and 6.
