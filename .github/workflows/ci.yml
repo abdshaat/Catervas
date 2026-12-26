@@ -116,8 +116,8 @@ jobs:
             pnpm-lock.yaml
             mobile/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      # The phone bundles use these two packages and source files from the dashboard.
-      - run: pnpm exec tsc -b packages/core packages/remote
+      # Shared dashboard sources need daemon types. This job needs neither the runner bundle nor the dashboard build.
+      - run: pnpm exec tsc -b packages/daemon
       - run: pnpm install --frozen-lockfile
         working-directory: mobile
       - run: node ../scripts/together.mjs "pnpm typecheck" "pnpm test" "pnpm bundle:phones"
@@ -138,8 +138,7 @@ jobs:
             pnpm-lock.yaml
             mobile/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      # The browser walk needs the daemon and runner, but serves the phone app itself.
-      - run: pnpm exec tsc -b && pnpm --filter @catervas/runner bundle
+      - run: pnpm build
       - run: pnpm install --frozen-lockfile
         working-directory: mobile
       # GitHub's computers have what a browser needs of the system, because they come with one.
