@@ -20,7 +20,7 @@ When the key is in your keyring, start Catervas from your desktop session. If yo
 
 ## What leaves your computer
 
-Your data stays in that folder, but Catervas also contacts other services for its work. For example, what an agent reads goes to the AI model that you chose. Two connections happen without a question to you: once a day, Catervas asks GitHub for the newest release, and it asks GitHub for news of open pull requests. The desktop app also fetches the helper programs of the agent programs that it finds, at its first start, from npm. The [privacy policy](https://catervas.com/privacy#computer) lists every connection, what goes out and how to stop it.
+Your data stays in that folder, but Catervas also contacts other services for its work. For example, what an agent reads goes to the AI model that you chose. Two connections happen without a question to you: once a day, Catervas asks GitHub for the newest release, and it asks GitHub for news of open pull requests. The desktop app also fetches the helper programs of the agent programs that it finds, at its first start, from npm. On Windows, it downloads its own new version from GitHub after you update Catervas. The [privacy policy](https://catervas.com/privacy#computer) lists every connection, what goes out and how to stop it.
 
 ## Making a backup
 

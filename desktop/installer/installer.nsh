@@ -37,7 +37,14 @@
   ${If} $R0 != ""
     WriteRegStr HKCU "${UNINSTALL_REGISTRY_KEY}" "UninstallString" $R0
   ${EndIf}
-  ${IfNot} ${Silent}
+  ${If} ${Silent}
+    # The app updates itself. Nobody sees a window, and Linux must stay awake all the same.
+    ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      InitPluginsDir
+      File "/oname=$PLUGINSDIR\setup-window.exe" "${BUILD_RESOURCES_DIR}\setup-window.exe"
+      ExecWait '"$PLUGINSDIR\setup-window.exe" awake'
+    ${EndIf}
+  ${Else}
     InitPluginsDir
     File "/oname=$PLUGINSDIR\setup-window.exe" "${BUILD_RESOURCES_DIR}\setup-window.exe"
     System::Call 'kernel32::GetCurrentProcessId() i .r0'

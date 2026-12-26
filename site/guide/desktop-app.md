@@ -97,4 +97,12 @@ Catervas tells you when a new release is available. Download the newest app and 
 
 If you started Catervas from the repository yourself, the app shows that Catervas. Then the line has the button **Update**, which updates it with one press.
 
+On Windows, the app then updates itself to the same version:
+
+1. It downloads the new app from the release on GitHub, and checks that the file is the one of the release.
+2. It waits until you do not use it for one minute, or until its window is closed. It also waits while a text on the page is not sent.
+3. It closes, installs the new version and opens again. This takes about 20 seconds, and your agents continue to work.
+
+To update it at once, open the menu of its symbol beside the clock and choose **Update the app to…**. The app does this only when the release holds an app for Windows. On a Mac, download the newest app yourself. The Microsoft Store updates an app that came from it.
+
 Before a new version opens your data, Catervas copies it. If the Catervas of the newest app does not work on your computer, the version from before goes on with your work as it was, and the app says so. It does not try that new version again by itself. To try it again, choose **Update Catervas to…** in the menu of its symbol.

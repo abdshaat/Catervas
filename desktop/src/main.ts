@@ -1,6 +1,8 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, powerMonitor, protocol, screen, session, shell, Tray, WebContentsView, type MenuItemConstructorOptions, type Session, type WebContents } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, protocol, screen, session, shell, Tray, WebContentsView, type MenuItemConstructorOptions, type Session, type WebContents } from "electron";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { AppUpdate, atRest, isNewer } from "./app-update.js";
 import { Asker } from "./ask.js";
 import { Catervas } from "./catervas.js";
 import type { Ready } from "./connection.js";
@@ -49,6 +51,10 @@ else void app.whenReady().then(main);
 async function main(): Promise<void> {
   const folder = app.getPath("userData");
   let settings = readSettings(folder);
+  /** The installer of an update opened the app again, and not the person. */
+  const updated = process.argv.includes("--updated") && settings.update?.version === app.getVersion();
+  /** The window was hidden before that update, so it stays hidden. */
+  const stayHidden = updated && settings.update?.hidden === true;
   const change = (next: Partial<typeof settings>) => {
     settings = { ...settings, ...next };
     saveSettings(folder, settings);
@@ -82,6 +88,7 @@ async function main(): Promise<void> {
     onReady: (ready) => void opened(ready),
   });
   const ports = new Ports((port) => catervas.reach(port));
+  const updates = WINDOWS && !STORE && app.isPackaged ? followCatervas() : null;
 
   const pagesOfApp = session.fromPartition("setup");
   servePages(pagesOfApp, () => settings.dark);
@@ -106,7 +113,7 @@ async function main(): Promise<void> {
 
   // ---- the window: a title bar, and the first page until the dashboard is there ------------------
 
-  function shellOf(visible = !hidden()): BrowserWindow {
+  function shellOf(visible = !hidden() && !stayHidden, quietly = false): BrowserWindow {
     if (shellWindow && !shellWindow.isDestroyed()) return shellWindow;
     const window = new BrowserWindow({
       ...place(),
@@ -126,7 +133,7 @@ async function main(): Promise<void> {
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", (event) => event.preventDefault());
     window.once("ready-to-show", () => {
-      if (visible && !window.isDestroyed()) appear(window);
+      if (visible && !window.isDestroyed()) appear(window, quietly);
     });
     for (const each of ["resize", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen", "show", "restore"] as const) window.on(each as "resize", layOut);
     window.on("focus", () => {
@@ -161,10 +168,12 @@ async function main(): Promise<void> {
 
   /** Whether the window was maximized the last time. Electron shows a window that it makes maximal, so that waits for the first show. */
   let big = false;
-  function appear(window: BrowserWindow): void {
+  function appear(window: BrowserWindow, quietly = false): void {
     if (big) window.maximize();
     big = false;
-    window.show();
+    // After an update the person possibly works in another program by now.
+    if (quietly) window.showInactive();
+    else window.show();
   }
 
   const controls = () => ({ color: "#00000000", symbolColor: settings.dark ? "#c4c1ba" : "#3a3e45", height: TITLE_BAR - 1 });
@@ -257,6 +266,7 @@ async function main(): Promise<void> {
     drawTray();
     // A sign-in to a service comes back to Catervas's own port in the person's browser.
     if (WINDOWS) void ports.open(ready.port).then((how) => note(`port of Catervas: ${how}`));
+    updates?.seen(ready.version);
     // Only the question about the removal is on the screen.
     if (removing && !shellWindow) return;
     if (!dashboard) return openDashboard(next);
@@ -397,6 +407,51 @@ async function main(): Promise<void> {
     } else if (MAC) app.focus({ steal: true });
   }
 
+  // ---- the update of the app itself --------------------------------------------
+
+  /** Install the version of the app that Catervas has now, after the person updated Catervas. */
+  function followCatervas(): AppUpdate {
+    if (settings.update && !isNewer(settings.update.version, app.getVersion())) change({ update: null });
+    return new AppUpdate({
+      current: app.getVersion(),
+      folder: path.join(folder, "updates"),
+      ...(process.env.CATERVAS_DESKTOP_RELEASES && { releases: process.env.CATERVAS_DESKTOP_RELEASES }),
+      fetch: (address, options) => net.fetch(address, options),
+      atRest: async () => {
+        if (quitting || removing || veils !== null || !catervas.ready) return false;
+        const writing = open && ((await dashboard?.webContents.executeJavaScript(WRITING).catch(() => false)) as boolean);
+        return atRest({ seen: seen(), idleSeconds: powerMonitor.getSystemIdleTime(), writing });
+      },
+      tried: () => settings.update,
+      install: (file, { version, tries, asked }) => {
+        if (shellWindow && !shellWindow.isDestroyed()) keepPlace(shellWindow);
+        change({ update: { version, tries, hidden: !asked && !seen() } });
+        return new Promise((resolve) => {
+          // The installer closes the app when it is ready to, keeps Linux awake meanwhile, and opens the new app. So an installer that Windows does
+          // not start leaves the app as it is. A person who asked for it sees its window.
+          const child = spawn(file, asked ? [] : ["/S", "--updated", "--force-run"], { detached: true, stdio: "ignore", cwd: app.getPath("temp") });
+          const ended = (how: string) => {
+            note(`the installer of ${version} ended, and the app is still open: ${how}`);
+            resolve();
+          };
+          child.once("error", (error) => ended(error.message));
+          child.once("exit", (code) => ended(String(code)));
+        });
+      },
+      note,
+      onReady: () => tray && drawTray(),
+      onFailed: () => {
+        if (!Notification.isSupported()) return;
+        const told = new Notification({ title: "The app was not updated", body: "Catervas works as before. To try again, open the menu of its symbol beside the clock.", silent: true });
+        told.on("click", show);
+        told.show();
+      },
+    });
+  }
+
+  /** Whether the person can see the window now. */
+  const seen = () => shellWindow !== null && !shellWindow.isDestroyed() && shellWindow.isVisible() && !shellWindow.isMinimized();
+
   // ---- beside the clock, and the menu ----------------------------------------
 
   function show(): void {
@@ -414,6 +469,7 @@ async function main(): Promise<void> {
   function appItems(): MenuItemConstructorOptions[] {
     const ready = catervas.ready;
     const items: MenuItemConstructorOptions[] = [];
+    if (updates?.ready) items.push({ label: `Update the app to ${updates.ready}`, click: () => void updates.now() });
     if (ready?.newer) items.push({ label: `Update Catervas to ${ready.newer}…`, click: () => void replace(ready) });
     if (WINDOWS && catervas.system) items.push({ label: `Runs in ${catervas.system}…`, click: () => void chooseLinux() });
     // For a package from the Store, only the person switches this, on the page of Windows for it.
@@ -542,7 +598,6 @@ async function main(): Promise<void> {
     }
     note("removed");
     if (WINDOWS && !STORE && fs.existsSync(uninstaller)) {
-      const { spawn } = await import("node:child_process");
       // It waits until the app is gone, and then takes its files.
       spawn(uninstaller, ["/currentuser", "/S", ...(asked.ticked ? ["--delete-app-data"] : [])], { detached: true, stdio: "ignore", cwd: app.getPath("temp") }).unref();
       return quit();
@@ -609,7 +664,7 @@ async function main(): Promise<void> {
   powerMonitor.on("resume", () => catervas.check());
   // Windows's list of apps opens the app like this when the person presses Uninstall there (installer/installer.nsh).
   if (process.argv.includes("--remove")) return removeAll(true);
-  if (!hidden()) shellOf();
+  if (!hidden() && !stayHidden) shellOf(true, updated);
   await catervas.open();
 }
 
@@ -618,6 +673,8 @@ const TITLE_BAR = 40;
 /** The address that the dashboard "opens" when a sign-in is done (packages/web/src/desktopApp.ts). It is never loaded. */
 const FRONT = "https://front.desktop.catervas.invalid/";
 const VEIL = 'html::after { content: ""; position: fixed; inset: 0; z-index: 2147483647; background: rgb(10 11 13 / 0.32); }';
+/** Whether a text on the page is not sent or saved yet. */
+const WRITING = '[...document.querySelectorAll("textarea")].some((each) => each.value.trim() !== "")';
 /** Ends when the dashboard has drawn its first screen. A window that nobody sees draws nothing, so there is a limit. */
 const PAINTED = `new Promise((done) => {
   const look = () => (document.getElementById("root")?.childElementCount ? requestAnimationFrame(() => requestAnimationFrame(done)) : setTimeout(look, 16));

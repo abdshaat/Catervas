@@ -148,6 +148,26 @@ describe("catervas desktop", () => {
     expect(await next).toMatchObject({ type: "ready", port, started: true });
   }, 60_000);
 
+  it("tells the app about the Catervas that an update put in the place of the one before", async () => {
+    const port = await freePort(28_400);
+    const env = { ...process.env, CATERVAS_HOME: home, CATERVAS_PORT: String(port) };
+    const start = () => execFileSync(process.execPath, [main, "start", "--no-open"], { env });
+    const pid = () => (JSON.parse(fs.readFileSync(path.join(home, "daemon.json"), "utf8")) as { pid: number }).pid;
+    start();
+    const app = await connect(port);
+    expect(app.hello).toMatchObject({ type: "ready", started: false });
+    const before = pid();
+    const next = app.next();
+    execFileSync(process.execPath, [main, "stop"], { env });
+    start();
+    expect(pid()).not.toBe(before);
+    expect(await next).toMatchObject({ type: "ready", port, started: false });
+    // It says so once.
+    const more = app.next();
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    expect(await Promise.race([more, Promise.resolve("nothing")])).toBe("nothing");
+  }, 60_000);
+
   it("keeps the secret out of the log of an update that the dashboard started", async () => {
     const port = await freePort(28_300);
     const env = { ...process.env, CATERVAS_HOME: home, CATERVAS_PORT: String(port) };
