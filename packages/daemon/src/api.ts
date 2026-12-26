@@ -275,6 +275,9 @@ function personOf(request: RouteRequest): { id: string } {
   return request.person;
 }
 
+/** Beside a list of threads: the number of the newest news that the list holds already (thread-news.ts). */
+const THREAD_NEWS_HEADER = "catervas-news";
+
 /**
  * The text of an event as the live stream sends it. Every open dashboard that follows the agent gets the same event,
  * so its text is written once and kept with the event, instead of once for each dashboard.
@@ -1209,8 +1212,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return { ...made, view: manager.exports.view(request.params.id) };
   });
   // Every thread of the workspace's agents that this person may read, each with its state and requests (threads).
-  routes.get<{ Params: Params }>("/api/groups/:id/threads", async (request) => {
+  routes.get<{ Params: Params }>("/api/groups/:id/threads", async (request, reply) => {
     manager.group(request.params.id);
+    reply.header(THREAD_NEWS_HEADER, manager.newestThreadNews);
     return { threads: manager.workspaceThreads(request.params.id, (agentId) => seesAgent(request, agentId)) };
   });
   // Notices from Catervas that need the person and belong to no thread, such as failed exports (threads, gap 3).
@@ -1341,9 +1345,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     usage: await manager.usage(request.params.id),
   }));
 
-  routes.get<{ Params: Params }>("/api/agents/:id/sessions", async (request) =>
-    manager.sessions(request.params.id),
-  );
+  routes.get<{ Params: Params }>("/api/agents/:id/sessions", async (request, reply) => {
+    reply.header(THREAD_NEWS_HEADER, manager.newestThreadNews);
+    return manager.sessions(request.params.id);
+  });
 
   routes.post<{ Params: Params }>("/api/agents/:id/sessions", async (request, reply) => {
     manager.refuseChatOfJobsOnly(request.params.id, null);
@@ -1519,10 +1524,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       together();
       socket.send(eventFrame(agentId, stored));
     };
-    const onAgent = (agent: AgentView) => {
+    const onAgent = (agent: AgentView, newsFollows?: boolean) => {
       // A change to the agent, such as a move to another workspace, can change who may see it.
       sees.delete(agent.id);
-      if (seesAgentId(agent.id)) send({ type: "agent", agent });
+      if (seesAgentId(agent.id)) send({ type: "agent", agent, ...(newsFollows && { newsFollows }) });
     };
     // Only the id of a deleted agent is sent, to every reader, because whose it was is gone with it.
     const onRemoved = (agentId: string) => {
@@ -1561,11 +1566,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (inGroup(groupId)) send({ type: "activity", groupId });
     };
     manager.on("activity", onActivity);
-    // A thread's requests or state may have changed: Waiting on you, Settled and the open chat read the threads again.
-    const onThreads = (groupId: string, agentId: string, sessionId: string) => {
-      if (inGroup(groupId) && seesAgentId(agentId)) send({ type: "threads", groupId, agentId, sessionId });
+    // A thread may have changed. It comes with the news as both lists of threads hold it, so that no dashboard reads
+    // every thread of the workspace again.
+    const onThreads = (groupId: string, agentId: string, _sessionId: string, message: () => string) => {
+      if (inGroup(groupId) && seesAgentId(agentId) && socket.readyState === socket.OPEN) socket.send(message());
     };
     manager.on("threads", onThreads);
+    const onThreadsCheck = (groupId: string, agentId: string, message: () => string) => onThreads(groupId, agentId, "", message);
+    manager.on("threads-check", onThreadsCheck);
     // A workspace's notices from Catervas changed: Waiting on you reads them again.
     const onNotices = (groupId: string) => {
       if (inGroup(groupId)) send({ type: "notices", groupId });
@@ -1627,6 +1635,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.off("chatgpt-connectors", onChatGptConnectors);
       manager.off("activity", onActivity);
       manager.off("threads", onThreads);
+      manager.off("threads-check", onThreadsCheck);
       manager.off("notices", onNotices);
       manager.off("event", onEvent);
       manager.off("agent", onAgent);
