@@ -82,6 +82,12 @@ describe("finding what the workspace's pages say", () => {
     expect((await client.call<{ pages: any[] }>("GET", `/api/groups/${group.id}/pages/search`)).pages).toEqual([]);
   });
 
+  it("leaves the guides of the Context center out of the command bar's search, and agents still find them", async () => {
+    const guide = await mcp.call("create_guide", { name: "Marmalade rules", markdown: "Use when: a jar of marmalade breaks." });
+    expect((await client.call<{ pages: any[] }>("GET", `/api/groups/${group.id}/pages/search?words=marmalade`)).pages).toEqual([]);
+    expect((await mcp.call("search_pages", { words: "marmalade" })).pages).toEqual([expect.objectContaining({ id: guide.id })]);
+  });
+
   it("leaves pages in the Deleted list out of a search", async () => {
     await mcp.call("create_page", { name: "Old plan", markdown: "The zeppelin launch." });
     expect((await mcp.call("search_pages", { words: "zeppelin" })).pages).toHaveLength(1);

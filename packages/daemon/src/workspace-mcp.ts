@@ -52,7 +52,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     "",
     "Which tools for which request:",
     // The artifact tools come first (plan "Artifacts", 19 December 2026); the older page tools still work.
-    "- A doc, a report, notes, a plan or a summary: a document artifact. Make it with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change it with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
+    "- Documents: make one with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change one with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
     // Agent-facing text goes to the Context center (owner, 20 December 2026), not to the artifacts.
     "- Text for agents, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from: a guide of the Context center, never an artifact. See them with list_guides, make one with create_guide, move one with move_guide. read_artifact and edit_artifact read and change a guide by its id.",
     // Where the Context center is offered, a lesson about the code goes there and add_knowledge keeps the workspace's
@@ -198,7 +198,7 @@ const BASE_TOOLS = [
   {
     name: "create_page",
     description:
-      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions. A page can hold other pages inside it, up to 20 deep, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you. Same as create_artifact; this older tool still works.",
+      "Make a new page in the workspace, rather than a file in your project folder or another service. Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions. A page can hold other pages inside it, up to 20 deep, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you. Same as create_artifact; this older tool still works.",
     inputSchema: {
       type: "object",
       properties: {
@@ -761,7 +761,7 @@ export type ShownItem = Omit<ItemChange, "made" | "versionBefore">;
 
 /**
  * The tools that make or change one page, and so show it in the chat once they succeed.
- * Reading tools and deleting are left out: there is nothing new to open. The artifact tools are among them, and show
+ * Reading tools and deleting are left out: there is nothing new to open. A guide shows none (`showChange`). The artifact tools are among them, and show
  * a card for a document only: the chat's card cannot show a design system yet, so a design system changed with them
  * shows none, as with write_design_system.
  */
@@ -798,7 +798,8 @@ function changesItem(name: string, args: Args): boolean {
 /**
  * After a tool that made or changed an item succeeded, show that item in the conversation the call came from. The
  * item is the one the answer names, or else the one the call named. Nothing is shown when neither is found, and a
- * failure here never fails the tool, whose work is done.
+ * failure here never fails the tool, whose work is done. A guide of the Context center is a page for agents, so a change
+ * to one shows nothing to the person: they find it in the Context center (owner, 25 December 2026).
  */
 function showChange(
   items: WorkspaceItems,
@@ -819,6 +820,7 @@ function showChange(
     const named = [answered, args.item, args.page, args.artifact].find((each): each is string => typeof each === "string" && each !== "");
     if (named === undefined) return;
     const record = kind === "sheet" ? items.resolveArtifact(caller.groupId, named) : items.resolve(caller.groupId, named);
+    if (items.isGuide(record.id)) return;
     // The version the page had before the call is named only when the call made a new one after it.
     const after = before?.id === record.id ? items.pageVersionOf(caller.groupId, record.id) : null;
     const versionBefore = before && after && after.version > before.version ? before.version : undefined;

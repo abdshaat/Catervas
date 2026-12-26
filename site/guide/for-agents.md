@@ -51,7 +51,7 @@ When Catervas starts an agent, it gives the agent these things:
 
 Follow these rules inside Catervas:
 
-1. Put work that the person reads in a document, made with `create_artifact`, not in a file in the project folder. When the person asks for a change to a document, change that same document with `edit_artifact` or `rewrite_artifact`. Do not make a new document, unless the person asks for one.
+1. When the person asks for a document, make it with `create_artifact`, not as a file in the project folder. When the person asks for a change to a document, change that same document with `edit_artifact` or `rewrite_artifact`. Do not make a new document, unless the person asks for one.
 2. Put each question for the person on Waiting on you with `ask_the_person`, one question for each call.
 3. Record each request of the person with `add_request`, and settle it with `settle_request` and its result when it is finished.
 4. Make a job with `create_job` for work on a schedule. Do not use a scheduler of your own or of the computer.

@@ -1152,10 +1152,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const before = Number(request.query?.before);
     return manager.activity(request.params.id, Number.isInteger(before) && before > 0 ? before : null);
   });
-  // The pages whose name or text holds the words, for the command bar's search.
+  // The artifacts whose name or text holds the words, for the command bar's search. Guides show only in the Context center.
   routes.get<{ Params: Params; Querystring: { words?: string } }>("/api/groups/:id/pages/search", async (request) => {
     manager.group(request.params.id);
-    return pageTextAnswer(await inTurns(manager.items.searchSteps(request.params.id, String(request.query?.words ?? "").slice(0, 200))));
+    return pageTextAnswer(await inTurns(manager.items.searchSteps(request.params.id, String(request.query?.words ?? "").slice(0, 200), false)));
   });
   // The Design System (design-system.ts): the look and the voice of the workspace's project, under Apps.
   registerDesignSystemRoutes(routes, {

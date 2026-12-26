@@ -77,6 +77,22 @@ describe("a page an agent makes or changes", () => {
     ]);
   });
 
+  it("is not noted when it is a guide of the Context center, which is for agents, until it moves to the artifacts", async () => {
+    const { ada } = await workspace();
+    const { call } = await toolsIn(ada);
+    const guide = await call("create_guide", { name: "Runbook", markdown: "Use when: a deploy fails." });
+    const byFirstLine = await call("create_artifact", { kind: "document", name: "Rules", markdown: "Use when: starting any task." });
+    expect(byFirstLine).toMatchObject({ guide: true });
+    await call("edit_artifact", { artifact: guide.id, append: "Look at the log first." });
+    await call("append_to_page", { page: "Rules", markdown: "Be brief." });
+    await call("rename_item", { item: guide.id, name: "Deploy runbook" });
+    const page = await call("create_page", { name: "Notes", markdown: "For agents after all." });
+    await call("move_guide", { page: page.id, to: "context" });
+    expect((await changes(ada.id)).map(({ event }) => (event as { name: string }).name)).toEqual(["Notes"]);
+    await call("move_guide", { page: guide.id, to: "artifacts" });
+    expect((await changes(ada.id)).map(({ event }) => (event as { name: string }).name)).toEqual(["Notes", "Deploy runbook"]);
+  });
+
   it("is not noted for reading, for deleting, or for a call that failed", async () => {
     const { ada } = await workspace();
     const { call } = await toolsIn(ada);
