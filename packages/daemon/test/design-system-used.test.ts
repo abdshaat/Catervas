@@ -52,7 +52,13 @@ describe("the pictures and fonts that a preview of a design system holds", () =>
     ["the start of a name alone", '["--ds", kind, name].join("-")', [...PICTURES, ...FONTS]],
     ["a script that reads the rules of the page", "document.styleSheets[0].cssRules", [...PICTURES, ...FONTS]],
     ["a script that reads the text of the rules", 'document.querySelector("style").textContent', [...PICTURES, ...FONTS]],
+    ["a script that finds the rules inside the head", 'document.querySelector("head > style").textContent', [...PICTURES, ...FONTS]],
+    ["a letter written as a number in a script", '"--\\u0064s-asset-logo"', [...PICTURES, ...FONTS]],
+    ["a letter written as a number in HTML", '<p style="background:var(--&#100;s-asset-logo)">', [...PICTURES, ...FONTS]],
     ["a script that reads the fonts of the page", "document.fonts.forEach(show)", [...PICTURES, ...FONTS]],
+    ["the start of a name in a value of its own", 'const start = "ds"; `--${start}-asset-hero`', [...PICTURES, ...FONTS]],
+    ["a name that a script puts together from its first sign", '"--" + name', [...PICTURES, ...FONTS]],
+    ["the name of a font with a sign written as a number", ".a{font-family:Fraunce\\73}", [...PICTURES, ...FONTS]],
     ["a sign written as a number in CSS", ".a{background:var(--ds-\\61sset-logo)}", [...PICTURES, ...FONTS]],
   ])("are all that it can use, with %s", (_, code, names) => {
     expect(held(code)).toEqual(names);
@@ -71,6 +77,19 @@ describe("the pictures and fonts that a preview of a design system holds", () =>
     expect(held('<p class="ds-text-body">', more)).toEqual(["Font 'Inter'"]);
     expect(held("font-family: 'Inter Tight'", more)).toEqual(["Font 'Inter'", "Font Inter Tight"]);
     expect(held('font = "Inter " + kind', more)).toEqual(["Font 'Inter'", "Font Inter Display", "Font Inter Tight"]);
+  });
+
+  it("are the font whose name two values make", () => {
+    expect(held('const base = "Inter"; const kind = "Display"; use(`${base} ${kind}`);', [...system, font("Inter Display")])).toEqual(["Font 'Inter'", "Font Inter Display"]);
+  });
+
+  it.each(["'Avenir-Next'", "Fira_Code"])("are found by a name such as %s", (family) => {
+    expect(held("<p>", [...system, font(family)])).toEqual([]);
+    expect(held(`<p style="font-family:${family.replaceAll("'", "")}">`, [...system, font(family)])).toEqual([`Font ${family}`]);
+  });
+
+  it.each(["\"Tom's Hand\"", "C&C", "Ünï", "日本 フォント", "\\33 270 Nerd", "A.B (C) [D] $1 *"])("hold a font with a name that code can write in several ways, such as %s", (family) => {
+    expect(held("<p>", [...system, font(family)])).toEqual([`Font ${family}`]);
   });
 
   it("hold a font whose name cannot be read", () => {
