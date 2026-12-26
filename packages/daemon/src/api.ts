@@ -83,6 +83,8 @@ export interface ApiOptions {
   discord: DiscordLink;
   slack: SlackLinks;
   outsideChat: OutsideChat;
+  /** Resolves when a call that changes something can go on: at once, except right after the start. With an agent, when that agent takes messages. */
+  settled: (agentId: string | null) => Promise<void>;
   voice: Voice;
   firstUse: FirstUse;
   token: string;
@@ -296,6 +298,9 @@ function eventFrame(agentId: string, stored: StoredEvent): string {
 function refuseOwnModelAccount(body: unknown): void {
   if (ownModelCredentialIn(body) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
 }
+
+/** The routes of a new thread, a message and its files, which need only the agent that they go to. */
+const TO_ONE_AGENT = /^\/api\/agents\/:id\/(sessions|sessions\/:session\/prompt|uploads)$/;
 
 export async function buildApi(options: ApiOptions): Promise<Api> {
   /** Each changed item's sidebar entry, worked out once however many dashboards are told of the change. */
@@ -1754,10 +1759,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   }
   routes.guardEvery(async (route, request) => {
     const access = accessOf(route.method, route.path)!;
-    if (access.where === "open" || access.where === "agent-secret") return;
-    const person = await caller(request.headers);
-    if (person) request.person = person;
-    manager.rights.checkCall(access, person?.id ?? null, request);
+    if (access.where !== "open" && access.where !== "agent-secret") {
+      const person = await caller(request.headers);
+      if (person) request.person = person;
+      manager.rights.checkCall(access, person?.id ?? null, request);
+    }
+    // Right after its start Catervas possibly still looks for its agents. What it shows can be read, and the browser can
+    // sign in. A call that changes something waits, or it would change an agent, a job or a page under that work.
+    if (route.method !== "GET" && !route.path.startsWith("/api/auth")) await options.settled(TO_ONE_AGENT.test(route.path) ? request.params.id! : null);
   });
   serveOnFastify(app, routes);
 

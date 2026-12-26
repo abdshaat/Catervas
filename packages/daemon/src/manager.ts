@@ -25,6 +25,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
   UnsafePlace,
@@ -377,6 +378,10 @@ export interface ManagerOptions {
   ensureHelper?: (catervasHome: string, spec: BridgeSpec) => Promise<string>;
   store: Store;
   runtimes: Partial<Record<AgentSpec["runtime"]["type"], RuntimeDriver>>;
+  /** Docker when it did not answer in time: once it is known whether it runs here, and null where it does not. */
+  docker?: Promise<RuntimeDriver | null>;
+  /** The opening of the address that agents in containers reach Catervas at, which comes after Catervas listens. */
+  door?: () => Promise<void> | undefined;
   /** The first port of the first block given to an agent. Tests give each run its own, apart from a real Catervas's. */
   portBase?: number;
   /** The real user's environment and home, where installed harnesses are looked for. */
@@ -549,6 +554,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Where a message's files are saved for its agent. */
   private readonly attachments: AttachmentDrop;
   private readonly runtimes: ManagerOptions["runtimes"];
+  /** Resolves when it is known whether Docker runs here. */
+  private readonly dockerKnown: Promise<void>;
+  private readonly door: ManagerOptions["door"];
+  /** The agents that Catervas is reaching at its start (see `boot`). */
+  private readonly reaching = new Map<string, Promise<void>>();
+  private allReached: Promise<void> = Promise.resolve();
+  /** Those that went down, that nobody meant to be stopped, and that were found late (see `startAgents`). */
+  private readonly toStart: string[] = [];
   private readonly live = new Map<string, Live>();
   private readonly locks = new Map<string, Promise<unknown>>();
   /** Conversations being picked up again right now, so that two messages do not both try. */
@@ -631,7 +644,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.ensureHelper = options.ensureHelper ?? ensureBridge;
     this.uploads = new Uploads(path.join(options.catervasHome, "uploads"));
     this.attachments = new FolderAttachments((agentId) => agentPaths(agentId, options.catervasHome).workspace);
-    this.runtimes = options.runtimes;
+    this.runtimes = { ...options.runtimes };
+    this.dockerKnown = (options.docker ?? Promise.resolve(null)).then((docker) => {
+      if (docker) this.runtimes.docker = docker;
+    });
+    this.door = options.door;
     this.portBase = options.portBase ?? PORT_BASE;
     this.host = options.host;
     this.library = options.library;
@@ -941,7 +958,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Which ways of running an agent are available on this machine. */
-  runtimeTypes(): AgentSpec["runtime"]["type"][] {
+  async runtimeTypes(): Promise<AgentSpec["runtime"]["type"][]> {
+    await this.dockerKnown;
     return Object.keys(this.runtimes) as AgentSpec["runtime"]["type"][];
   }
 
@@ -1300,6 +1318,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     options: { defaultInstructions?: boolean; ownerId?: string } = {},
   ): Promise<AgentView> {
     if (ownModelCredentialIn(input) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
+    if (input.runtime?.type === "docker") {
+      await this.dockerKnown;
+      await this.door?.();
+    }
     const { adapter } = await this.usable(input.harness.id, input.runtime?.type ?? "local");
     const taken = new Set(this.store.listAgents().map((record) => record.spec.name));
     if (input.name !== undefined && taken.has(input.name)) {
@@ -5262,8 +5284,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /**
    * Called when the daemon starts. Agents whose runner kept going while the
    * daemon was away are picked up again where they are; the rest are tidied up.
+   *
+   * One that hangs takes 15 seconds to be given up. After one that takes longer than `waitMs`, Catervas waits for none any
+   * more, and the rest goes on after this has ended: see `agentsReached`. The answer is whether all were reached. With
+   * null it waits for all.
    */
-  async boot(): Promise<void> {
+  async boot(waitMs: number | null = null): Promise<boolean> {
     this.uploads.start();
     this.splitWorkspaceModelCenters();
     this.moveOwnModelAccess();
@@ -5305,17 +5331,30 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
     const connectorsLeft = this.store.hostSetting(CONNECTORS_LEFT_KEY) === "1";
     this.store.setHostSetting(CONNECTORS_LEFT_KEY, "1");
-    for (const record of this.store.listAgents()) {
+    let late = false;
+    const startAgain = (id: string) => {
+      if (late) this.toStart.push(id);
+      else void this.start(id).catch(() => undefined);
+    };
+    /** Reach one agent, or tidy it up when its runner is gone or does not answer. */
+    const reach = async (record: AgentRecord): Promise<void> => {
       const { spec } = record;
+      if (spec.runtime.type === "docker" && !this.runtimes.docker) {
+        this.recallModelInUse(spec.id);
+        await this.dockerKnown;
+      }
       const runtime = this.runtimes[spec.runtime.type];
-      if (!runtime) continue;
+      if (!runtime) {
+        if (this.store.getAgent(spec.id)?.state !== record.state) this.setState(spec.id, record.state);
+        return;
+      }
       if (retiredProgram(spec.harness.id) !== null) {
         // Its program left Catervas while this agent still ran: it stops for good, and its conversations stay to read.
         if (await runtime.isRunning(spec)) await runtime.stop(spec).catch(() => undefined);
         this.collectLeftovers(record);
         this.setState(spec.id, "stopped");
         this.store.setStoppedBy(spec.id, "person");
-        continue;
+        return;
       }
       // The key it was started with, which a Catervas that went down meanwhile no longer held in memory. It is read
       // first: what the agent did meanwhile comes in next, and can hold a refusal of that key.
@@ -5323,6 +5362,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (await runtime.isRunning(spec)) {
         try {
           const client = await this.attach(record);
+          if (this.detaching) return client.close();
           const status = await client.request("status", {});
           this.liveState(spec.id).signInMethods = Array.isArray(status.signInMethods)
             ? status.signInMethods
@@ -5342,9 +5382,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           if (!connectorsLeft) this.restartForAccount(spec.id, "services through your own program");
           const owed = this.store.hostSetting(accountRestartKey(spec.id));
           if (owed) this.restartForAccount(spec.id, owed);
-          continue;
+          // A connection that the person changed before it was reached.
+          const changed = late ? this.restartWhenIdle.get(spec.id) : undefined;
+          if (changed) void this.restartToConnect(spec.id, changed).catch(() => undefined);
+          return;
         } catch {
+          // Catervas stops. The runner stays for the next start.
+          if (this.detaching) return;
           await runtime.stop(spec).catch(() => undefined);
+          if (this.detaching) return;
         }
       }
       // The agent is not there. Whether to bring it back depends on who took it
@@ -5376,11 +5422,56 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           waiting.filter((sessionId) => !stoppedByPerson.has(sessionId)),
           carryOnWaitingMessage("unexpected"),
         );
-        void this.start(spec.id).catch(() => undefined);
+        startAgain(spec.id);
       } else if (spec.autostart && !spec.jobsOnly) {
-        void this.start(spec.id).catch(() => undefined);
+        startAgain(spec.id);
       }
+    };
+    const found = this.store.listAgents();
+    // One after the other, until one takes too long. The rest is then reached together.
+    for (const record of found) {
+      const { id } = record.spec;
+      const reached = this.locked(id, () => reach(record)).then(() => void this.reaching.delete(id));
+      this.reaching.set(id, reached);
+      if (waitMs === null) await reached;
+      else if (!late) late = await Promise.race([reached.then(() => false), delay(waitMs, true)]);
     }
+    this.allReached = Promise.all(this.reaching.values()).then(() => {
+      if (!this.detaching) this.upgradeClaudeConnectors();
+    });
+    if (!late) {
+      await this.allReached;
+      return true;
+    }
+    // Whoever waits for it hears of a failure, which can come before anyone does.
+    this.allReached.catch(() => undefined);
+    // Until Catervas has reached it, nobody can say that it runs. Whatever wants an agent that is starting waits for it.
+    for (const { spec, state } of found) if (this.reaching.has(spec.id) && (state === "running" || state === "stopping")) this.setState(spec.id, "starting");
+    return false;
+  }
+
+  /** Resolves when the agents that Catervas found at its start are reached, or are given up and tidied. */
+  agentsReached(): Promise<void> {
+    return this.allReached;
+  }
+
+  /** The same for one agent, and whether it runs then. A start or a stop of it that goes on ends first. */
+  async agentReached(id: string): Promise<boolean> {
+    await this.reaching.get(id);
+    await this.locks.get(id);
+    return this.store.getAgent(id)?.state === "running";
+  }
+
+  /**
+   * Start the agents again that went down with the computer or with Catervas and were found late. Called when all are
+   * reached and just before the jobs begin, so that a started agent finds its jobs' runs known, and does not carry one on
+   * beside them.
+   */
+  startAgents(): void {
+    for (const id of this.toStart.splice(0)) void this.start(id).catch(() => undefined);
+  }
+
+  private upgradeClaudeConnectors(): void {
     // One agent after the other, so that a connection that two workspaces had on under one name goes to one of them.
     void (async () => {
       for (const { spec } of this.store.listAgents()) if (this.offersClaudeConnectors(spec)) await this.claudeConnectors.upgrade(spec.id);
@@ -7074,7 +7165,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         });
         connected.on("close", () => this.onRunnerGone(agentId, connected));
       },
-      (work) => this.store.saveTogether(work),
+      // One that answers while Catervas stops keeps its events for the next start.
+      (work) => (this.detaching ? undefined : this.store.saveTogether(work)),
       agentId,
     );
     live.client = client;

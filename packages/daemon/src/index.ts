@@ -4,13 +4,14 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { getAdapter, loadManifests, registerAdapter } from "@catervas/adapters";
 import { catervasHome, daemonPaths, DEFAULT_OWNER, setting } from "@catervas/core";
 import { DockerRuntime, LocalRuntime } from "@catervas/runtimes";
 import { buildApi } from "./api.js";
 import { Backups } from "./backup.js";
-import { confirmUpdate, keepBeforeUpdate } from "./before-update.js";
+import { confirmUpdate, keepBeforeUpdate, unprovenUpdate } from "./before-update.js";
 import { compactDatabase, compactsAtStart } from "./sql.js";
 import { Storage } from "./storage.js";
 import { Usage } from "./usage.js";
@@ -22,6 +23,7 @@ import { SlackLinks } from "./slack-bridge.js";
 import { slackSurface, type SlackSurfaceFactory } from "./slack.js";
 import { GitHub } from "./github.js";
 import { Library } from "./library.js";
+import { CatervasError } from "./errors.js";
 import { AgentManager } from "./manager.js";
 import type { JobLimits } from "./job-runs.js";
 import type { NoticeLimits } from "./notices.js";
@@ -229,6 +231,9 @@ export interface DaemonOptions {
 /** How long a new version of Catervas works before its update counts as good (before-update.ts). */
 const PROVEN_MS = 5_000;
 
+/** How long Catervas waits at its start for Docker, and then for each agent, before it answers without the rest. */
+const START_WAIT_MS = 1_000;
+
 /** Settings the owner of an installation can change, kept in config.json under Catervas's folder. */
 function readConfig(home: string): { githubClientId?: string } {
   try {
@@ -268,6 +273,14 @@ export interface Daemon {
   close(): Promise<void>;
 }
 
+export interface OpenedDaemon extends Daemon {
+  /**
+   * Resolves when Catervas has reached its agents, or has given up those that do not answer, and has begun its own work,
+   * such as jobs. Rejects when that fails, and Catervas must then end.
+   */
+  ready: Promise<void>;
+}
+
 function loadOrCreateToken(file: string): string {
   try {
     const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { token?: string };
@@ -303,7 +316,19 @@ function closeToOthers(home: string): void {
   }
 }
 
+/** Start Catervas and wait until it has reached its agents too. */
 export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> {
+  const daemon = await openDaemon(options);
+  await daemon.ready;
+  return daemon;
+}
+
+/**
+ * Start Catervas, and give it back when it answers. The whole start is then complete, except when an agent program hangs
+ * or Docker does. That does not keep the dashboard away for long: the rest goes on behind it (`late`), what the dashboard
+ * shows can be read, and a call that changes something waits for `ready`.
+ */
+export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDaemon> {
   const portBase = options.portBase ?? (Number(process.env.CATERVAS_PORT_BASE) || undefined);
   // Read first, while the files on the disk are still the ones that this process loaded.
   const code = markOrNothing();
@@ -322,10 +347,17 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   const credentialHelper = fileURLToPath(
     new URL("../assets/git-credential-catervas.mjs", import.meta.url),
   );
-  const docker = (await DockerRuntime.available())
-    ? new DockerRuntime({ catervasHome: home, mounts: [credentialHelper] })
-    : null;
+  // At the first start of a new version Catervas waits for all of its start, however long that takes: the program that
+  // started it takes its answer as the sign that the update works, and must not get it before that is so.
+  const waitMs = unprovenUpdate(home) === null ? START_WAIT_MS : null;
+  const docker = DockerRuntime.available().then((found) => (found ? new DockerRuntime({ catervasHome: home, mounts: [credentialHelper] }) : null));
+  const dockerInTime = await (waitMs === null ? docker : Promise.race([docker, delay(waitMs, undefined)]));
+  /** Whether Catervas answers before its start is complete. */
+  let late = dockerInTime === undefined;
   let containerBaseUrl: string | null = null;
+  let opensDoor: Promise<void> | undefined;
+  let begun = false;
+  let closed = false;
   // Harness descriptions the user or a third party has added, next to the built-in ones.
   const extra = loadManifests(path.join(home, "manifests"));
   for (const adapter of extra.adapters) registerAdapter(adapter);
@@ -399,7 +431,9 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
     catervasHome: home,
     store,
-    runtimes: { local, ...(docker && { docker }) },
+    runtimes: { local, ...(dockerInTime && { docker: dockerInTime }) },
+    ...(late && { docker }),
+    door: () => opensDoor,
     ...(portBase !== undefined && { portBase }),
     host: { env: process.env, home: options.hostHome ?? os.homedir() },
     library,
@@ -415,11 +449,14 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     limits: options.sockets?.limits,
     usage: options.sockets?.usage,
   });
-  await manager.boot();
+  if (!(await manager.boot(waitMs))) late = true;
   const discord = new DiscordLink(manager, store, vault, options.discord ?? discordSurface);
-  discord.boot();
   const slack = new SlackLinks(manager, vault, options.slack ?? slackSurface());
-  slack.boot();
+  const bootChats = () => {
+    discord.boot();
+    slack.boot();
+  };
+  if (!late) bootChats();
   const outsideChat = new OutsideChat(manager, { get: (key) => store.hostSetting(key), set: (key, value) => store.setHostSetting(key, value) });
 
   // The first-use checklist hears every reply, because a conversation is not always open in a browser.
@@ -469,6 +506,14 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     voice: new Voice(vault),
     firstUse,
     token,
+    settled: async (agentId) => {
+      if (!late || begun) return;
+      // An agent with no job going on takes a message as soon as it is reached itself.
+      if (agentId !== null && !store.activeRuns().some((run) => run.agentId === agentId) && (await manager.agentReached(agentId))) return;
+      await ready;
+      if (closed) throw new CatervasError(503, "Catervas stops. Try again when it runs.");
+      if (agentId !== null) await manager.agentReached(agentId);
+    },
     identity: options.sockets?.identity,
     port: () => port,
     toolchains: () => local.toolchains(),
@@ -516,7 +561,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   // may ask for: Catervas's own tools and its git sign-in, each guarded by the
   // agent's own secret. The dashboard and its data are not served there.
   let door: http.Server | null = null;
-  if (docker) {
+  opensDoor = docker.then(async (found) => {
+    if (!found || closed) return;
     const gateway = await DockerRuntime.gateway();
     const opened = gateway
       ? await new Promise<http.Server | null>((resolve) => {
@@ -532,6 +578,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
           server.listen(0, gateway, () => resolve(server));
         })
       : null;
+    if (closed) return void opened?.close();
     if (opened) {
       door = opened;
       containerBaseUrl = `http://host.docker.internal:${(opened.address() as AddressInfo).port}`;
@@ -540,28 +587,51 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       // machine's own address, and so to the daemon directly.
       containerBaseUrl = `http://host.docker.internal:${port}`;
     }
-  }
+  });
+  if (!late) await opensDoor;
 
-  // Jobs begin only now that agents can reach the daemon to report their steps.
-  manager.jobs.boot();
   let activeLimitCheck: Promise<void> | null = null;
-  const checkLimits = () => {
-    activeLimitCheck ??= manager.tickLimitResumes().catch(error => console.error("Could not check threads after a model limit:", error)).finally(() => { activeLimitCheck = null; });
+  let limitTimer: NodeJS.Timeout | undefined;
+  let provenTimer: NodeJS.Timeout | undefined;
+  const proven = () => {
+    if (version !== null) confirmUpdate(home, version);
   };
-  const limitTimer = setInterval(checkLimits, 30_000).unref();
-  checkLimits();
-  // Workspace exports on a schedule: Catervas looks once a minute for one whose time has come.
-  manager.exports.start(options.exportCheckMs);
-  // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments.
-  manager.workspaces.pullRequestComments.start(options.pullRequestCheckMs);
-  // Code requests of threads: Catervas asks GitHub every two minutes for their pull requests, and settles merged ones.
-  manager.threadPullRequests.start(options.threadPullRequestCheckMs);
-  // Conversations unused for 30 days keep only the start and the end of each long tool output, looked at once a day.
-  if (options.historyTrim !== false) manager.historyTrim.start();
-  // Notices that were waiting when Catervas went down are handed over now.
-  manager.notices.boot();
-  // Threads that nobody uses give their memory back, and more of them when it is short.
-  manager.threadRest.start();
+  /** What Catervas does by itself, which looks at what the agents do. So it begins when all of them are reached. */
+  const begin = async () => {
+    if (late) {
+      await manager.agentsReached();
+      // Agents in containers are given the address of the door.
+      if (store.listAgents().some(({ spec }) => spec.runtime.type === "docker")) await opensDoor;
+      if (closed) return;
+      manager.startAgents();
+      bootChats();
+    }
+    // Jobs begin only now that agents can reach the daemon to report their steps.
+    manager.jobs.boot();
+    const checkLimits = () => {
+      activeLimitCheck ??= manager.tickLimitResumes().catch(error => console.error("Could not check threads after a model limit:", error)).finally(() => { activeLimitCheck = null; });
+    };
+    limitTimer = setInterval(checkLimits, 30_000).unref();
+    checkLimits();
+    // Workspace exports on a schedule: Catervas looks once a minute for one whose time has come.
+    manager.exports.start(options.exportCheckMs);
+    // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments.
+    manager.workspaces.pullRequestComments.start(options.pullRequestCheckMs);
+    // Code requests of threads: Catervas asks GitHub every two minutes for their pull requests, and settles merged ones.
+    manager.threadPullRequests.start(options.threadPullRequestCheckMs);
+    // Conversations unused for 30 days keep only the start and the end of each long tool output, looked at once a day.
+    if (options.historyTrim !== false) manager.historyTrim.start();
+    // Notices that were waiting when Catervas went down are handed over now.
+    manager.notices.boot();
+    // Threads that nobody uses give their memory back, and more of them when it is short.
+    manager.threadRest.start();
+    provenTimer = setTimeout(proven, options.provenMs ?? PROVEN_MS).unref();
+    begun = true;
+  };
+  const ready = begin();
+  // Whoever started Catervas hears of a failure.
+  ready.catch(() => undefined);
+  if (!late) await ready;
   updates.start();
   phones.start();
   // The desktop app opens on the start page, so the helper of the first agent is fetched while the person reads it.
@@ -571,13 +641,9 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   const boot = bootId();
   const info: DaemonInfo = { pid: process.pid, port, startedAt: Date.now(), ...(install && { version: install.version, kind: install.kind }), ...(boot && { boot }), ...(code && { code }) };
   fs.writeFileSync(paths.info, JSON.stringify(info));
-  const proven = () => {
-    if (version !== null) confirmUpdate(home, version);
-  };
-  const provenTimer = setTimeout(proven, options.provenMs ?? PROVEN_MS).unref();
 
-  let closed = false;
   return {
+    ready,
     port,
     url: `http://127.0.0.1:${port}`,
     token,
@@ -589,7 +655,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       closed = true;
       // A version that is told to stop, and does, worked until then.
       clearTimeout(provenTimer);
-      proven();
+      if (begun) proven();
       clearInterval(limitTimer);
       await activeLimitCheck;
       updates.stop();
