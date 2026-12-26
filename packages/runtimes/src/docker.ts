@@ -509,8 +509,8 @@ export class DockerRuntime implements RuntimeDriver {
 
   async start(agent: AgentSpec, launch: LaunchSpec, options: StartOptions): Promise<void> {
     if (await this.isRunning(agent)) return;
-    await this.leaving.get(agent.id);
     await this.prepare(agent);
+    await this.leaving.get(agent.id);
     const paths = this.paths(agent);
     const image = await this.ensureImage(agent, options.install ?? []);
     this.keep(this.imageFile(agent), image);
@@ -608,13 +608,11 @@ export class DockerRuntime implements RuntimeDriver {
     return state.code === 0 && state.stdout.trim() === "true";
   }
 
-  /**
-   * Stop the agent's container. The answer comes once all of its programs ended, and Docker takes the container and
-   * its network away behind it. Where the end of the programs cannot be seen, the answer waits for Docker.
-   */
   async stop(agent: AgentSpec): Promise<void> {
-    if (this.leaving.has(agent.id)) return;
     const name = this.container(agent);
+    // The answer comes once all of the container's programs ended, and Docker takes the container and its network away
+    // behind it. Where the end of the programs cannot be seen, the answer waits for Docker.
+    if (this.leaving.has(agent.id)) return;
     const found = await docker(["inspect", "-f", "{{.State.Running}} {{.State.Pid}} {{.Id}}", name]);
     const [running, pid, id = ""] = found.stdout.trim().split(" ");
     const program = running === "true" ? programOf(this.proc, Number(pid), id) : null;
