@@ -143,6 +143,27 @@ describe("what a phone is shown", () => {
     expect(phoneAnswer("POST /api/agents/:id/sessions", { ...record, ...more })).toEqual({ id: "ses_1" });
   });
 
+  it("gets of the threads of a workspace only what its lists show, and of its requests one line that says what came of them", () => {
+    const request = { id: "req_1", agentId: "ag_1", sessionId: "ses_1", words: "Correct the menu", code: true, state: "settled", result: "\n  Corrected in [the menu](https://example.com/1).\nThe second line.", pullRequests: [{ url: "x" }], createdAt: 1, endedAt: 2 };
+    const open = { ...request, state: "open", result: null, endedAt: null };
+    const earlier = { ...request, result: "The first try.", endedAt: 1 };
+    const silent = { ...request, result: " ", endedAt: 3 };
+    const thread = { agentId: "ag_1", sessionId: "ses_1", agentName: "Maya's agent", title: "Menu", lastActiveAt: 3, state: { settled: true }, settledByPersonAt: 4 };
+    const all = [earlier, request, silent, open];
+    const short = [
+      { state: "settled", result: null, endedAt: 1 },
+      { state: "settled", result: "Corrected in [the menu](https://example.com/1).", endedAt: 2 },
+      { state: "settled", result: null, endedAt: 3 },
+      { state: "open", result: null, endedAt: null },
+    ];
+    expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [{ ...thread, requests: all, otherPullRequests: [{ url: "y" }] }] })).toEqual({ threads: [{ ...thread, requests: short }] });
+    const closed = [request, { ...request, state: "closed", endedAt: 5 }];
+    expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [{ ...thread, requests: closed }] })).toMatchObject({ threads: [{ requests: [{ result: null }, { state: "closed", endedAt: 5 }] }] });
+    // A browser's list was made shorter before, and has no requests.
+    const row = { agentId: "ag_1", sessionId: "ses_1", title: "Menu", lastActiveAt: 3 };
+    expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [row] })).toEqual({ threads: [row] });
+  });
+
   it("gets with an approval what the call was given, and is told when that is only the start", () => {
     const asked = (extra: object) => ({ harness: { id: "claude-code" }, pendingPermissions: [{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], askFirst: { kind: "person" }, ...extra }] }) as never;
     const short = askedInput({ input: { file_path: "notes.md", content: "Hello" } });
