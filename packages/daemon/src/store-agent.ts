@@ -306,6 +306,18 @@ export class AgentData {
     return row ? toSession(row) : null;
   }
 
+  /** One session as `listSessions` gives it, with the time it was last used. */
+  listedSession(agentId: string, id: string): SessionRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT sessions.*, session_activity.last_active_at FROM sessions
+           LEFT JOIN session_activity ON session_activity.agent_id = sessions.agent_id AND session_activity.session_id = sessions.id
+         WHERE sessions.agent_id = ? AND sessions.id = ?`,
+      )
+      .get(agentId, id) as SessionRow | undefined;
+    return row ? toSession(row) : null;
+  }
+
   /** Find Catervas's session for the id a harness used during one run of the agent. */
   findSessionByHarnessId(
     agentId: string,
@@ -330,6 +342,12 @@ export class AgentData {
         )
         .all(agentId) as SessionRow[]
     ).map(toSession);
+  }
+
+  /** When a message was last sent or a reply last ended in a conversation, or null when that never happened. */
+  lastActiveAt(agentId: string, id: string): number | null {
+    const row = this.db.prepare(`SELECT last_active_at AS at FROM session_activity WHERE agent_id = ? AND session_id = ?`).get(agentId, id) as { at: number } | undefined;
+    return row?.at ?? null;
   }
 
   setSessionTitle(agentId: string, id: string, title: string): void {
@@ -358,6 +376,11 @@ export class AgentData {
     return { bytes, next: end ? end.seq : null };
   }
 
+  /** Whether a conversation holds more events than `count`. */
+  hasMoreEvents(agentId: string, sessionId: string, count: number): boolean {
+    return this.db.prepare(`SELECT 1 FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? LIMIT 1 OFFSET ?`).get(agentId, sessionId, count) !== undefined;
+  }
+
   /** Delete some of the events of a conversation that is about to be deleted, so that a long one goes in parts. Answers how many went. */
   deleteSomeEvents(agentId: string, sessionId: string, limit: number): number {
     return this.db.transaction(() => {
@@ -369,12 +392,26 @@ export class AgentData {
     });
   }
 
+  /** Delete the oldest events of an agent that is about to be deleted, so that a long history goes in parts. Answers whether more can be left. */
+  deleteOldestEvents(agentId: string, limit: number): boolean {
+    return this.db.transaction(() => {
+      const part = this.db
+        .prepare(`SELECT COUNT(*) AS count, MAX(seq) AS last FROM (SELECT seq FROM events WHERE agent_id = ? ORDER BY seq LIMIT ?)`)
+        .get(agentId, limit) as { count: number; last: number | null };
+      if (part.last === null) return false;
+      // As in deleteSession: when Catervas stops in the middle, the agent is still there and never uses a number again.
+      this.db.prepare(`UPDATE agents SET seq_floor = ? WHERE id = ?`).run(this.maxSeq(agentId), agentId);
+      this.db.prepare(`DELETE FROM events WHERE agent_id = ? AND seq <= ?`).run(agentId, part.last);
+      return part.count === limit;
+    });
+  }
+
   /** Delete a conversation and every event recorded in it. */
   deleteSession(agentId: string, id: string): void {
     this.db.transaction(() => {
       // Keep the highest number used, so that new events never reuse a deleted one's.
       this.db.prepare(`UPDATE agents SET seq_floor = ? WHERE id = ?`).run(this.maxSeq(agentId), agentId);
-      this.db.prepare(`DELETE FROM events WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
+      this.db.prepare(`DELETE FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM sessions WHERE agent_id = ? AND id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM interrupted_turns WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM session_activity WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
@@ -557,12 +594,6 @@ export class AgentData {
     } else {
       this.db.prepare(`DELETE FROM thread_settles WHERE agent_id = ? AND session_id = ?`).run(agentId, sessionId);
     }
-  }
-
-  /** The threads of an agent that the person settled by hand, each with the moment they did. */
-  threadSettles(agentId: string): Map<string, number> {
-    const rows = this.db.prepare(`SELECT session_id, settled_at FROM thread_settles WHERE agent_id = ?`).all(agentId) as { session_id: string; settled_at: number }[];
-    return new Map(rows.map((row) => [row.session_id, row.settled_at]));
   }
 
   /** Every thread of these agents that another agent handed over with hand_to_agent, with its marks. */
@@ -779,20 +810,26 @@ export class AgentData {
   /**
    * The events of one conversation that say what it made and used, for its overview: tool calls and their updates,
    * items changed, files given and the person's messages. A tool's input and answer can be long, such as a whole file
-   * written or read, so they are kept only for the calls `keepWhole` picks by the name each call ended with.
+   * written or read, so they are kept only for the calls `keepWhole` picks by the name each call ended with. With
+   * `after`, only the events after that number, and `nameOf` gives the name of a call that began before them.
    */
-  overviewEvents(agentId: string, sessionId: string, keepWhole: (name: string) => boolean): StoredEvent[] {
+  overviewEvents(
+    agentId: string,
+    sessionId: string,
+    keepWhole: (name: string) => boolean,
+    after: { seq: number; nameOf: (callId: string) => string | undefined } = { seq: -1, nameOf: () => undefined },
+  ): StoredEvent[] {
     const rows = this.db
       .prepare(
         `SELECT seq, session_id, ts, type,
                 CASE WHEN type IN ('tool.call', 'tool.update') THEN json_remove(payload, '$.output', '$.input') ELSE payload END AS payload
          FROM events INDEXED BY events_session
-         WHERE agent_id = ? AND session_id = ?
+         WHERE agent_id = ? AND session_id = ? AND seq > ?
            AND (type IN ('tool.call', 'tool.update', 'item.changed', 'file.given')
                 OR (type = 'message.delta' AND json_extract(payload, '$.role') = 'user'))
          ORDER BY seq`,
       )
-      .all(agentId, sessionId) as (EventRow & { type: string })[];
+      .all(agentId, sessionId, after.seq) as (EventRow & { type: string })[];
     const names = new Map<string, string>();
     const callOf = new Map<number, string>();
     for (const row of rows) {
@@ -804,9 +841,23 @@ export class AgentData {
     const read = this.db.prepare(`SELECT payload FROM events WHERE agent_id = ? AND seq = ?`);
     return rows.map((row) => {
       const id = callOf.get(row.seq);
-      const whole = id !== undefined && keepWhole(names.get(id) ?? "");
+      const whole = id !== undefined && keepWhole(names.get(id) ?? after.nameOf(id) ?? "");
       return toEvent(whole ? { ...row, payload: (read.get(agentId, row.seq) as { payload: string }).payload } : row);
     });
+  }
+
+  /**
+   * The numbers of a conversation's first and last event, null when it has none, and which shortening of its tool
+   * output was the last. While the first and the shortening stay, no event of the conversation up to the last changed.
+   */
+  eventsMark(agentId: string, sessionId: string): { first: number | null; last: number | null; trimmedAt: number | null } {
+    return this.db
+      .prepare(
+        `SELECT (SELECT MIN(seq) FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ?) AS first,
+                (SELECT MAX(seq) FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ?) AS last,
+                (SELECT last_active_at FROM session_trims WHERE agent_id = ? AND session_id = ?) AS trimmedAt`,
+      )
+      .get(agentId, sessionId, agentId, sessionId, agentId, sessionId) as { first: number | null; last: number | null; trimmedAt: number | null };
   }
 
   /** The most recent events of one type, newest first. */

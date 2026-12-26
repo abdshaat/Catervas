@@ -77,6 +77,8 @@ const NEW_CHAT: Chat = { events: [], more: false, loading: true, read: false };
 const KEPT_CHATS = 8;
 /** How long an agent may take to start. */
 const STARTS_MS = 30_000;
+/** The longest that the lists of threads wait for the thread on the screen. */
+const FIRST_MS = 5_000;
 const chatKey = (agentId: string, sessionId: string) => `${agentId}/${sessionId}`;
 
 /**
@@ -325,10 +327,16 @@ export class Phone {
   private async load(): Promise<void> {
     const { link } = this;
     if (!link) return;
+    // The link follows its agent again now, and then it is read (hear), also when the last try ended with the connection.
+    const key = this.open && chatKey(this.open.agentId, this.open.sessionId);
+    const chat = key && this.state.chats[key];
+    if (key && chat && !chat.read) this.set({ chats: { ...this.state.chats, [key]: { ...chat, loading: true } } });
     try {
       const [groups, agents] = await Promise.all([link.call<PhoneGroup[]>("GET", "/api/groups"), link.call<PhoneAgent[]>("GET", "/api/agents")]);
       if (this.link !== link) return;
       this.set({ groups, agents, loaded: true });
+      await this.openIsRead();
+      if (this.link !== link) return;
       void this.readSetup(link);
       await Promise.all(groups.map((group) => this.readThreads(group.id)));
       // A thread that was opened while the computer was away.
@@ -336,6 +344,28 @@ export class Phone {
     } catch {
       // The connection ended meanwhile. The next one reads everything again.
     }
+  }
+
+  /**
+   * Until the thread on the screen is read, or cannot be. On a slow line one answer waits for another, and the lists of
+   * threads are by far the longest, so the thread would stand behind them. With no thread to read, nothing waits.
+   */
+  private openIsRead(): Promise<void> {
+    const waits = () => {
+      const { open } = this;
+      const chat = open && this.state.chats[chatKey(open.agentId, open.sessionId)];
+      return this.state.link === "online" && !!chat && !chat.read && chat.loading && this.state.agents.some((each) => each.id === open?.agentId);
+    };
+    if (!waits()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const end = () => {
+        clearTimeout(timer);
+        stop();
+        resolve();
+      };
+      const timer = setTimeout(end, FIRST_MS);
+      const stop = this.listen(() => !waits() && end());
+    });
   }
 
   /** What the screens beside the threads showed before is read again, because it changed unheard while the phone was away. */
@@ -451,15 +481,17 @@ export class Phone {
       return;
     }
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 5_000);
-      this.subscribed = {
+      const heard = {
         agentId,
         done: () => {
           clearTimeout(timer);
-          this.subscribed = null;
+          // Left in place, it would take the word of the next connection for itself, and nobody would read the thread then.
+          if (this.subscribed === heard) this.subscribed = null;
           resolve();
         },
       };
+      const timer = setTimeout(heard.done, 5_000);
+      this.subscribed = heard;
       this.link?.follow(agentId);
     });
     await this.readOpen();

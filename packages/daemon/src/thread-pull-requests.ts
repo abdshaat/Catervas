@@ -39,6 +39,10 @@ const HISTORY_MS = 30 * 24 * 3_600_000;
 const PAGES = 10;
 /** The clocks of this computer and of GitHub can differ. */
 const CLOCK_MS = 2 * 60_000;
+/** How long Catervas trusts the lists alone. After that it asks about a branch or a pull request itself, in case a list left one out. */
+const TRUST_MS = 6 * 3_600_000;
+/** How long the checks of a commit rest once all of them ended. Somebody can still run one again. */
+const CHECKS_REST_MS = 10 * 60_000;
 /** How long Catervas looks for the pull request of a command that did not print its address. */
 const EXPECT_MS = 30 * 60_000;
 /** Set once the conversations from before every pull request was kept were read. */
@@ -53,6 +57,29 @@ interface Expected {
   /** The latest moment it can have opened one. */
   latest: number;
   /** When Catervas stops looking. */
+  until: number;
+}
+
+/** What Catervas knows of the pull requests of one repository. The list of changes that each look reads keeps it as GitHub has it. */
+interface Known {
+  /** Whether this look read all changes, GitHub refused, or it had some other trouble. */
+  read: "whole" | "refused" | "failed";
+  /** By number: the pull requests on a thread's branch, and those that Catervas asked about. `at` is when GitHub last told about it. */
+  pulls: Map<number, { found: any; at: number }>;
+  /** When GitHub last searched each conversation's branch. */
+  searched: Map<string, number>;
+}
+
+/** A commit whose checks all ended, so that Catervas reads them less often until `until`. */
+interface RestingChecks {
+  agentId: string;
+  groupId: string;
+  requestId: string;
+  sessionId: string;
+  words: string;
+  url: string;
+  repo: string;
+  sha: string;
   until: number;
 }
 
@@ -81,6 +108,12 @@ export class ThreadPullRequests {
   private readonly few = fewAtOnce(10);
   /** How far each workspace read each repository's pull requests, in GitHub's own time. */
   private readonly scanned = new Map<string, number>();
+  /** By workspace, sign-in and repository. Empty after a start, so that the first look asks about everything. */
+  private readonly known = new Map<string, Known>();
+  /** By request, pull request and commit. */
+  private readonly resting = new Map<string, RestingChecks>();
+  /** The pull requests of requests that this look came to, as "<request> <address>". */
+  private readonly looked = new Set<string>();
   private expected: Expected[] = [];
   /** The pull requests that this look found first, as "<conversation> <address>". */
   private readonly fresh = new Set<string>();
@@ -120,6 +153,7 @@ export class ThreadPullRequests {
     for (const [key, until] of this.retryAt) if (until <= this.now()) this.retryAt.delete(key);
     try {
       this.fresh.clear();
+      this.looked.clear();
       await this.readHistory();
       // First, so that a request with a second open pull request does not settle at the merge of the first.
       await this.scan();
@@ -131,7 +165,7 @@ export class ThreadPullRequests {
           // A single unmarked request can also be a code change. Never guess between several plain requests.
           if (!request.code && requests.some(other => other.sessionId === request.sessionId && other.id !== request.id)) continue;
           try {
-            await this.look(agentId, request.id, request.sessionId, request.pullRequests, account, request.createdAt, request.words, request.code);
+            await this.look(agentId, groupId, request.id, request.sessionId, request.pullRequests, account, request.createdAt, request.words, request.code);
           } catch (error) {
             if (error instanceof Closed) throw error;
             // One request's trouble must not stop the others.
@@ -146,7 +180,7 @@ export class ThreadPullRequests {
           if ((this.retryAt.get(key) ?? 0) > this.now()) continue;
           if (remaining-- === 0) break;
           try {
-            const found = await this.branch(account, sessionId);
+            const found = await this.branch(groupId, account, sessionId);
             if (!found.complete) continue;
             const dated = found.items.filter(item => item.createdAt > 0);
             if (dated.length) {
@@ -160,6 +194,7 @@ export class ThreadPullRequests {
           }
         }
       }
+      await this.readLeftChecks();
     } catch (error) {
       if (!(error instanceof Closed)) throw error;
     } finally {
@@ -192,15 +227,31 @@ export class ThreadPullRequests {
   private async scanRepository(groupId: string, agentIds: readonly string[], account: Account, repository: string): Promise<void> {
     const key = `${groupId} ${repository.toLowerCase()}`;
     const from = this.scanned.get(key) ?? this.now() - HISTORY_MS;
+    const known = this.knownOf(groupId, account, repository);
+    known.read = "failed";
     const items: any[] = [];
+    let whole = false;
     for (let page = 1; page <= PAGES; page++) {
       const answer = await this.get(account.accountId, `/repos/${repository}/pulls?state=all&sort=updated&direction=desc&per_page=100&page=${page}`);
       // Without the whole answer, the next look begins at the same place.
-      if (answer.status !== 200 || !Array.isArray(answer.body)) return;
+      if (answer.status !== 200 || !Array.isArray(answer.body)) {
+        // Every other question about this repository would get the same answer now.
+        if (answer.status === null || [401, 403, 404, 429].includes(answer.status)) known.read = "refused";
+        return;
+      }
       items.push(...answer.body);
       const oldest = Date.parse(answer.body.at(-1)?.updated_at);
-      if (answer.body.length < 100 || !(oldest >= from)) break;
+      whole = answer.body.length < 100 || !(oldest >= from);
+      if (whole) break;
     }
+    // More changed than one look reads, so what was known can be old.
+    if (!whole) known.pulls.clear();
+    if (!whole) known.searched.clear();
+    for (const [number, { at }] of known.pulls) if (this.old(at)) known.pulls.delete(number);
+    for (const [sessionId, at] of known.searched) if (this.old(at)) known.searched.delete(sessionId);
+    // Also those from before `from`, because GitHub's list can show a change late.
+    for (const found of items) if (known.pulls.has(found?.number) || sessionOfBranch(String(found?.head?.ref ?? ""))) this.learn(known, found);
+    known.read = "whole";
     if (items.length === 0) return;
     const opened = new Map<string, { agentId: string; sessionId: string }[]>();
     for (const agentId of agentIds) {
@@ -224,6 +275,33 @@ export class ThreadPullRequests {
     const newest = Math.max(...items.map((found) => Date.parse(found?.updated_at) || 0));
     // GitHub's times have no parts of a second, and two changes can share one.
     if (newest > 0) this.scanned.set(key, newest - 1000);
+  }
+
+  private knownOf(groupId: string, account: Account, repository: string): Known {
+    const key = `${groupId} ${account.accountId} ${repository.toLowerCase()}`;
+    let known = this.known.get(key);
+    if (!known) this.known.set(key, (known = { read: "failed", pulls: new Map(), searched: new Map() }));
+    return known;
+  }
+
+  private old(at: number): boolean {
+    return this.now() - at >= TRUST_MS;
+  }
+
+  /** Remember a pull request as GitHub just told about it. False when its answer does not say when it changed, so that a later one cannot be compared. */
+  private learn(known: Known, found: any): boolean {
+    const changed = Date.parse(found?.updated_at);
+    if (typeof found?.number !== "number" || !Number.isFinite(changed)) return false;
+    const before = known.pulls.get(found.number);
+    // An answer can be older than one that came before it.
+    if (before && Date.parse(before.found.updated_at) > changed) {
+      before.at = this.now();
+      return true;
+    }
+    const { number, html_url, title, state, draft, merged, merged_at, created_at, updated_at, head, base } = found;
+    const place = (side: any) => ({ ref: side?.ref, sha: side?.sha, repo: { full_name: side?.repo?.full_name } });
+    known.pulls.set(number, { found: { number, html_url, title, state, draft, merged, merged_at, created_at, updated_at, head: place(head), base: place(base) }, at: this.now() });
+    return true;
   }
 
   /** The threads that a pull request which no thread knows belongs to. */
@@ -338,17 +416,32 @@ export class ThreadPullRequests {
     }
   }
 
-  private async branch(account: Account, sessionId: string) {
+  /**
+   * The pull requests on a thread's own branch, in each repository. GitHub searches a branch one time. After that, the
+   * list of changes that each look reads anyway names every new one and every change (scanRepository).
+   */
+  private async branch(groupId: string, account: Account, sessionId: string) {
     const items: { pull: LinkedPullRequest; createdAt: number }[] = [];
     let complete = true;
     for (const repository of account.repositories ?? []) {
-      const owner = repository.split("/")[0];
-      const answer = await this.get(account.accountId, `/repos/${repository}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${owner}:${threadBranch(sessionId)}`)}`);
-      if (answer.status !== 200 || !Array.isArray(answer.body)) {
+      const known = this.knownOf(groupId, account, repository);
+      let listed: any[];
+      if (known.read === "refused") {
         complete = false;
         continue;
       }
-      for (const found of answer.body) {
+      if (known.read === "whole" && known.searched.has(sessionId)) listed = onBranch(known, threadBranch(sessionId));
+      else {
+        const owner = repository.split("/")[0];
+        const answer = await this.get(account.accountId, `/repos/${repository}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${owner}:${threadBranch(sessionId)}`)}`);
+        if (answer.status !== 200 || !Array.isArray(answer.body)) {
+          complete = false;
+          continue;
+        }
+        listed = answer.body;
+        if (listed.map((found) => this.learn(known, found)).every(Boolean)) known.searched.set(sessionId, this.now());
+      }
+      for (const found of listed) {
         if (typeof found?.html_url !== "string" || typeof found.number !== "number") continue;
         items.push({
           createdAt: Date.parse(found.created_at) || 0,
@@ -364,6 +457,7 @@ export class ThreadPullRequests {
 
   private async look(
     agentId: string,
+    groupId: string,
     requestId: string,
     sessionId: string,
     linked: readonly LinkedPullRequest[],
@@ -374,7 +468,7 @@ export class ThreadPullRequests {
   ): Promise<void> {
     let pulls = [...linked];
     // A second repository can have another PR even while the first one is open.
-    const found = await this.branch(account, sessionId);
+    const found = await this.branch(groupId, account, sessionId);
     for (const item of found.items) {
       // GitHub dates have second precision. Do not reuse a previous change in this thread.
       if (!code && !item.createdAt) continue;
@@ -392,15 +486,16 @@ export class ThreadPullRequests {
       pulls.map((pull) => this.few(async () => {
         // A closed one is asked about again, because somebody can reopen it.
         if ((pull.state === "merged" && pull.checkedAt > 0) || !mayAsk(account.repositories, pull.repo)) return pull;
-        const answer = await this.get(account.accountId, `/repos/${pull.repo}/pulls/${pull.number}`);
-        if (answer.status !== 200 || answer.body === null || typeof answer.body !== "object") return pull;
-        const state = stateFrom(answer.body);
-        const sha = typeof answer.body.head?.sha === "string" ? (answer.body.head.sha as string) : null;
-        const failedChecks = state === "open" && sha ? await this.failedChecks(agentId, sessionId, account.accountId, pull, sha, words) : (pull.failedChecks ?? []);
+        this.looked.add(`${requestId} ${pull.url.toLowerCase()}`);
+        const body = await this.pull(groupId, account, pull);
+        if (body === null) return pull;
+        const state = stateFrom(body);
+        const sha = typeof body.head?.sha === "string" ? (body.head.sha as string) : null;
+        const failedChecks = await this.failedChecks({ agentId, groupId, requestId, sessionId, words, url: pull.url, repo: pull.repo }, account.accountId, pull.failedChecks ?? [], state === "open" ? sha : null);
         return {
           ...pull,
           state,
-          title: typeof answer.body.title === "string" ? answer.body.title : pull.title,
+          title: typeof body.title === "string" ? body.title : pull.title,
           checkedAt: this.now(),
           ...(failedChecks.length > 0 && { failedChecks }),
         };
@@ -414,24 +509,81 @@ export class ThreadPullRequests {
     this.threads.applyPullRequests(agentId, requestId, pulls);
   }
 
+  /** A linked pull request as GitHub has it now, or null when GitHub does not say. It is asked about only when the lists do not cover it. */
+  private async pull(groupId: string, account: Account, { repo, number }: LinkedPullRequest): Promise<any> {
+    const known = account.repositories === null ? null : this.knownOf(groupId, account, repo);
+    if (known?.read === "refused") return null;
+    const listed = known?.read === "whole" ? known.pulls.get(number) : undefined;
+    if (listed) return listed.found;
+    const answer = await this.get(account.accountId, `/repos/${repo}/pulls/${number}`);
+    if (answer.status !== 200 || answer.body === null || typeof answer.body !== "object") return null;
+    if (known) this.learn(known, answer.body);
+    return answer.body;
+  }
+
   /**
    * The checks of an open pull request's newest commit that failed, as GitHub's check runs say. Each new failure counts
    * once as a fault of the thread (gap 2 of "Threads: plan for the four gaps before the merge"). Gives the failures
-   * counted so far.
+   * counted so far. `sha` is null when the pull request is not open. An earlier commit whose checks rested is read one
+   * last time, because a check can fail during the rest.
    */
-  private async failedChecks(agentId: string, sessionId: string, accountId: string, pull: LinkedPullRequest, sha: string, words: string): Promise<string[]> {
-    const counted = [...(pull.failedChecks ?? [])];
-    const answer = await this.get(accountId, `/repos/${pull.repo}/commits/${sha}/check-runs?per_page=50`);
-    const runs = answer.status === 200 && Array.isArray(answer.body?.check_runs) ? (answer.body.check_runs as { name?: unknown; conclusion?: unknown }[]) : [];
+  private async failedChecks(of: Omit<RestingChecks, "sha" | "until">, accountId: string, before: readonly string[], sha: string | null): Promise<string[]> {
+    const counted = [...before];
+    for (const [key, rest] of this.resting) {
+      if (rest.requestId === of.requestId && samePull(rest.url, of.url) && rest.sha !== sha) await this.readLast(key, rest, accountId, counted);
+    }
+    if (sha !== null) {
+      const key = `${of.requestId} ${of.url.toLowerCase()} ${sha}`;
+      if ((this.resting.get(key)?.until ?? 0) > this.now()) return counted.slice(-50);
+      const checks = await this.readChecks(of, sha, accountId, counted);
+      if (checks === "ended") this.resting.set(key, { ...of, sha, until: this.now() + CHECKS_REST_MS });
+      else if (checks === "running") this.resting.delete(key);
+    }
+    return counted.slice(-50);
+  }
+
+  /** The last look at the checks of a commit that nobody waits for any more. Without an answer, the next looks try again for a short time. */
+  private async readLast(key: string, rest: RestingChecks, accountId: string, counted: string[]): Promise<void> {
+    const checks = await this.readChecks(rest, rest.sha, accountId, counted);
+    if (checks !== null || this.now() >= rest.until + CHECKS_REST_MS) this.resting.delete(key);
+  }
+
+  /** The last look at the checks that rested when their request ended, such as one that the person settled. */
+  private async readLeftChecks(): Promise<void> {
+    for (const [key, rest] of this.resting) {
+      if (this.looked.has(`${rest.requestId} ${rest.url.toLowerCase()}`)) continue;
+      const account = this.host.account(rest.groupId);
+      const request = this.store.threadRequest(rest.agentId, rest.requestId);
+      if (!account || !request || !mayAsk(account.repositories, rest.repo)) this.resting.delete(key);
+      // GitHub refused this repository in this look, so it refuses this question too.
+      else if (account.repositories !== null && this.knownOf(rest.groupId, account, rest.repo).read === "refused") continue;
+      else await this.readLast(key, rest, account.accountId, [...(request.pullRequests.find((pull) => samePull(pull.url, rest.url))?.failedChecks ?? [])]);
+    }
+  }
+
+  /** Count the failed checks of a commit that are not in `counted` yet, and add them. Null when GitHub does not answer. */
+  private async readChecks(of: Omit<RestingChecks, "sha" | "until">, sha: string, accountId: string, counted: string[]): Promise<"ended" | "running" | null> {
+    const answer = await this.get(accountId, `/repos/${of.repo}/commits/${sha}/check-runs?per_page=50`);
+    if (answer.status !== 200 || !Array.isArray(answer.body?.check_runs)) return null;
+    const runs = answer.body.check_runs as { name?: unknown; conclusion?: unknown }[];
     for (const run of runs) {
       if (typeof run.name !== "string" || (run.conclusion !== "failure" && run.conclusion !== "timed_out")) continue;
       const mark = `${sha.slice(0, 12)}:${run.name}`;
       if (counted.includes(mark)) continue;
       counted.push(mark);
-      this.threads.checkFailed(agentId, sessionId, pull.repo, run.name, pull.url, words);
+      this.threads.checkFailed(of.agentId, of.sessionId, of.repo, run.name, of.url, of.words);
     }
-    return counted.slice(-50);
+    return runs.length > 0 && runs.every((run) => typeof run.conclusion === "string") ? "ended" : "running";
   }
+}
+
+/** The known pull requests from a branch of the repository itself, newest first, as GitHub's search gives them. */
+function onBranch(known: Known, branch: string): any[] {
+  const owner = (side: any) => String(side.repo.full_name ?? "").split("/")[0]!.toLowerCase();
+  return [...known.pulls.values()]
+    .map((each) => each.found)
+    .filter(({ head, base }) => head.ref === branch && owner(head) !== "" && owner(head) === owner(base))
+    .sort((a, b) => b.number - a.number);
 }
 
 /** A pull request as GitHub lists it, as a conversation keeps it. */
