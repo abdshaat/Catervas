@@ -176,7 +176,7 @@ interface Listed {
   created_at: string;
   updated_at: string;
   user: { login: string };
-  head: { ref: string; repo: { full_name: string } | null };
+  head: { ref: string; sha: string; repo: { full_name: string } | null };
   base: { repo: { full_name: string } };
 }
 
@@ -187,6 +187,11 @@ const quiet: ThreadLiveFacts = { asking: false, busy: false, waitsOnStarted: fal
 class World {
   now = START;
   down = false;
+  /** How GitHub refuses a question, by a part of its address. */
+  readonly refuses = new Map<string, number | null>();
+  /** The checks of each commit. */
+  readonly checks = new Map<string, { name: string; conclusion: string | null }[]>();
+  readonly faults: string[] = [];
   readonly pulls: Listed[] = [];
   readonly asked: string[] = [];
   readonly sessions = new Map<string, SessionRecord>();
@@ -224,6 +229,7 @@ class World {
         sessionPullRequest: (_agent, id) => this.sessions.get(id)?.remote?.pullRequest ?? null,
         sessionPullRequests: (_agent, id) => pullsOf(this.sessions.get(id)?.remote),
         changed: () => undefined,
+        fault: (_agent, _id, key) => void this.faults.push(key),
       },
       () => this.now,
     );
@@ -254,7 +260,7 @@ class World {
     const at = new Date(this.now).toISOString();
     const pull: Listed = {
       number, html_url: url(number, repo), title: `Change ${number}`, state: "open", merged_at: null, created_at: at, updated_at: at,
-      user: { login: "catervas-bot" }, head: { ref: branch, repo: { full_name: repo } }, base: { repo: { full_name: repo } }, ...rest,
+      user: { login: "catervas-bot" }, head: { ref: branch, sha: `sha${number}`, repo: { full_name: repo } }, base: { repo: { full_name: repo } }, ...rest,
     };
     this.pulls.push(pull);
     return pull;
@@ -271,7 +277,8 @@ class World {
     if (this.down) return { status: null, body: null };
     const { pathname, searchParams } = new URL(route, "https://api.github.com");
     const [, , owner, name, , number] = pathname.split("/");
-    if (pathname.endsWith("/check-runs")) return { status: 200, body: { check_runs: [] } };
+    for (const [part, status] of this.refuses) if (route.includes(part)) return { status, body: { message: "No" } };
+    if (pathname.endsWith("/check-runs")) return { status: 200, body: { check_runs: this.checks.get(pathname.split("/").at(-2)!) ?? [] } };
     const own = this.pulls.filter((pull) => pull.base.repo.full_name === `${owner}/${name}`);
     if (number) {
       const pull = own.find((each) => each.number === Number(number));
@@ -382,10 +389,10 @@ describe("what a thread keeps, as GitHub tells it", () => {
   });
 
   it("leaves out a stranger's pull request from a copy of the repository with the thread's branch name", async () => {
-    world.open(6, `catervas/${s}-x`, { user: { login: "stranger" }, head: { ref: `catervas/${s}-x`, repo: { full_name: "stranger/site" } } });
-    world.open(7, `catervas/${s}-y`, { user: { login: "stranger" }, head: { ref: `catervas/${s}-y`, repo: null } });
+    world.open(6, `catervas/${s}-x`, { user: { login: "stranger" }, head: { ref: `catervas/${s}-x`, sha: "s6", repo: { full_name: "stranger/site" } } });
+    world.open(7, `catervas/${s}-y`, { user: { login: "stranger" }, head: { ref: `catervas/${s}-y`, sha: "s7", repo: null } });
     // The person's own copy of a repository is theirs.
-    world.open(8, `catervas/${s}-z`, { head: { ref: `catervas/${s}-z`, repo: { full_name: "catervas-bot/site" } } });
+    world.open(8, `catervas/${s}-z`, { head: { ref: `catervas/${s}-z`, sha: "s8", repo: { full_name: "catervas-bot/site" } } });
     await world.look();
     expect(world.numbers(s)).toEqual([8]);
   });
@@ -546,7 +553,7 @@ describe("a command whose output does not settle which pull requests it opened",
     world.watch.expect("alice", s, "gh pr create --head security/older-branch", world.now, world.now);
     world.watch.expect("alice", s, "gh pr create --head security/strange-branch", world.now, world.now);
     world.open(2, "security/both-branches");
-    world.open(3, "security/strange-branch", { user: { login: "stranger" }, head: { ref: "security/strange-branch", repo: { full_name: "stranger/site" } } });
+    world.open(3, "security/strange-branch", { user: { login: "stranger" }, head: { ref: "security/strange-branch", sha: "s3", repo: { full_name: "stranger/site" } } });
     await world.look();
     expect([world.numbers(s), world.numbers(other)]).toEqual([[], []]);
   });
@@ -591,5 +598,188 @@ describe("conversations from before", () => {
     world.sessions.set(s, { ...world.sessions.get(s)!, remote: null });
     await world.look();
     expect(world.numbers(s)).toEqual([]);
+  });
+});
+
+/** What Catervas asks at each look, which GitHub limits to 5,000 questions an hour for one sign-in. */
+describe("the questions to GitHub", () => {
+  let world: World;
+  let s: string;
+  const repositories = ["catervas/site", "catervas/docs", "catervas/api"];
+  beforeEach(() => {
+    world = new World(repositories);
+    s = world.session("ses_aaaaaaaaaa");
+  });
+  const own = (id = s) => `catervas/${id}`;
+  const stateOf = (id = s) => world.threads.view("alice", id).requests[0]!;
+  /** What one look asks. */
+  async function asks(): Promise<string[]> {
+    world.asked.length = 0;
+    await world.look();
+    return [...world.asked];
+  }
+
+  it("are one for each repository, whatever the number of open requests", async () => {
+    for (let each = 0; each < 20; each++) world.threads.add("alice", world.session(`ses_${String(each).padStart(10, "0")}`), "Fix it", true);
+    // The first look searches the branch of each request.
+    expect(await asks()).toHaveLength(3 + 20 * 3);
+    for (let look = 0; look < 5; look++) expect(await asks()).toHaveLength(3);
+  });
+
+  it("are not more for open pull requests, but for their checks, which are read less often once all ended", async () => {
+    for (let each = 0; each < 20; each++) {
+      const id = world.session(`ses_${String(each).padStart(10, "0")}`);
+      world.threads.add("alice", id, "Fix it", true);
+      world.open(100 + each, own(id));
+      world.checks.set(`sha${100 + each}`, [{ name: "test", conclusion: null }]);
+    }
+    await world.look();
+    expect(await asks()).toHaveLength(3 + 20);
+    for (const checks of world.checks.values()) checks[0]!.conclusion = "success";
+    await world.look();
+    for (let look = 0; look < 4; look++) expect(await asks()).toHaveLength(3);
+    expect(await asks()).toHaveLength(3 + 20);
+  });
+
+  it("still find a pull request opened hours after its branch, and a second one in another repository", async () => {
+    world.threads.add("alice", s, "Fix both", true);
+    for (let look = 0; look < 90; look++) await world.look();
+    world.open(1, own());
+    await world.look();
+    expect(stateOf()).toMatchObject({ state: "merge", pullRequests: [{ number: 1, state: "open" }] });
+    for (let look = 0; look < 90; look++) await world.look();
+    world.open(2, own(), { repo: "catervas/docs" });
+    world.change(1, "merged");
+    await world.look();
+    expect(stateOf()).toMatchObject({ state: "merge", pullRequests: [{ number: 1, state: "merged" }, { number: 2, state: "open" }] });
+    world.change(2, "merged", "catervas/docs");
+    await world.look();
+    expect(stateOf().state).toBe("settled");
+  });
+
+  it("still follow a pull request that is closed and opened again", async () => {
+    world.threads.add("alice", s, "Fix it", true);
+    world.open(1, own());
+    await world.look();
+    world.change(1, "closed");
+    await world.look();
+    expect(stateOf()).toMatchObject({ state: "open", pullRequests: [{ number: 1, state: "closed" }] });
+    for (let look = 0; look < 40; look++) await world.look();
+    world.change(1, "open");
+    await world.look();
+    expect(stateOf()).toMatchObject({ state: "merge", pullRequests: [{ number: 1, state: "open" }] });
+    world.change(1, "merged");
+    await world.look();
+    expect(stateOf().state).toBe("settled");
+  });
+
+  it("still follow a linked pull request on a branch with another name", async () => {
+    const request = world.threads.add("alice", s, "Fix it", true);
+    world.open(1, "fix/footer");
+    world.threads.linkPullRequest("alice", s, request.id, url(1));
+    await world.look();
+    expect(stateOf()).toMatchObject({ state: "merge", pullRequests: [{ number: 1, title: "Change 1", state: "open" }] });
+    expect((await asks()).filter((route) => route.endsWith("/pulls/1"))).toEqual([]);
+    world.change(1, "merged");
+    await world.look();
+    expect(stateOf().state).toBe("settled");
+  });
+
+  it.each([250, 1200])("miss nothing when %i others changed since the last look", async (others) => {
+    world.threads.add("alice", s, "Fix it", true);
+    const linked = world.session("ses_bbbbbbbbbb");
+    world.threads.add("alice", linked, "Fix this too", true);
+    world.open(5001, own(linked));
+    await world.look();
+    world.open(5000, own());
+    world.change(5001, "merged");
+    for (let number = 1; number <= others; number++) {
+      world.now += 1000;
+      world.open(number, `other-${number}`);
+    }
+    await world.look();
+    expect(stateOf()).toMatchObject({ state: "merge", pullRequests: [{ number: 5000 }] });
+    expect(stateOf(linked).state).toBe("settled");
+    expect(await asks()).toHaveLength(3 + 1);
+  });
+
+  it("ask a repository without access one time in each look, and find its pull requests once the access is there", async () => {
+    world.refuses.set("/catervas/docs/", 404);
+    world.threads.add("alice", s, "Fix it", true);
+    world.open(1, own());
+    world.open(2, own(), { repo: "catervas/docs" });
+    await world.look();
+    expect(stateOf().pullRequests).toMatchObject([{ number: 1 }]);
+    world.checks.set("sha1", [{ name: "test", conclusion: "success" }]);
+    await world.look();
+    expect((await asks()).filter((route) => route.includes("/catervas/docs/"))).toHaveLength(1);
+    // What cannot be read can hold another open pull request, so the merge of the first settles nothing yet.
+    world.change(1, "merged");
+    await world.look();
+    expect(stateOf().state).toBe("merge");
+    world.refuses.clear();
+    await world.look();
+    expect(stateOf()).toMatchObject({ state: "merge", pullRequests: [{ number: 1, state: "merged" }, { number: 2, state: "open" }] });
+  });
+
+  it("search the branch at each look while GitHub cannot make the list", async () => {
+    world.threads.add("alice", s, "Fix it", true);
+    await world.look();
+    world.refuses.set("sort=updated", 502);
+    world.open(1, own());
+    await world.look();
+    expect(stateOf().pullRequests).toMatchObject([{ number: 1, state: "open" }]);
+    world.change(1, "merged");
+    await world.look();
+    expect(stateOf().state).toBe("settled");
+  });
+
+  it("miss nothing over a restart, or while GitHub is down", async () => {
+    world.threads.add("alice", s, "Fix it", true);
+    await world.look();
+    world.now += 3 * 24 * 3_600_000;
+    world.open(1, own());
+    world.start();
+    await world.look();
+    expect(stateOf()).toMatchObject({ state: "merge", pullRequests: [{ number: 1 }] });
+    world.down = true;
+    world.change(1, "closed");
+    await world.look();
+    expect(stateOf().pullRequests).toMatchObject([{ state: "open" }]);
+    world.down = false;
+    world.start();
+    await world.look();
+    expect(stateOf().pullRequests).toMatchObject([{ state: "closed" }]);
+  });
+
+  it("still count the failed checks of each new commit, and those of a second try", async () => {
+    world.threads.add("alice", s, "Fix it", true);
+    const pull = world.open(1, own());
+    world.checks.set("sha1", [{ name: "test", conclusion: "success" }]);
+    await world.look();
+    Object.assign(pull, { updated_at: new Date(world.now).toISOString(), head: { ...pull.head, sha: "sha2" } });
+    world.checks.set("sha2", [{ name: "test", conclusion: "failure" }]);
+    await world.look();
+    expect(world.faults).toEqual(["check failed: catervas/site: test"]);
+    world.checks.set("sha2", [{ name: "test", conclusion: "success" }, { name: "lint", conclusion: "failure" }]);
+    for (let look = 0; look < 5; look++) await world.look();
+    expect(world.faults).toEqual(["check failed: catervas/site: test", "check failed: catervas/site: lint"]);
+  });
+
+  it("find after some hours what GitHub's list left out", async () => {
+    world.threads.add("alice", s, "Fix it", true);
+    const at = new Date(world.now).toISOString();
+    for (let number = 1; number <= 120; number++) {
+      world.now += 1000;
+      world.open(number, `other-${number}`);
+    }
+    await world.look();
+    // It is in the list only now, behind a hundred others that the last look read already.
+    world.open(5000, own(), { created_at: at, updated_at: at });
+    await world.look();
+    expect(stateOf().pullRequests).toEqual([]);
+    world.now += 6 * 3_600_000;
+    await world.look();
+    expect(stateOf().pullRequests).toMatchObject([{ number: 5000 }]);
   });
 });
