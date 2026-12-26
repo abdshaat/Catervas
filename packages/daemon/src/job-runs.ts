@@ -106,7 +106,7 @@ export interface JobLimits {
   restartWaitMs: number;
   /** When a step that found no memory to open its conversation is tried again. */
   memoryRetryMs: number;
-  /** How often the scheduler looks at the clock. */
+  /** How often the scheduler looks at the clock, besides the moment a job is due. */
   tickMs: number;
   /** How many runs of one job are kept in its history. */
   history: number;
@@ -398,6 +398,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   /** Keeps whatever runs the runner works on alive until it ends; on Node nothing is needed. */
   private readonly keepAlive: (work: Promise<unknown>) => void;
   private closed = false;
+  /** When the scheduler looks at the clock next. Before `boot` it looks at nothing. */
+  private nextLook = 0;
 
   constructor(
     private readonly store: Store,
@@ -539,7 +541,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   tick(): void {
     if (this.closed) return;
     const now = this.now();
-    this.wakeups.set("tick", now + this.limits.tickMs);
+    this.nextLook = now + this.limits.tickMs;
+    this.wakeups.set("tick", this.nextLook);
     let jobs: JobRow[];
     try {
       jobs = this.store.listJobs();
@@ -570,6 +573,31 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     // A run that waits for a usage limit looks whether its agent can work again.
     for (const run of this.runs.values()) {
       if (run.agentId !== null && run.progress.limit) void this.queue.add(run.agentId, () => this.tryAfterLimit(run));
+    }
+    this.lookWhenDue(now, jobs);
+  }
+
+  /**
+   * Bring the scheduler's next look forward to the moment the next job is due, so that the job does not wait for it.
+   * The look is never put off: whatever goes wrong here, or is not seen here, is found by the look every `tickMs`.
+   * `previousWake` answers here because it also decides, in `wake`, whether a job is due. `now` is the moment
+   * of the look before, so that a job which came due during that look is not left for the next one.
+   */
+  private lookWhenDue(now = this.now(), jobs?: JobRow[]): void {
+    if (this.closed || this.nextLook <= now) return;
+    try {
+      let next = this.nextLook;
+      for (const job of jobs ?? this.store.listJobs()) {
+        const schedule = job.workflow.steps.find((step) => step.kind === "wake")?.schedule;
+        if (!job.enabled || !schedule) continue;
+        const due = previousWake(schedule, new Date(next))?.getTime();
+        if (due !== undefined && due > now && due > (job.checkedAt ?? now)) next = Math.min(next, due);
+      }
+      if (next === this.nextLook) return;
+      this.wakeups.set("tick", next);
+      this.nextLook = next;
+    } catch (error) {
+      console.error(`The time of the next job could not be read: ${(error as Error).message}`);
     }
   }
 
@@ -725,6 +753,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   setEnabled(jobId: string, enabled: boolean): void {
     const job = this.job(jobId);
     if (job.enabled !== enabled) this.store.setJobEnabled(job.id, enabled, this.now());
+    this.lookWhenDue();
     this.changed();
   }
 
@@ -957,6 +986,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
 
   /** Tell open dashboards how the jobs stand, after something outside a run changed them. */
   refresh(): void {
+    // A job can be new, or due at another time.
+    this.lookWhenDue();
     this.changed();
   }
 
