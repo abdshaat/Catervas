@@ -79,6 +79,15 @@ const TURN_MS = 10;
 export async function exportSourceOf(parts: ExportParts, groupId: string, name: string, people: ExportSource["people"], textLimit = Infinity): Promise<ExportSource> {
   const { store, items, jobBook } = parts;
   const summaries = items.summaries(groupId);
+  /** A version's Markdown as the dashboard reads it: that version alone, which takes much longer. */
+  const readAlone = (pageId: string, version: number): string => {
+    try {
+      return items.readVersion(pageId, version, groupId).content.markdown;
+    } catch {
+      // A version that cannot be read is listed without its text.
+      return "";
+    }
+  };
   const pages: ExportSource["pages"] = [];
   let size = 0;
   for (const item of summaries) {
@@ -90,13 +99,19 @@ export async function exportSourceOf(parts: ExportParts, groupId: string, name: 
     const versions: ExportSource["pages"][number]["versions"] = [];
     let since = performance.now();
     for (const version of history) {
-      // A version that cannot be read is listed without its text.
-      versions.push({ number: version.number, madeAt: version.madeAt, madeBy: version.madeByPerson?.name ?? version.madeBy, name: version.name, markdown: version.markdown ?? "" });
-      size += version.markdown?.length ?? 0;
+      const markdown = version.markdown ?? readAlone(item.id, version.number);
+      versions.push({ number: version.number, madeAt: version.madeAt, madeBy: version.madeByPerson?.name ?? version.madeBy, name: version.name, markdown });
+      size += markdown.length;
       if (size > textLimit) throw tooMuchText();
       if (performance.now() - since < TURN_MS) continue;
       await turn();
       since = performance.now();
+    }
+    // The newest version is the page as it is. When it is not, and is not what it is when read alone either, then each
+    // version is read alone, unless the page was removed for good meanwhile.
+    const newest = versions.at(-1);
+    if (newest && newest.markdown !== markdown && store.getItem(item.id) && newest.markdown !== readAlone(item.id, newest.number)) {
+      for (const version of versions) version.markdown = readAlone(item.id, version.number);
     }
     // The newest first, as the dashboard lists them.
     versions.reverse();

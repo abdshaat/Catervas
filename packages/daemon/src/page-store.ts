@@ -190,7 +190,7 @@ function blocksOfList(list: Entry[], contentOf: (hash: string) => Record<string,
 }
 
 /** Only what changed between two lists: the common start and end are kept, and the middle is given. */
-function delta(before: Entry[], after: Entry[]): Change {
+function delta(before: Entry[], after: Entry[]): { at: number; remove: number; add: Entry[] } {
   let start = 0;
   while (start < before.length && start < after.length && before[start] === after[start]) start++;
   let end = 0;
@@ -721,9 +721,7 @@ export class PageStore {
 
   /**
    * Remove the stored content of a workspace's blocks that no page and no version still uses, after a
-   * page was removed for good. A version's list holds only what a whole list before it held or what a change since
-   * added, so each version is read once and no list is built again. A version that cannot be read stops this before
-   * anything is removed, because what it uses is not known.
+   * page was removed for good.
    */
   sweep(groupId: string): number {
     const used = new Set<string>();
@@ -734,10 +732,7 @@ export class PageStore {
       .prepare(`SELECT DISTINCT v.page_id AS id FROM page_versions v JOIN workspace_items i ON i.id = v.page_id WHERE i.group_id = ?`)
       .all(groupId) as { id: string }[];
     for (const doc of pages) {
-      for (const { number, change } of this.changesOf(doc.id)) {
-        if (change === null) throw new Error(`Version ${number} of the page ${doc.id} cannot be read, so no stored content was removed.`);
-        for (const entry of Array.isArray(change) ? change : change.add) used.add(hashOf(entry));
-      }
+      for (const version of this.versions(doc.id)) for (const entry of this.listOf(doc.id, version.number) ?? []) used.add(entry.slice(entry.indexOf(":") + 1));
     }
     const all = this.db.prepare(`SELECT hash FROM page_objects WHERE group_id = ?`).all(groupId) as { hash: string }[];
     const remove = this.db.prepare(`DELETE FROM page_objects WHERE group_id = ? AND hash = ?`);
@@ -1061,7 +1056,8 @@ export class PageStore {
       .prepare(`SELECT list FROM page_versions WHERE page_id = ? AND number > ? AND number <= ? ORDER BY number`)
       .all(pageId, base.number, number) as { list: Buffer }[];
     for (const change of changes) {
-      list = withChange(list, JSON.parse(unpack(change.list)) as Change);
+      const step = JSON.parse(unpack(change.list)) as { at: number; remove: number; add: Entry[] };
+      list = [...list.slice(0, step.at), ...step.add, ...list.slice(step.at + step.remove)];
     }
     return list;
   }
