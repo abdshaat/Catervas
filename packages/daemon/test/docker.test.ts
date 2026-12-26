@@ -236,26 +236,6 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     expect(await page.text()).toBe("served by container-web");
   }, 600_000);
 
-  it("TIMES", async () => {
-    const agent = await inContainer();
-    const spec = { ...agent, ports: null } as never;
-    const row: string[] = [];
-    for (let i = 0; i < 10; i++) {
-      const old = i % 2 === 1;
-      const runtime = new DockerRuntime({ catervasHome: home, ...(old && { proc: "/nowhere" }) });
-      const began = performance.now();
-      await runtime.stop(spec);
-      const stop = performance.now() - began;
-      await gone(agent.id);
-      const all = performance.now() - began;
-      await sleep(500);
-      const start = performance.now();
-      await client.call("POST", `/api/agents/${agent.id}/restart`);
-      row.push(`${old ? "old" : "new"} stop ${Math.round(stop)} gone ${Math.round(all)} start ${Math.round(performance.now() - start)}`);
-    }
-    console.log("TIMES " + row.join(" | "));
-  }, 600_000);
-
   it("have a terminal inside the container", async () => {
     const agent = await inContainer();
     const socket = new WebSocket(

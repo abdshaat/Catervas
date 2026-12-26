@@ -123,6 +123,8 @@ describe("the stop of an agent in a container", () => {
     // By its number, never by the name that a newer container can have by now.
     expect(changes().filter((line) => /^(stop|rm)/.test(line)).every((line) => line.endsWith(ID))).toBe(true);
     await vi.waitFor(() => expect(fs.readdirSync(LEAVING)).toEqual([]));
+    // The first one was not really killed here, and finishes too.
+    await vi.waitFor(() => expect(changes().filter((line) => line === `network rm ${NAME}`)).toHaveLength(2));
   });
 
   it("waits for Docker, as before, where the container's programs are not on this computer", async () => {
