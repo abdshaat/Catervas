@@ -365,6 +365,14 @@ function refusal(right: Right | "machine", inWorkspace: boolean): CatervasError 
 export class Rights {
   constructor(private readonly store: Store) {}
 
+  /** The agents whose history is being deleted now. A request for one is answered as if it were gone already. */
+  readonly leaving = new Set<string>();
+
+  /** Refuse, in the words for an agent that does not exist, when the agent is being deleted. */
+  refuseLeaving(agentId: string): void {
+    if (this.leaving.has(agentId)) throw new CatervasError(404, "There is no agent with that id.");
+  }
+
   /** May this person do this here? */
   may(personId: string, right: Right, place: Place): boolean {
     if ("personal" in place) return place.personal === personId;
@@ -454,6 +462,7 @@ export class Rights {
       this.check(personId, access.right!, { groupId });
       return;
     }
+    if (access.where === "agent") this.refuseLeaving((request.params as Record<string, string | undefined>).id ?? "");
     const place = this.placeOf(access.where, request);
     // What does not exist is left to the route, which says so in its own words.
     if (place === null) return;
