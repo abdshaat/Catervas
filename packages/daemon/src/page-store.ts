@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import zlib from "node:zlib";
+import { partChange, partView, type PartChange, type PartRow, type PartView } from "./page-part.js";
 import { CatervasError } from "./errors.js";
 import type { SqlDatabase } from "./sql.js";
 import { blocksToMarkdown, editorSafe, markdownToBlocks, newBlockId, standAlone, type NameOf, type PageBlock } from "./page-markdown.js";
-import { partChange, partView, type PartChange, type PartRow, type PartView } from "./page-part.js";
 
 /*
  * Pages stored as blocks, with every version kept the way Git keeps files (connected pages, stage 1,
