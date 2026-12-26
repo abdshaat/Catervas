@@ -4,7 +4,7 @@ import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leav
 import { underAnotherKey, withAccountComputers, withComputer, type Held, type Keychain } from "./computers";
 import { mergeEvents } from "./words";
 
-/** A thread as the computer lists it (`WorkspaceThread` of the daemon). */
+/** A thread as the computer lists it (`phoneThread` of the daemon). An older one sends more of each request. */
 export interface PhoneThread {
   agentId: string;
   sessionId: string;
@@ -12,7 +12,7 @@ export interface PhoneThread {
   title: string | null;
   lastActiveAt: number;
   state: ThreadState;
-  requests: ThreadRequest[];
+  requests: Pick<ThreadRequest, "state" | "result" | "endedAt">[];
   /** When the person settled it by hand, until their next message. */
   settledByPersonAt?: number;
 }

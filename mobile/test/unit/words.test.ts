@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { PhoneAgent, PhonePermission } from "@catervas/remote";
+import { phoneAnswer } from "../../../packages/daemon/src/phones/phone-views";
 import { readAccount, readComputers, underAnotherKey, withAccountComputers, withComputer } from "../../src/computers";
 import type { PhoneThread } from "../../src/phone";
+import { settledAt } from "../../src/places";
 import { ago, agentState, answered, answeredWords, cameTo, isPlan, linkWords, mayChoose, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, whenWords, withSteps, type ToolItem } from "../../src/words";
 
 const agent: PhoneAgent = { id: "ag_1", name: "Website-agent", program: "claude-code", groupId: "grp_1", state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [] };
@@ -149,6 +151,21 @@ describe("what came of a settled thread", () => {
     expect(cameTo([request("closed", null, 3), request("settled", "Older.", 1)])).toBe("Closed by you");
     expect(cameTo([request("settled", null, 1)])).toBeNull();
     expect(cameTo([])).toBeNull();
+  });
+  it("is the same from the short list that the computer sends, and so is the time when the thread was settled", () => {
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
+    const results = [null, "", " ", "\n", "One line.", "\n The page is **ready**: [Launch plan](/x). \nMore.", "Windows\r\nlines", "\r\n\u00a0Late \n\nThird"];
+    const lists = Array.from({ length: 5_000 }, () =>
+      Array.from({ length: Math.floor(Math.random() * 6) }, () => request(pick(["settled", "closed", "open"] as const), pick(results), pick([null, 0, 1, 2, 3]))),
+    );
+    const thread = { agentId: "ag_1", sessionId: "ses_1", agentName: "Agent", title: null, lastActiveAt: 9, state: { settled: true } } as const;
+    for (const requests of lists) {
+      const whole: PhoneThread = { ...thread, requests, ...(Math.random() < 0.3 && { settledByPersonAt: 2 }) };
+      const { threads } = JSON.parse(JSON.stringify(phoneAnswer("GET /api/groups/:id/threads", { threads: [whole] }))) as { threads: PhoneThread[] };
+      expect(cameTo(threads[0]!.requests), JSON.stringify(requests)).toBe(cameTo(requests));
+      expect(settledAt(threads[0]!)).toBe(settledAt(whole));
+      expect({ ...threads[0], requests: [] }).toEqual({ ...whole, requests: [] });
+    }
   });
 });
 
