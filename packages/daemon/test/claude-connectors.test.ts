@@ -785,7 +785,8 @@ describe.skipIf(!hasDocker)("the Claude sign-in of an agent in a container", { t
     // The agent takes the plan at once, which starts it again in a new container. Then the person stops and starts it.
     await settled(agent);
     await client.call("POST", `/api/agents/${agent.id}/stop`);
-    expect(containersOf(agent.id)).toEqual([]);
+    // Docker takes the container away a moment after the answer, which comes once the agent's programs ended.
+    await vi.waitFor(() => expect(containersOf(agent.id)).toEqual([]), { timeout: 60_000, interval: 200 });
     await client.call("POST", `/api/agents/${agent.id}/start`);
     const second = containerOf(agent.id);
     expect(second).not.toBe("");
