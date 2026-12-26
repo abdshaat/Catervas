@@ -50,6 +50,10 @@ Run `scripts/start.sh`. It prints a new link and opens the dashboard. A link wor
 
 Catervas changed how a browser signs in on 25 December 2026. Before, a page that an agent showed on this computer was able to use the sign-in of the dashboard. As a result, each browser that signed in before that change must open a new link, one time. Run `scripts/start.sh`. The desktop app signs in by itself.
 
+### An agent stays on "Starting" after Catervas started
+
+The program of that agent does not answer. The dashboard opens without it, and your other agents take messages. Catervas gives the agent about 15 seconds. Then it stops the program and starts the agent again. You can write to the agent meanwhile. Your message goes when the agent is ready. Other changes, such as a new agent or a saved setting, also wait until then.
+
 ### An agent program is missing from the list
 
 Catervas shows only the agent programs that it found on your computer. Check that the program is installed and works in a terminal. Then run `scripts/catervas.sh doctor`.
