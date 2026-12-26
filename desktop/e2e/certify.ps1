@@ -10,8 +10,10 @@ if (-not (Test-Path $kit)) { Write-Output "The kit is not on this computer."; ex
 $slow = 31, 46, 61, 62, 77, 88, 91, 92
 $rest = 2, 11, 45, 52, 53, 54, 55, 56, 57, 58, 63, 70, 86, 87, 89, 90
 $tests = switch ($part) { "slow" { $slow } "rest" { $rest } "all" { $slow + $rest } }
-& (Join-Path $PSScriptRoot "store.ps1") $package
-Get-AppxPackage -Name "*Catervas*" | Remove-AppxPackage
+# The other half of the check already installs and removes this same package before its tests.
+& (Join-Path $PSScriptRoot "store.ps1") $package -SignOnly:($part -eq "slow")
+if ($LASTEXITCODE -ne 0) { exit 1 }
+if ($part -ne "slow") { Get-AppxPackage -Name "*Catervas*" | Remove-AppxPackage }
 $report = Join-Path (Get-Location) "store-check.xml"
 & $kit reset
 $only = if ($part -ne "all") { @("-testid", "[$($tests -join ',')]") } else { @() }
