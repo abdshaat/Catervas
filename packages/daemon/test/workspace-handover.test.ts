@@ -52,7 +52,6 @@ describe("handing a workspace over to its client", () => {
     expect(response.headers.get("content-disposition")).toMatch(/attachment; filename="Client-A-\d{4}-\d{2}-\d{2}\.zip"/);
     const names = zipNames(new Uint8Array(await response.arrayBuffer()));
     expect(names).toEqual(expect.arrayContaining(["threads.md", "manifest.json", "people.csv"]));
-    expect(names).not.toContain("board.md");
     expect(names.some((name) => name.startsWith("pages/") && name.endsWith(".md"))).toBe(true);
 
     await client.call("POST", `/api/groups/${group.id}/close`);

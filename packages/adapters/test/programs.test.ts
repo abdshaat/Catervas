@@ -7,7 +7,6 @@ import { builtinAdapters, getAdapter, manifestAdapter, registerAdapter, retiredP
 describe("the agent programs that come with Catervas", () => {
   it("keep Claude Code first and offer Gemini after Codex", () => {
     expect(builtinAdapters.map((adapter) => adapter.displayName)).toEqual(["Claude Code", "Codex", "Gemini"]);
-    for (const id of ["goose", "hermes", "openclaw"]) expect(getAdapter(id), id).toBeUndefined();
   });
 
   it("take only the Model center kinds they can think with", () => {

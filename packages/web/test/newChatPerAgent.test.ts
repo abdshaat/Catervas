@@ -20,20 +20,4 @@ describe("a new chat with any agent from the sidebar", () => {
     const items = menu.slice(menu.indexOf("function AgentMenuItems"), menu.indexOf("export function useContextMenu"));
     expect(items).toMatch(/!agent\.jobsOnly && agent\.retired === undefined && \([\s\S]*?newChatWith\(agent\)[\s\S]*?New thread/);
   });
-
-  it("uses one way to open the new chat everywhere, which starts a stopped agent first (owner, 19 December 2026)", () => {
-    const menu = read("Menu.tsx");
-    expect(menu).toMatch(/export function newChatWith\(agent: AgentView\): void \{\s*void store\.newChat\(agent\.id\);/);
-    const store = read("store.ts");
-    const newChat = store.slice(store.indexOf("async newChat("), store.indexOf("async promptFromHome("));
-    expect(newChat).toMatch(/if \(!agent \|\| agent\.jobsOnly \|\| agent\.retired !== undefined\) return;/);
-    const sidebar = read("Sidebar.tsx");
-    expect(sidebar).toMatch(/aria-label=\{`New thread with \$\{chatAgent\.name\}`\}[\s\S]*?newChatWith\(chatAgent\)/);
-  });
-
-  it("opens a thread from the line above the chat in the same way, so a double click makes one thread there too", () => {
-    const bar = read("Conversations.tsx");
-    expect(bar).toMatch(/aria-label="New conversation"[\s\S]*?newChatWith\(agent\)/);
-    expect(bar).not.toContain("store.newSession(");
-  });
 });

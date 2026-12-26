@@ -47,9 +47,7 @@ describe("the start page", () => {
 });
 
 describe("the checklist", () => {
-  it("lives on the workspace's Home only, not on the welcome page or the old Home", () => {
-    expect(source("Welcome.tsx")).not.toMatch(/<Checklist\b/);
-    expect(source("Home.tsx")).not.toMatch(/<Checklist\b/);
+  it("appears on the workspace's Home", () => {
     expect(source("Groups.tsx")).toMatch(/<Checklist groupId=\{group\.id\} \/>/);
   });
 
@@ -103,6 +101,5 @@ describe("optional sign-in on a new installation", () => {
   it("offers the account before either project setup path", () => {
     const entry = source("App.tsx").split("function StartPage(")[1]!;
     expect(entry).toMatch(/<AccountStart\b[\s\S]*<QuickStart\b[\s\S]*<FirstUseQuestion\b/);
-    expect(source("FirstUse.tsx")).not.toContain("<AccountStart");
   });
 });

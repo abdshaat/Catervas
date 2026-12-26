@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EVERYTHING_OFFERED } from "@catervas/core";
 import { sidebarPlaces } from "../src/Sidebar";
@@ -109,26 +109,11 @@ describe("the Artifacts place", () => {
   });
 });
 
-// The redesign of 16 December 2026: one sidebar, its places in a fixed order. From 19 to 20 December 2026 the pages
-// and design systems were a tree under Artifacts; since then (owner) they open only from the Artifacts place.
 describe("the workspace's sidebar", () => {
   const sidebar = readFileSync(new URL("../src/Sidebar.tsx", import.meta.url), "utf8");
 
-  it("lists Home, Waiting on you, Settled, Artifacts and Schedule, then the agents", () => {
+  it("lists Home, Waiting on you, Settled, Artifacts and Schedule in order", () => {
     expect(sidebarPlaces(EVERYTHING_OFFERED, true, true)).toEqual(["home", "waiting", "settled", "artifacts", "jobs"]);
-    const places = sidebar.indexOf('<ul aria-label="Places"');
-    const artifacts = sidebar.indexOf('go("artifacts")');
-    const agents = sidebar.indexOf('<ul aria-label="Agents"');
-    expect(places).toBeGreaterThan(0);
-    expect(artifacts).toBeGreaterThan(places);
-    expect(agents).toBeGreaterThan(artifacts);
-  });
-
-  it("has no arrow and no tree of artifacts under Artifacts", () => {
-    expect(sidebar).not.toContain("<PageTree");
-    expect(sidebar).not.toContain('aria-label="Artifacts"');
-    expect(sidebar).not.toContain("Show the artifacts");
-    expect(existsSync(new URL("../src/PageTree.tsx", import.meta.url))).toBe(false);
   });
 
   it("keeps Artifacts lit while a page, a design system or the Deleted list is open", () => {

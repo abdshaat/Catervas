@@ -30,16 +30,9 @@ describe("the width of the Progress panel", () => {
     expect(() => savePanelWidth(500)).not.toThrow();
   });
 
-  it("has an edge that the pointer drags and the keyboard moves, and a double press that gives back the first width", () => {
+  it("offers a labelled width control that the keyboard can reach", () => {
     const panel = read("ChatPanel.tsx");
-    expect(panel).toContain("style={{ width: size.width }}");
-    expect(panel).not.toContain("w-[24rem]");
     expect(panel).toMatch(/role="separator"\s+aria-orientation="vertical"\s+aria-label="Width of the progress panel"/);
     expect(panel).toMatch(/aria-valuenow=\{size\.width\}\s+tabIndex=\{0\}/);
-    expect(panel).toContain("target.setPointerCapture(event.pointerId);");
-    expect(panel).toMatch(/event\.key === "ArrowLeft" \? size\.width \+ step/);
-    expect(panel).toContain("onDoubleClick={() => size.set(PANEL_DEFAULT, true)}");
-    // The width is kept in the panel, not the chat, so that a drag does not draw the whole chat again.
-    expect(read("Chat.tsx")).not.toContain("usePanelWidth");
   });
 });

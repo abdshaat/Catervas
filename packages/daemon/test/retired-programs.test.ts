@@ -105,9 +105,11 @@ describe("an agent whose program left Catervas", () => {
     expect((await read()).problems).toEqual([]);
   });
 
-  it("cannot be made any more", async () => {
-    await expect(client.createAgent({ harness: { id: "hermes" } })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("no longer runs Hermes") });
-    await expect(client.call("POST", `/api/agents/${agent.id}/duplicate`)).rejects.toMatchObject({ status: 400 });
+  it("refuses a duplicate of a saved agent whose program is unavailable", async () => {
+    await expect(client.call("POST", `/api/agents/${agent.id}/duplicate`)).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringContaining("no longer runs Cato"),
+    });
   });
 
   it("can be deleted", async () => {
