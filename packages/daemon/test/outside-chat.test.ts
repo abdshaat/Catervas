@@ -30,7 +30,7 @@ async function outside<T>(method: string, route: string, key: string | null, bod
   return { status: response.status, data: text === "" ? undefined : JSON.parse(text) };
 }
 
-const ask = (key: string, name = "Admin dashboard", of = agent, by = secret) =>
+const ask = (key: string, name = "My program", of = agent, by = secret) =>
   outside<{ state: string }>("POST", `/agent/${of.id}/chat-keys`, by, { name, fingerprint: fingerprint(key) });
 
 async function answer(of: AgentView, choice: "allow" | "reject"): Promise<string> {
@@ -89,7 +89,7 @@ describe("a key for the chat of one agent", () => {
     expect((await ask(key)).data.state).toBe("waiting");
     expect((await ask(key)).data.state).toBe("waiting");
     expect((await say(key, "/echo too early")).status).toBe(401);
-    expect(await answer(agent, "allow")).toContain("Admin dashboard");
+    expect(await answer(agent, "allow")).toContain("My program");
     expect((await ask(key)).data.state).toBe("open");
     expect((await say(key, "/echo now")).status).toBe(202);
   });
