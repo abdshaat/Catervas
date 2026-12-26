@@ -2144,10 +2144,21 @@ class Store {
     await this.attempt(() => call("POST", `/api/job-runs/${runId}/stop`));
   }
 
-  /** What an agent is serving right now. Fails quietly: it is asked for again a few seconds later. */
+  /** The questions about what an agent serves that have no answer yet, by the agent's id. */
+  private previewsAsked = new Map<string, Promise<{ port: number; url: string }[]>>();
+
+  /**
+   * What an agent is serving right now. Fails quietly: it is asked for again a few seconds later. The line above the
+   * chat is on the page twice, for a wide window and for a phone, so a question that already waits serves both.
+   */
   async previews(agentId: string): Promise<{ port: number; url: string }[]> {
+    let asked = this.previewsAsked.get(agentId);
+    if (!asked) {
+      asked = call<{ port: number; url: string }[]>("GET", `/api/agents/${agentId}/previews`).finally(() => this.previewsAsked.delete(agentId));
+      this.previewsAsked.set(agentId, asked);
+    }
     try {
-      const found = await call<{ port: number; url: string }[]>("GET", `/api/agents/${agentId}/previews`);
+      const found = await asked;
       return found.map((each) => ({ ...each, url: previewAddress(each.port, window.location.hostname) }));
     } catch {
       return [];
