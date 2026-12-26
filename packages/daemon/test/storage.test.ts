@@ -272,3 +272,23 @@ describe("the size of the database", () => {
     again.close();
   }, 60_000);
 });
+
+describe("the deletion of an agent", () => {
+  it("gives way while an agent with a long history is deleted", async () => {
+    const agent = await client.createAgent({ start: false });
+    inDatabase(`INSERT INTO events (agent_id, seq, session_id, ts, type, payload) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2500) SELECT ?, 1000 + i, NULL, 1, 'turn.start', '{"type":"turn.start"}' FROM n`, agent.id);
+    const db = new Database(dbFile(home), { readonly: true });
+    const count = db.prepare(`SELECT count(*) AS n FROM events WHERE agent_id = ?`).pluck();
+    // What others see of the history while the deletion goes on.
+    const seen = new Set<unknown>();
+    let going = true;
+    const others = () => void (going && (seen.add(count.get(agent.id)), setImmediate(others)));
+    others();
+    await client.daemon.manager.destroy(agent.id);
+    going = false;
+    expect([...seen]).toEqual(expect.arrayContaining([1500, 500]));
+    expect(count.get(agent.id)).toBe(0);
+    expect(client.daemon.manager.list()).toEqual([]);
+    db.close();
+  });
+});

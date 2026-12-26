@@ -5241,6 +5241,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.setState(id, "stopping");
       this.live.get(id)?.client?.close();
       await this.runtime(record.spec).destroy(record.spec);
+      // A long history goes first, in parts, so that nobody waits for it. deleteAgent takes whatever is left.
+      while (this.store.deleteOldestEvents(id, 1_000)) await new Promise((resolve) => setImmediate(resolve));
       this.mail.forgetAgent(id);
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
