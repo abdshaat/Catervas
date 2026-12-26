@@ -3,7 +3,7 @@ import fs from "node:fs";
 import zlib from "node:zlib";
 import { CatervasError } from "./errors.js";
 import type { SqlDatabase } from "./sql.js";
-import { blocksToMarkdown, editorSafe, markdownToBlocks, newBlockId, standAlone, type NameOf, type PageBlock } from "./page-markdown.js";
+import { blocksToMarkdown, editorSafe, joinPassages, markdownToBlocks, newBlockId, passageOf, standAlone, type NameOf, type PageBlock } from "./page-markdown.js";
 
 /*
  * Pages stored as blocks, with every version kept the way Git keeps files (connected pages, stage 1,
@@ -153,6 +153,40 @@ export function pack(text: string): Buffer {
 
 function unpack(data: Buffer): string {
   return zlib.inflateRawSync(data, { dictionary: DICTIONARY }).toString();
+}
+
+/** What changed from one version's list to the next: how many entries went at a place, and those that came there. */
+interface Change {
+  at: number;
+  remove: number;
+  add: Entry[];
+}
+
+const withChange = (list: Entry[], { at, remove, add }: Change): Entry[] => [...list.slice(0, at), ...add, ...list.slice(at + remove)];
+
+const hashOf = (entry: Entry): string => entry.slice(entry.indexOf(":") + 1);
+
+/** The blocks that a list stands for, with new ids. A block whose content is not there any more is an empty paragraph. */
+function blocksOfList(list: Entry[], contentOf: (hash: string) => Record<string, unknown> | undefined): PageBlock[] {
+  const root: PageBlock[] = [];
+  const stack: PageBlock[][] = [root];
+  for (const entry of list) {
+    const depth = Number(entry.slice(0, entry.indexOf(":")));
+    const block = { id: newBlockId(), ...(contentOf(hashOf(entry)) ?? { type: "paragraph" }) } as PageBlock;
+    const at = Math.min(depth, stack.length - 1);
+    stack.length = at + 1;
+    stack[at]!.push(block);
+    block.children = [];
+    stack.push(block.children);
+  }
+  const prune = (list: PageBlock[]) => {
+    for (const block of list) {
+      if (block.children && block.children.length === 0) delete block.children;
+      else if (block.children) prune(block.children);
+    }
+  };
+  prune(root);
+  return root;
 }
 
 /** Only what changed between two lists: the common start and end are kept, and the middle is given. */
@@ -576,26 +610,96 @@ export class PageStore {
     const list = this.listOf(pageId, number);
     if (list === null) return null;
     const contents = this.contents(this.groupOf(pageId), [...new Set(list.map((entry) => entry.slice(entry.indexOf(":") + 1)))]);
-    const root: PageBlock[] = [];
-    const stack: PageBlock[][] = [root];
-    for (const entry of list) {
-      const depth = Number(entry.slice(0, entry.indexOf(":")));
-      const hash = entry.slice(entry.indexOf(":") + 1);
-      const block = { id: newBlockId(), ...(contents.get(hash) ?? { type: "paragraph" }) } as PageBlock;
-      const at = Math.min(depth, stack.length - 1);
-      stack.length = at + 1;
-      stack[at]!.push(block);
-      block.children = [];
-      stack.push(block.children);
-    }
-    const prune = (list: PageBlock[]) => {
-      for (const block of list) {
-        if (block.children && block.children.length === 0) delete block.children;
-        else if (block.children) prune(block.children);
+    return blocksOfList(list, (hash) => contents.get(hash));
+  }
+
+  /**
+   * Every version of a page with its Markdown, the oldest first, for work on the whole history. A version's Markdown is
+   * that of its blocks standing alone, and null when the version cannot be read. Each version is read once: its list
+   * is the one before it with its change, and a passage that did not change is not written again.
+   *
+   * All that the versions hold is read from the database now, and turned into Markdown one version at a time. So the
+   * caller can let other work run between two versions: what that work changes or removes is not in what this gives.
+   */
+  history(pageId: string): Generator<VersionInfo & { markdown: string | null }> {
+    const group = this.groupOf(pageId);
+    const infos = new Map(this.versions(pageId).map((info) => [info.number, info]));
+    const read = this.db.prepare(`SELECT data FROM page_objects WHERE group_id = ? AND hash = ?`);
+    const packed = new Map<string, Buffer | null>();
+    const versions = this.changesOf(pageId).map(({ number, change }) => {
+      for (const entry of change === null ? [] : Array.isArray(change) ? change : change.add) {
+        const hash = hashOf(entry);
+        if (!packed.has(hash)) packed.set(hash, (read.get(group, hash) as { data: Buffer } | undefined)?.data ?? null);
       }
+      return { info: infos.get(number)!, change };
+    });
+    const nameOf = this.namesIn(group);
+    const contentOf = (hash: string) => {
+      const data = packed.get(hash);
+      return data ? (JSON.parse(unpack(data)) as Record<string, unknown>) : undefined;
     };
-    prune(root);
-    return root;
+    const passages = new Map<string, string | null>();
+    const passage = (entries: Entry[], apart: boolean): string | null => {
+      const key = `${apart ? "apart" : "beside"} ${entries.join(" ")}`;
+      let text = passages.get(key);
+      if (text === undefined) passages.set(key, (text = passageOf(standAlone(blocksOfList(entries, contentOf), nameOf), apart)));
+      return text;
+    };
+    const markdownOf = (list: Entry[]): string => {
+      const out: string[] = [];
+      // The blocks side by side that cannot be written apart from each other, such as the items of a list.
+      let beside: Entry[] = [];
+      const writeBeside = () => {
+        const text = beside.length > 0 ? passage(beside, false) : null;
+        if (text !== null) out.push(text);
+        beside = [];
+      };
+      for (let from = 0; from < list.length; ) {
+        // A block at the top of the page, with those inside it.
+        let to = from + 1;
+        while (to < list.length && !list[to]!.startsWith("0:")) to++;
+        const entries = list.slice(from, to);
+        const text = passage(entries, true);
+        if (text === null) beside.push(...entries);
+        else {
+          writeBeside();
+          out.push(text);
+        }
+        from = to;
+      }
+      writeBeside();
+      return joinPassages(out);
+    };
+    return (function* () {
+      let list: Entry[] | null = null;
+      for (const { info, change } of versions) {
+        // Without a version that cannot be read, those after it are not known either, until the next whole list.
+        if (change === null) list = null;
+        else if (Array.isArray(change)) list = change;
+        else if (list !== null) list = withChange(list, change);
+        let markdown: string | null = null;
+        try {
+          if (list !== null) markdown = markdownOf(list);
+        } catch {
+          // The content of one of its blocks cannot be read.
+        }
+        yield { ...info, markdown };
+      }
+    })();
+  }
+
+  /** What each version of a page keeps, the oldest first: its whole list, or its change to the list before. Null when it cannot be read. */
+  private changesOf(pageId: string): { number: number; change: Entry[] | Change | null }[] {
+    const rows = this.db.prepare(`SELECT number, whole, list FROM page_versions WHERE page_id = ? ORDER BY number`).all(pageId) as { number: number; whole: number; list: Buffer }[];
+    return rows.map(({ number, whole, list }) => {
+      try {
+        const change = JSON.parse(unpack(list)) as Entry[] | Change;
+        const entries = whole === 1 ? change : (change as Change).add;
+        return { number, change: Array.isArray(entries) && entries.every((entry) => typeof entry === "string") ? change : null };
+      } catch {
+        return { number, change: null };
+      }
+    });
   }
 
   /** How many bytes are stored for a page: its blocks, the content only it uses, and its versions. */
