@@ -59,6 +59,18 @@ function toolKind(kind: unknown): ToolKind {
   return typeof kind === "string" && TOOL_KINDS.has(kind) ? (kind as ToolKind) : "other";
 }
 
+/** The marks under which codex-acp 2.6.0 sends a piece of what a running command prints or reads. Catervas shows none of them. */
+const OUTPUT_PIECES = new Set(["terminal_output", "terminal_output_delta", "terminal_input", "mcp_output_delta"]);
+
+/** The fields of an update that carries such a piece and nothing else. */
+const PIECE_FIELDS = new Set(["sessionUpdate", "toolCallId", "status", "_meta"]);
+
+/**
+ * How long a call may print before one piece is passed on again, in milliseconds. A command can go on after its reply,
+ * and Catervas closes a thread that sends nothing for a while: these events keep it open, as every piece did before.
+ */
+const PIECE_EVERY_MS = 5_000;
+
 /** How many tool calls' statuses are remembered, for updates that leave the status out. */
 const STATUSES_KEPT = 1000;
 
@@ -853,6 +865,7 @@ export class AcpConnection implements HarnessConnection {
     if (sessionId !== null && this.repeatsAnswer(sessionId, update)) return;
     if (sessionId !== null) this.noteWaiting(sessionId, update);
     if (sessionId !== null) this.noteRateLimit(sessionId, update);
+    if (this.onlyOutputPiece(update)) return;
     const events = this.withParent(update, this.translate(update));
     if (events.length === 0) this.raw(sessionId, update);
     for (const event of events) this.emit(sessionId, event);
@@ -1022,13 +1035,37 @@ export class AcpConnection implements HarnessConnection {
    */
   private statusKnown = new Map<string, "running" | "ok" | "failed">();
 
+  /** The tool calls whose last passed-on status is "running", and when it was passed on. */
+  private readonly saidRunning = new Map<string, number>();
+
+  /**
+   * Whether an update only carries a piece of a running command's output. Codex sends one for each piece, thousands for
+   * a command that prints much, and each became an event that says "running" once more and nothing else.
+   * An update with any other field or mark, or with another status, is passed on, and so is one piece every few seconds.
+   */
+  private onlyOutputPiece(update: any): boolean {
+    if (update.sessionUpdate !== "tool_call_update") return false;
+    const since = Date.now() - (this.saidRunning.get(String(update.toolCallId)) ?? -Infinity);
+    // Below zero, the clock of the computer was set back.
+    if (since < 0 || since >= PIECE_EVERY_MS) return false;
+    if (update.status !== undefined && update.status !== "in_progress") return false;
+    const marks = typeof update._meta === "object" && update._meta !== null ? Object.keys(update._meta) : [];
+    return marks.length > 0 && marks.every((mark) => OUTPUT_PIECES.has(mark)) && Object.keys(update).every((field) => PIECE_FIELDS.has(field));
+  }
+
   /** The status an update gives its tool call, or the one it had when the update leaves it out. */
   private statusOf(id: string, status: unknown): "running" | "ok" | "failed" {
     const now = status === undefined || status === null ? (this.statusKnown.get(id) ?? "running") : toolStatus(status);
     this.statusKnown.delete(id);
     this.statusKnown.set(id, now);
+    if (now === "running") this.saidRunning.set(id, Date.now());
+    else this.saidRunning.delete(id);
     // Kept for the most recent calls only, so that a conversation that goes on for days does not grow it without end.
-    if (this.statusKnown.size > STATUSES_KEPT) this.statusKnown.delete(this.statusKnown.keys().next().value!);
+    if (this.statusKnown.size > STATUSES_KEPT) {
+      const oldest = this.statusKnown.keys().next().value!;
+      this.statusKnown.delete(oldest);
+      this.saidRunning.delete(oldest);
+    }
     return now;
   }
 
@@ -1065,6 +1102,7 @@ export class AcpConnection implements HarnessConnection {
       }
       case "tool_call": {
         const id = String(update.toolCallId);
+        this.saidRunning.delete(id);
         if (hasInput(update.rawInput)) this.inputKnown.set(id, JSON.stringify(update.rawInput));
         const events: AgentEvent[] = [
           {
