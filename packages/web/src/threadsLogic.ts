@@ -101,11 +101,13 @@ export function dayLabel(at: number, now: number): string {
 export function settledByDay(threads: readonly WorkspaceThread[], now: number): SettledDay[] {
   const settled = threads.filter((thread) => thread.state.settled).sort((a, b) => settledAt(b) - settledAt(a));
   const days: SettledDay[] = [];
+  let day: number | null = null;
   for (const thread of settled) {
-    const label = dayLabel(settledAt(thread), now);
-    const last = days[days.length - 1];
-    if (last && last.label === label) last.threads.push(thread);
-    else days.push({ label, threads: [thread] });
+    const at = settledAt(thread);
+    // The words of a date take the browser long to write, so they are written once for each day.
+    if (dayStart(at) === day) days[days.length - 1]!.threads.push(thread);
+    else days.push({ label: dayLabel(at, now), threads: [thread] });
+    day = dayStart(at);
   }
   return days;
 }
