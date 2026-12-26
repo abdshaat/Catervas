@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
 import { agentPaths, type RunnerAddress, type RunnerLaunch, type StoredEvent } from "@catervas/core";
-import { missingEvents } from "../src/manager.js";
+import { linesOf, missingEvents } from "../src/manager.js";
 import { RunnerClient } from "../src/runner-client.js";
 import type { Store } from "../src/store.js";
 import { Client, boot, tempHome } from "./helpers.js";
@@ -16,6 +16,15 @@ import { Client, boot, tempHome } from "./helpers.js";
  */
 
 const event = (seq: number, message = `event ${seq}`): string => JSON.stringify({ seq, sessionId: null, ts: 1, event: { type: "error", message } });
+
+/** More than one text can hold in Node.js. */
+const HUGE = 600 * 1024 * 1024;
+/** A journal of `size` bytes and then these lines. The first part is a hole in the file, so it takes no room on the disk. */
+function writeJournal(file: string, size: number, lines: string[]): void {
+  fs.writeFileSync(file, "");
+  fs.truncateSync(file, size);
+  fs.appendFileSync(file, "\n" + lines.join("\n"));
+}
 
 describe.skipIf(process.platform === "win32")("a runner that Catervas comes back to", () => {
   const bundle = fileURLToPath(new URL("../../runner/dist/runner.bundle.cjs", import.meta.url));
@@ -80,6 +89,34 @@ describe.skipIf(process.platform === "win32")("a runner that Catervas comes back
     expect(await comeBack(address, 7)).toEqual([]);
     expect(await comeBack(address, 9)).toEqual([]);
   }, 30_000);
+
+  it("sends the events that are missing, past a broken line, from a journal of any size", async () => {
+    const lines = [event(5), event(6), event(7), '{"seq":8,"sess', event(9), ""];
+    for (const size of [0, HUGE]) {
+      const { address } = startRunner(9, (file) => writeJournal(file, size, lines));
+      expect(await comeBack(address, 9)).toEqual([]);
+      expect(await comeBack(address, 6)).toEqual([7, 9]);
+    }
+  }, 30_000);
+
+  it("sends each event once and in order from a very large journal, while the agent writes more", async () => {
+    const { address } = startRunner(20_000, (file) => writeJournal(file, HUGE, [...Array.from({ length: 20_000 }, (_, index) => event(index + 1, "words ".repeat(50))), ""]));
+    await comeBack(address, 20_000);
+    const first = await RunnerClient.connect(address, 20_000, () => {});
+    const { sessionId } = (await first.request("session.new", {})) as { sessionId: string };
+    const events: StoredEvent[] = [];
+    await first.request("session.prompt", { sessionId, text: `/pieces ${"word ".repeat(3_000)}` });
+    const second = await RunnerClient.connect(address, 0, (connected) => connected.on("event", (sent) => events.push(sent)));
+    // What is asked after the events is answered after them.
+    await second.request("status", {});
+    expect(events.length).toBeGreaterThanOrEqual(20_000);
+    const deadline = Date.now() + 10_000;
+    while (events.at(-1)?.event.type !== "turn.end" && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(events.length).toBeGreaterThan(23_000);
+    expect(events.every((stored, index) => stored.seq === index + 1)).toBe(true);
+    first.close();
+    second.close();
+  }, 60_000);
 });
 
 describe.skipIf(process.platform === "win32")("the last events of an agent that stopped", () => {
@@ -117,6 +154,13 @@ describe.skipIf(process.platform === "win32")("the last events of an agent that 
     expect(asked.mock.calls.length).toBeLessThan(200);
     asked.mockRestore();
     expect(await messages(id)).toEqual(["first missing", "last missing"]);
+  }, 60_000);
+
+  it("are saved from a journal too large for one text", async () => {
+    const { id, journal, saved } = await stoppedAgent("very long run");
+    writeJournal(journal, HUGE, [event(saved, "saved before"), event(saved + 1, "missing"), ""]);
+    await client.call("POST", `/api/agents/${id}/start`);
+    expect(await messages(id)).toEqual(["missing"]);
   }, 60_000);
 });
 
@@ -201,7 +245,7 @@ describe("the missing events of a journal", () => {
       const text = strangeJournal(roll);
       const start = roll(70);
       const before = saveAll((saved) => everyLineRead(text, saved), start).events;
-      const now = saveAll((saved) => missingEvents(Buffer.from(text), saved, () => false), start).events;
+      const now = saveAll((saved) => missingEvents(linesOf(Buffer.from(text)), saved, () => false), start).events;
       if (JSON.stringify(now) !== JSON.stringify(before)) expect({ number, start, text, events: now }).toEqual({ number, start, text, events: before });
       found += before.length;
     }
@@ -210,8 +254,8 @@ describe("the missing events of a journal", () => {
 
   it("cost one question for the last saved number, and one more for each event that is missing", () => {
     const text = Array.from({ length: 1_000 }, (_, index) => event(index + 1)).join("\n");
-    expect(saveAll((saved) => missingEvents(Buffer.from(text), saved, () => false), 1_000)).toEqual({ events: [], asked: 1 });
-    const { events, asked } = saveAll((saved) => missingEvents(Buffer.from(text), saved, () => false), 990);
+    expect(saveAll((saved) => missingEvents(linesOf(Buffer.from(text)), saved, () => false), 1_000)).toEqual({ events: [], asked: 1 });
+    const { events, asked } = saveAll((saved) => missingEvents(linesOf(Buffer.from(text)), saved, () => false), 990);
     expect(events.map((stored) => stored.seq)).toEqual([991, 992, 993, 994, 995, 996, 997, 998, 999, 1_000]);
     expect(asked).toBe(11);
   });
@@ -219,8 +263,8 @@ describe("the missing events of a journal", () => {
   it("end when the time is over, also among the saved ones", () => {
     const text = Array.from({ length: 1_000 }, (_, index) => event(index + 1)).join("\n");
     let lines = 0;
-    expect([...missingEvents(Buffer.from(text), () => 990, () => ++lines > 500)]).toEqual([]);
+    expect([...missingEvents(linesOf(Buffer.from(text)), () => 990, () => ++lines > 500)]).toEqual([]);
     expect(lines).toBe(501);
-    expect([...missingEvents(null, () => 0, () => false)]).toEqual([]);
+    expect([...missingEvents(linesOf(null), () => 0, () => false)]).toEqual([]);
   });
 });

@@ -30,12 +30,14 @@ import {
   UnsafePlace,
   agentPlace,
   listAgentFolder,
+  openAgentFile,
   readAgentFile,
   readAgentText,
   readAgentTextIfSafe,
   removeAgentPlace,
   writeAgentFile,
 } from "@catervas/core/agent-files";
+import { LARGE_JOURNAL, journalLines, numberOfLine } from "@catervas/core/event-journal";
 import {
   bridgeDir,
   answersYes,
@@ -6973,11 +6975,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // An agent in a container can put anything in the journal's place, and this runs when Catervas starts. So nothing
       // here waits, and nothing in it stops Catervas: what is no journal is put away.
       const { run } = agentPaths(agentId, this.catervasHome);
-      let bytes: Buffer | null = null;
+      let lines: Iterable<Buffer> = [];
+      let opened: number | null = null;
+      let large = false;
+      const unreadable = (error: unknown) => console.warn(`catervas: the last events of ${record.spec.name} could not be read: ${(error as Error).message}`);
       try {
-        bytes = readAgentFile(run, journal, JOURNAL_LIMIT);
+        opened = openAgentFile(run, journal);
+        large = opened !== null && fs.fstatSync(opened).size > LARGE_JOURNAL;
+        lines = large ? journalLines(opened!) : linesOf(readAgentFile(run, journal, LARGE_JOURNAL));
       } catch (error) {
-        console.warn(`catervas: the last events of ${record.spec.name} could not be read: ${(error as Error).message}`);
+        unreadable(error);
       }
       // Written together, because one write for each event is slow. An agent in a container can also write a journal
       // of millions of events, so this ends after a time that no real journal needs.
@@ -6988,14 +6995,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           console.warn(`catervas: the last events of ${record.spec.name} are too many, so the rest is left out.`);
           return true;
         };
-        for (const stored of missingEvents(bytes, () => this.runnerSeq(agentId), tooLate)) {
-          try {
-            this.ingest(record, stored);
-          } catch (error) {
-            console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
+        try {
+          for (const stored of missingEvents(lines, () => this.runnerSeq(agentId), tooLate)) {
+            try {
+              this.ingest(record, stored);
+            } catch (error) {
+              console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
+            }
           }
+        } catch (error) {
+          // A large journal is read here, and what came before the fault is kept.
+          if (!large) throw error;
+          unreadable(error);
         }
       });
+      if (opened !== null) fs.closeSync(opened);
       try {
         if (agentPlace(run, journal) !== null) {
           removeAgentPlace(run, journal);
@@ -7096,14 +7110,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 }
 
-/** The most that is read of a journal, and the most events that a runner can be ahead of the history by. */
-const JOURNAL_LIMIT = 500 * 1024 * 1024;
+/** The most events that a runner can be ahead of the history by. */
 const JOURNAL_EVENTS = 10_000_000;
 /** The most time that the events of one journal take when an agent has stopped. */
 const JOURNAL_MS = 5_000;
 
 /** The lines of a file that hold something, one at a time, so that a file of nothing but line ends costs no memory. */
-function* linesOf(bytes: Buffer | null): Generator<Buffer> {
+export function* linesOf(bytes: Buffer | null): Generator<Buffer> {
   for (let from = 0; bytes !== null && from < bytes.length; ) {
     if (bytes[from] === 10) {
       from += 1;
@@ -7121,9 +7134,9 @@ function* linesOf(bytes: Buffer | null): Generator<Buffer> {
  * every event of a long journal is saved already, so for those only the number at the start of the line is read, and
  * `saved` is asked again only after an event was given, because nothing else changes its answer meanwhile.
  */
-export function* missingEvents(bytes: Buffer | null, saved: () => number, tooLate: () => boolean): Generator<StoredEvent> {
+export function* missingEvents(lines: Iterable<Buffer>, saved: () => number, tooLate: () => boolean): Generator<StoredEvent> {
   let last = saved();
-  for (const line of linesOf(bytes)) {
+  for (const line of lines) {
     if (tooLate()) return;
     // What the runner had already sent is in the history, perhaps under a
     // number further on than the one it would be given now.
@@ -7135,19 +7148,6 @@ export function* missingEvents(bytes: Buffer | null, saved: () => number, tooLat
     last = saved();
   }
 }
-
-/** The number of an event, from the start of its line as a runner writes it. Null for any other line, which is read whole. */
-function numberOfLine(line: Buffer): number | null {
-  for (let at = 0; at < NUMBER_FIRST.length; at++) if (line[at] !== NUMBER_FIRST[at]) return null;
-  let number = 0;
-  for (let at = NUMBER_FIRST.length; at < line.length; at++) {
-    const digit = line[at]! - 48;
-    if (digit >= 0 && digit <= 9) number = number * 10 + digit;
-    else return line[at] === 44 && at > NUMBER_FIRST.length ? number : null;
-  }
-  return null;
-}
-const NUMBER_FIRST = Buffer.from('{"seq":');
 
 /** An event of a runner's journal, or null for a line that is none, such as a last one the runner died while writing. */
 function eventOfLine(line: string): StoredEvent | null {
