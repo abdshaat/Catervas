@@ -412,6 +412,8 @@ const JUST_FOUND_MS = 5_000;
 /** How long a switch of a Claude connector waits for the next one, before the agent starts again. */
 const ACCOUNT_RESTART_WAIT_MS = 1_500;
 const HARNESS_SIGN_IN_TIMEOUT_MS = 15 * 60_000;
+/** Let everything else that waits go first, between the parts of long work. */
+const giveWay = () => new Promise((resolve) => setImmediate(resolve));
 /**
  * Where agents' blocks of ports begin. This sits below the range operating
  * systems hand out by themselves for short-lived connections, so that a port
@@ -5236,6 +5238,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.setState(id, "stopping");
       this.live.get(id)?.client?.close();
       await this.runtime(record.spec).destroy(record.spec);
+      // A long history goes first, in parts, so that nobody waits for it.
+      while (this.store.deleteOldestEvents(id, 1_000)) await giveWay();
       this.mail.forgetAgent(id);
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
@@ -6042,7 +6046,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * nobody waits for it. Refused when somebody used it meanwhile, which is looked at again before each part.
    */
   async deleteOldConversation(old: OldConversation): Promise<void> {
-    const giveWay = () => new Promise((resolve) => setImmediate(resolve));
     while (this.stillOld(old)) {
       if (this.store.deleteSomeEvents(old.agentId, old.sessionId, 1_000) === 1_000) {
         await giveWay();
