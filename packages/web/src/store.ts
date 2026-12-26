@@ -346,6 +346,8 @@ export async function call<T>(method: string, route: string, body?: unknown): Pr
 export { LOOSE_SPACE };
 
 const SPACE_KEY = "catervas.space";
+/** Two parts of the page that ask the same thing closer together than this share one question. */
+const SAME_MOMENT_MS = 1000;
 /** Presses of New thread closer together than this are one press: longer than a slow double click. */
 const SAME_PRESS_MS = 1000;
 
@@ -2144,10 +2146,23 @@ class Store {
     await this.attempt(() => call("POST", `/api/job-runs/${runId}/stop`));
   }
 
-  /** What an agent is serving right now. Fails quietly: it is asked for again a few seconds later. */
+  /** The questions of the last moment about what an agent serves, by the agent's id. */
+  private previewsAsked = new Map<string, Promise<{ port: number; url: string }[]>>();
+
+  /**
+   * What an agent is serving right now. Fails quietly: it is asked for again a few seconds later. The line above the
+   * chat is on the page twice, for a wide window and for a phone, and both ask at the same moment, so one question
+   * serves both. It serves nobody later, because an answer can fail to come at all, as after the computer slept.
+   */
   async previews(agentId: string): Promise<{ port: number; url: string }[]> {
+    let asked = this.previewsAsked.get(agentId);
+    if (!asked) {
+      asked = call<{ port: number; url: string }[]>("GET", `/api/agents/${agentId}/previews`);
+      this.previewsAsked.set(agentId, asked);
+      setTimeout(() => this.previewsAsked.delete(agentId), SAME_MOMENT_MS);
+    }
     try {
-      const found = await call<{ port: number; url: string }[]>("GET", `/api/agents/${agentId}/previews`);
+      const found = await asked;
       return found.map((each) => ({ ...each, url: previewAddress(each.port, window.location.hostname) }));
     } catch {
       return [];
