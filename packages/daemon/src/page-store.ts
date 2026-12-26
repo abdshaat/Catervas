@@ -618,6 +618,11 @@ export class PageStore {
   /**
    * Remove the stored content of a workspace's blocks that no page and no version still uses, after a
    * page was removed for good.
+   *
+   * A version's list is made only of what the stored texts of its page's versions say. So every word of each of these
+   * texts, between its quote marks and colons, counts as in use, whatever its place in the text means. This can find
+   * more in use than the lists hold, and never less, and it reads each version once. A version that cannot be read
+   * stops this before anything is removed.
    */
   sweep(groupId: string): number {
     const used = new Set<string>();
@@ -628,7 +633,13 @@ export class PageStore {
       .prepare(`SELECT DISTINCT v.page_id AS id FROM page_versions v JOIN workspace_items i ON i.id = v.page_id WHERE i.group_id = ?`)
       .all(groupId) as { id: string }[];
     for (const doc of pages) {
-      for (const version of this.versions(doc.id)) for (const entry of this.listOf(doc.id, version.number) ?? []) used.add(entry.slice(entry.indexOf(":") + 1));
+      const versions = this.db.prepare(`SELECT number, whole, list FROM page_versions WHERE page_id = ?`).all(doc.id) as { number: number; whole: number; list: Buffer }[];
+      for (const { number, whole, list } of versions) {
+        const text = unpack(list);
+        const kept = JSON.parse(text) as Entry[] | { add: Entry[] };
+        if (!Array.isArray(whole === 1 ? kept : (kept as { add: Entry[] }).add)) throw new Error(`Version ${number} of the page ${doc.id} cannot be read.`);
+        for (const word of text.match(/[^":]+/g) ?? []) used.add(word);
+      }
     }
     const all = this.db.prepare(`SELECT hash FROM page_objects WHERE group_id = ?`).all(groupId) as { hash: string }[];
     const remove = this.db.prepare(`DELETE FROM page_objects WHERE group_id = ? AND hash = ?`);
