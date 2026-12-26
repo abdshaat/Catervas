@@ -560,7 +560,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The agents that Catervas is reaching at its start (see `boot`). */
   private readonly reaching = new Map<string, Promise<void>>();
   private allReached: Promise<void> = Promise.resolve();
-  /** Those that went down and that nobody meant to be stopped (see `startAgents`). */
+  /** Those that went down, that nobody meant to be stopped, and that were found late (see `startAgents`). */
   private readonly toStart: string[] = [];
   private readonly live = new Map<string, Live>();
   private readonly locks = new Map<string, Promise<unknown>>();
@@ -5285,8 +5285,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Called when the daemon starts. Agents whose runner kept going while the
    * daemon was away are picked up again where they are; the rest are tidied up.
    *
-   * One that hangs takes 15 seconds to be given up. After `waitMs` Catervas waits for none any more, and the rest goes on
-   * after this has ended: see `agentsReached`. The answer is whether all were reached. With null it waits for all.
+   * One that hangs takes 15 seconds to be given up. After one that takes longer than `waitMs`, Catervas waits for none any
+   * more, and the rest goes on after this has ended: see `agentsReached`. The answer is whether all were reached. With
+   * null it waits for all.
    */
   async boot(waitMs: number | null = null): Promise<boolean> {
     this.uploads.start();
@@ -5330,6 +5331,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     for (const record of this.store.listAgents()) this.giveFileSkills(record.spec.id);
     const connectorsLeft = this.store.hostSetting(CONNECTORS_LEFT_KEY) === "1";
     this.store.setHostSetting(CONNECTORS_LEFT_KEY, "1");
+    let late = false;
+    const startAgain = (id: string) => {
+      if (late) this.toStart.push(id);
+      else void this.start(id).catch(() => undefined);
+    };
     /** Reach one agent, or tidy it up when its runner is gone or does not answer. */
     const reach = async (record: AgentRecord): Promise<void> => {
       const { spec } = record;
@@ -5416,20 +5422,19 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           waiting.filter((sessionId) => !stoppedByPerson.has(sessionId)),
           carryOnWaitingMessage("unexpected"),
         );
-        this.toStart.push(spec.id);
+        startAgain(spec.id);
       } else if (spec.autostart && !spec.jobsOnly) {
-        this.toStart.push(spec.id);
+        startAgain(spec.id);
       }
     };
     const found = this.store.listAgents();
-    let late = false;
-    const waited = waitMs === null ? new Promise<void>(() => undefined) : delay(waitMs).then(() => { late = true; });
-    // One after the other. Once the time is up the race is over at once, so that the rest is reached together.
+    // One after the other, until one takes too long. The rest is then reached together.
     for (const record of found) {
       const { id } = record.spec;
       const reached = this.locked(id, () => reach(record)).then(() => void this.reaching.delete(id));
       this.reaching.set(id, reached);
-      await Promise.race([reached, waited]);
+      if (waitMs === null) await reached;
+      else if (!late) late = await Promise.race([reached.then(() => false), delay(waitMs, true)]);
     }
     this.allReached = Promise.all(this.reaching.values()).then(() => {
       if (!this.detaching) this.upgradeClaudeConnectors();
@@ -5458,8 +5463,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * Start the agents again that went down with the computer or with Catervas. Called when all are reached and just before
-   * the jobs begin, so that a started agent finds its jobs' runs known, and does not carry one on beside them.
+   * Start the agents again that went down with the computer or with Catervas and were found late. Called when all are
+   * reached and just before the jobs begin, so that a started agent finds its jobs' runs known, and does not carry one on
+   * beside them.
    */
   startAgents(): void {
     for (const id of this.toStart.splice(0)) void this.start(id).catch(() => undefined);

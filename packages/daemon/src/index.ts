@@ -231,7 +231,7 @@ export interface DaemonOptions {
 /** How long a new version of Catervas works before its update counts as good (before-update.ts). */
 const PROVEN_MS = 5_000;
 
-/** How long Catervas waits at its start for Docker, and then for its agents, before it answers without them. */
+/** How long Catervas waits at its start for Docker, and then for each agent, before it answers without the rest. */
 const START_WAIT_MS = 1_000;
 
 /** Settings the owner of an installation can change, kept in config.json under Catervas's folder. */
@@ -452,12 +452,11 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
   if (!(await manager.boot(waitMs))) late = true;
   const discord = new DiscordLink(manager, store, vault, options.discord ?? discordSurface);
   const slack = new SlackLinks(manager, vault, options.slack ?? slackSurface());
-  const agentsAreThere = () => {
-    manager.startAgents();
+  const bootChats = () => {
     discord.boot();
     slack.boot();
   };
-  if (!late) agentsAreThere();
+  if (!late) bootChats();
   const outsideChat = new OutsideChat(manager, { get: (key) => store.hostSetting(key), set: (key, value) => store.setHostSetting(key, value) });
 
   // The first-use checklist hears every reply, because a conversation is not always open in a browser.
@@ -604,7 +603,8 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
       // Agents in containers are given the address of the door.
       if (store.listAgents().some(({ spec }) => spec.runtime.type === "docker")) await opensDoor;
       if (closed) return;
-      agentsAreThere();
+      manager.startAgents();
+      bootChats();
     }
     // Jobs begin only now that agents can reach the daemon to report their steps.
     manager.jobs.boot();
