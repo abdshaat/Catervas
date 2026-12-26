@@ -18,10 +18,6 @@
     "./agent-files": {
       "types": "./dist/agent-files.d.ts",
       "default": "./dist/agent-files.js"
-    },
-    "./event-journal": {
-      "types": "./dist/event-journal.d.ts",
-      "default": "./dist/event-journal.js"
     }
   },
   "dependencies": {

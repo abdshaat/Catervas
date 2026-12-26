@@ -30,13 +30,12 @@ import {
   UnsafePlace,
   agentPlace,
   listAgentFolder,
-  openAgentFile,
+  readAgentFile,
   readAgentText,
   readAgentTextIfSafe,
   removeAgentPlace,
   writeAgentFile,
 } from "@catervas/core/agent-files";
-import { journalLines, journalPlaceAfter } from "@catervas/core/event-journal";
 import {
   bridgeDir,
   answersYes,
@@ -6974,7 +6973,29 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // An agent in a container can put anything in the journal's place, and this runs when Catervas starts. So nothing
       // here waits, and nothing in it stops Catervas: what is no journal is put away.
       const { run } = agentPaths(agentId, this.catervasHome);
-      this.takeInJournal(record, run, journal);
+      let bytes: Buffer | null = null;
+      try {
+        bytes = readAgentFile(run, journal, JOURNAL_LIMIT);
+      } catch (error) {
+        console.warn(`catervas: the last events of ${record.spec.name} could not be read: ${(error as Error).message}`);
+      }
+      // Written together, because one write for each event is slow. An agent in a container can also write a journal
+      // of millions of events, so this ends after a time that no real journal needs.
+      const until = Date.now() + JOURNAL_MS;
+      this.store.saveTogether(() => {
+        const tooLate = () => {
+          if (Date.now() <= until) return false;
+          console.warn(`catervas: the last events of ${record.spec.name} are too many, so the rest is left out.`);
+          return true;
+        };
+        for (const stored of missingEvents(bytes, () => this.runnerSeq(agentId), tooLate)) {
+          try {
+            this.ingest(record, stored);
+          } catch (error) {
+            console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
+          }
+        }
+      });
       try {
         if (agentPlace(run, journal) !== null) {
           removeAgentPlace(run, journal);
@@ -7021,50 +7042,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       last.set(stored.sessionId, stored.event.type === "turn.end" && stored.event.reason === "error");
     }
     return { cutShort: [...last].filter(([, failed]) => failed).map(([sessionId]) => sessionId), waiting };
-  }
-
-  /**
-   * Save the events of a journal that are not in the history yet. Nearly all of a long journal is, so the search for
-   * the first one that is not goes from its end back.
-   */
-  private takeInJournal(record: AgentRecord, run: string, journal: string): void {
-    const agentId = record.spec.id;
-    const unreadable = (error: unknown) => console.warn(`catervas: the last events of ${record.spec.name} could not be read: ${(error as Error).message}`);
-    let opened: number | null = null;
-    try {
-      opened = openAgentFile(run, journal);
-    } catch (error) {
-      unreadable(error);
-    }
-    if (opened === null) return;
-    const file = opened;
-    // An agent in a container can also write a journal of millions of events, so this ends after a time that no real
-    // journal needs.
-    const until = Date.now() + JOURNAL_MS;
-    try {
-      // Written together, because one write for each event is slow.
-      this.store.saveTogether(() => {
-        try {
-          const from = journalPlaceAfter(file, this.runnerSeq(agentId), until - JOURNAL_MS / 2);
-          for (const line of journalLines(file, from, until)) {
-            const stored = eventOfLine(line);
-            // What the runner had already sent is in the history, perhaps under a
-            // number further on than the one it would be given now.
-            if (!stored || stored.seq <= this.runnerSeq(agentId) || stored.seq > this.runnerSeq(agentId) + JOURNAL_EVENTS) continue;
-            try {
-              this.ingest(record, stored);
-            } catch (error) {
-              console.warn(`catervas: an event of ${record.spec.name} could not be read: ${(error as Error).message}`);
-            }
-          }
-        } catch (error) {
-          unreadable(error);
-        }
-      });
-    } finally {
-      fs.closeSync(file);
-    }
-    if (Date.now() > until) console.warn(`catervas: the last events of ${record.spec.name} are too many, so the rest is left out.`);
   }
 
   private async attach(record: AgentRecord): Promise<RunnerClient> {
@@ -7119,10 +7096,58 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 }
 
-/** The most events that a runner can be ahead of the history by. */
+/** The most that is read of a journal, and the most events that a runner can be ahead of the history by. */
+const JOURNAL_LIMIT = 500 * 1024 * 1024;
 const JOURNAL_EVENTS = 10_000_000;
 /** The most time that the events of one journal take when an agent has stopped. */
 const JOURNAL_MS = 5_000;
+
+/** The lines of a file that hold something, one at a time, so that a file of nothing but line ends costs no memory. */
+function* linesOf(bytes: Buffer | null): Generator<Buffer> {
+  for (let from = 0; bytes !== null && from < bytes.length; ) {
+    if (bytes[from] === 10) {
+      from += 1;
+      continue;
+    }
+    const next = bytes.indexOf(10, from);
+    const end = next === -1 ? bytes.length : next;
+    yield bytes.subarray(from, end);
+    from = end + 1;
+  }
+}
+
+/**
+ * The events of a runner's journal that are not in the history. `saved` gives the number of the last event there. Nearly
+ * every event of a long journal is saved already, so for those only the number at the start of the line is read, and
+ * `saved` is asked again only after an event was given, because nothing else changes its answer meanwhile.
+ */
+export function* missingEvents(bytes: Buffer | null, saved: () => number, tooLate: () => boolean): Generator<StoredEvent> {
+  let last = saved();
+  for (const line of linesOf(bytes)) {
+    if (tooLate()) return;
+    // What the runner had already sent is in the history, perhaps under a
+    // number further on than the one it would be given now.
+    const number = numberOfLine(line);
+    if (number !== null && number <= last) continue;
+    const stored = eventOfLine(line.toString("utf8"));
+    if (!stored || stored.seq <= last || stored.seq > last + JOURNAL_EVENTS) continue;
+    yield stored;
+    last = saved();
+  }
+}
+
+/** The number of an event, from the start of its line as a runner writes it. Null for any other line, which is read whole. */
+function numberOfLine(line: Buffer): number | null {
+  for (let at = 0; at < NUMBER_FIRST.length; at++) if (line[at] !== NUMBER_FIRST[at]) return null;
+  let number = 0;
+  for (let at = NUMBER_FIRST.length; at < line.length; at++) {
+    const digit = line[at]! - 48;
+    if (digit >= 0 && digit <= 9) number = number * 10 + digit;
+    else return line[at] === 44 && at > NUMBER_FIRST.length ? number : null;
+  }
+  return null;
+}
+const NUMBER_FIRST = Buffer.from('{"seq":');
 
 /** An event of a runner's journal, or null for a line that is none, such as a last one the runner died while writing. */
 function eventOfLine(line: string): StoredEvent | null {

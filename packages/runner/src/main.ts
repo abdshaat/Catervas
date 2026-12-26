@@ -30,7 +30,6 @@ import {
   type RunnerStatus,
   type StoredEvent,
 } from "@catervas/core";
-import { journalLines, journalPlaceAfter } from "@catervas/core/event-journal";
 import { WebSocketServer } from "ws";
 
 const HANDSHAKE_TIMEOUT_MS = 30_000;
@@ -146,35 +145,21 @@ function autoApprove(event: Extract<AgentEvent, { type: "permission.request" }>)
   queueMicrotask(() => connection.resolvePermission(event.id, allow.id));
 }
 
-function eventsAfter(after: number): Iterable<StoredEvent> {
-  // Most often Catervas has every event, and then there is nothing to look for.
+function eventsAfter(after: number): StoredEvent[] {
+  // Most often Catervas has every event, and then the journal holds nothing for it.
   if (after >= seq) return [];
   const first = tail[0];
   if (first !== undefined && first.seq <= after + 1) {
     return tail.filter((stored) => stored.seq > after);
   }
   // The daemon is further behind than memory reaches: read the journal file.
-  return journalAfter(after);
-}
-
-/** The events after a number from the journal, one at a time, because all of them can be more than memory holds. */
-function* journalAfter(after: number): Generator<StoredEvent> {
-  const opened = fs.openSync(launch.journal, "r");
-  try {
-    for (const line of journalLines(opened, journalPlaceAfter(opened, after))) {
-      let stored: StoredEvent;
-      try {
-        stored = JSON.parse(line) as StoredEvent;
-      } catch {
-        // Such as a line that was cut off when the disk was full.
-        log("a line of the journal could not be read");
-        continue;
-      }
-      if (stored?.seq > after) yield stored;
-    }
-  } finally {
-    fs.closeSync(opened);
+  const events: StoredEvent[] = [];
+  for (const line of fs.readFileSync(launch.journal, "utf8").split("\n")) {
+    if (line.trim() === "") continue;
+    const stored = JSON.parse(line) as StoredEvent;
+    if (stored.seq > after) events.push(stored);
   }
+  return events;
 }
 
 log(`starting ${launch.command} ${launch.args.join(" ")}`);
