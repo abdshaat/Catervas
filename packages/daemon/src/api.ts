@@ -1572,6 +1572,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (inGroup(groupId) && seesAgentId(agentId) && socket.readyState === socket.OPEN) socket.send(message());
     };
     manager.on("threads", onThreads);
+    const onThreadsCheck = (groupId: string, agentId: string, message: () => string) => onThreads(groupId, agentId, "", message);
+    manager.on("threads-check", onThreadsCheck);
     // A workspace's notices from Catervas changed: Waiting on you reads them again.
     const onNotices = (groupId: string) => {
       if (inGroup(groupId)) send({ type: "notices", groupId });
@@ -1633,6 +1635,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.off("chatgpt-connectors", onChatGptConnectors);
       manager.off("activity", onActivity);
       manager.off("threads", onThreads);
+      manager.off("threads-check", onThreadsCheck);
       manager.off("notices", onNotices);
       manager.off("event", onEvent);
       manager.off("agent", onAgent);

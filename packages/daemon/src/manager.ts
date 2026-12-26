@@ -3,7 +3,7 @@ import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mai
 import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
-import { requestIsOpen } from "@catervas/core";
+import { listMark, requestIsOpen } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
@@ -352,6 +352,8 @@ interface ManagerEvents {
   activity: [groupId: string];
   /** A thread may have changed. `message` is the text for the live readers, made once and only when one asks for it. */
   threads: [groupId: string, agentId: string, sessionId: string, message: () => string];
+  /** The marks of an agent's lists of threads, for the readers to compare with their own (thread-news.ts). */
+  "threads-check": [groupId: string, agentId: string, message: () => string];
   /** A workspace's notices from Catervas changed (gap 3 of the threads plan). */
   notices: [groupId: string];
 }
@@ -1046,6 +1048,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const record = this.record(agentId);
     const sessions = this.store.listSessions(agentId);
     this.askPullRequestsAgain(agentId, sessions);
+    return this.sessionRows(record, sessions);
+  }
+
+  private sessionRows(record: AgentRecord, sessions: SessionRecord[]): SessionView[] {
+    const agentId = record.spec.id;
     const fromRuns = this.store.runSessions(agentId);
     const fromCatervas = record.spec.group ? this.store.teamConversations(agentId) : new Set<string>();
     const choices = this.store.allSessionChoices(agentId);
@@ -6356,7 +6363,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * What changed in the threads, for the open dashboards (thread-news.ts). Each change to a value of `threadRow` or of
-   * `sessionView` must come here, or tell of the whole agent with `changed`: a dashboard does not read the lists again.
+   * `sessionView` comes here, or tells of the whole agent with `changed`. One that does not shows after `checkThreads`.
    */
   private readonly threadNews = new ThreadNews((agentId, sessionId, whole) => {
     const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
@@ -6373,7 +6380,37 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     };
     this.emit("threads", groupId, agentId, sessionId, () => (text ??= JSON.stringify({ type: "threads", groupId, agentId, sessionId, ...news() })));
     if ((this.pullRequestsAt.get(agentId) ?? 0) <= Date.now()) this.askPullRequestsAgain(agentId);
-  });
+  }, () => void this.checkThreads());
+
+  /**
+   * Tell the dashboards what a read of each list would give now, as a short mark (thread-news.ts). A dashboard that missed
+   * a change, for whatever reason, sees another mark and reads the list again.
+   */
+  async checkThreads(): Promise<void> {
+    if (this.listenerCount("threads-check") === 0) return;
+    for (const { spec } of this.store.listAgents()) {
+      if (this.detaching) return;
+      try {
+        this.checkThreadsOf(spec.id);
+      } catch (error) {
+        console.error(`The lists of threads could not be compared: ${(error as Error).message}`);
+      }
+      // One agent can have thousands of threads. Other work goes between two agents.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  private checkThreadsOf(agentId: string): void {
+    // A reply that is written now moves the time of its thread with each word, which gives no news of its own.
+    for (const sessionId of this.live.get(agentId)?.busy ?? []) this.threadNews.add(agentId, sessionId);
+    this.threadNews.send();
+    const record = this.store.getAgent(agentId);
+    const groupId = record?.spec.group?.groupId;
+    if (!record || !groupId) return;
+    let text: string | undefined;
+    const marks = () => ({ threads: listMark(this.agentThreads(record)), sessions: listMark(this.sessionRows(record, this.store.listSessions(agentId))) });
+    this.emit("threads-check", groupId, agentId, () => (text ??= JSON.stringify({ type: "threadsCheck", groupId, agentId, at: ++this.threadNews.newest, ...marks() })));
+  }
 
   /** The number of the newest news of a thread. A list of threads read now is as new as that (thread-news.ts). */
   get newestThreadNews(): number {
@@ -6594,21 +6631,23 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Without `details`, a state does not say what went wrong. The note on a message needs no such words, and reads all threads.
    */
   workspaceThreads(groupId: string, sees: (agentId: string) => boolean = () => true, details = true): WorkspaceThread[] {
-    const threads: WorkspaceThread[] = [];
-    for (const record of this.store.listAgents()) {
-      if (record.spec.group?.groupId !== groupId || !sees(record.spec.id)) continue;
-      const agentId = record.spec.id;
-      const requests = this.store.threadRequests(agentId);
-      const bySession = new Map<string, ThreadView["requests"]>();
-      for (const request of requests) {
-        const own = bySession.get(request.sessionId);
-        if (own) own.push(request);
-        else bySession.set(request.sessionId, [request]);
-      }
-      const marks = this.store.allThreadMarks(agentId);
-      for (const session of this.store.listSessions(agentId)) threads.push(this.threadRow(record, session, bySession.get(session.id) ?? [], marks.get(session.id)!, details));
+    return this.store
+      .listAgents()
+      .filter((record) => record.spec.group?.groupId === groupId && sees(record.spec.id))
+      .flatMap((record) => this.agentThreads(record, details))
+      .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+  }
+
+  private agentThreads(record: AgentRecord, details = true): WorkspaceThread[] {
+    const agentId = record.spec.id;
+    const bySession = new Map<string, ThreadView["requests"]>();
+    for (const request of this.store.threadRequests(agentId)) {
+      const own = bySession.get(request.sessionId);
+      if (own) own.push(request);
+      else bySession.set(request.sessionId, [request]);
     }
-    return threads.sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+    const marks = this.store.allThreadMarks(agentId);
+    return this.store.listSessions(agentId).map((session) => this.threadRow(record, session, bySession.get(session.id) ?? [], marks.get(session.id)!, details));
   }
 
   private threadRow(record: AgentRecord, session: SessionRecord, own: ThreadView["requests"], marks: ThreadMarks, details: boolean): WorkspaceThread {

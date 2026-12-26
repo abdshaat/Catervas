@@ -49,6 +49,18 @@ export class ListNews<Row> {
   }
 
   /**
+   * The mark of the list came, as Catervas has it at `at`. True when the list is to be read again: it says something else,
+   * or it is not whole and nobody reads it now.
+   */
+  isStale(list: string, at: number, same: () => boolean): boolean {
+    const own = this.whole.get(list);
+    if (own === undefined) return !this.reading.has(list);
+    if (own >= at || same()) return false;
+    this.whole.delete(list);
+    return true;
+  }
+
+  /**
    * A read of the whole list starts. The function it gives is called once with the answer's number, when the read ends.
    * It answers with the news that the list does not hold yet, and `again` when only another read can tell.
    */

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { startDaemon, type AgentView, type GroupView } from "../src/index.js";
+import type { Store } from "../src/store.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
 /**
@@ -61,8 +62,12 @@ describe("the lists of a dashboard that joins the news", () => {
     const same = async () => {
       // The news goes out about 300 ms after a change, and a whole read follows it 300 ms later where one is due.
       await sleep(1200);
-      const { threads } = await client.call<{ threads: { sessionId: string }[] }>("GET", `/api/groups/${group.id}/threads`);
-      expect(store.snapshot().threads[group.id]).toEqual(threads);
+      const { threads } = await client.call<{ threads: { sessionId: string; lastActiveAt: number }[] }>("GET", `/api/groups/${group.id}/threads`);
+      // Two threads that changed within the same millisecond have no order between them.
+      const ordered = (rows: { sessionId: string; lastActiveAt: number }[]) => [...rows].sort((a, b) => b.lastActiveAt - a.lastActiveAt || a.sessionId.localeCompare(b.sessionId));
+      const held = store.snapshot().threads[group.id];
+      expect(ordered(held)).toEqual(ordered(threads));
+      expect(held.map((row: { lastActiveAt: number }) => row.lastActiveAt)).toEqual(threads.map((row) => row.lastActiveAt));
       for (const agent of agents) expect(store.snapshot().sessions[agent.id]).toEqual(await client.call("GET", `/api/agents/${agent.id}/sessions`));
     };
     const work = async (agent: AgentView) => {
@@ -85,6 +90,29 @@ describe("the lists of a dashboard that joins the news", () => {
     await client.call("POST", `/api/agents/${alice.id}/sessions/${first}/settle`);
     await same();
     expect(wholeReads).toEqual([]);
+
+    // The regular check of the lists finds no difference in lists that were joined from the news, nor while replies go on.
+    const replies = Promise.all(agents.map(async (agent) => client.ask(agent.id, (await client.newSession(agent.id)).id, "stream 90 50")));
+    await sleep(1200);
+    wholeReads.length = 0;
+    for (let index = 0; index < 5; index++) {
+      await daemon.manager.checkThreads();
+      await sleep(400);
+    }
+    await replies;
+    await daemon.manager.checkThreads();
+    await same();
+    expect(wholeReads).toEqual([]);
+
+    // A change that forgets to give news: the check finds it, and only that agent's lists are read again.
+    const inner = (daemon.manager as unknown as { store: Store }).store;
+    inner.setSessionTitle(alice.id, first!, "Renamed without any news");
+    await sleep(1200);
+    expect(JSON.stringify(store.snapshot().threads[group.id])).not.toContain("Renamed without any news");
+    await daemon.manager.checkThreads();
+    await same();
+    expect(JSON.stringify(store.snapshot().threads[group.id])).toContain("Renamed without any news");
+    expect(wholeReads.sort()).toEqual([`/api/agents/${alice.id}/sessions`, `/api/groups/${group.id}/threads`]);
 
     const going = Promise.all(agents.map(work));
     sockets.at(-1)!.terminate();

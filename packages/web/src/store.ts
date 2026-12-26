@@ -5,7 +5,7 @@ import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
 import { joinSession, joinThread, ListNews, newsNumber } from "./threadNews";
-import { EVERYTHING_OFFERED, type ActivityPage, type ConversationOverview, type ChatAnswer, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
+import { EVERYTHING_OFFERED, listMark, type ActivityPage, type ConversationOverview, type ChatAnswer, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { artifactsOf, guidesOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { cannotMoveInto, movedWords, placeOf, siblingsOf } from "./pageTree";
@@ -354,6 +354,8 @@ export { LOOSE_SPACE };
 const SPACE_KEY = "catervas.space";
 /** Presses of New thread closer together than this are one press: longer than a slow double click. */
 const SAME_PRESS_MS = 1000;
+/** After so long out of sight, the page reads its lists of threads again when it shows. */
+const LONG_AWAY_MS = 5 * 60_000;
 
 /** The workspace that was on screen last time, so that Catervas opens where the person left off. */
 function readSpace(): string | null {
@@ -848,6 +850,7 @@ class Store {
   private connect(): void {
     clearTimeout(this.nextTry);
     window.addEventListener("online", this.connectNow);
+    window.addEventListener("visibilitychange", this.shownAgain);
     this.reconnecting = false;
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
     const socket = new WebSocket(`${protocol}://${window.location.host}/api/stream`, liveProtocols());
@@ -917,12 +920,7 @@ class Store {
       // The connection is lost when Catervas is updated, so another version possibly runs now.
       this.state.offers.updates ? this.loadUpdate() : Promise.resolve(),
     ]);
-    // The threads of every workspace read so far: a change missed while the connection was down is not lost.
-    for (const groupId of Object.keys(this.state.threads)) void this.loadThreads(groupId, true);
-    // The conversations of every agent whose list has been opened, and the open page.
-    for (const agentId of Object.keys(this.state.sessions)) {
-      if (this.state.agents.some((agent) => agent.id === agentId)) this.reloadSessionsSoon(agentId);
-    }
+    this.readListsAgain();
     const item = this.state.selectedItem;
     if (this.state.page === "item" && item && this.itemWatchers.has(item.itemId)) {
       await this.loadItem(item.itemId).then(
@@ -931,6 +929,28 @@ class Store {
       );
     }
   }
+
+  /** Read the threads of each workspace and agent again whose list was read so far, so that no missed change stays. */
+  private readListsAgain(): void {
+    for (const groupId of Object.keys(this.state.threads)) void this.loadThreads(groupId, true);
+    for (const agentId of Object.keys(this.state.sessions)) {
+      if (this.state.agents.some((agent) => agent.id === agentId)) this.reloadSessionsSoon(agentId);
+    }
+  }
+
+  private hiddenAt: number | null = null;
+
+  /** The page was hidden or shows again. After a long time away its lists are read again. */
+  private shownAgain = (): void => {
+    if (document.visibilityState === "hidden") {
+      this.hiddenAt = Date.now();
+      return;
+    }
+    const away = this.hiddenAt === null ? 0 : Date.now() - this.hiddenAt;
+    this.hiddenAt = null;
+    // Without a connection, the next one reads them.
+    if (away >= LONG_AWAY_MS && this.socket) this.readListsAgain();
+  };
 
   /** The events of the live stream that the dashboard does not show yet. */
   private readonly arrived = new ArrivedEvents(
@@ -1064,6 +1084,8 @@ class Store {
         this.threadsSoon(message.groupId as string);
         if (this.state.sessions[message.agentId as string]) this.reloadSessionsSoon(message.agentId as string);
       } else this.threadChanged(message);
+    } else if (message.type === "threadsCheck") {
+      this.compareLists(message);
     } else if (message.type === "modelCenter") {
       const agentId = message.agentId as string;
       if (this.state.modelCenters[agentId]) void this.loadModelCenter(agentId);
@@ -3126,6 +3148,14 @@ class Store {
     const joined = listed && joinSession(rows, session);
     if (joined) this.set({ sessions: { ...this.state.sessions, [agentId]: joined } });
     else this.reloadSessionsSoon(agentId);
+  }
+
+  /** The marks of an agent's threads in both lists. A list with another mark missed a change, and is read again. */
+  private compareLists({ groupId, agentId, at, threads, sessions }: { groupId: string; agentId: string; at: number; threads: string; sessions: string }): void {
+    const inGroup = this.state.threads[groupId];
+    if (inGroup && this.threadNews.isStale(groupId, at, () => listMark(inGroup.filter((row) => row.agentId === agentId)) === threads)) this.threadsSoon(groupId);
+    const own = this.state.sessions[agentId];
+    if (own && this.sessionNews.isStale(agentId, at, () => listMark(own.filter((row) => !this.isLocal(row.id))) === sessions)) this.reloadSessionsSoon(agentId);
   }
 
   private noticeReads = new Map<string, number>();

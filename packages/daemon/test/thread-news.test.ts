@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { listMark } from "@catervas/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { startDaemon, type AgentView, type GroupView, type SessionView } from "../src/index.js";
@@ -6,6 +7,7 @@ import type { WorkspaceThread } from "../src/manager.js";
 import { phoneLive } from "../src/phones/phone-views.js";
 import { StandInPeople, STAND_IN_HEADER } from "../src/sockets.js";
 import type { Store } from "../src/store.js";
+import { ThreadNews } from "../src/thread-news.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
 /**
@@ -182,6 +184,59 @@ describe("news of a changed thread", () => {
     await quiet();
     expect(threadNews(nadia.heard, session.id)).toHaveLength(1);
     nadia.close();
+  });
+
+  it("is checked with a mark that only people of the workspace get", async () => {
+    const nadia = await listen("nadia");
+    const reader = await listen();
+    const marks = (heard: News[]) => heard.filter((each) => each.type === "threadsCheck");
+    await daemon.manager.checkThreads();
+    await quiet();
+    expect(marks(nadia.heard)).toEqual([]);
+    expect(marks(reader.heard)).toEqual([
+      { type: "threadsCheck", groupId: workspace.id, agentId: agent.id, at: expect.any(Number), threads: listMark((await readThreads()).body.threads), sessions: listMark((await readSessions()).body) },
+    ]);
+    // A phone shows no list that it joined itself.
+    expect(phoneLive({ ...marks(reader.heard)[0]! })).toBeNull();
+    reader.close();
+    nadia.close();
+  });
+
+  it("is checked each minute, until Catervas stops", () => {
+    vi.useFakeTimers();
+    try {
+      let checks = 0;
+      const news = new ThreadNews(() => {}, () => void checks++);
+      vi.advanceTimersByTime(3 * 60_000);
+      expect(checks).toBe(3);
+      news.close();
+      vi.advanceTimersByTime(3 * 60_000);
+      expect(checks).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is checked for the other agents too when the lists of one cannot be read", async () => {
+    const other = await owner.createAgent({ name: "bob", groupId: workspace.id });
+    const store = (daemon.manager as unknown as { store: Store }).store;
+    const reader = await listen();
+    const told = vi.spyOn(console, "error").mockImplementation(() => {});
+    const real = store.threadRequests.bind(store);
+    const read = vi.spyOn(store, "threadRequests").mockImplementation((agentId, ...rest) => {
+      if (agentId === agent.id) throw new Error("The disk did not answer.");
+      return real(agentId, ...rest);
+    });
+    try {
+      await daemon.manager.checkThreads();
+      await quiet();
+      expect(told).toHaveBeenCalledWith(expect.stringContaining("The disk did not answer."));
+    } finally {
+      read.mockRestore();
+      told.mockRestore();
+      reader.close();
+    }
+    expect(reader.heard.filter((each) => each.type === "threadsCheck").map((each) => each.agentId)).toEqual([other.id]);
   });
 
   it("gives a phone only the ids, as before", () => {

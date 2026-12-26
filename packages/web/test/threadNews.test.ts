@@ -1,3 +1,4 @@
+import { listMark } from "@catervas/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -19,6 +20,10 @@ let reads: string[];
 let service: { at: number | null; threads: Row[]; sessions: ReturnType<typeof session>[]; fails: boolean };
 /** While set, each answer waits. It holds what the service knew when it was asked. */
 let held: (() => void)[] | null;
+/** While set, each answer comes after so many milliseconds. */
+let delay: (() => number) | null;
+/** What the page listens for, by the name of the event. */
+let listeners: Map<string, () => void>;
 let sockets: { onopen(): void; onclose(): void; onmessage(message: { data: string }): void }[];
 
 const titles = () => store.snapshot().threads.g.map((row: Row) => row.title);
@@ -27,13 +32,15 @@ const wholeReads = (route: string) => reads.filter((each) => each === route).len
 const pass = (ms = 400) => vi.advanceTimersByTimeAsync(ms);
 const news = (at: number, sessionId: string, row: Row | null, view?: unknown) =>
   sockets.at(-1)!.onmessage({ data: JSON.stringify({ type: "threads", groupId: "g", agentId: "a", sessionId, at, thread: row, session: view ?? null }) });
+const checkText = (at: number, threads: Row[], sessions: unknown[]) => JSON.stringify({ type: "threadsCheck", groupId: "g", agentId: "a", at, threads: listMark(threads), sessions: listMark(sessions as object[]) });
+const check = (at: number) => sockets.at(-1)!.onmessage({ data: checkText(at, service.threads, service.sessions) });
 const oldNews = (sessionId: string) => sockets.at(-1)!.onmessage({ data: JSON.stringify({ type: "threads", groupId: "g", agentId: "a", sessionId }) });
 
 beforeEach(async () => {
   vi.resetModules();
   vi.useFakeTimers();
   vi.stubGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
-  vi.stubGlobal("window", { location: { protocol: "http:", host: "localhost", pathname: "/", search: "" }, addEventListener() {} });
+  vi.stubGlobal("window", { location: { protocol: "http:", host: "localhost", pathname: "/", search: "" }, addEventListener: (name: string, listener: () => void) => listeners.set(name, listener) });
   sockets = [];
   vi.stubGlobal("WebSocket", class {
     static OPEN = 1;
@@ -43,6 +50,8 @@ beforeEach(async () => {
   });
   reads = [];
   held = null;
+  delay = null;
+  listeners = new Map();
   service = { at: 10, threads: [thread("s2", "Two", 200), thread("s1", "One", 100)], sessions: [session("s2", "Two", 2), session("s1", "One", 1)], fails: false };
   vi.stubGlobal("fetch", async (url: string) => {
     reads.push(url);
@@ -55,6 +64,7 @@ beforeEach(async () => {
       url === "/api/groups" ? Response.json([{ id: "g", name: "West", members: ["a"], items: [] }]) :
       Response.json(url.endsWith("/notices") ? { notices: [] } : []);
     if (held && (url === THREADS || url === SESSIONS)) await new Promise<void>((resolve) => held!.push(resolve));
+    if (delay && (url === THREADS || url === SESSIONS)) await new Promise<void>((resolve) => setTimeout(resolve, delay!()));
     return answer;
   });
   store = (await import("../src/store")).store;
@@ -204,4 +214,150 @@ describe("when the list can be out of date", () => {
     expect(wholeReads(THREADS)).toBe(1);
     expect(wholeReads(SESSIONS)).toBe(1);
   });
+});
+
+describe("the regular check of the lists", () => {
+  it("reads nothing when both lists are the same as those of Catervas", async () => {
+    news(11, "s1", thread("s1", "One!", 300), session("s1", "One!", 1));
+    service.threads = [thread("s1", "One!", 300), thread("s2", "Two", 200)];
+    service.sessions = [session("s2", "Two", 2), session("s1", "One!", 1)];
+    check(12);
+    await pass();
+    expect(reads).toEqual([]);
+  });
+
+  it("finds a change that gave no news, and reads only the list that differs", async () => {
+    service.threads = [thread("s2", "Two, changed without news", 200), thread("s1", "One", 100)];
+    check(11);
+    await pass();
+    expect(titles()).toEqual(["Two, changed without news", "One"]);
+    expect([wholeReads(THREADS), wholeReads(SESSIONS)]).toEqual([1, 0]);
+    service.sessions = [session("s2", "Two, changed without news", 2), session("s1", "One", 1)];
+    check(12);
+    await pass();
+    expect(names()).toEqual(["Two, changed without news", "One"]);
+    expect([wholeReads(THREADS), wholeReads(SESSIONS)]).toEqual([1, 1]);
+  });
+
+  it("compares only the threads of the agent that the check is about", async () => {
+    news(11, "s9", { ...thread("s9", "Of another agent", 900), agentId: "b" });
+    await pass();
+    reads.length = 0;
+    check(12);
+    await pass();
+    expect(wholeReads(THREADS)).toBe(0);
+  });
+
+  it("leaves out a check that is older than the list", async () => {
+    const before = checkText(9, [thread("s1", "One, long ago", 1)], []);
+    sockets[0]!.onmessage({ data: before });
+    await pass();
+    expect(reads).toEqual([]);
+  });
+
+  it("tries again when the read of a list that differs failed", async () => {
+    service.threads = [thread("s2", "Two, changed without news", 200)];
+    service.fails = true;
+    check(11);
+    await pass();
+    expect(titles()).toEqual(["Two", "One"]);
+    service.fails = false;
+    check(12);
+    await pass();
+    expect(titles()).toEqual(["Two, changed without news"]);
+  });
+});
+
+describe("a page that shows again", () => {
+  const away = async (ms: number) => {
+    vi.stubGlobal("document", { visibilityState: "hidden" });
+    listeners.get("visibilitychange")!();
+    await pass(ms);
+    vi.stubGlobal("document", { visibilityState: "visible" });
+    listeners.get("visibilitychange")!();
+    await pass();
+  };
+
+  it("reads its lists whole after a long time, and not after a short one", async () => {
+    await away(60_000);
+    expect(reads).toEqual([]);
+    service.threads = [thread("s2", "Two, changed meanwhile", 200)];
+    await away(6 * 60_000);
+    expect([wholeReads(THREADS), wholeReads(SESSIONS)]).toEqual([1, 1]);
+    expect(titles()).toEqual(["Two, changed meanwhile"]);
+  });
+});
+
+/**
+ * Many random changes, one in four without news, while reads take a random time, the news is late and the connection is
+ * lost now and then. After each round one check goes out. The lists must then be those that Catervas gives.
+ */
+describe("the lists after random changes", () => {
+  for (const seed of [1, 2, 3, 4]) {
+    it(`are those of Catervas after each check (${seed})`, { timeout: 60_000 }, async () => {
+      let state = seed * 7919;
+      const random = (below: number) => {
+        state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+        return Math.floor((state / 2 ** 32) * below);
+      };
+      delay = () => random(900);
+      let clock = 1000;
+      let made = 3;
+      let on = 0;
+      let last = 0;
+      let drifted = 0;
+      // One connection keeps the order of what it carries, however late. What a lost one still carried never arrives.
+      const send = (data: string) => {
+        const socket = sockets.at(-1)!;
+        const connection = on;
+        last = Math.max(last, Date.now() + random(200));
+        setTimeout(() => connection === on && socket.onmessage({ data }), last - Date.now());
+      };
+      const tell = (id: string) =>
+        send(JSON.stringify({ type: "threads", groupId: "g", agentId: "a", sessionId: id, at: ++service.at!, thread: service.threads.find((row) => row.sessionId === id) ?? null, session: service.sessions.find((row) => row.id === id) ?? null }));
+      const sendCheck = () => send(checkText(++service.at!, service.threads, service.sessions));
+      const change = () => {
+        const kind = random(10);
+        const old = service.sessions[random(service.sessions.length)];
+        const id = kind < 2 || !old ? `s${made++}` : old.id;
+        const threads = service.threads.filter((row) => row.sessionId !== id);
+        const time = ++clock;
+        if (kind === 2) service.sessions = service.sessions.filter((row) => row.id !== id);
+        else {
+          threads.unshift(thread(id, `Title ${time}`, time));
+          service.sessions = old?.id === id ? service.sessions.map((row) => (row.id === id ? { ...row, title: `Title ${time}` } : row)) : [session(id, `Title ${time}`, time), ...service.sessions];
+        }
+        service.threads = threads;
+        if (random(4) > 0) tell(id);
+      };
+      const loseConnection = async () => {
+        on += 1;
+        sockets.at(-1)!.onclose();
+        change();
+        // Catervas possibly started again. Its numbers then start again too.
+        if (random(2) === 0) service.at = 0;
+        await pass(5000);
+        sockets.at(-1)!.onopen();
+      };
+      for (let round = 0; round < 60; round++) {
+        for (let step = random(8); step >= 0; step--) {
+          const what = random(20);
+          if (what === 0) await loseConnection();
+          else if (what === 1) sendCheck();
+          else if (what === 2) void store.loadThreads("g", true);
+          else change();
+          await pass(random(500));
+        }
+        await pass(3000);
+        const wanted = [service.threads, service.sessions];
+        const held = () => [store.snapshot().threads.g, store.snapshot().sessions.a];
+        if (JSON.stringify(held()) !== JSON.stringify(wanted)) drifted += 1;
+        sendCheck();
+        await pass(3000);
+        expect(held()).toEqual(wanted);
+      }
+      // The rounds are of use only when the lists did differ before the check.
+      expect(drifted).toBeGreaterThan(10);
+    });
+  }
 });
