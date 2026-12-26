@@ -137,6 +137,9 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   const tools = new Map<string, Extract<ChatItem, { kind: "tool" }>>();
   const permissions = new Map<string, Extract<ChatItem, { kind: "permission" }>>();
   const modeRequests: { permission: Extract<ChatItem, { kind: "permission" }>; toolCallId: string }[] = [];
+  // The errors no reply came after yet. Only these are walked for a piece of a reply, not every item: a reply has
+  // hundreds of pieces, so in a long thread that walk was most of the work.
+  let unresolved: Extract<ChatItem, { kind: "error" }>[] = [];
   let busy = false;
   let turnStart = 0;
   // A turn beginning or ending starts a new bubble, so that two messages from
@@ -167,7 +170,8 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         // A reply from the agent shows that any earlier error has been dealt with,
         // such as signing the harness in after it said authentication was required.
         if (event.role === "assistant") {
-          for (const item of items) if (item.kind === "error") item.resolved = true;
+          for (const error of unresolved) error.resolved = true;
+          unresolved = [];
         }
         // A message from the person begins after the files the agent gave before it.
         if (event.role === "user" && given.length > 0) showGiven();
@@ -368,15 +372,18 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           if (asked?.kind === "user" && !asked.automatic && isCommandText(asked.text)) items.push({ kind: "notice", key: seq, text: "Done." });
         }
         break;
-      case "error":
-        items.push({
+      case "error": {
+        const error: Extract<ChatItem, { kind: "error" }> = {
           kind: "error",
           key: seq,
           message: event.message,
           signIn: isSignInError(event.message),
           resolved: false,
-        });
+        };
+        unresolved.push(error);
+        items.push(error);
         break;
+      }
       case "usage":
       case "raw":
       // The harness's list of commands is offered in the message box, not shown here.
@@ -429,6 +436,19 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   const drafts = items.filter((item) => item.kind === "permission" && item.review === "drafts" && item.choice === undefined);
   if (drafts.length > 0) return { items: [...items.filter((item) => !drafts.includes(item)), ...drafts], busy };
   return { items, busy };
+}
+
+/**
+ * Whether two items show the same. The transcript is made anew for each event, so its items are new objects each
+ * time; the chat draws an item again only when this says that something in it changed. A value that is itself made
+ * anew, such as the files of a message, counts as changed, which costs a drawing and never hides anything.
+ */
+export function sameItem(before: ChatItem, after: ChatItem): boolean {
+  if (before === after) return true;
+  const was = before as unknown as Record<string, unknown>;
+  const now = after as unknown as Record<string, unknown>;
+  const names = Object.keys(now);
+  return names.length === Object.keys(was).length && names.every((name) => name in was && was[name] === now[name]);
 }
 
 /** The readable text in a tool's input or output: a plan given as text, or the text blocks of its content. */

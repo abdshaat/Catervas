@@ -6,7 +6,7 @@ import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, Loade
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, sameSource } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
 import { AttachedFiles, FileChip, GivenFileCard } from "./FileChip";
@@ -22,6 +22,7 @@ import {
   answeredMessage,
   buildTranscript,
   refusedMessage,
+  sameItem,
   type ChatItem,
 } from "./chatLogic";
 import { Chooser } from "./Chooser";
@@ -515,14 +516,7 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
   );
 }
 
-function Item({
-  item,
-  agent,
-  sessionId,
-  shared = false,
-  youId = null,
-  asker,
-}: {
+interface ItemProps {
   item: ChatItem;
   agent: AgentView;
   /** The conversation the item is in. */
@@ -533,7 +527,21 @@ function Item({
   shared?: boolean;
   /** The id of the person reading, whose own messages stay on the right. */
   youId?: string | null;
-}) {
+}
+
+/** One item of the conversation. While a reply arrives, only the items that changed are drawn again. */
+const Item = memo(
+  ItemRow,
+  (before, after) =>
+    sameItem(before.item, after.item) &&
+    before.agent === after.agent &&
+    before.sessionId === after.sessionId &&
+    before.asker === after.asker &&
+    before.shared === after.shared &&
+    before.youId === after.youId,
+);
+
+function ItemRow({ item, agent, sessionId, shared = false, youId = null, asker }: ItemProps) {
   switch (item.kind) {
     case "user":
       if (item.automatic) return <AutomaticNotice reason={item.automatic} groupId={agent.group?.id} />;
