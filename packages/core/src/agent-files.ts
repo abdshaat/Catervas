@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -307,6 +307,30 @@ export function listAgentFolder(root: string, place: string): fs.Dirent[] {
   } finally {
     folder.close();
   }
+}
+
+/**
+ * A mark of a folder and all that is in it, or null when it is not there. It changes with every change to a file, a folder or
+ * a link in there. No file is opened: the system notes when each last changed, and no program can set that time back.
+ */
+export function agentFolderMark(root: string, place: string): string | null {
+  const top = openFolder(root, place);
+  if (!top) return null;
+  const mark = createHash("sha256");
+  const add = (folder: OpenFolder, at: string) => {
+    try {
+      for (const name of folder.names().sort()) {
+        const found = fs.lstatSync(folder.at(name), { bigint: true });
+        mark.update(`${at}/${name}\0${found.dev} ${found.ino} ${found.mode} ${found.size} ${found.mtimeNs} ${found.ctimeNs}\n`);
+        if (found.isDirectory()) add(folder.inside(name), `${at}/${name}`);
+      }
+      folder.stillThere();
+    } finally {
+      folder.close();
+    }
+  };
+  add(top, "");
+  return mark.digest("hex");
 }
 
 /** Delete one thing in an open folder: a folder with all that is in it, and of a link only the link. Stops after each. */
