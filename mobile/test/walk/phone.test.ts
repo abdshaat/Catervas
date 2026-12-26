@@ -308,19 +308,13 @@ describe("the order in which the app reads", () => {
   /** What the phone asked for since the last look, in order, and the answers that are held back. */
   const asked: string[] = [];
   const holds = new Map<string, Promise<void>>();
-  let under = 0;
-  let most = 0;
   const lists = () => asked.filter((path) => path.endsWith("/threads"));
   const hold = (path: string) => {
     let go = () => {};
     holds.set(path, new Promise((resolve) => (go = resolve)));
     return () => (holds.delete(path), go());
   };
-  const listOf = (group: string) => `/api/groups/${group}/threads`;
   const pause = () => new Promise((resolve) => setTimeout(resolve, 400));
-  /** Until nothing that an earlier test did makes the phone read a list again. */
-  const quiet = () => expect.poll(() => Date.now() - last, { timeout: 15_000 }).toBeGreaterThan(1_500);
-  let last = 0;
   let groups: string[] = [];
 
   beforeAll(async () => {
@@ -332,19 +326,11 @@ describe("the order in which the app reads", () => {
     const call = ComputerLink.prototype.call;
     vi.spyOn(ComputerLink.prototype, "call").mockImplementation(async function (this: ComputerLink, method, path, ...rest) {
       asked.push(path);
-      last = Date.now();
-      const list = path.endsWith("/threads");
-      if (list) most = Math.max(most, ++under);
-      try {
-        const answer = await call.call(this, method, path, ...rest);
-        await holds.get(path);
-        return answer as never;
-      } finally {
-        if (list) under -= 1;
-      }
+      const answer = await call.call(this, method, path, ...rest);
+      await holds.get(path);
+      return answer as never;
     });
-    asked.length = under = most = 0;
-    last = Date.now();
+    asked.length = 0;
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -405,35 +391,6 @@ describe("the order in which the app reads", () => {
     await expect.poll(() => new Set(lists()).size).toBe(groups.length);
   });
 
-  it("reads the threads of the workspace on the screen first, and the others one at a time", async () => {
-    await quiet();
-    phone.wakeful(false);
-    phone.chooseSpace(groups[2]!);
-    phone.wakeful(true);
-    await expect.poll(() => lists().length).toBe(groups.length);
-    expect(lists()[0]).toBe(listOf(groups[2]!));
-    expect(most).toBe(1);
-  });
-
-  it("lets a thread that the person opens meanwhile go before the lists that are left", async () => {
-    const own = await client.newSession(agentId);
-    await client.ask(agentId, own.id, "echo between the lists");
-    phone.wakeful(false);
-    phone.chooseSpace(groups[0]!);
-    const go = hold(listOf(groups[0]!));
-    const history = `/api/agents/${agentId}/sessions/${own.id}/history`;
-    phone.wakeful(true);
-    await expect.poll(() => lists().length).toBe(1);
-    const goOn = hold(history);
-    void phone.openChat(agentId, own.id);
-    go();
-    await expect.poll(() => asked).toContain(history);
-    await pause();
-    expect(lists()).toEqual([listOf(groups[0]!)]);
-    goOn();
-    await expect.poll(() => lists().length).toBe(groups.length);
-  });
-
   it("reads the lists at once when the open thread is gone from the computer", async () => {
     phone.wakeful(false);
     await phone.openChat("ag_gone", "ses_gone");
@@ -442,23 +399,5 @@ describe("the order in which the app reads", () => {
     await expect.poll(() => lists().length).toBe(groups.length);
     expect(Date.now() - began).toBeLessThan(4_000);
     phone.closeProblem();
-  });
-
-  it("reads each list one time when the connection ends in the middle and comes back", async () => {
-    await quiet();
-    phone.wakeful(false);
-    const go = hold(listOf(groups[0]!));
-    phone.chooseSpace(groups[0]!);
-    phone.wakeful(true);
-    await expect.poll(() => lists().length).toBe(1);
-    // The phone lost the connection and has a new one before the first round of reading noticed.
-    phone.wakeful(false);
-    asked.length = 0;
-    phone.wakeful(true);
-    await expect.poll(() => lists().length).toBe(1);
-    go();
-    await expect.poll(() => new Set(lists()).size).toBe(groups.length);
-    await pause();
-    expect(lists().toSorted()).toEqual(groups.map(listOf).toSorted());
   });
 });

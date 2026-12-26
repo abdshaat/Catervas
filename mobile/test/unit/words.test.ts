@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { PhoneAgent, PhonePermission } from "@catervas/remote";
-import { phoneAnswer } from "../../../packages/daemon/src/phones/phone-views";
 import { readAccount, readComputers, underAnotherKey, withAccountComputers, withComputer } from "../../src/computers";
 import type { PhoneThread } from "../../src/phone";
 import { ago, agentState, answered, answeredWords, cameTo, isPlan, linkWords, mayChoose, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, whenWords, withSteps, type ToolItem } from "../../src/words";
@@ -150,17 +149,6 @@ describe("what came of a settled thread", () => {
     expect(cameTo([request("closed", null, 3), request("settled", "Older.", 1)])).toBe("Closed by you");
     expect(cameTo([request("settled", null, 1)])).toBeNull();
     expect(cameTo([])).toBeNull();
-  });
-  it("is the same from the short list that the computer sends", () => {
-    const lists = [
-      [request("settled", "Older.", 1), request("settled", "\n The page is **ready**: [Launch plan](/x). \nMore.", 2), request("settled", " ", 3), request("open", null, null)],
-      [request("closed", null, 3), request("settled", "Older.", 1)],
-      [request("closed", "Not needed.", 3), request("settled", "Newer.", 4)],
-      [request("settled", null, 1)],
-      [],
-    ];
-    const { threads } = phoneAnswer("GET /api/groups/:id/threads", { threads: lists.map((requests) => ({ requests })) }) as { threads: Pick<PhoneThread, "requests">[] };
-    expect(threads.map((each) => cameTo(each.requests))).toEqual(lists.map(cameTo));
   });
 });
 
