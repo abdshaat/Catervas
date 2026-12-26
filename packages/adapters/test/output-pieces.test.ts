@@ -1,5 +1,5 @@
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentEvent } from "@catervas/core";
 import { AcpConnection } from "../src/acp.js";
 
@@ -44,6 +44,38 @@ describe("the pieces of a running command's output, which Codex sends one by one
     const [all, without] = [await recorded(updates), await recorded(updates.slice(0, -1))];
     expect(all.length).toBe(without.length + 1);
     expect(all.at(-1)!.type).toBe("tool.update");
+  });
+
+  describe("while the time goes on", () => {
+    afterEach(() => void vi.restoreAllMocks());
+
+    /** The number of events for pieces that come at these times, in seconds after the command began. */
+    const passedOn = async (seconds: number[]) => {
+      const times = [0, ...seconds];
+      const from = new PassThrough();
+      const events: AgentEvent[] = [];
+      new AcpConnection(from, new PassThrough(), (_, event) => void events.push(event), "codex", []);
+      const clock = vi.spyOn(Date, "now");
+      for (const [index, second] of times.entries()) {
+        clock.mockReturnValue(1_800_000_000_000 + second * 1000);
+        const update = index === 0 ? begin("c1") : piece("c1");
+        from.write(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "s1", update } }) + "\n");
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      return events.length - (await recorded([begin("c1")])).length;
+    };
+
+    it("one is passed on every five seconds, because a thread that sends nothing is closed with its commands", async () => {
+      expect(await passedOn(Array.from({ length: 600 }, (_, index) => (index + 1) / 10))).toBe(12);
+    });
+
+    it("each is passed on when they come seldom", async () => {
+      expect(await passedOn([20, 40, 60])).toBe(3);
+    });
+
+    it("one is passed on when the clock was set back", async () => {
+      expect(await passedOn([-3600, -3599])).toBe(1);
+    });
   });
 
   it("leave each call as it was before this change, on 500 mixed orders", async () => {
