@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { agentPaths } from "@catervas/core";
 import { DockerRuntime } from "@catervas/runtimes";
@@ -38,6 +38,13 @@ function containers(): string[] {
   return execFileSync("docker", ["ps", "-a", "--format", "{{.Names}}"]).toString().split("\n");
 }
 
+/** A stop is answered once the agent's programs ended. Docker takes the container and its network away a moment later. */
+async function gone(agentId: string): Promise<void> {
+  const left = () =>
+    [["ps", "-a", "--format", "{{.Names}}"], ["network", "ls", "--format", "{{.Name}}"]].flatMap((args) => execFileSync("docker", args).toString().split("\n"));
+  await vi.waitFor(() => expect(left()).not.toContain(`catervas-${agentId}`), { timeout: 60_000, interval: 200 });
+}
+
 describe.skipIf(!hasDocker)("agents in containers", () => {
   beforeAll(async () => {
     home = tempHome();
@@ -49,7 +56,9 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
   // test used to be kept until the whole file ended, so two full runs side by side ran out of networks at the
   // eighth test: "network catervas-ag_… not found". So each test's agents are deleted as soon as it ends.
   afterEach(async () => {
+    const made = await client.call<AgentView[]>("GET", "/api/agents");
     await client.destroyAll();
+    for (const agent of made) if (agent.runtime.type === "docker") await gone(agent.id);
   }, 120_000);
 
   afterAll(async () => {
@@ -115,8 +124,10 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     expect(containers()).toContain(`catervas-${agent.id}`);
 
     await client.call("POST", `/api/agents/${agent.id}/stop`);
-    expect(containers()).not.toContain(`catervas-${agent.id}`);
+    // None of its programs is left, though Docker can still take the container away.
+    expect(spawnSync("docker", ["top", `catervas-${agent.id}`], { encoding: "utf8" }).stdout).not.toContain("runner.cjs");
 
+    // A start at once waits until its ports and its network are free.
     await client.call("POST", `/api/agents/${agent.id}/start`);
     expect(await ask(agent.id, "read keep.txt")).toBe("still-here");
   }, 600_000);
@@ -247,7 +258,7 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
   it("leave nothing behind when deleted", async () => {
     const agent = await inContainer();
     await client.call("DELETE", `/api/agents/${agent.id}`);
-    expect(containers()).not.toContain(`catervas-${agent.id}`);
+    await gone(agent.id);
     expect(fs.existsSync(agentPaths(agent.id, home).root)).toBe(false);
     expect((await client.call<AgentView[]>("GET", "/api/agents")).some((a) => a.id === agent.id)).toBe(false);
   }, 600_000);
@@ -277,7 +288,9 @@ describe.skipIf(!hasDocker)("an agent in a container reaching Catervas", () => {
   }, 600_000);
 
   afterAll(async () => {
+    const made = await reach.call<AgentView[]>("GET", "/api/agents");
     await reach.destroyAll();
+    for (const agent of made) await gone(agent.id);
     await reach.daemon.close();
     await github.stop();
     fs.rmSync(reachHome, { recursive: true, force: true });

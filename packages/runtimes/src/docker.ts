@@ -4,6 +4,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import readline from "node:readline";
+import { programOf } from "./container-end.js";
 import { readyPty } from "./pty.js";
 import { NODE_COMMAND, type LaunchSpec } from "@catervas/adapters";
 import {
@@ -244,6 +245,8 @@ export function networkError(stderr: string): string {
 export interface DockerRuntimeOptions {
   catervasHome: string;
   hostEnv?: NodeJS.ProcessEnv;
+  /** Where Linux lists the programs of this computer. A test can name another folder. */
+  proc?: string;
   /** Files on this machine that every agent's container is given, read-only, at the same path. */
   mounts?: string[];
 }
@@ -260,11 +263,21 @@ export interface DockerRuntimeOptions {
 export class DockerRuntime implements RuntimeDriver {
   private readonly catervasHome: string;
   private readonly hostEnv: NodeJS.ProcessEnv;
+  /**
+   * The containers whose programs all ended and that Docker still takes away, by the agent's id. Docker closes each
+   * published port after the other, which takes seconds. Until then the name, the ports and the network are not free.
+   */
+  private readonly leaving = new Map<string, Promise<void>>();
+  /** Those among them that an earlier Catervas began with, whose programs possibly still end. */
+  private readonly begun = new Set<string>();
+  private readonly proc: string;
   private readonly building = new Map<string, Promise<string>>();
   private readonly mounts: string[];
 
   constructor(options: DockerRuntimeOptions) {
     this.catervasHome = options.catervasHome;
+    this.proc = options.proc ?? "/proc";
+    this.finishLeaving();
     this.hostEnv = options.hostEnv ?? process.env;
     this.mounts = options.mounts ?? [];
   }
@@ -471,6 +484,7 @@ export class DockerRuntime implements RuntimeDriver {
   }
 
   private async ensureNetwork(agent: AgentSpec): Promise<string> {
+    await this.leaving.get(agent.id);
     const name = this.container(agent);
     if ((await docker(["network", "inspect", name])).code === 0) return name;
     let made = await docker(["network", "create", name]);
@@ -495,6 +509,7 @@ export class DockerRuntime implements RuntimeDriver {
 
   async start(agent: AgentSpec, launch: LaunchSpec, options: StartOptions): Promise<void> {
     if (await this.isRunning(agent)) return;
+    await this.leaving.get(agent.id);
     await this.prepare(agent);
     const paths = this.paths(agent);
     const image = await this.ensureImage(agent, options.install ?? []);
@@ -583,16 +598,80 @@ export class DockerRuntime implements RuntimeDriver {
   }
 
   async isRunning(agent: AgentSpec): Promise<boolean> {
+    // Docker says that it runs until its last port is closed.
+    const leaving = this.leaving.get(agent.id);
+    if (leaving) {
+      if (this.begun.has(agent.id)) await leaving;
+      return false;
+    }
     const state = await docker(["inspect", "-f", "{{.State.Running}}", this.container(agent)]);
     return state.code === 0 && state.stdout.trim() === "true";
   }
 
+  /**
+   * Stop the agent's container. The answer comes once all of its programs ended, and Docker takes the container and
+   * its network away behind it. Where the end of the programs cannot be seen, the answer waits for Docker.
+   */
   async stop(agent: AgentSpec): Promise<void> {
+    if (this.leaving.has(agent.id)) return;
     const name = this.container(agent);
-    await docker(["stop", "-t", "10", name]);
-    await docker(["rm", "-f", name]);
-    await docker(["network", "rm", name]);
+    const found = await docker(["inspect", "-f", "{{.State.Running}} {{.State.Pid}} {{.Id}}", name]);
+    const [running, pid, id = ""] = found.stdout.trim().split(" ");
+    const program = running === "true" ? programOf(this.proc, Number(pid), id) : null;
+    if (program) {
+      const gone = this.leave(agent.id, name, id);
+      await Promise.race([program.ended, gone]);
+      program.leave();
+    } else await this.takeAway(name, name);
     fs.rmSync(this.addressFile(agent), { force: true });
+  }
+
+  private async takeAway(container: string, network: string): Promise<void> {
+    await docker(["stop", "-t", "10", container]);
+    await docker(["rm", "-f", container]);
+    await docker(["network", "rm", network]);
+  }
+
+  /** Where Catervas writes down which containers Docker still takes away, so that the next one finishes it after a kill. */
+  private get leavingFolder(): string {
+    return path.join(this.catervasHome, "containers-leaving");
+  }
+
+  /** Take a container away by its long id, which no later container of the agent has. */
+  private leave(agentId: string, name: string, id: string): Promise<void> {
+    const file = path.join(this.leavingFolder, id);
+    this.keep(file, JSON.stringify({ agentId, name }));
+    const before = this.leaving.get(agentId);
+    const gone: Promise<void> = this.takeAway(id, name)
+      .then(() => before)
+      .finally(() => {
+        fs.rmSync(file, { force: true });
+        if (this.leaving.get(agentId) !== gone) return;
+        this.leaving.delete(agentId);
+        this.begun.delete(agentId);
+      });
+    this.leaving.set(agentId, gone);
+    return gone;
+  }
+
+  /** Finish what a Catervas that was killed began. */
+  private finishLeaving(): void {
+    let ids: string[] = [];
+    try {
+      ids = fs.readdirSync(this.leavingFolder);
+    } catch {
+      // None was ever stopped.
+    }
+    for (const id of ids) {
+      try {
+        const { agentId, name } = JSON.parse(fs.readFileSync(path.join(this.leavingFolder, id), "utf8")) as { agentId: string; name: string };
+        if (!/^[0-9a-f]{64}$/.test(id) || name !== `catervas-${agentId}`) continue;
+        this.begun.add(agentId);
+        void this.leave(agentId, name, id);
+      } catch {
+        // Cut off in the middle. The agent's next start removes a container of its name, as it always did.
+      }
+    }
   }
 
   /** Remove the agent's whole folder: its home, its skills, its logs and the files it worked on. */
