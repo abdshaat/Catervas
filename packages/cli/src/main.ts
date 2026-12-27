@@ -14,6 +14,7 @@ import {
   bootId,
   bringBack,
   codeMark,
+  copyBeforeUpdate,
   createBackup,
   listBackups,
   restoreBackup,
@@ -200,7 +201,7 @@ async function start(foreground: boolean, open: boolean, orStop = false): Promis
   failed(fs.readFileSync(logFile).subarray(before).toString("utf8"));
   const updating = unprovenUpdate(paths.home);
   // The update command brings the data back itself. This is for a new version that came in another way, as with git.
-  if (updating && !orStop) {
+  if (updating && !orStop && copyBeforeUpdate(paths.home)) {
     console.error(
       `\nThis was the first start of Catervas ${updating.to} with your data. The data from before it is kept. ` +
         `To put it back, before you start the earlier version again, run:\n\n  ${own("restore before-update")}`,

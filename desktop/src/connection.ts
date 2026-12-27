@@ -34,10 +34,10 @@ export function readHello(message: unknown): Ready | Obstacle | null {
   return { port: said.port!, token: said.token, version: text(said.version), kind: text(said.kind) as Ready["kind"], newer: text(said.newer), started: said.started === true, returned: said.returned === true, took: JSON.stringify(said.took ?? {}).slice(0, 80) };
 }
 
-/** Whether Catervas says that it is still at work, such as on the backup before an update. */
+/** Whether Catervas says that it is still at work, such as on the data before a new version opens it. */
 export const isWorking = (message: unknown): boolean => (message as { type?: unknown } | null)?.type === "working";
 
-/** Whether it waits for an update that the person started, and not for a backup. */
+/** Whether it waits for an update that the person started, and not for the data to be ready. */
 const isUpdate = (message: unknown): boolean => (message as { what?: unknown } | null)?.what === "update";
 
 /** How often the app asks whether the other end is still there, and how long it may take to answer. */
