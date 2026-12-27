@@ -239,6 +239,7 @@ describe("a thread runs until the work is finished", () => {
       settled: false,
       reason: "idle",
       detail: "The agent stopped three times without progress.",
+      failed: true,
     });
   });
 
