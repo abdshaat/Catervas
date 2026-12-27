@@ -7,7 +7,7 @@ import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, sameSource } from "@catervas/core";
+import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, MODEL_SOURCE_INFO, sameSource } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
 import { AttachedFiles, FileChip, GivenFileCard } from "./FileChip";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
@@ -372,6 +372,7 @@ export function Chat({
               onClose={() => setClosed((count) => count + 1)}
             />
           )}
+          {!needsModel && <UncheckedKey agentId={agent.id} />}
           {agent.retired !== undefined && (
             <p role="status" className="panel flex items-start gap-2 px-4 py-3 text-[13px] text-pretty text-ink-2">
               <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
@@ -448,6 +449,22 @@ export function Chat({
         </div>
       )}
     </div>
+  );
+}
+
+/** Said under the chat while the maker of the key in use could not be asked about it. A reply that works ends it. */
+function UncheckedKey({ agentId }: { agentId: string }) {
+  const center = useCatervas().modelCenters[agentId];
+  const source = center?.sources.find((each) => each.id === center.agent.sourceId);
+  if (source?.keyState !== "unchecked") return null;
+  const { maker } = MODEL_SOURCE_INFO[source.kind];
+  return (
+    <p role="status" className="panel flex items-start gap-2 px-4 py-3 text-[13px] text-pretty text-ink-2">
+      <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
+      <span className="min-w-0 flex-1">
+        Catervas saved your key, but could not check it with {maker}. A reply that works shows that the key is good.
+      </span>
+    </p>
   );
 }
 

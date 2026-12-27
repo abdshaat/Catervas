@@ -9,10 +9,10 @@ import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
 import { LESSON_LIMITS, codemapForNote, contextFolderFiles, lessonLines, noteLessons, workflowsForNote, writeContextFolder } from "./context/delivery.js";
 import { HistoryTrim } from "./history-trim.js";
-import { nodeHttp, testModelSource } from "./model-checks.js";
+import { adapterOf, checkKey, nodeHttp, testModelSource } from "./model-checks.js";
 import type { AutomaticMessage, HttpFetch } from "@catervas/core";
 import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
-import { isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, modelPickValue, readModelPick, sameSource, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
+import { isKeyRefusal, isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, modelPickValue, readModelPick, sameSource, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
 import { forgetEmailSecrets, noteJobsFromEmail } from "./email-left.js";
@@ -3159,9 +3159,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Save a pasted key or Claude token in an agent's Model center. A kind that the agent's program cannot use is
-   * refused, with the kinds it can use, so that nothing is saved that the agent would quietly pass over.
+   * refused, with the kinds it can use, so that nothing is saved that the agent would quietly pass over. The maker is
+   * asked first: a key it refuses is not saved, and one it could not be asked about is marked as not checked.
    */
-  addModelKey(agentId: string, input: { key: string; kind?: ModelSourceKind; label?: string }): ModelCenterView {
+  async addModelKey(agentId: string, input: { key: string; kind?: ModelSourceKind; label?: string }): Promise<ModelCenterView> {
     const record = this.modelCenterAgent(agentId);
     const adapter = getAdapter(record.spec.harness.id);
     const kinds = adapter ? this.modelKindsOf(adapter) : new Set<ModelSourceKind>();
@@ -3174,7 +3175,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         can.length === 0 ? `${program} cannot use the Model center yet.` : `${program} cannot use ${modelKindWords(kind)}. It can use ${modelKindsWords(can)}.`,
       );
     }
-    this.modelCenter.addKey(agentId, input);
+    const pasted = this.modelCenter.readKey(agentId, input);
+    const checked = await checkKey(pasted.kind, pasted.key, this.modelHttp);
+    if (checked === "refused") {
+      const { maker, where } = MODEL_SOURCE_INFO[pasted.kind];
+      throw new CatervasError(400, `${maker} refused this key, so Catervas did not save it. Copy the whole key again, or make a new one at ${where}.`);
+    }
+    // The agent can be deleted while its key is checked.
+    this.modelCenterAgent(agentId);
+    const source = this.modelCenter.addKey(agentId, input);
+    if (checked === "unchecked") this.modelCenter.setKeyState(agentId, source.id, "unchecked");
     this.emitModelCenter(agentId);
     return this.modelCenterView(agentId);
   }
@@ -3218,6 +3228,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     };
   }
 
+  /** Keep what a reply showed about the key it used. */
+  private noteKey(inUse: { centerId: string; sourceId: string }, state: "refused" | null): void {
+    const source = this.modelCenter.read(inUse.centerId).sources.find((each) => each.id === inUse.sourceId);
+    if (!source || (source.keyState ?? null) === state || adapterOf(source.kind, this.modelHttp) === null) return;
+    // A test that passed earlier says nothing against a refusal of now.
+    this.modelCenter.setKeyState(inUse.centerId, source.id, state, state === "refused");
+    this.emitModelCenter(inUse.centerId);
+  }
+
   /** Refusals that arrived while their agent moved to another source, which are looked at once it has moved. */
   private readonly lateRefusals = new Map<string, ModelRefusal[]>();
 
@@ -3233,7 +3252,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private async onModelRefusal(agentId: string, refusal: ModelRefusal): Promise<void> {
     const { sessionId, message, timeWords, at, ownTurn, inUse } = refusal;
-    if (!isLimitRefusal(message)) return;
+    if (!isLimitRefusal(message)) {
+      // A refused key is not ready, whatever it showed before. Only kinds with a test say so, as when one is saved.
+      if (isKeyRefusal(timeWords[0] ?? "", timeWords[1])) this.noteKey(inUse, "refused");
+      return;
+    }
     if (this.modelMoving.has(agentId)) {
       // The source it moves to can be at its limit too, and a thread it refuses must not be lost.
       this.lateRefusals.set(agentId, [...(this.lateRefusals.get(agentId) ?? []), refusal]);
@@ -7017,6 +7040,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       event = { ...event, keepsQuestions: true };
     }
     this.commit(agentId, live, { ...raw, event, seq: raw.seq + this.store.seqOffset(agentId), sessionId });
+    // A reply that worked shows that its key works.
+    if (raw.event.type === "turn.end" && raw.event.reason === "done" && this.modelInUse.has(agentId)) this.noteKey(this.modelInUse.get(agentId)!, null);
     // A refusal may mean that a key of the workspace's Model center reached its limit. The reply's last words carry
     // the maker's reason, which the error alone often does not (such as only "Authentication required").
     if (raw.event.type === "error" && this.modelInUse.has(agentId)) {

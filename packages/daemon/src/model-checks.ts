@@ -10,10 +10,12 @@ import {
   type ProviderAdapter,
 } from "@catervas/core";
 import type { ModelCenter } from "./model-center.js";
+import { upstreamOf } from "./model-proxy.js";
 
 /** Plain fetch, in the shape the adapters use. */
 export const nodeHttp: HttpFetch = async (url, init) => {
-  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
+  // A development or test copy can name a stand-in on this computer, as for the calls of its agents.
+  const response = await fetch(upstreamOf(url), { ...init, signal: AbortSignal.timeout(30_000) });
   return { status: response.status, text: () => response.text() };
 };
 
@@ -23,6 +25,30 @@ export function adapterOf(kind: ModelSource["kind"], http: HttpFetch): ProviderA
   if (kind === "openai") return openAiAdapter(http);
   if (kind === "openrouter") return openRouterAdapter(http);
   return null;
+}
+
+/** How long saving a key waits for its maker. */
+const SAVE_CHECK_MS = 5_000;
+
+/**
+ * Ask a key's maker whether the key signs in, as the first step of the connection test does. It costs no model tokens.
+ * "unchecked" means that the maker did not say: it could not be reached, was too slow, or answered with a limit or a
+ * fault of its own. Null when Catervas has no test for this kind.
+ */
+export async function checkKey(kind: ModelSource["kind"], secret: string, http: HttpFetch = nodeHttp): Promise<"passed" | "refused" | "unchecked" | null> {
+  const adapter = adapterOf(kind, http);
+  if (adapter === null) return null;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<"unchecked">((resolve) => (timer = setTimeout(resolve, SAVE_CHECK_MS, "unchecked")));
+  const asked = adapter.authenticate(secret).then(
+    (outcome) => (outcome.status === "passed" ? "passed" : outcome.refused ? "refused" : "unchecked"),
+    () => "unchecked" as const,
+  );
+  try {
+    return await Promise.race([asked, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -53,6 +79,13 @@ export async function testModelSource(
     const duplicate = center.secretsOfOthers(centerId, centerIds, source.kind).find((other) => other === secret) ?? null;
     result = await runCapabilityChecks(adapter, { workspaceId, sourceId, secret, otherWorkspaceSecret: duplicate, now });
   }
+  const signIn = result.results.authentication;
+  if (source && signIn.status === "failed" && !signIn.refused) {
+    // The maker did not say, so the key is not called wrong. An earlier refusal stands.
+    center.setKeyState(centerId, sourceId, source.keyState === "refused" ? "refused" : "unchecked", true);
+    return result;
+  }
   center.setCapability(centerId, sourceId, result);
+  if (signIn.status === "passed" || signIn.refused) center.setKeyState(centerId, sourceId, signIn.refused ? "refused" : null);
   return result;
 }
