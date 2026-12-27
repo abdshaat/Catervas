@@ -239,9 +239,15 @@ describe("news of a changed thread", () => {
     expect(reader.heard.filter((each) => each.type === "threadsCheck").map((each) => each.agentId)).toEqual([other.id]);
   });
 
-  it("gives a phone only the ids, as before", () => {
-    const news = { type: "threads", groupId: "grp_1", agentId: "ag_1", sessionId: "ses_1", at: 3, thread: { requests: [{ words: "private" }] }, session: { title: "private" } };
-    expect(phoneLive(news)).toEqual({ type: "threads", groupId: "grp_1", agentId: "ag_1", sessionId: "ses_1" });
+  it("gives a phone the thread as its list holds it, without the words of the requests", () => {
+    const thread = { agentId: "ag_1", sessionId: "ses_1", agentName: "Mia", title: "The site", lastActiveAt: 5, state: "done", settledByPersonAt: null, folder: "/home/private" };
+    const requests = [{ id: "req_1", words: "private", state: "closed", result: "It is done.\nprivate", endedAt: 4 }];
+    const news = { type: "threads", groupId: "grp_1", agentId: "ag_1", sessionId: "ses_1", at: 3, thread: { ...thread, requests }, session: { title: "private" } };
+    const { folder: _folder, ...held } = thread;
+    const told = phoneLive(news);
+    expect(told).toEqual({ type: "threads", groupId: "grp_1", agentId: "ag_1", sessionId: "ses_1", thread: { ...held, requests: [{ state: "closed", result: "It is done.", endedAt: 4 }] } });
+    expect(JSON.stringify(told)).not.toContain("private");
+    expect(phoneLive({ ...news, thread: null })).toEqual({ type: "threads", groupId: "grp_1", agentId: "ag_1", sessionId: "ses_1", thread: null });
   });
 
   it("asks GitHub again about an open pull request of another thread, though nobody reads the list", async () => {
