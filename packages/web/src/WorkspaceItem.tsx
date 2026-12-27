@@ -3,8 +3,10 @@ import { isShared } from "./people";
 import { Markdown } from "./Markdown";
 import { PresenceBar, WritingBand, useOthersHere, useShowingItem } from "./Presence";
 import { ArrowLeft, LoaderCircle } from "lucide-react";
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { useItemSync, type SaveStatus, type SyncNotice } from "./itemSync";
+import { WhenLoaded } from "./later";
+import { pageEditor, sheetEditor } from "./laterParts";
 import { store, useCatervas } from "./store";
 import { Button } from "./ui";
 import { ChangedBand, EarlierVersionBand, VersionButton } from "./Versions";
@@ -14,10 +16,6 @@ import { newPage } from "./newPage";
 import { NewPageStart } from "./NewPageStart";
 import { useTitleWaits } from "./titleSave";
 import { itemWord, type WorkspaceItemSummary } from "./workspaceItems";
-
-// The editor is large, so it is fetched only the first time a page is opened.
-const PageEditor = lazy(() => import("./PageEditor"));
-const SheetEditor = lazy(() => import("./SheetEditor").then(({ SheetEditor }) => ({ default: SheetEditor })));
 
 function Loading({ what }: { what: string }) {
   return (
@@ -232,9 +230,9 @@ export function WorkspaceItemView(props: {
             <PageTitle page={props.item} readOnly={false} />
             {props.pageMenu}
           </div>
-          <Suspense fallback={<Loading what="sheet" />}>
-            <SheetEditor id={props.item.id} version={props.item.version} />
-          </Suspense>
+          <WhenLoaded part={sheetEditor} meanwhile={<Loading what="sheet" />}>
+            {(SheetEditor) => <SheetEditor id={props.item.id} version={props.item.version} />}
+          </WhenLoaded>
         </>
       ) : (
         <ItemBody item={props.item} groupId={props.groupId} pageTop={props.pageTop} pageMenu={props.pageMenu} />
@@ -351,7 +349,7 @@ function ItemBody({
   // loaded may still be the previous item's for a moment.
   if (!sync.item || !sync.shown || sync.item.id !== item.id) return starting ? <NewPageStart id={item.id} /> : <Loading what={what} />;
 
-  const last = sync.item;
+  const { item: last, shown } = sync;
   const notSaved = sync.status === "failed" || sync.status === "refused";
   // Who changed it last and whether the latest change is saved, in the page's top bar.
   const saveLine = (
@@ -444,32 +442,36 @@ function ItemBody({
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {/* The title of a new page waits with the editor, so that both take the typing over in one step. */}
         {!starting && hero}
-        <Suspense fallback={starting ? <NewPageStart id={item.id} /> : <Loading what={what} />}>
-          {starting && hero}
-          {earlier ? (
-            // An earlier version, read-only; a new editor each time, so nothing typed can reach it.
-            <PageEditor
-              key={`${item.id}-version-${earlier.number}`}
-              content={earlier.content}
-              onChange={() => undefined}
-              label={`${item.name}, version ${earlier.number}`}
-              groupId={groupId}
-              pageId={item.id}
-              editable={false}
-            />
-          ) : (
-            <PageEditor
-              key={`${item.id}-${sync.shown.key}`}
-              content={sync.shown.content}
-              onChange={sync.changed}
-              label={item.name}
-              groupId={groupId}
-              pageId={item.id}
-              marked={since?.changedBlocks}
-              toStart={toText}
-            />
+        <WhenLoaded part={pageEditor} meanwhile={starting ? <NewPageStart id={item.id} /> : <Loading what={what} />}>
+          {(PageEditor) => (
+            <>
+              {starting && hero}
+              {earlier ? (
+                // An earlier version, read-only; a new editor each time, so nothing typed can reach it.
+                <PageEditor
+                  key={`${item.id}-version-${earlier.number}`}
+                  content={earlier.content}
+                  onChange={() => undefined}
+                  label={`${item.name}, version ${earlier.number}`}
+                  groupId={groupId}
+                  pageId={item.id}
+                  editable={false}
+                />
+              ) : (
+                <PageEditor
+                  key={`${item.id}-${shown.key}`}
+                  content={shown.content}
+                  onChange={sync.changed}
+                  label={item.name}
+                  groupId={groupId}
+                  pageId={item.id}
+                  marked={since?.changedBlocks}
+                  toStart={toText}
+                />
+              )}
+            </>
           )}
-        </Suspense>
+        </WhenLoaded>
       </div>
     </div>
   );
