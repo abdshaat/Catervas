@@ -13,6 +13,8 @@ import { updateRuns } from "./updateNoticeLogic";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { pending, watchRequests } from "./requestProgress";
 import { useFadeOnChange, useSlidingPill } from "./motion";
+import { loadWhenQuiet } from "./later";
+import { pageEditor, sheetEditor } from "./laterParts";
 import type { AgentView, DeletedPage, GroupView, SkillCatalogEntry, SkillInfo } from "@catervas/daemon";
 import { Chat } from "./Chat";
 import { CommandBar } from "./CommandBar";
@@ -155,6 +157,11 @@ export function App() {
     if (state.phase !== "ready" || !state.offers.agents) return;
     for (const id of unread.split(" ").filter(Boolean)) void store.loadThreads(id, true);
   }, [unread, state.phase, state.offers.agents]);
+
+  // Nobody opens a document before the sign-in.
+  useEffect(() => {
+    if (state.phase === "ready") loadWhenQuiet([pageEditor, sheetEditor]);
+  }, [state.phase]);
 
   if (state.phase === "loading") {
     return (
