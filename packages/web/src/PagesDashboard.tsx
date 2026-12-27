@@ -1,6 +1,6 @@
 import type { GroupView, WorkspaceItemSummary } from "@catervas/daemon";
 import { ChevronDown, Clock, Layers, Pin as PinIcon, PinOff, Plus, Search, Sparkles, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { makeDesignSystem, useDesignLibrary } from "./DesignSystemLibrary";
 import type { DesignSystemSummary } from "./designSystemApi";
@@ -11,6 +11,7 @@ import { ago } from "./overview";
 import { itemLabel } from "./workspaceItems";
 import { PageMark } from "./PageMark";
 import { artifactsDashboard, type DashboardPage } from "./pagesDashboardLogic";
+import { useWholePage, watchNear, type WhenNear } from "./nearScreen";
 import { isPinned, usePins } from "./pins";
 import { deletedRoots } from "./pageVersions";
 import { pageExcerpt, setArtifactKind, useArtifactKind, type ArtifactKindChoice } from "./placeLists";
@@ -176,6 +177,8 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
   // A host without design systems shows its pages and sheets, and no chip of kinds it does not have.
   const kind: ArtifactKindChoice = !offers.designSystem && chosen === "design_system" ? "all" : chosen;
   const search = useRef<HTMLInputElement>(null);
+  const whole = useWholePage();
+  const [whenNear] = useState(() => watchNear(() => search.current?.closest("main") ?? null));
   const [previous] = useState(() => {
     const back = store.sheetReturn;
     return back?.groupId === group.id && back.kind === kind ? back : undefined;
@@ -299,8 +302,17 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
               <p className="px-4 py-4 text-[13px] text-ink-2">{query.trim() !== "" ? "No artifact matches that." : `No ${emptyKind} yet.`}</p>
             ) : (
               <ul>
-                {view.all.map((entry) => (
-                  <ArtifactRow key={entry.page.id} entry={entry} groupId={group.id} pinned={isPinned(pins, entry.page.id)} now={now} />
+                {view.all.map(({ page, changedBy }, at) => (
+                  <ArtifactRow
+                    key={page.id}
+                    page={page}
+                    changedBy={changedBy}
+                    when={ago(page.updatedAt, now)}
+                    groupId={group.id}
+                    pinned={isPinned(pins, page.id)}
+                    drawn={whole || at < FIRST_ROWS}
+                    whenNear={whenNear}
+                  />
                 ))}
               </ul>
             )}
@@ -437,24 +449,60 @@ function ArtifactCard({
   );
 }
 
-/** An artifact as a row of the full list: its mark, name and path, its kind, who changed it last and when. */
-function ArtifactRow({ entry, groupId, pinned, now }: { entry: DashboardPage; groupId: string; pinned: boolean; now: number }) {
-  const { page } = entry;
+/** How many rows are drawn whole when the place opens: more than a tall screen holds. */
+export const FIRST_ROWS = 40;
+
+/**
+ * An artifact as a row of the full list: its mark, name and path, its kind, who changed it last and when. A workspace
+ * gathers hundreds of them, so a row far from the screen is only its name and where it is, in the same size, and is
+ * drawn whole once the person comes near it. A row that was whole once stays whole, so that it keeps the focus.
+ */
+const ArtifactRow = memo(function ArtifactRow({
+  page,
+  changedBy,
+  when,
+  groupId,
+  pinned,
+  drawn,
+  whenNear,
+}: {
+  page: WorkspaceItemSummary;
+  changedBy: string;
+  when: string;
+  groupId: string;
+  pinned: boolean;
+  drawn: boolean;
+  whenNear: WhenNear;
+}) {
+  const [whole, setWhole] = useState(drawn);
+  if (drawn && !whole) setWhole(true);
+  const frame = useRef<HTMLLIElement>(null);
+  useEffect(() => (whole || !frame.current ? undefined : whenNear(frame.current, () => setWhole(true))), [whole, whenNear]);
   const where = insideWords(page);
+  const words = (
+    <span className="min-w-0 flex-1">
+      <span className="block truncate text-[13px] font-medium text-ink">{page.name}</span>
+      {where && <span className="block truncate text-[12px] text-ink-3">In {where}</span>}
+    </span>
+  );
+  if (!whole) {
+    return (
+      <li ref={frame} className="flex min-h-[49px] items-center border-b border-line py-2 pr-4 pl-11 last:border-b-0 max-sm:min-h-[61px] pointer-coarse:min-h-[61px]">
+        {words}
+      </li>
+    );
+  }
   return (
     <li className="group/row flex items-center gap-3 border-b border-line px-4 py-2 last:border-b-0 hover:bg-hover">
       <button onClick={() => store.showItem(groupId, page.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left pointer-coarse:min-h-11">
         <PageMark page={page} size={16} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium text-ink">{page.name}</span>
-          {where && <span className="block truncate text-[12px] text-ink-3">In {where}</span>}
-        </span>
+        {words}
         <span className="w-28 shrink-0 truncate text-[12px] text-ink-3 max-md:hidden">{kindWord(page)}</span>
         <span className="flex w-28 shrink-0 items-center gap-1.5 truncate text-[12px] text-ink-3 max-sm:hidden">
           {page.changed && <span aria-hidden className="size-1.5 rounded-full bg-changed" />}
-          {entry.changedBy}
+          {changedBy}
         </span>
-        <span className="w-20 shrink-0 text-right text-[12px] text-ink-3 tabular">{ago(page.updatedAt, now)}</span>
+        <span className="w-20 shrink-0 text-right text-[12px] text-ink-3 tabular">{when}</span>
       </button>
       <span className={pinned ? "" : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100"}>
         <PinToggle groupId={groupId} page={page} pinned={pinned} />
@@ -462,4 +510,4 @@ function ArtifactRow({ entry, groupId, pinned, now }: { entry: DashboardPage; gr
       <ItemMenu groupId={groupId} item={page} />
     </li>
   );
-}
+});

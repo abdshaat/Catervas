@@ -5,7 +5,7 @@ import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
 import { UNNAMED } from "./newPage";
 import { PageMark } from "./PageMark";
 import { MovePageDialog } from "./MovePage";
-import { store, useCatervas } from "./store";
+import { store, useCatervasWhile } from "./store";
 import { Button, FIELD } from "./ui";
 import { artifactsOf, guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
 
@@ -103,13 +103,15 @@ export function ItemMenu({
   const [name, setName] = useState(item.name);
   const [movingPage, setMovingPage] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
-  const group = useCatervas().groups.find((each) => each.id === groupId);
+  const where = at ?? contextAt;
+  // A list shows one closed menu for each artifact. Closed, it reads nothing: each change in Catervas would make every
+  // one of them go through all the artifacts of the workspace.
+  const group = useCatervasWhile(where !== null || movingPage)?.groups.find((each) => each.id === groupId);
   // A guide moves among the guides of the Context center, and an artifact among the artifacts.
   const items = group ? (item.guide ? guidesOf(group) : artifactsOf(group)) : [];
   const page = item.kind === "page";
   // A guide's top level is the top of the Context center.
   const workspace = item.guide ? "the Context center" : (group?.name ?? "the workspace");
-  const where = at ?? contextAt;
   const close = (refocus: boolean) => {
     setAt(null);
     onContextClose?.();
