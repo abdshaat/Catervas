@@ -54,7 +54,7 @@ The job is switched off. It does nothing until you switch it on in **Schedule**.
 
 To connect GitHub and add skills for everything inside the workspace, open **Settings** in the sidebar. Then choose **Shared access**.
 
-Catervas shows one workspace at a time. To move to another workspace, open the switcher and pick it. Then the sidebar and the page change to that workspace. A pink dot on the switcher means that an agent in another workspace waits for you, and the menu shows which one. Agents that belong to no workspace show in the menu as **Agents in no workspace**. Catervas opens on the Home of the workspace that you looked at last.
+Catervas shows one workspace at a time. To move to another workspace, open the switcher and pick it. Then the sidebar and the page change to that workspace. A pink dot on the switcher means that an agent in another workspace waits for you, and the menu shows which one. A grey ring means that work ended in another workspace, and you did not open that workspace yet. The ring goes away when you open it. Each browser keeps its own rings. To get a message while you are in another window, see [Notices](/guide/settings#notices). Agents that belong to no workspace show in the menu as **Agents in no workspace**. Catervas opens on the Home of the workspace that you looked at last.
 
 ## Finding your way: the sidebar
 

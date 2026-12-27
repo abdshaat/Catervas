@@ -60,8 +60,17 @@ describe("the end of the work of a thread", () => {
   it("says nothing of work that the person stopped", () => {
     const watch = new ThreadWatch();
     watch.see("a s1", working);
-    watch.forget("a s1");
+    watch.see("a s2", working);
+    watch.stop("a s1");
+    // News of the work can still come between the press and the end.
+    watch.see("a s1", working);
     expect(watch.see("a s1", idle(null))).toBeNull();
+    expect(watch.see("a s2", settled)).toBe("done");
+    watch.see("a s1", working);
+    expect(watch.see("a s1", settled)).toBe("done");
+    watch.see("a s1", working);
+    watch.stop("a ");
+    expect(watch.see("a s1", idle(THREAD_TROUBLES.agent))).toBeNull();
   });
 });
 

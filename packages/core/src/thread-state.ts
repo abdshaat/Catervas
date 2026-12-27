@@ -94,6 +94,14 @@ export function requestIsOpen(request: ThreadRequest): boolean {
   return request.state === "open" || request.state === "merge";
 }
 
+/** The words for work that did not end well, as an idle thread's detail says them. */
+export const THREAD_TROUBLES = {
+  agent: "The agent's program stopped with a problem.",
+  stalled: "The agent stopped three times without progress.",
+  error: "The last reply ended in an error.",
+  limit: "The last reply stopped at the model's usage limit.",
+} as const;
+
 /** The state of a thread, from its facts. */
 export function threadState(facts: ThreadFacts): ThreadState {
   if (facts.asking) return { settled: false, reason: "needs-you", detail: null };
@@ -107,10 +115,10 @@ export function threadState(facts: ThreadFacts): ThreadState {
   if (facts.settledByPerson && !facts.requests.some(requestIsOpen)) return { settled: true };
   if (facts.waitsOnStarted || facts.helpersWorking) return { settled: false, reason: "working", detail: null };
   const trouble =
-    facts.agentFailed ? "The agent's program stopped with a problem."
-    : facts.stalled ? "The agent stopped three times without progress."
-    : facts.lastEnd === "error" ? "The last reply ended in an error."
-    : facts.lastEnd === "limit" ? "The last reply stopped at the model's usage limit."
+    facts.agentFailed ? THREAD_TROUBLES.agent
+    : facts.stalled ? THREAD_TROUBLES.stalled
+    : facts.lastEnd === "error" ? THREAD_TROUBLES.error
+    : facts.lastEnd === "limit" ? THREAD_TROUBLES.limit
     : null;
   if (facts.requests.length === 0 && facts.beforeThreads && !facts.unhandledMessage) return { settled: true };
   if (facts.requests.length === 0) return { settled: false, reason: "idle", detail: trouble ?? "No request yet." };
