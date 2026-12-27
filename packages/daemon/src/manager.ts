@@ -870,7 +870,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
       canContinue: (agentId) => this.automaticEnabled(agentId, "openRequests"),
       prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text, undefined, [], "openRequests"),
-      isRun: (agentId, sessionId) => this.store.runSessions(agentId).has(sessionId),
+      isRun: (agentId, sessionId) => this.store.runSession(agentId, sessionId) !== null,
       // A sign that a thread's work went wrong counts as a fault, which context-learn reads (gap 2 of the plan).
       fault: (agentId, sessionId, key, text) => {
         const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
@@ -1080,7 +1080,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const fromRuns = this.store.runSessions(agentId);
     const fromCatervas = record.spec.group ? this.store.teamConversations(agentId) : new Set<string>();
     const choices = this.store.allSessionChoices(agentId);
-    return sessions.map((session) => this.views.sessionView(record, session, fromRuns, fromCatervas, choices.get(session.id) ?? {}));
+    return sessions.map((session) => this.views.sessionView(record, session, fromRuns.get(session.id) ?? null, fromCatervas, choices.get(session.id) ?? {}));
   }
 
   /** When the pull requests of each agent's threads are looked at again. */
@@ -1155,7 +1155,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // A harness that has no title of its own yet repeats the first message, which Catervas already shows.
     if (!session || title === "" || title === session.title || event.title === session.title) return false;
     // A conversation opened by a job's run keeps the name the run gave it: the job, the date and the pass.
-    if (this.store.runSessions(agentId).has(sessionId)) return false;
+    if (this.store.runSession(agentId, sessionId) !== null) return false;
     this.store.setSessionTitle(agentId, sessionId, title);
     return true;
   }
@@ -1484,7 +1484,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private runNoteFor(spec: AgentSpec, sessionId: string, groupId: string, step: string): string {
     const agentId = spec.id;
-    if (this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(sessionId)?.runId) !== null) return "";
+    if (this.context.contextJobOfRun(groupId, this.store.runSession(agentId, sessionId)?.runId) !== null) return "";
     return runNote({
       project: this.context.byName(groupId, "project", "project")?.text ?? "",
       memory: this.context.byName(groupId, "memory", "memory")?.text ?? "",
@@ -3248,7 +3248,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const next = adapter ? this.modelCenterSource(record.spec, adapter) : null;
       const until = saved.sources.find((each) => each.id === inUse.sourceId)?.limitedUntil ?? null;
       const back = until === null ? "" : ` Catervas tries it again from ${restEndWords(until, Date.now())}.`;
-      if (sessionId === null || this.store.runSessions(agentId).has(sessionId)) return;
+      if (sessionId === null || this.store.runSession(agentId, sessionId) !== null) return;
       const waiting = this.continuesAfterLimit(agentId) && !this.store.interruptedTurns(agentId, "person").some((turn) => turn.sessionId === sessionId);
       const wait = () => waiting && this.limitResumes.wait(sessionId, agentId, inUse.centerId, inUse.sourceId, this.store.usedToolInLastTurn(agentId, sessionId));
       const waitWords = (resume: boolean) =>
@@ -3382,7 +3382,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         const { agentId, sessionId, centerId, sourceId } = wait;
         const record = this.store.getAgent(agentId);
         if (!record || centerId !== agentId || !this.modelCenter.read(centerId).continueAfterLimit ||
-            !this.store.getSession(agentId, sessionId) || this.store.runSessions(agentId).has(sessionId)) {
+            !this.store.getSession(agentId, sessionId) || this.store.runSession(agentId, sessionId) !== null) {
           this.limitResumes.clear(sessionId);
           continue;
         }
@@ -4212,11 +4212,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
       personalMail: async ({ provider: name, ...input }) => {
         const thread = this.currentConversation(agentId, conversation);
-        if (!thread || this.store.runSessions(agentId).has(thread)) throw new CatervasError(403, "Email needs a private chat.");
+        if (!thread || this.store.runSession(agentId, thread) !== null) throw new CatervasError(403, "Email needs a private chat.");
         const scope = this.mailScope(agentId, spec.ownerId, provider.parse(name));
         return this.mail.use(scope, thread, operation.parse(input), () =>
           this.mailAccess(scope) && this.currentConversation(agentId, conversation) === thread &&
-          this.liveState(agentId).busy.has(thread) && !this.store.runSessions(agentId).has(thread),
+          this.liveState(agentId).busy.has(thread) && this.store.runSession(agentId, thread) === null,
           this.mailQuestion(agentId, thread, scope.provider));
       },
       askInChat: this.chatAsker(agentId, conversation),
@@ -4233,16 +4233,16 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       thread: this.currentConversation(agentId, conversation),
       projectContext: () => this.projectContext(spec, groupId),
       guideReads: this.contextSession(agentId, this.currentConversation(agentId, conversation) ?? "").guides,
-      inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
-      run: conversation === undefined ? null : (this.store.runSessions(agentId).get(conversation)?.runId ?? null),
+      inRun: conversation !== undefined && this.store.runSession(agentId, conversation) !== null,
+      run: conversation === undefined ? null : (this.store.runSession(agentId, conversation)?.runId ?? null),
       // propose_context_change: a thread with a code request, or a plain one whose newest message asks to remember something.
       proposalOrigin: () =>
         proposalOrigin({
           conversation: conversation ?? null,
-          inRun: conversation !== undefined && this.store.runSessions(agentId).has(conversation),
+          inRun: conversation !== undefined && this.store.runSession(agentId, conversation) !== null,
           codeThread: conversation !== undefined && this.store.threadRequests(agentId, conversation).some((request) => request.code),
           lastMessage: async () => (conversation === undefined ? null : this.store.lastUserMessage(agentId, conversation)),
-          contextJob: conversation === undefined ? null : this.context.contextJobOfRun(groupId, this.store.runSessions(agentId).get(conversation)?.runId),
+          contextJob: conversation === undefined ? null : this.context.contextJobOfRun(groupId, this.store.runSession(agentId, conversation)?.runId),
         }),
       unsettledThreads: () => this.unsettledThreads(groupId),
     };
@@ -4289,7 +4289,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       );
     }
     // Nobody reads a run of a job as it goes, so a card there would only make the run wait.
-    if (this.store.runSessions(agentId).has(session.id)) {
+    if (this.store.runSession(agentId, session.id) !== null) {
       return "This conversation is a run of a job, which nobody reads as it goes. Ask with ask_the_person instead, or go on without asking.";
     }
     return (questions) => {
@@ -5588,7 +5588,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (option.category === "mode" && option.value !== "") settings[option.id] = option.value;
     }
     // A job's run keeps the effort it was opened with when it is picked up again.
-    const ofRun = session ? this.store.runSessions(record.spec.id).get(session.id) : undefined;
+    const ofRun = session ? this.store.runSession(record.spec.id, session.id) : null;
     if (ofRun) {
       // A run from before efforts could be chosen was run at low effort; one with none noted runs as the agent is set.
       const effort = ofRun.effort === undefined ? JOB_RUN_EFFORT : ofRun.effort;
@@ -5773,7 +5773,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         );
       }
       // A job's run has an effort of its own, which is not shown as the agent's.
-      const ofRun = this.store.runSessions(agentId).has(session.id) && record.options.length > 0;
+      const ofRun = this.store.runSession(agentId, session.id) !== null && record.options.length > 0;
       if (Array.isArray(loaded.options) && loaded.options.length > 0 && !ofRun) {
         this.store.setOptions(agentId, this.keepAgentChoices(record, loaded.options));
         this.noteHarnessChoices(record, this.liveState(agentId), loaded.options);
@@ -5886,10 +5886,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!live.canRest || !live.canResume || !live.client || live.client.isClosed || live.awake.size === 0) continue;
       const waiting = new Set(waitingSessions(live, Date.now()));
       const asked = new Set([...live.permissions.values()].map((permission) => permission.sessionId));
-      const runs = this.store.runSessions(agentId);
       for (const [sessionId, lastUsed] of live.awake) {
         if (live.busy.has(sessionId) || waiting.has(sessionId) || asked.has(sessionId) || this.delivering.has(`${agentId}/${sessionId}`)) continue;
-        quiet.push({ agentId, sessionId, lastUsed, job: runs.has(sessionId) });
+        quiet.push({ agentId, sessionId, lastUsed, job: this.store.runSession(agentId, sessionId) !== null });
       }
     }
     return quiet;
@@ -5984,7 +5983,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const delivery = this.contextSession(agentId, sessionId);
     let stamp: typeof delivery.stamp;
     if (record.spec.group && takesWorkspaceNote(text)) {
-      if (this.store.runSessions(agentId).has(sessionId)) {
+      if (this.store.runSession(agentId, sessionId) !== null) {
         if (first) sent = withWorkspaceNote(sent, this.runNoteFor(record.spec, sessionId, record.spec.group.groupId, text));
       } else {
         const current = this.workspaceNoteFor(record.spec, sessionId, record.spec.group.groupId, text, delivery.stamp);
@@ -6295,7 +6294,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const record = this.store.getAgent(agentId);
     const groupId = record ? (this.workspaces.groupOf(record.spec)?.id ?? null) : null;
     const members = groupId ? this.store.account.members(groupId) : [];
-    const inJob = sessionId !== null && this.store.runSessions(agentId).has(sessionId);
+    const inJob = sessionId !== null && this.store.runSession(agentId, sessionId) !== null;
     const author = sessionId !== null && !inJob ? this.store.lastPromptAuthor(agentId, sessionId) : null;
     const asker = author ? members.find((member) => member.personId === author) : undefined;
     if (asker) return { kind: "person", personId: asker.personId, name: asker.name };

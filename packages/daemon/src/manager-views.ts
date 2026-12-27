@@ -172,7 +172,7 @@ export class ManagerViews {
   sessionView(
     record: AgentRecord,
     session: SessionRecord,
-    fromRuns: Map<string, { runId: string; name: string }> = this.store.runSessions(record.spec.id),
+    fromRun: { runId: string; name: string } | null = this.store.runSession(record.spec.id, session.id),
     fromCatervas: Set<string> = record.spec.group ? this.store.teamConversations(record.spec.id) : new Set(),
     choices: Record<string, string> = this.store.sessionChoices(record.spec.id, session.id),
   ): SessionView {
@@ -204,7 +204,7 @@ export class ManagerViews {
       resumable: running && !current && this.host.live.get(record.spec.id)?.canResume === true,
       createdAt: session.createdAt,
       lastActiveAt: session.lastActiveAt ?? session.createdAt,
-      job: fromRuns.get(session.id) ?? null,
+      job: fromRun,
       fromCatervas: fromCatervas.has(session.id),
       ...(Object.keys(visible).length > 0 && { choices: visible }),
       ...(pause && { modelPause: pause }),
