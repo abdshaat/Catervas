@@ -14,6 +14,7 @@ import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { cannotMoveInto, movedWords, placeOf, siblingsOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
 import type {
+  AutostartView,
   DeviceNews,
   PhonesView,
   WorkspaceRepositories,
@@ -2579,6 +2580,15 @@ class Store {
   }
 
   /** Catervas's own look over this computer: what works and what needs attention. */
+  /** Whether Catervas starts when the person signs in to this computer. */
+  autostart(): Promise<AutostartView> {
+    return call<AutostartView>("GET", "/api/autostart");
+  }
+
+  setAutostart(on: boolean): Promise<AutostartView> {
+    return call<AutostartView>("PUT", "/api/autostart", { on });
+  }
+
   setupCheck(): Promise<Finding[] | { error: string }> {
     return this.fetchForPage<Finding[]>("/api/doctor");
   }

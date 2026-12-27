@@ -11,6 +11,7 @@ import { catervasHome, daemonPaths, DEFAULT_OWNER, setting } from "@catervas/cor
 import { DockerRuntime, LocalRuntime } from "@catervas/runtimes";
 import { buildApi } from "./api.js";
 import { Backups } from "./backup.js";
+import { Autostart } from "./autostart.js";
 import { confirmUpdate, keepBeforeUpdate, unprovenUpdate } from "./before-update.js";
 import { compactDatabase, compactsAtStart } from "./sql.js";
 import { Storage } from "./storage.js";
@@ -105,6 +106,7 @@ export { FIRST_USES, type FirstUseChoice, type FirstUseView } from "./first-use.
 export { OLD_DAYS, type OldDays, type OldKind, type OldThings, type StoragePart, type StorageView } from "./storage.js";
 export { USAGE_DAYS, type UsageByKind, type UsageDays, type UsageThread, type UsageThreadView, type UsageTotals, type UsageView } from "./usage.js";
 export type { UsageKind } from "./usage-records.js";
+export type { AutostartView } from "./autostart.js";
 export { bringBack, copyBeforeUpdate, roomForUpdate, unprovenUpdate, workedVersion, type UnprovenUpdate } from "./before-update.js";
 export { createBackup, listBackups, restoreBackup, type BackupInfo, type BackupProgress, type BackupState } from "./backup.js";
 export { systemKeyStore, type KeyStore } from "./keychain.js";
@@ -636,6 +638,12 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
   if (!late) await ready;
   updates.start();
   phones.start();
+  // A start at sign-in that names a folder or a Node.js that is gone is written again for this one.
+  try {
+    new Autostart({ home, port }).follow();
+  } catch (error) {
+    console.error(`Could not renew the start with this computer: ${(error as Error).message}`);
+  }
   // The desktop app opens on the start page, so the helper of the first agent is fetched while the person reads it.
   if (setting("DESKTOP") === "1") void manager.fetchHelpers();
 
