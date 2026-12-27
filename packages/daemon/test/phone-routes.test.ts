@@ -174,6 +174,14 @@ describe("what a phone is shown", () => {
       expect(live(unknown)).toEqual(unknown);
     });
 
+    it("gets a plan whole, also when its number was the number of another step before", () => {
+      const live = phoneEvents();
+      const plan = { type: "tool.call", id: "t1", name: "Plan", kind: "switch_mode", input: { plan: "1. Look" } };
+      const [, call, end] = events({ type: "tool.call", id: "t1", name: "Terminal", kind: "execute", input: {} }, plan, { type: "tool.update", id: "t1", status: "ok", output: text("1. Look") }).map((each) => [each, live(each)]);
+      expect(call![1]).toEqual(call![0]);
+      expect(end![1]).toEqual(end![0]);
+    });
+
     it("gets a step of no known kind as before, because it can be a plan", () => {
       const [call, , end] = events({ type: "tool.call", id: "t1", name: "Plan", kind: "other" }, { type: "tool.update", id: "t1", status: "running" }, { type: "tool.update", id: "t1", status: "ok", output: text("1. Look") });
       const live = phoneEvents();

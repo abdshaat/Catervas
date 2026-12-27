@@ -123,7 +123,10 @@ export function phoneEvents(): (stored: StoredEvent) => StoredEvent {
     if (event.type === "turn.end") known.delete(sessionId);
     if (event.type !== "tool.call" && event.type !== "tool.update") return phoneEvent(stored);
     const calls = known.get(sessionId) ?? new Set();
-    if (event.type === "tool.call" && !usesText(event.name, event.kind)) known.set(sessionId, calls.add(event.id));
+    if (event.type === "tool.call") {
+      if (usesText(event.name, event.kind)) calls.delete(event.id);
+      else known.set(sessionId, calls.add(event.id));
+    }
     if (event.type === "tool.update" && event.name !== undefined && writesNotion(event.name)) calls.delete(event.id);
     if (!calls.has(event.id)) return phoneEvent(stored);
     const { input: _input, output: _output, ...shown } = event as typeof event & { output?: unknown };
