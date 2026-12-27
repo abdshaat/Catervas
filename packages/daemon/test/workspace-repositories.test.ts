@@ -148,6 +148,16 @@ describe("choosing a workspace's repositories", () => {
     expect((await repositoriesOf(space.id)).repositories.map((each) => each.status)).toEqual(["connected", "connected"]);
   });
 
+  it("does not call a repository missing when GitHub was only asked too often", async () => {
+    github.setRepositories("hurried", [{ fullName: "hurried/billing", private: false }]);
+    const { space } = await workspaceAs("hurried");
+    github.askedTooOften = true;
+    const answer = await connect(space.id, ["hurried/billing"]).finally(() => (github.askedTooOften = false));
+    expect(answer.repositories).toEqual([
+      { fullName: "hurried/billing", status: "failed", reason: "GitHub did not answer about it. Try again in a moment." },
+    ]);
+  });
+
   it("hands git the sign-in only for a connected repository", async () => {
     const { space, agent } = await workspaceAs("guarded-space");
     await connect(space.id, ["guarded-space/billing"]);
@@ -386,6 +396,12 @@ describe("reading the repository from what git gives its helper", () => {
     expect(repositoryFromPath("catervas/my.site.git")).toBe("catervas/my.site");
     expect(repositoryFromPath("")).toBeNull();
     expect(repositoryFromPath("catervas")).toBeNull();
+  });
+
+  it("names no repository for an address that goes up, because git then asks for another one", () => {
+    for (const up of ["..", "%2e%2E", ".%2e"]) expect(repositoryFromPath(`catervas/billing.git/${up}/${up}/client/secret.git`)).toBeNull();
+    expect(repositoryFromPath("catervas/billing/..")).toBeNull();
+    expect(repositoryFromPath("catervas/a..b.git")).toBe("catervas/a..b");
   });
 });
 

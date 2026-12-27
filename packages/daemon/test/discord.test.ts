@@ -550,6 +550,25 @@ describe("across a restart of Catervas", () => {
     expect(discord.threads("phone-work")).toHaveLength(3);
   });
 
+  // A computer often has no network yet when Catervas starts. Discord then stayed off until the next start.
+  it("connects by itself when Discord could not be reached while Catervas started", async () => {
+    const status = () => client.call<DiscordStatus>("GET", "/api/discord");
+    await client.daemon.close();
+    discord.refusal = "Discord could not be reached: fetch failed";
+    client = await start();
+    await expect.poll(status).toMatchObject({ state: "connecting", problem: expect.stringContaining("tries again by itself") });
+    discord.refusal = null;
+    await expect.poll(status, { timeout: 4000 }).toMatchObject({ state: "on", ownerName: "Name of owner", problem: null });
+  });
+
+  it("does not try again with a token that Discord refused", async () => {
+    await client.daemon.close();
+    discord.refusal = "Discord did not accept that token.";
+    client = await start();
+    await expect.poll(() => client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({ state: "off", problem: discord.refusal });
+    discord.refusal = null;
+  });
+
   it("stays disconnected after the bot is disconnected", async () => {
     const signIns = discord.signIns;
     expect(await client.call<DiscordStatus>("DELETE", "/api/discord")).toMatchObject({ state: "off" });

@@ -6,6 +6,9 @@
  * never sent again here: the service can hold it although it answered with an error, and it would then show twice.
  */
 
+/** How long to wait before the next try to reach Slack or Discord: longer each time, and at most a minute. */
+export const reachAgainAfter = (attempt: number): number => Math.min(1000 * 2 ** attempt, 60_000);
+
 /** How long to wait before each new try. After the last one the update is given up. */
 export const LAST_UPDATE_WAITS_MS = [1_000, 3_000, 9_000];
 
