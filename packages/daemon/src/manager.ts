@@ -1,4 +1,4 @@
-import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause } from "./thread-model.js";
+import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingModel } from "./thread-model.js";
 import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mail.js";
 import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
 import { conversationKey, type OldConversation } from "./storage.js";
@@ -5670,14 +5670,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     const harnessSessionId = opened.sessionId;
     let options = opened.options;
-    if (choices.model !== undefined && !modelKnown && Array.isArray(options)) {
-      const model = options.find((each) => each.category === "model" && each.choices.some((choice) => choice.value === choices.model));
-      if (model) {
-        const reply = (await client
-          .request("session.setOption", { sessionId: harnessSessionId, configId: model.id, value: choices.model })
-          .catch(() => null)) as { options?: HarnessOption[] } | null;
-        if (Array.isArray(reply?.options) && reply.options.length > 0) options = reply.options;
-      }
+    const initial = options?.find(isModelOption);
+    const requested = choices.model ?? startingModel(record.spec.harness.id, initial?.choices ?? []);
+    if (!modelKnown && requested !== undefined && initial?.choices.some(item => item.value === requested)) {
+      const reply = (await client
+        .request("session.setOption", { sessionId: harnessSessionId, configId: initial.id, value: requested })
+        .catch(() => null)) as { options?: HarnessOption[] } | null;
+      if (Array.isArray(reply?.options) && reply.options.length > 0) options = reply.options;
     }
     if (choices.effort !== undefined && !effortKnown && Array.isArray(options)) {
       const effort = options.find(
@@ -5712,8 +5711,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const key = model?.id ?? "model";
       // A job keeps its model when it goes to an agent whose program does not offer it. Its runs then open with that
       // agent's own model: nobody reads along to choose one, and a thread that waits for a choice takes no message.
-      const offered = choices.model !== undefined && (model?.choices.some((item) => item.value === choices.model) ?? false);
-      const wanted = (offered ? choices.model : undefined) ?? settings[key] ?? model?.value;
+      const offered = initial?.choices.some(item => item.value === requested) ?? model?.choices.some(item => item.value === requested);
+      const wanted = (offered ? requested : undefined) ?? settings[key] ?? model?.value;
       if (wanted) {
         this.store.setSessionChoice(agentId, id, key, wanted);
         const current = options?.find(isModelOption);

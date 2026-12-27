@@ -462,6 +462,8 @@ Every agent has the soul, for every agent program. An agent that already runs ta
 
 Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, after the agent opens its first conversation. The keys and plans come from each agent's Model center, so these options hold no key and no account. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
 
+New Claude Code threads start on **Opus 5.6**. New Codex threads start on **GPT-6.3-Astra**. If your account does not offer that model, Catervas keeps the usual choice. Existing threads and jobs that specify a model keep their choices.
+
 **Default (automatic)** lets the program choose a model. For Codex, this choice restores the model that Codex supplied when the thread opened or resumed. For a named model, Catervas asks the program to confirm your choice before each message.
 
 The reply shows the model identifier if the program supplies one. **Model unverified** means that Catervas has no such evidence. If the reply names a different model, Catervas pauses the next message. The previous reply can still count towards your usage.
