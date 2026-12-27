@@ -201,7 +201,7 @@ Under the box, choices say what you want the agent to do with your words:
 
 At first, Home shows two cards:
 
-- **Waiting on you** shows the first three questions that the workspace's agents wait on, each with its answers. So you can say yes or no without opening the agent. **See all** opens **Waiting on you** in the sidebar, which lists every one.
+- **Waiting on you** shows the first three questions that the workspace's agents wait on, each with its answers. So you can say yes or no without opening the agent. It also shows the threads that a restart stopped, each with **Go on**. **See all** opens **Waiting on you** in the sidebar, which lists every one.
 - **Recent** shows the five newest changes in the workspace, newest first: pages by their last change, and conversations by the last message. Each row shows when it changed. Press one to open it. **See all** opens the Artifacts place.
 
 The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. Five more cards are available there:
@@ -262,7 +262,7 @@ At the top of **Schedule**, the **Today** strip shows the day as a line from 00:
 
 Under the strip, the jobs stand in four groups:
 
-- **Needs you**: a job whose run asks you a question, a job whose last run failed, and a job that cannot run. Answer the question where it is. For a failed run, the row says which step failed and why, with **Open the run** and **Run again**.
+- **Needs you**: a job whose run asks you a question, a job whose last run failed or ended without a report from the agent, and a job that cannot run. Answer the question where it is. For a failed run, the row says which step failed and why, with **Open the run** and **Run again**.
 - **Running now**: a job with a run that goes on, with the step it is on, **Watch** to open the run's conversation, and **Stop this run**.
 - **Scheduled**: the other switched-on jobs, the soonest wake-up first.
 - **Switched off**: the jobs that are off. This group is folded until you open it.

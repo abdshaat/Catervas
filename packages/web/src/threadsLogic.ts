@@ -48,6 +48,14 @@ export function unsettledGroups(threads: readonly WorkspaceThread[]): ReasonGrou
   }).filter((group) => group.threads.length > 0);
 }
 
+/**
+ * The threads whose work a restart cut short and that wait for Go on, newest change first. The service decides which
+ * (`threadState` in core); Home and Waiting on you both read the mark `goOn` through this one function.
+ */
+export function stoppedThreads(threads: readonly WorkspaceThread[]): WorkspaceThread[] {
+  return threads.filter((thread) => !thread.state.settled && thread.state.goOn === true).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+}
+
 /** How many threads are not settled. */
 export function unsettledCount(threads: readonly WorkspaceThread[]): number {
   return threads.filter((thread) => !thread.state.settled).length;

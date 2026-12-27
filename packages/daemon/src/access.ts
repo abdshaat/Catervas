@@ -162,6 +162,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/sessions/:session/questions/:question": at("agent", "converse"),
   "POST /api/agents/:id/sessions/:session/requests/:request/close": at("agent", "converse"),
   "POST /api/agents/:id/sessions/:session/settle": at("agent", "converse"),
+  "POST /api/agents/:id/sessions/:session/go-on": at("agent", "converse"),
   "POST /api/agents/:id/start": at("agent", "run"),
   "POST /api/agents/:id/stop": at("agent", "run"),
   "POST /api/agents/:id/restart": at("agent", "run"),

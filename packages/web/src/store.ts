@@ -3221,6 +3221,13 @@ class Store {
     await this.changeThread(agentId, sessionId, route);
   }
 
+  /** Let the agent continue a thread that a restart cut short. The threads are read again, also after a refusal. */
+  async goOn(agentId: string, sessionId: string): Promise<void> {
+    await this.attempt(() => call("POST", `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/go-on`), "goOn");
+    const group = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
+    if (group) await this.loadThreads(group, true);
+  }
+
   /** What a workspace's agents spent on model use this month and the months before, where this Catervas counts it. */
   loadMonthSpending(groupId: string): Promise<WorkspaceSpending | undefined> {
     if (!this.state.offers.monthSpending) return Promise.resolve(undefined);

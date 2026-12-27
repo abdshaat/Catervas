@@ -9,8 +9,11 @@ import type { JobRunBrief, JobSummary } from "@catervas/daemon";
 /** How many bars a job row shows. The daemon sends at most as many runs (RECENT_RUNS). */
 export const BARS = 10;
 
-/** What a job needs from the person, if anything: a question to answer, a failed run to look at, or a fault to fix. */
-export type Need = "question" | "failed" | "broken";
+/**
+ * What a job needs from the person, if anything: a question to answer, a failed run to look at, a run whose agent did
+ * not report how it went, or a fault to fix.
+ */
+export type Need = "question" | "failed" | "no-report" | "broken";
 
 export interface ScheduleGroups {
   needs: { job: JobSummary; need: Need }[];
@@ -33,6 +36,7 @@ export function needOf(job: JobSummary): Need | null {
   // Only a run that truly failed asks for a look. A wake-up that was missed or skipped, or a run the person stopped,
   // reads as failed in `result` but needs nothing.
   if (newest && newest.state === "failed") return "failed";
+  if (newest?.noReport) return "no-report";
   return null;
 }
 

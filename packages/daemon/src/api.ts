@@ -1245,6 +1245,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
     return manager.settleThread(id, session);
   });
+  // The person lets the agent continue a thread whose work broke off when Catervas was closed.
+  routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/go-on", async (request) => {
+    const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
+    return manager.goOn(id, session);
+  });
 
   routes.get("/api/agents", async (request) => manager.list().filter((agent) => seesAgent(request, agent.id)));
 
@@ -1325,8 +1330,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.post<{ Params: Params }>("/api/agents/:id/start", async (request) =>
     manager.start(request.params.id),
   );
-  routes.post<{ Params: Params }>("/api/agents/:id/stop", async (request) =>
-    manager.stop(request.params.id),
+  // `closing`: Catervas itself is being closed (scripts/stop.sh, the desktop app), so work that breaks off waits for the person.
+  routes.post<{ Params: Params; Body: { closing?: boolean } | null }>("/api/agents/:id/stop", async (request) =>
+    manager.stop(request.params.id, request.body?.closing === true),
   );
   routes.post<{ Params: Params }>("/api/agents/:id/restart", async (request) =>
     manager.restart(request.params.id),

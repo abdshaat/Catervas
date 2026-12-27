@@ -26,7 +26,8 @@ if [ -f "$home/daemon.json" ] && [ -f "$home/auth.json" ] && [ -f packages/cli/d
       const agents = await (await fetch(base, { headers })).json();
       for (const agent of agents) {
         if (agent.state !== "running") continue;
-        await fetch(`${base}/${agent.id}/stop`, { method: "POST", headers });
+        // "closing": work that breaks off now waits under Needs you after the next start.
+        await fetch(`${base}/${agent.id}/stop`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ closing: true }) });
         console.log(`  stopped ${agent.name}`);
       }
     } catch {

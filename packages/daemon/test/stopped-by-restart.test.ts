@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { StoredEvent, ThreadState } from "@catervas/core";
-import { carryOnAfterStopMessage } from "../src/manager.js";
+import { carryOnAfterStopMessage, carryOnQuestionMessage, carryOnWaitingMessage } from "../src/manager.js";
+import type { Store } from "../src/store.js";
 import type { AgentView, GroupView, JobSummary } from "../src/index.js";
 import { Client, boot, reply, sleep, tempHome } from "./helpers.js";
 
@@ -136,6 +137,34 @@ describe("closing Catervas in the middle of work", () => {
     await client.call("POST", `/api/agents/${agent.id}/stop`);
     await closeAndStart();
     expect(await stateOf(stopped)).toMatchObject({ reason: "idle" });
+  });
+
+  it("leaves a thread to the person whose reply had ended while a command it started still ran", async () => {
+    const session = await client.newSession(agent.id);
+    expect(await client.ask(agent.id, session.id, "background 60000")).toMatch(/^started /);
+    await closeAndStart();
+    expect(await stateOf(session.id)).toEqual(STOPPED);
+    await client.call("POST", `/api/agents/${agent.id}/sessions/${session.id}/go-on`);
+    expect((await told(session.id)).at(-1)).toBe(carryOnWaitingMessage("asked"));
+  });
+
+  it("leaves a thread to the person when a restart of the service alone closed a question of Catervas itself", async () => {
+    await client.createAgent({ name: "other", groupId: shop.id });
+    // The agent counts as one in a container for a moment, so that Catervas asks before it hands work over.
+    const { store } = client.daemon.manager as unknown as { store: Store };
+    const { spec } = store.getAgent(agent.id)!;
+    const session = await client.newSession(agent.id);
+    store.updateSpec({ ...spec, runtime: { ...spec.runtime, type: "docker" } });
+    expect(await client.ask(agent.id, session.id, `workspace-tool hand_to_agent ${JSON.stringify({ agent: "other", request: "Read the letters" })}`)).toMatch(/the person is asked first/);
+    store.updateSpec(spec);
+    expect(await stateOf(session.id)).toEqual({ settled: false, reason: "needs-you", detail: null });
+
+    await client.daemon.close();
+    client = await boot(home);
+    expect((await client.agent(agent.id)).state).toBe("running");
+    expect(await stateOf(session.id)).toEqual(STOPPED);
+    await client.call("POST", `/api/agents/${agent.id}/sessions/${session.id}/go-on`);
+    expect((await told(session.id)).at(-1)).toBe(carryOnQuestionMessage());
   });
 
   it("repeats the step of a job's run that was cut short, and does not mark its thread", async () => {
