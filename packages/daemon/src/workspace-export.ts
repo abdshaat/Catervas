@@ -117,7 +117,7 @@ export async function exportSourceOf(parts: ExportParts, groupId: string, name: 
     versions.reverse();
     pages.push({ id: item.id, name: item.name, path: item.path ?? item.name, emoji: item.emoji ?? null, parentId: item.parentId ?? null, markdown, versions });
   }
-  if (!store.listGroups().some((group) => group.spec.id === groupId)) throw new CatervasError(404, "This workspace was deleted while its export was made.");
+  if (!store.getGroup(groupId)) throw new CatervasError(404, "This workspace was deleted while its export was made.");
   const threads = parts.threads(groupId);
   const jobs = store
     .listJobs()

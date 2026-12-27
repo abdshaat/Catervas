@@ -8,6 +8,7 @@ import {
   type PersonRecord,
   type Role,
 } from "@catervas/core";
+import { checkedOnce } from "./checked-once.js";
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
 import type { SqlDatabase } from "./sql.js";
@@ -15,6 +16,8 @@ import type { GitHubAccount } from "./github.js";
 import type {
   HarnessAccount,
 } from "./store.js";
+
+const readSpec = checkedOnce((value) => GroupSpec.parse(value));
 
 /**
  * Account data: what belongs to the person and lists their workspaces, rather than to one workspace or one
@@ -99,10 +102,13 @@ export class AccountData {
       spec: string;
       created_at: number;
     }[];
-    return rows.map((row) => ({
-      spec: GroupSpec.parse(JSON.parse(row.spec)),
-      createdAt: row.created_at,
-    }));
+    return rows.map((row) => ({ spec: readSpec(row.spec), createdAt: row.created_at }));
+  }
+
+  /** One group by its id, or null when there is none. */
+  getGroup(id: string): { spec: GroupSpec; createdAt: number } | null {
+    const row = this.db.prepare(`SELECT spec, created_at FROM groups WHERE id = ?`).get(id) as { spec: string; created_at: number } | undefined;
+    return row ? { spec: readSpec(row.spec), createdAt: row.created_at } : null;
   }
 
   /** Save a group, new or changed. Whoever owns a new one is its first Owner. */

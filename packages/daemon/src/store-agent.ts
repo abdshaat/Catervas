@@ -11,6 +11,7 @@ import {
   type StoredEvent,
   type ThreadRequest,
 } from "@catervas/core";
+import { checkedOnce } from "./checked-once.js";
 import type { SqlDatabase } from "./sql.js";
 import { KEEP_CHARS, shortenValue } from "./history-trim.js";
 import type { SessionRemote } from "./remote.js";
@@ -29,19 +30,7 @@ const AGENTS_WITH_STOPS = `SELECT agents.*, agent_stops.stopped_by AS stopped_by
   FROM agents LEFT JOIN agent_stops ON agent_stops.agent_id = agents.id
   LEFT JOIN agent_counters ON agent_counters.agent_id = agents.id`;
 
-/**
- * An agent is read many times for each message, and checking its setup took most of that time. A setup that was
- * checked before is only read, and each reader still gets a copy of its own.
- */
-const checkedSpecs = new Map<string, string>();
-function readSpec(text: string): AgentSpec {
-  const checked = checkedSpecs.get(text);
-  if (checked !== undefined) return JSON.parse(checked) as AgentSpec;
-  const spec = AgentSpec.parse(JSON.parse(text));
-  if (checkedSpecs.size >= 200) checkedSpecs.delete(checkedSpecs.keys().next().value!);
-  checkedSpecs.set(text, JSON.stringify(spec));
-  return spec;
-}
+const readSpec = checkedOnce((value) => AgentSpec.parse(value));
 
 function toAgent(row: AgentRow): AgentRecord {
   return {
@@ -220,6 +209,13 @@ export class AgentData {
     return (this.db.prepare(`${AGENTS_WITH_STOPS} ORDER BY created_at`).all() as AgentRow[]).map(
       toAgent,
     );
+  }
+
+  /** The agents of one workspace, as `listAgents` orders them. Only a setup that holds the workspace's id is read. */
+  agentsIn(groupId: string): AgentRecord[] {
+    return (this.db.prepare(`${AGENTS_WITH_STOPS} WHERE instr(agents.spec, ?) > 0 ORDER BY created_at`).all(groupId) as AgentRow[])
+      .map(toAgent)
+      .filter((record) => record.spec.group?.groupId === groupId);
   }
 
   deleteAgent(id: string): void {
