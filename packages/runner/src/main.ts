@@ -353,6 +353,7 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
         frame.params.settings ?? {},
         frame.params.conversation,
         Array.isArray(frame.params.force) ? frame.params.force : [],
+        frame.params.titled === true,
       );
     }
     case "session.prompt": {

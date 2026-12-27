@@ -1153,7 +1153,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const session = this.store.getSession(agentId, sessionId);
     const title = shortTitle(event.title);
     // A harness that has no title of its own yet repeats the first message, which Catervas already shows.
-    if (!session || title === "" || title === session.title) return false;
+    if (!session || title === "" || title === session.title || event.title === session.title) return false;
     // A conversation opened by a job's run keeps the name the run gave it: the job, the date and the pass.
     if (this.store.runSessions(agentId).has(sessionId)) return false;
     this.store.setSessionTitle(agentId, sessionId, title);
@@ -5742,7 +5742,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!this.liveState(agentId).canResume) {
         throw new CatervasError(409, "This conversation ended when the agent was stopped. Start a new one.");
       }
-      let loaded: { options?: HarnessOption[] };
+      let loaded: { options?: HarnessOption[]; ownTitle?: boolean };
       try {
         loaded = await this.threadRest.open(() => client.request(
           "session.load",
@@ -5752,6 +5752,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             // The key and model in use now are given even where the harness does not list them.
             ...(this.modelInUse.get(agentId)?.reopen && { force: Object.keys(this.modelInUse.get(agentId)!.reopen!) }),
             conversation: session.id,
+            ...(this.store.hasOwnTitle(agentId, session.id) && { titled: true }),
           },
           this.loadTimeoutMs,
         ));
@@ -5781,6 +5782,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.store.setSessionEpoch(agentId, session.id, record.epoch);
       this.liveState(agentId).sessions.set(session.harnessSessionId, session.id);
       this.liveState(agentId).awake.set(session.id, Date.now());
+      // Noted with the title that is shown, so that a load still renames no thread.
+      const shown = this.store.getSession(agentId, session.id)?.title;
+      if (loaded.ownTitle === true && shown && !this.store.hasOwnTitle(agentId, session.id)) {
+        this.append(agentId, session.id, { type: "title.update", title: shown, own: true });
+      }
       this.changed(agentId);
       return { ...session, epoch: record.epoch };
     })();
