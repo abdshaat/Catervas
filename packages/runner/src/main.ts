@@ -231,6 +231,7 @@ const connectors = new ConnectorHost({
   env: launch.env,
   cwd: launch.cwd,
   logFile: path.join(launch.logDir, "connectors.log"),
+  memory: path.join(path.dirname(launch.journal), "connectors.json"),
   ...(launch.harnessId === "claude-code" && { programs: (taken: string[]) => claudePrograms(launch.env, launch.cwd, taken) }),
   onStart: (pid) => firstToGo(pid, 600),
 });

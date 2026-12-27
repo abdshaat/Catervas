@@ -47,6 +47,8 @@ export interface NoticeHost {
   agent(agentId: string): AgentRecord | null;
   /** The agents of a workspace, oldest first. */
   members(groupId: string): AgentSpec[];
+  /** Every agent, oldest first. */
+  agents(): AgentSpec[];
   /** Start the agent if it is not running. Resolves once it is. */
   start(agentId: string): Promise<unknown>;
   /** Resolves once nothing is starting or stopping the agent, so that its state can be trusted. */
@@ -262,9 +264,13 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
 
   /** The workspace's goal and how it stands. */
   goal(groupId: string): GoalView {
-    const group = this.group(groupId);
+    return this.standing(this.group(groupId), this.host.members(groupId));
+  }
+
+  private standing(group: GroupSpec, members: AgentSpec[]): GoalView {
+    const groupId = group.id;
     const state = this.store.teamState(groupId);
-    const agent = chatAgentOf(this.host.members(groupId));
+    const agent = chatAgentOf(members);
     return {
       groupId,
       text: group.goal.text,
@@ -279,7 +285,10 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
 
   /** Every workspace's goal. */
   goals(): GoalView[] {
-    return this.host.groups().map((group) => this.goal(group.id));
+    // All agents are read once, and not once for each workspace.
+    const members = new Map(this.host.groups().map((group) => [group.id, { group, agents: [] as AgentSpec[] }]));
+    for (const agent of this.host.agents()) if (agent.group) members.get(agent.group.groupId)?.agents.push(agent);
+    return [...members.values()].map(({ group, agents }) => this.standing(group, agents));
   }
 
   /** Tell open dashboards how the goal stands, after something changed, such as which agent is in the workspace. */
