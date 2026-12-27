@@ -49,6 +49,49 @@ describe("the text of a page, kept in memory", () => {
     }
   });
 
+  it("is unpacked once for the pages that hold none of the words, too", () => {
+    const id = make("Garden", "Water the plants on Monday.");
+    expect(names("nothingholdsthis")).toEqual([]);
+    const read = vi.spyOn(store.pages, "storedTextIn");
+    try {
+      expect(names("neitherthis")).toEqual([]);
+      expect(names("norperhapsthis")).toEqual([]);
+      expect(read).not.toHaveBeenCalled();
+      // Only the page that changed is read again.
+      items.editPage(group, id, "Monday", "Tuesday", "agent");
+      expect(names("orthat")).toEqual([]);
+      expect(read.mock.calls.every(([, pages]) => pages.length === 1 && pages[0] === id)).toBe(true);
+    } finally {
+      read.mockRestore();
+    }
+    expect(names("tuesday")).toEqual(["Garden"]);
+    expect(names("monday")).toEqual([]);
+  });
+
+  it("is never kept for blocks it was not made of, when a page is saved in the middle of a search", () => {
+    const id = make("Middle", "The earlytext is here.");
+    const search = items.searchSteps(group, "wordofnopage");
+    search.next();
+    items.writePage(group, id, "The latetext is here.", "agent");
+    while (!search.next().done);
+    // The page goes back to the blocks that the search began with.
+    items.writePage(group, id, "The earlytext is here.", "agent");
+    expect(names("earlytext")).toEqual(["Middle"]);
+    expect(names("latetext")).toEqual([]);
+  });
+
+  it("still finds everything when there is no place to keep more", () => {
+    const before = store.pages.keptStoredText;
+    store.pages.keptStoredText = 0;
+    try {
+      make("Roof", "The ladder is in the shed.");
+      expect(names("nowhereatall")).toEqual([]);
+      expect(names("ladder")).toEqual(["Roof"]);
+    } finally {
+      store.pages.keptStoredText = before;
+    }
+  });
+
   it("follows every change of the page: an edit and a page emptied", () => {
     const id = make("Prices", "The oldword price is 10.");
     expect(names("oldword")).toEqual(["Prices"]);

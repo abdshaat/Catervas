@@ -39,6 +39,12 @@ export const SITTING_MS = 10 * 60 * 1000;
  */
 export const KEPT_MARKDOWN = 12_000_000;
 
+/**
+ * The most characters of pages' stored text kept in memory for searches, of the pages that held none of the words.
+ * Unpacking the blocks of every such page was most of the time of a search.
+ */
+export const KEPT_STORED_TEXT = 16_000_000;
+
 /** From this length on, an agent's change of one passage reads and stores only what is around it (page-part.ts). */
 const PART_FROM = 8_000;
 /** How many pages, and how many characters of them, are kept ready for the next such change. */
@@ -256,12 +262,11 @@ export class PageStore {
 
   /**
    * A page's Markdown as it is now. It is kept until the page's blocks are others: the key comes from the stored blocks
-   * themselves, so a save, a save that was undone and a repair of the data all count.
+   * themselves, so a save and a save that was undone both count.
    */
-  markdown(pageId: string, known?: string): string {
+  markdown(pageId: string): string {
     const had = this.kept.get(pageId);
-    // A key that the caller read before can be old by now, so new Markdown always gets the key of the blocks it is made of.
-    const key = known !== undefined && had?.key === known ? known : (this.blockKeys({ pageId }).get(pageId) ?? "");
+    const key = this.blockKey(pageId);
     const markdown = had?.key === key ? had.markdown : blocksToMarkdown(this.blocks(pageId));
     this.keepMarkdown(pageId, key, markdown);
     return markdown;
@@ -270,6 +275,8 @@ export class PageStore {
   private keepMarkdown(pageId: string, key: string, markdown: string): void {
     this.keptCharacters -= this.kept.get(pageId)?.markdown.length ?? 0;
     this.kept.delete(pageId);
+    // A search looks through kept Markdown, so the page's stored text is not needed beside it.
+    this.forgetStoredText(pageId);
     this.kept.set(pageId, { key, markdown });
     this.keptCharacters += markdown.length;
     for (const [id, oldest] of this.kept) {
@@ -279,27 +286,61 @@ export class PageStore {
     }
   }
 
-  /** Whether the Markdown of a page is kept for these blocks, so that reading it costs nothing. */
-  keepsMarkdown(pageId: string, key: string): boolean {
-    return this.kept.get(pageId)?.key === key;
+  /** Whether the Markdown of a page as it is now is kept, so that reading it costs nothing. */
+  keepsMarkdown(pageId: string): boolean {
+    return this.kept.get(pageId)?.key === this.blockKey(pageId);
   }
 
-  /** For one page, or for each page of a workspace that has blocks, a key that is another one when its blocks are others. */
-  blockKeys(of: { pageId: string } | { groupId: string }): Map<string, string> {
-    const read = `SELECT page_id, parent_id, hash FROM page_blocks`;
-    const rows = (
-      "pageId" in of
-        ? this.db.prepare(`${read} WHERE page_id = ? ORDER BY position`).all(of.pageId)
-        : this.db.prepare(`${read} WHERE page_id IN (SELECT id FROM workspace_items WHERE group_id = ?) ORDER BY page_id, position`).all(of.groupId)
-    ) as { page_id: string; parent_id: string | null; hash: string }[];
-    const lists = new Map<string, string[]>();
-    for (const row of rows) {
-      const list = lists.get(row.page_id);
-      const entry = `${row.parent_id ?? ""}:${row.hash}`;
-      if (list) list.push(entry);
-      else lists.set(row.page_id, [entry]);
+  /** The stored text of pages that searches looked through, each with the key of its blocks. */
+  private readonly storedTexts = new Map<string, { key: string; text: string }>();
+  private storedCharacters = 0;
+  /** A test sets it lower. */
+  keptStoredText = KEPT_STORED_TEXT;
+
+  private forgetStoredText(pageId: string): void {
+    this.storedCharacters -= this.storedTexts.get(pageId)?.text.length ?? 0;
+    this.storedTexts.delete(pageId);
+  }
+
+  /** One page's stored text, as `storedTextIn` gives it, kept until the page's blocks are others. */
+  storedText(groupId: string, pageId: string): string {
+    const key = this.blockKey(pageId);
+    const had = this.storedTexts.get(pageId);
+    if (had?.key === key) return had.text;
+    this.forgetStoredText(pageId);
+    const text = this.storedTextIn(groupId, [pageId]).get(pageId) ?? "";
+    // When there is no place left, those that are kept stay. A search goes through the pages in the same order each
+    // time, so with the oldest removed for the newest, no page would be there when the next search asks for it.
+    if (this.storedCharacters + text.length <= this.keptStoredText) {
+      this.storedTexts.set(pageId, { key, text });
+      this.storedCharacters += text.length;
     }
-    return new Map([...lists].map(([id, list]) => [id, blocksKey(list)]));
+    return text;
+  }
+
+  /** The key of each page's blocks as they are now, from its first read until its blocks are written again. */
+  private readonly keys = new Map<string, string>();
+  /** The pages whose blocks were written in the work that runs now, which can still be undone. */
+  private readonly changing = new Set<string>();
+
+  /**
+   * Say it before each write to a page's blocks. A change to the database that is undone is undone before the work that
+   * runs now ends, so until then the page's key is read each time and not kept.
+   */
+  private blocksChange(pageId: string): void {
+    this.keys.delete(pageId);
+    if (this.changing.size === 0) queueMicrotask(() => this.changing.clear());
+    this.changing.add(pageId);
+  }
+
+  /** A key that is another one when the blocks of the page are others. */
+  private blockKey(pageId: string): string {
+    const had = this.keys.get(pageId);
+    if (had !== undefined) return had;
+    const rows = this.db.prepare(`SELECT parent_id, hash FROM page_blocks WHERE page_id = ? ORDER BY position`).all(pageId) as Pick<BlockRow, "parent_id" | "hash">[];
+    const key = blocksKey(rows.map((row) => `${row.parent_id ?? ""}:${row.hash}`));
+    if (!this.changing.has(pageId)) this.keys.set(pageId, key);
+    return key;
   }
 
   /**
@@ -395,6 +436,7 @@ export class PageStore {
       }
     };
     walk(blocks, null, 0);
+    this.blocksChange(pageId);
     this.db.prepare(`DELETE FROM page_blocks WHERE page_id = ?`).run(pageId);
     const insert = this.db.prepare(`INSERT INTO page_blocks (id, page_id, parent_id, position, kind, hash) VALUES (?, ?, ?, ?, ?, ?)`);
     for (const row of rows) insert.run(`${pageId}/${row.id}`, pageId, row.parent_id === null ? null : `${pageId}/${row.parent_id}`, row.position, row.kind, row.hash);
@@ -457,6 +499,7 @@ export class PageStore {
    */
   savePart(pageId: string, plan: PartChange, name: string, by: string, now = Date.now()): void {
     const group = this.groupOf(pageId);
+    this.blocksChange(pageId);
     this.db.prepare(`DELETE FROM page_blocks WHERE page_id = ? AND position >= ? AND position < ?`).run(pageId, plan.at, plan.at + plan.remove);
     const moved = plan.add.length - plan.remove;
     if (moved !== 0) this.db.prepare(`UPDATE page_blocks SET position = position + ? WHERE page_id = ? AND position >= ?`).run(moved, pageId, plan.at + plan.remove);

@@ -1514,10 +1514,8 @@ export class WorkspaceItems extends EventEmitter<{
     // A page whose name and stored text hold none of the words is never turned into Markdown at all.
     const words = searchWords(query);
     if (!words.length) return { words, found: [] };
-    const holds = (text: string) => words.some((word) => text.toLowerCase().includes(word));
-    // A page whose Markdown is kept is looked through as it is, which costs less than reading its stored text.
-    const keys = this.store.pages.blockKeys({ groupId });
-    const isKept = (id: string) => this.store.pages.keepsMarkdown(id, keys.get(id) ?? "");
+    const holdsLower = (text: string) => words.some((word) => text.includes(word));
+    const holds = (text: string) => holdsLower(text.toLowerCase());
     const sheets = new Set<string>();
     const systems = new Set<string>();
     const { pages: store, sheets: sheetStore } = this.store;
@@ -1536,8 +1534,9 @@ export class WorkspaceItems extends EventEmitter<{
           sheets.add(id);
           yield { id, name, path, markdown };
         } else if (record.kind === "page") {
-          if (!isKept(id) && !holds(path) && !holds(store.storedTextIn(groupId, [id]).get(id) ?? "")) continue;
-          const markdown = ifAny(id, () => store.markdown(id, keys.get(id) ?? ""));
+          // A page whose Markdown is kept is looked through as it is, which costs less than its stored text.
+          if (!store.keepsMarkdown(id) && !holds(path) && !holdsLower(store.storedText(groupId, id))) continue;
+          const markdown = ifAny(id, () => store.markdown(id));
           if (markdown !== null) yield { id, name, path, markdown };
         }
       }
