@@ -4,6 +4,7 @@ import { isMailToolName, operation, provider, type Provider } from "./mail-provi
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
 import { listMark, requestIsOpen } from "@catervas/core";
+import { ChatMessageReader, firstWords, holdsWords, type ChatMark } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
@@ -211,6 +212,8 @@ const PULL_REQUEST_FRESH_MS = 60_000;
  */
 const HISTORY_TURNS = 10;
 const HISTORY_EVENTS = 1_500;
+/** How many events the message tree reads before it lets other work go on. */
+const MARK_EVENTS = 2_000;
 
 /** A conversation's title as the list shows it: one line, at most 80 characters. */
 function shortTitle(text: string): string {
@@ -1328,9 +1331,29 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * `before`. The dashboard shows these first and asks for earlier ones only
    * when the reader goes up, so opening a long conversation stays quick.
    */
-  history(agentId: string, sessionId: string, before: number | null): { events: StoredEvent[]; more: boolean } {
+  history(agentId: string, sessionId: string, before: number | null, reach: number | null = null): { events: StoredEvent[]; more: boolean } {
     this.record(agentId);
-    return this.store.historyBefore(agentId, sessionId, before, HISTORY_TURNS, HISTORY_EVENTS);
+    return this.store.historyBefore(agentId, sessionId, before, HISTORY_TURNS, HISTORY_EVENTS, reach);
+  }
+
+  /**
+   * The messages of one conversation before event number `before`, for the message tree: each with its place, writer
+   * and first words. With `words`, only the messages that hold them. A long conversation is read in parts, so that
+   * other work goes on between them.
+   */
+  async marks(agentId: string, sessionId: string, before: number | null, words: string | null): Promise<ChatMark[]> {
+    this.record(agentId);
+    const reader = new ChatMessageReader();
+    let after = 0;
+    for (;;) {
+      const part = this.store.messageEvents(agentId, sessionId, after, before ?? Number.MAX_SAFE_INTEGER, MARK_EVENTS);
+      for (const stored of part) reader.add(stored);
+      if (part.length < MARK_EVENTS) break;
+      after = part[part.length - 1]!.seq;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const found = words === null ? reader.messages : reader.messages.filter((message) => holdsWords(message.text, words));
+    return found.map(({ text, ...message }) => ({ ...message, words: firstWords(text) }));
   }
 
   /**

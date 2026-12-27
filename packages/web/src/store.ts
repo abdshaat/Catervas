@@ -74,6 +74,7 @@ import type {
 } from "@catervas/daemon";
 import type { GlobalSection } from "./globalSettingsLogic";
 import { ArrivedEvents, type ArrivedEvent } from "./arrivedEvents";
+import type { ChatMark } from "@catervas/core";
 import { historyKey, mergeEvents, type HistoryPart, type HistoryState } from "./history";
 import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
@@ -1213,7 +1214,27 @@ class Store {
     await this.fetchHistory(agentId, sessionId, held.oldest);
   }
 
-  private async fetchHistory(agentId: string, sessionId: string, before: number | null): Promise<void> {
+  /** Fetch in one part everything from the message at `from` to the earliest turn held. The message tree asks for it. */
+  async loadBack(agentId: string, sessionId: string, from: number): Promise<void> {
+    const held = this.state.history[historyKey(agentId, sessionId)];
+    if (!held || held.loading || !held.more || held.oldest === null || from >= held.oldest) return;
+    await this.fetchHistory(agentId, sessionId, held.oldest, from);
+  }
+
+  /**
+   * The messages of a conversation before event number `before`, or those of them that hold `words`, for the message
+   * tree. Null when they could not be fetched: the tree then shows what the dashboard holds, and says nothing.
+   */
+  async chatMarks(agentId: string, sessionId: string, before: number, words?: string): Promise<ChatMark[] | null> {
+    try {
+      const query = `?before=${before}${words === undefined ? "" : `&words=${encodeURIComponent(words)}`}`;
+      return (await call<{ marks: ChatMark[] }>("GET", `/api/agents/${agentId}/sessions/${sessionId}/marks${query}`)).marks;
+    } catch {
+      return null;
+    }
+  }
+
+  private async fetchHistory(agentId: string, sessionId: string, before: number | null, reach?: number): Promise<void> {
     const key = historyKey(agentId, sessionId);
     const held = this.state.history[key];
     this.set({
@@ -1222,7 +1243,7 @@ class Store {
     const part = await this.attempt(() =>
       call<HistoryPart>(
         "GET",
-        `/api/agents/${agentId}/sessions/${sessionId}/history${before === null ? "" : `?before=${before}`}`,
+        `/api/agents/${agentId}/sessions/${sessionId}/history${before === null ? "" : `?before=${before}`}${reach === undefined ? "" : `&from=${reach}`}`,
       ),
     );
     // The conversation may have been deleted while its history was on the way.

@@ -236,7 +236,8 @@ const Subscribe = z.object({
   after: z.number().int().min(0).optional(),
 });
 const ProjectFileQuery = z.object({ path: z.string(), download: z.string().optional() });
-const HistoryQuery = z.object({ before: z.coerce.number().int().min(1).optional() });
+const HistoryQuery = z.object({ before: z.coerce.number().int().min(1).optional(), from: z.coerce.number().int().min(1).optional() });
+const MarksQuery = z.object({ before: z.coerce.number().int().min(1).optional(), words: z.string().max(200).optional() });
 
 /** The cookies a browser sent, by name. */
 function cookies(header: string | undefined): Record<string, string> {
@@ -1499,7 +1500,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // at a time, and never through the live stream.
   routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/history", async (request) => {
     const query = HistoryQuery.parse(request.query);
-    return manager.history(request.params.id, request.params.session!, query.before ?? null);
+    return manager.history(request.params.id, request.params.session!, query.before ?? null, query.from ?? null);
+  });
+
+  // The messages of one conversation, or those that hold some words, for the message tree beside the chat.
+  routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/marks", async (request) => {
+    const query = MarksQuery.parse(request.query);
+    return { marks: await manager.marks(request.params.id, request.params.session!, query.before ?? null, query.words ?? null) };
   });
 
   // What one conversation made and used, over all of it, for the panel beside the chat.

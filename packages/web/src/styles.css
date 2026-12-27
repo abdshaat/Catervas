@@ -499,6 +499,11 @@ summary {
   .stagger > :nth-child(7) { animation-delay: 240ms; }
   .stagger > :nth-child(n + 8) { animation-delay: 280ms; }
 
+  /* The words of the search in a chat (MessageTree.tsx). */
+  ::highlight(chat-search) {
+    background: color-mix(in oklab, var(--color-focus) 35%, transparent);
+  }
+
   /*
    * Messages in a conversation rise into place as they arrive. Each message
    * keeps its place while words stream into it, so this plays once per message.

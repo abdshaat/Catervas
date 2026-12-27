@@ -125,6 +125,16 @@ Two buttons are beside the name of each file that the agent wrote:
 
 Catervas opens only files inside the agent's project folder. The same lines show in an [approval](#approvals), before the agent changes the file. They also show when you click a step in the checkpoints card of [the panel beside the chat](#the-panel-beside-the-chat).
 
+### Finding a message in a long chat
+
+A narrow column of short lines stands at the left edge of the chat, beside the list of threads. Each line is one message: one of yours, or one of the agent's replies. Your lines are a little longer. The line of the message on your screen is darker. The column covers the whole chat, also the messages that are not on the page yet.
+
+Point at a line to see who wrote the message and its first words. Press the line to go to that message. With the keyboard, press **Tab** to reach the column, then move with the arrow keys and press **Enter**. A long chat has more lines than fit, so the column scrolls by itself.
+
+To search the chat, press the search symbol at the top of the column and type. The lines of the messages that hold your words turn blue, and a count shows how many there are. Press **Enter** to go to the next one, and **Shift+Enter** to go to the one before. Press **Escape** to close the search. The search of your browser (**Ctrl+F**) stays as it was, and it reads only the messages on the page.
+
+The column shows for a chat with four messages or more. A screen as narrow as a phone does not show it. A browser that you connect from another device shows lines only for the messages that it has loaded.
+
 ### Finding a conversation
 
 The agent's conversations are in a menu above the chat, so the chat has the whole width of the page. The button at the top left names the open conversation. When no conversation is open, the button says **New conversation**. Press the button to see the list.
