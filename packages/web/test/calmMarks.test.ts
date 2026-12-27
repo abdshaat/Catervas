@@ -11,6 +11,7 @@ class Moves {
   constructor(
     public currentTime: number | null,
     private readonly iterations = Infinity,
+    readonly animationName = "side-beat",
   ) {}
   effect = { getTiming: () => ({ iterations: this.iterations }) };
   pause = vi.fn(() => {
@@ -69,6 +70,27 @@ describe("the marks that move without an end", () => {
     ends(entrance);
     expect(entrance.pause).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("leave Cato alone, who breathes without work for the page", () => {
+    const cato = new Moves(3_600, Infinity, "cato-breathe");
+    ends(cato);
+    expect(cato.pause).not.toHaveBeenCalled();
+  });
+
+  it("are all looked at before the first one moves, because each look after a move makes the browser work out the styles", () => {
+    const order: string[] = [];
+    const watched = [1, 2].map(() => {
+      const mark = new Moves(1_600);
+      let [state, time] = ["running", 1_600];
+      Object.defineProperty(mark, "playState", { get: () => (order.push("look"), state), set: (to) => (state = to) });
+      Object.defineProperty(mark, "currentTime", { get: () => time, set: (to) => (order.push("move"), (time = to)) });
+      return mark;
+    });
+    ends(...watched);
+    order.length = 0;
+    vi.advanceTimersByTime(100);
+    expect(order).toEqual(["look", "look", "move", "move"]);
   });
 
   it("are let go when their element goes, and the clock stops with the last one", () => {
