@@ -24,8 +24,12 @@ export class FakeGitHub {
     this.origin = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
   }
 
+  /** Sign-ins that are still open go on asking on connections that they keep, so close() alone can wait for ever. */
   stop(): Promise<void> {
-    return new Promise((resolve) => this.server.close(() => resolve()));
+    return new Promise((resolve) => {
+      this.server.close(() => resolve());
+      this.server.closeAllConnections();
+    });
   }
 
   /** The repositories each account reaches, when a test set them; otherwise "<login>/billing" and "<login>/docs". */
