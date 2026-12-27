@@ -155,6 +155,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/sessions/:session/cancel": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/history": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/marks": at("agent", "converse"),
+  "GET /api/agents/:id/messages/search": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/overview": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/file": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/usage": at("agent", "converse"),
@@ -302,6 +303,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   // The record of what the workspace's agents did, which anyone in the workspace may read.
   "GET /api/groups/:id/activity": at("group", "write"),
   "GET /api/groups/:id/threads": at("group", "write"),
+  "GET /api/groups/:id/messages/search": at("group", "write"),
   "GET /api/groups/:id/notices": at("group", "write"),
   "POST /api/groups/:id/notices/:notice/dismiss": at("group", "write"),
   // The Design System (design-system.ts): everyone in the workspace who may change its pages reads and changes its

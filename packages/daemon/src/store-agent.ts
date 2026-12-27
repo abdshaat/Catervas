@@ -820,6 +820,25 @@ export class AgentData {
     return rows.map(toEvent);
   }
 
+  /** The next texts of one conversation's messages after `after`, at most `limit` of them, for a search. */
+  saidEvents(agentId: string, sessionId: string, after: number, limit: number): StoredEvent[] {
+    const rows = this.db
+      .prepare(
+        `SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session_type
+         WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND seq > ? ORDER BY seq LIMIT ?`,
+      )
+      .all(agentId, sessionId, after, limit) as EventRow[];
+    return rows.map(toEvent);
+  }
+
+  /** The number of the newest text of a conversation's messages, or 0. */
+  newestMessage(agentId: string, sessionId: string): number {
+    const row = this.db
+      .prepare(`SELECT MAX(seq) AS seq FROM events INDEXED BY events_session_type WHERE agent_id = ? AND session_id = ? AND type = 'message.delta'`)
+      .get(agentId, sessionId) as { seq: number | null };
+    return row.seq ?? 0;
+  }
+
   /** Sessions whose latest turn started but never ended. */
   openTurns(agentId: string): string[] {
     const rows = this.db

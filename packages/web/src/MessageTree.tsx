@@ -31,6 +31,7 @@ export function MessageTree({
   items,
   more,
   scroller,
+  find,
   onGo,
 }: {
   agentId: string;
@@ -40,6 +41,8 @@ export function MessageTree({
   /** Whether the chat has turns before the items held. */
   more: boolean;
   scroller: RefObject<HTMLDivElement | null>;
+  /** Words that a search of the workspace found in this chat, and the message it opened. */
+  find: { words: string; key: number } | null;
   onGo: (key: number) => void;
 }) {
   const loaded = useMemo(() => itemMessages(items), [items]);
@@ -65,6 +68,13 @@ export function MessageTree({
   const [chosen, setChosen] = useState<number | null>(null);
   /** What Catervas found in the messages before those held, and for which words. */
   const [found, setFound] = useState<{ words: string; keys: number[] }>({ words: "", keys: [] });
+  useEffect(() => {
+    // A phone shows no column, and so no field.
+    if (!find || !shown || !window.matchMedia("(min-width: 768px)").matches) return;
+    setSearching(true);
+    setWords(find.words);
+    setChosen(find.key);
+  }, [find, shown]);
   const wanted = searching && plainWords(words) !== "" ? words : "";
   useEffect(() => {
     if (wanted === "" || !more) return;
