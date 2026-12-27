@@ -80,7 +80,8 @@ describe("catervas desktop", () => {
     second.tunnel.send({ type: "ping" });
     expect(await pong).toEqual({ type: "pong" });
 
-    // Asked to, it puts its own Catervas in the place of the one that runs, after a backup. It says that it is at work.
+    // Asked to, it puts its own Catervas in the place of the one that runs, and says that it is at work. It makes no
+    // backup: one holds the folders of all agents, 51 GB on one computer, and the window showed nothing else meanwhile.
     const answers: DesktopHello[] = [];
     const answer = new Promise<DesktopHello>((resolve) =>
       second.tunnel.on("message", (message) => {
@@ -93,7 +94,7 @@ describe("catervas desktop", () => {
     expect(answers[0]).toEqual({ type: "working", what: "backup" });
     second.tunnel.removeAllListeners("message");
     expect(pid()).not.toBe(before);
-    expect(fs.readdirSync(path.join(home, "backups")).length).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(home, "backups")) ? fs.readdirSync(path.join(home, "backups")) : []).toEqual([]);
 
     // When Catervas ends by itself, it starts again, and the app hears where.
     const again = second.next();

@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bringBack, confirmUpdate, keepBeforeUpdate, roomForUpdate, unprovenUpdate } from "../src/before-update.js";
 import { startDaemon, type Daemon } from "../src/index.js";
+import { LAYOUT } from "../src/store.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
 let home: string;
@@ -30,6 +31,12 @@ function write(words: string): void {
   file.prepare("INSERT INTO notes VALUES (?)").run(words);
   file.close();
 }
+/** Change how many steps the layout of the data has had. */
+function steps(count: number): void {
+  const file = new Database(db());
+  file.pragma(`user_version = ${count}`);
+  file.close();
+}
 function read(file = db()): string {
   const open = new Database(file, { readonly: true });
   try {
@@ -40,7 +47,7 @@ function read(file = db()): string {
 }
 
 describe("the copy before an update", () => {
-  it("is made when another version comes to the data, and not when the same one starts again", () => {
+  it("is made when the layout of the data has steps to come, and not when the same version starts again", () => {
     write("first");
     fs.writeFileSync(path.join(home, "vault.enc"), "keys");
     expect(keepBeforeUpdate(home, "0.2.0", 5)).toBe(true);
@@ -49,15 +56,63 @@ describe("the copy before an update", () => {
     // Only the person can read them.
     expect(fs.statSync(copy()).mode & 0o077).toBe(0);
     confirmUpdate(home, "0.2.0");
-    const layout = new Database(db());
-    layout.pragma("user_version = 5");
-    layout.close();
+    steps(5);
     write("second");
     expect(keepBeforeUpdate(home, "0.2.0", 5)).toBe(false);
     expect(read(copy())).toBe("first");
     // The same version with a new step for the data, as in a copy of the repository that follows development.
     expect(keepBeforeUpdate(home, "0.2.0", 6)).toBe(true);
     expect(read(copy())).toBe("second");
+  });
+
+  it("is not made for a new version that leaves the layout as it is, which can hold much data", () => {
+    write("before");
+    fs.writeFileSync(path.join(home, "vault.enc"), "keys");
+    keepBeforeUpdate(home, "0.1.0", 5);
+    steps(5);
+    confirmUpdate(home, "0.1.0");
+    expect(fs.existsSync(copy())).toBe(true);
+
+    write("work of 0.1.0");
+    const said: string[] = [];
+    expect(keepBeforeUpdate(home, "0.2.0", 5, { say: (line) => said.push(line) })).toBe(false);
+    expect(said).toEqual([]);
+    // The copy of the update before is older than that work, so nothing can bring it back any more.
+    expect(fs.readdirSync(home).filter((name) => name.includes("before-update"))).toEqual(["before-update.json"]);
+    // The update still has to prove itself, and each start of it counts.
+    expect(unprovenUpdate(home)).toMatchObject({ from: "0.1.0", to: "0.2.0", tries: 1 });
+    keepBeforeUpdate(home, "0.2.0", 5);
+    expect(unprovenUpdate(home)).toMatchObject({ from: "0.1.0", to: "0.2.0", tries: 2 });
+    // The earlier version goes on with the data as it is now.
+    write("work of 0.2.0");
+    expect(bringBack(home)).toBe(false);
+    expect(read()).toBe("work of 0.2.0");
+    expect(unprovenUpdate(home)).toBeNull();
+    expect(keepBeforeUpdate(home, "0.1.0", 5)).toBe(false);
+  });
+
+  it("is made when an earlier version comes to a layout that it does not know", () => {
+    write("work of 0.2.0");
+    keepBeforeUpdate(home, "0.2.0", 6);
+    steps(6);
+    confirmUpdate(home, "0.2.0");
+    write("newer work of 0.2.0");
+    expect(keepBeforeUpdate(home, "0.1.0", 5)).toBe(true);
+    expect(read(copy())).toBe("newer work of 0.2.0");
+  });
+
+  it("stays when a new version ended after it changed the layout, and starts again", () => {
+    write("before");
+    keepBeforeUpdate(home, "0.1.0", 1);
+    steps(1);
+    confirmUpdate(home, "0.1.0");
+    keepBeforeUpdate(home, "0.2.0", 2);
+    write("half changed");
+    steps(2);
+    expect(keepBeforeUpdate(home, "0.2.0", 2)).toBe(true);
+    // Also when a later version comes to the data that the failed one changed.
+    keepBeforeUpdate(home, "0.3.0", 2);
+    expect(read(`${copy()}-first`)).toBe("before");
   });
 
   it("holds what was still in the journal beside the database after the power went off", () => {
@@ -111,7 +166,7 @@ describe("the copy before an update", () => {
 
   it("keeps the good copy when the same version tries again on half changed data", () => {
     write("before");
-    keepBeforeUpdate(home, "0.1.0", 0);
+    keepBeforeUpdate(home, "0.1.0", 1);
     confirmUpdate(home, "0.1.0");
     keepBeforeUpdate(home, "0.2.0", 2);
     write("half changed");
@@ -125,9 +180,9 @@ describe("the copy before an update", () => {
     // 0.1.12 and earlier leave no name. The first try of a new version fails, the person goes back by hand and works
     // on for days with the old one. The next try must not bring back the data of the first.
     write("day 1");
-    keepBeforeUpdate(home, "0.2.0", 0);
+    keepBeforeUpdate(home, "0.2.0", 1);
     write("day 5");
-    keepBeforeUpdate(home, "0.2.0", 0);
+    keepBeforeUpdate(home, "0.2.0", 1);
     write("half changed");
     bringBack(home);
     expect(read()).toBe("day 5");
@@ -137,9 +192,9 @@ describe("the copy before an update", () => {
 
   it("leaves the data alone when the new version was cut off in the middle of its copy", () => {
     write("before");
-    keepBeforeUpdate(home, "0.1.0", 0);
+    keepBeforeUpdate(home, "0.1.0", 1);
     confirmUpdate(home, "0.1.0");
-    keepBeforeUpdate(home, "0.2.0", 0);
+    keepBeforeUpdate(home, "0.2.0", 1);
     // As it is while much data is copied: the update is named already, and the copy has no name yet.
     fs.renameSync(copy(), `${copy()}.new`);
     expect(unprovenUpdate(home)).toMatchObject({ from: "0.1.0", to: "0.2.0" });
@@ -147,7 +202,7 @@ describe("the copy before an update", () => {
     expect(read()).toBe("before");
     expect(unprovenUpdate(home)).toBeNull();
     // The next try makes a whole copy.
-    expect(keepBeforeUpdate(home, "0.2.0", 0)).toBe(true);
+    expect(keepBeforeUpdate(home, "0.2.0", 1)).toBe(true);
     expect(read(copy())).toBe("before");
   });
 
@@ -187,7 +242,8 @@ describe("Catervas after an update", () => {
     expect(await client.ask(agent.id, session.id, "one")).toContain("echo: one");
     await daemon.close();
 
-    // The new version takes over the agent, hears it, and is then given up.
+    // The new version changes the layout, takes over the agent, hears it, and is then given up.
+    steps(LAYOUT - 1);
     const failing = await startDaemon({ home, port: 0, version: "0.2.0", provenMs: 60_000 });
     client = new Client(failing);
     expect(await client.ask(agent.id, session.id, "two")).toContain("echo: two");

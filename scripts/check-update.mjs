@@ -12,7 +12,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { caller, check, fill, replies, say, stopAgents } from "./old-data/work.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -40,6 +40,8 @@ const must = (what, fine) => {
   if (!fine) throw new Error(`Not so: ${what}`);
   console.log(`  ok  ${what}`);
 };
+/** How many steps the layout of the data has had, which SQLite keeps at this place of the file. Catervas must not run. */
+const steps = () => fs.readFileSync(path.join(home, "catervas.db")).readUInt32BE(60);
 const git = (...args) => execFileSync("git", ["-C", origin, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { stdio: ["ignore", "ignore", "inherit"] });
 const publish = (version, change = () => undefined) => {
   const file = path.join(origin, "package.json");
@@ -60,6 +62,7 @@ try {
   run(released, ["start", "--no-open"]);
   await fill(call());
   run(released, ["stop"]);
+  const stepsBefore = steps();
 
   told(`the code of this folder opens the work of ${release.tag_name}, and its agent works on`);
   execFileSync("git", ["clone", "-q", "--no-hardlinks", root, origin], { stdio: "inherit" });
@@ -71,7 +74,9 @@ try {
   must("Catervas 99.0.0 runs", versionThatRuns() === "99.0.0");
   await call()("POST", `/api/agents/${agent.id}/start`);
   await say(call(), agent.id, thread.id, "And now the prices");
-  must("it keeps the copy from before it", fs.existsSync(path.join(home, "catervas.db.before-update")));
+  // The journal can still hold the new number, so the number of steps that this code knows is asked instead.
+  const { LAYOUT } = await import(pathToFileURL(path.join(copy, "packages", "daemon", "dist", "store.js")).href);
+  must("it keeps a copy of the data from before it only when it changed the layout", fs.existsSync(path.join(home, "catervas.db.before-update")) === (LAYOUT > stepsBefore));
 
   told("an update to a good release, with an agent that runs");
   publish("99.0.1");
