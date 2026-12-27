@@ -364,8 +364,6 @@ export class Threads {
     }
     const marks = this.store.threadMarks(agentId, sessionId);
     this.store.setThreadMarks(agentId, sessionId, { personSettledAt: Math.max(now, 1), handledAt: Math.max(now, marks.personAt), nudges: 0 });
-    // Work that a restart cut short is no longer wanted.
-    this.store.clearInterrupted(agentId, { sessionId });
     this.host.changed(agentId, sessionId);
     return this.view(agentId, sessionId);
   }

@@ -6830,9 +6830,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   settleThread(agentId: string, sessionId: string): ThreadView {
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
-    const view = this.threads.settleByPerson(agentId, sessionId);
+    this.threads.settleByPerson(agentId, sessionId);
     this.limitResumes.clear(sessionId);
-    return view;
+    // Work that a restart cut short is no longer wanted.
+    this.store.clearInterrupted(agentId, { sessionId });
+    this.tellThreads(agentId, sessionId);
+    return this.threads.view(agentId, sessionId);
   }
 
   /**

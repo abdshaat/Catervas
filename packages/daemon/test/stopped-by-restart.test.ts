@@ -48,8 +48,9 @@ async function waitState(sessionId: string, done: (state: ThreadState) => boolea
 }
 
 const own = (events: StoredEvent[], sessionId: string) => events.filter((stored) => stored.sessionId === sessionId);
+/** What the agent was told in a thread, without the note on the workspace that Catervas adds under a message. */
 const told = async (sessionId: string) =>
-  own(await client.events(agent.id), sessionId).flatMap((stored) => (stored.event.type === "message.delta" && stored.event.role === "user" ? [stored.event.text] : []));
+  own(await client.events(agent.id), sessionId).flatMap((stored) => (stored.event.type === "message.delta" && stored.event.role === "user" ? [stored.event.text.split("\n\n<catervas-workspace>")[0]!] : []));
 
 /** Close Catervas as `scripts/stop.sh` does: each agent that runs, then the service. Then start it again. */
 async function closeAndStart(): Promise<void> {
