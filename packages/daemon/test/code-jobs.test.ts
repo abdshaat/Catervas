@@ -161,6 +161,44 @@ describe("a job of Run code steps", () => {
     ]);
     expect(run.sessionIds).toHaveLength(1);
   });
+
+  it("runs the code of a step once when the run itself starts the agent", async () => {
+    const job = await draw([code("count", "echo ran >> count.txt"), { key: "use", kind: "task", title: "use", instructions: "Use it.\nfake: done used it" }]);
+    refusing = false;
+    await runNow(job);
+    const run = await waitRun(job, ended);
+    refusing = true;
+    expect(run).toMatchObject({ state: "done", reason: null });
+    expect(fs.readFileSync(path.join(agentPaths(job.agent.id, home).workspace, "count.txt"), "utf8")).toBe("ran\n");
+  });
+
+  it("runs the code of a step once when the agent starts again while the code runs", async () => {
+    const job = await draw([
+      { key: "first", kind: "task", title: "first", instructions: "Begin.\nfake: done begun" },
+      code("count", "echo ran >> count.txt\nwhile [ ! -e go.txt ]; do sleep 0.1; done"),
+      { key: "last", kind: "task", title: "last", instructions: "End.\nfake: done ended" },
+    ]);
+    const folder = agentPaths(job.agent.id, home).workspace;
+    const count = () => (fs.existsSync(path.join(folder, "count.txt")) ? fs.readFileSync(path.join(folder, "count.txt"), "utf8") : "");
+    refusing = false;
+    await runNow(job);
+    await waitRun(job, () => count() !== "");
+    // On this computer a stop of the agent stops its code too. The code of an agent in a container has a container of
+    // its own and goes on, so this tells the runner of the start as Catervas does for such an agent.
+    client.daemon.manager.jobs.onStarted(job.agent.id);
+    // Long enough for a second start of the code to write its line.
+    await sleep(1000);
+    fs.writeFileSync(path.join(folder, "go.txt"), "");
+    const run = await waitRun(job, ended);
+    refusing = true;
+    expect(run).toMatchObject({ state: "done", reason: null });
+    expect(count()).toBe("ran\n");
+    expect(run.reports.map((report) => [report.label, report.result])).toEqual([
+      ["first", "done"],
+      ["count", "done"],
+      ["last", "done"],
+    ]);
+  }, 30_000);
 });
 
 describe("who may run a job's code", () => {

@@ -1737,6 +1737,9 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
    */
   private async resume(run: JobRunRecord): Promise<void> {
     this.wakeups.clear(`restart:${run.id}`);
+    // The code of a Run code step does not need the agent, so a start of the agent does not cut it short. The run goes
+    // on when the code ends (see afterCode). To begin the step again here ran the code two times.
+    if (this.codeGoing.has(run.id)) return;
     const progress = run.progress;
     if (progress.result) return this.advance(run);
     // It waits for a usage limit: a start of its agent or of Catervas does not end that.
