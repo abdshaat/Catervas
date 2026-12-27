@@ -32,6 +32,7 @@ import { MonthSpending } from "./MonthSpending";
 import { ActivityView } from "./Activity";
 import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
 import { Checklist } from "./FirstUse";
+import { BriefCard } from "./BriefCard";
 import { CustomiseCards, homeCardsFor, PinnedCard, useHiddenCards, useWorkspacePins, WaitingCard } from "./HomeCards";
 import { MembersView } from "./Members";
 import { WorkspaceExport } from "./WorkspaceExport";
@@ -337,13 +338,13 @@ function Workspace({
             <div className="mb-3 flex items-center justify-end gap-1">
               <CustomiseCards offered={offeredCards} hidden={hiddenCards} onChange={setHiddenCards} />
             </div>
-            {/* Home's cards: Waiting on you, Artifacts, Coming up on the schedule; Customise takes one off or puts another back. */}
             <div className="stagger grid items-start gap-7">
               {offeredCards
                 .filter((card) => !hiddenCards.includes(card))
                 .map((card) => (
                   <div key={card} className="grid min-w-0">
                     {card === "waiting" && <WaitingCard members={members} groupId={group.id} />}
+                    {card === "brief" && <BriefCard groupId={group.id} hasThreads={offers.agents} hasArtifacts={items !== null} />}
                     {card === "pinned" && <PinnedCard group={group} />}
                     {card === "agents" && (
                 <Panel
