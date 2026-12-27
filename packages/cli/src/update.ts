@@ -14,7 +14,7 @@
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { compareVersions, ownCommand, type Install, type Release } from "@catervas/daemon";
+import { compareVersions, ownCommand, type Install, type Release } from "@catervas/daemon/command-parts";
 
 export interface UpdateSteps {
   /** This copy of Catervas, or null when it could not be found. */
