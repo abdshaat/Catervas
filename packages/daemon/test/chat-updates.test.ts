@@ -18,14 +18,15 @@ afterEach(() => void vi.useRealTimers());
 const style: RelayStyle = { service: "Chat", limit: 2000, split: splitMessage, note: (text) => text, strong: (text) => text, render: (text) => text };
 
 /** A chat service in which every call takes `ms`, and may fail. */
-function chat(ms: () => number, fails: (what: "send" | "edit") => boolean = () => false) {
+function chat(ms: () => number, fails: (what: "send" | "edit") => boolean | Error = () => false) {
   const shown: string[] = [];
   const problems: string[] = [];
   let calls = 0;
   const call = async (what: "send" | "edit") => {
     calls += 1;
     await new Promise((resolve) => setTimeout(resolve, ms()));
-    if (fails(what)) throw new Error("the service is busy");
+    const failed = fails(what);
+    if (failed) throw failed === true ? new Error("the service is busy") : failed;
   };
   const relay = new Relay(
     { get: () => ({ name: "A", state: "running", pendingPermissions: [] }) } as unknown as AgentManager,
@@ -109,17 +110,107 @@ describe("a long reply in a chat service", () => {
     expect(problems).toHaveLength(1);
     expect(shown).toEqual(["one\nSomething went wrong: first\nSomething went wrong: second"]);
   });
+
+  describe("when the service refuses the last update", () => {
+    /** A reply of 900 words, of which the service refuses every call from `from` on for `ms`. */
+    const refused = async (ms: number, error: boolean | Error = true) => {
+      vi.useFakeTimers();
+      const start = Date.now();
+      const from = 1790;
+      const chatted = chat(() => 60, () => Date.now() - start >= from && Date.now() - start < from + ms && error);
+      const said = Array.from({ length: 900 }, (_, i) => `word${i}`);
+      for (const word of said) {
+        chatted.say(`${word} `);
+        await vi.advanceTimersByTimeAsync(2);
+      }
+      chatted.event({ type: "turn.end", reason: "end_turn" });
+      return { ...chatted, said };
+    };
+
+    it("sends it again until it is there, and what is written next comes after it", async () => {
+      const { relay, shown, problems, said } = await refused(1500);
+      relay.post({ content: "next" });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(words(shown)).toEqual([...said, "next"]);
+      expect(problems.length).toBeLessThanOrEqual(1);
+    });
+
+    it("gives up after a few tries, and says so once for this update", async () => {
+      const { relay, calls, problems } = await refused(10_000_000);
+      await vi.advanceTimersByTimeAsync(20_000);
+      const [tries, said] = [calls(), problems.length];
+      await relay.settled();
+      await vi.advanceTimersByTimeAsync(1_000_000);
+      expect(calls()).toBe(tries);
+      expect(problems).toHaveLength(said);
+      expect(said).toBeLessThanOrEqual(2);
+    });
+
+    it("does not try again when the channel is gone", async () => {
+      const { calls } = await refused(10_000_000, Object.assign(new Error("gone"), { status: 404 }));
+      await vi.advanceTimersByTimeAsync(500);
+      const tries = calls();
+      await vi.advanceTimersByTimeAsync(1_000_000);
+      expect(calls()).toBe(tries);
+    });
+
+    it("ends at once when Catervas stops", async () => {
+      const { relay, calls } = await refused(10_000_000);
+      await vi.advanceTimersByTimeAsync(500);
+      const tries = calls();
+      relay.close();
+      await relay.settled();
+      await vi.advanceTimersByTimeAsync(1_000_000);
+      expect(calls()).toBe(tries);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  it("does not send a new message again when no answer came, because the service can hold it already", async () => {
+    vi.useFakeTimers();
+    let sent = 0;
+    const lost = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+    const { calls, say, event } = chat(() => 60, (what) => what === "send" && ++sent === 1 && lost);
+    say("short");
+    event({ type: "turn.end", reason: "end_turn" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls()).toBe(1);
+  });
+
+  it("sends a new message again when the service could not be reached", async () => {
+    vi.useFakeTimers();
+    let sent = 0;
+    const away = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+    const { shown, say, event } = chat(() => 60, (what) => what === "send" && ++sent === 1 && away);
+    say("short");
+    event({ type: "turn.end", reason: "end_turn" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(shown).toEqual(["short"]);
+  });
+
+  it("does not repeat its first messages when a later one fails", async () => {
+    vi.useFakeTimers();
+    let sent = 0;
+    const { shown, say, event } = chat(() => 60, (what) => what === "send" && ++sent === 3);
+    const said = Array.from({ length: 900 }, (_, i) => `word${i}`);
+    say(said.join(" "));
+    event({ type: "turn.end", reason: "end_turn" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(words(shown)).toEqual(said);
+  });
 });
 
 describe("a long reply in Discord", () => {
   it("has an update for each moment and not for each word, and loses nothing", async () => {
     const discord = new FakeDiscord();
     let calls = 0;
+    let busy = false;
     const factory: typeof discord.factory = (token, handlers) => {
       const real = discord.factory(token, handlers);
       const slow = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A) => {
         calls += 1;
         await sleep(100);
+        if (busy) throw new Error("the service is busy");
         return call(...args);
       };
       return { ...real, send: slow(real.send), edit: slow(real.edit) };
@@ -137,6 +228,14 @@ describe("a long reply in Discord", () => {
       for (let tries = 0; !whole().trimEnd().endsWith(last) && tries < 500; tries += 1) await sleep(20);
       expect(words([whole()]).slice(-words([text]).length)).toEqual(words([text]));
       expect(calls).toBeLessThan(25);
+
+      // Discord refuses every call just at the end of the next reply.
+      busy = true;
+      await client.ask(agent.id, session.id, "stream 40 1");
+      await sleep(400);
+      busy = false;
+      for (let tries = 0; !whole().trimEnd().endsWith("chunk 40") && tries < 200; tries += 1) await sleep(20);
+      expect(whole().trimEnd().endsWith("chunk 40")).toBe(true);
     } finally {
       await client.destroyAll();
       await client.daemon.close();

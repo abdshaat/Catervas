@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { catervasOpening, questionsInWords, readAttachmentNote, withoutWorkspaceNote, type PermissionOption, type StoredEvent } from "@catervas/core";
 import { givenFile, givenInstead, takeIncoming, type GivenEvent, type IncomingFile, type OutgoingFile } from "./bridge-files.js";
+import { Pause, sendOnce, showLast } from "./bridge-retry.js";
 import { deliver, deliveryNote, WaitingMessages, type Delivery } from "./bridge-steer.js";
 import { CatervasError } from "./errors.js";
 import type { AgentManager, AgentView } from "./manager.js";
@@ -100,8 +101,10 @@ interface Draft {
   shown: string;
   /** An update of it waits for its turn, and will show everything written until then. */
   waits: boolean;
+  /** How many full messages of `text` are there already, when an update failed after them. They are not sent again. */
+  done: number;
 }
-const emptyDraft = (): Draft => ({ messageId: null, text: "", shown: "", waits: false });
+const emptyDraft = (): Draft => ({ messageId: null, text: "", shown: "", waits: false, done: 0 });
 
 export class Relay {
   /** The conversation this thread is following. */
@@ -120,6 +123,7 @@ export class Relay {
   /** Messages typed while the agent worked, which its program could not take then: they go when the reply ends. */
   private readonly waiting = new WaitingMessages();
   private closed = false;
+  private readonly pause = new Pause();
 
   constructor(
     private readonly manager: AgentManager,
@@ -139,6 +143,7 @@ export class Relay {
 
   close(): void {
     this.closed = true;
+    this.pause.cut();
     if (this.timer) clearTimeout(this.timer);
     for (const timer of this.approvalTimers.values()) clearTimeout(timer);
     for (const tool of this.tools.values()) if (tool.timer) clearTimeout(tool.timer);
@@ -326,10 +331,13 @@ export class Relay {
     if (draft.waits && !last) return;
     draft.waits = true;
     this.queue = this.queue.then(() => void (draft.waits = false));
-    this.enqueue(() => this.show(draft));
+    this.enqueue(() => (last ? showLast(() => this.show(draft), this.pause.wait) : this.show(draft)));
   }
 
-  /** The last update of a message always goes, so that it makes good an update before it that failed. */
+  /**
+   * The last update of a message always goes, and is tried again when it fails, because no update after it would make
+   * it good. What is written later waits meanwhile, so the order stays.
+   */
   private finishDraft(): void {
     this.flush(true);
     this.draft = emptyDraft();
@@ -339,18 +347,21 @@ export class Relay {
     const text = draft.text;
     const pieces = this.style.split(text, this.style.limit);
     for (const [index, piece] of pieces.entries()) {
+      if (index < draft.done) continue;
       const last = index === pieces.length - 1;
       const content = piece.trimEnd();
       if (content !== "" && content !== draft.shown) {
-        if (draft.messageId === null) draft.messageId = await this.send({ content });
+        if (draft.messageId === null) draft.messageId = await sendOnce(this.send({ content }));
         else await this.edit(draft.messageId, { content });
         draft.shown = content;
       }
       if (!last) {
         draft.messageId = null;
         draft.shown = "";
+        draft.done = index + 1;
       }
     }
+    draft.done = 0;
     draft.text = pieces[pieces.length - 1]! + draft.text.slice(text.length);
   }
 
