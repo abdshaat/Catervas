@@ -92,6 +92,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/skills/:name": machine,
   "POST /api/skills/from-agent": machine,
   "GET /api/doctor": machine,
+  // Whether Catervas starts when the person signs in to this computer. Not for phones: it changes the computer.
+  "GET /api/autostart": machine,
+  "PUT /api/autostart": machine,
   "GET /api/update": machine,
   // Not for phones (phones/phone-routes.ts): the person starts an update at the computer that it changes.
   "POST /api/update": machine,
