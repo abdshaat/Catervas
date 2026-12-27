@@ -3,15 +3,17 @@ import { createRoot } from "react-dom/client";
 import { useState, useEffect } from "react";
 import { RemoteError } from "@catervas/remote";
 import { Logo, Cato } from "../ui";
-import { savedChoice } from "../theme";
+import { openWith } from "../theme";
 import { connectBrowser, sessionInfo, type BrowserAccess, type Session } from "./browser";
+import { fitScreen } from "./page";
 import { triedWords, waitWords } from "./waitWords";
 import { Workspace } from "./workspace";
 import "../styles.css";
 import "./remote.css";
 
-const theme = savedChoice();
-document.documentElement.dataset.theme = theme === "system" ? (matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light") : theme;
+// It follows the light or dark setting of the phone, as the phone app does, until the person chooses.
+openWith("system");
+fitScreen();
 function Dashboard() {
   const [ready, setReady] = useState<{ session: Session; access: BrowserAccess } | null>(null);
   const [error, setError] = useState("");
@@ -29,7 +31,7 @@ function Dashboard() {
       done = true;
       setReady(null);
       setExpired(true);
-      setError("This browser no longer has access. Sign in again.");
+      setError("This browser no longer has access.");
     };
     channel.onmessage = (event) => {
       if (event.data === current?.id) end();
@@ -87,7 +89,7 @@ function Dashboard() {
     };
   }, [attempt]);
   if (ready?.session.main?.key && ready.session.main.version === 1)
-    return <Workspace key={ready.session.id + ready.session.main.id} {...ready} problem={error} />;
+    return <Workspace key={ready.session.id + ready.session.main.id + ready.session.main.key} {...ready} problem={error} />;
   const main = ready?.session.main;
   const waits = waitWords(main ?? null);
   return (
@@ -121,7 +123,7 @@ function Dashboard() {
             Installation guide <ArrowUpRight size={16} aria-hidden />
           </a>
         )}
-        {expired ? <a href="/dashboard/login">Sign in</a> : (main || error) && (
+        {expired ? <a className="primary" href="/dashboard/login">Sign in</a> : (main || error) && (
           <button
             onClick={() => {
               setTried("now");
@@ -132,7 +134,7 @@ function Dashboard() {
           </button>
         )}
         {ready && (
-          <button onClick={() => void ready.access.remove(ready.session.id).catch(() => setError("Sign-out failed. Try again."))}>Sign out</button>
+          <button className="quiet" onClick={() => void ready.access.remove(ready.session.id).catch(() => setError("Sign-out failed. Try again."))}>Sign out</button>
         )}
       </section>
     </main>

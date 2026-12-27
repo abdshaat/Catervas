@@ -4,7 +4,7 @@ import { phoneAnswer } from "../../../packages/daemon/src/phones/phone-views";
 import { readAccount, readComputers, underAnotherKey, withAccountComputers, withComputer } from "../../src/computers";
 import type { PhoneThread } from "../../src/phone";
 import { settledAt } from "../../src/places";
-import { ago, agentState, answered, answeredWords, cameTo, isPlan, linkWords, mayChoose, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, whenWords, withSteps, type ToolItem } from "../../src/words";
+import { ago, agentState, answered, answeredWords, askedSteps, cameTo, isPlan, linkWords, mayChoose, mergeEvents, needsYou, orderedOptions, saidWords, stepsWords, threadsOf, waitingOf, whenWords, withSteps, type ToolItem } from "../../src/words";
 
 const agent: PhoneAgent = { id: "ag_1", name: "Website-agent", program: "claude-code", groupId: "grp_1", state: "running", activity: "idle", waitingForResult: false, error: null, jobsOnly: false, retired: null, canSteer: false, pendingPermissions: [], chatQuestions: [] };
 const permission: PhonePermission = {
@@ -105,6 +105,22 @@ describe("the steps of a reply", () => {
     expect(stepsWords([tool("execute")])).toBe("Ran 1 command");
     expect(stepsWords([tool("other", "mcp__catervas-workspace__create_page")])).toBe("Made a page");
     expect(stepsWords([tool("read"), tool("other", "mcp__catervas-workspace__create_page"), tool("other", "mcp__catervas-workspace__edit_page")])).toBe("Read 1 file, 2 other steps");
+    expect(stepsWords([tool("execute"), { ...tool("execute"), status: "failed" }])).toBe("Ran 2 commands, 1 did not work");
+  });
+  it("are never told as done before the person said yes", () => {
+    const options = [{ id: "yes", label: "Yes", kind: "allow_once" as const }, { id: "no", label: "No", kind: "reject_once" as const }];
+    const command = { ...tool("execute", "rm notes.md"), status: "running" as const };
+    const at = (seq: number, event: object) => ({ seq, sessionId: "ses_1", ts: seq, event }) as never;
+    const request = at(1, { type: "permission.request", id: "per_1", tool: "rm notes.md", toolCallId: command.id, options });
+    const words = (events: never[], status: ToolItem["status"] = "running") => {
+      const [line] = withSteps([{ ...command, status }], askedSteps(events));
+      return line?.kind === "steps" ? stepsWords(line.tools) : null;
+    };
+    expect(words([request])).toBe("1 command waits for your answer");
+    expect(words([request, at(2, { type: "permission.resolved", id: "per_1", choice: "no" })], "failed")).toBe("1 command not run");
+    // Nobody answered, because the reply was stopped.
+    expect(words([request, at(2, { type: "permission.resolved", id: "per_1", choice: null })], "unfinished")).toBe("1 command not run");
+    expect(words([request, at(2, { type: "permission.resolved", id: "per_1", choice: "yes" })], "ok")).toBe("Ran 1 command");
   });
 });
 

@@ -63,7 +63,7 @@ const phoneSession = ({ id, title, live, resumable, createdAt, lastActiveAt, sta
 /**
  * A thread in the list of a workspace. The list shows when each request ended, and the first line of what came of the
  * newest one that says something. All else of the requests stays on the computer: it is nine tenths of the list, which
- * a phone reads again and again. A browser's list has no requests at all (dashboard-calls.ts).
+ * a phone reads again and again.
  */
 function phoneThread({ agentId, sessionId, agentName, title, lastActiveAt, state, settledByPersonAt, requests }: WorkspaceThread) {
   const told = [...(requests ?? [])].sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0)).find((request) => request.state === "closed" || request.result?.trim());
@@ -113,7 +113,7 @@ const usesText = (name: string, kind: string): boolean => kind === "switch_mode"
  * The events of a phone's threads, one after the other. Of a step, the phone shows its name and how it ended, and never
  * its input or output, which were nine tenths of a thread that a phone opens on a slow line. A plan that waits for a
  * yes and a Notion page that a step made come from them, so there they go, and also for a step whose call came before
- * this phone. Browsers get phoneEvent.
+ * this phone.
  */
 export function phoneEvents(): (stored: StoredEvent) => StoredEvent {
   /** By thread, the calls of the turn whose texts stay on the computer. */
@@ -129,6 +129,23 @@ export function phoneEvents(): (stored: StoredEvent) => StoredEvent {
     }
     if (event.type === "tool.update" && event.name !== undefined && writesNotion(event.name)) calls.delete(event.id);
     if (!calls.has(event.id)) return phoneEvent(stored);
+    const { input: _input, output: _output, ...shown } = event as typeof event & { output?: unknown };
+    return { ...stored, event: shown as StoredEvent["event"] };
+  };
+}
+
+/**
+ * The same for a browser of the account, which is given less: never what went into a step or came out of it, also when
+ * the step began before the browser came. Only a plan that waits for a yes keeps its text, because its card shows it.
+ */
+export function browserEvents(): (stored: StoredEvent) => StoredEvent {
+  const short = phoneEvents();
+  const plans = new Set<string>();
+  return (stored) => {
+    const { event } = short(stored);
+    if (event.type !== "tool.call" && event.type !== "tool.update") return { ...stored, event };
+    if (event.type === "tool.call" && event.kind === "switch_mode") plans.add(event.id);
+    if (plans.has(event.id)) return { ...stored, event };
     const { input: _input, output: _output, ...shown } = event as typeof event & { output?: unknown };
     return { ...stored, event: shown as StoredEvent["event"] };
   };

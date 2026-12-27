@@ -13,6 +13,7 @@ import {
   type LiveMessage,
   type Socket,
 } from "@catervas/remote";
+import { forgetChoices } from "./desk";
 
 export interface Session {
   id: string;
@@ -135,6 +136,7 @@ export async function connectBrowser(session: Session) {
       await send("remove", { id });
       if (id === session.id) {
         await identity(session, true).catch(() => null);
+        forgetChoices(localStorage);
         const channel = new BroadcastChannel("catervas-session");
         channel.postMessage(id);
         channel.close();

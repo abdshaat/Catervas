@@ -28,6 +28,17 @@ function apply(choice: ThemeChoice) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#FFFFFF" : "#14161A");
 }
 
+/** The look a page opens with, where that is not the light one, until the person chooses. The choice is not saved. */
+export function openWith(choice: ThemeChoice) {
+  try {
+    if (localStorage.getItem(KEY) !== null) choice = savedChoice();
+  } catch {
+    // Storage can be blocked. The page then opens with the given look.
+  }
+  current = choice;
+  apply(choice);
+}
+
 export function setThemeChoice(choice: ThemeChoice) {
   current = choice;
   try {

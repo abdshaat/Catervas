@@ -217,7 +217,6 @@ describe("what a phone is shown", () => {
     expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [{ ...thread, requests: all, otherPullRequests: [{ url: "y" }] }] })).toEqual({ threads: [{ ...thread, requests: short }] });
     const closed = [request, { ...request, state: "closed", endedAt: 5 }];
     expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [{ ...thread, requests: closed }] })).toMatchObject({ threads: [{ requests: [{ result: null }, { state: "closed", endedAt: 5 }] }] });
-    // A browser's list was made shorter before, and has no requests.
     const row = { agentId: "ag_1", sessionId: "ses_1", title: "Menu", lastActiveAt: 3 };
     expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [row] })).toEqual({ threads: [row] });
   });
@@ -275,16 +274,125 @@ describe("the / menu of a phone", () => {
   });
 });
 
-it("grants a browser only the conversation operations of the main computer", async () => {
-  const routes = await import("../src/phones/phone-routes.js");
-  expect(routes).toHaveProperty("dashboardRoute");
-  const allowed = routes.dashboardRoute;
-  expect(allowed("GET", "/api/groups")).toBeTruthy();
-  expect(allowed("POST", "/api/agents/a/sessions/b/prompt")).toBeTruthy();
-  expect(allowed("POST", "/api/groups/g/services/mail/sign-in")).toBeNull();
-  expect(allowed("GET", "/api/agents/a/plan")).toBeNull();
-  expect(allowed("GET", "/api/groups/g/jobs")).toBeNull();
-  expect(allowed("GET", "/api/account")).toBeNull();
+it("grants a browser the threads, artifacts and jobs of the main computer, and nothing that a phone alone may do", async () => {
+  const { dashboardRoute } = await import("../src/phones/phone-routes.js");
+  const taken = PHONE_ROUTES.filter((route) => {
+    const [method, path] = route.split(" ") as [string, string];
+    return dashboardRoute(method, path.replace(/:[a-z]+/g, "x1")) !== null;
+  });
+  expect(taken).toEqual([
+    "GET /api/groups",
+    "GET /api/agents",
+    "GET /api/groups/:id/threads",
+    "GET /api/agents/:id/sessions/:session/history",
+    "POST /api/agents/:id/sessions",
+    "POST /api/agents/:id/sessions/:session/prompt",
+    "POST /api/agents/:id/sessions/:session/steer",
+    "POST /api/agents/:id/sessions/:session/cancel",
+    "POST /api/agents/:id/sessions/:session/settle",
+    "POST /api/agents/:id/sessions/:session/questions/:question",
+    "POST /api/agents/:id/permissions/:permission",
+    "POST /api/agents/:id/start",
+    "POST /api/agents/:id/stop",
+    "GET /api/groups/:id/artifacts",
+    "GET /api/groups/:id/artifacts/:artifact",
+    "GET /api/groups/:id/jobs",
+    "PUT /api/jobs/:id/switch",
+    "POST /api/jobs/:id/run",
+  ]);
+  expect(dashboardRoute("POST", "/api/groups/g/services/mail/sign-in")).toBeNull();
+  expect(dashboardRoute("GET", "/api/agents/a/plan")).toBeNull();
+  expect(dashboardRoute("PUT", "/api/agents/a/sessions/b/choice")).toBeNull();
+  expect(dashboardRoute("POST", "/api/new-workspace")).toBeNull();
+  expect(dashboardRoute("GET", "/api/account")).toBeNull();
+  expect(dashboardRoute("DELETE", "/api/jobs/j")).toBeNull();
+});
+
+it("shows a browser the steps, plans and problems of a thread, and no thought, no report and nothing of a subagent", async () => {
+  const { visibleEvent } = await import("../src/phones/dashboard-calls.js");
+  const shows = (event: object) => visibleEvent({ seq: 1, ts: 1, sessionId: "s", event } as never);
+  for (const event of [
+    { type: "message.delta", role: "assistant", text: "Hello" },
+    { type: "tool.call", id: "t", name: "Read", kind: "read" },
+    { type: "tool.update", id: "t", status: "ok" },
+    { type: "plan.update", steps: [] },
+    { type: "error", message: "It stopped." },
+    { type: "question.asked", id: "q", questions: [] },
+    { type: "item.changed", groupId: "g", itemId: "i", name: "Plan", kind: "page", made: true },
+  ]) expect(shows(event), event.type).toBe(true);
+  for (const event of [
+    { type: "thought.delta", text: "Hm" },
+    { type: "raw", harness: "codex", payload: {} },
+    { type: "usage", inputTokens: 1, outputTokens: 1 },
+    { type: "commands.update", commands: [] },
+    { type: "options.update", options: [] },
+    { type: "message.delta", role: "assistant", text: "x", parent: "t" },
+    { type: "tool.call", id: "t", name: "Read", kind: "read", parent: "t0" },
+  ]) expect(shows(event), event.type).toBe(false);
+});
+
+describe("the calls of a browser", () => {
+  const thread = { agentId: "ag_1", sessionId: "ses_1", agentName: "Maya", title: "Menu", lastActiveAt: 3, state: { settled: false, reason: "idle", detail: null }, requests: [] };
+  async function calls() {
+    const { dashboardCalls } = await import("../src/phones/dashboard-calls.js");
+    const asked: string[] = [];
+    const taken = new Map<string, string>();
+    const store = {
+      browserReceipt: () => undefined,
+      claimBrowserAction: (_device: string, once: string, _print: string, work: string) => (taken.has(once) ? false : (taken.set(once, work), true)),
+      takeBrowserAction: (_device: string, once: string) => taken.get(once),
+      finishBrowserAction() {},
+    };
+    const scope = { store, group: (id: string) => id === "grp_1", agent: (id: string) => id === "ag_1", job: (id: string) => id === "job_1" };
+    const events = [
+      { seq: 4, ts: 1, sessionId: "ses_1", event: { type: "thought.delta", text: "Hm" } },
+      { seq: 5, ts: 1, sessionId: "ses_1", event: { type: "tool.call", id: "t", name: "Terminal", kind: "execute", input: { command: "cat .env" } } },
+      { seq: 6, ts: 1, sessionId: "ses_1", event: { type: "tool.update", id: "t", status: "ok", output: "KEY=secret" } },
+      // Its call came before what is read here.
+      { seq: 7, ts: 1, sessionId: "ses_1", event: { type: "tool.update", id: "earlier", status: "ok", output: "KEY=secret" } },
+      { seq: 8, ts: 1, sessionId: "ses_1", event: { type: "tool.call", id: "o", name: "Look", kind: "other", input: { path: ".env" } } },
+      { seq: 9, ts: 1, sessionId: "ses_1", event: { type: "tool.call", id: "p", name: "Plan", kind: "switch_mode", input: { plan: "Read, then write" } } },
+    ];
+    const local = async (method: string, path: string) => {
+      asked.push(`${method} ${path}`);
+      if (path.endsWith("/threads")) return { status: 200, body: { threads: [thread, { ...thread, agentId: "ag_9" }] } };
+      if (path.includes("/history")) return { status: 200, body: { events, more: true } };
+      return { status: 200, body: { ok: true } };
+    };
+    return { asked, ...dashboardCalls(scope as never, "web_1", local as never) };
+  }
+
+  it("reach only the jobs and the artifacts of a workspace that the browser may see", async () => {
+    const { answer, answerOnce, asked } = await calls();
+    expect((await answer("PUT", "/api/jobs/job_9/switch", { on: false })).status).toBe(403);
+    expect((await answerOnce("web_1", "once-1", "POST", "/api/jobs/job_9/run", undefined)).status).toBe(403);
+    expect((await answer("GET", "/api/groups/grp_9/artifacts", undefined)).status).toBe(403);
+    expect((await answer("GET", "/api/groups/grp_9/artifacts/page_1", undefined)).status).toBe(403);
+    expect((await answerOnce("web_1", "once-2", "POST", "/api/agents/ag_9/sessions/s/settle", undefined)).status).toBe(403);
+    expect((await answerOnce("web_2", "once-3", "POST", "/api/jobs/job_1/run", undefined)).status).toBe(403);
+    expect(asked).toEqual([]);
+    expect((await answer("PUT", "/api/jobs/job_1/switch", { on: false })).status).toBe(200);
+    expect((await answerOnce("web_1", "once-4", "POST", "/api/jobs/job_1/run", undefined)).status).toBe(200);
+    // The same press sent again does not run the job again.
+    await answerOnce("web_1", "once-4", "POST", "/api/jobs/job_1/run", undefined);
+    expect(asked).toEqual(["PUT /api/jobs/job_1/switch", "POST /api/jobs/job_1/run"]);
+  });
+
+  it("give the state of each thread, and the steps of one without what went into them or came out", async () => {
+    const { answer } = await calls();
+    expect((await answer("GET", "/api/groups/grp_1/threads", undefined)).body).toEqual({ threads: [thread] });
+    const { body } = (await answer("GET", "/api/agents/ag_1/sessions/ses_1/history", undefined)) as { body: { events: StoredEvent[]; before: number } };
+    expect(body.events.map((each) => each.event)).toEqual([
+      { type: "tool.call", id: "t", name: "Terminal", kind: "execute" },
+      { type: "tool.update", id: "t", status: "ok" },
+      { type: "tool.update", id: "earlier", status: "ok" },
+      { type: "tool.call", id: "o", name: "Look", kind: "other" },
+      // The person reads a plan before they say yes to it.
+      { type: "tool.call", id: "p", name: "Plan", kind: "switch_mode", input: { plan: "Read, then write" } },
+    ]);
+    // Earlier turns are read from before the first event, also when the browser is not shown that one.
+    expect(body.before).toBe(4);
+  });
 });
 
 it("keeps the private workspace briefing out of remote messages and history", () => {
@@ -301,4 +409,9 @@ it("restricts dashboard messages to text and decisions to their exact action", a
   expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no"})).toBe(true);
   expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no", remember:true})).toBe(false);
   expect(dashboardBody("POST /api/agents/:id/sessions", {mode:"auto"})).toBe(false);
+  expect(dashboardBody("POST /api/agents/:id/sessions/:session/settle", {quiet:true})).toBe(false);
+  expect(dashboardBody("PUT /api/jobs/:id/switch", {on:false})).toBe(true);
+  expect(dashboardBody("PUT /api/jobs/:id/switch", {on:"no"})).toBe(false);
+  expect(dashboardBody("PUT /api/jobs/:id/switch", {on:true, name:"x"})).toBe(false);
+  expect(dashboardBody("GET /api/groups/:id/artifacts", {})).toBe(false);
 });

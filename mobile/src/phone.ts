@@ -1,21 +1,10 @@
 import { useSyncExternalStore } from "react";
-import type { ChatAnswer, StoredEvent, ThreadRequest, ThreadState } from "@catervas/core";
+import type { ChatAnswer, StoredEvent } from "@catervas/core";
 import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leaveAccount, makeSecret, pairWith, readPairing, toBase64url, type Ask, type Connect, type LinkState, type LiveMessage, type PairAsk, type PairedComputer, type PhoneAccount, type PhoneAgent, type PhoneArtifact, type PhoneCommands, type PhoneGroup, type PhoneJob, type PhonePlan, type PhoneProgram, type PhoneReading } from "@catervas/remote";
 import { underAnotherKey, withAccountComputers, withComputer, type Held, type Keychain } from "./computers";
-import { mergeEvents } from "./words";
+import { mergeEvents, type PhoneThread } from "./words";
 
-/** A thread as the computer lists it (`phoneThread` of the daemon). An older one sends more of each request. */
-export interface PhoneThread {
-  agentId: string;
-  sessionId: string;
-  agentName: string;
-  title: string | null;
-  lastActiveAt: number;
-  state: ThreadState;
-  requests: Pick<ThreadRequest, "state" | "result" | "endedAt">[];
-  /** When the person settled it by hand, until their next message. */
-  settledByPersonAt?: number;
-}
+export type { PhoneThread };
 
 /** What the person chose last on one computer: ids only, so nothing of a workspace is written to the phone. */
 export interface Choices {

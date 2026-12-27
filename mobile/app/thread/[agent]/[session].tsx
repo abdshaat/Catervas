@@ -17,7 +17,7 @@ import { useSlash } from "../../../src/Slash";
 import { FONT, useColours } from "../../../src/theme";
 import { tick } from "../../../src/touch";
 import { Button, Done, Dot, IconButton, Note, Words } from "../../../src/ui";
-import { answeredWords, saidWords, stepsWords, stepWords, withSteps, type Shown } from "../../../src/words";
+import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, stepWords, withSteps, type Shown } from "../../../src/words";
 
 /** One thread, as it happens. The newest is at the bottom, near the thumb, where the person answers and writes. */
 export default function Thread() {
@@ -46,7 +46,7 @@ export default function Thread() {
   const events = chat?.events;
   const { items, busy } = useMemo(() => buildTranscript(events ?? [], session), [events, session]);
   // The list is drawn from the bottom, so that it opens at the newest and stays there while a reply grows.
-  const shown = useMemo(() => withSteps(items.filter(visible)).reverse(), [items]);
+  const shown = useMemo(() => withSteps(items.filter(visible), askedSteps(events ?? [])).reverse(), [items, events]);
   const works = busy || sent !== null;
   const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
   const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
@@ -206,8 +206,7 @@ function Made({ title, detail }: { title: string; detail: string }) {
 function StepLine({ tools }: { tools: Extract<Shown, { kind: "steps" }>["tools"] }) {
   const colours = useColours();
   const [open, setOpen] = useState(false);
-  const failed = tools.filter((tool) => tool.status === "failed").length;
-  const words = `${stepsWords(tools)}${failed > 0 ? `, ${failed} did not work` : ""}`;
+  const words = stepsWords(tools);
   return (
     <View style={{ paddingHorizontal: 16, gap: 10 }}>
       <Pressable
@@ -232,8 +231,8 @@ function StepLine({ tools }: { tools: Extract<Shown, { kind: "steps" }>["tools"]
             // What ran is told exactly, because "Ran a command" alone says too little to the person who opens it.
             const exact = tool.toolKind === "execute" || tool.toolKind === "read" || tool.toolKind === "edit";
             return (
-              <Words key={tool.key} size={14} tone={tool.status === "failed" ? "problem" : "ink2"} lines={4} style={exact ? { fontFamily: FONT.mono, fontSize: 13 } : undefined}>
-                {`${exact ? tool.name : stepWords(tool)}${tool.status === "failed" ? " (did not work)" : ""}`}
+              <Words key={tool.key} size={14} tone={didNotWork(tool) ? "problem" : "ink2"} lines={4} style={exact ? { fontFamily: FONT.mono, fontSize: 13 } : undefined}>
+                {`${exact ? tool.name : stepWords(tool)}${tool.asked === "waits" ? " (waits for your answer)" : tool.asked ? " (not run)" : didNotWork(tool) ? " (did not work)" : ""}`}
               </Words>
             );
           })}
