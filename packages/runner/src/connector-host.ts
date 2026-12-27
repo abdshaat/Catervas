@@ -110,6 +110,8 @@ interface Program {
   reads: number;
   /** The handshake's answer, once the program is ready for requests. */
   ready: Promise<any>;
+  /** What it offers is learned from it, because the connector did not start before. */
+  learned: Promise<void> | null;
   /** What Catervas itself asked of it, by id. */
   own: Map<RpcId, { resolve: (result: any) => void; reject: (error: Error) => void }>;
   used: boolean;
@@ -137,6 +139,9 @@ interface Session {
 }
 
 const refusal = (id: RpcId, text: string): Message => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }], isError: true } });
+/** Whether a greeting names the kind of one of LISTS, and the answer of a connector that has none of that kind. */
+const offered = (hello: any, method: string): boolean => Boolean(hello?.capabilities?.[method.split("/")[0]!]);
+const nothing = (id: RpcId, method: string): Message => ({ jsonrpc: "2.0", id, result: { [NOTHING[method]!]: [] } });
 const failure = (id: RpcId | null, message: string, code = -32000): Message => ({ jsonrpc: "2.0", id, error: { code, message } });
 
 /**
@@ -544,17 +549,24 @@ export class ConnectorHost {
   private async learn(session: Session, version: string): Promise<void> {
     const { connector } = session;
     const program = this.program(session);
-    const lists = program.ready.then(async (hello) => {
-      const said = await this.askLists(program, hello);
-      if (!program.changed) for (const [method, result] of said) connector.lists.set(method, result);
-      this.remember();
-      if (connector.broken === null) return;
-      connector.broken = null;
-      this.tell(connector, [...LISTS]);
-    });
-    connector.learning.set(version, lists);
-    void lists.catch(() => undefined).then(() => connector.learning.delete(version));
+    const lists = program.ready.then((hello) => program.learned ?? this.learnLists(program, hello));
+    this.learns(connector, version, lists);
     await program.ready;
+  }
+
+  private async learnLists(program: Program, hello: any): Promise<void> {
+    const { connector } = program.session;
+    const said = await this.askLists(program, hello);
+    if (!program.changed) for (const [method, result] of said) connector.lists.set(method, result);
+    this.remember();
+  }
+
+  /** Who asks for a list meanwhile waits for it, and starts no program of its own. */
+  private learns(connector: Connector, version: string, lists: Promise<void>): void {
+    connector.learning.set(version, lists);
+    void lists.catch(() => undefined).then(() => {
+      if (connector.learning.get(version) === lists) connector.learning.delete(version);
+    });
   }
 
   private version(session: Session): string {
@@ -579,14 +591,9 @@ export class ConnectorHost {
     }
     const greeted = connector.hello.get(this.version(session));
     // Its early greeting named a kind that the connector does not have.
-    if (LISTS.has(method) && session.early && greeted && !greeted.capabilities?.[method.split("/")[0]!]) return this.json(response, 200, { jsonrpc: "2.0", id, result: { [NOTHING[method]!]: [] } });
+    if (LISTS.has(method) && session.early && greeted && !offered(greeted, method)) return this.json(response, 200, nothing(id, method));
     if (LISTS.has(method) && !session.program?.changed && message.params?.cursor === undefined) {
       await connector.learning.get(this.version(session))?.catch(() => undefined);
-      // The kept greeting promised a list that was not kept, and the connector possibly does not have it any more.
-      if (method !== "tools/list" && connector.recalled?.get(method) === null && !this.closed) {
-        await connector.checked;
-        return this.request(session, message, response);
-      }
       const known = connector.lists.get(method);
       if (known) return this.json(response, 200, { jsonrpc: "2.0", id, result: known });
       if (connector.broken !== null && !session.program) return this.json(response, 200, failure(id, connector.broken));
@@ -596,6 +603,8 @@ export class ConnectorHost {
     try {
       const program = this.program(session);
       if (!LISTS.has(method)) this.use(program);
+      // The kept greeting promised this kind. The program tells now whether the connector still has it.
+      else if (session.early && !offered(await program.ready, method)) return this.settle(session, id, nothing(id, method));
       await this.write(session, program, message);
     } catch (error) {
       const said = (error as Error).message;
@@ -645,7 +654,7 @@ export class ConnectorHost {
       detached: process.platform !== "win32",
     });
     if (child.pid !== undefined) this.options.onStart?.(child.pid);
-    const program: Program = { child, session, greeted: false, stopped: false, closed: false, reading: false, stale: false, reads: 0, ready: Promise.resolve(), own: new Map(), used: false, changed: false, unused: null };
+    const program: Program = { child, session, greeted: false, stopped: false, closed: false, reading: false, stale: false, reads: 0, ready: Promise.resolve(), learned: null, own: new Map(), used: false, changed: false, unused: null };
     session.program = program;
     const gone = (why: string) => {
       if (program.session.program === program) this.stopProgram(program.session, why);
@@ -665,6 +674,13 @@ export class ConnectorHost {
       this.line(program, { jsonrpc: "2.0", method: "notifications/initialized" });
       if (session.logLevel) void this.askProgram(program, "logging/setLevel", session.logLevel).catch(() => undefined);
       connector.hello.set(this.version(session), result);
+      if (connector.broken !== null) {
+        // It works again, whoever started it: the threads that heard the error ask again, and new ones learn from this program.
+        connector.broken = null;
+        program.learned = this.learnLists(program, result).then(() => this.tell(connector, [...LISTS]));
+        this.learns(connector, this.version(session), program.learned);
+        return result;
+      }
       // The conversation was told what an earlier program said. It hears when this one offers something else, as
       // after a new version of the connector.
       if (known !== undefined && !session.own && result?.capabilities?.tools) void this.compare(session, program);

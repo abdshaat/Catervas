@@ -504,6 +504,68 @@ describe("what the connectors offered before the agent started again", () => {
     for (const each of threads) expect(await each.tools()).toEqual(["write"]);
   });
 
+  it("gives new threads the tools of a connector that works again since a call started it", async () => {
+    for (const calledBefore of [false, true]) {
+      release((code) => code);
+      fs.rmSync(memory(), { force: true });
+      await learned();
+      release(() => "process.exit(4);");
+      await again();
+      const one = await new Connection("one").open();
+      await one.hears("notifications/tools/list_changed");
+      expect((await one.ask("tools/list")).error.message).toMatch(/exit code 4/);
+      if (calledBefore) expect(await one.call("note")).toMatch(/exit code 4/);
+      release(other);
+      const heard = one.hears("notifications/tools/list_changed");
+      expect(await one.call("write")).toBe(" call 1");
+      await heard;
+      const started = starts().length;
+      for (const name of ["two", "three", "four"]) expect(await (await new Connection(name).open()).tools()).toEqual(["write"]);
+      expect(await one.tools()).toEqual(["write"]);
+      // What it offers was learned from the call, so the new threads start no program, and the next start knows it.
+      expect(starts()).toHaveLength(started);
+      const kept = Object.values(JSON.parse(fs.readFileSync(memory(), "utf8")).connectors) as { lists: Record<string, { tools: { name: string }[] }> }[];
+      expect(kept.map((each) => each.lists["tools/list"]?.tools.map((tool) => tool.name))).toEqual([["write"]]);
+    }
+  });
+
+  it("does not make a thread wait for the other connectors when one has a list that cannot be kept", async () => {
+    const prompts = (answer: string) => (code: string) =>
+      code
+        .replace('if (method === "initialize")', 'if (method === "initialize" && process.env.NAME === "slow" && fs.existsSync(process.env.STARTS + ".hold")) return;\n  if (method === "initialize")')
+        .replaceAll("capabilities: { tools: {} }", "capabilities: { tools: {}, prompts: {} }")
+        .replace('if (method === "tools/list")', `if (method === "prompts/list") return send({ id, ${answer} });\n  if (method === "tools/list")`);
+    const both = async (): Promise<Connection[]> => {
+      host.close();
+      host = new ConnectorHost({
+        env: { PATH: process.env.PATH! }, cwd: home, logFile: path.join(home, "connectors.log"), memory: memory(), times: { unusedMs: 60_000, stopMs: 100 },
+        programs: () => ["slow", "notes"].map((name) => ({ name, command: process.execPath, args: [path.join(home, "npx.cjs")], env: { NAME: name, STARTS: path.join(home, "starts") } })),
+      });
+      await host.listen();
+      const opened: Connection[] = [];
+      for (const each of host.programs([])) {
+        served = each as typeof served;
+        opened.push(await new Connection("one").open());
+        expect(await opened.at(-1)!.tools()).toEqual(["note"]);
+      }
+      return opened;
+    };
+    const cases = [
+      ['result: { prompts: [{ name: "plan" }], nextCursor: "2" }', { result: { prompts: [{ name: "plan" }], nextCursor: "2" } }],
+      ['error: { code: -32603, message: "no prompts today" }', { error: { message: "no prompts today" } }],
+    ] as const;
+    for (const [answer, expected] of cases) {
+      for (const file of [memory(), path.join(home, "starts.hold")]) fs.rmSync(file, { force: true });
+      release(prompts(answer));
+      await both();
+      await until(() => fs.existsSync(memory()) && Object.keys(JSON.parse(fs.readFileSync(memory(), "utf8")).connectors).length === 2);
+      // "slow" is asked first and says nothing now, for as long as this test runs.
+      fs.writeFileSync(path.join(home, "starts.hold"), "");
+      const [, notes] = await both();
+      expect(await Promise.race([notes!.ask("prompts/list"), sleep(4_000).then(() => "no answer")])).toMatchObject(expected);
+    }
+  }, 20_000);
+
   it("answers what a connector asks while Catervas asks it", async () => {
     await learned();
     release((code) => other(code).replace('if (id === undefined) return;', 'if (method === "notifications/initialized") return send({ id: "r", method: "roots/list" });\n  if (id === undefined) return;\n  if (id === "r") { globalThis.roots = true; return; }')
