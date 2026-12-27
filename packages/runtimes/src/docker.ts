@@ -256,9 +256,9 @@ export interface DockerRuntimeOptions {
 
 /**
  * How many containers Docker takes away behind an answer. It closes the ports of one after the other, and starts
- * nothing meanwhile, so with more of them an agent started then would wait longer than a `docker` command may take.
+ * nothing meanwhile, so an agent started while a large workspace is deleted would wait for each one more.
  */
-const MOST_LEAVING = 6;
+const MOST_LEAVING = 1;
 /** The processor share is counted over at least this long, and over no longer than the page's last few questions. */
 const SHARE_LEAST_MS = 150;
 const SHARE_MOST_MS = 15_000;

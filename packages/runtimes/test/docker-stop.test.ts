@@ -145,11 +145,11 @@ describe("the stop of an agent in a container", () => {
     expect(changes()).toContain(`stop -t 10 ${newer}`);
   });
 
-  it("waits for Docker, as before, when it already takes six others away", async () => {
+  it("waits for Docker, as before, when it already takes another one away", async () => {
     fs.mkdirSync(LEAVING, { recursive: true });
-    // Six notes of other agents, whose containers this stand-in holds until the end.
+    // The note of another agent, whose container this stand-in holds until the end.
     fs.writeFileSync(at("busy"), "");
-    for (let i = 0; i < 6; i++) fs.writeFileSync(path.join(LEAVING, `c${i}`.repeat(32)), JSON.stringify({ agentId: `ag_${i}`, name: `catervas-ag_${i}` }));
+    fs.writeFileSync(path.join(LEAVING, "c1".repeat(32)), JSON.stringify({ agentId: "ag_1", name: "catervas-ag_1" }));
     const stopped = new DockerRuntime({ catervasHome: home, proc }).stop(agent);
     await ended;
     expect(await soon(stopped)).toBe(false);
