@@ -92,6 +92,35 @@ describe("the text of a page, kept in memory", () => {
     }
   });
 
+  it("makes room for the workspace that is searched now, and keeps a part of one that is too large", () => {
+    const before = store.pages.keptStoredText;
+    const read = vi.spyOn(store.pages, "storedTextIn");
+    const reads = (workspace: string) => {
+      read.mockClear();
+      items.searchPages(workspace, "wordofnopageatall");
+      return read.mock.calls.length;
+    };
+    try {
+      for (const each of ["grp_one", "grp_two"]) {
+        store.saveGroup({ id: each, ownerId: "owner", name: each } as GroupSpec);
+        for (let at = 0; at < 4; at++) items.createPage(each, `Page ${at}`, "agent", `Some words, page ${at}.`);
+      }
+      reads("grp_one");
+      const [size] = [...store.pages.storedTextIn("grp_one", [items.summaries("grp_one")[0]!.id]).values()].map((text) => text.length);
+      // Room for four such pages and a half, so not for both workspaces.
+      store.pages.keptStoredText = size! * 4.5;
+      expect([reads("grp_two"), reads("grp_two")]).toEqual([4, 0]);
+      expect([reads("grp_one"), reads("grp_one")]).toEqual([4, 0]);
+      // Room for two of the four: these two stay, and do not push each other out at each search.
+      store.pages.keptStoredText = size! * 2.5;
+      reads("grp_two");
+      expect([reads("grp_two"), reads("grp_two")]).toEqual([2, 2]);
+    } finally {
+      read.mockRestore();
+      store.pages.keptStoredText = before;
+    }
+  });
+
   it("follows every change of the page: an edit and a page emptied", () => {
     const id = make("Prices", "The oldword price is 10.");
     expect(names("oldword")).toEqual(["Prices"]);

@@ -291,28 +291,41 @@ export class PageStore {
     return this.kept.get(pageId)?.key === this.blockKey(pageId);
   }
 
-  /** The stored text of pages that searches looked through, each with the key of its blocks. */
-  private readonly storedTexts = new Map<string, { key: string; text: string }>();
+  /**
+   * The stored text of pages that searches looked through, the one used longest ago first, each with the key of its
+   * blocks and the last search that looked through it.
+   */
+  private readonly storedTexts = new Map<string, { key: string; text: string; search: number }>();
   private storedCharacters = 0;
+  private searches = 0;
   /** A test sets it lower. */
   keptStoredText = KEPT_STORED_TEXT;
+
+  /** The number of a search that starts, for `storedText`. */
+  newSearch(): number {
+    return ++this.searches;
+  }
 
   private forgetStoredText(pageId: string): void {
     this.storedCharacters -= this.storedTexts.get(pageId)?.text.length ?? 0;
     this.storedTexts.delete(pageId);
   }
 
-  /** One page's stored text, as `storedTextIn` gives it, kept until the page's blocks are others. */
-  storedText(groupId: string, pageId: string): string {
+  /** One page's stored text for a search, as `storedTextIn` gives it, kept until the page's blocks are others. */
+  storedText(groupId: string, pageId: string, search: number): string {
     const key = this.blockKey(pageId);
     const had = this.storedTexts.get(pageId);
-    if (had?.key === key) return had.text;
+    const text = had?.key === key ? had.text : (this.storedTextIn(groupId, [pageId]).get(pageId) ?? "");
     this.forgetStoredText(pageId);
-    const text = this.storedTextIn(groupId, [pageId]).get(pageId) ?? "";
-    // When there is no place left, those that are kept stay. A search goes through the pages in the same order each
-    // time, so with the oldest removed for the newest, no page would be there when the next search asks for it.
+    // Room comes from pages that this search did not look through: those of another workspace, or removed ones. Its own
+    // stay. It takes the pages in the same order each time, so with the oldest removed for the newest, no page of a
+    // very large workspace would be there when the next search asks for it.
+    for (const [id, oldest] of this.storedTexts) {
+      if (this.storedCharacters + text.length <= this.keptStoredText || oldest.search >= search) break;
+      this.forgetStoredText(id);
+    }
     if (this.storedCharacters + text.length <= this.keptStoredText) {
-      this.storedTexts.set(pageId, { key, text });
+      this.storedTexts.set(pageId, { key, text, search });
       this.storedCharacters += text.length;
     }
     return text;
