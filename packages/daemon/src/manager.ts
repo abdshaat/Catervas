@@ -1,4 +1,4 @@
-import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingModel } from "./thread-model.js";
+import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mail.js";
 import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
 import { conversationKey, type OldConversation } from "./storage.js";
@@ -5635,7 +5635,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const client = this.client(agentId);
     const settings = this.sessionSettings(record);
     // The options are learnt from the harness, so the very first conversation may not know them yet.
-    const effortKnown = choices.effort !== undefined && this.withEffort(record, settings, choices.effort);
+    if (choices.effort !== undefined) this.withEffort(record, settings, choices.effort);
     const modelKnown = choices.model !== undefined && this.withChoice(record, settings, "model", choices.model);
     let opened: { sessionId: string; options?: HarnessOption[] };
     // The id is chosen first, so that Catervas's own tools are told it when the conversation opens.
@@ -5678,13 +5678,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         .catch(() => null)) as { options?: HarnessOption[] } | null;
       if (Array.isArray(reply?.options) && reply.options.length > 0) options = reply.options;
     }
-    if (choices.effort !== undefined && !effortKnown && Array.isArray(options)) {
-      const effort = options.find(
-        (each) => each.category === "thought_level" && each.choices.some((choice) => choice.value === choices.effort),
-      );
-      if (effort && effort.value !== choices.effort) {
+    const effort = options?.find(each => each.category === "thought_level" || (each.category == null && each.id === "effort"));
+    if (effort) {
+      const value = startingEffort(record.spec.harness.id, options?.find(isModelOption)?.value, effort.choices, choices.effort);
+      if (value !== undefined && effort.value !== value) {
         const reply = (await client
-          .request("session.setOption", { sessionId: harnessSessionId, configId: effort.id, value: choices.effort })
+          .request("session.setOption", { sessionId: harnessSessionId, configId: effort.id, value })
           .catch(() => null)) as { options?: HarnessOption[] } | null;
         if (Array.isArray(reply?.options) && reply.options.length > 0) options = reply.options;
       }
