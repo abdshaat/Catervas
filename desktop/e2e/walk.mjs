@@ -380,6 +380,13 @@ try {
 
   // ---- the next version of the app ---------------------------------------------------------
   if (process.env.WALK_NEXT && process.env.WALK_ONLY !== "follow") {
+    if (!WINDOWS) {
+      const deadline = Date.now() + 180_000;
+      while (!fs.existsSync(process.env.WALK_NEXT)) {
+        if (Date.now() > deadline) throw new Error(`The next app did not appear at ${process.env.WALK_NEXT}.`);
+        await sleep(250);
+      }
+    }
     const versionInside = () => inside(`sed -n 's/.*"version":"\\([^"]*\\)".*/\\1/p' ~/.catervas/daemon.json`);
     const before = versionInside();
     began = Date.now();

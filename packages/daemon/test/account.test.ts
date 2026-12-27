@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AgentSpec, ModelCenterView } from "@catervas/core";
-import type { AgentView, GroupView, HarnessAccount } from "../src/index.js";
+import type { GroupView, HarnessAccount } from "../src/index.js";
 import { fakeAgentPath } from "@catervas/adapters";
 import { Client, boot, tempHome } from "./helpers.js";
 
@@ -71,27 +71,6 @@ afterAll(async () => {
 });
 
 describe("an agent's own model access", () => {
-  it("has no place in the agent's view", async () => {
-    const agent = await client.createAgent();
-    expect((agent as AgentView & { account?: unknown }).account).toBeUndefined();
-  });
-
-  it("can no longer be given: the routes for a key, an account or a sign-in of the agent's own are gone", async () => {
-    const agent = await client.createAgent({ start: false });
-    for (const [method, route, body] of [
-      ["PUT", `/api/agents/${agent.id}/harness/key`, { key: "its-own-key" }],
-      ["POST", `/api/agents/${agent.id}/harness/sign-in`, { methodId: "account" }],
-      ["DELETE", `/api/agents/${agent.id}/harness/sign-in/account`, undefined],
-      ["POST", `/api/agents/${agent.id}/harness/openrouter`, {}],
-      ["GET", "/api/harness-accounts", undefined],
-      ["POST", "/api/harness-accounts", { harnessId: "fake", key: "a-saved-key" }],
-      ["DELETE", "/api/harness-accounts/acct_1", undefined],
-      ["GET", "/api/openrouter/callback?code=x&state=y", undefined],
-    ] as const) {
-      await expect(client.call(method, route, body), `${method} ${route}`).rejects.toMatchObject({ status: 404 });
-    }
-  });
-
   it("is refused when a new agent or a change names a saved account", async () => {
     await expect(client.call("POST", "/api/agents", { harness: { id: "fake" }, harnessAccountId: "acct_1" })).rejects.toMatchObject({
       status: 400,

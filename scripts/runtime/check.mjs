@@ -20,6 +20,8 @@ const place = path.join(scratch, "catervas");
 fs.mkdirSync(home);
 fs.mkdirSync(place);
 execFileSync("tar", ["-xzf", archive, "-C", place]);
+const notices = fs.readFileSync(path.join(place, "THIRD_PARTY_NOTICES.md"), "utf8");
+if (!notices.includes("## react ") || !notices.includes("## react-dom ")) throw new Error("The dashboard licence notices are incomplete.");
 console.log(`${(fs.statSync(archive).size / 1e6).toFixed(1)} MB packed, ${execFileSync("du", ["-sk", place], { encoding: "utf8" }).split("\t")[0] / 1000 | 0} MB unpacked, ${execFileSync("sh", ["-c", `find '${place}' -type f | wc -l`], { encoding: "utf8" }).trim()} files`);
 
 const { version: runs, kind } = await tryIt(place, home);

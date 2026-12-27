@@ -12,6 +12,7 @@ import {
   type GroupView,
   type SignInAttempt,
 } from "../src/index.js";
+import { Vault } from "../src/vault.js";
 import { FakeGitHub } from "./fakes.js";
 import { Client, boot, reply, sleep, tempHome, turnsEnded } from "./helpers.js";
 
@@ -75,7 +76,7 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     );
   }, 600_000);
 
-  it("cannot see another agent's files or this machine's files at all", async () => {
+  it("cannot see the host files, the vault or another agent's files or secrets", async () => {
     const first = await inContainer();
     const second = await inContainer();
     await ask(first.id, "write private.txt for-first-only");
@@ -87,6 +88,25 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     expect(await ask(second.id, `exists ${firstFile}`)).toBe("no");
     expect(await ask(second.id, `exists ${home}`)).toBe("no");
     expect(await ask(second.id, "read private.txt")).toBe("(missing)");
+
+    const vault = new Vault(path.join(home, "vault.enc"), path.join(home, "vault.key"));
+    const firstSecret = vault.get(`agent/${first.id}/proxy-secret`)!;
+    const secondSecret = vault.get(`agent/${second.id}/proxy-secret`)!;
+    expect(firstSecret).toBeTruthy();
+
+    // The agent does have its own secret, so the search below is able to find one.
+    expect(await ask(first.id, "env CATERVAS_AGENT_SECRET")).toBe(firstSecret);
+    const searchFor = (secret: string) =>
+      ask(second.id, `sh cat /proc/*/environ 2>/dev/null | tr '\\0' '\\n' | grep -c ${secret} || true`);
+    expect(Number(await searchFor(secondSecret))).toBeGreaterThan(0);
+    expect(Number(await searchFor(firstSecret))).toBe(0);
+
+    for (const file of ["vault.enc", "vault.key"]) {
+      expect(await ask(second.id, `exists ${path.join(home, file)}`)).toBe("no");
+    }
+    expect(await ask(second.id, `exists ${agentPaths(first.id, home).root}`)).toBe("no");
+    expect(await ask(second.id, "env HOME")).toBe("/home/agent");
+
     // A local agent, by contrast, could have seen it.
     const local = await client.createAgent();
     expect(await ask(local.id, `exists ${firstFile}`)).toBe("yes");

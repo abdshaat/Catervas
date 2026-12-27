@@ -2590,9 +2590,27 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The restarts of agents that move to another Model center source, which messages sent meanwhile wait for. */
   private readonly modelMoves = new Map<string, Promise<unknown>>();
 
+  /** A runner reports the start of a turn before it acknowledges the message. */
+  private readonly pendingPrompts = new Map<string, Set<Promise<unknown>>>();
+
+  private async sendToRunner(agentId: string, sessionId: string, text: string, automatic?: AutomaticMessage): Promise<void> {
+    const sent = this.client(agentId).request("session.prompt", { sessionId, text, ...(automatic && { automatic }) });
+    const pending = this.pendingPrompts.get(agentId) ?? new Set<Promise<unknown>>();
+    this.pendingPrompts.set(agentId, pending);
+    pending.add(sent);
+    try {
+      await sent;
+    } finally {
+      pending.delete(sent);
+      if (pending.size === 0) this.pendingPrompts.delete(agentId);
+    }
+  }
+
   /** Restart an agent onto another source, and let a message sent in the meantime wait until it runs again. */
   private async moveModel(agentId: string): Promise<void> {
-    const move = this.restart(agentId);
+    // A different thread can hit its limit while a message is on its way. Let the runner accept or refuse
+    // that message before restart takes its list of interrupted turns. New messages wait on modelMoves.
+    const move = Promise.allSettled(this.pendingPrompts.get(agentId) ?? []).then(() => this.restart(agentId));
     this.modelMoves.set(agentId, move);
     try {
       await move;
@@ -3399,7 +3417,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             await this.startOnSource(agentId, target);
           } else if (using !== target) {
             // A restart would interrupt the replies of other threads. Wait until they end.
-            if (live.busy.size) continue;
+            if (live.busy.size || this.pendingPrompts.has(agentId)) continue;
             // A command left in the background can run for days, on a source that takes no calls. Its thread is told.
             const waits = this.waitingAfterReply(agentId);
             if (waits.length && !live.canResume) continue;
@@ -3424,7 +3442,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           if (!this.limitResumes.claim(sessionId, this.store.maxSeq(agentId))) continue;
           this.lastPrompts.set(`${agentId} ${sessionId}`, { text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" });
           await this.keepingOpenQuestions(agentId, sessionId, () =>
-            this.client(agentId).request("session.prompt", { sessionId: session.harnessSessionId, text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" }),
+            this.sendToRunner(agentId, session.harnessSessionId, CONTINUE_AFTER_LIMIT_TEXT, "limitReset"),
           );
           this.limitResumes.delivered(sessionId);
         } catch (error) {
@@ -5971,12 +5989,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
     await this.checkModel(record, session);
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }), ...(keepsQuestions && { keepsQuestions }) });
-    const send = () =>
-      this.client(agentId).request("session.prompt", {
-        sessionId: session.harnessSessionId,
-        ...(automatic && { automatic }),
-        text: sent,
-      });
+    const send = () => this.sendToRunner(agentId, session.harnessSessionId, sent, automatic);
     await (keepsQuestions || automatic ? this.keepingOpenQuestions(agentId, sessionId, send) : send())
       .catch((error: Error) => {
         // Two windows can send at the same moment. The later message waits in its window for the end of this reply.

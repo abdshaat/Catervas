@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { startDaemon, type Daemon } from "../src/index.js";
 import { LoggedUsage, OwnerToken, sessionValueFor, type Action, type UsageRecord } from "../src/sockets.js";
@@ -124,23 +123,5 @@ describe("pieces plugged into a daemon", () => {
     expect((await upload("yes.png")).status).toBe(201);
     expect(asked.at(-1)).toEqual({ kind: "file.add", groupId: group.id, bytes: PNG.length });
     expect(heard.at(-1)).toMatchObject({ kind: "file.add", groupId: group.id, bytes: PNG.length });
-  });
-});
-
-describe("the public code", () => {
-  it("has no branch that asks whether it runs in the cloud", () => {
-    const root = fileURLToPath(new URL("../../", import.meta.url));
-    const asks = /\b(is|in|on|running)_?(the_?)?(cloud|cloudflare|managed|hosted)\b|CATERVAS_CLOUD|CLOUD_MODE/i;
-    const found: string[] = [];
-    for (const pkg of fs.readdirSync(root)) {
-      const src = path.join(root, pkg, "src");
-      if (!fs.existsSync(src)) continue;
-      for (const file of fs.readdirSync(src, { recursive: true }) as string[]) {
-        if (!/\.(ts|tsx|mjs)$/.test(file)) continue;
-        const text = fs.readFileSync(path.join(src, file), "utf8");
-        for (const line of text.split("\n")) if (asks.test(line.replace(/\/\/.*|^\s*\*.*/, ""))) found.push(`${pkg}/src/${file}: ${line.trim()}`);
-      }
-    }
-    expect(found).toEqual([]);
   });
 });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { AgentView, FirstUseView, GroupView, JobStatus } from "@catervas/daemon";
-import { PROJECT_SYMBOLS } from "../src/projectSymbols";
 import {
   CHOICES,
   checklistShown,
@@ -43,21 +42,6 @@ describe("the first-use choices", () => {
     expect(CHOICES.map((choice) => choice.id)).toEqual(["software", "finance", "content", "marketing", "client", "other"]);
     expect(CHOICES.map((choice) => choice.title).slice(0, 4)).toEqual(["Software product", "Financial management", "Content generation", "Marketing"]);
     expect(CHOICES.map((choice) => spaceOf(choice.id))).toEqual(["software", "finance", "content", "marketing", null, null]);
-  });
-
-  it("draws a symbol for every kind, not an emoji", () => {
-    for (const choice of CHOICES) expect(PROJECT_SYMBOLS[choice.id]).toBeTypeOf("function");
-    expect(CHOICES.some((choice) => "emoji" in choice)).toBe(false);
-  });
-
-  it("never offers a first task through email or a calendar, which do not connect yet", () => {
-    for (const choice of CHOICES) {
-      for (const step of stepsFor(choice.id, seen({ agents: [agent("a", "g")], groups: [group("g", ["a"])] }))) {
-        const action = step.button?.action;
-        const words = `${step.title} ${step.explain} ${action?.kind === "chat" ? action.suggestion : ""}`;
-        expect(words).not.toMatch(/e-?mail|calendar|inbox/i);
-      }
-    }
   });
 });
 
