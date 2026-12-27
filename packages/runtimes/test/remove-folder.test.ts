@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,6 +18,8 @@ beforeEach(() => {
   for (const name of ["one", "workspace/two", "workspace/deep/er/three", "workspace/-rf"]) fs.writeFileSync(at("agent", name), "x");
 });
 afterEach(() => {
+  // A test that failed can leave folders that nobody can write into.
+  spawnSync("chmod", ["-R", "u+rwX", home]);
   fs.rmSync(home, { recursive: true, force: true });
 });
 
@@ -71,13 +74,44 @@ describe("the removal of a folder", () => {
     await removeFolder(at("never"));
   });
 
+  /** Folders as Go makes them for its packages, one in the other: nobody can write into them, or even look into one. */
+  const lock = () => {
+    fs.chmodSync(at("agent", "workspace", "deep", "er"), 0o000);
+    fs.chmodSync(at("agent", "workspace", "deep"), 0o555);
+    fs.chmodSync(at("agent", "workspace"), 0o500);
+  };
+
+  it("removes folders that nobody can write into", async () => {
+    lock();
+    await removeFolder(at("agent"));
+    expect(fs.existsSync(at("agent"))).toBe(false);
+  });
+
+  it("changes no permission outside the folder, also when a link leads there", async () => {
+    fs.mkdirSync(at("other", "closed"), { recursive: true });
+    fs.writeFileSync(at("other", "closed", "kept"), "x");
+    fs.chmodSync(at("other", "closed"), 0o555);
+    fs.symlinkSync(at("other", "closed"), at("agent", "workspace", "deep", "link"));
+    lock();
+    try {
+      await removeFolder(at("agent"));
+      expect(fs.existsSync(at("agent"))).toBe(false);
+      expect(fs.statSync(at("other", "closed")).mode & 0o777).toBe(0o555);
+      expect(fs.readdirSync(at("other", "closed"))).toEqual(["kept"]);
+    } finally {
+      fs.chmodSync(at("other", "closed"), 0o755);
+    }
+  });
+
   it("tells why a folder cannot be removed", async () => {
     if (process.getuid?.() === 0) return;
-    fs.chmodSync(at("agent", "workspace"), 0o500);
+    // The folder around it is not the agent's, so its permission stays as it is.
+    fs.chmodSync(home, 0o500);
     try {
       await expect(removeFolder(at("agent"))).rejects.toThrow(/EACCES|EPERM|permission/i);
+      expect(fs.statSync(home).mode & 0o777).toBe(0o500);
     } finally {
-      fs.chmodSync(at("agent", "workspace"), 0o700);
+      fs.chmodSync(home, 0o700);
     }
   });
 });
