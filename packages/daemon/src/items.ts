@@ -1519,7 +1519,7 @@ export class WorkspaceItems extends EventEmitter<{
     const sheets = new Set<string>();
     const systems = new Set<string>();
     const { pages: store, sheets: sheetStore } = this.store;
-    const search = store.newSearch();
+    const all = new Set(records.map((record) => record.id));
     // Something can go away between two steps, or hold what cannot be written. The others are still found.
     const ifAny = (id: string, read: () => string) => this.markdownIfAny(id, read);
     const designSystems = () => designSystemSearchText(this.store, groupId);
@@ -1536,7 +1536,10 @@ export class WorkspaceItems extends EventEmitter<{
           yield { id, name, path, markdown };
         } else if (record.kind === "page") {
           // A page whose Markdown is kept is looked through as it is, which costs less than its stored text.
-          if (!store.keepsMarkdown(id) && !holds(path) && !holdsLower(store.storedText(groupId, id, search))) continue;
+          if (!store.keepsMarkdown(id)) {
+            if (!holds(path) && !holdsLower(store.storedText(groupId, id, all))) continue;
+            if (!store.has(id)) continue;
+          }
           const markdown = ifAny(id, () => store.markdown(id));
           if (markdown !== null) yield { id, name, path, markdown };
         }

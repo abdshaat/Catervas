@@ -115,9 +115,32 @@ describe("the text of a page, kept in memory", () => {
       store.pages.keptStoredText = size! * 2.5;
       reads("grp_two");
       expect([reads("grp_two"), reads("grp_two")]).toEqual([2, 2]);
+      // A new page that comes first in the list pushes none of them out either.
+      items.createPage("grp_two", "A new page", "agent", "Some words, page 9.");
+      expect([reads("grp_two"), reads("grp_two")]).toEqual([3, 3]);
     } finally {
       read.mockRestore();
       store.pages.keptStoredText = before;
+    }
+  });
+
+  it("writes no errors when the workspace is deleted in the middle of a search", async () => {
+    store.saveGroup({ id: "grp_gone", ownerId: "owner", name: "Gone" } as GroupSpec);
+    for (let at = 0; at < 4; at++) items.createPage("grp_gone", `Page ${at}`, "agent", "Some words of a page that goes.");
+    // The key of a page is remembered only once the work that wrote it ended.
+    await null;
+    items.searchPages("grp_gone", "wordofnopageatall");
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const search = items.searchSteps("grp_gone", "words");
+      search.next();
+      store.account.deleteGroup("grp_gone");
+      let step = search.next();
+      while (!step.done) step = search.next();
+      expect(step.value.found.length).toBeLessThan(4);
+      expect(said).not.toHaveBeenCalled();
+    } finally {
+      said.mockRestore();
     }
   });
 
