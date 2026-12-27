@@ -463,7 +463,7 @@ export function Settings({
           <Section
             title="Duplicate"
             icon={<Copy size={15} aria-hidden />}
-            hint="Same settings, fresh history, empty project folder."
+            hint="Same settings, fresh history, no project files."
           >
             <Button onClick={() => void store.duplicate(agent.id)}>
               Duplicate {agent.name}
@@ -1845,19 +1845,6 @@ function Details({ agent }: { agent: AgentView }) {
             .join("; "),
     ],
     ["Starts with Catervas", agent.autostart ? "Yes" : "No"],
-    [
-      "Project folder",
-      // A long path breaks only after a slash, never inside a name.
-      <span key="folder" className="font-mono text-[12px]" title={agent.workspacePath}>
-        {agent.workspacePath.split("/").map((part, index) => (
-          <span key={index}>
-            {index > 0 && "/"}
-            {index > 0 && <wbr />}
-            {part}
-          </span>
-        ))}
-      </span>,
-    ],
     ["Made", new Date(agent.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })],
   ];
   return (

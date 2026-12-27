@@ -88,6 +88,8 @@ export interface Step {
   done: boolean;
   /** The button's words and what it does, or null when the step cannot be done yet. */
   button: { label: string; action: StepAction } | null;
+  /** True for a step that a person can pass over, such as the repository step for work without code. */
+  skippable?: boolean;
 }
 
 /** What the checklist reads to see which steps have happened. */
@@ -140,7 +142,7 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
     {
       id: "workspace",
       title: "Name the project and make its workspace",
-      explain: "A workspace holds one project's pages, board, accounts and agent.",
+      explain: "A workspace holds one project's pages, accounts and agent.",
       done: group !== null,
       button: { label: "Make it", action: { kind: "make-workspace", name: choice.workspace, space: spaceOf(use) } },
     },
@@ -152,6 +154,19 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
       explain: "The workspace's agents then act as this GitHub account.",
       done: group?.github != null,
       button: group ? { label: "Connect GitHub", action: { kind: "github", groupId: group.id } } : null,
+    });
+  }
+  // Work with code starts from a GitHub repository (owner, 27 December 2026), and the quick start uses this kind. A
+  // person who does not work on code skips the step.
+  if (use === "other") {
+    const hasRepository = members.some((each) => each.repositories.length > 0) || (group?.github != null && group.connectedRepositories?.length !== 0);
+    steps.push({
+      id: "code",
+      title: "Connect GitHub and choose a repository",
+      explain: "For work on code. The agent works on the repository that you choose.",
+      done: hasRepository,
+      button: group ? { label: "Connect GitHub", action: { kind: "github", groupId: group.id } } : null,
+      skippable: true,
     });
   }
   steps.push(
@@ -302,7 +317,10 @@ export function stepsFor(use: FirstUseChoice, seen: Seen): Step[] {
   }
 
   // A step once seen done stays done.
-  return steps.map((step) => (ticks[step.id] !== undefined ? { ...step, done: true } : step));
+  const ticked = steps.map((step) => (ticks[step.id] !== undefined ? { ...step, done: true } : step));
+  // A checklist that was closed with all its other steps done stays finished: the repository step came later.
+  const finished = seen.firstUse.hidden && ticked.every((step) => step.done || step.id === "code");
+  return finished ? ticked.filter((step) => step.done || step.id !== "code") : ticked;
 }
 
 /** Steps that are done now but have not been recorded yet. */

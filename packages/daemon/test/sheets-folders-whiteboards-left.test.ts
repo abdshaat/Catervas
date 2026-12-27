@@ -51,7 +51,7 @@ const store = () => (client.daemon.manager as unknown as { store: Store }).store
 const ownerOf = (groupId: string) => store().listGroups().find((each) => each.spec.id === groupId)!.spec.ownerId;
 /** A spreadsheet as an earlier Catervas kept it. */
 const oldSheet = (id: string, name: string) =>
-  store().insertItem({ id, groupId: group.id, folderId: null, kind: "spreadsheet", name, content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: null }, ownerOf(group.id));
+  store().insertItem({ id, groupId: group.id, kind: "spreadsheet", name, content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: null }, ownerOf(group.id));
 /** The workspace as the dashboard reads it. */
 const groupView = async () => (await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!;
 /** The answer's status, for a call that is refused. */
@@ -83,7 +83,6 @@ describe("the workspace tools and calls from older agents", () => {
     const offered = new Set(tools.map((tool: { name: string }) => tool.name));
     for (const [old, replacement] of [
       ["create_spreadsheet", "create_artifact"],
-      ["create_folder", "move_page"],
       ["draw_diagram", "create_job"],
     ] as const) {
       const { error }: { error: string } = await mcp.call(old, {});
@@ -106,8 +105,12 @@ describe("the workspace tools and calls from older agents", () => {
     expect(store().getItem(sheet.id)).toMatchObject({ name: "Old costs", kind: "spreadsheet" });
     // A page is deleted as before, without asking anyone.
     expect(await mcp.call("delete_item", { item: page.id })).toMatchObject({ deleted: true, pagesInside: 0 });
-    // A page asked for in a folder is refused with a word on why.
-    expect((await mcp.call("create_page", { name: "Notes", folder: "Research" })).error).toContain("Catervas has no folders");
+  });
+
+  it("answers the old folder tools as it answers every unknown tool", async () => {
+    for (const old of ["list_folders", "create_folder", "rename_folder", "move_folder", "delete_folder", "move_item"]) {
+      expect((await mcp.call(old, {})).error, old).toBe(`There is no tool named "${old}".`);
+    }
   });
 
   it("rejects obsolete job options before it saves a new job or changes a schedule", async () => {

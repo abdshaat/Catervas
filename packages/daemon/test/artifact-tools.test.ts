@@ -53,7 +53,7 @@ async function workspace(): Promise<{ group: GroupView; agent: AgentView; call: 
 function fixture(store: Store, groupId: string): { docId: string; dsyId: string } {
   const docId = `doc_${groupId.replace(/[^a-z0-9]/gi, "")}`;
   const dsyId = `dsy_${groupId}`;
-  store.insertItem({ id: docId, groupId, folderId: null, kind: "page", name: "Old notes", content: "", updatedBy: null }, DEFAULT_OWNER);
+  store.insertItem({ id: docId, groupId, kind: "page", name: "Old notes", content: "", updatedBy: null }, DEFAULT_OWNER);
   store.pages.create(docId, markdownToBlocks("# Old notes\n\nThe oven runs hot.\n\n## Costs\n\nFlour is cheap."), "Old notes", null, null);
   store.pages.placeAtEnd(docId);
   store.putDesignSystem(groupId, { id: dsyId, name: "Brand", position: 1, created_at: Date.now(), created_by: null });

@@ -20,6 +20,8 @@ Above **Make the workspace**, **Its agent** shows the agent program of the works
 
 The kind you chose gives you a short checklist on your workspace's Home, under the message box, called **First steps**. The checklist takes you to a first finished piece of work and shows you the main places. Every checklist starts with three steps: make the workspace, add an agent to it and sign the agent in. Then the checklist shows you **Waiting on you**, a place in the sidebar on the left. In this place, agents ask for your yes before they act.
 
+For **Something else**, the checklist also shows **Connect GitHub and choose a repository**. Work on code starts from that repository. If your work has no code, press **Skip this step**.
+
 The last steps depend on the kind of project. For **Client work**, the agent writes a brief for the client into a page. For **Software product**, you connect GitHub and ask for one small change. For **Financial management**, you connect the service that keeps your books, such as QuickBooks or Harvest, and give the agent a first task with it. For **Content generation**, the agent writes a first draft into a page. For **Marketing**, you switch on the weekly content plan in **Schedule**. Each step has a button that takes you to the place where you do it, or does the step where it is, such as **Connect** with GitHub's logo. The step ticks itself when the work is really done. A **First steps** row at the foot of the sidebar shows your progress from any page.
 
 The **×** at the top right of the checklist hides it from Home. The **First steps** row stays at the foot of the sidebar and says **Show**. Press it to show the checklist again. **Choose another**, on the checklist, changes the kind of project.
@@ -83,7 +85,7 @@ Type in the box at the bottom of the chat and press Enter. The agent's replies, 
 
 ## Other ways to make an agent
 
-**Duplicate** an existing agent from its ⋯ menu. The copy has the same settings and skills, with a new history and an empty project folder. Catervas does not copy sign-ins made in the browser, so the copy signs in for itself.
+**Duplicate** an existing agent from its ⋯ menu. The copy has the same settings and skills, with a new history and no project files. Catervas does not copy sign-ins made in the browser, so the copy signs in for itself.
 
 **Start from a saved file.** You can save any agent as a file from its Settings, under **Manage**, with **Save as a file**. The file holds the agent's settings, connectors and skills, and never a key or a sign-in. To make an agent from the file, choose **Start from a saved file** on the first screen, or **From a saved file** under New.
 

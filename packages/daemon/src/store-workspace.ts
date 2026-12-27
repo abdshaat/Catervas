@@ -18,8 +18,6 @@ import type {
   BoardRecord,
   FileRecord,
   FileRow,
-  FolderRecord,
-  FolderRow,
   ItemRecord,
   ItemRow,
   JobExtras,
@@ -92,15 +90,10 @@ function toFile(row: FileRow): FileRecord {
   };
 }
 
-function toFolder(row: FolderRow): FolderRecord {
-  return { id: row.id, groupId: row.group_id, parentId: row.parent_id, name: row.name, createdAt: row.created_at };
-}
-
 function toItem(row: ItemRow): ItemRecord {
   return {
     id: row.id,
     groupId: row.group_id,
-    folderId: row.folder_id ?? null,
     kind: row.kind as ItemRecord["kind"],
     name: row.name,
     content: row.content,
@@ -923,7 +916,8 @@ export class WorkspaceData {
    * yet turned into a job is kept, so that no job is lost, and once nothing is left it deletes nothing. The rows are
    * deleted one table at a time, because a database given to the store may not follow ON DELETE CASCADE. A database
    * kept in a file is copied first, as for every change of this size.
-   * The empty tables and the empty column `folder_id` stay until the code that converts old workflows is retired.
+   * The empty tables and the empty column `folder_id` stay: this method runs at every start and reads them, the code that
+   * converts old workflows needs the whiteboard tables, and an older release that opens this data still reads them.
    */
   removeSheetsWhiteboardsFolders(file: string | null): { spreadsheets: number; whiteboards: number; folders: number; copy: string | null } {
     const count = (sql: string) => (this.db.prepare(sql).get() as { n: number }).n;
@@ -1340,37 +1334,11 @@ export class WorkspaceData {
     this.db
       .prepare(
         `INSERT INTO workspace_items
-           (id, owner_id, group_id, folder_id, kind, name, content, revision, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+           (id, owner_id, group_id, kind, name, content, revision, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
       )
-      .run(item.id, ownerId, item.groupId, item.folderId, item.kind, item.name, item.content, item.updatedBy, now, now);
+      .run(item.id, ownerId, item.groupId, item.kind, item.name, item.content, item.updatedBy, now, now);
     return this.getItem(item.id)!;
-  }
-
-  /** A workspace's folders, by name; or every workspace's when none is named. */
-  listFolders(groupId?: string): FolderRecord[] {
-    const rows = (
-      groupId === undefined
-        ? this.db.prepare(`SELECT * FROM workspace_folders ORDER BY name COLLATE NOCASE`).all()
-        : this.db
-            .prepare(`SELECT * FROM workspace_folders WHERE group_id = ? ORDER BY name COLLATE NOCASE`)
-            .all(groupId)
-    ) as FolderRow[];
-    return rows.map(toFolder);
-  }
-
-  getFolder(id: string): FolderRecord | undefined {
-    const row = this.db.prepare(`SELECT * FROM workspace_folders WHERE id = ?`).get(id) as FolderRow | undefined;
-    return row && toFolder(row);
-  }
-
-  insertFolder(folder: Omit<FolderRecord, "createdAt">, ownerId: string): FolderRecord {
-    this.db
-      .prepare(
-        `INSERT INTO workspace_folders (id, owner_id, group_id, parent_id, name, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(folder.id, ownerId, folder.groupId, folder.parentId, folder.name, Date.now());
-    return this.getFolder(folder.id)!;
   }
 
   /**

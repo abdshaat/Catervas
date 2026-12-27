@@ -2109,7 +2109,6 @@ export interface ItemRecord {
   id: string;
   groupId: string;
   /** The folder it is in, or null at the top of the workspace. */
-  folderId: string | null;
   /**
    * Slides and creatives ("design") left on 13 December 2026, and a step of the database's layout deleted them. A
    * design system has a row of the kind "design_system" since 19 December 2026, with no content: its sections stay in
@@ -2166,24 +2165,6 @@ export interface FileRow {
   width: number | null;
   height: number | null;
   added_by: string | null;
-  created_at: number;
-}
-
-/** A folder in a workspace, as it is kept. */
-export interface FolderRecord {
-  id: string;
-  groupId: string;
-  /** The folder it sits in, or null at the top of the workspace. */
-  parentId: string | null;
-  name: string;
-  createdAt: number;
-}
-
-export interface FolderRow {
-  id: string;
-  group_id: string;
-  parent_id: string | null;
-  name: string;
   created_at: number;
 }
 
