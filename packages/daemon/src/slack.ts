@@ -69,6 +69,9 @@ const MEANINGS: Record<string, string> = {
   not_allowed_token_type: "That is the wrong kind of token for this box.",
 };
 
+/** The answers that stay the same however often the call is made, such as a channel that is gone or a removed app. */
+const FOR_GOOD = /^(invalid_|not_|account_|token_|channel_not_found|is_|missing_scope|message_not_found|cant_|edit_window_closed|msg_|no_|restricted_|access_denied|org_login_required)/;
+
 function explain(where: string, code: string): string {
   return `${where}: ${MEANINGS[code] ?? `Slack answered "${code}".`}`;
 }
@@ -131,7 +134,7 @@ export function slackSurface(options: SlackApiOptions = {}): SlackSurfaceFactory
       const named = response.headers.get("x-oauth-scopes");
       if (token === botToken && named !== null) scopes = named.split(",").map((each) => each.trim()).filter(Boolean);
       const answer = (await response.json()) as { ok: boolean; error?: string };
-      if (!answer.ok) throw new Error(explain(method, answer.error ?? "unknown_error"));
+      if (!answer.ok) throw Object.assign(new Error(explain(method, answer.error ?? "unknown_error")), FOR_GOOD.test(answer.error ?? "") && { status: 400 });
       return answer;
     }
 
