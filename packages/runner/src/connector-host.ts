@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -15,6 +15,10 @@ import type { OwnProgram } from "./own-programs.js";
  * it has one time for the agent; after that a conversation gets that answer from memory, and the connector's program
  * starts only when the conversation calls it. Each conversation still has programs of its own, because a connector
  * such as a browser keeps what one conversation did.
+ *
+ * What a connector said is also kept on the disk. A connector can need many seconds to start, and without this the first
+ * thread after each start of the agent waited for the slowest one. It opens with the last answers now, and the connector
+ * is asked again behind it. When it offers something else, the open conversations are told.
  *
  * The agent adds these connectors to its program itself (`own-programs.ts`). Its program asks the person before a call
  * as it does for every other connector, because the names stay the same.
@@ -32,6 +36,13 @@ interface Message {
 
 /** The questions whose answers are the same for every conversation, until the connector says they changed. */
 const LISTS = new Set(["tools/list", "prompts/list", "resources/list", "resources/templates/list"]);
+/** What a connector says when the answer to one of LISTS changed. */
+const CHANGED: Record<string, string> = {
+  "tools/list": "notifications/tools/list_changed",
+  "prompts/list": "notifications/prompts/list_changed",
+  "resources/list": "notifications/resources/list_changed",
+  "resources/templates/list": "notifications/resources/list_changed",
+};
 /** Messages from a connector kept for a conversation that listens to none of its streams at the moment. */
 const KEPT_MESSAGES = 100;
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
@@ -60,6 +71,14 @@ interface Connector {
   lists: Map<string, any>;
   /** The first conversation is learning what it offers now, by protocol version. Others that open meanwhile wait for that. */
   learning: Map<string, Promise<void>>;
+  /** Its answers are from before the agent started, and nobody asked it since. */
+  remembered: boolean;
+}
+
+/** What is kept on the disk: for each connector, by a sum of its settings, what it said. */
+interface Memory {
+  version: 1;
+  connectors: Record<string, { hello: Record<string, any>; lists: Record<string, any> }>;
 }
 
 /** A connector's program, running for one conversation. */
@@ -92,6 +111,10 @@ interface Session {
 const refusal = (id: RpcId, text: string): Message => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }], isError: true } });
 const failure = (id: RpcId | null, message: string, code = -32000): Message => ({ jsonrpc: "2.0", id, error: { code, message } });
 
+/** The settings of a connector can hold a key, so only a sum of them goes to the disk. */
+const sumOf = (settings: string): string => createHash("sha256").update(settings).digest("hex");
+const isObject = (value: unknown): value is Record<string, any> => typeof value === "object" && value !== null && !Array.isArray(value);
+
 export class ConnectorHost {
   private readonly token = randomBytes(24).toString("base64url");
   private readonly connectors = new Map<string, Connector>();
@@ -102,6 +125,9 @@ export class ConnectorHost {
   private nextId = 1;
   private closed = false;
   private readonly alive: NodeJS.Timeout;
+  private readonly memory: Memory["connectors"];
+  /** The connectors that are asked again after the start of the agent. */
+  private checks: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly options: {
@@ -110,6 +136,8 @@ export class ConnectorHost {
       cwd: string;
       /** Where the connectors' own error messages go. */
       logFile: string;
+      /** Where what the connectors said is kept until the agent starts again. */
+      memory?: string;
       times?: Partial<ConnectorHostTimes>;
       /** The programs that the agent has now, but those with a name in `taken`. Asked for each conversation that opens. */
       programs?: (taken: string[]) => OwnProgram[];
@@ -118,6 +146,7 @@ export class ConnectorHost {
     },
   ) {
     this.times = { ...TIMES, ...options.times };
+    this.memory = this.recall();
     this.server = http.createServer((request, response) => {
       this.answer(request, response).catch((error: Error) => {
         if (!response.headersSent) this.json(response, 500, failure(null, error.message));
@@ -166,9 +195,50 @@ export class ConnectorHost {
     const same = JSON.stringify([name, command, args, env]);
     const known = this.connectors.get(same);
     if (known) return known;
-    const made: Connector = { key: randomBytes(9).toString("base64url"), name, command, args, env, hello: new Map(), lists: new Map(), learning: new Map() };
+    const said = this.memory[sumOf(same)];
+    const made: Connector = {
+      key: randomBytes(9).toString("base64url"),
+      name,
+      command,
+      args,
+      env,
+      hello: new Map(Object.entries(said?.hello ?? {})),
+      lists: new Map(Object.entries(said?.lists ?? {})),
+      learning: new Map(),
+      remembered: said !== undefined,
+    };
     this.connectors.set(same, made);
     return made;
+  }
+
+  /** What the connectors said before the agent started. */
+  private recall(): Memory["connectors"] {
+    if (!this.options.memory) return {};
+    try {
+      const { version, connectors } = JSON.parse(fs.readFileSync(this.options.memory, "utf8")) as Memory;
+      if (version !== 1 || !isObject(connectors)) return {};
+      return Object.fromEntries(Object.entries(connectors).filter(([, said]) => isObject(said) && isObject(said.hello) && isObject(said.lists)));
+    } catch {
+      return {};
+    }
+  }
+
+  /** Keep what the connectors that the agent has now said, for its next start. */
+  private remember(): void {
+    const file = this.options.memory;
+    if (!file || this.closed) return;
+    const now = new Set(this.options.programs?.([]).map(({ name, command, args, env }) => JSON.stringify([name, command, args, env])));
+    const kept: Memory = { version: 1, connectors: {} };
+    for (const settings of now) {
+      const known = this.connectors.get(settings);
+      if (known && known.hello.size > 0) kept.connectors[sumOf(settings)] = { hello: Object.fromEntries(known.hello), lists: Object.fromEntries(known.lists) };
+    }
+    try {
+      fs.writeFileSync(`${file}.new`, JSON.stringify(kept), { mode: 0o600 });
+      fs.renameSync(`${file}.new`, file);
+    } catch {
+      // The first thread after the next start waits for the connectors, as it did before this was kept.
+    }
   }
 
   /** How many connector programs run now. */
@@ -298,6 +368,52 @@ export class ConnectorHost {
       }
     }
     this.json(response, 200, { jsonrpc: "2.0", id: message.id, result: connector.hello.get(version) }, { "mcp-session-id": session.id });
+    if (!connector.remembered) return;
+    // One after the other, so that the programs of many connectors do not take the processor from the first reply.
+    connector.remembered = false;
+    this.checks = this.checks.then(() => this.check(session));
+  }
+
+  /** Ask a connector again whose answers are from before the agent started, and tell the conversations what is new. */
+  private async check(session: Session): Promise<void> {
+    const { connector } = session;
+    if (!this.sessions.has(session.id)) return void (connector.remembered = true);
+    const before = new Map(connector.lists);
+    try {
+      const program = this.program(session);
+      const now = await this.askLists(program, await program.ready);
+      if (program.changed) return;
+      connector.lists = now;
+    } catch {
+      // The conversation was closed before the connector answered: the next one asks it. Any other end is the connector's.
+      if (!this.sessions.has(session.id)) return void (connector.remembered = true);
+      connector.hello.clear();
+      connector.lists.clear();
+    }
+    this.remember();
+    const changed = [...LISTS].filter((method) => JSON.stringify(before.get(method)) !== JSON.stringify(connector.lists.get(method)));
+    for (const method of new Set(changed.map((each) => CHANGED[each]!))) {
+      const line = JSON.stringify({ jsonrpc: "2.0", method });
+      for (const each of this.sessions.values()) if (each.connector === connector) this.toAgent(each, line);
+    }
+  }
+
+  /** Everything that a program offers. A list in several parts is left out, so that it is asked of the program each time. */
+  private async askLists(program: Program, hello: any): Promise<Map<string, any>> {
+    const offers = hello?.capabilities ?? {};
+    const asked = [
+      ...(offers.tools ? ["tools/list"] : []),
+      ...(offers.prompts ? ["prompts/list"] : []),
+      ...(offers.resources ? ["resources/list", "resources/templates/list"] : []),
+    ];
+    const lists = new Map<string, any>();
+    await Promise.all(
+      asked.map(async (method) => {
+        const result = await this.askProgram(program, method, {}).catch(() => undefined);
+        if (result && result.nextCursor === undefined) lists.set(method, result);
+      }),
+    );
+    return lists;
   }
 
   /** Learn from this conversation's program what the connector is and what it offers. Resolves once it said what it is. */
@@ -305,19 +421,9 @@ export class ConnectorHost {
     const { connector } = session;
     const program = this.program(session);
     const lists = program.ready.then(async (hello) => {
-      const offers = hello?.capabilities ?? {};
-      const asked = [
-        ...(offers.tools ? ["tools/list"] : []),
-        ...(offers.prompts ? ["prompts/list"] : []),
-        ...(offers.resources ? ["resources/list", "resources/templates/list"] : []),
-      ];
-      await Promise.all(
-        asked.map(async (method) => {
-          const result = await this.askProgram(program, method, {});
-          // A list in several parts is asked of the program each time.
-          if (result && result.nextCursor === undefined && !program.changed) connector.lists.set(method, result);
-        }).map((each) => each.catch(() => undefined)),
-      );
+      const said = await this.askLists(program, hello);
+      if (!program.changed) for (const [method, result] of said) connector.lists.set(method, result);
+      this.remember();
     });
     connector.learning.set(version, lists);
     void lists.catch(() => undefined).then(() => connector.learning.delete(version));
@@ -441,6 +547,7 @@ export class ConnectorHost {
     if (now === undefined || now.nextCursor !== undefined || program.changed || JSON.stringify(now) === JSON.stringify(before)) return;
     session.connector.lists.clear();
     session.connector.lists.set("tools/list", now);
+    this.remember();
     if (before !== undefined) this.toAgent(session, JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }));
   }
 

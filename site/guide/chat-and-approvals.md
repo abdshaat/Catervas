@@ -415,6 +415,7 @@ You can keep as many threads open as you want. A thread that nobody uses goes to
 
 - A thread goes to rest about an hour after its last word. If your computer has little free memory, a thread that is quiet for 20 seconds can rest.
 - A thread never rests while the agent works, while it waits for a permission from you, or while something that it started still runs.
+- The first thread after a start of a Claude Code agent does not wait for the agent's own connectors. Catervas remembers what each connector on your computer offers, and asks it again behind the open thread. If a connector offers something new since then, the thread learns it some seconds later.
 - Rest closes what a connector keeps open for the thread, such as a browser page. When memory is short, Catervas waits 10 minutes before it closes such a thread. The agent can open the page again.
 - Many messages at the same time can need more memory than your computer has. Then some of them wait for a short time. If there is still too little memory after 30 seconds, Catervas does not send the message and tells you so. Your text stays, so you can send it again when other threads are finished.
 

@@ -73,6 +73,16 @@ class Connection {
     return this;
   }
 
+  /** Listen until the connector says this by itself. */
+  async hears(method: string): Promise<void> {
+    const stop = new AbortController();
+    const headers = { ...Object.fromEntries(served.headers.map(({ name, value }) => [name.toLowerCase(), value])), "mcp-session-id": this.session! };
+    const response = await fetch(served.url, { headers, signal: stop.signal });
+    let text = "";
+    for await (const chunk of response.body!) if ((text += Buffer.from(chunk).toString()).includes(method)) break;
+    stop.abort();
+  }
+
   async tools(): Promise<string[]> {
     return (await this.ask("tools/list")).result.tools.map((tool: { name: string }) => tool.name);
   }
@@ -182,6 +192,148 @@ describe("the connectors that the runner serves", () => {
     await one.call("note");
     host.close();
     await until(() => !starts().some(isAlive));
+  });
+});
+
+/**
+ * The first thread after each start of an agent waited until its slowest connector had started: 7 to 13 seconds for
+ * three usual ones with the real Claude Code, and later threads 0.15 seconds. What a connector offered the last time
+ * is on the disk now, and the runner asks it again behind the open thread.
+ */
+describe("what the connectors offered before the agent started again", () => {
+  const memory = () => path.join(home, "connectors.json");
+  let program: { name: string; command: string; args: string[]; env: Record<string, string> };
+
+  /** The runner of the agent starts again. */
+  const again = async (env: Record<string, string> = {}): Promise<void> => {
+    host.close();
+    program = { name: "notes", command: process.execPath, args: [path.join(home, "program.cjs")], env: { STARTS: path.join(home, "starts"), TOKEN: "a-secret-value", ...env } };
+    host = new ConnectorHost({ env: { PATH: process.env.PATH! }, cwd: home, logFile: path.join(home, "connectors.log"), memory: memory(), programs: () => [program], times: { unusedMs: 300, stopMs: 300 } });
+    await host.listen();
+    served = host.programs([])[0] as typeof served;
+  };
+  /** Another version of the connector, in the same place. */
+  const release = (change: (code: string) => string) => fs.writeFileSync(path.join(home, "program.cjs"), change(PROGRAM));
+  const HELD = `if (method === "initialize") { const wait = () => (fs.existsSync(process.env.STARTS + ".go") ? send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "notes", version: "1" } } }) : setTimeout(wait, 10)); return wait(); }\n  if (method === "initialize")`;
+  const hold = (code: string) => code.replace('if (method === "initialize")', HELD);
+  const learned = async () => {
+    await again();
+    expect(await (await new Connection("first").open()).tools()).toEqual(["note"]);
+    await until(() => fs.existsSync(memory()));
+  };
+
+  it("opens the first thread before the connector answered, and asks the connector behind it", async () => {
+    await learned();
+    release(hold);
+    await again();
+    const one = await new Connection("one").open();
+    expect(await one.tools()).toEqual(["note"]);
+    expect(await (await new Connection("two").open()).tools()).toEqual(["note"]);
+    // One program started, and it did not answer yet.
+    await until(() => starts().length === 2);
+    const called = one.call("note");
+    fs.writeFileSync(path.join(home, "starts.go"), "");
+    expect(await called).toBe(" call 1");
+    expect(starts()).toHaveLength(2);
+  });
+
+  it("tells each open thread when the connector offers something else now", async () => {
+    await learned();
+    release((code) => hold(code).replace('name: "note"', 'name: "write"'));
+    await again();
+    const threads = [await new Connection("one").open(), await new Connection("two").open()];
+    for (const each of threads) expect(await each.tools()).toEqual(["note"]);
+    const heard = threads.map((each) => each.hears("notifications/tools/list_changed"));
+    fs.writeFileSync(path.join(home, "starts.go"), "");
+    await Promise.all(heard);
+    for (const each of threads) expect(await each.tools()).toEqual(["write"]);
+    // The next start knows the new ones.
+    await again();
+    expect(await (await new Connection("later").open()).tools()).toEqual(["write"]);
+  });
+
+  it("forgets a connector that does not start any more, and tells the open threads", async () => {
+    await learned();
+    release(() => "process.exit(4);");
+    await again();
+    const one = await new Connection("one").open();
+    await one.hears("notifications/tools/list_changed");
+    expect((await one.ask("tools/list")).error.message).toMatch(/stopped \(exit code 4\)/);
+    // The next thread is told at once, as without a memory.
+    expect((await new Connection("two").ask("initialize", { protocolVersion: "2025-06-18", capabilities: {} })).error.message).toMatch(/exit code 4/);
+    release((code) => code);
+    await again();
+    expect(await (await new Connection("three").open()).tools()).toEqual(["note"]);
+  });
+
+  it("asks again with the next thread when the first one closed before the connector answered", async () => {
+    await learned();
+    release((code) => hold(code).replace('name: "note"', 'name: "write"'));
+    await again();
+    await new Connection("one").open();
+    await until(() => host.running() === 1);
+    host.endConversation("one");
+    const two = await new Connection("two").open();
+    const heard = two.hears("notifications/tools/list_changed");
+    fs.writeFileSync(path.join(home, "starts.go"), "");
+    await heard;
+    expect(await two.tools()).toEqual(["write"]);
+  });
+
+  it("asks one connector after the other, and does not wait for ever for one that says nothing", async () => {
+    const names = ["a", "b", "c"];
+    const many = async (code: string) => {
+      host.close();
+      fs.writeFileSync(path.join(home, "program.cjs"), code);
+      host = new ConnectorHost({
+        env: { PATH: process.env.PATH! }, cwd: home, logFile: path.join(home, "connectors.log"), memory: memory(), times: { unusedMs: 300, stopMs: 100 },
+        programs: () => names.map((name) => ({ name, command: process.execPath, args: [path.join(home, "program.cjs")], env: { NAME: name, STARTS: path.join(home, "starts") } })),
+      });
+      await host.listen();
+      for (const each of host.programs([])) {
+        served = each as typeof served;
+        expect(await (await new Connection("one").open()).tools()).toEqual(["note"]);
+      }
+    };
+    await many(PROGRAM);
+    await until(() => Object.keys(JSON.parse(fs.readFileSync(memory(), "utf8")).connectors).length === 3);
+    await until(() => host.running() === 0);
+    // "a" never answers. The others are asked after it was given up.
+    await many(PROGRAM.replace('if (method === "initialize")', 'if (method === "initialize" && process.env.NAME === "a") return;\n  if (method === "initialize")'));
+    expect(host.running()).toBeLessThanOrEqual(1);
+    await until(() => starts().length === 6);
+  });
+
+  it("asks the connector first when its settings, or the way the agent program speaks, are others", async () => {
+    await learned();
+    await again({ GREETING: "new" });
+    await new Connection("one").open();
+    expect(starts()).toHaveLength(2);
+    await until(() => host.running() === 0);
+    const answer = await new Connection("two").ask("initialize", { protocolVersion: "2024-11-05", capabilities: {} });
+    expect(answer.result.protocolVersion).toBe("2024-11-05");
+  });
+
+  it("holds no setting of a connector, and only those that the agent has", async () => {
+    await learned();
+    expect(fs.readFileSync(memory(), "utf8")).not.toContain("a-secret-value");
+    expect(fs.statSync(memory()).mode & 0o777).toBe(0o600);
+    await again({ GREETING: "new" });
+    await (await new Connection("one").open()).tools();
+    await until(() => Object.keys(JSON.parse(fs.readFileSync(memory(), "utf8")).connectors).length === 1);
+  });
+
+  it("does not matter when it is damaged or cannot be written", async () => {
+    for (const text of ["", "{", "[]", '{"version":1,"connectors":{"x":null}}', '{"version":2}']) {
+      fs.rmSync(memory(), { recursive: true, force: true });
+      fs.writeFileSync(memory(), text);
+      await again();
+      expect(await (await new Connection("one").open()).tools()).toEqual(["note"]);
+    }
+    fs.rmSync(memory(), { force: true });
+    fs.mkdirSync(memory());
+    await again();
+    expect(await (await new Connection("one").open()).tools()).toEqual(["note"]);
   });
 });
 
