@@ -2,7 +2,7 @@ import { Chooser } from "./Chooser";
 import type { WorkspaceColour } from "@catervas/core";
 import { ArrowDown, ArrowUp, ArrowUpRight, FileText, MoreHorizontal, Pencil, Plus, Settings as SettingsIcon, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { AgentView, GroupView, HarnessView } from "@catervas/daemon";
+import type { GroupView, HarnessView } from "@catervas/daemon";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator, useDismiss } from "./Menu";
 import { store, useCatervas } from "./store";
 import { addAgentRefusal } from "./people";
@@ -21,11 +21,6 @@ import { itemsOf, MAKE_PLACEHOLDER, type Makeable } from "./workspaceItems";
 
 /** Ctrl+K on Windows and Linux, ⌘K on a Mac. */
 export const COMMAND_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
-
-/** How many approvals and questions in a chat are waiting for the person, across all agents. */
-export function waitingCount(agents: AgentView[]): number {
-  return agents.reduce((total, agent) => total + agent.pendingPermissions.length + (agent.chatQuestions?.length ?? 0), 0);
-}
 
 /**
  * A workspace's mark: its logo, or its first letter in white on a tile of the workspace's colour. The same colour is

@@ -54,7 +54,8 @@ export type ThreadReason = "needs-you" | "working" | "merge" | "idle";
 export type ThreadState =
   | { settled: true }
   /** `goOn`: a restart cut the thread's work short, and the person can press Go on to let the agent continue. */
-  | { settled: false; reason: ThreadReason; detail: string | null; goOn?: true };
+  /** `failed`: nothing goes on, and the last reply ended with a problem, so the person has to look at it. */
+  | { settled: false; reason: ThreadReason; detail: string | null; goOn?: true; failed?: true };
 
 /** What the state of a thread is made from. */
 export interface ThreadFacts {
@@ -124,13 +125,19 @@ export function threadState(facts: ThreadFacts): ThreadState {
     : facts.lastEnd === "error" ? THREAD_TROUBLES.error
     : facts.lastEnd === "limit" ? THREAD_TROUBLES.limit
     : null;
+  const idle = (detail: string | null): ThreadState => ({
+    settled: false,
+    reason: "idle",
+    detail,
+    ...((facts.stalled || facts.lastEnd === "error" || facts.lastEnd === "limit") && { failed: true as const }),
+  });
   if (facts.requests.length === 0 && facts.beforeThreads && !facts.unhandledMessage) return { settled: true };
-  if (facts.requests.length === 0) return { settled: false, reason: "idle", detail: trouble ?? "No request yet." };
-  if (facts.unhandledMessage) return { settled: false, reason: "idle", detail: trouble ?? "A message has no request yet." };
+  if (facts.requests.length === 0) return idle(trouble ?? "No request yet.");
+  if (facts.unhandledMessage) return idle(trouble ?? "A message has no request yet.");
   const open = facts.requests.filter((request) => request.state === "open");
   if (open.length > 0) {
     const pushedOnly = open.find((request) => request.code && request.pullRequests.length === 0);
-    return { settled: false, reason: "idle", detail: trouble ?? (pushedOnly ? "No pull request found yet." : null) };
+    return idle(trouble ?? (pushedOnly ? "No pull request found yet." : null));
   }
   // A thread can open a pull request after the merge of an earlier one settled its request. The work is then not done.
   // Requests that the person closed leave nothing to wait for.

@@ -357,7 +357,7 @@ When an agent needs something from you, it asks on **Waiting on you**. It does n
 Each question waits in the thread that the agent asked it from. On **Waiting on you**, it shows on the thread's card, in the group **Needs you**. It also shows in the chat, under the agent's reply. Below the groups of threads, the page has these sections:
 
 - **Asked in a chat**: a quick question from a conversation that no thread card shows, as a section below tells
-- **Approvals**: an agent or a job step that waits for your yes
+- **Approvals**: an agent or a job step that waits for your yes, where no thread card shows it
 - **Asked of someone else**: in a workspace that several people share, the approvals that wait first for another person
 
 The buttons at the top of the page go to each group and section. Each question has its answer buttons on the page:

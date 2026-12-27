@@ -3258,9 +3258,9 @@ class Store {
    * Settle a whole thread by hand, from Waiting on you: every open request settles, and the thread moves to Settled
    * until the person writes in it again. The threads of the agent's workspace are read again at once.
    */
-  async settleThread(agentId: string, sessionId: string): Promise<void> {
+  async settleThread(agentId: string, sessionId: string, quiet = false): Promise<void> {
     const route = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/settle`;
-    await this.changeThread(agentId, sessionId, route);
+    await this.changeThread(agentId, sessionId, route, undefined, quiet ? { quiet } : undefined);
   }
 
   /** Let the agent continue a thread that a restart cut short. The threads are read again, also after a refusal. */
@@ -3276,7 +3276,7 @@ class Store {
     return this.attempt(() => call<WorkspaceSpending>("GET", `/api/groups/${groupId}/spending-by-month`));
   }
 
-  private async changeThread(agentId: string, sessionId: string, route: string, requestId?: string): Promise<void> {
+  private async changeThread(agentId: string, sessionId: string, route: string, requestId?: string, body?: unknown): Promise<void> {
     const group = this.state.agents.find(agent => agent.id === agentId)?.group?.id;
     const now = Date.now();
     await this.edit("thread:" + sessionId, state => {
@@ -3294,7 +3294,7 @@ class Store {
         };
       });
       return { threads: { ...state.threads, [group]: threads } };
-    }, () => call("POST", route));
+    }, () => call("POST", route, body));
     if (group) void this.loadThreads(group, true);
   }
 

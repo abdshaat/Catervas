@@ -6864,8 +6864,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * The person settles a thread by hand from Waiting on you (owner, 20 December 2026). A continue after a usage limit
    * that waits for this thread is dropped, so that a settled thread does not start again by itself.
    */
-  settleThread(agentId: string, sessionId: string): ThreadView {
+  settleThread(agentId: string, sessionId: string, quiet = false): ThreadView {
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
+    // "Settle all" is for quiet threads only, and a thread can change between the list and the press.
+    const now = quiet ? this.threads.view(agentId, sessionId).state : null;
+    if (now && !now.settled && now.reason !== "idle") throw new CatervasError(409, "This thread is not quiet any more, so it was not settled.");
     this.threads.settleByPerson(agentId, sessionId);
     this.limitResumes.clear(sessionId);
     // Work that a restart cut short is no longer wanted.

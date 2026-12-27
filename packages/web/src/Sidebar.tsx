@@ -41,7 +41,8 @@ import { NewWorkspaceCard } from "./NewWorkspaceCard";
 import { PersonMark } from "./PersonMark";
 import { FirstStepsRow } from "./FirstUse";
 import { showsMembers } from "./people";
-import { useEndedMarks } from "./notices";
+import { useEndedMarks, useLooked } from "./notices";
+import { needsIn } from "./threadsLogic";
 import { endedElsewhere, endedWords } from "./noticesLogic";
 import { agentsOn, looseAgents, placeOf, type Place } from "./space";
 import { LOOSE_SPACE, store, useCatervas, type State, type WorkspaceTab } from "./store";
@@ -708,14 +709,11 @@ function PersonRow() {
   );
 }
 
-/** How many questions wait for the person among these agents. */
-function asking(agents: AgentView[]): number {
-  return agents.reduce((total, agent) => total + agent.pendingPermissions.length + (agent.chatQuestions?.length ?? 0), 0);
-}
-
 /** The top of the sidebar: which workspace is on screen, and its menu of the others. */
 export function WorkspaceSwitcher({ space }: { space: string | null }) {
-  const { groups, agents } = useCatervas();
+  const state = useCatervas();
+  const { groups, agents } = state;
+  const looked = useLooked();
   const opener = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const [find, setFind] = useState("");
@@ -726,10 +724,10 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
   const name = group ? group.name : space === LOOSE_SPACE ? "Agents in no workspace" : "Catervas";
   const marks = useEndedMarks();
   const ended = endedElsewhere(marks, groups.map((each) => each.id), space);
-  // A question waiting in another workspace shows on the switcher, so nothing is missed while looking elsewhere.
-  const elsewhere =
-    groups.filter((each) => each.id !== space).reduce((total, each) => total + asking(agents.filter((agent) => each.members.includes(agent.id))), 0) +
-    (space === LOOSE_SPACE ? 0 : asking(loose));
+  // What needs the person in another workspace shows on the switcher, so nothing is missed while looking elsewhere.
+  const elsewhere = [...groups.map((each) => each.id), LOOSE_SPACE]
+    .filter((each) => each !== space)
+    .reduce((total, each) => total + needsIn(state, each, looked).count, 0);
   const close = (refocus: boolean) => {
     setAt(null);
     setFind("");
@@ -781,7 +779,7 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
           )}
           {shownGroups.length > 0 && <p className="px-2.5 pt-1.5 pb-1 text-[12px] font-medium text-ink-3">Workspaces</p>}
           {shownGroups.map((each) => {
-            const waitingHere = asking(agents.filter((agent) => each.members.includes(agent.id)));
+            const waitingHere = needsIn(state, each.id, looked).count;
             return (
               <button
                 key={each.id}
