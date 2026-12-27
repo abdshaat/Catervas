@@ -132,16 +132,16 @@ describe("news of a thread that is joined into the list", () => {
     expect(names()).toEqual(["Two", "One, after the list"]);
   });
 
-  it("reads both lists again after a rename, a restart or a move of an agent", async () => {
+  it("refreshes both lists after a rename and only the threads when group members change", async () => {
     sockets[0]!.onmessage({ data: JSON.stringify({ type: "agent", agent: { ...agent, name: "Alma" } }) });
     await pass();
-    expect(wholeReads(THREADS)).toBe(1);
+    expect([wholeReads(THREADS), wholeReads(SESSIONS)]).toEqual([1, 1]);
     sockets[0]!.onmessage({ data: JSON.stringify({ type: "groups", groups: [{ id: "g", name: "West", members: ["a", "b"], items: [] }] }) });
     await pass();
-    expect(wholeReads(THREADS)).toBe(2);
+    expect([wholeReads(THREADS), wholeReads(SESSIONS)]).toEqual([2, 1]);
     sockets[0]!.onmessage({ data: JSON.stringify({ type: "groups", groups: [{ id: "g", name: "West", members: ["a", "b"], items: [] }] }) });
     await pass();
-    expect(wholeReads(THREADS)).toBe(2);
+    expect([wholeReads(THREADS), wholeReads(SESSIONS)]).toEqual([2, 1]);
   });
 });
 

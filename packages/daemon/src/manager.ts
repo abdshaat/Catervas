@@ -1153,7 +1153,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const session = this.store.getSession(agentId, sessionId);
     const title = shortTitle(event.title);
     // A harness that has no title of its own yet repeats the first message, which Catervas already shows.
-    if (!session || title === "" || title === session.title) return false;
+    if (!session || title === "" || title === session.title || event.title === session.title) return false;
     // A conversation opened by a job's run keeps the name the run gave it: the job, the date and the pass.
     if (this.store.runSessions(agentId).has(sessionId)) return false;
     this.store.setSessionTitle(agentId, sessionId, title);
@@ -2590,9 +2590,27 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The restarts of agents that move to another Model center source, which messages sent meanwhile wait for. */
   private readonly modelMoves = new Map<string, Promise<unknown>>();
 
+  /** A runner reports the start of a turn before it acknowledges the message. */
+  private readonly pendingPrompts = new Map<string, Set<Promise<unknown>>>();
+
+  private async sendToRunner(agentId: string, sessionId: string, text: string, automatic?: AutomaticMessage): Promise<void> {
+    const sent = this.client(agentId).request("session.prompt", { sessionId, text, ...(automatic && { automatic }) });
+    const pending = this.pendingPrompts.get(agentId) ?? new Set<Promise<unknown>>();
+    this.pendingPrompts.set(agentId, pending);
+    pending.add(sent);
+    try {
+      await sent;
+    } finally {
+      pending.delete(sent);
+      if (pending.size === 0) this.pendingPrompts.delete(agentId);
+    }
+  }
+
   /** Restart an agent onto another source, and let a message sent in the meantime wait until it runs again. */
   private async moveModel(agentId: string): Promise<void> {
-    const move = this.restart(agentId);
+    // A different thread can hit its limit while a message is on its way. Let the runner accept or refuse
+    // that message before restart takes its list of interrupted turns. New messages wait on modelMoves.
+    const move = Promise.allSettled(this.pendingPrompts.get(agentId) ?? []).then(() => this.restart(agentId));
     this.modelMoves.set(agentId, move);
     try {
       await move;
@@ -3399,7 +3417,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             await this.startOnSource(agentId, target);
           } else if (using !== target) {
             // A restart would interrupt the replies of other threads. Wait until they end.
-            if (live.busy.size) continue;
+            if (live.busy.size || this.pendingPrompts.has(agentId)) continue;
             // A command left in the background can run for days, on a source that takes no calls. Its thread is told.
             const waits = this.waitingAfterReply(agentId);
             if (waits.length && !live.canResume) continue;
@@ -3424,7 +3442,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           if (!this.limitResumes.claim(sessionId, this.store.maxSeq(agentId))) continue;
           this.lastPrompts.set(`${agentId} ${sessionId}`, { text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" });
           await this.keepingOpenQuestions(agentId, sessionId, () =>
-            this.client(agentId).request("session.prompt", { sessionId: session.harnessSessionId, text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" }),
+            this.sendToRunner(agentId, session.harnessSessionId, CONTINUE_AFTER_LIMIT_TEXT, "limitReset"),
           );
           this.limitResumes.delivered(sessionId);
         } catch (error) {
@@ -5724,7 +5742,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!this.liveState(agentId).canResume) {
         throw new CatervasError(409, "This conversation ended when the agent was stopped. Start a new one.");
       }
-      let loaded: { options?: HarnessOption[] };
+      let loaded: { options?: HarnessOption[]; ownTitle?: boolean };
       try {
         loaded = await this.threadRest.open(() => client.request(
           "session.load",
@@ -5734,6 +5752,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
             // The key and model in use now are given even where the harness does not list them.
             ...(this.modelInUse.get(agentId)?.reopen && { force: Object.keys(this.modelInUse.get(agentId)!.reopen!) }),
             conversation: session.id,
+            ...(this.store.hasOwnTitle(agentId, session.id) && { titled: true }),
           },
           this.loadTimeoutMs,
         ));
@@ -5763,6 +5782,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.store.setSessionEpoch(agentId, session.id, record.epoch);
       this.liveState(agentId).sessions.set(session.harnessSessionId, session.id);
       this.liveState(agentId).awake.set(session.id, Date.now());
+      // Noted with the title that is shown, so that a load still renames no thread.
+      const shown = this.store.getSession(agentId, session.id)?.title;
+      if (loaded.ownTitle === true && shown && !this.store.hasOwnTitle(agentId, session.id)) {
+        this.append(agentId, session.id, { type: "title.update", title: shown, own: true });
+      }
       this.changed(agentId);
       return { ...session, epoch: record.epoch };
     })();
@@ -5971,12 +5995,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
     await this.checkModel(record, session);
     this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }), ...(keepsQuestions && { keepsQuestions }) });
-    const send = () =>
-      this.client(agentId).request("session.prompt", {
-        sessionId: session.harnessSessionId,
-        ...(automatic && { automatic }),
-        text: sent,
-      });
+    const send = () => this.sendToRunner(agentId, session.harnessSessionId, sent, automatic);
     await (keepsQuestions || automatic ? this.keepingOpenQuestions(agentId, sessionId, send) : send())
       .catch((error: Error) => {
         // Two windows can send at the same moment. The later message waits in its window for the end of this reply.

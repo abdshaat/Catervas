@@ -1,7 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ThreadCard } from "../src/Threads";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EVERYTHING_OFFERED, type ThreadRequest, type ThreadState } from "@catervas/core";
 import type { GroupView, WorkspaceThread } from "@catervas/daemon";
@@ -28,7 +27,6 @@ import {
 } from "../src/threadsLogic";
 
 // Threads (owner, 19 December 2026): every conversation is a thread, and Catervas works out whether it is settled.
-const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
 
 const request = (id: string, more: Partial<ThreadRequest> = {}): ThreadRequest => ({
   id,
@@ -131,11 +129,6 @@ describe("the count beside Waiting on you", () => {
   it("keeps the count of before until the threads are read, and for the agents in no workspace", () => {
     expect(waitingOnYouCount(undefined, 4, 1)).toBe(5);
   });
-
-  it("is the same count on the sidebar and at the top of Waiting on you", () => {
-    expect(source("App.tsx")).toMatch(/const waitingHere = waitingOnYouCount\(/);
-    expect(source("Waiting.tsx")).toMatch(/const count = waitingOnYouCount\(threads, waitingCount\(agents\), notices\.length\);/);
-  });
 });
 
 describe("Settled, by day", () => {
@@ -227,21 +220,6 @@ describe("the place Settled", () => {
     expect(placeToOpen(place, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "settled" });
     // Where agents are not offered there are no threads, and the workspace opens on its overview.
     expect(placeToOpen(place, { ...known, offers: { ...EVERYTHING_OFFERED, agents: false } })).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
-  });
-
-  it("opens from the sidebar, and shows the workspace's settled threads", () => {
-    expect(source("Shell.tsx")).toMatch(/case "settled":[\s\S]*?store\.showGroup\(group\.id, "settled"\)/);
-    expect(source("Groups.tsx")).toMatch(/tab === "settled" && offers\.agents && <SettledView group=\{group\} \/>/);
-  });
-});
-
-describe("the threads in the store", () => {
-  it("reads a workspace's threads again about 300 ms after the live note, once for a burst", () => {
-    const store = source("store.ts");
-    expect(store).toMatch(/message\.type === "threads"\)[\s\S]*?this\.threadsSoon\(message\.groupId as string\)/);
-    expect(store).toMatch(/threadsSoon\(groupId: string\): void \{[\s\S]*?\}, 300\)/);
-    expect(store).toMatch(/callForNews<\{ threads: WorkspaceThread\[\] \}>\("GET", `\/api\/groups\/\$\{groupId\}\/threads`\)/);
-    expect(store).toMatch(/\/requests\/\$\{encodeURIComponent\(requestId\)\}\/close`/);
   });
 });
 

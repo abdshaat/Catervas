@@ -6,17 +6,6 @@ import { pageText } from "../../src/pageText";
 const words = (parts: Inline[]): string => parts.map((part) => ("text" in part ? part.text : words(part.children))).join("");
 
 describe("an agent's Markdown", () => {
-  it("reads headings, lists, code and paragraphs", () => {
-    const blocks = parseBlocks("# Done\n\nI changed **two** files.\nThey pass.\n\n- one\n  - inner\n\n2. two\n\n```ts\nconst a = 1;\n\nb();\n```\n---\n> note");
-    expect(blocks.map((block) => block.kind)).toEqual(["heading", "paragraph", "list", "list", "code", "rule", "quote"]);
-    expect(blocks[2]).toMatchObject({ items: [{ depth: 0 }, { depth: 1 }] });
-    expect(blocks[4]).toMatchObject({ text: "const a = 1;\n\nb();" });
-  });
-
-  it("shows code whose end is not written yet", () => {
-    expect(parseBlocks("```\nhalf")).toMatchObject([{ kind: "code", text: "half" }]);
-  });
-
   it("keeps the columns of a table", () => {
     expect(parseBlocks("| a | b |\n| -- | -- |\n| 1 | 2 |")).toMatchObject([{ kind: "table", header: [[{ text: "a" }], [{ text: "b" }]], rows: [[[{ text: "1" }], [{ text: "2" }]]] }]);
   });

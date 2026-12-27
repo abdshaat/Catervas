@@ -1043,6 +1043,14 @@ export class AgentData {
     return row?.session_id ?? null;
   }
 
+  /** Whether the agent program is known to have made a title of its own for a conversation. */
+  hasOwnTitle(agentId: string, sessionId: string): boolean {
+    const row = this.db
+      .prepare(`SELECT 1 FROM events INDEXED BY events_session_type WHERE agent_id = ? AND session_id = ? AND type = 'title.update' AND json_extract(payload, '$.own') = 1 LIMIT 1`)
+      .get(agentId, sessionId);
+    return row !== undefined;
+  }
+
   /** How the newest reply in a conversation ended, or null when none ended yet. */
   lastTurnEnd(agentId: string, sessionId: string): StoredEvent | null {
     const row = this.db

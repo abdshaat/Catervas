@@ -1,6 +1,6 @@
 # Installs the Store's package on this computer, as a test. The Store signs a package itself. Here a certificate of the
 # test's own does it, and this computer trusts it until it is thrown away. The last line is the name to start it by.
-param([string]$package)
+param([string]$package, [switch]$SignOnly)
 $ErrorActionPreference = "Stop"
 $copy = Join-Path $env:TEMP "catervas-store-test.appx"
 Copy-Item $package $copy -Force
@@ -17,6 +17,7 @@ Import-Certificate -FilePath $file -CertStoreLocation "Cert:\LocalMachine\Truste
 $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
 & $signtool.FullName sign /fd SHA256 /sha1 $certificate.Thumbprint $copy
 if ($LASTEXITCODE -ne 0) { exit 1 }
+if ($SignOnly) { return }
 Add-AppxPackage -Path $copy
 $installed = Get-AppxPackage -Name $manifest.Package.Identity.Name
 Write-Output "$($installed.PackageFamilyName)!$($manifest.Package.Applications.Application.Id)"

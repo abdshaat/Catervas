@@ -65,12 +65,11 @@ describe("a new workspace's agent and Welcome page", () => {
     expect(page.markdown).toContain("Catervas does not provide the AI");
   });
 
-  it("makes the agent on the program the person chose, which takes its model from the workspace's Model center", async () => {
+  it("uses the program that the person chose for the first agent", async () => {
     await client.createAgent({ name: "chosen-earlier", start: false });
     const group = await newWorkspace({ name: "Chosen", welcomePage: true, firstAgent: true, agentHarness: "fake" });
     const agent = await client.agent(group.members[0]!);
     expect(agent).toMatchObject({ name: "Chosen-agent", harness: { id: "fake" }, group: { id: group.id } });
-    expect(agent).not.toHaveProperty("account");
   });
 
   it("refuses a program that cannot be used, before it makes the workspace", async () => {

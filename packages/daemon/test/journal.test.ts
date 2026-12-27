@@ -27,14 +27,19 @@ function writeJournal(file: string, size: number, lines: string[]): void {
   fs.appendFileSync(file, "\n" + lines.join("\n"));
 }
 
-/** A port no one listens on now. */
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const server = net.createServer().listen(0, "127.0.0.1", () => {
-      const { port } = server.address() as net.AddressInfo;
-      server.close(() => resolve(port));
+/**
+ * A free port that no other test gets meanwhile. The runner opens it only after its large journal is written, and the
+ * tests beside this one ask the system for any free port. The system gives those from 32768 up, so this one is below.
+ */
+async function freePort(): Promise<number> {
+  for (;;) {
+    const port = 28_000 + Math.floor(Math.random() * 4_000);
+    const free = await new Promise<boolean>((resolve) => {
+      const server = net.createServer().once("error", () => resolve(false));
+      server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
     });
-  });
+    if (free) return port;
+  }
 }
 
 describe.skipIf(process.platform === "win32")("a runner that Catervas comes back to", () => {

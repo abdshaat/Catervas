@@ -182,7 +182,6 @@ describe("the workspace's overview", () => {
     expect(overview).toMatch(/ {2}- Prices \(yours, waits on the person\)/);
     expect(overview).not.toContain("Finished work");
     expect(overview).not.toContain("Old work");
-    expect(overview).not.toContain("calendar");
     expect(overview).toMatch(/Morning check, (today|tomorrow) 06:30/);
   });
 

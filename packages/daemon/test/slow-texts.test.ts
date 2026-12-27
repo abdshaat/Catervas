@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { askedBy } from "../src/asker.js";
 import { WorkspaceItems } from "../src/items.js";
 import { Store } from "../src/store.js";
@@ -154,16 +154,26 @@ describe("a text that a library reads too slowly", () => {
     });
   });
 
-  it("uses up only the time of the agent that sends it", { timeout: 90_000 }, () => {
-    const slow = "*a_".repeat(60_000);
-    const start = performance.now();
-    askedBy("ag_one", () => {
-      for (let count = 0; count < 4; count += 1) expect(() => markdownToBlocks(slow)).toThrow();
-      expect(() => markdownToBlocks(slow)).toThrow("Try again in some minutes");
-      expect(markdownToBlocks("A **short** text.")).toHaveLength(1);
-    });
-    expect(performance.now() - start).toBeLessThan(45_000);
-    expect(askedBy("ag_two", () => markdownToBlocks("a **b** ".repeat(700)))).toHaveLength(1);
+  it("charges long texts to one agent for ten minutes", () => {
+    const long = "a **b** ".repeat(700);
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    // The preceding case checks the real timeout. Charge three reads just over ten seconds each.
+    let elapsed = 0;
+    const timer = vi.spyOn(performance, "now").mockImplementation(() => (elapsed += 10_100));
+    try {
+      askedBy("ag_one", () => {
+        for (let count = 0; count < 3; count++) expect(markdownToBlocks(long)).toHaveLength(1);
+        expect(() => markdownToBlocks(long)).toThrow("Try again in some minutes");
+        expect(markdownToBlocks("A **short** text.")).toHaveLength(1);
+      });
+      expect(askedBy("ag_two", () => markdownToBlocks(long))).toHaveLength(1);
+      clock.mockReturnValue(start + 10 * 60_000);
+      expect(askedBy("ag_one", () => markdownToBlocks(long))).toHaveLength(1);
+    } finally {
+      timer.mockRestore();
+      clock.mockRestore();
+    }
   });
 
   it("gives other work a turn while a code map is built", { timeout: 60_000 }, async () => {

@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bridgeName } from "../../packages/adapters/dist/index.js";
 import { planModules, writeModules } from "./layout.mjs";
+import { writeNotices } from "./notices.mjs";
 import { signAll } from "./sign.mjs";
 import { tryIt } from "./try.mjs";
 
@@ -74,10 +75,8 @@ for (const folder of ["build/Release", `prebuilds/${target}`]) {
 fs.cpSync(path.join(root, "packages", "web", "dist"), path.join(modules, "@catervas", "web", "dist"), { recursive: true });
 fs.writeFileSync(path.join(stage, "app", "package.json"), `${JSON.stringify({ name: "catervas", version, private: true, license: "MIT", ready: true }, null, 2)}\n`);
 for (const file of ["LICENSE", "NOTICE"]) fs.copyFileSync(path.join(root, file), path.join(stage, file));
-// The licences of the dashboard's libraries, which its build drops (scripts/pack.mjs gathers them).
-const packed = path.join(release, `catervas-${version}.tgz`);
-if (process.env.CATERVAS_PACKED !== "yes") execFileSync(process.execPath, [path.join(root, "scripts", "pack.mjs")], { stdio: ["ignore", "ignore", "inherit"] });
-execFileSync("tar", ["-xzf", packed, "-C", stage, "--strip-components", "1", "package/THIRD_PARTY_NOTICES.md"]);
+if (process.env.CATERVAS_NOTICES) fs.copyFileSync(process.env.CATERVAS_NOTICES, path.join(stage, "THIRD_PARTY_NOTICES.md"));
+else writeNotices(root, stage);
 
 // The helper programs that connect Catervas to Claude Code and Codex, at the versions and checksums of the lock files
 // in packages/adapters/assets/helpers/. A package whose licence does not let others hand it out stays out. Catervas fetches it from its makers.
@@ -138,15 +137,17 @@ if (!fs.existsSync(path.join(stage, "cache"))) throw new Error("Node.js kept no 
 
 const file = path.join(release, `catervas-runtime-${version}-${target}.tar.gz`);
 const parts = ["node", "app", "bin", "cache", "helpers", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"];
+// CI can trade a larger test archive for a shorter wait. Release builds keep maximum compression.
+const compression = process.env.CATERVAS_FAST_ARCHIVE === "yes" ? "-1" : "-9";
 if (spawnSync("pigz", ["--version"]).status === 0) {
   // The same format and size, made on every core at once.
   const plain = `${file}.tar`;
   execFileSync("tar", ["-cf", plain, "-C", stage, ...parts], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
   const to = fs.openSync(file, "w");
-  execFileSync("pigz", ["-9", "-c", plain], { stdio: ["ignore", to, "inherit"] });
+  execFileSync("pigz", [compression, "-c", plain], { stdio: ["ignore", to, "inherit"] });
   fs.closeSync(to);
   fs.rmSync(plain);
-} else execFileSync("tar", ["-czf", file, "-C", stage, ...parts], { env: { ...process.env, GZIP: "-9", COPYFILE_DISABLE: "1" } });
+} else execFileSync("tar", ["-czf", file, "-C", stage, ...parts], { env: { ...process.env, GZIP: compression, COPYFILE_DISABLE: "1" } });
 const about = { version, target, node: node.version, sha256: sha256(file), bytes: fs.statSync(file).size };
 fs.writeFileSync(`${file}.json`, `${JSON.stringify(about, null, 2)}\n`);
 console.log(`${file}\n${JSON.stringify(about)}`);

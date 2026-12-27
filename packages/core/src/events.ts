@@ -196,8 +196,9 @@ export const AgentEvent = z.discriminatedUnion("type", [
   /**
    * The harness's own name for the conversation, which it writes once it has
    * read what is being asked. It replaces the title Catervas took from the first message.
+   * `own` marks a title of Codex's own making, as opposed to one that repeats a message until Codex made one.
    */
-  z.object({ type: z.literal("title.update"), title: z.string() }),
+  z.object({ type: z.literal("title.update"), title: z.string(), own: z.boolean().optional() }),
   /**
    * Catervas's own: the next message a person sends in this conversation was written by this person. Added just
    * before the message, so that a conversation several people share shows who wrote each one.

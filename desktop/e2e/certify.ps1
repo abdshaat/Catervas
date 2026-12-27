@@ -1,17 +1,21 @@
 # Runs Microsoft's Windows App Certification Kit on the Store's package, and says what it found.
 #
-# The kit runs one test after the other. Eight of them need its step "Dependency information", which alone takes 1 to 2
-# minutes and cannot be divided. So two computers share the tests: one runs these eight (-part slow), and one all the
-# others (-part rest). A release runs the kit whole (-part all), which also shows a test that a newer kit brings.
+# Split the checks that need "Dependency information" (1 to 2 minutes) from the rest. A release runs the kit
+# whole, so the report also shows any new test that a newer kit brings.
 param([string]$package, [ValidateSet("all", "slow", "rest")][string]$part = "all")
 $kit = "C:\Program Files (x86)\Windows Kits\10\App Certification Kit\appcert.exe"
 if (-not (Test-Path $kit)) { Write-Output "The kit is not on this computer."; exit 1 }
 # Every test that the kit's whole run makes of this package, by the number in its report ("INDEX").
-$slow = 31, 46, 61, 62, 77, 88, 91, 92
+$slow = 31, 46, 61, 62, 77, 91, 92
 $rest = 2, 11, 45, 52, 53, 54, 55, 56, 57, 58, 63, 70, 86, 87, 89, 90
-$tests = switch ($part) { "slow" { $slow } "rest" { $rest } "all" { $slow + $rest } }
-& (Join-Path $PSScriptRoot "store.ps1") $package
-Get-AppxPackage -Name "*Catervas*" | Remove-AppxPackage
+# The optional "Blocked executables" report flags Electron's own process calls on every run. Keep it in the
+# full release report, where a change to its optional status still counts.
+$releaseOnly = 88
+$tests = switch ($part) { "slow" { $slow } "rest" { $rest } "all" { $slow + $rest + $releaseOnly } }
+# The other half of the check already installs and removes this same package before its tests.
+& (Join-Path $PSScriptRoot "store.ps1") $package -SignOnly:($part -eq "slow")
+if ($LASTEXITCODE -ne 0) { exit 1 }
+if ($part -ne "slow") { Get-AppxPackage -Name "*Catervas*" | Remove-AppxPackage }
 $report = Join-Path (Get-Location) "store-check.xml"
 & $kit reset
 $only = if ($part -ne "all") { @("-testid", "[$($tests -join ',')]") } else { @() }

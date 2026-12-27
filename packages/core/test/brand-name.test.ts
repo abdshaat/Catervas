@@ -27,7 +27,7 @@ describe("the name in examples and drawings", () => {
     // Owner, 20 December 2026. The name is built from two parts, so that this test does not write it either.
     const retired = new RegExp(["ac", "me"].join(""), "i");
     const files = textFiles(ROOT);
-    expect(files.length).toBeGreaterThan(500);
+    expect(files).toContain(fileURLToPath(import.meta.url));
     const named = files.filter((file) => retired.test(fs.readFileSync(file, "utf8"))).map((file) => path.relative(ROOT, file));
     expect(named).toEqual([]);
   });

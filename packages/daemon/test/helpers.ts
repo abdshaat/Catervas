@@ -185,7 +185,6 @@ export class Client {
     }
   }
 
-  /** Send one message and return what the agent said in reply. */
   /**
    * Send one conversation a message and give that conversation's reply. Only that conversation's events
    * count: since each card or task has a conversation of its own (2026-11-18), a teammate's report can end a
@@ -201,9 +200,14 @@ export class Client {
   }
 
   async destroyAll(): Promise<void> {
-    for (const agent of await this.call<AgentView[]>("GET", "/api/agents")) {
-      await this.call("DELETE", `/api/agents/${agent.id}`);
+    const agents = await this.call<AgentView[]>("GET", "/api/agents");
+    // Each agent has a separate process. Wait for each group to stop before we start another.
+    const errors: unknown[] = [];
+    for (let at = 0; at < agents.length; at += 4) {
+      const results = await Promise.allSettled(agents.slice(at, at + 4).map(({ id }) => this.call("DELETE", `/api/agents/${id}`)));
+      for (const result of results) if (result.status === "rejected") errors.push(result.reason);
     }
+    if (errors.length) throw new AggregateError(errors, "Could not delete all test agents.");
   }
 }
 
