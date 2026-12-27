@@ -37,6 +37,7 @@ import { registerOutsideChat, type OutsideChat } from "./outside-chat.js";
 import type { SlackLinks } from "./slack-bridge.js";
 import { MAX_RECORDING_BYTES, type Voice } from "./voice.js";
 import { FIRST_USES, type FirstUse, type FirstUseView } from "./first-use.js";
+import { Autostart } from "./autostart.js";
 import { runChecks } from "./doctor.js";
 import { NO_UPDATE_NEWS, type UpdateCheck } from "./update-check.js";
 import { securityHeaders } from "./security-headers.js";
@@ -498,6 +499,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get("/api/runtimes", async () => manager.runtimeTypes());
 
   routes.get("/api/doctor", async () => runChecks(manager, github, options.discord, options.webDir !== null, options.updates?.news()));
+  // "Start with this computer" (autostart.ts).
+  const autostart = () => new Autostart({ home: options.home, port: options.port() });
+  routes.get("/api/autostart", async () => autostart().view());
+  routes.put("/api/autostart", async (request) => autostart().set(z.strictObject({ on: z.boolean() }).parse(request.body).on));
   // What Catervas last learned about a newer release. It never asks GitHub here: the daily check does.
   routes.get("/api/update", async () => options.updates?.news() ?? NO_UPDATE_NEWS);
   // The Update button. The update is a program of its own that stops this Catervas, so this answers at once.

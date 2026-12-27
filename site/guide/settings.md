@@ -10,6 +10,23 @@ Choose how Catervas looks: **Light**, **Dark**, or **Match my computer**. **Matc
 
 Catervas opens in Light until you choose. Catervas remembers your choice only in the browser where you made it. So another browser can look different. The menu of your own row, at the foot of the sidebar, changes the same setting.
 
+## Start with this computer
+
+The switch **Start with this computer** is on the **Appearance** page, below the looks. It is off until you switch it on. With it on, agents and scheduled jobs run again after a restart of your computer, and you do not need to start Catervas by hand.
+
+- Catervas starts when you sign in to your computer, not before. It opens no browser tab.
+- Agents that were at work continue, as after any [restart](/guide/chat-and-approvals#if-your-computer-restarts-or-you-restart-an-agent).
+- If you stop Catervas with `scripts/stop.sh`, it stays stopped now. The next restart of your computer starts it again, while the switch is on.
+- On Linux, Catervas stops when you sign out of your last session. This includes a server that you reach over the network. To keep it on, run `loginctl enable-linger` once. Catervas then starts with the computer.
+- Inside Windows (WSL), Linux starts only when you open it or a program uses it. To start Catervas with Windows, use the [Catervas app](/guide/desktop-app).
+- The Catervas app has its own switch, in its menu.
+
+The terminal does the same: `scripts/catervas.sh autostart on`, `off` or `status`.
+
+On Linux, the switch adds the file `~/.config/systemd/user/catervas.service`. On a Mac, it adds `~/Library/LaunchAgents/com.catervas.start.plist`. Switching off removes that file. If you changed the file, Catervas leaves it as it is, and the switch cannot be pressed. If you move the `Catervas` folder, start Catervas once by hand, and the file then names the new place.
+
+The switch cannot be pressed where this cannot work, for example in a container or on a Linux without systemd. A line below the switch says why.
+
 ## Notices
 
 Your browser can tell you when work needs you or ends while no Catervas tab is in front. Notices are off until you switch on **Notices in this browser**. Your browser then asks you for permission one time. Three more switches choose the events:

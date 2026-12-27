@@ -3,6 +3,7 @@
  * here and not at index.ts, because that loads the whole service, and each command waited half a second for it. So
  * nothing here may import the service, or `@catervas/core` as a whole.
  */
+export { Autostart, type AutostartView } from "./autostart.js";
 export { createBackup, listBackups, restoreBackup, type BackupInfo } from "./backup.js";
 export { bringBack, copyBeforeUpdate, roomForUpdate, unprovenUpdate, workedVersion } from "./before-update.js";
 export { bootId } from "./boot-id.js";
