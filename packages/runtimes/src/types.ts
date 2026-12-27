@@ -108,9 +108,9 @@ export interface RuntimeDriver {
    * The ports on this machine that this runtime has set aside for any of its programs, whoever started them,
    * where a check for a program listening there cannot see it. Docker reserves the ports it publishes for a
    * container without always listening on them, so such a port looks free and yet Docker refuses to publish it
-   * again for a second container.
+   * again for a second container. With `waitMs`, a Docker that gives no answer in that time counts as in its last answer.
    */
-  reservedPorts?(): Promise<Set<number>>;
+  reservedPorts?(waitMs?: number): Promise<Set<number>>;
   /** What the agent is using right now, where the runtime can tell. Otherwise null. */
   usage(agent: AgentSpec): Promise<AgentUsage | null>;
   /**
