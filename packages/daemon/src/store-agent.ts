@@ -744,6 +744,7 @@ export class AgentData {
     before: number | null,
     turns: number,
     budget: number,
+    reach: number | null = null,
   ): { events: StoredEvent[]; more: boolean } {
     const end = before ?? Number.MAX_SAFE_INTEGER;
     const starts = (
@@ -761,13 +762,21 @@ export class AgentData {
     // Go back one turn at a time for as long as the events still fit.
     let from = 0;
     let taken = 0;
-    for (const start of starts) {
+    for (const start of reach === null ? starts : []) {
       const size = (count.get(agentId, sessionId, start, end) as { n: number }).n;
       if (taken > 0 && size > budget) break;
       from = start;
       taken += 1;
     }
-    if (taken === starts.length && starts.length < turns) {
+    if (reach !== null) {
+      // Everything from the turn that holds the wanted event, in one part, however long.
+      from = (
+        this.db
+          .prepare(`SELECT COALESCE(MAX(seq), 0) AS seq FROM events WHERE agent_id = ? AND session_id = ? AND seq <= ? AND seq < ? AND type = 'turn.start'`)
+          .get(agentId, sessionId, reach, end) as { seq: number }
+      ).seq;
+    }
+    if (reach === null ? taken === starts.length && starts.length < turns : from === 0) {
       // The conversation has no earlier turn, so what came before its first one comes too.
       from = 0;
     } else {
@@ -793,6 +802,22 @@ export class AgentData {
       .prepare(`SELECT 1 FROM events INDEXED BY events_session WHERE agent_id = ? AND session_id = ? AND seq < ? LIMIT 1`)
       .get(agentId, sessionId, from);
     return { events: rows.map(toEvent), more: older !== undefined };
+  }
+
+  /**
+   * The next events of one conversation that the message tree reads, after `after` and before `before`, at most
+   * `limit` of them. The updates of tool calls, which are the largest, are left in the database.
+   */
+  messageEvents(agentId: string, sessionId: string, after: number, before: number, limit: number): StoredEvent[] {
+    const rows = this.db
+      .prepare(
+        `SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session
+         WHERE agent_id = ? AND session_id = ? AND seq > ? AND seq < ?
+           AND type IN ('message.delta', 'message.author', 'turn.start', 'turn.end', 'thought.delta', 'tool.call', 'plan.update', 'permission.request', 'error')
+         ORDER BY seq LIMIT ?`,
+      )
+      .all(agentId, sessionId, after, before, limit) as EventRow[];
+    return rows.map(toEvent);
   }
 
   /** Sessions whose latest turn started but never ended. */

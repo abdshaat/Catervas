@@ -36,3 +36,5 @@ export * from "./sheet.js";
 export * from "./chatgpt-connectors.js";
 export * from "./claude-connectors.js";
 export * from "./grouped.js";
+export * from "./new-job-message.js";
+export * from "./chat-marks.js";
