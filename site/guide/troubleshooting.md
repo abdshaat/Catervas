@@ -8,7 +8,7 @@ scripts/catervas.sh doctor
 
 Open a terminal in the `Catervas` folder before you run a script on this page.
 
-The check lists what it looked at and marks each item that needs a fix. It says in plain words what each problem causes. While Catervas runs, the dashboard has the same check. To use it, open **Settings** at the foot of the sidebar and choose **Setup check**, under **Catervas**.
+The check lists what it looked at and marks each item that needs a fix with ✗. An arrow marks a step that is left for you, such as an agent that has no model yet. It says in plain words what each problem causes. While Catervas runs, the dashboard has the same check. To use it, open **Settings** at the foot of the sidebar and choose **Setup check**, under **Catervas**.
 
 ## When something you asked for fails
 

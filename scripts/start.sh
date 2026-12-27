@@ -39,6 +39,9 @@ if $install || ! command -v pnpm >/dev/null; then
       fi
     fi
   fi
+  tools=""
+  if $need_node; then tools="Node.js 24"; fi
+  if [ -n "$missing" ]; then tools="${tools:+$tools, }$missing"; fi
   {
     echo "Catervas needs these items before it can start."
     if $need_node; then
@@ -51,30 +54,67 @@ if $install || ! command -v pnpm >/dev/null; then
     fi
     if ! command -v pnpm >/dev/null; then echo "  pnpm, the tool that builds Catervas."; fi
     if $install; then echo "  The packages that Catervas needs (pnpm install)."; fi
-    printf "Install these items now? [y/N] "
+    if $install; then echo "The installation takes about 3 minutes."; fi
+    # Enter alone is a yes only where everything goes into the person's own account. A program for the whole computer
+    # needs a clear yes, and so does an input that is closed, because nobody read the question.
+    if [ -n "$missing" ]; then
+      echo "Type y and press Enter to install them. Enter alone stops here."
+      printf "Install these items now? [y/N] "
+    else
+      echo "Press Enter to install them. Type n to stop here."
+      printf "Install these items now? [Y/n] "
+    fi
   } >&2
-  read -r answer || answer=""
+  if ! read -r answer; then answer="${answer:-n}"; elif [ -z "$answer" ] && [ -z "$missing" ]; then answer=y; fi
+  # A person's Enter ends the line of the question. An answer from another program does not.
+  if [ ! -t 0 ]; then echo >&2; fi
   case "$answer" in
     y|Y|[Yy][Ee][Ss]) ;;
     *) echo "Setup stopped. Run scripts/start.sh again when you are ready." >&2; exit 1 ;;
   esac
+fi
+
+# From here on each step shows as one line, and the output of its programs goes into a file. Where that file cannot be
+# made, the output shows as before.
+source scripts/steps.sh
+log="${CATERVAS_HOME:-$HOME/.catervas}/logs/install.log"
+if (umask 077 && mkdir -p "${log%/*}" && : > "$log") 2>/dev/null; then
+  export CATERVAS_INSTALL_LOG="$log"
+  CATERVAS_STEPS=2
+  if $install; then CATERVAS_STEPS=3; fi
+  if [ -n "${tools:-}" ]; then CATERVAS_STEPS=$((CATERVAS_STEPS + 1)); fi
+  export CATERVAS_STEPS
+fi
+if [ -n "${tools:-}" ]; then
+  begin_step "install $tools" "about 1 minute"
   if [ -n "$missing" ]; then
-    if ! bash -c "$command" || [ -n "$(missing_tools)" ]; then
-      echo "Complete the installation of $missing, then run scripts/start.sh again." >&2
+    # The question for the password goes to the terminal, so it comes before the seconds that count on.
+    case "$command" in sudo*) if [ -t 0 ]; then sudo true || true; fi ;; esac
+    if ! quiet bash -c "$command" || [ -n "$(missing_tools)" ]; then
+      last_lines >&2
+      echo "Catervas could not install $missing. Complete that installation, then run scripts/start.sh again." >&2
+      log_place >&2
       exit 1
     fi
   fi
   if $need_node; then
-    if ! bash scripts/install-node.sh; then
+    if ! quiet bash scripts/install-node.sh; then
+      last_lines >&2
       echo "Catervas could not install Node.js. Install Node.js 24 from https://nodejs.org/en/download and run scripts/start.sh again." >&2
+      log_place >&2
       exit 1
     fi
     export PATH="$node_home/bin:$PATH"
   fi
+  end_step
 fi
 if $install; then
   scripts/build.sh
 else
   scripts/build.sh --build-only
 fi
+# build.sh counted its own steps.
+CATERVAS_STEP=$((${CATERVAS_STEPS:-1} - 1))
+begin_step "start Catervas" ""
+unset CATERVAS_INSTALL_LOG CATERVAS_STEP CATERVAS_STEPS
 exec node packages/cli/dist/main.js start "$@"

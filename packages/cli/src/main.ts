@@ -229,6 +229,16 @@ async function returnData(): Promise<void> {
   bringBack(paths.home);
 }
 
+/** How many agents run, or null when Catervas does not say. */
+async function agentsAtWork(port: number): Promise<number | null> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/agents`, { headers: { authorization: `Bearer ${token()}` }, signal: AbortSignal.timeout(2_000) });
+    return ((await response.json()) as { state: string }[]).filter((agent) => agent.state === "running").length;
+  } catch {
+    return null;
+  }
+}
+
 /** Stop Catervas, and say whether it is stopped at the end. */
 async function stop(seconds = 10): Promise<boolean> {
   const info = readInfo();
@@ -236,6 +246,7 @@ async function stop(seconds = 10): Promise<boolean> {
     console.log("Catervas is not running.");
     return true;
   }
+  const working = await agentsAtWork(info.port);
   process.kill(info.pid, "SIGTERM");
   for (let attempt = 0; attempt < seconds * 10 && readInfo(); attempt++) await sleep(100);
   if (readInfo()) {
@@ -243,7 +254,8 @@ async function stop(seconds = 10): Promise<boolean> {
     process.exitCode = 1;
     return false;
   }
-  console.log("Catervas has stopped. Agents that were running keep running.");
+  // scripts/stop.sh stops the agents first, and then nothing is left that keeps running.
+  console.log(working === 0 ? "Catervas has stopped." : "Catervas has stopped. Agents that were running keep running.");
   return true;
 }
 
@@ -285,14 +297,12 @@ async function doctor(): Promise<void> {
     headers: { authorization: `Bearer ${token()}` },
   });
   const findings = (await response.json()) as Finding[];
-  const mark = { ok: "✓", problem: "✗", note: "·" } as const;
+  const mark = { ok: "✓", problem: "✗", todo: "→", note: "·" } as const;
   for (const finding of findings) console.log(`${mark[finding.level]} ${finding.text}`);
   const problems = findings.filter((finding) => finding.level === "problem").length;
-  console.log(
-    problems === 0
-      ? "\nNothing needs fixing."
-      : `\n${problems} thing${problems === 1 ? "" : "s"} need${problems === 1 ? "s" : ""} fixing, marked ✗ above.`,
-  );
+  const todo = findings.filter((finding) => finding.level === "todo").length;
+  const fixes = problems === 0 ? (todo === 0 ? "Nothing needs fixing." : "Catervas works.") : `${problems} thing${problems === 1 ? "" : "s"} need${problems === 1 ? "s" : ""} fixing, marked ✗ above.`;
+  console.log(`\n${fixes}${todo === 0 ? "" : ` ${todo} thing${todo === 1 ? " is" : "s are"} left to do, marked → above.`}`);
   if (problems > 0) process.exitCode = 1;
 }
 
@@ -413,7 +423,7 @@ function restore(name: string | undefined): void {
 async function unlock(folder: string | undefined): Promise<void> {
   const passphrase = process.env.CATERVAS_EXPORT_PASSPHRASE;
   if (!folder || !passphrase) {
-    console.log('Copy the export\'s folder from your storage, then run: CATERVAS_EXPORT_PASSPHRASE="your passphrase" catervas unlock-export <folder>');
+    console.log(`Copy the export's folder from your storage, then run these two commands:\n\n  export CATERVAS_EXPORT_PASSPHRASE="your passphrase"\n  ${own("unlock-export <folder>")}`);
     process.exitCode = 1;
     return;
   }
@@ -514,6 +524,29 @@ async function updateOnce(): Promise<boolean> {
   }
 }
 
+/** Every command, as the person types it here. A copy of the repository has scripts, and no `catervas` command. */
+function commandList(): string {
+  const install = ownInstall();
+  const clone = install?.kind === "clone";
+  const typed = (name: string) => (!clone ? `catervas ${name}` : name === "start" || name === "update" ? `scripts/${name}.sh` : `scripts/catervas.sh ${name}`);
+  const commands: [string, string][] = [
+    [typed("start"), "Start Catervas and open the dashboard"],
+    [typed("open"), "Open the dashboard again"],
+    [typed("status"), "Say whether Catervas is running, and list the agents"],
+    [typed("autostart on|off|status"), "Start Catervas when you sign in to this computer"],
+    ...(clone ? [["scripts/stop.sh", "Stop Catervas and every agent"] as [string, string]] : []),
+    [typed("stop"), "Stop Catervas. Agents that are running keep running"],
+    [typed("doctor"), "Check the setup and say what needs fixing"],
+    [typed("update"), "Install the newest release, and show what is new in it"],
+    [typed("backup"), "Make a backup"],
+    [typed("backups"), "List the backups"],
+    [typed("restore <name>"), "Put a backup back (Catervas must be stopped)"],
+    [typed("unlock-export <folder>"), "Open a workspace export locked with a passphrase"],
+  ];
+  const width = Math.max(...commands.map(([words]) => words.length)) + 3;
+  return [...(clone ? [`Run these in the folder ${install.root}`, ""] : []), ...commands.map(([words, does]) => words.padEnd(width) + does)].join("\n");
+}
+
 const [command, ...flags] = process.argv.slice(2);
 switch (command) {
   case "start":
@@ -558,20 +591,6 @@ switch (command) {
     break;
   }
   default:
-    console.log(
-      [
-        "catervas start      Start Catervas and open the dashboard",
-        "catervas open       Open the dashboard again",
-        "catervas status     Say whether Catervas is running, and list the agents",
-        "catervas autostart on|off|status   Start Catervas when you sign in to this computer",
-        "catervas stop       Stop Catervas. Agents that are running keep running",
-        "catervas doctor     Check the setup and say what needs fixing",
-        "catervas update     Install the newest release, and show what is new in it",
-        "catervas backup     Make a backup",
-        "catervas backups    List the backups",
-        "catervas restore    Put a backup back (Catervas must be stopped)",
-        "catervas unlock-export <folder>   Open a workspace export locked with a passphrase",
-      ].join("\n"),
-    );
+    console.log(commandList());
     process.exitCode = command === undefined ? 0 : 1;
 }

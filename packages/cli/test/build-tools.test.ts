@@ -32,7 +32,7 @@ beforeEach(() => {
   bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
   fs.mkdirSync(path.join(dir, "scripts"));
-  for (const script of ["build.sh", "build-tools.sh"]) {
+  for (const script of ["build.sh", "build-tools.sh", "steps.sh"]) {
     fs.copyFileSync(path.join(REPOSITORY, "scripts", script), path.join(dir, "scripts", script));
   }
   for (const name of ["dirname", "uname", "rm", "id", "cat"]) {
