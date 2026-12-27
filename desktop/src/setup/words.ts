@@ -47,7 +47,7 @@ export function shown(progress: Progress, used = false): Shown {
   if (progress.at === "linux") return going(title, `Opening ${progress.host}…`, { at: 0.04, to: 0.3 }, used);
   if (progress.at === "copy") return going("Getting Catervas ready", `Copying Catervas to ${progress.host}…`, { at: 0.3 + 0.45 * progress.part, to: 0.3 + 0.45 * Math.min(1, progress.part + 0.05) });
   if (progress.at === "start") return going(progress.first ? "Getting Catervas ready" : title, "Starting Catervas…", { at: 0.76, to: 0.98 }, used && !progress.first);
-  if (progress.at === "backup") return going("Updating Catervas", "First, a backup of your work. This can take a minute.", null);
+  if (progress.at === "backup") return going("Updating Catervas", "Catervas prepares your data for the new version. This can take a minute.", null);
   if (progress.at === "update") return going("Updating Catervas", "Catervas opens when the update is finished. This can take some minutes.", null);
   if (progress.at === "permission") return going("Installing Linux for Windows", "Windows asks for your permission. Choose Yes. Then it can take a few minutes.", null);
   if (progress.at === "ubuntu") return going("Installing Ubuntu", "Catervas runs in it. This happens once and can take a few minutes.", progress.part === null ? null : { at: progress.part, to: Math.min(1, progress.part + 0.03) });

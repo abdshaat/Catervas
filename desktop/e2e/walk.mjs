@@ -412,7 +412,8 @@ try {
       return (await fetch(`/api/agents/${agent.id}/events?after=0&limit=500`)).text();
     })).includes("This answer came through"));
     check("one Catervas runs after the update", inside("ps -eo args | grep -c '[d]aemon/dist/main.js'") === "1");
-    check("the data from before the update is kept", inside("ls ~/.catervas/catervas.db.before-update 2>/dev/null") !== "");
+    // The next app has the same layout of the data, so nothing is copied, and never the folders of the agents.
+    check("the update made no copy that it does not need", inside("ls -d ~/.catervas/catervas.db.before-update ~/.catervas/backups/* 2>/dev/null") === "");
     await shoot(newer, "12-newer-app");
   }
 } catch (error) {
