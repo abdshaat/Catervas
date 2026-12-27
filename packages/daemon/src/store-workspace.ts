@@ -244,6 +244,24 @@ function toTeamMessage(row: TeamMessageRow): TeamMessageRecord {
 /** How many entries of each workspace's record of its agents' actions are kept. */
 export const ACTIVITY_KEEP = 5000;
 
+/** The run that opened a conversation, as `runSessions` tells it. */
+export interface RunOfSession {
+  runId: string;
+  name: string;
+  effort: string | null | undefined;
+}
+
+interface RunOfSessionRow {
+  id: string;
+  name: string;
+  kind: string | null;
+  effort: string | null;
+}
+
+const RUN_OF_SESSION = `SELECT id, name, json_type(progress, '$.effort') AS kind, json_extract(progress, '$.effort') AS effort FROM job_runs`;
+
+const toRunOfSession = (row: RunOfSessionRow): RunOfSession => ({ runId: row.id, name: row.name, effort: row.kind === null ? undefined : row.effort });
+
 export class WorkspaceData {
   /** The person whose change is being saved, while `Store.asPerson` runs it; null for an agent or Catervas itself. */
   acting: { id: string; name: string } | null = null;
@@ -1049,17 +1067,23 @@ export class WorkspaceData {
    * The conversations of an agent that runs opened, each with the name of its job and the effort the run was
    * made with: null to run as the agent is set, or undefined for a run from before efforts could be chosen.
    */
-  runSessions(agentId: string): Map<string, { runId: string; name: string; effort: string | null | undefined }> {
-    const rows = this.db
-      .prepare(
-        `SELECT job_run_sessions.session_id, job_runs.id, job_runs.name, json_type(job_runs.progress, '$.effort') AS kind,
-           json_extract(job_runs.progress, '$.effort') AS effort FROM job_run_sessions
-         JOIN job_runs ON job_runs.id = job_run_sessions.run_id WHERE job_run_sessions.agent_id = ?`,
-      )
-      .all(agentId) as { session_id: string; id: string; name: string; kind: string | null; effort: string | null }[];
-    return new Map(
-      rows.map((row) => [row.session_id, { runId: row.id, name: row.name, effort: row.kind === null ? undefined : row.effort }]),
+  runSessions(agentId: string): Map<string, RunOfSession> {
+    // Each run is read once: a loop opens many conversations, and what is kept of it grows with every round.
+    const runs = new Map(
+      (this.db.prepare(`${RUN_OF_SESSION} WHERE id IN (SELECT run_id FROM job_run_sessions WHERE agent_id = ?)`).all(agentId) as RunOfSessionRow[]).map(
+        (row) => [row.id, toRunOfSession(row)],
+      ),
     );
+    const rows = this.db.prepare(`SELECT session_id, run_id FROM job_run_sessions WHERE agent_id = ?`).all(agentId) as { session_id: string; run_id: string }[];
+    return new Map(rows.flatMap(({ session_id, run_id }) => (runs.has(run_id) ? [[session_id, runs.get(run_id)!] as const] : [])));
+  }
+
+  /** The same for one conversation, or null when no run opened it. Every message and every tool call asks this. */
+  runSession(agentId: string, sessionId: string): RunOfSession | null {
+    const row = this.db
+      .prepare(`${RUN_OF_SESSION} WHERE id = (SELECT run_id FROM job_run_sessions WHERE agent_id = ? AND session_id = ?)`)
+      .get(agentId, sessionId) as RunOfSessionRow | undefined;
+    return row ? toRunOfSession(row) : null;
   }
 
   /** A workspace's whiteboards, oldest first. */
