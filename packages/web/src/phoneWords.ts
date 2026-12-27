@@ -126,35 +126,75 @@ export function cameTo(requests: readonly Pick<ThreadRequest, "state" | "result"
   return null;
 }
 
-export type ToolItem = Extract<ChatItem, { kind: "tool" }>;
+/** A step of the agent. `asked` is there when it needs the person's yes: it waits for the answer, or it never ran. */
+export type ToolItem = Extract<ChatItem, { kind: "tool" }> & { asked?: Asked };
+type Asked = "waits" | "refused";
 /** What a thread shows: its items, with the steps that follow one another told as one line. */
 export type Shown = Exclude<ChatItem, { kind: "tool" }> | { kind: "steps"; key: number; tools: ToolItem[] };
 
-export function withSteps(items: readonly ChatItem[]): Shown[] {
+/** The steps that wait for the person's yes, and those that got a no, by the id of the step. */
+export function askedSteps(events: readonly StoredEvent[]): Map<string, Asked> {
+  const steps = new Map<string, Asked>();
+  const asks = new Map<string, { step: string; yes: string[] }>();
+  for (const { event } of events) {
+    if (event.type === "permission.request" && event.toolCallId !== undefined) {
+      asks.set(event.id, { step: event.toolCallId, yes: event.options.filter((each) => each.kind.startsWith("allow")).map((each) => each.id) });
+      steps.set(event.toolCallId, "waits");
+    } else if (event.type === "permission.resolved") {
+      const ask = asks.get(event.id);
+      if (!ask) continue;
+      if (event.choice !== null && ask.yes.includes(event.choice)) steps.delete(ask.step);
+      else steps.set(ask.step, "refused");
+    }
+  }
+  return steps;
+}
+
+export function withSteps(items: readonly ChatItem[], asked?: ReadonlyMap<string, Asked>): Shown[] {
   const shown: Shown[] = [];
   for (const item of items) {
     const last = shown[shown.length - 1];
-    if (item.kind !== "tool") shown.push(item);
-    else if (last?.kind === "steps") last.tools.push(item);
-    else shown.push({ kind: "steps", key: item.key, tools: [item] });
+    if (item.kind !== "tool") {
+      shown.push(item);
+      continue;
+    }
+    const answer = asked?.get(item.id);
+    const tool: ToolItem = answer ? { ...item, asked: answer } : item;
+    if (last?.kind === "steps") last.tools.push(tool);
+    else shown.push({ kind: "steps", key: item.key, tools: [tool] });
   }
   return shown;
 }
 
 const RUNS = { read: ["Read", "file"], edit: ["Changed", "file"], execute: ["Ran", "command"] } as const;
+const several = (count: number, thing: string) => `${count} ${thing}${count === 1 ? "" : "s"}`;
+/** Whether a step was tried and did not work. One that the person refused was never tried. */
+export const didNotWork = (tool: ToolItem): boolean => tool.status === "failed" && !tool.asked;
 
-/** The steps of one line in few words, such as "Read 4 files, changed 1 file". */
+/**
+ * The steps of one line in few words, such as "Read 4 files, changed 1 file". A step that needs the person's yes is
+ * never told as done before they gave it.
+ */
 export function stepsWords(tools: readonly ToolItem[]): string {
   const counts = new Map<keyof typeof RUNS, number>();
   const others: string[] = [];
   for (const tool of tools) {
+    if (tool.asked) continue;
     const run = connectorTool(tool.name) === null && tool.toolKind in RUNS ? (tool.toolKind as keyof typeof RUNS) : null;
     if (run) counts.set(run, (counts.get(run) ?? 0) + 1);
     else others.push(stepWords(tool));
   }
-  const parts = [...counts].map(([run, count]) => `${RUNS[run][0]} ${count} ${RUNS[run][1]}${count === 1 ? "" : "s"}`);
+  const parts = [...counts].map(([run, count]) => `${RUNS[run][0]} ${several(count, RUNS[run][1])}`);
   if (others.length === 1) parts.push(others[0]!);
   else if (others.length > 1) parts.push(`${others.length} ${parts.length > 0 ? "other " : ""}steps`);
+  const failed = tools.filter(didNotWork).length;
+  if (failed > 0) parts.push(`${failed} did not work`);
+  for (const asked of ["waits", "refused"] as const) {
+    const those = tools.filter((tool) => tool.asked === asked);
+    if (those.length === 0) continue;
+    const commands = those.every((tool) => tool.toolKind === "execute");
+    parts.push(`${several(those.length, commands ? "command" : "step")} ${asked === "refused" ? `not ${commands ? "run" : "done"}` : `${those.length === 1 ? "waits" : "wait"} for your answer`}`);
+  }
   return parts.map((part, index) => (index === 0 ? part : part.charAt(0).toLowerCase() + part.slice(1))).join(", ");
 }
 export { stepWords };

@@ -112,6 +112,9 @@ export function PlaceOf({ title, below, children }: { title: string; below?: str
   );
 }
 
+/** Whether a name fits in the grey words of the message box. A longer one stands above or below the box already. */
+export const fits = (name: string): boolean => name.length <= 20;
+
 /** Whether Enter ends the message. On a screen keyboard it makes a new line, because Send is under the thumb. */
 const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 

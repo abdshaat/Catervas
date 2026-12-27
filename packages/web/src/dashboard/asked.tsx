@@ -34,7 +34,7 @@ export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentI
   const [busy, setBusy] = useState<string | null>(null);
   const choose = async (option: PhonePermission["options"][number]) => {
     setBusy(option.id);
-    if (await desk.approve(agentId, permission.id, option.id)) onSaid?.(saidWords(option.kind), option.kind.startsWith("reject"));
+    if (await desk.approve(agentId, permission.id, option.id)) onSaid?.(`${saidWords(option.kind)}: ${permission.tool}`, option.kind.startsWith("reject"));
     setBusy(null);
   };
   // Nobody says yes to a plan that they cannot see. It is part of the thread, so the list only leads there.
@@ -80,13 +80,21 @@ export function Questions({ agentId, sessionId, id, questions, onSaid }: { agent
   const desk = useDeskOf();
   const online = useDesk(desk, (state) => state.link === "online");
   const field = useId();
-  const [answers, setAnswers] = useState<ChatAnswer[]>(() => questions.map(() => NOTHING));
+  // Kept in the page's memory, because a person often reads the thread before they finish an answer.
+  const [answers, setAnswers] = useState<ChatAnswer[]>(() => desk.answers.get(id) ?? questions.map(() => NOTHING));
   const [busy, setBusy] = useState(false);
-  const change = (index: number, answer: ChatAnswer) => setAnswers((have) => have.map((each, at) => (at === index ? answer : each)));
+  const change = (index: number, answer: ChatAnswer) => {
+    const next = answers.map((each, at) => (at === index ? answer : each));
+    desk.answers.set(id, next);
+    setAnswers(next);
+  };
   const send = async () => {
     setBusy(true);
     const given = answers.map((each) => ({ picked: each.picked, own: each.own?.trim() || null }));
-    if (await desk.answer(agentId, sessionId, id, given)) onSaid?.(answeredWords(given), false);
+    if (await desk.answer(agentId, sessionId, id, given)) {
+      desk.answers.delete(id);
+      onSaid?.(answeredWords(given), false);
+    }
     setBusy(false);
   };
   return (
@@ -123,9 +131,13 @@ export function Questions({ agentId, sessionId, id, questions, onSaid }: { agent
               rows={1}
               maxLength={2000}
               value={answer.own ?? ""}
-              onInput={({ currentTarget: box }) => {
+              ref={(box) => {
+                if (!box) return;
+                const was = box.offsetHeight;
                 box.style.height = "auto";
                 box.style.height = `${box.scrollHeight + 2}px`;
+                // A new line does not go under the message box while the person writes it.
+                if (box.offsetHeight > was && document.activeElement === box) box.scrollIntoView({ block: "nearest" });
               }}
               onChange={(event) => change(index, { picked: question.multiple ? answer.picked : [], own: event.target.value })}
             />

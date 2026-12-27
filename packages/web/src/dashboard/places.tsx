@@ -7,7 +7,7 @@ import { LogoMark } from "../ui";
 import { Approval, AskCard, Questions } from "./asked";
 import { useAgentsOf, useAway, useDeskOf, useShared, useSpaces } from "./context";
 import { useDesk } from "./desk";
-import { Away, Bar, Connection, giveBack, MessageBox, PlaceOf, Problem, useDraft } from "./frame";
+import { Away, Bar, Connection, fits, giveBack, MessageBox, PlaceOf, Problem, useDraft } from "./frame";
 import { useMenu } from "./menu";
 import { AgentCato, Button, Calm, Count, Done, Dot, Heading, Icon, IconButton, keepsKeyboard, Row, Spinner, StateMark, Switch, Tile } from "./parts";
 import { open, push } from "./route";
@@ -96,7 +96,7 @@ export function NewThread() {
         </div>
       )}
       {chosen ? (
-        <MessageBox tall label="Message for a new thread" placeholder={`Ask ${chosen.name}…`} text={text} onText={setText} onSend={send} sending={sent !== null} disabled={!online} below={<AgentChoice />} />
+        <MessageBox tall label="Message for a new thread" placeholder={fits(chosen.name) ? `Ask ${chosen.name}…` : "Write a message…"} text={text} onText={setText} onSend={send} sending={sent !== null} disabled={!online} below={<AgentChoice />} />
       ) : (
         loaded && <p className="d-no-agent">{space ? `${space.name} has no agent yet. Make one in Catervas on ${computer}.` : `${computer} has no workspace yet. Make one in Catervas there.`}</p>
       )}
@@ -139,14 +139,14 @@ function AgentChoice() {
 }
 
 /** A thread in a list. It opens the thread, whose Back leads to the list again. */
-function ThreadRow({ thread, agent, detail, quiet }: { thread: PhoneThread; /** Whether the row names the agent, where the list holds more than one. */ agent?: boolean; detail?: ReactNode; /** Leaves out the state, where the heading says it. */ quiet?: boolean }) {
+function ThreadRow({ thread, agent, detail, quiet, at = thread.lastActiveAt }: { thread: PhoneThread; /** Whether the row names the agent, where the list holds more than one. */ agent?: boolean; detail?: ReactNode; /** Leaves out the state, where the heading says it. */ quiet?: boolean; /** The time to show, where it is not the one of the last change. */ at?: number }) {
   const state = threadState(thread.state);
   return (
     <Row
       title={thread.title?.trim() || "New thread"}
       before={agent && <AgentCato id={thread.agentId} />}
       detail={detail ?? (quiet || (state.tone === "quiet" && !thread.state.settled) ? undefined : <StateMark {...state} dot={!thread.state.settled} />)}
-      after={ago(thread.lastActiveAt, Date.now())}
+      after={ago(at, Date.now())}
       onPress={() => push({ at: "thread", agent: thread.agentId, session: thread.sessionId })}
     />
   );
@@ -211,7 +211,7 @@ export function AgentPage({ agent: id }: { agent: string }) {
           ))}
         </div>
       </div>
-      {agent.retired === null && <MessageBox label="Message for a new thread" placeholder={`Ask ${agent.name}…`} text={text} onText={setText} onSend={send} sending={sent !== null} disabled={!online} />}
+      {agent.retired === null && <MessageBox label="Message for a new thread" placeholder={fits(agent.name) ? `Ask ${agent.name}…` : "Write a message…"} text={text} onText={setText} onSend={send} sending={sent !== null} disabled={!online} />}
     </>
   );
 }
@@ -229,11 +229,12 @@ export function WaitingOnYou() {
   const all = useDesk(desk, (state) => state.threads[space?.id ?? ""]) ?? NONE;
   const away = useAway();
   // What the person answered shows where the question was, until they leave this place.
-  const [said, setSaid] = useState<{ key: string; thread: string; words: string; no: boolean }[]>([]);
+  const [said, setSaid] = useState<{ key: string; thread: string; title: string; askedAt: number; words: string; no: boolean }[]>([]);
 
   const agents = everybody.filter((agent) => agent.groupId === space?.id);
   const elsewhere = spaces.filter((each) => each.id !== space?.id && (counts[each.id] ?? 0) > 0);
   const waiting = waitingOf(agents).filter((each) => !said.some(({ key }) => key === each.key));
+  const cards = [...waiting, ...said].sort((a, b) => b.askedAt - a.askedAt);
   // The list of threads follows an answer about a second later, so a thread that was answered is not named meanwhile.
   const others = needsYou(all, waitingOf(agents)).filter((thread) => !said.some((each) => each.thread === thread.sessionId));
   const rows = (list: PhoneThread[]) => list.map((thread) => <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent quiet detail={thread.state.settled || thread.state.reason !== "needs-you" || !thread.state.detail ? thread.agentName : thread.state.detail} />);
@@ -254,16 +255,18 @@ export function WaitingOnYou() {
   return (
     <PlaceOf title="Waiting on you" below={space?.name}>
       {!loaded && <Spinner />}
-      {said.map((each) => (
-        <Done key={each.key} no={each.no}>
-          {each.words}
-        </Done>
-      ))}
-      {waiting.map((each) => {
-        const onSaid = (words: string, no: boolean) => setSaid((have) => [...have, { key: each.key, thread: each.sessionId ?? "", words, no }]);
+      {cards.map((each) => {
+        if ("words" in each)
+          return (
+            <Done key={each.key} no={each.no}>
+              <span className="d-done-words">{each.words}</span>
+              <small>{each.title}</small>
+            </Done>
+          );
         const { sessionId } = each;
         const openThread = () => sessionId && push({ at: "thread", agent: each.agent.id, session: sessionId });
         const title = all.find((thread) => thread.agentId === each.agent.id && thread.sessionId === sessionId)?.title?.trim() || "New thread";
+        const onSaid = (words: string, no: boolean) => setSaid((have) => [...have, { key: each.key, thread: sessionId ?? "", title, askedAt: each.askedAt, words, no }]);
         const detail = `${each.agent.name}, ${ago(each.askedAt, Date.now())}`;
         return (
           <AskCard
@@ -307,6 +310,19 @@ function Older() {
   return <Calm title="Update Catervas first" words={`This place needs a newer Catervas on ${computer}. Update it there, then come back.`} />;
 }
 
+/** From this many rows on, a field finds one by its name. */
+const SEARCH_FROM = 9;
+const holds = (text: string, words: string) => text.toLowerCase().includes(words.trim().toLowerCase());
+
+function Search({ label, words, onWords }: { label: string; words: string; onWords: (words: string) => void }) {
+  return (
+    <label className="d-search">
+      <Icon name="search" size={19} />
+      <input type="search" aria-label={label} placeholder="Search" autoComplete="off" autoCorrect="off" enterKeyHint="search" value={words} onChange={(event) => onWords(event.target.value)} />
+    </label>
+  );
+}
+
 /** The most settled threads that show. The older ones are on the page of their agent. */
 const SETTLED_SHOWN = 100;
 
@@ -317,26 +333,27 @@ export function Settled() {
   const { space } = useSpaces();
   const older = useDesk(desk, (state) => state.older);
   const threads = useDesk(desk, (state) => state.threads[space?.id ?? ""]);
-  const days = useMemo(() => byDay((threads ?? []).filter((thread) => thread.state.settled).sort((a, b) => settledAt(b) - settledAt(a)).slice(0, SETTLED_SHOWN), Date.now(), settledAt), [threads]);
+  const [words, setWords] = useState("");
+  const settled = useMemo(() => (threads ?? []).filter((thread) => thread.state.settled).sort((a, b) => settledAt(b) - settledAt(a)), [threads]);
+  const days = useMemo(() => byDay(settled.filter((thread) => holds(`${thread.title ?? ""} ${thread.agentName}`, words)).slice(0, SETTLED_SHOWN), Date.now(), settledAt), [settled, words]);
   return (
     <PlaceOf title="Settled" below={space?.name}>
       {away ? <Away /> : older ? <Older /> : !threads && <Spinner />}
+      {!older && settled.length >= SEARCH_FROM && <Search label="Search the settled threads" words={words} onWords={setWords} />}
       {!older &&
         days.map((day) => (
           <section key={day.label}>
             <Heading>{day.label}</Heading>
             {day.threads.map((thread) => (
-              <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent detail={cameTo(thread.requests) ?? thread.agentName} />
+              <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent at={settledAt(thread)} detail={cameTo(thread.requests) ?? thread.agentName} />
             ))}
           </section>
         ))}
-      {threads && !older && days.length === 0 && !away && <Calm title="No thread is settled yet" words="When an agent finishes every request of a thread, the thread shows here." />}
+      {!older && settled.length > 0 && days.length === 0 && <p className="d-quiet">No settled thread has this name.</p>}
+      {threads && !older && settled.length === 0 && !away && <Calm title="No thread is settled yet" words="When an agent finishes every request of a thread, the thread shows here." />}
     </PlaceOf>
   );
 }
-
-/** From this many artifacts on, a field finds one by its name. */
-const SEARCH_FROM = 9;
 
 /** Everything that people and agents made in the workspace, each under the one it sits inside. */
 export function Artifacts() {
@@ -355,12 +372,7 @@ export function Artifacts() {
   return (
     <PlaceOf title="Artifacts" below={space?.name}>
       {away ? <Away /> : older ? <Older /> : !artifacts && <Spinner />}
-      {!away && artifacts && artifacts.length >= SEARCH_FROM && (
-        <label className="d-search">
-          <Icon name="search" size={19} />
-          <input type="search" aria-label="Search the artifacts" placeholder="Search" autoComplete="off" autoCorrect="off" enterKeyHint="search" value={words} onChange={(event) => setWords(event.target.value)} />
-        </label>
-      )}
+      {!away && artifacts && artifacts.length >= SEARCH_FROM && <Search label="Search the artifacts" words={words} onWords={setWords} />}
       {!away &&
         rows.map(({ artifact, depth }) => (
           <button key={artifact.id} type="button" className="d-artifact" style={{ paddingLeft: 20 + Math.min(depth, 4) * 22 }} onClick={() => push({ at: "artifact", id: artifact.id })}>
@@ -434,10 +446,50 @@ export function Artifact({ id }: { id: string }) {
               {text.trim() === "" ? <p className="d-quiet">This page is empty.</p> : <Text text={text} />}
             </article>
           )}
-          {sheet && <Grid sheet={sheet} />}
+          {sheet && (
+            <>
+              <article className="d-article">
+                <h2>{sheet.name}</h2>
+              </article>
+              <Grid sheet={sheet} />
+            </>
+          )}
         </div>
       </div>
     </>
+  );
+}
+
+/** From this many letters on, a cell can be longer than the three lines that show of it. */
+const LONG_CELL = 48;
+
+/** One row of a sheet. A press on a long cell shows all of the row, and another one makes it small again. */
+function GridRow({ row, columns }: { row: PhoneSheet["rows"][number]; columns: PhoneSheet["columns"] }) {
+  const [whole, setWhole] = useState(false);
+  return (
+    <tr data-whole={whole || undefined}>
+      {columns.map((column) => {
+        const value = row.cells[column.id];
+        const words = value === null || value === undefined ? "" : String(value);
+        return (
+          <td key={column.id} data-type={column.type}>
+            {column.type === "checkbox" ? (
+              value === true && (
+                <span role="img" aria-label="Yes">
+                  <Icon name="tick" size={18} />
+                </span>
+              )
+            ) : words.length >= LONG_CELL || words.includes("\n") ? (
+              <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+                <span>{words}</span>
+              </button>
+            ) : (
+              <span>{words}</span>
+            )}
+          </td>
+        );
+      })}
+    </tr>
   );
 }
 
@@ -458,16 +510,7 @@ function Grid({ sheet }: { sheet: PhoneSheet }) {
           </thead>
           <tbody>
             {sheet.rows.map((row) => (
-              <tr key={row.id}>
-                {sheet.columns.map((column) => {
-                  const value = row.cells[column.id];
-                  return (
-                    <td key={column.id} data-type={column.type}>
-                      {column.type === "checkbox" ? value === true && <span role="img" aria-label="Yes"><Icon name="tick" size={18} /></span> : <span>{value === null || value === undefined ? "" : String(value)}</span>}
-                    </td>
-                  );
-                })}
-              </tr>
+              <GridRow key={row.id} row={row} columns={sheet.columns} />
             ))}
           </tbody>
         </table>
@@ -540,6 +583,27 @@ const THEMES: [ThemeChoice, string][] = [
   ["dark", "Dark"],
 ];
 
+/** How many browsers show at first: this one and those that were here last. */
+const BROWSERS_SHOWN = 5;
+
+/** Asks one time before something that the person cannot take back, in the place where they pressed. */
+function Sure({ words, yes, busy, onYes, onNo }: { words: string; yes: string; busy: boolean; onYes: () => void; onNo: () => void }) {
+  const block = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    block.current?.focus({ preventScroll: true });
+    block.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  return (
+    <div ref={block} role="group" aria-label={words} tabIndex={-1} className="d-sure">
+      <p>{words}</p>
+      <Button kind="danger" busy={busy} onClick={onYes}>
+        {yes}
+      </Button>
+      <Button onClick={onNo}>Cancel</Button>
+    </div>
+  );
+}
+
 /** The main computer, the browsers that reach it, and the account. */
 export function Devices() {
   const { desk, session, access, computer } = useShared();
@@ -548,6 +612,7 @@ export function Devices() {
   const theme = useThemeChoice();
   const [name, setName] = useState<string | null>(null);
   const [asks, ask] = useState<string | null>(null);
+  const [every, showEvery] = useState(false);
   const [busy, setBusy] = useState(false);
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -592,26 +657,6 @@ export function Devices() {
           <Button onClick={() => setName(null)}>Cancel</Button>
         </form>
       )}
-      <Heading>Browsers</Heading>
-      {browsers.map((each) => (
-        <div key={each.id} className="d-device">
-          <Icon name="browser" />
-          <div>
-            <strong>{each.name}</strong>
-            <small>{each.id === session.id ? "This browser" : `Last here ${momentWords(each.seen, Date.now())}`}</small>
-          </div>
-          {each.id !== session.id &&
-            (asks === each.id ? (
-              <Button kind="danger" busy={busy} onClick={() => void run(async () => (await access.remove(each.id), ask(null)))}>
-                Remove
-              </Button>
-            ) : (
-              <Button kind="quiet" aria-label={`Remove ${each.name}`} onClick={() => ask(each.id)}>
-                Remove…
-              </Button>
-            ))}
-        </div>
-      ))}
       <Heading>Appearance</Heading>
       <div className="d-themes" role="radiogroup" aria-label="Appearance">
         {THEMES.map(([value, words]) => (
@@ -626,14 +671,41 @@ export function Devices() {
       <a className="d-row" href="/passkey" target="_blank" rel="noopener noreferrer">
         <span className="d-row-words">
           <span className="d-row-title">Passkey</span>
-          <span className="d-row-detail">A second check after the code from your email</span>
+          <span className="d-row-detail" data-whole>A second check after the code from your email</span>
         </span>
         <span className="d-row-after">
           <Icon name="out" size={18} />
         </span>
         <span className="sr-only">Opens in a new tab</span>
       </a>
-      <Row title="Sign out" onPress={() => void run(() => access.remove(session.id))} />
+      {asks === session.id ? (
+        <Sure words="Sign out of this browser? To come back, you need a new code from your email." yes="Sign out" busy={busy} onYes={() => void run(() => access.remove(session.id))} onNo={() => ask(null)} />
+      ) : (
+        <Row title="Sign out" onPress={() => ask(session.id)} />
+      )}
+      <Heading>Browsers</Heading>
+      {(every ? browsers : browsers.slice(0, BROWSERS_SHOWN)).map((each) => (
+        <div key={each.id} className="d-browser">
+          <div className="d-device">
+            <Icon name="browser" />
+            <div>
+              <strong>{each.name}</strong>
+              <small>{each.id === session.id ? "This browser" : `Last here ${momentWords(each.seen, Date.now())}`}</small>
+            </div>
+            {each.id !== session.id && asks !== each.id && (
+              <Button kind="quiet" aria-label={`Remove ${each.name}`} onClick={() => ask(each.id)}>
+                Remove
+              </Button>
+            )}
+          </div>
+          {each.id !== session.id && asks === each.id && <Sure words={`Remove ${each.name}? It must sign in again to come back.`} yes="Remove" busy={busy} onYes={() => void run(async () => (await access.remove(each.id), ask(null)))} onNo={() => ask(null)} />}
+        </div>
+      ))}
+      {!every && browsers.length > BROWSERS_SHOWN && (
+        <Button kind="quiet" className="d-all" onClick={() => showEvery(true)}>
+          Show all {browsers.length}
+        </Button>
+      )}
     </PlaceOf>
   );
 }

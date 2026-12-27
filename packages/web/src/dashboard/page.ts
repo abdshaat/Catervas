@@ -32,6 +32,8 @@ export function fitScreen(): void {
     root.style.setProperty("--desk-height", covered ? `${seen.height}px` : "100dvh");
     root.style.setProperty("--desk-top", covered ? `${seen.offsetTop}px` : "0px");
     root.toggleAttribute("data-keyboard", covered);
+    // The field that the person writes in stays in sight when the keyboard takes its place.
+    if (document.activeElement?.matches("textarea, input:not([type=radio], [type=checkbox])")) document.activeElement.scrollIntoView({ block: "nearest" });
   };
   const soon = () => (waits ||= requestAnimationFrame(fit));
   seen.addEventListener("resize", soon);

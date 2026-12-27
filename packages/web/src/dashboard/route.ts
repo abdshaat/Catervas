@@ -82,6 +82,18 @@ const first = (): Place => {
 };
 const now = () => (place ??= first());
 
+/**
+ * How far down each place was when the person left it, by its address. Back leads to the same row of a list again. A
+ * place that is opened from the sidebar begins at its top.
+ */
+const tops = new Map<string, number>();
+export const keepTop = (address: string, top: number): void => void tops.set(address, top);
+export const topOf = (address: string): number | undefined => {
+  if (now().came === "browser") return tops.get(address);
+  tops.delete(address);
+  return undefined;
+};
+
 export const usePlace = (): Place => useSyncExternalStore(listen, now, now);
 
 /** Go to a place of the sidebar. The same place again adds no step to the browser's Back. */

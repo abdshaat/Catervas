@@ -2,19 +2,23 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type React
 import { isCommandText } from "@catervas/core";
 import { buildTranscript, sameItem, type ChatItem } from "../chatLogic";
 import type { SymbolName } from "../phoneSymbols";
-import { answeredWords, saidWords, stepsWords, stepWords, withSteps, type Shown } from "../phoneWords";
+import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, stepWords, withSteps, type Shown } from "../phoneWords";
 import { Approval, AskCard, Questions } from "./asked";
 import { useAway, useDeskOf, useShared } from "./context";
 import { chatKey, useDesk } from "./desk";
-import { Away, AwayNote, Bar, Connection, giveBack, MessageBox, Problem, useDraft } from "./frame";
+import { Away, AwayNote, Bar, Connection, fits, giveBack, MessageBox, Problem, useDraft } from "./frame";
 import { useMenu, type MenuItem } from "./menu";
 import { AgentCato, Calm, Done, Dot, Icon, IconButton, Spinner } from "./parts";
-import { open, push } from "./route";
+import { open, push, topOf } from "./route";
 import { Text } from "./text";
 
 /** From how near to an end of the thread it counts as that end. */
 const AT_END = 80;
 const NEAR_TOP = 600;
+/** The room above a card that the thread goes to. */
+const ASK_ROOM = 12;
+/** How much of a card must show before the person knows that it is there. */
+const ASK_SEEN = 60;
 
 /** One thread, as it happens. The newest is at the bottom, near the thumb, where the person answers and writes. */
 export function Thread({ agent: agentId, session }: { agent: string; session: string }) {
@@ -45,7 +49,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
 
   const events = chat?.events;
   const { items, busy } = useMemo(() => buildTranscript(events ?? [], session), [events, session]);
-  const shown = useMemo(() => withSteps(items.filter(visible)), [items]);
+  const shown = useMemo(() => withSteps(items.filter(visible), askedSteps(events ?? [])), [items, events]);
   const works = busy || sent !== null;
   const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
   const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
@@ -53,7 +57,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
   /** The plan that an approval is about, from the thread itself. */
   const planOf = (id: string) => items.flatMap((item) => (item.kind === "permission" && item.id === id ? [item.detail ?? null] : []))[0] ?? null;
 
-  const { scroller, content, readsEarlier, toEnd } = useReading(key, chat?.events[0]?.seq, () => desk.earlier(agentId, session));
+  const { scroller, content, below, toEnd, toAsk } = useReading(key, chat?.events[0]?.seq, [...permissions, ...questions].map((each) => each.id).join(" "), () => desk.earlier(agentId, session));
 
   const send = async () => {
     const words = text.trim();
@@ -61,7 +65,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
     if (busy && !agent?.canSteer) return desk.tell(`${agent?.name ?? "The agent"} still works. Send this when it finishes, or stop it first.`);
     setSending(true);
     setText("");
-    toEnd(true);
+    toEnd();
     // The words are in the thread at once. When the computer did not take them, they come back to the box.
     if (!(await desk.send(agentId, session, words, busy))) {
       const back = giveBack(desk, key, words);
@@ -91,7 +95,13 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
         below={
           <>
             <AgentCato id={agentId} size={15} />
-            <span>{[agent.name, ...(thread?.state.settled ? ["settled"] : [])].join(", ")}</span>
+            <span>{agent.name}</span>
+            {thread?.state.settled && (
+              <span className="d-is-settled">
+                <Icon name="ok" size={15} />
+                Settled
+              </span>
+            )}
             {!online && !away && <Dot tone="working" />}
           </>
         }
@@ -136,14 +146,15 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
             )}
           </div>
         </div>
-        {readsEarlier && (
-          <button type="button" className="d-newest" aria-label="Go to the newest message" onClick={() => toEnd(true)}>
+        {below && (
+          <button type="button" className="d-newest" aria-label={below === "ask" ? "Go to what waits on you" : "Go to the newest message"} onClick={() => (below === "ask" ? toAsk() : toEnd())}>
             <Icon name="down" />
+            {below === "ask" && <span aria-hidden className="d-pink" />}
           </button>
         )}
       </div>
       {agent.retired === null && (
-        <MessageBox label="Message" placeholder={`Reply to ${agent.name}…`} text={text} onText={setText} onSend={() => void send()} sending={sending} disabled={!online} onStop={busy ? () => void desk.stopReply(agentId, session) : undefined} />
+        <MessageBox label="Message" placeholder={fits(agent.name) ? `Reply to ${agent.name}…` : "Reply…"} text={text} onText={setText} onSend={() => void send()} sending={sending} disabled={!online} onStop={busy ? () => void desk.stopReply(agentId, session) : undefined} />
       )}
     </>
   );
@@ -151,47 +162,83 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
 
 /**
  * Where the person reads. At the end, the thread stays at its newest while a reply grows, a card opens or the keyboard
- * comes. Further up, what is read stays in its place, also when earlier turns come in above it.
+ * comes. A question that is longer than the screen shows from its beginning. Further up, what is read stays in its
+ * place, also when earlier turns come in above it.
  */
-function useReading(key: string, first: number | undefined, earlier: () => void) {
+function useReading(key: string, first: number | undefined, asks: string, earlier: () => void) {
   // In the state, because the thread is drawn only after its agent is known.
   const [field, scroller] = useState<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
-  const [readsEarlier, setReadsEarlier] = useState(false);
+  /** What the thread holds on to: its end, the beginning of the first card, or the place where the person reads. */
+  const stays = useRef<"end" | "ask" | null>("end");
+  const [below, setBelow] = useState<"ask" | "newest" | null>(null);
   const ask = useRef(earlier);
   ask.current = earlier;
   const before = useRef({ first, height: 0 });
 
-  const toEnd = (smooth = false) => {
-    atEnd.current = true;
-    if (!field) return;
-    const glides = smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    // From far up it glides only the last part of the way.
-    if (glides) field.scrollTop = Math.max(field.scrollTop, field.scrollHeight - 2.5 * field.clientHeight);
-    field.scrollTo({ top: field.scrollHeight, behavior: glides ? "smooth" : "auto" });
+  /** How far the first card stands under the top of what the person sees, or null without a card. */
+  const cardAt = () => {
+    const card = content.current?.querySelector(".d-ask");
+    return card ? card.getBoundingClientRect().top - field!.getBoundingClientRect().top : null;
   };
+  /** The place where the thread rests: its end, or the beginning of a card that does not fit above the end. */
+  const rest = () => {
+    const end = field!.scrollHeight - field!.clientHeight;
+    const card = cardAt();
+    const top = card === null ? end : Math.min(end, field!.scrollTop + card - ASK_ROOM);
+    stays.current = top < end ? "ask" : "end";
+    return top;
+  };
+  const glide = (top: number) => {
+    if (!field) return;
+    const glides = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // From far up it glides only the last part of the way.
+    if (glides) field.scrollTop = Math.max(field.scrollTop, top - 1.5 * field.clientHeight);
+    field.scrollTo({ top, behavior: glides ? "smooth" : "auto" });
+  };
+  const toEnd = () => {
+    stays.current = "end";
+    if (field) glide(field.scrollHeight - field.clientHeight);
+  };
+  const toAsk = () => field && glide(rest());
+
   useLayoutEffect(() => {
     if (!field) return;
     const grew = field.scrollHeight - before.current.height;
-    if (first !== undefined && before.current.first !== undefined && first < before.current.first && !atEnd.current) field.scrollTop += grew;
+    if (first !== undefined && before.current.first !== undefined && first < before.current.first && stays.current === null) field.scrollTop += grew;
     before.current = { first, height: field.scrollHeight };
   });
+  useLayoutEffect(() => {
+    if (!field) return;
+    const left = topOf(location.hash);
+    if (left === undefined) return void (field.scrollTop = rest());
+    field.scrollTop = left;
+    stays.current = null;
+    // Its turns are not in memory any more, so that place is not there yet.
+    if (field.scrollTop < left - AT_END) field.scrollTop = rest();
+  }, [key, field]);
+  const seen = useRef(asks);
+  useLayoutEffect(() => {
+    const isNew = asks !== "" && !seen.current.includes(asks);
+    seen.current = asks;
+    if (field && isNew && stays.current !== null) field.scrollTop = rest();
+  }, [asks, field]);
   useEffect(() => {
     if (!field || !content.current) return;
-    atEnd.current = true;
-    field.scrollTop = field.scrollHeight;
     const look = () => {
       const left = field.scrollHeight - field.scrollTop - field.clientHeight;
-      atEnd.current = left < AT_END;
-      setReadsEarlier(left > 400);
+      const card = cardAt();
+      stays.current = left < AT_END ? "end" : card !== null && Math.abs(card - ASK_ROOM) < 4 ? "ask" : null;
+      setBelow(card !== null && card > field.clientHeight - ASK_SEEN ? "ask" : left > 400 && card === null ? "newest" : null);
       if (field.scrollTop < NEAR_TOP) ask.current();
     };
     const sizes = new ResizeObserver(() => {
-      if (atEnd.current) field.scrollTop = field.scrollHeight;
+      // While the person writes on a card, their words stay in sight (page.ts), and nothing moves under them.
+      if (stays.current && !document.activeElement?.closest(".d-ask")) field.scrollTop = stays.current === "ask" ? rest() : field.scrollHeight;
       before.current.height = field.scrollHeight;
-      // Turns that do not fill the screen leave nothing to scroll, so the ones before them are read by themselves.
-      if (field.scrollTop < NEAR_TOP) ask.current();
+      // Turns that do not fill the screen leave nothing to scroll, so the ones before them are read by themselves. A
+      // card that came while the person reads further up is told on the button.
+      look();
     });
     sizes.observe(content.current);
     sizes.observe(field);
@@ -201,7 +248,7 @@ function useReading(key: string, first: number | undefined, earlier: () => void)
       field.removeEventListener("scroll", look);
     };
   }, [key, field]);
-  return { scroller, content, readsEarlier, toEnd };
+  return { scroller, content, below, toEnd, toAsk };
 }
 
 /** Thoughts stay on the computer's screen, and what waits for an answer has its card at the bottom. */
@@ -243,12 +290,11 @@ function Made({ title, detail, onPress }: { title: string; detail: string; onPre
 /** The steps between two messages as one line, which opens in its place. */
 function StepLine({ tools }: { tools: Extract<Shown, { kind: "steps" }>["tools"] }) {
   const [isOpen, setOpen] = useState(false);
-  const failed = tools.filter((tool) => tool.status === "failed").length;
   return (
     <div className="d-steps">
       <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
         <Icon name="list" size={18} />
-        <span>{`${stepsWords(tools)}${failed > 0 ? `, ${failed} did not work` : ""}`}</span>
+        <span>{stepsWords(tools)}</span>
         <Icon name="down" size={18} />
       </button>
       {isOpen && (
@@ -257,8 +303,8 @@ function StepLine({ tools }: { tools: Extract<Shown, { kind: "steps" }>["tools"]
             // What ran is told exactly, because "Ran a command" alone says too little to the person who opens it.
             const exact = tool.toolKind === "execute" || tool.toolKind === "read" || tool.toolKind === "edit";
             return (
-              <li key={tool.key} data-exact={exact || undefined} data-bad={tool.status === "failed" || undefined}>
-                {`${exact ? tool.name : stepWords(tool)}${tool.status === "failed" ? " (did not work)" : ""}`}
+              <li key={tool.key} data-exact={exact || undefined} data-bad={didNotWork(tool) || undefined}>
+                {`${exact ? tool.name : stepWords(tool)}${tool.asked === "waits" ? " (waits for your answer)" : tool.asked ? " (not run)" : didNotWork(tool) ? " (did not work)" : ""}`}
               </li>
             );
           })}

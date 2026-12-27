@@ -102,6 +102,8 @@ export class Desk {
   private readonly listReads = new Set<{ groupId: string; news: ThreadNews[] }>();
   /** What the person began to write, by thread, or by agent for a new thread. */
   readonly drafts = new Map<string, string>();
+  /** What the person began to answer, by the id of the questions. */
+  readonly answers = new Map<string, ChatAnswer[]>();
   private closed = false;
   private resumed = false;
 
@@ -167,6 +169,7 @@ export class Desk {
   private forget(): void {
     this.kept.clear();
     this.drafts.clear();
+    this.answers.clear();
     this.open = null;
     this.set({ link: "removed", ...EMPTY });
   }

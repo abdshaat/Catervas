@@ -84,6 +84,16 @@ describe("the steps of the browser's Back", () => {
     expect(steps.slice(0, 2).map((step) => step.hash)).toEqual(["#/waiting", "#/agent/ag_1"]);
   });
 
+  it("finds the place where the person read again, but a place from the sidebar begins at its top", async () => {
+    page("#/settled");
+    const { keepTop, open, topOf } = await import("../src/dashboard/route");
+    keepTop("#/settled", 640);
+    // The browser leads to it, as after Back.
+    expect(topOf("#/settled")).toBe(640);
+    open({ at: "settled" });
+    expect(topOf("#/settled")).toBeUndefined();
+  });
+
   it("adds no step for the place that is on the screen already", async () => {
     const { steps } = page();
     const { open } = await import("../src/dashboard/route");

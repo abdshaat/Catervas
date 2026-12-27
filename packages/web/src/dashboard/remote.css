@@ -312,6 +312,13 @@ html[data-keyboard] .desk {
   align-items: center;
   gap: 8px;
 }
+.d-bar-below > .d-is-settled {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-ink-2);
+}
 .d-bar[data-bare] .d-bar-below {
   font-size: 14px;
 }
@@ -572,6 +579,9 @@ html[data-keyboard] .desk {
   font-size: 14px;
   color: var(--color-ink-3);
 }
+.d-row-detail[data-whole] {
+  white-space: normal;
+}
 .d-row-after {
   flex-shrink: 0;
   font-size: 14px;
@@ -598,6 +608,17 @@ html[data-keyboard] .desk {
 }
 .d-done > span {
   min-width: 0;
+}
+.d-done-words {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.d-done small {
+  display: block;
+  font-size: 14px;
+  color: var(--color-ink-3);
 }
 .d-calm {
   display: flex;
@@ -871,6 +892,10 @@ html[data-keyboard] .desk {
   position: absolute;
   inset: -6px;
 }
+/* The page's own rule makes each of these half as strong, but they are not switched off. */
+.desk :is(.d-send:disabled, .d-choice-of-agent > button:disabled, .d-button[aria-busy]) {
+  opacity: 1;
+}
 .d-send:disabled {
   background: var(--color-active);
   color: var(--color-ink-3);
@@ -915,7 +940,7 @@ html[data-keyboard] .desk {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 16px 32px 24px;
+  padding: 16px 20px 24px;
   text-align: center;
   animation: d-show 280ms ease-out;
 }
@@ -925,11 +950,11 @@ html[data-keyboard] .desk {
   }
 }
 .d-hello h1 {
-  max-width: 14em;
+  max-width: 330px;
   margin-top: 22px;
   font: 600 28px/1.2 var(--font-display);
   letter-spacing: -0.025em;
-  text-wrap: balance;
+  text-wrap: wrap;
   overflow-wrap: anywhere;
 }
 .d-waits {
@@ -1477,6 +1502,9 @@ html[data-keyboard] .desk {
   font-size: 16px;
   line-height: 22px;
 }
+.d-question textarea {
+  scroll-margin: 12px;
+}
 .d-question textarea:focus-visible,
 .d-rename input:focus-visible {
   outline: none;
@@ -1557,11 +1585,16 @@ html[data-keyboard] .desk {
 .d-article > .d-quiet {
   padding-inline: 0;
 }
+/* The names of the columns and of the rows stay while the person looks through a large sheet. */
 .d-grid {
+  max-height: calc(var(--desk-height, 100dvh) - 90px);
+  overflow: auto;
   border-block: 1px solid var(--d-line);
 }
 .d-grid table {
   min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 14px;
 }
 .d-grid :is(th, td) {
@@ -1585,9 +1618,20 @@ html[data-keyboard] .desk {
   min-width: 120px;
 }
 .d-grid [data-type="checkbox"] {
-  min-width: 90px;
+  min-width: 104px;
 }
-.d-grid th {
+.d-grid :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  min-width: 130px;
+  max-width: 150px;
+  background: var(--color-canvas);
+}
+.d-grid tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  overflow-wrap: break-word;
   background: var(--color-sidebar);
   font-weight: 600;
   color: var(--color-ink-2);
@@ -1595,7 +1639,19 @@ html[data-keyboard] .desk {
 .d-grid td {
   border-top: 1px solid var(--d-line);
 }
-.d-grid td > span {
+.d-grid tr > th:first-child {
+  z-index: 2;
+  background: var(--color-sidebar);
+}
+.d-grid td > button {
+  width: 100%;
+  text-align: inherit;
+}
+.d-grid [data-whole] td > button > span {
+  display: block;
+}
+.d-grid td > span,
+.d-grid td > button > span {
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -1674,6 +1730,33 @@ html[data-keyboard] .desk {
   margin-right: -8px;
   padding-inline: 12px;
 }
+.d-browser + .d-browser > .d-device::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 1px;
+  background: var(--d-line);
+}
+.d-all {
+  margin-left: 4px;
+}
+.d-sure {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 4px 16px 14px;
+  padding: 16px;
+  border: 1px solid var(--d-line);
+  border-radius: 12px;
+  background: var(--color-raised);
+  outline: none;
+}
+.d-sure > p {
+  grid-column: 1 / -1;
+  margin-bottom: 6px;
+}
 .d-rename {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1737,6 +1820,13 @@ html[data-keyboard] .desk {
 @media (hover: hover) {
   .desk :is(.d-line, .d-space, .d-icon-button, .d-menu button, .d-choice-of-agent > button, .d-row, .d-artifact, .d-ask-head, .d-steps > button, button.d-made, .d-button:not([data-kind="primary"])):hover:not(:disabled, [aria-current]) {
     background: var(--color-hover);
+  }
+}
+
+/* A small phone. */
+@media (max-width: 374px) {
+  .d-hello h1 {
+    font-size: 24px;
   }
 }
 

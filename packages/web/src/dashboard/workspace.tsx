@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BrowserAccess, Session } from "./browser";
 import { SharedContext, type Shared } from "./context";
 import { Desk, forgetChoices, useDesk } from "./desk";
 import { AgentPage, Artifact, Artifacts, Devices, NewThread, Schedule, Settled, WaitingOnYou } from "./places";
-import { addressOf, usePlace, type Route } from "./route";
+import { addressOf, keepTop, topOf, usePlace, type Route } from "./route";
 import { Shell } from "./shell";
 import { Sidebar } from "./side";
 import { Thread } from "./thread";
@@ -59,8 +59,22 @@ function Screen({ desk }: { desk: Desk }) {
     document.title = `${TITLES[route.at]} · Catervas`;
   }, [route.at]);
   const address = addressOf(route);
+  const screen = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A thread finds its place by itself (thread.tsx).
+    const top = address.startsWith("#/thread/") ? undefined : topOf(address);
+    if (top) screen.current?.querySelector(".d-scroll")?.scrollTo(0, top);
+  }, [address]);
   return (
-    <div key={address} className="d-screen" data-came={came}>
+    <div
+      key={address}
+      ref={screen}
+      className="d-screen"
+      data-came={came}
+      onScrollCapture={({ target }) => {
+        if (target instanceof Element && target.matches(".d-scroll")) keepTop(address, target.scrollTop);
+      }}
+    >
       {screenOf(route)}
     </div>
   );

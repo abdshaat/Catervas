@@ -211,9 +211,11 @@ describe("what a browser reads of the main computer", () => {
     void desk.openChat("ag_1", "ses_1");
     await settled();
     desk.drafts.set("ag_1", "half a message");
+    desk.answers.set("ask_1", [{ picked: [], own: "half an answer" }]);
     state("removed");
     expect(desk.get()).toMatchObject({ link: "removed", loaded: false, groups: [], agents: [], threads: {}, chats: {} });
     expect(desk.drafts.size).toBe(0);
+    expect(desk.answers.size).toBe(0);
   });
 });
 
