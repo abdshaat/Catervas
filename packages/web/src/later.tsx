@@ -8,12 +8,44 @@ export interface Later<T> {
   load: () => Promise<T>;
 }
 
+/** The style files that the browser could not load. */
+const broken = new Set<HTMLLinkElement>();
+let mending: Promise<unknown> = Promise.resolve();
+
+function noteBroken({ target }: Event) {
+  if ((target as HTMLLinkElement | null)?.rel === "stylesheet") broken.add(target as HTMLLinkElement);
+}
+
+/** Asks for a style file again: the browser does that only for a new element. */
+function askAgain(link: HTMLLinkElement): Promise<void> {
+  const next = link.cloneNode() as HTMLLinkElement;
+  broken.delete(link);
+  return new Promise((done, fail) => {
+    next.addEventListener("load", () => done());
+    next.addEventListener("error", () => fail(new Error(`Could not load the styles ${next.href}`)));
+    if (link.isConnected) link.replaceWith(next);
+    else document.head.appendChild(next);
+  });
+}
+
+/**
+ * Loads the code of a part together with its styles. Vite asks for a style file one time only, also when it could not
+ * load. Without this, the next try gave the part without its styles, and nobody was told.
+ */
+async function withStyles<T>(get: () => Promise<T>): Promise<T> {
+  // An element tells its failure only to itself, but the page can listen on the way to it.
+  document.addEventListener("error", noteBroken, true);
+  mending = mending.catch(() => undefined).then(() => Promise.all([...broken].map(askAgain)));
+  await mending;
+  return get();
+}
+
 export function later<T>(get: () => Promise<T>): Later<T> {
   let loading: Promise<T> | null = null;
   const part: Later<T> = {
     loaded: null,
     load: () =>
-      (loading ??= get().then(
+      (loading ??= withStyles(get).then(
         (loaded) => (part.loaded = loaded),
         (error: unknown) => {
           loading = null;

@@ -20,7 +20,7 @@ async function until(said: string) {
 
 beforeEach(async () => {
   const document = new TinyDocument();
-  vi.stubGlobal("document", document);
+  vi.stubGlobal("document", Object.assign(document, { head: document.body }));
   vi.stubGlobal("window", { document, HTMLIFrameElement: class {}, addEventListener: () => {}, removeEventListener: () => {} });
   box = document.createElement("div");
   root = (await import("react-dom/client")).createRoot(box as unknown as Element) as typeof root;
@@ -83,6 +83,132 @@ describe("a part that loads later", () => {
     await until("Home");
     await sleep(40);
     expect(words()).toBe("Home");
+  });
+});
+
+/**
+ * The styles of a part are a file of their own. Vite asks for that file one time and never again, also when it could
+ * not load, so a second try showed a document without its bullets, table lines and heading sizes.
+ */
+describe("the styles of a part that loads later", () => {
+  class Styles extends TinyNode {
+    rel = "stylesheet";
+    constructor(readonly href: string) {
+      super(document as unknown as TinyDocument, 1, "LINK");
+    }
+    cloneNode = () => new Styles(this.href);
+    get isConnected() {
+      return this.parentNode !== null;
+    }
+    replaceWith(other: TinyNode) {
+      this.parentNode?.insertBefore(other, this);
+      this.parentNode?.removeChild(this);
+    }
+    /** The browser tells the element, and first everything that listens on the page for what happens inside it. */
+    ends(how: "load" | "error") {
+      (document as unknown as TinyDocument).tell(how, { target: this });
+      this.tell(how);
+    }
+  }
+  const links = () => (document as unknown as TinyDocument).body.all((node) => node instanceof Styles) as Styles[];
+  /** What Vite does: it puts the styles in the page the first time only, and waits for them. */
+  function vite() {
+    let seen = false;
+    return vi.fn(async () => {
+      if (!seen) {
+        seen = true;
+        const link = new Styles("/editor.css");
+        (document as unknown as TinyDocument).body.appendChild(link);
+        await new Promise<void>((done, fail) => {
+          link.addEventListener("load", () => done());
+          link.addEventListener("error", () => fail(new Error("Unable to preload CSS")));
+        });
+      }
+      return Editor;
+    });
+  }
+
+  it("load again after they failed, before the part shows", async () => {
+    const part = later(vite());
+    const first = part.load();
+    await sleep(0);
+    const broken = links()[0]!;
+    broken.ends("error");
+    await expect(first).rejects.toThrow("Unable to preload CSS");
+    const second = part.load();
+    await sleep(0);
+    expect(links()).toHaveLength(1);
+    expect(links()[0]).not.toBe(broken);
+    expect(part.loaded).toBeNull();
+    links()[0]!.ends("load");
+    expect(await second).toBe(Editor);
+  });
+
+  it("keep the part away as long as they cannot load, and are asked for at each try", async () => {
+    const part = later(vite());
+    const first = part.load();
+    await sleep(0);
+    links()[0]!.ends("error");
+    await expect(first).rejects.toThrow();
+    const second = part.load();
+    await sleep(0);
+    links()[0]!.ends("error");
+    await expect(second).rejects.toThrow();
+    expect(part.loaded).toBeNull();
+    const third = part.load();
+    await sleep(0);
+    links()[0]!.ends("load");
+    expect(await third).toBe(Editor);
+    expect(links()).toHaveLength(1);
+  });
+
+  it("stay as they are when they load the first time, also beside a part that failed", async () => {
+    const good = later(vite());
+    const bad = later(vite());
+    const one = good.load();
+    const other = bad.load();
+    await sleep(0);
+    const [here, broken] = links();
+    broken!.ends("error");
+    await expect(other).rejects.toThrow();
+    const again = bad.load();
+    await sleep(0);
+    expect(links()[0]).toBe(here);
+    here!.ends("load");
+    links()[1]!.ends("load");
+    expect(await one).toBe(Editor);
+    expect(await again).toBe(Editor);
+  });
+
+  it("load again also when something took their element out of the page", async () => {
+    const part = later(vite());
+    const first = part.load();
+    await sleep(0);
+    const broken = links()[0]!;
+    broken.ends("error");
+    await expect(first).rejects.toThrow();
+    broken.parentNode!.removeChild(broken);
+    const second = part.load();
+    await sleep(0);
+    expect(links()).toHaveLength(1);
+    links()[0]!.ends("load");
+    expect(await second).toBe(Editor);
+  });
+
+  it("are there too when two places ask for the part's styles at the same moment", async () => {
+    const get = vite();
+    const one = later(get);
+    const other = later(get);
+    const first = one.load();
+    await sleep(0);
+    links()[0]!.ends("error");
+    await expect(first).rejects.toThrow();
+    const both = [one.load(), other.load()];
+    await sleep(0);
+    expect(one.loaded).toBeNull();
+    expect(other.loaded).toBeNull();
+    links()[0]!.ends("load");
+    expect(await Promise.all(both)).toEqual([Editor, Editor]);
   });
 });
 
