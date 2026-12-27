@@ -107,6 +107,9 @@ const ANSWERED_BY = "x-catervas-relay";
 /** How many pages of a hundred repositories are read at most, so that a very large account still answers soon. */
 const REPOSITORY_PAGES = 10;
 
+/** How many lists GitHub is asked for at the same moment. GitHub allows 100 for one account. */
+const LISTS_AT_ONCE = 20;
+
 /** What GitHub said about one repository the person chose. */
 export type RepositoryCheck =
   | { fullName: string; ok: true; private: boolean }
@@ -159,6 +162,9 @@ export class GitHub {
   private readonly renewing = new Map<string, Promise<string | undefined>>();
   /** Until when each account's renewal is not tried again, after a try that changed nothing. */
   private readonly held = new Map<string, number>();
+  /** How many lists GitHub is asked for now, and the ones that wait for their turn. */
+  private listing = 0;
+  private readonly toList: (() => void)[] = [];
 
   constructor(
     private readonly config: GitHubConfig,
@@ -481,29 +487,31 @@ export class GitHub {
   }
 
   /**
-   * The repositories an account can reach, most recently changed first. GitHub hands them out a hundred at a time,
-   * so the pages are read one after another, up to ten of them. A sign-in through Catervas's app lists only what the
+   * The repositories an account can reach, most recently changed first. GitHub hands them out a hundred at a time, and
+   * up to ten of these pages are read. GitHub can take a second for each page, and a person who works for many clients
+   * has many installations of the app, so pages and installations are read beside each other. A sign-in through Catervas's app lists only what the
    * app was given, because the agents reach nothing else. One that nobody can push to says why.
    */
   async repositories(accountId: string): Promise<ListedRepository[]> {
     const token = await this.signedIn(accountId);
     const login = this.account(accountId).login;
-    const found: ListedRepository[] = [];
-    for (let page = 1; page <= REPOSITORY_PAGES; page++) {
-      const answer = await this.get(`/user/repos?per_page=100&sort=pushed&page=${page}`, token);
-      this.refuseLostSignIn(answer.status);
-      const repos = answer.body;
-      if (!Array.isArray(repos)) {
-        const said = typeof repos?.message === "string" ? ` GitHub said: ${repos.message}` : "";
-        throw new CatervasError(502, `GitHub did not list the repositories.${said}`);
-      }
-      for (const repo of repos) {
-        const reason = refusalOf(repo, login);
-        found.push({ fullName: String(repo.full_name), private: repo.private === true, ...(reason && { reason }) });
-      }
-      if (repos.length < 100) break;
-    }
-    const granted = await this.grantedRepositories(accountId);
+    const rest = { over: false };
+    const granting = this.grantedRepositories(accountId, rest);
+    // When both lists fail, the person reads what is wrong with the first one.
+    granting.catch(() => {});
+    const repos = await this.everyPage("/user/repos?per_page=100&sort=pushed", token, REPOSITORY_PAGES, (answer) => {
+      if (Array.isArray(answer.body)) return answer.body;
+      const said = typeof answer.body?.message === "string" ? ` GitHub said: ${answer.body.message}` : "";
+      throw new CatervasError(502, `GitHub did not list the repositories.${said}`);
+    }).catch((error: unknown) => {
+      rest.over = true;
+      throw error;
+    });
+    const found = repos.map((repo): ListedRepository => {
+      const reason = refusalOf(repo, login);
+      return { fullName: String(repo.full_name), private: repo.private === true, ...(reason && { reason }) };
+    });
+    const granted = await granting;
     if (!granted) return found;
     const checks = new Map(granted.map((check) => [check.fullName.toLowerCase(), check]));
     const listed: ListedRepository[] = [];
@@ -521,6 +529,55 @@ export class GitHub {
       );
     }
     return listed;
+  }
+
+  /**
+   * Every page of one of GitHub's lists, in its order. The first page says how many there are, and the others are
+   * then read beside each other. When it does not say so, they are read one after another until one is not full.
+   * After one page fails, `rest` is over and nothing more is asked, so that the next try does not wait behind it.
+   */
+  private async everyPage(
+    route: string,
+    token: string,
+    most: number,
+    read: (answer: { status: number | null; body: any }) => any[],
+    rest = { over: false },
+  ): Promise<any[]> {
+    const page = (number: number) =>
+      this.inTurn(async () => {
+        if (rest.over) throw new CatervasError(502, "GitHub did not list the repositories. Try again.");
+        try {
+          const answer = await this.get(`${route}&page=${number}`, token);
+          this.refuseLostSignIn(answer.status);
+          return { entries: read(answer), pages: answer.pages };
+        } catch (error) {
+          rest.over = true;
+          throw error;
+        }
+      });
+    const first = await page(1);
+    const all = [first.entries];
+    if (first.pages !== undefined) {
+      const others = Array.from({ length: Math.min(first.pages, most) - 1 }, (_, at) => page(at + 2));
+      all.push(...(await Promise.all(others)).map((each) => each.entries));
+    } else {
+      while (all.length < most && all.at(-1)!.length === 100) all.push((await page(all.length + 1)).entries);
+    }
+    return all.flat();
+  }
+
+  /** Do this when fewer than LISTS_AT_ONCE of them are under way. */
+  private async inTurn<T>(work: () => Promise<T>): Promise<T> {
+    if (this.listing >= LISTS_AT_ONCE) await new Promise<void>((go) => this.toList.push(go));
+    else this.listing += 1;
+    try {
+      return await work();
+    } finally {
+      // The place goes straight to the next one, so that no other can take it between.
+      const next = this.toList.shift();
+      if (next) next();
+      else this.listing -= 1;
+    }
   }
 
   /**
@@ -581,27 +638,25 @@ export class GitHub {
   }
 
   /** Only the grants for this app count, even if the user can see other repositories on GitHub. */
-  async grantedRepositories(accountId: string): Promise<RepositoryCheck[] | null> {
+  async grantedRepositories(accountId: string, rest = { over: false }): Promise<RepositoryCheck[] | null> {
     const app = await this.catervasInstallations(accountId);
     if (!app) return null;
-    const checks: RepositoryCheck[] = [];
-    for (const id of app.ids) {
-      for (let page = 1; ; page++) {
-        const answer = await this.get(`/user/installations/${id}/repositories?per_page=100&page=${page}`, app.token);
-        this.refuseLostSignIn(answer.status);
-        const repos = answer.body?.repositories;
-        if (answer.status !== 200 || !Array.isArray(repos)) {
+    const lists = await Promise.all(
+      app.ids.map((id) =>
+        this.everyPage(`/user/installations/${id}/repositories?per_page=100`, app.token, Infinity, (answer) => {
+          const repos = answer.body?.repositories;
+          if (answer.status === 200 && Array.isArray(repos)) return repos;
           throw new CatervasError(502, "GitHub did not list the repositories for Catervas. Try again.");
-        }
-        for (const repo of repos) {
-          const fullName = repo.full_name;
-          if (repo.archived) checks.push({ fullName, ok: false, reason: "GitHub marks this repository as archived." });
-          else if (repo.permissions?.push === true) checks.push({ fullName, ok: true, private: repo.private === true });
-          else if (repo.permissions?.push === false) checks.push({ fullName, ok: false, reason: "This account only has read access." });
-          else checks.push(await this.checkRepository(accountId, fullName));
-        }
-        if (repos.length < 100) break;
-      }
+        }, rest),
+      ),
+    );
+    const checks: RepositoryCheck[] = [];
+    for (const repo of lists.flat()) {
+      const fullName = repo.full_name;
+      if (repo.archived) checks.push({ fullName, ok: false, reason: "GitHub marks this repository as archived." });
+      else if (repo.permissions?.push === true) checks.push({ fullName, ok: true, private: repo.private === true });
+      else if (repo.permissions?.push === false) checks.push({ fullName, ok: false, reason: "This account only has read access." });
+      else checks.push(await this.checkRepository(accountId, fullName));
     }
     return checks;
   }
@@ -743,7 +798,7 @@ export class GitHub {
    * Ask GitHub, keeping its answer. The status is null when GitHub could not be reached at all, and 304 when the
    * answer is still the one that came with this `etag`. GitHub does not count such a question against its limit.
    */
-  private async get(route: string, token: string, etag?: string): Promise<{ status: number | null; body: any; etag?: string }> {
+  private async get(route: string, token: string, etag?: string): Promise<{ status: number | null; body: any; etag?: string; pages?: number }> {
     try {
       const response = await (this.config.fetch ?? fetch)(`${this.config.apiUrl}${route}`, {
         headers: {
@@ -756,7 +811,9 @@ export class GitHub {
       });
       const body = await response.json().catch(() => null);
       const mark = response.headers.get("etag");
-      return { status: response.status, body, ...(mark !== null && { etag: mark }) };
+      // A list in several pages names the address of its last one.
+      const last = /[?&]page=(\d+)[^>]*>; *rel="last"/.exec(response.headers.get("link") ?? "");
+      return { status: response.status, body, ...(mark !== null && { etag: mark }), ...(last && { pages: Number(last[1]) }) };
     } catch {
       return { status: null, body: null };
     }
