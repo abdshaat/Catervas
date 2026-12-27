@@ -55,10 +55,40 @@ export const CONNECT_WORDS = {
 export function needsModel(
   agent: Pick<AgentView, "id" | "jobsOnly" | "group" | "retired">,
   center: ModelCenterView | null | undefined,
+  /** Whether the agent is signed in to a Claude account, which its Model center does not list. */
+  signedIn = false,
 ): boolean {
   if (agent.retired !== undefined || agent.jobsOnly || agent.group === null) return false;
   if (!center || center.agent.id !== agent.id) return false;
-  return connectableKinds(center).length > 0 && center.agent.sourceId === null && center.agent.answered !== true;
+  return connectableKinds(center).length > 0 && center.agent.sourceId === null && center.agent.answered !== true && !signedIn && !hasSavedKey(center);
+}
+
+/**
+ * Whether the agent's Model center holds an account that its program can use. A running agent that started without one
+ * names no source, and takes this one at its next start.
+ */
+export function hasSavedKey(center: ModelCenterView): boolean {
+  const kinds = connectableKinds(center);
+  return center.sources.some((source) => kinds.includes(source.kind));
+}
+
+/** The key in this browser that says the person closed the panel, because the agent has a sign-in that Catervas does not see. */
+const closedKey = (agentId: string) => `catervas.connect-closed.${agentId}`;
+
+export function isPanelClosed(agentId: string): boolean {
+  try {
+    return localStorage.getItem(closedKey(agentId)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function closePanel(agentId: string): void {
+  try {
+    localStorage.setItem(closedKey(agentId), "1");
+  } catch {
+    // A browser that keeps nothing asks again at the next visit.
+  }
 }
 
 /** The kinds of access the panel can connect for this agent, by what its program takes. */

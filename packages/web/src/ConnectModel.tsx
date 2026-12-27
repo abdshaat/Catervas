@@ -3,37 +3,19 @@ import { useEffect, useId, useRef, useState } from "react";
 import { PLAN_WARNINGS } from "@catervas/core";
 import type { AgentView } from "@catervas/daemon";
 import { ClaudeSignInButton, ClaudeSignInState } from "./ClaudeSignIn";
-import { CONNECT_WORDS as WORDS, connectableKinds, needsModel, pastedKeyKind } from "./connectModelLogic";
+import { CONNECT_WORDS as WORDS, closePanel, connectableKinds, isPanelClosed, needsModel, pastedKeyKind } from "./connectModelLogic";
+import { withFirstMessage } from "./firstMessage";
 import { PlanSignIn } from "./PlanSignIn";
 import { PlanWarning } from "./PlanWarning";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, Seal } from "./ui";
-
-/** The key in this browser that says the person closed the panel, because the agent has a sign-in that Catervas does not see. */
-const closedKey = (agentId: string) => `catervas.connect-closed.${agentId}`;
-
-function isClosed(agentId: string): boolean {
-  try {
-    return localStorage.getItem(closedKey(agentId)) !== null;
-  } catch {
-    return false;
-  }
-}
-
-function closePanel(agentId: string): void {
-  try {
-    localStorage.setItem(closedKey(agentId), "1");
-  } catch {
-    // A browser that keeps nothing asks again at the next visit.
-  }
-}
 
 /**
  * Whether this agent's chat shows "Connect <agent> to a model" in place of the message box. It reads the agent's own
  * Model center once, because a key there also gives the agent a model.
  */
 export function useNeedsModel(agent: AgentView | null): boolean {
-  const { modelCenters } = useCatervas();
+  const { modelCenters, claudeConnectors } = useCatervas();
   const groupId = agent?.group?.id ?? null;
   const candidate = agent !== null && agent.retired === undefined && groupId !== null;
   // Read again each time the agent starts or stops, because a running agent takes a Model center key only at its
@@ -42,8 +24,14 @@ export function useNeedsModel(agent: AgentView | null): boolean {
     if (!candidate || agent === null) return;
     void store.loadModelCenter(agent.id);
   }, [candidate, agent?.id, agent?.state]);
+  // An agent can also be signed in to Claude itself, which its Model center does not list.
+  const center = candidate ? modelCenters[agent.id] : undefined;
+  const asksClaude = center?.agent.claudeSignIn === true && center.agent.sourceId === null && center.agent.answered !== true;
+  useEffect(() => {
+    if (asksClaude && agent !== null) void store.loadClaudeConnectors(agent.id);
+  }, [asksClaude, agent?.id]);
   if (!candidate || agent === null) return false;
-  return needsModel(agent, modelCenters[agent.id]) && !isClosed(agent.id);
+  return needsModel(agent, center, claudeConnectors[agent.id]?.account != null) && !isPanelClosed(agent.id);
 }
 
 /**
@@ -91,11 +79,14 @@ export function ConnectModel({
     setProblem(null);
     setBusy("chatgpt");
     onBusy(true);
-    const refused = await store.signInChatGpt(agent.id, way);
-    // A sign-in that was stopped answers late, and the one that took its place goes on.
+    await withFirstMessage(agent.id, async () => {
+      const refused = await store.signInChatGpt(agent.id, way);
+      // A sign-in that was stopped answers late, and the one that took its place goes on.
+      if (mine !== attempt.current) return;
+      if (refused) setSignInProblem(refused);
+      else await store.lifecycle(agent.id, running ? "restart" : "start");
+    });
     if (mine !== attempt.current) return;
-    if (refused) setSignInProblem(refused);
-    else await store.lifecycle(agent.id, running ? "restart" : "start");
     setBusy(null);
     onBusy(false);
   }
@@ -116,12 +107,14 @@ export function ConnectModel({
     setBusy("key");
     onBusy(true);
     // The key joins the agent's Model center, and takes effect at its next start, so it starts again here.
-    const refused = await store.addModelKey(agent.id, key.trim());
-    if (refused) setProblem(refused);
-    else {
-      setKey("");
-      await store.lifecycle(agent.id, running ? "restart" : "start");
-    }
+    await withFirstMessage(agent.id, async () => {
+      const refused = await store.addModelKey(agent.id, key.trim());
+      if (refused) setProblem(refused);
+      else {
+        setKey("");
+        await store.lifecycle(agent.id, running ? "restart" : "start");
+      }
+    });
     setBusy(null);
     onBusy(false);
   }
@@ -246,6 +239,7 @@ export function ConnectModel({
           onClick={() => {
             closePanel(agent.id);
             onClose();
+            store.sendFirstMessages();
           }}
         >
           {WORDS.otherWay}

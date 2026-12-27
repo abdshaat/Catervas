@@ -58,9 +58,7 @@ If Claude Code or Codex is not on your computer, the button says **Install Claud
 1. Press **Connect Gemini**. If you need the program, press **Install Antigravity CLI and connect** instead.
 2. Create a [Gemini API key in Google AI Studio](https://aistudio.google.com/apikey).
 3. Paste the key into **Paste a Gemini API key**.
-4. Press **Connect**.
-5. Check the first message in the chat.
-6. Press Enter to send the message.
+4. Press **Connect**. Catervas then sends your task by itself.
 
 Gemini runs on this computer. Each agent has its own key. Google charges any fees to the account for that key.
 
@@ -71,7 +69,9 @@ Gemini runs on this computer. Each agent has its own key. Google charges any fee
 
 **You see:** three steps that tick themselves, and then the chat with your agent. Your task is in it, and the agent starts to answer.
 
-To use an API key from Anthropic, choose **Claude** and press **Use an API key instead**. Read more in [Giving agents a model](/guide/signing-in).
+To use an API key from Anthropic, choose **Claude** and press **Use an API key instead**. The chat shows your task while it waits for the key, and you can change it there. When the key is connected, Catervas sends the task by itself. If you empty the box, Catervas sends nothing.
+
+Read more in [Giving agents a model](/guide/signing-in).
 
 ## 4. Work with your agent
 
