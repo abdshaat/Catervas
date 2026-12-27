@@ -5,7 +5,7 @@ description: Install the desktop app for Windows and use Claude, ChatGPT or Gemi
 # The desktop app
 
 ::: info Only for Windows now, and without a signature
-Each release after 0.1.14 holds the app for Windows. The app has no signature from Microsoft yet, so Windows can warn you when you open the installer. If Smart App Control is on, Windows blocks the app. Then [install Catervas from its repository](/guide/getting-started). The app for the Mac is not available yet. This page describes it for the time when it is.
+Each release after 0.1.14 holds the app for Windows. The app has no signature from Microsoft yet, so Windows can warn you when you open the installer. If Smart App Control is on, Windows blocks the app. Then [install Catervas from its repository](/guide/getting-started). The app for the Mac is not available yet. This page is for Windows now. The words about a Mac are for the time when that app is available.
 :::
 
 The desktop app is the quickest way to start. It brings everything that Catervas needs, so you install no Node.js and type no command.
