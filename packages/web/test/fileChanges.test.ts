@@ -16,7 +16,7 @@ const ended = (id: string, status: "ok" | "failed" = "ok"): AgentEvent => ({ typ
 const asks = (id: string): AgentEvent => ({ type: "permission.request", id: `p-${id}`, tool: "Write a.txt", toolKind: "edit", toolCallId: id, options: [{ id: "yes", label: "Yes", kind: "allow_once" }] });
 const start: AgentEvent[] = [{ type: "message.delta", role: "user", text: "Write it" }, { type: "turn.start" }];
 const found = <K extends ChatItem["kind"]>(events: AgentEvent[], kind: K) => buildTranscript(at(events), "s1").items.find((item) => item.kind === kind) as Extract<ChatItem, { kind: K }>;
-const logic = () => import("../src/fileChanges.js");
+const logic = () => import("../src/fileChangesLogic.js");
 
 describe("the change of a file in a thread", () => {
   it("comes with the approval that asks for it, and with the step", () => {

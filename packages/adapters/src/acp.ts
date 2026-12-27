@@ -1186,8 +1186,10 @@ export class AcpConnection implements HarnessConnection {
             input: update.rawInput,
           },
         ];
-        if (update.status && update.status !== "pending") {
-          events.push({ type: "tool.update", id, status: this.statusOf(id, update.status) });
+        // Codex tells the change of a file with the call itself, before it asks, and not again when the call ends.
+        const change = Array.isArray(update.content) && update.content.some((block: any) => block?.type === "diff");
+        if (change || (update.status && update.status !== "pending")) {
+          events.push({ type: "tool.update", id, status: this.statusOf(id, update.status), ...(change && { output: { content: update.content, raw: update.rawOutput } }) });
         }
         return events;
       }

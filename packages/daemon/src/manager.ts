@@ -124,7 +124,8 @@ import { CodemapBuilder } from "./context/codemap/builder.js";
 import { githubSource } from "./context/codemap/github-source.js";
 import { CodemapCheck, githubTree } from "./context/codemap/check.js";
 import { timerWakeups } from "./wakeups.js";
-import { DiskProjectFolder } from "./project-folder.js";
+import { readProjectFile } from "./project-file.js";
+import { DiskProjectFolder, type ReadFile } from "./project-folder.js";
 import type { LoopBook } from "./loop-book.js";
 import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type AfterLimit, type JobLimits, type SessionChoices } from "./job-runs.js";
 import { Notices, chatAgentOf, turnNews, type NoticeLimits } from "./notices.js";
@@ -1331,6 +1332,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   overview(agentId: string, sessionId: string): ConversationOverview {
     this.record(agentId);
     return this.overviews.read(agentId, sessionId);
+  }
+
+  /** A file of the agent's project as it is now, for a person who reads the thread that tells of it. */
+  async projectFile(agentId: string, sessionId: string, file: string): Promise<ReadFile> {
+    const { spec } = this.record(agentId);
+    if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
+    return readProjectFile(this.projectFolder(spec), file);
+  }
+
+  /** The agent's project folder, and where the agent itself sees it. */
+  private projectFolder(spec: AgentSpec): DiskProjectFolder {
+    return new DiskProjectFolder(agentPaths(spec.id, this.catervasHome).workspace, this.runtime(spec).view(spec).workspace);
   }
 
   /** The number of the agent's newest event, or 0 when it has none. */
@@ -4212,7 +4225,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       groupId,
       agentId,
       agentName: spec.name,
-      folder: new DiskProjectFolder(agentPaths(agentId, this.catervasHome).workspace, this.runtime(spec).view(spec).workspace),
+      folder: this.projectFolder(spec),
       handOver: this.handOver(agentId, conversation),
       handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
       personalMail: async ({ provider: name, ...input }) => {

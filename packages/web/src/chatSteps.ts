@@ -1,5 +1,6 @@
 import { connectorTool, conversationOverview, readAttachmentNote, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
 import type { ChatItem } from "./chatLogic";
+import { changesIn, joined, type FileChange } from "./fileChangesLogic";
 import { subagentsOf } from "./subagents";
 
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;
@@ -155,6 +156,8 @@ export interface CheckpointStep {
   at: string;
   /** How many files it changed, for steps that change files. */
   files?: number;
+  /** What changed in them, when the agent's program told it. */
+  changes?: FileChange[];
   failed: boolean;
 }
 
@@ -202,7 +205,7 @@ function runOf(name: string, kind: string): string | null {
 const RUN_WORDS: Record<string, (n: number) => string> = {
   read: (n) => `Read ${n} files`,
   execute: (n) => `Ran ${n} commands`,
-  edit: (n) => `Changed ${n} files`,
+  edit: (n) => `Changed ${n} ${n === 1 ? "file" : "files"}`,
   search: (n) => `Searched the web ${n} times`,
 };
 
@@ -234,7 +237,7 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
   }
   if (userText.trim() !== "") task = readAttachmentNote(userText).body.split("\n")[0]!.trim().slice(0, 120) || null;
   const start = reply[0]?.ts ?? 0;
-  const tools = new Map<string, { name: string; kind: string; status: string; at: number; order: number }>();
+  const tools = new Map<string, { name: string; kind: string; status: string; at: number; order: number; changes?: FileChange[] }>();
   let busy = false;
   let cost = 0;
   for (const { event, ts } of reply) {
@@ -248,6 +251,7 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
       if (!tool) continue;
       if (event.name !== undefined) tool.name = event.name;
       tool.status = event.status;
+      tool.changes = changesIn(event.output) ?? tool.changes;
       if (event.status !== "running") tool.at = ts;
     }
   }
@@ -257,15 +261,18 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
   const subagentNamed = new Map(subagentsOf(events, sessionId, busy, false).map((subagent) => [subagent.id, subagent]));
   const finished = [...tools.entries()].filter(([, tool]) => tool.status === "ok" || tool.status === "failed" || !busy);
   const steps: CheckpointStep[] = [];
-  let run: { key: string; count: number; step: CheckpointStep } | null = null;
+  // `untold`: the steps of the run whose change the program did not tell. Each counts as one file.
+  let run: { key: string; count: number; untold: number; step: CheckpointStep } | null = null;
   for (const [id, tool] of finished) {
     const failed = tool.status === "failed" || (tool.status === "running" && !busy);
     const key = failed ? null : runOf(tool.name, tool.kind);
     if (key && run && run.key === key) {
       run.count += 1;
-      run.step.title = RUN_WORDS[key]!(run.count);
       run.step.at = clockOf(tool.at - start);
-      if (key === "edit") run.step.files = run.count;
+      if (tool.changes) run.step.changes = joined([...(run.step.changes ?? []), ...tool.changes]);
+      else run.untold += 1;
+      if (key === "edit") run.step.files = (run.step.changes?.length ?? 0) + run.untold;
+      run.step.title = RUN_WORDS[key]!(run.step.files ?? run.count);
       continue;
     }
     const named = connectorTool(tool.name);
@@ -278,11 +285,12 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
           : stepWords({ name: tool.name, toolKind: tool.kind as ToolItem["toolKind"] }),
       mark: named && !named.connector.startsWith("catervas-") ? { connector: named.connector } : { kind: tool.kind, ...(named && { tool: named.tool }) },
       at: clockOf(tool.at - start),
-      ...(key === "edit" && { files: 1 }),
+      ...(key === "edit" && { files: tool.changes?.length ?? 1 }),
+      ...(tool.changes && { changes: tool.changes }),
       failed,
     };
     steps.push(step);
-    run = key ? { key, count: 1, step } : null;
+    run = key ? { key, count: 1, untold: tool.changes ? 0 : 1, step } : null;
   }
   const going = busy ? [...tools.values()].filter((tool) => tool.status === "running" || tool.status === "waiting").at(-1) : undefined;
   const activity = busy ? (going ? doingWords(stepWords({ name: going.name, toolKind: going.kind as ToolItem["toolKind"] })) : "Thinking") : null;
