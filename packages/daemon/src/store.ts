@@ -31,9 +31,11 @@ export interface HarnessAccount {
  * Who cut an agent or one of its turns short. The person did it on purpose, so
  * what they stopped stays stopped until they say otherwise. Catervas does it only as
  * a side effect of something else, such as a restart, so it owes the agent a
- * new start and the task a message to carry on.
+ * new start and the task a message to carry on. "closing" is Catervas closed by
+ * the person with work still going on: the agent stays stopped, and each of its
+ * threads waits until the person says to go on.
  */
-export type InterruptSource = "person" | "catervas";
+export type InterruptSource = "person" | "catervas" | "closing";
 
 /** A turn that was cut short, and what the agent is to be told if Catervas owes it a message. */
 export interface InterruptedTurn {
@@ -54,7 +56,9 @@ export interface AgentRecord {
   /** When a person last picked the agent's mode, or null if nobody has. */
   modeChosenAt: number | null;
   /** Who last stopped the agent, until it next starts; null if nobody has since. */
-  stoppedBy: InterruptSource | null;
+  stoppedBy: "person" | "catervas" | null;
+  /** True when it was stopped because the person closed Catervas, for which `stoppedBy` is "person". */
+  stoppedByClosing?: boolean;
   /** The start (see `epoch`) that was given the tool a job's run reports through, or null if none was. */
   jobsEpoch: number | null;
   createdAt: number;
@@ -2105,7 +2109,6 @@ export interface ItemRecord {
   id: string;
   groupId: string;
   /** The folder it is in, or null at the top of the workspace. */
-  folderId: string | null;
   /**
    * Slides and creatives ("design") left on 13 December 2026, and a step of the database's layout deleted them. A
    * design system has a row of the kind "design_system" since 19 December 2026, with no content: its sections stay in
@@ -2162,24 +2165,6 @@ export interface FileRow {
   width: number | null;
   height: number | null;
   added_by: string | null;
-  created_at: number;
-}
-
-/** A folder in a workspace, as it is kept. */
-export interface FolderRecord {
-  id: string;
-  groupId: string;
-  /** The folder it sits in, or null at the top of the workspace. */
-  parentId: string | null;
-  name: string;
-  createdAt: number;
-}
-
-export interface FolderRow {
-  id: string;
-  group_id: string;
-  parent_id: string | null;
-  name: string;
   created_at: number;
 }
 
@@ -2296,6 +2281,8 @@ export interface JobRunProgress {
    * container for each conversation. That message is then sent with the run's opening words, as a new one is.
    */
   firstWaits?: boolean;
+  /** True when the run ended because the agent ended its reply twice without reporting the step. */
+  noReport?: boolean;
   /** A message of the run that could not go yet, because other threads used the computer's memory. It is sent as it is. */
   unsent?: string;
   /** While the run waits for its agent's usage limit to end: when that is, by the model maker's words. */

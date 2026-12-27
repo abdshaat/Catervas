@@ -4,8 +4,8 @@
 
 1. Select **Connect** beside the GitHub logo at the top of the workspace.
 2. If Catervas lists an account, select **Use** beside it or select **Connect a different account**.
-3. For a new sign-in, select **Open GitHub**.
-4. Enter the code from Catervas on GitHub and approve the sign-in.
+3. For a new sign-in, select **Copy code**, then **Open GitHub**.
+4. Enter the code on GitHub and approve the sign-in.
 5. If the Catervas app needs installation, choose the account and repositories on GitHub.
 6. Review the permissions and approve the installation.
 
@@ -32,7 +32,7 @@ If your app with GitHub is a **GitHub App** rather than an **OAuth App**, it als
 In a workspace, Catervas follows each pull request that an agent opens for a request of a thread. The request settles when the pull request is merged. [Threads](/guide/threads#requests-that-change-code) tells how.
 
 ::: warning The approval goes to the account that your browser uses
-Warning: If you connect two agents to two different GitHub accounts, switch accounts in your browser between the two sign-ins. If you do not, both agents get the same account. The dashboard shows which account each agent got, so you can easily see a mistake.
+Warning: If you connect two workspaces or agents to two different GitHub accounts, switch accounts in your browser between the two sign-ins, or open the GitHub page in a private window. If you do not, both get the same account. The dashboard shows which account each agent got, so you can easily see a mistake.
 :::
 
 After you connect one agent, Catervas offers the same account to other agents with one click. The offer is a **Use** button with the account's name, next to **Connect a different account**. Ten agents on one GitHub account cost one approval, not ten.

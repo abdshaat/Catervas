@@ -195,7 +195,7 @@ To go on with its work:
 3. Connect the new agent to a model.
 4. If the old agent ran jobs, open **Schedule** and choose the new agent for each job. Until then, these jobs do not run, and each one says why.
 
-The new agent reads the same pages, guides and Context center, because these belong to the workspace. It does not get the conversations, the project folder or the keys of the old agent.
+The new agent reads the same pages, guides and Context center, because these belong to the workspace. It does not get the conversations, the project files or the keys of the old agent.
 
 ## Keys from before each agent had its own Model center
 

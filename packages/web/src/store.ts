@@ -61,6 +61,7 @@ import type {
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
+  ProjectFileView,
   SkillContents,
   SkillInfo,
   ChatKeyView,
@@ -266,6 +267,10 @@ export function pageExportAddress(itemId: string, format: "docx" | "pdf"): strin
   return `/api/items/${encodeURIComponent(itemId)}/export?format=${format}`;
 }
 
+function projectFileAddress(agentId: string, sessionId: string, path: string): string {
+  return `/api/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/file?path=${encodeURIComponent(path)}`;
+}
+
 /** The file name a download's header gives, in full with every letter where it says so, or `fallback`. */
 export function fileNameOf(disposition: string | null, fallback: string): string {
   if (!disposition) return fallback;
@@ -304,6 +309,8 @@ export class HttpError extends Error {
     readonly signedOut = false,
     /** What another program said, such as an installer, for a person who wants to know more. */
     readonly output: string | null = null,
+    /** When a refused GitHub sign-in can be tried again, in milliseconds. */
+    readonly retryAt: number | null = null,
   ) {
     super(message);
   }
@@ -345,7 +352,7 @@ async function callForNews<T>(method: string, route: string, body?: unknown): Pr
   const text = await response.text();
   const data = text === "" ? undefined : JSON.parse(text);
   if (!response.ok) {
-    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, typeof data?.output === "string" ? data.output : null);
+    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, typeof data?.output === "string" ? data.output : null, typeof data?.retryAt === "number" ? data.retryAt : null);
   }
   return { value: data as T, at: newsNumber(response) };
 }
@@ -3256,6 +3263,13 @@ class Store {
     await this.changeThread(agentId, sessionId, route);
   }
 
+  /** Let the agent continue a thread that a restart cut short. The threads are read again, also after a refusal. */
+  async goOn(agentId: string, sessionId: string): Promise<void> {
+    await this.attempt(() => call("POST", `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/go-on`), "goOn");
+    const group = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
+    if (group) await this.loadThreads(group, true);
+  }
+
   /** What a workspace's agents spent on model use this month and the months before, where this Catervas counts it. */
   loadMonthSpending(groupId: string): Promise<WorkspaceSpending | undefined> {
     if (!this.state.offers.monthSpending) return Promise.resolve(undefined);
@@ -3346,11 +3360,16 @@ class Store {
    * Download a page as a Word file or a PDF file, which the daemon makes from the page. The browser saves it under the
    * page's name. A page that cannot be exported says why in the notice at the top, rather than saving the refusal.
    */
-  async exportPage(itemId: string, format: "docx" | "pdf"): Promise<void> {
+  exportPage(itemId: string, format: "docx" | "pdf"): Promise<void> {
+    return this.saveAnswer(pageExportAddress(itemId, format), `Page.${format}`, "exportPage");
+  }
+
+  /** Ask for a file, and let the browser save it under the name that Catervas gives it. */
+  private async saveAnswer(address: string, otherName: string, from: string): Promise<void> {
     await this.attempt(async () => {
       let response: Response;
       try {
-        response = await request(pageExportAddress(itemId, format));
+        response = await request(address);
       } catch {
         throw new HttpError(0, NOT_ANSWERING);
       }
@@ -3358,24 +3377,25 @@ class Store {
         const data = await response.json().catch(() => undefined);
         throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true);
       }
-      const address = URL.createObjectURL(await response.blob());
+      const saved = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
-      link.href = address;
-      link.download = fileNameOf(response.headers.get("content-disposition"), `Page.${format}`);
+      link.href = saved;
+      link.download = fileNameOf(response.headers.get("content-disposition"), otherName);
       document.body.append(link);
       link.click();
       link.remove();
       // The browser has taken the file by the time the next task runs.
-      setTimeout(() => URL.revokeObjectURL(address), 1000);
-    }, "exportPage");
+      setTimeout(() => URL.revokeObjectURL(saved), 1000);
+    }, from);
   }
 
-  private async patchItem(id: string, patch: { name: string } | { emoji: string | null }): Promise<void> {
-    await this.edit("item:" + id, state => ({
+  private async patchItem(id: string, patch: { name: string } | { emoji: string | null }): Promise<boolean> {
+    const saved = await this.edit("item:" + id, state => ({
       groups: state.groups.map(group => !group.items?.some(item => item.id === id) ? group : {
         ...group, items: group.items.map(item => item.id === id ? { ...item, ...patch } : item),
       }),
     }), () => call("PATCH", `/api/items/${id}`, patch));
+    return saved !== undefined;
   }
 
   /** Pin an artifact for everyone in the workspace, or take its pin away. */
@@ -3419,8 +3439,22 @@ class Store {
     return moving;
   }
 
-  async renameItem(itemId: string, name: string): Promise<void> {
-    await this.patchItem(itemId, { name });
+  /** Says whether Catervas saved the name. */
+  async renameItem(itemId: string, name: string): Promise<boolean> {
+    return this.patchItem(itemId, { name });
+  }
+
+  /**
+   * Rename while the page is hidden or closed. The request is sent at once, behind no other, and the browser finishes
+   * it even when the page is gone.
+   */
+  async renameItemOnLeaving(itemId: string, name: string): Promise<boolean> {
+    try {
+      const response = await request(`/api/items/${itemId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }), keepalive: true });
+      return response.ok;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -3895,6 +3929,15 @@ class Store {
     return call<SkillContents>("GET", `${root}/${encodeURIComponent(name)}${file === undefined ? "" : `?file=${encodeURIComponent(file)}`}`);
   }
 
+  /** A file of an agent's project as it is now, which a thread of it tells of. */
+  readProjectFile(agentId: string, sessionId: string, path: string): Promise<ProjectFileView> {
+    return call<ProjectFileView>("GET", projectFileAddress(agentId, sessionId, path));
+  }
+
+  downloadProjectFile(agentId: string, sessionId: string, path: string): Promise<void> {
+    return this.saveAnswer(`${projectFileAddress(agentId, sessionId, path)}&download`, "File", "downloadProjectFile");
+  }
+
   /** Put a skill an agent made on the shelf. `replace` puts its newer one in place of its older one. */
   async shelveSkill(agentId: string, name: string, replace: boolean): Promise<boolean> {
     const added = await this.attempt(() => call("POST", "/api/skills/from-agent", { agentId, name, replace }));
@@ -3947,12 +3990,26 @@ class Store {
     await this.attemptChange(agentId, () => call("DELETE", `${base(agentId)}/skills/${name}`));
   }
 
-  /** Begin a GitHub sign-in. The returned code is shown to the user. */
-  async beginGitHubSignIn(): Promise<SignInAttempt | undefined> {
+  /**
+   * Begin a GitHub sign-in. The returned code is shown to the user. A refusal is returned too, for the sign-in card to
+   * show: a notice of the page would be behind the window that holds the card.
+   */
+  async beginGitHubSignIn(target: string | null): Promise<SignInAttempt | { refused: string; retryAt: number | null } | undefined> {
     // Where the person must register an app with GitHub first, the steps are shown, and the sign-in begins once it is saved.
     if (this.state.offers.ownApps && (this.state.ownApps === null || this.needsApp("github"))) await this.ownAppsAgain();
     if (this.needsApp("github") && !(await this.setUpApp("github"))) return undefined;
-    return this.attempt(() => call<SignInAttempt>("POST", "/api/github/sign-in"));
+    try {
+      return await call<SignInAttempt>("POST", "/api/github/sign-in", { target });
+    } catch (error) {
+      if (!isSignedOut(error)) return { refused: (error as Error).message, retryAt: error instanceof HttpError ? error.retryAt : null };
+      this.set({ phase: "signed-out" });
+      return undefined;
+    }
+  }
+
+  /** Say that nobody waits for this sign-in any more, also while the page closes. */
+  releaseGitHubSignIn(id: string): void {
+    void request(`/api/github/sign-in/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
   }
 
   /** Ask how a GitHub sign-in is going. Once it is done, the account is known everywhere. */

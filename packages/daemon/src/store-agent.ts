@@ -52,7 +52,8 @@ function toAgent(row: AgentRow): AgentRecord {
     // Lists saved before the recommended twin was dropped are cleaned as they are read.
     options: row.options ? (JSON.parse(row.options) as HarnessOption[]).map(withAutomaticModel) : [],
     modeChosenAt: row.mode_chosen_at ?? null,
-    stoppedBy: row.stopped_by === "person" || row.stopped_by === "catervas" ? row.stopped_by : null,
+    stoppedBy: row.stopped_by === "closing" ? "person" : row.stopped_by === "person" || row.stopped_by === "catervas" ? row.stopped_by : null,
+    ...(row.stopped_by === "closing" && { stoppedByClosing: true }),
     jobsEpoch: row.jobs_epoch ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -172,6 +173,13 @@ export class AgentData {
          WHERE agent_id = ? AND source = ? ORDER BY rowid`,
       )
       .all(agentId, source) as InterruptedTurn[];
+  }
+
+  /** How a conversation's turn was cut short, when nothing took it up again since. */
+  interruptedTurn(agentId: string, sessionId: string): InterruptedTurn | null {
+    return (this.db
+      .prepare(`SELECT session_id AS sessionId, source, message FROM interrupted_turns WHERE agent_id = ? AND session_id = ?`)
+      .get(agentId, sessionId) ?? null) as InterruptedTurn | null;
   }
 
   /** Forget turns that were cut short: one conversation's, one source's, or all of an agent's. */

@@ -343,12 +343,12 @@ function JobRow({ owner, job, agents, now, need }: { owner: JobsOwner; job: JobS
         </span>
       </div>
       {need === "question" && <QuestionBox job={job} agents={agents} />}
-      {need === "failed" && newest && (
+      {(need === "failed" || need === "no-report") && newest && (
         <div className="mx-3.5 mb-3 flex flex-wrap items-center gap-2.5 rounded-lg bg-fail-soft px-3 py-2 text-[13px] sm:ml-[58px]">
           <TriangleAlert size={15} aria-hidden className="shrink-0 text-fail" />
           <p className="min-w-60 flex-1 text-ink-2">
             <span className="font-semibold text-ink">
-              {newest.atStep ? `Step ${newest.atStep.number} of ${Math.max(job.stepCount, newest.atStep.number)} failed.` : "The last run failed."}
+              {need === "no-report" ? "The agent did not report the result." : newest.atStep ? `Step ${newest.atStep.number} of ${Math.max(job.stepCount, newest.atStep.number)} failed.` : "The last run failed."}
             </span>{" "}
             {newest.reason}
           </p>
@@ -435,6 +435,7 @@ function WhenWords({ job, now, need }: { job: JobSummary; now: number; need?: Ne
     const times = failuresInARow(job);
     return pair(times === 1 ? "Failed" : times === 2 ? "Failed twice" : `Failed ${times} times`, newest ? ago(newest.at, now) : null);
   }
+  if (need === "no-report") return pair("No report", newest ? ago(newest.at, now) : null);
   if (need === "broken") return pair("Needs fixing", null);
   if (job.lastRun.result === "running" && newest) return pair(lengthWords(now - newest.at), `started ${clock(newest.at)}`);
   if (!job.on) return job.ready ? pair("Off", newest ? `last ran ${ago(newest.at, now).toLowerCase()}` : "never ran") : pair("Needs fixing", null);

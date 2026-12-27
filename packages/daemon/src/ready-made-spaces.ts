@@ -83,7 +83,7 @@ export const READY_MADE_SPACES: ReadyMadeSpace[] = [
         steps: [
           task(
             "Sum up the week",
-            "Read the board of this workspace and the pull requests of its GitHub repository from the last seven days. Add a short part to the page \"Release notes\": what was finished, what waits for review and what is stuck.",
+            "Read the threads of this workspace and the pull requests of its GitHub repository from the last seven days. Add a short part to the page \"Release notes\": what was finished, what waits for review and what is stuck.",
           ),
         ],
       },

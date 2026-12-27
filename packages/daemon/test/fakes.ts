@@ -13,6 +13,10 @@ export class FakeGitHub {
   /** Accounts whose sign-in GitHub no longer accepts. */
   private readonly expired = new Set<string>();
   private counter = 0;
+  /** How long, in seconds, a sign-in code is good for. Real GitHub says 900. */
+  codeLifetime = 5;
+  /** How many sign-in codes "GitHub" has handed out. */
+  codes = 0;
   private readonly server = http.createServer((request, response) => void this.handle(request, response));
 
   async start(): Promise<void> {
@@ -260,12 +264,13 @@ export class FakeGitHub {
           : json({ total_count: 0, installations: [] });
       case "/login/device/code": {
         const n = ++this.counter;
+        this.codes++;
         return json({
           device_code: `device-CODE-${n}`,
           user_code: `CODE-${n}`,
           verification_uri: `${this.origin}/login/device`,
           interval: 0.02,
-          expires_in: 5,
+          expires_in: this.codeLifetime,
         });
       }
       case "/login/oauth/access_token": {

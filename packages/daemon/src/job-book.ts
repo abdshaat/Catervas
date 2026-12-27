@@ -148,6 +148,8 @@ export interface JobRunBrief {
   at: number;
   /** How long it took, in milliseconds; null while it goes or when it never began. */
   durationMs: number | null;
+  /** True when it was stopped because the agent did not report how the step went, so a person must look. */
+  noReport?: true;
   /** The step it ended at, or is on, numbered from 1. */
   atStep: { number: number; label: string } | null;
   /** Why it ended, in words, when it did not end well, or what it waits for while it goes. */
@@ -368,7 +370,7 @@ export class JobBook {
       recentRuns: records
         .map((record) => {
           const entry = this.runEntry(record);
-          return { runId: entry.id, result: entry.result, state: entry.state, at: entry.at, durationMs: entry.durationMs, atStep: entry.atStep, reason: entry.result === "failed" || entry.result === "running" ? entry.reason : null, agentId: entry.agentId, sessionId: entry.sessionId, chatDeleted: entry.chatDeleted };
+          return { runId: entry.id, result: entry.result, state: entry.state, at: entry.at, durationMs: entry.durationMs, atStep: entry.atStep, reason: entry.result === "failed" || entry.result === "running" ? entry.reason : null, agentId: entry.agentId, sessionId: entry.sessionId, chatDeleted: entry.chatDeleted, ...(record.progress.noReport && { noReport: true as const }) };
         })
         .reverse(),
       questionId: (going?.state === "asking" && records.find((record) => record.id === going.id)?.progress.questionId) || null,

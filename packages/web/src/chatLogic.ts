@@ -1,4 +1,5 @@
 import { catervasOpening, isCommandText, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, personOpening, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
+import { changesIn, type FileChange } from "./fileChangesLogic";
 import { readNewJobMessage } from "./newJobChatLogic";
 
 /** One thing shown in a conversation. Built from the stream of events for one session. */
@@ -32,6 +33,8 @@ export type ChatItem =
       status: "waiting" | "running" | "ok" | "failed" | "unfinished";
       input?: unknown;
       output?: unknown;
+      /** The files that it changes, when the agent's program tells the change. */
+      changes?: FileChange[];
     }
   | {
       kind: "permission";
@@ -46,6 +49,8 @@ export type ChatItem =
        * the text that comes with it, which is the plan to be approved.
        */
       detail?: string;
+      /** The change of files that waits for the answer. */
+      changes?: FileChange[];
       /** undefined while it waits; the chosen option id, or null if it was withdrawn. */
       choice?: string | null;
       /** The person who answered it, when a person did. */
@@ -137,6 +142,8 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   const tools = new Map<string, Extract<ChatItem, { kind: "tool" }>>();
   const permissions = new Map<string, Extract<ChatItem, { kind: "permission" }>>();
   const modeRequests: { permission: Extract<ChatItem, { kind: "permission" }>; toolCallId: string }[] = [];
+  // By the call, those of subagents too: a subagent's own steps are not in the main chat, but its approvals are.
+  const changes = new Map<string, FileChange[]>();
   // The errors no reply came after yet. Only these are walked for a piece of a reply, not every item: a reply has
   // hundreds of pieces, so in a long thread that walk was most of the work.
   let unresolved: Extract<ChatItem, { kind: "error" }>[] = [];
@@ -160,6 +167,8 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   for (const stored of events) {
     if (stored.sessionId !== sessionId) continue;
     const { event, seq } = stored;
+    const changed = event.type === "tool.update" ? changesIn(event.output) : null;
+    if (changed && event.type === "tool.update") changes.set(event.id, changed);
     const parent = "parent" in event ? event.parent : undefined;
     if (subagent === undefined ? parent !== undefined : parent !== subagent) continue;
     // In a subagent's thread only its words, thoughts and steps are shown.
@@ -237,6 +246,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (event.name !== undefined) tool.name = event.name;
         if (event.input !== undefined) tool.input = event.input;
         if (event.output !== undefined) tool.output = event.output;
+        if (changed) tool.changes = changed;
         // A Notion page the call made or changed is shown under the reply, as a Catervas page is.
         if (event.status === "ok" && event.output !== undefined) {
           for (const link of notionLinks(tool.name, event.output, tool.input)) {
@@ -263,6 +273,8 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           ...(event.review && { review: event.review }),
           ...(event.askedBy !== undefined && { askedBy: event.askedBy }),
         };
+        const asked = event.toolCallId === undefined ? undefined : changes.get(event.toolCallId);
+        if (asked) permission.changes = asked;
         if (event.toolKind === "switch_mode" && event.toolCallId !== undefined) {
           modeRequests.push({ permission, toolCallId: event.toolCallId });
         }

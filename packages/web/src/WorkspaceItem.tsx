@@ -12,6 +12,7 @@ import { PageMark } from "./PageMark";
 import { PageHero, PageTitle } from "./PageHero";
 import { newPage } from "./newPage";
 import { NewPageStart } from "./NewPageStart";
+import { useTitleWaits } from "./titleSave";
 import { itemWord, type WorkspaceItemSummary } from "./workspaceItems";
 
 // The editor is large, so it is fetched only the first time a page is opened.
@@ -325,6 +326,7 @@ function ItemBody({
   pageMenu?: ReactNode;
 }) {
   const sync = useItemSync(item.id);
+  const titleWaits = useTitleWaits(item.id);
   /** Puts the cursor at the start of the page's text, once the editor shows. */
   const toText = useRef<(() => void) | null>(null);
   // A page the person just made takes their typing while it loads. Read once, so that the title stays where it is in
@@ -360,7 +362,7 @@ function ItemBody({
         {ago(last.updatedAt)}
       </span>
       <span aria-live="polite" className={`shrink-0 ${notSaved ? "text-fail-ink" : ""}`} title={sync.saveError ?? undefined}>
-        {STATUS_WORDS[sync.status]}
+        {STATUS_WORDS[titleWaits && sync.status === "saved" ? "unsaved" : sync.status]}
         {sync.status === "failed" && sync.saveError ? `: ${sync.saveError}` : ""}
       </span>
     </>

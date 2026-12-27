@@ -311,7 +311,7 @@ export function WaitingOnYou({
 
 /** A short line under each group of threads, saying what the person can do. */
 const REASON_HINTS: Record<ReasonGroup["reason"], string> = {
-  "needs-you": "An agent waits for your answer or your decision.",
+  "needs-you": "An agent waits for your answer or your decision, or a restart stopped its work.",
   idle: "Nothing goes on, and work is left. Open the thread to go on, or close what you no longer want.",
   merge: "The work is done. It waits for its pull request to be merged.",
   working: "An agent works on these now.",

@@ -310,6 +310,11 @@ export function modelRefusal(message: string): string | null {
   return null;
 }
 
+/** Whether the person stopped the agent itself. One that stopped because Catervas was closed goes on with its runs. */
+function stoppedByPerson(agent: AgentRecord): boolean {
+  return agent.state !== "running" && agent.stoppedBy === "person" && agent.stoppedByClosing !== true;
+}
+
 /** Whether a refusal that `modelRefusal` found is a usage limit, which ends by itself, and not a wrong key. */
 function isUsageLimit(message: string): boolean {
   return !/API Error:\s*(?!429)\d{3}\b/.test(message) && isLimitRefusal(message);
@@ -1716,13 +1721,14 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       return;
     }
     if (interrupted || agent.state !== "running" || reason === "error") {
-      if (agent.state !== "running" && agent.stoppedBy === "person") {
+      if (stoppedByPerson(agent)) {
         return this.end(run, "stopped", `${agent.spec.name} was stopped while the run was going.`);
       }
-      if (interrupted || (agent.state !== "running" && agent.stoppedBy === "catervas")) {
+      if (interrupted || (agent.state !== "running" && (agent.stoppedBy === "catervas" || agent.stoppedByClosing))) {
         // Catervas is starting the agent again, to give it a changed connection
         // for example. The run goes on when it is back. If it does not come
-        // back in time, the run starts it itself.
+        // back in time, the run starts it itself. When the person closes
+        // Catervas, the run goes on after the next start of Catervas.
         this.wakeups.set(`restart:${run.id}`, this.now() + this.limits.restartWaitMs);
         return;
       }
@@ -1768,7 +1774,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     const { limit } = run.progress;
     if (!limit || !this.runs.has(run.id) || run.state !== "running" || this.memory(run).turnOpen || this.memory(run).pending !== null) return;
     const agent = this.host.agent(agentId);
-    if (agent && agent.state !== "running" && agent.stoppedBy === "person") {
+    if (agent && stoppedByPerson(agent)) {
       return this.end(run, "stopped", `${agent.spec.name} was stopped while the run was going.`);
     }
     const after = (await this.host.afterLimit?.(agentId)) ?? "unknown";
@@ -1815,7 +1821,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       return this.toStep(run, first.to);
     }
     const agent = this.host.agent(run.agentId!);
-    if (agent && agent.state !== "running" && agent.stoppedBy === "person") {
+    if (agent && stoppedByPerson(agent)) {
       return this.end(run, "stopped", `${agent.spec.name} was stopped while the run was going.`);
     }
     // The step never reached the run's new conversation, which waited for a place: it is sent as it was, not carried on.
@@ -1842,6 +1848,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     const step = run.workflow.steps.find((each) => each.id === progress.stepId);
     if (!step || progress.code === null) return this.end(run, "failed", "The run lost track of the step it was on.");
     if (progress.reminded) {
+      progress.noReport = true;
       return this.end(
         run,
         "stopped",

@@ -147,9 +147,9 @@ describe("what the dashboard shows is the place in the address", () => {
     expect(placeToOpen(placeAt("/workspaces/grp_1/email"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 
-  it("opens Artifacts from an old address to the Files tab, and the overview from one to the Whiteboards tab", () => {
+  it("opens the overview from an old address to the Files tab or the Whiteboards tab", () => {
     // Spreadsheets, whiteboards and folders left Catervas in December 2026.
-    expect(placeToOpen(placeAt("/workspaces/grp_1/files"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
+    expect(placeToOpen(placeAt("/workspaces/grp_1/files"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
     expect(placeToOpen(placeAt("/workspaces/grp_1/whiteboards"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 

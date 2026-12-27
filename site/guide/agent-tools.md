@@ -17,7 +17,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | A sheet for data in rows | `create_artifact` and `edit_artifact` |
 | A website, an app or a screen | The design system: the agent reads it with `read_artifact` first, and fills it with `edit_artifact` |
 | Slides or a deck | A PowerPoint file, made with the `pptx` skill and given with `give_file` |
-| A file, or a changed copy of a file they sent | `give_file`, with the file from the project folder |
+| A file, or a changed copy of a file they sent | `give_file`, with the file from the project files |
 | A document as a Word or PDF file | `export_page`, which gives the file in the chat |
 | Anything, in a conversation | A request in the thread, with `add_request`, settled with `settle_request` |
 | Work on a schedule | A job, with `create_job` |
@@ -34,7 +34,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `report_goal` | Reports how the goal stands: done, blocked or still in work. |
 | `ask_the_person` | Asks the person one question, decision or task. It waits in the thread that asked it, on Waiting on you and in the chat. |
 | `ask_in_chat` | Asks the person one to four short questions as a card in the open chat. |
-| `give_file` | Gives the person a file from the project folder, with a download button in the chat. |
+| `give_file` | Gives the person a file from the project files, with a download button in the chat. |
 
 ### Documents, sheets and design systems
 
@@ -94,7 +94,7 @@ Use `read_artifact` for the current revision. Use `edit_artifact` on the same sh
 
 For structural edits, use a separate call. Use `rows` and `columns` to add or update entries by ID. Use `removeRows` or `removeColumns` to delete entries. To insert or move entries, list each final ID once in `rowOrder` or `columnOrder`. Read all pages before you reorder rows.
 
-The old spreadsheet, folder and whiteboard tools are no longer available.
+The old spreadsheet and whiteboard tools are no longer available.
 
 ### Links between pages
 

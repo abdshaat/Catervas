@@ -54,6 +54,9 @@ describe("the groups of the Schedule list", () => {
     // A missed wake-up or a run the person stopped reads as failed to the daemon, but needs nothing.
     expect(needOf(missed)).toBeNull();
     expect(needOf(stopped)).toBeNull();
+    // Catervas ended this run because the agent did not say how the step went: nobody else tells the person.
+    const silent = job({ name: "Report", recentRuns: [run("stopped", at(7), { noReport: true })] });
+    expect(needOf(silent)).toBe("no-report");
     // A switched-off job that cannot run waits under Switched off.
     expect(needOf(job({ on: false, ready: false }))).toBeNull();
   });

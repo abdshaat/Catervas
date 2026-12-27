@@ -91,7 +91,7 @@ export const BUILT_IN_LOOP_TEMPLATES: readonly LoopTemplateView[] = [
     work: 'List the open issues of the repository labelled "{label}" with gh. Take one that has no label "investigated" yet. Read the report, reproduce it if you can, and find the cause in the code without changing any code. Write a comment on the issue: what causes it, where in the code, and how big a fix it is. Add the label "investigated".',
     goOn: 'Is there still an open issue labelled "{label}" without the label "investigated"?',
     questions: [{ key: "label", label: "Which label marks a bug report on GitHub?", answer: "bug" }],
-    needs: "A GitHub account for the agent, and the repository in its project folder.",
+    needs: "A GitHub account for the agent, and the repository in its project.",
   }),
   builtIn({
     // Linear's "Create user-facing messaging after issues close".
@@ -102,7 +102,7 @@ export const BUILT_IN_LOOP_TEMPLATES: readonly LoopTemplateView[] = [
     work: 'Read the page "{page}" (make it if there is none), and list the pull requests merged in the last 30 days with gh. Take one that the page does not mention yet. Read it, and add to the page, under today\'s date, two or three plain sentences for customers: what changed and why it helps them, with no code or internal names. End the note with the pull request\'s number in brackets, so that the next round knows it is done.',
     goOn: 'Is there still a pull request merged in the last 30 days whose number is not on the page "{page}"?',
     questions: [{ key: "page", label: "Which page should the notes go on?", answer: "Release notes" }],
-    needs: "An agent in a workspace with the pages, a GitHub account and the repository in its project folder.",
+    needs: "An agent in a workspace with the pages, a GitHub account and the repository in its project.",
   }),
   builtIn({
     id: "builtin-make-the-tests-pass",
@@ -122,7 +122,7 @@ export const BUILT_IN_LOOP_TEMPLATES: readonly LoopTemplateView[] = [
     work: 'Take the oldest open issue labelled "{label}" in the project\'s GitHub repository that has no pull request yet. Fix it on a branch of its own and open a pull request that says it closes the issue. If the issue needs a decision from a person, write your question on the issue instead and add the label "needs-answer".',
     goOn: 'Is there still an open issue labelled "{label}" with no pull request and without the label "needs-answer"?',
     questions: [{ key: "label", label: "Which issue label should it work through?", answer: "good first issue" }],
-    needs: "A GitHub account for the agent, and the repository in its project folder.",
+    needs: "A GitHub account for the agent, and the repository in its project.",
   }),
   builtIn({
     id: "builtin-review-pull-requests",
@@ -132,7 +132,7 @@ export const BUILT_IN_LOOP_TEMPLATES: readonly LoopTemplateView[] = [
     work: "Take one open pull request in the project's GitHub repository that you have not reviewed yet. Read the change, run its tests, and leave a review: what is wrong, with the line and why, and what is good. Do not merge it and do not push to its branch.",
     goOn: "Is there still an open pull request that you have not reviewed?",
     questions: [],
-    needs: "A GitHub account for the agent, and the repository in its project folder.",
+    needs: "A GitHub account for the agent, and the repository in its project.",
   }),
   builtIn({
     // For large projects: what one conversation finds out about where things are is kept for every later one, so that
@@ -143,8 +143,8 @@ export const BUILT_IN_LOOP_TEMPLATES: readonly LoopTemplateView[] = [
     description: "Look through the project one folder at a time and write down where things are, so that later conversations go straight to them.",
     work: 'Read the knowledge page "Where things are" (if the workspace has none, make it with add_knowledge and "new_page", to be read when looking for where something is). Take one top-level folder of {place} that the page does not describe yet. Look through it without changing anything. Then write down with add_knowledge, under a heading named after the folder, what it holds, a short line each: its main parts, the files where the important things happen, and the commands that build or test it. Write only what a later conversation needs to know where to look.',
     goOn: 'Is there still a top-level folder of {place} that the page "Where things are" does not describe?',
-    questions: [{ key: "place", label: "What should it map?", answer: "the project folder" }],
-    needs: "An agent in a workspace, with the project in its project folder.",
+    questions: [{ key: "place", label: "What should it map?", answer: "the whole project" }],
+    needs: "An agent in a workspace, with the project in its project files.",
   }),
   builtIn({
     id: "builtin-tidy-the-knowledge-base",

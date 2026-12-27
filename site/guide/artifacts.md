@@ -74,7 +74,7 @@ Each sheet holds one table, up to 100 columns, 50,000 rows and 8 MB. Sheets do n
 
 A page is a written document. Ask an agent for a document, report or checklist and it makes a page.
 
-This is the default behaviour. An agent makes the page here, not as a file in its project folder or in another service, unless you ask for that. Agents write pages in the plain way that Catervas asks for. That way puts the main point first, explains every technical term, and uses whole sentences.
+This is the default behaviour. An agent makes the page here, not as a file in its project or in another service, unless you ask for that. Agents write pages in the plain way that Catervas asks for. That way puts the main point first, explains every technical term, and uses whole sentences.
 
 ### Making a page
 
@@ -82,7 +82,7 @@ To make a page, press **New artifact** and choose **Document**. You can also poi
 
 Catervas saves everything a moment after you stop typing. The thin bar at the top of a page says who changed it last and whether Catervas saved your latest change.
 
-A page opens with its emoji, large, above its title, and the text below. To rename a page, click its title, type the new name and press Enter. Enter saves the name and moves the cursor to the start of the text. Escape keeps the old name.
+A page opens with its emoji, large, above its title, and the text below. To rename a page, click its title, type the new name and press Enter. Enter saves the name and moves the cursor to the start of the text. Catervas also saves the name when you stop typing for a moment, and when you close or reload the page. Escape brings back the name from before you started to type. An empty title keeps the old name.
 
 After you make a page, the cursor is in its empty title, so you can type at once. Type the name, press Enter, and type the text. A page without a name shows "Untitled" in gray.
 

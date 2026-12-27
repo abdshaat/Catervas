@@ -385,9 +385,15 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     const info = running();
     if (!info) return;
     const { token } = JSON.parse(fs.readFileSync(paths.auth, "utf8")) as { token: string };
-    const call = (method: string, route: string) => fetch(`http://127.0.0.1:${info.port}${route}`, { method, headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5_000) });
+    const call = (method: string, route: string, body?: unknown) =>
+      fetch(`http://127.0.0.1:${info.port}${route}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { "content-type": "application/json" }) },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(5_000),
+      });
     const agents = (await (await call("GET", "/api/agents")).json()) as { id: string; state: string }[];
-    await Promise.allSettled(agents.filter((agent) => agent.state === "running").map((agent) => call("POST", `/api/agents/${agent.id}/stop`)));
+    await Promise.allSettled(agents.filter((agent) => agent.state === "running").map((agent) => call("POST", `/api/agents/${agent.id}/stop`, { closing: true })));
   }
 
   /** Wait for an update that the person started, because a Catervas started now would use the data in the middle of it. */

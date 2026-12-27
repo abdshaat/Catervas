@@ -1,4 +1,4 @@
-import { CatervasError } from "./errors.js";
+import { CatervasError, TooManySignIns } from "./errors.js";
 import { newId } from "./names.js";
 import { stateFrom, type PullRequestState } from "./remote.js";
 import type { Secrets } from "./vault.js";
@@ -48,7 +48,7 @@ export interface GitHubConfig {
   refresh?: () => Promise<unknown>;
   /**
    * True while the sign-in uses Catervas's own GitHub app, which everyone shares. GitHub gives that app 50 sign-in
-   * codes an hour for everyone together, so this copy of Catervas starts only a few (owner, 27 November 2026).
+   * codes an hour for everyone together, so this copy of Catervas asks for only a few (owner, 27 November 2026).
    */
   sharedApp?: () => boolean;
   /**
@@ -66,8 +66,15 @@ export interface GitHubConfig {
   fetch?: typeof fetch;
 }
 
-/** How many GitHub sign-ins this copy of Catervas starts with Catervas's own app, in any hour and in any 24 hours. */
-export const SHARED_GITHUB_SIGN_INS = { perHour: 3, perDay: 5 };
+/**
+ * How many new sign-in codes this copy of Catervas asks GitHub for with Catervas's own app, in any hour and in any 24
+ * hours: enough to connect an account for each of several clients on one day. A cancelled code that is shown again is
+ * not a new one.
+ */
+export const SHARED_GITHUB_SIGN_INS = { perHour: 10, perDay: 20 };
+
+/** A cancelled code is shown again only while the person has at least this long to type it on GitHub. */
+const CODE_TIME_LEFT_MS = 2 * 60_000;
 
 export interface SignInAttempt {
   id: string;
@@ -112,6 +119,17 @@ export interface ListedRepository {
   reason?: string;
 }
 
+/** A code that GitHub gave, which Catervas asks GitHub about until it is approved, refused or too old. */
+interface SignInCode {
+  attempt: SignInAttempt;
+  /** The workspace or agent that the sign-in was begun for, or null for the card in Settings. */
+  target: string | null;
+  clientId: string;
+  endsAt: number;
+  /** Told, after the next question to GitHub, whether the code is still not approved. */
+  asking: ((unapproved: boolean) => void)[];
+}
+
 /** Why nobody can push to a repository with this account, from what GitHub says about it, or nothing. */
 function refusalOf(repo: any, login: string): string | null {
   if (repo.archived === true) return "It is archived on GitHub, so nothing can be pushed to it.";
@@ -128,7 +146,10 @@ export interface AccountStore {
 }
 
 export class GitHub {
-  private readonly attempts = new Map<string, SignInAttempt>();
+  /** The sign-ins that a dialog shows, by the name that only that dialog has. */
+  private readonly attempts = new Map<string, SignInCode>();
+  /** Codes whose dialog was cancelled or closed. No dialog can ask about them under their old names. */
+  private spare: SignInCode[] = [];
   /** When each sign-in with Catervas's own app started, in the last 24 hours. */
   private readonly sharedStarts: number[] = [];
   /**
@@ -280,30 +301,38 @@ export class GitHub {
   }
 
   /**
-   * Count a sign-in with Catervas's own app, or refuse it when this copy of Catervas has started its share. Everyone
+   * Count a new code from Catervas's own app, or refuse it when this copy of Catervas has had its share. Everyone
    * else who uses Catervas signs in to GitHub with the same app, and GitHub's limit is for all of them together.
    */
   private countSharedStart(): void {
     const now = this.now();
     while (this.sharedStarts.length > 0 && this.sharedStarts[0]! <= now - 24 * 60 * 60_000) this.sharedStarts.shift();
     const lastHour = this.sharedStarts.filter((at) => at > now - 60 * 60_000);
-    const full =
+    const hour =
       lastHour.length >= SHARED_GITHUB_SIGN_INS.perHour
         ? { count: SHARED_GITHUB_SIGN_INS.perHour, span: "hour", from: lastHour[0]! + 60 * 60_000 }
-        : this.sharedStarts.length >= SHARED_GITHUB_SIGN_INS.perDay
-          ? { count: SHARED_GITHUB_SIGN_INS.perDay, span: "24 hours", from: this.sharedStarts[0]! + 24 * 60 * 60_000 }
-          : null;
+        : null;
+    const day =
+      this.sharedStarts.length >= SHARED_GITHUB_SIGN_INS.perDay
+        ? { count: SHARED_GITHUB_SIGN_INS.perDay, span: "24 hours", from: this.sharedStarts[0]! + 24 * 60 * 60_000 }
+        : null;
+    // With both full, the later one is told, so that the person is not refused again at the time given.
+    const full = day && (!hour || day.from >= hour.from) ? day : hour;
     if (full) {
-      throw new CatervasError(
-        429,
-        `Catervas has started ${full.count} GitHub sign-ins in the last ${full.span}, which is its limit, because GitHub allows only a few for everyone who signs in with Catervas's app. You can start another from ${new Date(full.from).toISOString().slice(11, 16)} UTC, or use an app of your own with GitHub under Settings, Your own apps.`,
+      // The dashboard says when, in the person's own time.
+      throw new TooManySignIns(
+        `Catervas started ${full.count} GitHub sign-ins in the last ${full.span}, and that is its limit. GitHub allows only a few for all people who use Catervas's app. To connect now, use an app of your own with GitHub under Settings › Accounts › Your own app.`,
+        full.from,
       );
     }
     this.sharedStarts.push(now);
   }
 
-  /** Begin a sign-in. The returned code is shown to the user; Catervas waits for GitHub in the background. */
-  async begin(): Promise<SignInAttempt> {
+  /**
+   * Begin a sign-in for a workspace or an agent, or for none. The returned code is shown to the user; Catervas waits
+   * for GitHub in the background.
+   */
+  async begin(target: string | null = null): Promise<SignInAttempt> {
     await this.config.refresh?.();
     const clientId = this.clientId();
     if (clientId === null) {
@@ -312,6 +341,8 @@ export class GitHub {
         "GitHub sign-in needs an app of your own with GitHub first. Press Connect GitHub to see the steps.",
       );
     }
+    const again = await this.showAgain(clientId, target);
+    if (again) return again;
     if (this.config.sharedApp?.()) this.countSharedStart();
     const response = await this.post(`${this.config.webUrl}/login/device/code`, {
       client_id: clientId,
@@ -337,28 +368,61 @@ export class GitHub {
       verificationUri: response.verification_uri,
       status: "waiting",
     };
-    this.attempts.set(attempt.id, attempt);
-    void this.wait(attempt, clientId, response.device_code, response.interval ?? 5, response.expires_in ?? 900);
+    const code: SignInCode = { attempt, target, clientId, endsAt: this.now() + (response.expires_in ?? 900) * 1000, asking: [] };
+    this.attempts.set(attempt.id, code);
+    void this.wait(code, response.device_code, response.interval ?? 5, response.expires_in ?? 900);
     return attempt;
+  }
+
+  /**
+   * A code that a person cancelled, for the next dialog of the same target, so that no new one is needed. Never for
+   * another target: the person can still approve the cancelled code on GitHub later, and that account must not reach a
+   * different workspace. It gets a new name, so the dialog that cancelled it can no longer ask about it. GitHub is asked
+   * first, and a code that is already approved is not shown again.
+   */
+  private async showAgain(clientId: string, target: string | null): Promise<SignInAttempt | null> {
+    for (;;) {
+      this.spare = this.spare.filter((code) => code.attempt.status === "waiting");
+      const at = this.spare.findIndex((code) => code.target === target && code.clientId === clientId && code.endsAt - this.now() >= CODE_TIME_LEFT_MS);
+      if (at < 0) return null;
+      // Taken before anything is waited for, so that two dialogs never get the same code.
+      const [code] = this.spare.splice(at, 1);
+      if (await new Promise<boolean>((answer) => code!.asking.push(answer))) {
+        code!.attempt.id = newId("gh");
+        this.attempts.set(code!.attempt.id, code!);
+        return code!.attempt;
+      }
+    }
+  }
+
+  /** The dialog that shows this sign-in was cancelled or closed. The code itself stays good at GitHub. */
+  release(id: string): void {
+    const code = this.attempts.get(id);
+    if (!code) return;
+    this.attempts.delete(id);
+    if (code.attempt.status === "waiting") this.spare.push(code);
   }
 
   attempt(id: string): SignInAttempt {
-    const attempt = this.attempts.get(id);
-    if (!attempt) throw new CatervasError(404, "That sign-in is no longer in progress.");
-    return attempt;
+    const code = this.attempts.get(id);
+    if (!code) throw new CatervasError(404, "That sign-in is no longer in progress.");
+    return code.attempt;
   }
 
   private async wait(
-    attempt: SignInAttempt,
-    clientId: string,
+    code: SignInCode,
     deviceCode: string,
     intervalSeconds: number,
     expiresInSeconds: number,
   ): Promise<void> {
+    const { attempt, clientId } = code;
     const deadline = Date.now() + expiresInSeconds * 1000;
     let interval = intervalSeconds * 1000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, interval));
+      // Only those who asked before this question is sent can learn from its answer.
+      const asking = code.asking.splice(0);
+      const tell = (unapproved: boolean) => asking.forEach((answer) => answer(unapproved));
       const response = await this.post(`${this.config.webUrl}/login/oauth/access_token`, {
         client_id: clientId,
         device_code: deviceCode,
@@ -372,13 +436,20 @@ export class GitHub {
           attempt.status = "failed";
           attempt.error = (error as Error).message;
         }
+        tell(false);
         return;
       }
-      if (response?.error === "authorization_pending") continue;
+      if (response?.error === "authorization_pending") {
+        tell(true);
+        continue;
+      }
       if (response?.error === "slow_down") {
+        // GitHub did not say whether the code is approved, so the next answer decides.
+        code.asking.push(...asking);
         interval += 5000;
         continue;
       }
+      tell(false);
       attempt.status = "failed";
       attempt.error =
         response?.error === "access_denied"
@@ -386,6 +457,7 @@ export class GitHub {
           : "The code expired before it was confirmed. Start again.";
       return;
     }
+    code.asking.splice(0).forEach((answer) => answer(false));
     attempt.status = "failed";
     attempt.error = "The code expired before it was confirmed. Start again.";
   }
