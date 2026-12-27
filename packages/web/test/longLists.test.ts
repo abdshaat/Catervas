@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceThread } from "@catervas/daemon";
-import { FIRST_CARDS, SettledView, watchNear } from "../src/Settled.js";
+import { watchNear } from "../src/nearScreen.js";
+import { FIRST_CARDS, SettledView } from "../src/Settled.js";
 import { store } from "../src/store.js";
 import { dayLabel, settledAt, settledByDay, type SettledDay } from "../src/threadsLogic.js";
 

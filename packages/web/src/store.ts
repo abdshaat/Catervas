@@ -4214,3 +4214,9 @@ export function useCatervas(): State {
   // The third argument lets a part be drawn outside a browser too, as the tests do.
   return useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
 }
+
+/** The same while `open`, and null while not: for one of many small parts that needs the state only once it is opened. */
+export function useCatervasWhile(open: boolean): State | null {
+  const read = () => (open ? store.snapshot() : null);
+  return useSyncExternalStore(store.subscribe, read, read);
+}
