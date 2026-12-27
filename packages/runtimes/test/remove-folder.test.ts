@@ -44,8 +44,13 @@ describe("the removal of a folder", () => {
   it("removes what comes into the folder before the end", async () => {
     const removed = removeFolder(at("agent"));
     const late = setInterval(() => {
-      fs.mkdirSync(at("agent", "late"), { recursive: true });
-      fs.writeFileSync(at("agent", "late", "file"), "x");
+      try {
+        fs.mkdirSync(at("agent", "late"), { recursive: true });
+        fs.writeFileSync(at("agent", "late", "file"), "x");
+      } catch (error) {
+        // The second thread can remove the new folder before the file is in it.
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
     }, 0);
     await removed;
     clearInterval(late);
