@@ -309,6 +309,8 @@ export class HttpError extends Error {
     readonly signedOut = false,
     /** What another program said, such as an installer, for a person who wants to know more. */
     readonly output: string | null = null,
+    /** When a refused GitHub sign-in can be tried again, in milliseconds. */
+    readonly retryAt: number | null = null,
   ) {
     super(message);
   }
@@ -350,7 +352,7 @@ async function callForNews<T>(method: string, route: string, body?: unknown): Pr
   const text = await response.text();
   const data = text === "" ? undefined : JSON.parse(text);
   if (!response.ok) {
-    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, typeof data?.output === "string" ? data.output : null);
+    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, typeof data?.output === "string" ? data.output : null, typeof data?.retryAt === "number" ? data.retryAt : null);
   }
   return { value: data as T, at: newsNumber(response) };
 }
@@ -3939,12 +3941,26 @@ class Store {
     await this.attemptChange(agentId, () => call("DELETE", `${base(agentId)}/skills/${name}`));
   }
 
-  /** Begin a GitHub sign-in. The returned code is shown to the user. */
-  async beginGitHubSignIn(): Promise<SignInAttempt | undefined> {
+  /**
+   * Begin a GitHub sign-in. The returned code is shown to the user. A refusal is returned too, for the sign-in card to
+   * show: a notice of the page would be behind the window that holds the card.
+   */
+  async beginGitHubSignIn(target: string | null): Promise<SignInAttempt | { refused: string; retryAt: number | null } | undefined> {
     // Where the person must register an app with GitHub first, the steps are shown, and the sign-in begins once it is saved.
     if (this.state.offers.ownApps && (this.state.ownApps === null || this.needsApp("github"))) await this.ownAppsAgain();
     if (this.needsApp("github") && !(await this.setUpApp("github"))) return undefined;
-    return this.attempt(() => call<SignInAttempt>("POST", "/api/github/sign-in"));
+    try {
+      return await call<SignInAttempt>("POST", "/api/github/sign-in", { target });
+    } catch (error) {
+      if (!isSignedOut(error)) return { refused: (error as Error).message, retryAt: error instanceof HttpError ? error.retryAt : null };
+      this.set({ phase: "signed-out" });
+      return undefined;
+    }
+  }
+
+  /** Say that nobody waits for this sign-in any more, also while the page closes. */
+  releaseGitHubSignIn(id: string): void {
+    void request(`/api/github/sign-in/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
   }
 
   /** Ask how a GitHub sign-in is going. Once it is done, the account is known everywhere. */

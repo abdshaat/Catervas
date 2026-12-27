@@ -133,6 +133,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "DELETE /api/own-apps/:provider": machine,
   "POST /api/github/sign-in": machine,
   "GET /api/github/sign-in/:id": machine,
+  "DELETE /api/github/sign-in/:id": machine,
   "DELETE /api/github/accounts/:id": machine,
   "GET /api/github/accounts/:id/installation": machine,
   "GET /api/github/accounts/:id/repositories": machine,

@@ -24,6 +24,17 @@ export class TooLittleMemory extends CatervasError {
   }
 }
 
+/** A sign-in refused because this copy of Catervas has had its share of GitHub's codes. */
+export class TooManySignIns extends CatervasError {
+  constructor(
+    message: string,
+    /** When the next one can start, in milliseconds. The dashboard words it in the person's own time. */
+    readonly retryAt: number,
+  ) {
+    super(429, message);
+  }
+}
+
 /** Whether an error says that the agent waits for a place to wake (`WAITS_TO_WAKE`). */
 export function waitsToWake(error: unknown): boolean {
   return error instanceof CatervasError && error.status === WAITS_TO_WAKE;
