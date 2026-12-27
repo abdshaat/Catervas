@@ -513,6 +513,8 @@ function accept(link: Link): (text: string) => void {
 
 function serveSockets(): net.Server {
   return net.createServer((socket) => {
+    // As at the other end (runner-client.ts): each small answer goes at once.
+    if (launch.listen.kind !== "unix") socket.setNoDelay(true);
     const link: Link = {
       send: (frame) => void writeLine(socket, frame),
       together: (work) => {

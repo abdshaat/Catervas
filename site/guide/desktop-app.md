@@ -105,4 +105,4 @@ On Windows, the app then updates itself to the same version:
 
 To update it at once, open the menu of its symbol beside the clock and choose **Update the app to…**. The app does this only when the release holds an app for Windows. On a Mac, download the newest app yourself. The Microsoft Store updates an app that came from it.
 
-Before a new version opens your data, Catervas copies it. If the Catervas of the newest app does not work on your computer, the version from before goes on with your work as it was, and the app says so. It does not try that new version again by itself. To try it again, choose **Update Catervas to…** in the menu of its symbol.
+Before a new version changes how your data is kept, Catervas copies its database. If the Catervas of the newest app does not work on your computer, the version from before goes on with your work, and the app says so. It does not try that new version again by itself. To try it again, choose **Update Catervas to…** in the menu of its symbol.

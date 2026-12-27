@@ -517,7 +517,7 @@ async function main(): Promise<void> {
   async function replace(ready: Ready): Promise<void> {
     const { index } = await asker.ask({
       title: `Update Catervas to ${ready.newer}?`,
-      text: `${ready.version ? `Catervas ${ready.version}` : "An older Catervas"} runs now. The app makes a backup, stops it, and starts the newer one with the same workspaces and agents.`,
+      text: `${ready.version ? `Catervas ${ready.version}` : "An older Catervas"} runs now. The app stops it, and starts the newer one with the same workspaces and agents.`,
       buttons: [{ label: "Update", kind: "main" }, { label: "Not now" }],
       cancel: 1,
     });

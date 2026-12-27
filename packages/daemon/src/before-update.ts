@@ -1,10 +1,12 @@
 /**
  * The copy of the data that Catervas makes before another version of it changes that data, and the way back.
  *
- * Every start compares the version that worked last on this folder with the one that starts now. So the copy is made
- * however the new version came: the Update button and `catervas update`, the desktop app, or `git pull`. A start counts as good once
+ * Every start compares the layout of the data with the one that the starting version knows. So the copy is made
+ * however the new version came: the Update button and `catervas update`, the desktop app, or `git pull`. A version that
+ * leaves the layout as it is gets no copy, because the earlier one can go on with the data as it is, and a copy of
+ * much data takes a while: 10 seconds for 3 GB (owner, 26 December 2026). A start counts as good once
  * Catervas worked for a moment (`confirmUpdate`). When it ends before that, the program that started it brings the
- * copy back and starts the earlier version again.
+ * copy back, where there is one, and starts the earlier version again.
  *
  * It holds the database and the saved keys, which are what a start can change. The agents' own folders are left out:
  * agents go on during an update, and what they did meanwhile must stay. What they said is not lost either, because
@@ -77,27 +79,37 @@ export function roomForUpdate(home: string, free: (dir: string) => number = free
 }
 
 /**
- * Copy the data before `version` opens it, when another version worked on it before or when the layout of the data has
- * steps to come. `layout` is the number of steps this version knows. Nothing else may have the database open. Answers
- * whether a good copy is there. Without room for one it goes on all the same, as a full disk must not lock a person
- * out of their work.
+ * Copy the data before `version` opens it, when its layout is another one than this version knows. `layout` is the
+ * number of steps it knows. With the same layout only the update is written down, so that it still has to prove itself.
+ * Nothing else may have the database open. Answers whether a good copy is there. Without room for one it goes on all
+ * the same, as a full disk must not lock a person out of their work.
  */
 export function keepBeforeUpdate(home: string, version: string, layout: number, options: CopyOptions = {}): boolean {
   const say = options.say ?? ((line: string) => console.error(line));
   const database = dbFile(home);
   if (!fs.existsSync(database)) return false;
   const state = read(home);
+  const before = state.waiting;
+  const worked = state.version !== undefined && { version: state.version };
   const open = new Database(database);
   try {
     const steps = open.pragma("user_version", { simple: true }) as number;
-    if (!state.waiting && state.version === version && steps >= layout) return false;
+    if (!before && state.version === version && steps >= layout) return false;
+    // A copy that is there belongs to an update that is not proven, and can be the only good one. So it is kept below.
+    // Data with more steps than this version knows is copied too: an earlier version writes to it without knowing them.
+    if (steps === layout && !(before && fs.existsSync(`${database}${COPY}`))) {
+      // An older copy goes first: brought back, it would replace the work since then.
+      for (const { copy } of files(home)) for (const file of [copy, `${copy}.new`]) fs.rmSync(file, { force: true });
+      const again = before?.to === version;
+      write(home, { ...worked, waiting: again ? { ...before, tries: before.tries + 1 } : { from: state.version ?? null, to: version, at: Date.now(), tries: 1 } });
+      return false;
+    }
     // What the journal beside the database still holds goes into it first, so that one file is the whole of it.
     open.pragma("wal_checkpoint(TRUNCATE)");
   } finally {
     open.close();
   }
 
-  const before = state.waiting;
   const copied = files(home).every(({ file, copy }) => fs.existsSync(copy) || !fs.existsSync(file));
   // The same version tries again. What is there now can be half changed, so the first copy stays the good one. Only a
   // version that writes its name here tells that nobody worked in between.
@@ -111,7 +123,6 @@ export function keepBeforeUpdate(home: string, version: string, layout: number, 
     for (const { copy } of files(home)) if (fs.existsSync(copy) && !fs.existsSync(`${copy}-first`)) fs.renameSync(copy, `${copy}-first`);
   }
   const waiting: UnprovenUpdate = { from: state.version ?? null, to: version, at: Date.now(), tries: 1 };
-  const worked = state.version !== undefined && { version: state.version };
   try {
     const problem = roomForUpdate(home, options.free);
     if (problem) throw new Error(`There is not enough room on the disk. ${problem}`);
@@ -138,6 +149,11 @@ export function keepBeforeUpdate(home: string, version: string, layout: number, 
   return true;
 }
 
+/** Whether a copy of the data from before the last update is there. */
+export function copyBeforeUpdate(home: string): boolean {
+  return fs.existsSync(`${dbFile(home)}${COPY}`);
+}
+
 /** The version that runs works. From here on its data is the person's work, and nothing brings the copy back. */
 export function confirmUpdate(home: string, version: string): void {
   const state = read(home);
@@ -156,14 +172,15 @@ export function unprovenUpdate(home: string): UnprovenUpdate | null {
 
 /**
  * Put the data back as it was before an update that did not work. Catervas must not run. Answers false when there is
- * nothing to put back: no such update waits, or it ended before its copy was whole, and so before it opened the data.
+ * nothing to put back: no such update waits, it left the layout of the data as it was, or it ended before its copy was
+ * whole, and so before it opened the data.
  */
 export function bringBack(home: string): boolean {
   const { waiting } = read(home);
   const [database] = files(home);
   if (!waiting) return false;
   const back = { ...(waiting.from !== null && { version: waiting.from }) };
-  // The database is copied last, so without its copy the new version did not come to the data.
+  // The database is copied last, so without its copy the new version did not come to the data, or it kept its layout.
   if (!fs.existsSync(database!.copy)) {
     write(home, back);
     return false;
