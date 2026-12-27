@@ -176,7 +176,10 @@ export function Chat({
     if (sessionId) void store.loadHistory(agent.id, sessionId);
   }, [agent.id, sessionId]);
   const pinned = useRef(true);
-  const { start, showEarlier } = useLatestRows(transcript.items, sessionId, () => pinned.current);
+  // A question that waits for the person is always on the page, because Waiting on you leads to it.
+  const waitsForPerson = (item: ChatItem) =>
+    (item.kind === "permission" && agent.pendingPermissions.some((each) => each.id === item.id)) || (item.kind === "questions" && agent.chatQuestions.some((each) => each.id === item.id));
+  const { start, showEarlier } = useLatestRows(transcript.items, sessionId, () => pinned.current, waitsForPerson);
   const loadEarlier = () => {
     if (start > 0) showEarlier();
     else if (sessionId && held?.more && !held.loading) void store.loadEarlier(agent.id, sessionId);
@@ -217,18 +220,18 @@ export function Chat({
     return () => keep.disconnect();
   }, [sessionId]);
   /** What the list looked like after it was last drawn, to tell what a new drawing added and where. */
-  const drawn = useRef<{ sessionId: string | null; first: number | undefined; height: number; top: number; lastUser?: number }>({
+  const drawn = useRef<{ sessionId: string | null; row: HTMLElement | null; rowTop: number; top: number; lastUser?: number }>({
     sessionId: null,
-    first: undefined,
-    height: 0,
+    row: null,
+    rowTop: 0,
     top: 0,
   });
+  const rows = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
     const before = drawn.current;
-    const first = transcript.items[start]?.key;
     // A conversation that has just been opened starts at its newest message, and so does
     // the person's own message: what they send is always shown, even if they had scrolled up.
     const last = transcript.items[transcript.items.length - 1];
@@ -240,14 +243,17 @@ export function Chat({
     if (pinned.current) {
       // Follow new output only while the reader is already at the bottom.
       element.scrollTop = element.scrollHeight;
-    } else if (before.sessionId === sessionId && before.first !== undefined && first !== before.first) {
-      // Earlier turns were put above. Keep the message the reader was looking at where it was.
-      element.scrollTop += element.scrollHeight - before.height;
+    } else if (before.sessionId === sessionId && before.row?.isConnected) {
+      // Earlier rows were put above. Keep the message the reader was looking at where it was. The row that was the first
+      // one tells how far it moved, because the list also grows at its end.
+      const moved = before.row.offsetTop - before.rowTop;
+      if (moved !== 0) element.scrollTop += moved;
     }
+    const row = rows.current?.firstElementChild as HTMLElement | null;
     drawn.current = {
       sessionId,
-      first,
-      height: element.scrollHeight,
+      row,
+      rowTop: row?.offsetTop ?? 0,
       top: element.scrollTop,
       lastUser: last?.kind === "user" ? last.key : drawn.current.lastUser,
     };
@@ -297,8 +303,6 @@ export function Chat({
             const element = event.currentTarget;
             pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
             if (away === pinned.current) setAway(!pinned.current);
-            // A step that the reader opened made its row higher since the last drawing.
-            drawn.current.height = element.scrollHeight;
             // Going up, near the top of what is held, brings in the turns before it.
             if (element.scrollTop < drawn.current.top && element.scrollTop < EARLIER_WITHIN_PX) loadEarlier();
             drawn.current.top = element.scrollTop;
@@ -320,7 +324,7 @@ export function Chat({
           )}
           {/* Each message rises into place as it arrives (styles.css). */}
           {/* A live log: a screen reader reads out what is added, such as a reply or a question. */}
-          <div role="log" aria-label={`Conversation with ${agent.name}`} className="stream mx-auto flex max-w-3xl flex-col gap-3 py-1">
+          <div ref={rows} role="log" aria-label={`Conversation with ${agent.name}`} className="stream mx-auto flex max-w-3xl flex-col gap-3 py-1">
             {sessionId && store.isLocal(sessionId) && (failed ? (
               <div className="flex items-center gap-2 text-[13px] text-ink-2" role="alert">
                 Catervas cannot open this thread. Your draft stays here.

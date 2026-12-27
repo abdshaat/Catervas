@@ -15,7 +15,7 @@ const SCREEN_PX = 600;
 const steps = (from: number, to: number): StoredEvent[] =>
   Array.from({ length: to - from }, (_, at) => ({ seq: from + at, sessionId: "s1", ts: 0, event: { type: "tool.call", id: `t${from + at}`, name: `step-${from + at}.`, kind: "execute", input: {} } as AgentEvent }));
 
-const agent = { id: "ag_1", name: "alice", state: "running", retired: { why: "Old." } } as never;
+const agent = { id: "ag_1", name: "alice", state: "running", retired: { why: "Old." }, pendingPermissions: [] as { id: string }[], chatQuestions: [] };
 let page: TinyDocument;
 let win: TinyNode;
 let place: TinyNode;
@@ -34,12 +34,15 @@ const drawn = () => [numberOf(rows()[0]!), numberOf(rows().at(-1)!), rows().leng
 const scroller = () => log().parentNode as TinyNode & { scrollTop: number; scrollHeight: number };
 /** The step at the upper edge of the screen. */
 const atTop = () => numberOf(rows()[Math.floor(scroller().scrollTop / ROW_PX)]!);
+const scroll = () => {
+  const element = scroller();
+  const props = Object.entries(element).find(([name]) => name.startsWith("__reactProps"))![1] as { onScroll: (event: unknown) => void };
+  props.onScroll({ currentTarget: element });
+};
 const scrollTo = (top: number) =>
   act(async () => {
-    const element = scroller();
-    element.scrollTop = top;
-    const props = Object.entries(element).find(([name]) => name.startsWith("__reactProps"))![1] as { onScroll: (event: unknown) => void };
-    props.onScroll({ currentTarget: element });
+    scroller().scrollTop = top;
+    scroll();
   });
 const earlierButton = () => place.all((node) => node.nodeName === "BUTTON" && node.textContent === "Show earlier messages")[0];
 
@@ -51,8 +54,11 @@ beforeEach(async () => {
   const make = page.createElement.bind(page);
   page.createElement = (name) => {
     let top = 0;
-    const element = make(name);
+    const element: TinyNode = make(name);
     return Object.defineProperties(element, {
+      firstElementChild: { get: () => element.childNodes[0] ?? null },
+      isConnected: { get: () => page.contains(element) },
+      offsetTop: { get: () => rows().indexOf(element) * ROW_PX },
       clientHeight: { get: () => SCREEN_PX },
       scrollHeight: { get: () => rows().length * ROW_PX + openedPx },
       scrollTop: { get: () => top, set: (next: number) => (top = Math.max(0, Math.min(next, rows().length * ROW_PX + openedPx - SCREEN_PX))) },
@@ -68,6 +74,7 @@ beforeEach(async () => {
   vi.spyOn(store, "subscribe").mockImplementation(() => () => {});
   more = false;
   openedPx = 0;
+  agent.pendingPermissions = [];
   let state = store.snapshot();
   vi.spyOn(store, "snapshot").mockImplementation(() => state);
   const { createRoot } = await import("react-dom/client");
@@ -76,7 +83,7 @@ beforeEach(async () => {
   const root = createRoot(place as never);
   showNow = (events, sessionId = "s1") => {
     state = { ...state, history: { [historyKey("ag_1", sessionId)]: { loading: false, more, oldest: 1 } as never } };
-    root.render(createElement(Chat, { agent, sessions: [], sessionId, events: events.map((event) => ({ ...event, sessionId })), embedded: true }));
+    root.render(createElement(Chat, { agent: { ...agent } as never, sessions: [], sessionId, events: events.map((event) => ({ ...event, sessionId })), embedded: true }));
   };
   show = (events, sessionId) => act(async () => showNow(events, sessionId));
   close = () => act(async () => root.unmount());
@@ -116,6 +123,28 @@ describe("a reply with thousands of steps", () => {
     await scrollTo(150);
     expect(drawn()).toEqual([4600, 4999, 400]);
     expect(atTop()).toBe(4805);
+  });
+
+  it("keeps the reader's place also when new steps arrive in the same moment as the older rows", async () => {
+    await show(steps(0, 5000));
+    await act(async () => {
+      scroller().scrollTop = 150;
+      scroll();
+      showNow(steps(0, 5005));
+    });
+    expect(drawn()).toEqual([4600, 5004, 405]);
+    expect(atTop()).toBe(4805);
+  });
+
+  it("draws the question that waits for the person, however far up it is", async () => {
+    const ask = { type: "permission.request", id: "p1", tool: "rm", options: [{ id: "yes", label: "Yes", kind: "allow_once" }] } as AgentEvent;
+    const events = steps(0, 5000).map((each) => (each.seq === 4500 ? { ...each, event: ask } : each));
+    await show(events);
+    expect(drawn()[0]).toBe(4800);
+    agent.pendingPermissions = [{ id: "p1" }];
+    await show(events, "s2");
+    expect(drawn()).toEqual([4501, 4999, 499]);
+    expect(place.all((node) => node.attributes.get("data-question") === "p1")).toHaveLength(1);
   });
 
   it("draws more rows when the reader presses the button", async () => {
@@ -186,6 +215,7 @@ describe("a reply with thousands of steps", () => {
   it.each<[string, string, Record<string, unknown>]>([
     ["prints", "beforeprint", {}],
     ["looks for words with Ctrl+F", "keydown", { key: "f", ctrlKey: true }],
+    ["selects everything with Ctrl+A", "keydown", { key: "a", ctrlKey: true }],
   ])("draws every row at once when the person %s, and keeps their place", async (_, name, event) => {
     await show(steps(0, 1000));
     await scrollTo(3000);
@@ -196,5 +226,14 @@ describe("a reply with thousands of steps", () => {
     expect(atTop()).toBe(900);
     expect(earlierButton()).toBeUndefined();
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    // The next thread opens at its newest rows again.
+    await show(steps(0, 1000), "s2");
+    expect(drawn()).toEqual([800, 999, 200]);
+  });
+
+  it("stays as it is when the person selects the words in the message box", async () => {
+    await show(steps(0, 1000));
+    win.tell("keydown", { key: "a", ctrlKey: true, target: { closest: () => ({}) } });
+    expect(rows()).toHaveLength(200);
   });
 });

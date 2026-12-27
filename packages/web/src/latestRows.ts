@@ -17,11 +17,11 @@ const MOST_ROWS = 400;
 const above = (at: number): number => (at - ROWS_AT_ONCE > TOO_FEW ? at - ROWS_AT_ONCE : 0);
 
 /**
- * Which rows of `items` to draw: those from `start` on. `following` says whether the reader is at the newest row, where
+ * Which rows of `items` to draw: those from `start` on, and always the ones that `waits` names. `following` says whether the reader is at the newest row, where
  * the oldest rows can go without a sign of it. A reader who went up keeps every row that they have.
  */
-export function useLatestRows(items: readonly { key: number }[], threadId: string | null, following: () => boolean): { start: number; showEarlier: () => void } {
-  const whole = useWholePage();
+export function useLatestRows<Row extends { key: number }>(items: readonly Row[], threadId: string | null, following: () => boolean, waits: (row: Row) => boolean): { start: number; showEarlier: () => void } {
+  const whole = useWholePage(threadId);
   const [, drawAgain] = useState(0);
   /** The first row drawn and the first row held at the last drawing, by key, because rows come above them too. */
   const last = useRef<{ threadId: string | null; from: number | undefined; held: number | undefined }>({ threadId: null, from: undefined, held: undefined });
@@ -37,6 +37,10 @@ export function useLatestRows(items: readonly { key: number }[], threadId: strin
     // Everything was drawn, and an earlier part of the conversation came above it.
     if (from === held) start = above(start);
     if (items.length - start > MOST_ROWS && following()) start = items.length - ROWS_AT_ONCE;
+  }
+  if (start > 0) {
+    const waiting = items.findIndex(waits);
+    if (waiting !== -1) start = Math.min(start, waiting);
   }
   last.current = { threadId, from: items[start]?.key, held: items[0]?.key };
 
