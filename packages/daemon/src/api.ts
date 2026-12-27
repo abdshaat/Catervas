@@ -665,6 +665,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get<{ Params: Params }>("/api/github/sign-in/:id", async (request) =>
     github.attempt(request.params.id),
   );
+  routes.delete<{ Params: Params }>("/api/github/sign-in/:id", async (request, reply) => {
+    github.release(request.params.id);
+    return reply.code(204).send();
+  });
   routes.delete<{ Params: Params }>("/api/github/accounts/:id", async (request, reply) => {
     manager.removeGitHubAccount(request.params.id);
     return reply.code(204).send();

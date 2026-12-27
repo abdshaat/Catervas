@@ -61,7 +61,7 @@ import { Button, buttonClass, ConfirmButton, FIELD, ROW, rowTone, useHarnessName
  * Whatever holds a GitHub account and skills: one agent, or a group
  * of agents that share them. The same controls serve both.
  */
-export type Holder = Pick<AgentView, "id" | "skills" | "github"> & {
+export type Holder = Pick<AgentView, "id" | "name" | "skills" | "github"> & {
   /** For an agent: the repositories in its workspace. A group has none. */
   repositories?: string[];
   /** For an agent in a group: the group, and what the agent has from it. */
@@ -595,7 +595,12 @@ function TerminalSetup({ agent }: { agent: AgentView }) {
   );
 }
 
-export function GitHubSection({ agent, github, autoStart = false }: { agent: Holder; github: State["github"]; autoStart?: boolean }) {
+export function GitHubSection(props: { agent: Holder; github: State["github"]; autoStart?: boolean }) {
+  // One card for each agent or workspace: a sign-in that was begun for one is never given to another.
+  return <GitHubAccountOf key={props.agent.id} {...props} />;
+}
+
+function GitHubAccountOf({ agent, github, autoStart = false }: { agent: Holder; github: State["github"]; autoStart?: boolean }) {
   const { groups } = useCatervas();
   const [repos, setRepos] = useState<{ fullName: string }[] | null>(null);
   const [cloning, setCloning] = useState(false);
@@ -607,7 +612,7 @@ export function GitHubSection({ agent, github, autoStart = false }: { agent: Hol
   const { panel, begin, chooseAccount } = useGitHubSignIn(account => {
     if (account.id === accountId) setRenewed(count => count + 1);
     else void store.actAs(agent.id, account.id);
-  }, autoStart);
+  }, autoStart, `${agent.repositories === undefined ? "the workspace" : "the agent"} “${agent.name}”`);
 
   useEffect(() => {
     setRepos(null);

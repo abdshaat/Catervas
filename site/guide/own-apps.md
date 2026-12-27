@@ -26,9 +26,9 @@ Microsoft, Google and GitHub limit how often an app can call them. Everyone who 
 | --- | --- | --- |
 | Outlook email | 300 calls, at most 2 at once | 20,000 calls |
 | Gmail | 120 calls, at most 4 at once | 5,000 calls |
-| GitHub sign-ins with Catervas's app | 3 in any hour | 5 |
+| GitHub sign-in codes with Catervas's app | 10 in any hour | 20 |
 
-When Catervas uses all the calls for the minute, it waits its turn for up to 45 seconds. Then it continues. If the wait is longer than that, Catervas says how many seconds to wait. When Catervas uses all the calls for the day, the agent says so, and says when it can call again. In both cases, Catervas keeps your sign-ins. GitHub sign-ins with an app of your own have no limit.
+When Catervas uses all the calls for the minute, it waits its turn for up to 45 seconds. Then it continues. If the wait is longer than that, Catervas says how many seconds to wait. When Catervas uses all the calls for the day, the agent says so, and says when it can call again. In both cases, Catervas keeps your sign-ins. If you cancel a GitHub sign-in, the next sign-in shows the same code again, and it does not count. GitHub sign-ins with an app of your own have no limit.
 
 ## Using an app of your own instead
 
