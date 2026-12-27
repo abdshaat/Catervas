@@ -134,6 +134,26 @@ describe.runIf(LINUX)("the tools that Catervas is built with", () => {
   });
 });
 
+describe.runIf(LINUX)("a build in the second folder of an update", () => {
+  const beside = () => {
+    const result = spawnSync("/bin/bash", [path.join(dir, "scripts", "build.sh"), "--beside"], { env: { PATH: bin, HOME: dir }, encoding: "utf8", input: "" });
+    const log = path.join(dir, "pnpm.log");
+    return { code: result.status, said: `${result.stdout}${result.stderr}`, pnpm: fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [] };
+  };
+
+  it("never asks for the tools, because the build in Catervas's own folder does that only when it needs them", () => {
+    const { code, said, pnpm } = beside();
+    expect(code).toBe(0);
+    expect(said).toBe("");
+    expect(pnpm).toEqual(["install", "clean", "build"]);
+  });
+
+  it("ends without advice when it fails, because Catervas goes on in its own folder", () => {
+    fs.writeFileSync(path.join(dir, "refuse"), "");
+    expect(beside()).toEqual({ code: 1, said: "", pnpm: ["install"] });
+  });
+});
+
 describe.runIf(LINUX)("a build that an update made in a second folder", () => {
   const PARTS = ["runner/dist/runner.bundle.cjs", "cli/dist/main.js", "daemon/dist/main.js", "web/dist/index.html"];
   let second: string;

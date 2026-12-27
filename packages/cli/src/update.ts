@@ -62,37 +62,68 @@ function git(root: string, args: string[]): Promise<{ ok: boolean; out: string }
 
 /** The folder in which a release is built while Catervas runs: beside its own, so that it is on the same disk. */
 export const secondFolder = (root: string): string => path.join(path.dirname(root), `.${path.basename(root)}-update`);
+/** The release itself is one level deeper, beside the mark that tells that Catervas made the folder. */
+export const secondBuild = (root: string): string => path.join(secondFolder(root), "build");
+const MARK = "made-by-the-update-of-catervas";
 
-/** Take the second folder away. One that git did not make for this copy is the person's own, and stays. */
+/** Where the second folder gets its mark, and loses it, so that it is never beside Catervas without one. */
+async function aside(root: string): Promise<string> {
+  const { ok, out } = await git(root, ["rev-parse", "--absolute-git-dir"]);
+  if (!ok) throw new Error(out);
+  const folder = path.join(out, "catervas-update");
+  fs.rmSync(folder, { recursive: true, force: true });
+  return folder;
+}
+
+/**
+ * Take the second folder away, also what is left of one after an update that was ended in the middle. A folder without
+ * the mark is the person's own, and stays. What cannot be deleted now is deleted by the next update.
+ */
 async function removeSecond(root: string): Promise<void> {
-  await git(root, ["worktree", "remove", "--force", secondFolder(root)]);
-  await git(root, ["worktree", "prune"]);
+  const second = secondFolder(root);
+  try {
+    if (!fs.lstatSync(second, { throwIfNoEntry: false })?.isDirectory() || !fs.existsSync(path.join(second, MARK))) return;
+    await fs.promises.rm(secondBuild(root), { recursive: true, force: true, maxRetries: 3 });
+    // Git forgets this one only. Twice, because git locks a work tree while it makes it.
+    await git(root, ["worktree", "remove", "--force", "--force", secondBuild(root)]);
+    if (fs.readdirSync(second).length > 1) return;
+    const folder = await aside(root);
+    fs.renameSync(second, folder);
+    fs.rmSync(folder, { recursive: true });
+  } catch {
+    // The mark is still there, so the next update tries again.
+  }
 }
 
 /** Build a release in the second folder. False when that did not work, and then nothing is left of it. */
 async function prepare(root: string, tag: string, run: NonNullable<UpdateSteps["run"]>): Promise<boolean> {
-  const second = secondFolder(root);
   await removeSecond(root);
-  if (fs.existsSync(second)) return false;
+  try {
+    if (fs.lstatSync(secondFolder(root), { throwIfNoEntry: false })) return false;
+    const folder = await aside(root);
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, MARK), "Catervas made this folder for an update, and deletes it.\n");
+    fs.renameSync(folder, secondFolder(root));
+  } catch {
+    return false;
+  }
   // At a low priority, because the person and the agents work meanwhile.
-  const built = (await git(root, ["worktree", "add", "--quiet", "--detach", second, tag])).ok && (await run("nice", ["-n", "10", "bash", "scripts/build.sh"], second)) === 0;
+  const built = (await git(root, ["worktree", "add", "--quiet", "--detach", secondBuild(root), tag])).ok && (await run("nice", ["-n", "10", "bash", "scripts/build.sh", "--beside"], secondBuild(root))) === 0;
   if (!built) await removeSecond(root);
   return built;
 }
 
 /** Install the newest release. True when Catervas is up to date at the end, false when something stopped it. */
 export async function update(steps: UpdateSteps): Promise<boolean> {
-  const second = { ready: false };
   try {
-    return await installNewest(steps, second);
+    return await installNewest(steps);
   } finally {
-    // Only now, because it takes a moment in which Catervas could run already.
-    if (second.ready) await removeSecond(steps.install!.root);
+    // Only now, because it takes a moment in which Catervas could run already. Also what an earlier update left goes.
+    if (steps.install?.kind === "clone") await removeSecond(steps.install.root);
   }
 }
 
-/** `second` tells whether the second folder holds a build of the release. */
-async function installNewest(steps: UpdateSteps, second: { ready: boolean }): Promise<boolean> {
+async function installNewest(steps: UpdateSteps): Promise<boolean> {
   const { install, say } = steps;
   const run = steps.run ?? shown;
   if (!install) {
@@ -127,6 +158,8 @@ async function installNewest(steps: UpdateSteps, second: { ready: boolean }): Pr
   let before = "";
   /** Whether the dashboard was told that the release is installed now. */
   let told = false;
+  /** Whether the second folder holds a build of the release. */
+  let prepared = false;
   if (install.kind === "clone") {
     const tag = `v${release.version}`;
     const changed = await git(install.root, ["status", "--porcelain", "--untracked-files=no"]);
@@ -153,8 +186,14 @@ async function installNewest(steps: UpdateSteps, second: { ready: boolean }): Pr
       say(`Catervas ${release.version} is built in a second folder first. Catervas runs meanwhile, and you can go on with your work.`);
       steps.onPhase?.("installing", release.version);
       told = true;
-      second.ready = await prepare(install.root, tag, run);
-      if (!second.ready) say(`\nThe second folder did not work, so Catervas stops now and is built in its own folder.\n`);
+      prepared = await prepare(install.root, tag, run);
+      if (!prepared) say(`\nThe second folder did not work, so Catervas stops now and is built in its own folder.\n`);
+      else if (steps.room?.()) {
+        // The copy of the data needs the room that the second folder takes.
+        await removeSecond(install.root);
+        prepared = false;
+        say(`\nThe disk has too little room for the second folder, so Catervas stops now and is built in its own folder.\n`);
+      }
     }
     const moved = await git(install.root, ["merge", "--ff-only", "--quiet", tag]);
     if (!moved.ok) {
@@ -181,6 +220,7 @@ async function installNewest(steps: UpdateSteps, second: { ready: boolean }): Pr
   const goBack = async (why: string): Promise<false> => {
     steps.onPhase?.("returning", install.version);
     say(`\n${why} Catervas goes back to ${install.version}.\n`);
+    await removeSecond(install.root);
     const back = await git(install.root, ["reset", "--hard", "--quiet", before]);
     const ready = back.ok && (await build()) === 0;
     if (ready && !wasRunning) say(`${why} Catervas ${install.version} is here again, and your work is as it was. Start it with: ${startWords}`);
@@ -190,12 +230,18 @@ async function installNewest(steps: UpdateSteps, second: { ready: boolean }): Pr
   };
 
   if (!told) steps.onPhase?.("installing", release.version);
-  const move = second.ready ? ["--prepared", secondFolder(install.root)] : [];
+  const move = prepared ? ["--prepared", secondBuild(install.root)] : [];
   const built = install.kind === "clone" ? await build(move) : await run("npm", ["install", "-g", release.packageUrl!], install.root);
   if (built !== 0) {
     if (install.kind === "clone") return goBack(`Catervas could not install ${release.version} on this computer.`);
     say(`\nThe update to ${release.version} did not finish, and Catervas is stopped. Read the lines above for the reason, then run: catervas update`);
     return false;
+  }
+  if (install.kind === "clone" && steps.room?.()) {
+    // The new version copies the data when it starts, and without room it would start without a copy.
+    await removeSecond(install.root);
+    const missing = steps.room();
+    if (missing) return goBack(`There is not enough room on the disk for the copy of your data. ${missing}`);
   }
   say(`\nCatervas ${release.version} is installed.`);
   if (!wasRunning) {

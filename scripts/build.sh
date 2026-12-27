@@ -2,15 +2,19 @@
 # Builds Catervas in this folder: installs or updates dependencies and rebuilds the whole project
 # from scratch. scripts/start.sh runs it before it starts Catervas, and `catervas update` runs it
 # after it fetched a new release. With `--prepared <folder>` it takes the build of the same release from
-# that folder, where `catervas update` made it while Catervas still ran.
+# that folder, where `catervas update` made it while Catervas still ran. `--beside` makes that build: it asks and
+# advises nothing, because the update goes on in Catervas's own folder when it fails.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 source scripts/build-tools.sh
+beside=""
+if [ "${1:-}" = --beside ]; then beside=yes; fi
 
 # The last words of a build that failed, under the output of the program that failed.
 not_finished() {
+  if [ -n "$beside" ]; then exit 1; fi
   {
     echo
     echo "Catervas could not $1. The lines above say where it stopped."
@@ -65,10 +69,10 @@ if ! command -v pnpm >/dev/null 2>&1; then
 fi
 
 # A copy that is installed already seldom builds these parts again, so it is asked only when the installation fails.
-if [ ! -d node_modules ]; then need_tools; fi
+if [ -z "$beside" ] && [ ! -d node_modules ]; then need_tools; fi
 
 if [ "${1:-}" != --build-only ] && ! pnpm install --frozen-lockfile; then
-  if [ -n "$(missing_tools)" ]; then
+  if [ -z "$beside" ] && [ -n "$(missing_tools)" ]; then
     need_tools
     pnpm install --frozen-lockfile || not_finished "install its parts"
   else
