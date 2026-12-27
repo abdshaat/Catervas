@@ -2,6 +2,7 @@ import { ArrowUpRight, Brain, FileDown, FilePlus, FileType, FolderInput, LayoutG
 import { itemIsPinned } from "./pins";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
+import { UNNAMED } from "./newPage";
 import { PageMark } from "./PageMark";
 import { MovePageDialog } from "./MovePage";
 import { store, useCatervas } from "./store";
@@ -78,9 +79,6 @@ export function NameForm({
 }
 
 // ---- A page's menu ---------------------------------------
-
-/** The name of a page made with "New page inside", ready for the person to rename. */
-const NEW_PAGE_NAME = "New page";
 
 /**
  * The "⋯" of an artifact, on its row and card in the Artifacts place and at the top of an open page: open it, rename
@@ -162,7 +160,7 @@ export function ItemMenu({
               </MenuItem>
               <MenuItem icon={<FilePlus size={14} />} onSelect={() => {
                 close(false);
-                void store.createItem(groupId, "page", NEW_PAGE_NAME, item.id);
+                void store.createItem(groupId, "page", UNNAMED, item.id);
               }}>
                 New page inside
               </MenuItem>

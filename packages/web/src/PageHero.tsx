@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { PageEmoji } from "./EmojiChooser";
+import { cursorToEnd, newPage, UNNAMED } from "./newPage";
 import { store } from "./store";
 import type { WorkspaceItemSummary } from "./workspaceItems";
 
@@ -13,15 +14,18 @@ import type { WorkspaceItemSummary } from "./workspaceItems";
 export function PageHero({
   page,
   readOnly,
+  onEnter,
 }: {
   page: WorkspaceItemSummary;
   /** An earlier version, or a page in the Deleted list: the title and emoji cannot be changed. */
   readOnly: boolean;
+  /** Enter in the title: move to the start of the page's text. */
+  onEnter?: () => void;
 }) {
   return (
     <div className="group/hero catervas-page-hero">
       <div className="flex min-h-7 items-end">{readOnly ? <StillEmoji page={page} /> : <PageEmoji page={page} hero />}</div>
-      <PageTitle page={page} readOnly={readOnly} />
+      <PageTitle page={page} readOnly={readOnly} onEnter={onEnter} />
     </div>
   );
 }
@@ -38,26 +42,46 @@ function StillEmoji({ page }: { page: WorkspaceItemSummary }) {
 
 /**
  * The page's name as its title. Typing on it renames the page when the person presses Enter or leaves it, as in
- * Notion. An empty name is not allowed, so leaving it empty puts the old name back; Escape does too.
+ * Notion. An empty name is not allowed, so leaving it empty puts the old name back; Escape does too. A page with no
+ * name yet has an empty title, with "Untitled" as its placeholder.
  */
-export function PageTitle({ page, readOnly }: { page: WorkspaceItemSummary; readOnly: boolean }) {
+export function PageTitle({ page, readOnly, onEnter }: { page: WorkspaceItemSummary; readOnly: boolean; onEnter?: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
+  const show = (words: string) => {
+    const element = title.current;
+    if (!element) return;
+    element.textContent = words;
+    mark(element);
+  };
+  const shown = page.name === UNNAMED ? "" : page.name;
   // The words are set here rather than drawn by React, because the person types into the same element. A new name
   // arriving from elsewhere, such as an agent, is shown unless the person is typing on the title.
   useLayoutEffect(() => {
     const element = title.current;
-    if (element && document.activeElement !== element && element.textContent !== page.name) element.textContent = page.name;
-  }, [page.name]);
+    if (element && document.activeElement !== element) show(shown);
+  }, [shown]);
+
+  // The person just made this page: show what they typed while it was made, and give the title the cursor.
+  useLayoutEffect(() => {
+    const element = title.current;
+    const start = readOnly ? undefined : newPage(page.id);
+    if (!element || !start) return;
+    show(start.title);
+    if (start.at === "title") cursorToEnd(element);
+    else if (start.title.trim() !== "") finish();
+    // Once for each page: the editor takes the entry over when it shows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page.id]);
 
   const finish = () => {
     const element = title.current;
     if (!element) return;
     const name = (element.textContent ?? "").replace(/\s+/g, " ").trim();
     if (name === "" || name === page.name) {
-      element.textContent = page.name;
+      show(shown);
       return;
     }
-    element.textContent = name;
+    show(name);
     void store.renameItem(page.id, name);
   };
 
@@ -69,13 +93,15 @@ export function PageTitle({ page, readOnly }: { page: WorkspaceItemSummary; read
       contentEditable={readOnly ? false : "plaintext-only"}
       suppressContentEditableWarning
       spellCheck={false}
+      onInput={() => title.current && mark(title.current)}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
           event.preventDefault();
           title.current?.blur();
+          onEnter?.();
         }
         if (event.key === "Escape") {
-          if (title.current) title.current.textContent = page.name;
+          show(shown);
           title.current?.blur();
         }
       }}
@@ -85,4 +111,10 @@ export function PageTitle({ page, readOnly }: { page: WorkspaceItemSummary; read
         : "catervas-page-title mt-2 rounded-sm break-words outline-none focus-visible:bg-hover"}
     />
   );
+}
+
+/** An empty title shows the placeholder "Untitled". */
+function mark(element: HTMLElement) {
+  if (element.textContent === "") element.setAttribute("data-empty", "");
+  else element.removeAttribute("data-empty");
 }

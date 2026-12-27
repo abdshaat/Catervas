@@ -369,6 +369,9 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
 
   const run = (entry: Entry | undefined) => {
     if (!entry) return;
+    // While this dialog is open, the browser lets nothing behind it take the cursor, so it is closed before a new
+    // page draws and takes it (27 December 2026: the first words typed into a new page were sometimes lost).
+    if (entry.makesNew) dialog.current?.close();
     onClose();
     entry.run();
   };
