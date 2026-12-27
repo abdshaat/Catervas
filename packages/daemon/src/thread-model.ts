@@ -30,3 +30,15 @@ export function startingModel(program: string, choices: readonly { value: string
   return choices.find(item => item.value === "claude-opus-5-6")?.value
     ?? choices.find(item => item.value === "opus" && /\bOpus 5\.6\b/i.test(item.name))?.value;
 }
+
+// The effort list can change when the program confirms the model.
+export function startingEffort(
+  program: string,
+  model: string | undefined,
+  levels: readonly { value: string }[],
+  explicit?: string,
+): string | undefined {
+  const astra = program === "codex" && model?.endsWith("-astra");
+  const wanted = explicit ?? (astra ? "persistent" : undefined);
+  return levels.find(level => level.value === wanted)?.value;
+}
