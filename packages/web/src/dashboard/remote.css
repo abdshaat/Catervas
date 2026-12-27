@@ -1328,6 +1328,10 @@ html[data-keyboard] .desk {
   overflow-wrap: anywhere;
 }
 .d-ask-head strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   font-weight: 500;
   line-height: 22px;
 }
@@ -1442,8 +1446,23 @@ html[data-keyboard] .desk {
 .d-choice input[type="checkbox"] {
   border-radius: 6px;
 }
-.d-choice input:checked {
+.d-choice input[type="radio"]:checked {
   border: 6px solid var(--color-ink);
+}
+.d-choice input[type="checkbox"]:checked {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: var(--color-ink);
+}
+.d-choice input[type="checkbox"]:checked::after {
+  content: "";
+  width: 6px;
+  height: 11px;
+  margin-top: -3px;
+  border: solid var(--color-raised);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 .d-question textarea,
 .d-rename input {
