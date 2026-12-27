@@ -6,6 +6,7 @@ import {
   X,
   Menu as MenuIcon,
 } from "lucide-react";
+import { NewPageStart } from "./NewPageStart";
 import { JoiningNotice } from "./JoiningNotice";
 import { UpdateNotice } from "./UpdateNotice";
 import { updateRuns } from "./updateNoticeLogic";
@@ -297,6 +298,7 @@ export function App() {
             <p role="status" className="text-[13px] text-ink-2">
               {state.selectedItem.itemId.startsWith("opening-sheet-") ? "Opening the sheet…" : "Opening the page…"}
             </p>
+            {state.selectedItem.itemId.startsWith("opening-page-") && <NewPageStart key={state.selectedItem.itemId} id={state.selectedItem.itemId} />}
           </main>
         ) : state.page === "item" && itemGroup && item ? (
           <ItemPage group={itemGroup} item={item} onBack={() => setNarrow("list")} />
