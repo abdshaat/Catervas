@@ -108,6 +108,7 @@ import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
 import type { GitHub } from "./github.js";
 import { fewAtOnce } from "./asker.js";
 import { afterCommand, pullRequestsIn, pullsOf, RemoteCommands, samePull, type PullRequestMark } from "./remote.js";
+import { RepositoryFolders } from "./repository-folders.js";
 import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
 import { KeptOverviews } from "./kept-overviews.js";
@@ -574,6 +575,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly toStart: string[] = [];
   private readonly live = new Map<string, Live>();
   private readonly locks = new Map<string, Promise<unknown>>();
+  private readonly repositoryFolders = new RepositoryFolders();
   /** Conversations being picked up again right now, so that two messages do not both try. */
   private readonly resuming = new Map<string, Promise<SessionRecord>>();
   private readonly overviews: KeptOverviews;
@@ -6439,15 +6441,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** The folders in an agent's workspace that are git repositories. */
   private repositories(agentId: string): string[] {
-    const workspace = agentPaths(agentId, this.catervasHome).workspace;
-    try {
-      return fs
-        .readdirSync(workspace)
-        .filter((entry) => fs.existsSync(path.join(workspace, entry, ".git")))
-        .sort();
-    } catch {
-      return [];
-    }
+    return this.repositoryFolders.in(agentPaths(agentId, this.catervasHome).workspace);
   }
 
   /** What waits on the person while the agent is not running: the questions of a job's run, and the drafts of its chats. */
