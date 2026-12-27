@@ -60,4 +60,4 @@ Warning: Do not treat an agent in local mode as sealed. It runs under your user 
 
 ## Next step
 
-[Install Catervas](/guide/getting-started). The first time takes about 20 minutes.
+[Install Catervas](/guide/getting-started). The installation takes a few minutes.
