@@ -35,6 +35,7 @@ import { threadEvents } from "./arrivedEvents";
 import { historyKey } from "./history";
 import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
+import { firstMessage, keepFirstMessage } from "./firstMessage";
 import { store, useCatervas } from "./store";
 import { canWrite } from "./agentState";
 import { clock, HOLD_MS, insertSpoken, isShortcut, keepToldWhereVoiceGoes, SHORTCUT, toldWhereVoiceGoes, WHERE_VOICE_GOES } from "./voice";
@@ -512,8 +513,8 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
   }
   // A stopped agent needs no Start first: the first message wakes it up (owner, 21 December 2026).
   const asleep = agent.state !== "running";
-  // The box is not there without a model, so a message written before, on the start page for example, looked lost.
-  const waits = needsModel ? readChatDraft(chatDraftKey(agent.id, null)) : null;
+  // The box is not there without a model, so the message that the person sent from the start page shows here.
+  const waits = needsModel ? firstMessage(agent.id) : null;
   return (
     <div className="fade-in flex flex-col items-center px-4 pt-[12vh] pb-6 text-center">
       <Seal agent={agent} size={64} alive={!asleep} />
@@ -521,7 +522,7 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
       <p className="mt-1 max-w-sm text-[13px] text-ink-2">
         {needsModel
           ? waits !== null
-            ? "First connect it to a model below. Your message waits:"
+            ? "First connect it to a model below. Your message waits and then goes by itself:"
             : "First connect it to a model below. Then you can write to it."
           : agent.state === "starting"
           ? `${agent.name} is waking up. Type a message below, and it goes as soon as ${agent.name} is ready.`
@@ -529,8 +530,27 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
           ? `${agent.name} is asleep. Type a message below and press Enter: ${agent.name} wakes up and answers it.`
           : "Type a message below. Press Enter to send it, and Shift and Enter for a new line."}
       </p>
-      {waits !== null && <p className="mt-3 line-clamp-3 max-w-md rounded-xl bg-active px-3.5 py-2 text-[14px] text-pretty [overflow-wrap:anywhere]">{waits}</p>}
+      {waits !== null && <FirstMessage key={agent.id} agentId={agent.id} />}
     </div>
+  );
+}
+
+/** The message that waits for a model. The person can change it or empty it, and what they see is what goes. */
+function FirstMessage({ agentId }: { agentId: string }) {
+  const [text, setText] = useState(() => firstMessage(agentId) ?? "");
+  return (
+    <textarea
+      aria-label="Your waiting message"
+      rows={1}
+      value={text}
+      maxLength={20000}
+      placeholder="Nothing is sent."
+      className="bare mt-3 max-h-40 w-full max-w-md resize-none rounded-xl bg-active px-3.5 py-2 text-center text-[14px] [field-sizing:content] placeholder:text-ink-3"
+      onChange={(event) => {
+        setText(event.target.value);
+        keepFirstMessage(agentId, event.target.value);
+      }}
+    />
   );
 }
 

@@ -123,7 +123,7 @@ For Codex, the box has the button **Sign in with ChatGPT**, which adds your Chat
 
 The box closes when the agent's Model center has a model that the agent can use, and the message box takes its place. Until then, the message box on the workspace's Home does not send to the agent. Instead, it offers a button that opens the box.
 
-If you signed in to the agent program itself, for example in the agent's **Terminal**, press **I signed in another way**. The message box then shows. An agent that answered you before keeps its message box.
+If you signed in to the agent program itself, for example in the agent's **Terminal**, press **I signed in another way**. The message box then shows, and Catervas sends a task that waits from the start page. An agent that answered you before keeps its message box.
 
 ## Gemini on this computer
 
