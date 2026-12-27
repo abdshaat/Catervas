@@ -63,7 +63,7 @@ The sidebar on the left holds every place of Catervas. From the top down, it has
 - **The workspace switcher**: the workspace's tile and name, with a down arrow. Its menu lists your workspaces, then **Agents in no workspace** when there are such agents. Then come **New workspace** and **Workspace settings**. When the menu holds more than six entries, it also has a search box.
 - **The button that hides the sidebar**, at the top right of the sidebar. The section "Hiding the sidebar" below describes it.
 - **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New thread** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent. When that agent is stopped, **New thread** starts it first.
-- **The places**, always in this order: **Home**, **Waiting on you**, **Settled**, **[Artifacts](/guide/artifacts)** and **Schedule**. **Waiting on you** shows a pink count: the number of unsettled threads in the workspace. **Settled** lists the threads that are finished. [Threads](/guide/threads) explains both. **Schedule** shows the number of jobs.
+- **The places**, always in this order: **Home**, **Waiting on you**, **Settled**, **[Artifacts](/guide/artifacts)** and **Schedule**. **Waiting on you** shows a pink count: the number of things that need you in the workspace. **Settled** lists the threads that are finished. [Threads](/guide/threads) explains both. **Schedule** shows the number of jobs.
 - **Agents**, with a row for each agent of the workspace.
 - **At the foot**: **First steps** while the checklist is on, then **Catervas Skills**, **Settings** and your own row, with your initial, your name and your email.
 
@@ -201,7 +201,7 @@ Under the box, choices say what you want the agent to do with your words:
 
 At first, Home shows two cards:
 
-- **Waiting on you** shows the first three questions that the workspace's agents wait on, each with its answers. So you can say yes or no without opening the agent. It also shows the threads that a restart stopped, each with **Go on**. **See all** opens **Waiting on you** in the sidebar, which lists every one.
+- **Waiting on you** shows the first three things that need you, and their number. Questions and approvals come first, each with its answers, so you can say yes or no without opening the agent. Threads that need you and notices from Catervas follow. **See all** opens **Waiting on you** in the sidebar, which lists every one.
 - **Recent** shows the five newest changes in the workspace, newest first: pages by their last change, and conversations by the last message. Each row shows when it changed. Press one to open it. **See all** opens the Artifacts place.
 
 The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. Five more cards are available there:

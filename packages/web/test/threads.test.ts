@@ -22,9 +22,8 @@ import {
   stoppedThreads,
   threadOf,
   threadTitle,
-  unsettledCount,
+  needsPerson,
   unsettledGroups,
-  waitingOnYouCount,
 } from "../src/threadsLogic";
 
 // Threads (owner, 19 December 2026): every conversation is a thread, and Catervas works out whether it is settled.
@@ -71,15 +70,29 @@ describe("Waiting on you's groups of unsettled threads", () => {
     thread("w2", unsettled("working"), 40),
   ];
 
-  it("lists the reasons in the order Needs you, Idle, Waiting for merge, Working, and leaves settled threads out", () => {
+  it("lists Needs you, Working and Waiting for merge, then the quiet group Not settled yet, and leaves settled threads out", () => {
     const groups = unsettledGroups(list);
     expect(groups.map((group) => [group.reason, group.title])).toEqual([
       ["needs-you", "Needs you"],
-      ["idle", "Idle"],
-      ["merge", "Waiting for merge"],
       ["working", "Working"],
+      ["merge", "Waiting for merge"],
+      ["idle", "Not settled yet"],
     ]);
     expect(groups.flatMap((group) => group.threads.map((each) => each.sessionId))).not.toContain("s1");
+  });
+
+  it("does not list a thread where nobody wrote anything yet", () => {
+    const empty = { ...thread("e1", unsettled("idle", "No request yet."), 1), title: null };
+    expect(unsettledGroups([empty])).toEqual([]);
+  });
+
+  it("puts a failed reply under Needs you until the person looks at it", () => {
+    const failed: ThreadState = { settled: false, reason: "idle", detail: "The last reply ended in an error.", failed: true };
+    const list = [thread("f", failed, 7)];
+    expect(unsettledGroups(list).map((group) => group.reason)).toEqual(["needs-you"]);
+    expect(unsettledGroups(list, { "ag_1 f": 7 }).map((group) => group.reason)).toEqual(["idle"]);
+    // It failed again after the look.
+    expect(unsettledGroups(list, { "ag_1 f": 6 }).map((group) => group.reason)).toEqual(["needs-you"]);
   });
 
   it("puts the idle thread left longest first, and the newest change first everywhere else", () => {
@@ -118,17 +131,33 @@ describe("Waiting on you's groups of unsettled threads", () => {
   });
 });
 
-describe("the count beside Waiting on you", () => {
-  const list = [thread("a", unsettled("idle"), 1), thread("b", SETTLED, 2), thread("c", unsettled("working"), 3)];
+describe("what needs the person", () => {
+  const stopped: ThreadState = { settled: false, reason: "needs-you", detail: "Stopped by a restart.", goOn: true };
+  const failed: ThreadState = { settled: false, reason: "idle", detail: "The last reply ended in an error.", failed: true };
+  const list = [
+    thread("finished", unsettled("idle", "No request yet."), 1),
+    thread("merge", unsettled("merge"), 2),
+    thread("working", unsettled("working"), 3),
+    thread("done", SETTLED, 4),
+    // Its approval or question is counted, not the thread.
+    thread("asks", unsettled("needs-you"), 5),
+    thread("stopped", stopped, 6),
+    thread("failed", failed, 7),
+    thread("closed", unsettled("needs-you", "PR 344 was closed without a merge."), 8),
+  ];
+  const agents = [
+    { pendingPermissions: [{ id: "p" }], chatQuestions: [] },
+    { pendingPermissions: [], chatQuestions: [{ id: "q" }] },
+  ] as never;
 
-  it("counts the unsettled threads and the cards waiting on the person, not the approvals again", () => {
-    expect(unsettledCount(list)).toBe(2);
-    expect(waitingOnYouCount(list, 7, 3)).toBe(5);
-    expect(waitingOnYouCount([], 7, 0)).toBe(0);
+  it("counts approvals, questions, stopped threads, closed pull requests, unseen failed replies and notices", () => {
+    expect(needsPerson(agents, list, 1).count).toBe(6);
+    expect(needsPerson(agents, list, 1).threads.map((each) => each.sessionId)).toEqual(["closed", "failed", "stopped"]);
+    expect(needsPerson(agents, list, 0, { "ag_1 failed": 7 }).count).toBe(4);
   });
 
-  it("keeps the count of before until the threads are read, and for the agents in no workspace", () => {
-    expect(waitingOnYouCount(undefined, 4, 1)).toBe(5);
+  it("counts the approvals and questions until the threads are read, and for the agents in no workspace", () => {
+    expect(needsPerson(agents, undefined, 0).count).toBe(2);
   });
 });
 

@@ -3,7 +3,7 @@ import type { WorkspaceThread } from "@catervas/daemon";
 import { Asks, askWords, endWords, markEnded, openedWorkspace, readChoice, ThreadWatch, wanted, type Ask, type NoticeChoice, type NoticeEvent, type NoticeWords } from "./noticesLogic";
 import { spaceOn } from "./space";
 import { store, type ThreadSign } from "./store";
-import { threadTitle } from "./threadsLogic";
+import { threadKey, threadTitle, type Looked } from "./threadsLogic";
 
 /**
  * Browser notices, and the mark for finished work in the workspace switcher. Both come from what the dashboard already
@@ -13,6 +13,8 @@ import { threadTitle } from "./threadsLogic";
 
 const CHOICE = "catervas.notices";
 const MARKS = "catervas.ended";
+/** The failed replies that the person looked at. */
+const LOOKED = "catervas.looked";
 /** The notices that a tab showed already, by their keys. */
 const SHOWN = "catervas.noticed";
 const FRONT = "catervas.front";
@@ -71,6 +73,27 @@ export function useNoticeChoice(): NoticeChoice {
 
 export function setNoticeChoice(patch: Partial<NoticeChoice>): void {
   keep(CHOICE, { ...readChoice(read(CHOICE)), ...patch });
+}
+
+function readLooked(value: string | null): Record<string, number> {
+  try {
+    const kept: unknown = JSON.parse(value ?? "{}");
+    return kept !== null && typeof kept === "object" ? (kept as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function useLooked(): Looked {
+  return readLooked(useSyncExternalStore(subscribe, () => read(LOOKED), () => null));
+}
+
+/** The person looks at a conversation: a reply there that ended with a problem needs them no longer. */
+function lookAt(thread: WorkspaceThread): void {
+  const kept = readLooked(read(LOOKED));
+  const key = threadKey(thread);
+  if (thread.state.settled || !thread.state.failed || (kept[key] ?? 0) >= thread.lastActiveAt) return;
+  keep(LOOKED, Object.fromEntries([...Object.entries(kept).filter(([each]) => each !== key), [key, thread.lastActiveAt]].slice(-200)));
 }
 
 export function useEndedMarks(): string[] {
@@ -269,6 +292,9 @@ function start(open: RefObject<OpenThread>): () => void {
     front(visible && document.hasFocus() ? FRONT : null);
     const agentId = state.page === "agents" && state.agentTab === "chat" ? state.selectedAgentId : null;
     seen(visible && agentId ? `${SEEN}${agentId} ${state.selectedSession[agentId]}` : null);
+    const group = agentId ? workspaceOf(agentId) : null;
+    const shown = group && state.threads[group.id]?.find((each) => each.agentId === agentId && each.sessionId === state.selectedSession[agentId]);
+    if (visible && shown) lookAt(shown);
     const space = onScreen();
     const marks = list(MARKS);
     if (visible && space !== null && marks.includes(space)) keep(MARKS, openedWorkspace(marks, space));

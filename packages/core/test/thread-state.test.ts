@@ -68,6 +68,17 @@ describe("threadState", () => {
     expect(threadState({ ...quiet, requests })).toEqual({ settled: false, reason: "merge", detail: "Waiting for the merge of PR 3." });
   });
 
+  it("marks a thread whose last reply ended with a problem, so that the person looks at it", () => {
+    for (const problem of [{ lastEnd: "error" as const }, { lastEnd: "limit" as const }, { stalled: true }]) {
+      expect(threadState({ ...quiet, requests: [request()], ...problem })).toMatchObject({ reason: "idle", failed: true });
+      expect(threadState({ ...quiet, requests: [], ...problem })).toMatchObject({ reason: "idle", failed: true });
+    }
+    // The agent's program can fail long after a thread went quiet: that alone is no problem of this thread's reply.
+    for (const fine of [{}, { lastEnd: "cancelled" as const }, { agentFailed: true }]) {
+      expect(threadState({ ...quiet, requests: [request()], ...fine })).not.toHaveProperty("failed");
+    }
+  });
+
   it("says why an idle thread stopped", () => {
     expect(threadState({ ...quiet, requests: [request()], lastEnd: "error" })).toMatchObject({ detail: "The last reply ended in an error." });
     expect(threadState({ ...quiet, requests: [request()], lastEnd: "limit" })).toMatchObject({ detail: "The last reply stopped at the model's usage limit." });
