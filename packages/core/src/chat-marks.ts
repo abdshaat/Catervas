@@ -128,3 +128,34 @@ export class ChatMessageReader {
     });
   }
 }
+
+const LINE_BEFORE = 32;
+const LINE = 110;
+
+/** The part of a message that holds the words, for a list of what a search found. */
+export function lineAround(text: string, words: string): string {
+  const plain = plainWords(text);
+  const at = plain.toLowerCase().indexOf(plainWords(words).toLowerCase());
+  let from = Math.max(0, at - LINE_BEFORE);
+  // A line starts at a word, when one starts before the words that were searched.
+  if (from > 0) {
+    const space = plain.indexOf(" ", from);
+    if (space !== -1 && space < at) from = space + 1;
+  }
+  const line = plain.slice(from, from + LINE).trimEnd();
+  return `${from > 0 ? "…" : ""}${line}${from + LINE < plain.length ? "…" : ""}`;
+}
+
+/** A thread whose messages hold the words of a search, with the newest of these messages. */
+export interface MessageHit {
+  agentId: string;
+  sessionId: string;
+  /** The place of that message in its chat, as the message tree names it. */
+  key: number;
+  who: ChatWriter;
+  /** The person who wrote it, when Catervas knows. */
+  name?: string;
+  line: string;
+  /** How many messages of the thread hold the words. */
+  count: number;
+}

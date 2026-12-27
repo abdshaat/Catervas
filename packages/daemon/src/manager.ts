@@ -2,7 +2,7 @@ import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, 
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
 import { listMark, requestIsOpen } from "@catervas/core";
-import { ChatMessageReader, firstWords, holdsWords, type ChatMark } from "@catervas/core";
+import { ChatMessageReader, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
@@ -141,6 +141,7 @@ import { generateName, newId } from "./names.js";
 import { CONTINUE_AFTER_LIMIT_TEXT, LimitResumes } from "./limit-resumes.js";
 import { ChatGptConnectors, writeCodexStart } from "./chatgpt-connectors.js";
 import { ClaudeConnectors } from "./claude-connectors.js";
+import { MessageSearch, type SearchedThread } from "./message-search.js";
 import { readCodexAccount, type CodexAccount } from "./codex-account.js";
 import { ModelCenter, modelSecretKey } from "./model-center.js";
 import { agentChatGptFile, chatGptAccount, chatGptAccountName, ChatGptRenewalError, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "./chatgpt-pass.js";
@@ -610,6 +611,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   readonly modelCenter: ModelCenter;
   /** The connectors of the person's own Claude account that each agent may use. See ClaudeConnectors. */
   readonly claudeConnectors: ClaudeConnectors;
+  private readonly messageSearch: MessageSearch;
   /** The connectors and skills of the person's own ChatGPT account that each agent may use. See ChatGptConnectors. */
   readonly chatgptConnectors: ChatGptConnectors;
   /** Agents about to start again for a change of those connectors, so that several switches give one restart. */
@@ -658,6 +660,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.credentialHelper = options.credentialHelper;
     this.baseUrl = options.baseUrl;
     this.modelCenter = new ModelCenter(this.store, this.vault);
+    this.messageSearch = new MessageSearch(this.store);
     this.claudeConnectors = new ClaudeConnectors({
       hostSetting: (key) => this.store.hostSetting(key),
       setHostSetting: (key, value) => this.store.setHostSetting(key, value),
@@ -1314,6 +1317,24 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     const found = words === null ? reader.messages : reader.messages.filter((message) => holdsWords(message.text, words));
     return found.map(({ text, ...message }) => ({ ...message, words: firstWords(text) }));
+  }
+
+  /** The threads of a workspace whose messages hold the words, the thread with the newest change first. */
+  searchWorkspaceMessages(groupId: string, sees: (agentId: string) => boolean, words: string, box?: string): Promise<MessageHit[]> {
+    const agents = this.store.listAgents().filter((record) => record.spec.group?.groupId === groupId && sees(record.spec.id));
+    return this.messageSearch.find(this.searchedThreads(agents.map((record) => record.spec.id)), words, box);
+  }
+
+  /** The threads of one agent whose messages hold the words. */
+  searchAgentMessages(agentId: string, words: string, box?: string): Promise<MessageHit[]> {
+    this.record(agentId);
+    return this.messageSearch.find(this.searchedThreads([agentId]), words, box);
+  }
+
+  private searchedThreads(agentIds: string[]): SearchedThread[] {
+    return agentIds
+      .flatMap((agentId) => this.store.listSessions(agentId).map((session) => ({ agentId, sessionId: session.id, at: session.lastActiveAt ?? session.createdAt })))
+      .sort((a, b) => b.at - a.at);
   }
 
   /**

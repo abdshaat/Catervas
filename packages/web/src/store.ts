@@ -74,7 +74,7 @@ import type {
 } from "@catervas/daemon";
 import type { GlobalSection } from "./globalSettingsLogic";
 import { ArrivedEvents, isHeldAway, withoutAway, type ArrivedEvent } from "./arrivedEvents";
-import type { ChatMark } from "@catervas/core";
+import type { ChatMark, MessageHit } from "@catervas/core";
 import { historyKey, mergeEvents, type HistoryPart, type HistoryState } from "./history";
 import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
@@ -163,6 +163,8 @@ export interface State {
   modelCenters: Record<string, ModelCenterView>;
   /** The Claude account of each agent and its connectors, by agent, once read. */
   claudeConnectors: Record<string, ClaudeConnectorsView>;
+  /** A message that a search opened, until its chat shows it. */
+  messageAsked: { agentId: string; sessionId: string; key: number; words: string } | null;
   /** The tab ChatGPT Connectors, by agent, once it was opened. */
   chatgptConnectors: Record<string, ChatGptConnectorsView>;
   /** The agent whose Model center each workspace's Settings show, by workspace. */
@@ -439,6 +441,7 @@ class Store {
     spendingChanges: {},
     modelCenters: {},
     claudeConnectors: {},
+    messageAsked: null,
     chatgptConnectors: {},
     modelCenterAgents: {},
     activityChanges: {},
@@ -1275,6 +1278,27 @@ class Store {
     } catch {
       return null;
     }
+  }
+
+  /** The threads of a workspace, or of one agent, whose messages hold the words. None when they could not be read. */
+  async searchMessages(where: { groupId: string } | { agentId: string }, words: string, box: string): Promise<MessageHit[]> {
+    try {
+      const place = "groupId" in where ? `groups/${where.groupId}` : `agents/${where.agentId}`;
+      return (await call<{ found: MessageHit[] }>("GET", `/api/${place}/messages/search?${new URLSearchParams({ words: words.slice(0, 200), box })}`)).found;
+    } catch {
+      return [];
+    }
+  }
+
+  /** Open a thread at one of its messages, with the words of the search marked. The chat takes the message from here. */
+  openMessage(hit: Pick<MessageHit, "agentId" | "sessionId" | "key">, words: string): void {
+    this.set({ messageAsked: { agentId: hit.agentId, sessionId: hit.sessionId, key: hit.key, words } });
+    this.selectSession(hit.agentId, hit.sessionId);
+    void this.selectAgent(hit.agentId);
+  }
+
+  messageShown(): void {
+    this.set({ messageAsked: null });
   }
 
   private async fetchHistory(agentId: string, sessionId: string, before: number | null, reach?: number): Promise<void> {

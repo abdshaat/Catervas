@@ -237,6 +237,7 @@ const Subscribe = z.object({
 const ProjectFileQuery = z.object({ path: z.string(), download: z.string().optional() });
 const HistoryQuery = z.object({ before: z.coerce.number().int().min(1).optional(), from: z.coerce.number().int().min(1).optional() });
 const MarksQuery = z.object({ before: z.coerce.number().int().min(1).optional(), words: z.string().max(200).optional() });
+const MessageSearchQuery = z.object({ words: z.string().max(200), box: z.string().max(64).optional() });
 
 /** The cookies a browser sent, by name. */
 function cookies(header: string | undefined): Record<string, string> {
@@ -1236,6 +1237,17 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.group(request.params.id);
     reply.header(THREAD_NEWS_HEADER, manager.newestThreadNews);
     return { threads: manager.workspaceThreads(request.params.id, (agentId) => seesAgent(request, agentId)) };
+  });
+  // The threads whose messages hold the words: of the agents of one workspace that this person sees, or of one agent.
+  // `box` names the search box that asks, whose next search ends this one.
+  routes.get<{ Params: Params }>("/api/groups/:id/messages/search", async (request) => {
+    manager.group(request.params.id);
+    const { words, box } = MessageSearchQuery.parse(request.query);
+    return { found: await manager.searchWorkspaceMessages(request.params.id, (agentId) => seesAgent(request, agentId), words, box) };
+  });
+  routes.get<{ Params: Params }>("/api/agents/:id/messages/search", async (request) => {
+    const { words, box } = MessageSearchQuery.parse(request.query);
+    return { found: await manager.searchAgentMessages(request.params.id, words, box) };
   });
   // Notices from Catervas that need the person and belong to no thread, such as failed exports (threads, gap 3).
   routes.get<{ Params: Params }>("/api/groups/:id/notices", async (request) => {

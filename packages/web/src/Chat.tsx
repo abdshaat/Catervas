@@ -186,7 +186,7 @@ export function Chat({
   };
 
   // In a workspace of several people every message carries its author's name; with one person nothing changes.
-  const { people, me } = useCatervas();
+  const { people, me, messageAsked } = useCatervas();
   const workspace = agent.group ? people[agent.group.id] : undefined;
   const shared = isShared(workspace);
   const youId = workspace?.you.personId ?? me?.personId ?? null;
@@ -294,6 +294,16 @@ export function Chat({
     setJump(null);
   }, [jump, transcript, start, held, sessionId]);
 
+  // A search opened this chat at one of its messages, with the words that it searched.
+  const askedHere = !embedded && messageAsked?.agentId === agent.id && messageAsked.sessionId === sessionId ? messageAsked : null;
+  const [find, setFind] = useState<{ words: string; key: number } | null>(null);
+  useEffect(() => {
+    if (!askedHere || firstPartComing) return;
+    setFind({ words: askedHere.words, key: askedHere.key });
+    goTo(askedHere.key);
+    store.messageShown();
+  }, [askedHere, firstPartComing]);
+
   return (
     <div className="relative flex min-h-0 flex-1">
     <div
@@ -330,7 +340,7 @@ export function Chat({
         </div>
       )}
       {!embedded && sessionId !== null && !firstPartComing && (
-        <MessageTree key={`${agent.id}:${sessionId}`} agentId={agent.id} agentName={agent.name} sessionId={sessionId} items={transcript.items} more={held?.more ?? false} scroller={scroller} onGo={goTo} />
+        <MessageTree key={`${agent.id}:${sessionId}`} agentId={agent.id} agentName={agent.name} sessionId={sessionId} items={transcript.items} more={held?.more ?? false} scroller={scroller} find={find} onGo={goTo} />
       )}
       <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div

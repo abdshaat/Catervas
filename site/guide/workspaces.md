@@ -152,7 +152,11 @@ The command bar searches only the workspace on screen. It lists that workspace's
 
 The command bar lists pages and design systems together, in one section called **Artifacts**. Each one shows the artifacts that it sits inside. **Artifacts** under **Go to** opens the Artifacts place.
 
-In a workspace, the command bar also searches inside the workspace's pages, design systems and threads. It finds the pages and design systems whose text holds the words that you typed, and shows the line that holds them beside each name. It also finds the threads whose title or requests hold the words, and says whether each thread is settled. Choose a page or a thread to open it. The command bar also offers **New page**, which makes a page with the words that you typed as its name, and opens it.
+In a workspace, the command bar also searches inside the workspace's pages, design systems and threads. It finds the pages and design systems whose text holds the words that you typed, and shows the line that holds them beside each name. It also finds the threads whose title or requests hold the words, and says whether each thread is settled.
+
+The command bar also finds words inside the messages of the threads, from the third letter. Each result shows the thread, who wrote the message and the line with the words. Choose it to open the thread at that message. The search in the thread then opens with the same words, so that you can go to the other messages that hold them. The notes that Catervas writes for an agent are not found, and a deleted thread is not found.
+
+Choose a page or a thread to open it. The command bar also offers **New page**, which makes a page with the words that you typed as its name, and opens it. When nothing matches, the command bar says so. Then use the down arrow to choose **New page**, because Enter alone makes nothing.
 
 Use the up and down arrows and Enter to choose. Escape closes the command bar.
 
