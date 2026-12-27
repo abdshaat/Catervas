@@ -4,7 +4,7 @@ import { KindMark } from "./ModelCenter";
 import { InstallFailed, InstallWait } from "./Installing";
 import { PlanSignIn } from "./PlanSignIn";
 import { QUICK_WORDS as WORDS, START_IDEAS, START_NAME, startPrograms, type StartProgram, type StartStep } from "./quickStartLogic";
-import { chatDraftKey, keepChatDraft } from "./chatDrafts";
+import { keepFirstMessage, takeFirstMessage, withFirstMessage } from "./firstMessage";
 import { store, useCatervas, type InstallProblem } from "./store";
 import { clearStartDraft, type StartDraft } from "./startDraft";
 import { Button, LogoMark, onSinglePress } from "./ui";
@@ -55,8 +55,14 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
       if (stopped()) return null;
       if (failed) return failed;
     }
-    if (made && made.program === program.id) return made;
-    if (made) await store.closeGroup(made.groupId);
+    if (made && made.program === program.id) {
+      keepFirstMessage(made.agentId, text);
+      return made;
+    }
+    if (made) {
+      keepFirstMessage(made.agentId, "");
+      await store.closeGroup(made.groupId);
+    }
     if (stopped()) return null;
     setMade(null);
     // The page stays open while the workspace is made.
@@ -67,9 +73,9 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
     if (!agentId) return "Catervas could not make the agent. Try again.";
     const next = { groupId, agentId, program: program.id };
     setMade(next);
-    // Behind this page the agent's chat is open already, with the message in its box. A reload in the middle of the
-    // sign-in then shows both, and nothing that the person wrote is lost.
-    keepChatDraft(chatDraftKey(agentId, null), text);
+    // The person pressed to send it. Behind this page the agent's chat is open already, and after a reload in the
+    // middle of the sign-in the message waits there and goes when the sign-in ends.
+    keepFirstMessage(agentId, text);
     store.askFirstUse(true, true);
     void store.selectAgent(agentId, "chat");
     await store.changeFirstUse({ use: "other", asked: true }, { keepAsking: true });
@@ -105,14 +111,17 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
 
   /** Leave the page for the agent's chat. The first message waits there until the agent runs. */
   async function open(agentId: string) {
-    const message = text.trim();
-    clearStartDraft();
-    keepChatDraft(chatDraftKey(agentId, null), "");
-    if (message !== "") void store.promptFromHome(agentId, message);
-    else {
-      void store.selectAgent(agentId, "chat");
-      void store.newSession(agentId);
-    }
+    const written = text.trim() !== "";
+    await withFirstMessage(agentId, async () => {
+      // Nothing is left to send when another tab sent it.
+      const message = takeFirstMessage(agentId)?.trim() ?? "";
+      clearStartDraft();
+      if (message !== "") void store.promptFromHome(agentId, message);
+      else {
+        void store.selectAgent(agentId, "chat");
+        if (!written) void store.newSession(agentId);
+      }
+    });
     store.askFirstUse(false);
   }
 
@@ -140,8 +149,7 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
     if (mine !== attempt.current || ready === null) return;
     setStep(null);
     if (typeof ready === "string" || "words" in ready) return setProblem(ready);
-    // The message waits in the chat's box, under the panel that takes the key.
-    keepChatDraft(chatDraftKey(ready.agentId, null), text);
+    // The message waits in the chat, over the panel that takes the key.
     clearStartDraft();
     void store.selectAgent(ready.agentId, "chat");
     store.askFirstUse(false);
@@ -331,7 +339,7 @@ export function QuickStart({ draft, onSteps, onAccount }: { draft: StartDraft; o
             )}
             {made ? (
               <Button variant="quiet" dense onClick={() => {
-                keepChatDraft(chatDraftKey(made.agentId, null), text);
+                keepFirstMessage(made.agentId, text);
                 clearStartDraft();
                 store.askFirstUse(false);
               }}>

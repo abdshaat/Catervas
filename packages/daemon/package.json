@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./command-parts": {
+      "types": "./dist/command-parts.d.ts",
+      "default": "./dist/command-parts.js"
+    },
     "./main": "./dist/main.js"
   },
   "dependencies": {

@@ -38,6 +38,7 @@ import { Vault } from "./vault.js";
 import { systemKeyStore, type KeyStore } from "./keychain.js";
 import { Voice } from "./voice.js";
 import { bootId } from "./boot-id.js";
+import { DEFAULT_PORT } from "./command-parts.js";
 import { codeMark } from "./code-mark.js";
 import { ownInstall, UpdateCheck, type Install, type UpdateCheckOptions } from "./update-check.js";
 import { FirstUse } from "./first-use.js";
@@ -137,7 +138,7 @@ export type {
   SurfaceHandlers,
 } from "./discord-bridge.js";
 
-export const DEFAULT_PORT = 4777;
+export { DEFAULT_PORT };
 
 /**
  * How long a closing daemon lets requests that are still open finish, in milliseconds.

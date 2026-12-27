@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { setting } from "@catervas/core";
+import { setting } from "@catervas/core/paths";
 import { beginUpdate, readUpdateRun, type UpdateRun } from "./update-run.js";
 import { CatervasError } from "./errors.js";
 
