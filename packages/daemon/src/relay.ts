@@ -98,8 +98,10 @@ interface Draft {
   text: string;
   /** What the chat currently shows for it. */
   shown: string;
+  /** An update of it waits for its turn, and will show everything written until then. */
+  waits: boolean;
 }
-const emptyDraft = (): Draft => ({ messageId: null, text: "", shown: "" });
+const emptyDraft = (): Draft => ({ messageId: null, text: "", shown: "", waits: false });
 
 export class Relay {
   /** The conversation this thread is following. */
@@ -257,8 +259,7 @@ export class Relay {
         break;
       case "file.given":
         // The file goes after what the reply has said so far, as in the chat.
-        this.flush();
-        this.draft = emptyDraft();
+        this.finishDraft();
         this.giveFile(event);
         break;
       case "turn.end":
@@ -314,15 +315,23 @@ export class Relay {
     this.write(`${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`);
   }
 
-  private flush(): void {
+  /**
+   * Bring the chat up to date with what has been written so far. One update that waits is enough, because it shows
+   * what is there when its turn comes. With one for each word, a long reply was still being updated long after its end.
+   */
+  private flush(last = false): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     const draft = this.draft;
+    if (draft.waits && !last) return;
+    draft.waits = true;
+    this.queue = this.queue.then(() => void (draft.waits = false));
     this.enqueue(() => this.show(draft));
   }
 
+  /** The last update of a message always goes, so that it makes good an update before it that failed. */
   private finishDraft(): void {
-    this.flush();
+    this.flush(true);
     this.draft = emptyDraft();
   }
 

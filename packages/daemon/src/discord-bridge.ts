@@ -127,6 +127,8 @@ interface Draft {
   text: string;
   /** What Discord currently shows for it. */
   shown: string;
+  /** An update of it waits for its turn, and will show everything written until then. */
+  waits: boolean;
 }
 
 /**
@@ -173,7 +175,7 @@ function fitReply<T extends string | null>(text: T): T {
 
 const OFF: DiscordStatus = { state: "off", botName: null, serverName: null, ownerId: null, ownerName: null, inviteUrl: null, problem: null };
 
-const emptyDraft = (): Draft => ({ messageId: null, text: "", shown: "" });
+const emptyDraft = (): Draft => ({ messageId: null, text: "", shown: "", waits: false });
 
 function newChannel(kind: Channel["kind"], fields: { agentId: string | null; groupId: string | null; name: string; channelId: string; sessionId: string | null }): Channel {
   return {
@@ -812,17 +814,20 @@ export class DiscordLink {
     this.write(channel, `${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`);
   }
 
-  /** Bring Discord up to date with what has been written so far. */
-  private flush(channel: Channel): void {
+  /** Bring Discord up to date with what has been written so far. One update that waits is enough (see relay.ts). */
+  private flush(channel: Channel, last = false): void {
     if (channel.timer) clearTimeout(channel.timer);
     channel.timer = null;
     const draft = channel.draft;
+    if (draft.waits && !last) return;
+    draft.waits = true;
+    channel.queue = channel.queue.then(() => void (draft.waits = false));
     this.enqueue(channel, (surface) => this.show(surface, channel, draft));
   }
 
   /** Bring Discord up to date, and begin a new message for whatever is written next. */
   private finishDraft(channel: Channel): void {
-    this.flush(channel);
+    this.flush(channel, true);
     channel.draft = emptyDraft();
   }
 
