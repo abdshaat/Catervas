@@ -72,7 +72,7 @@ const sections = [
     links: [
       ["GitHub", "/guide/github"],
       ["Connectors and skills", "/guide/connectors-and-skills"],
-      ["Signing in to GitHub and email", "/guide/own-apps"],
+      ["Signing in to GitHub", "/guide/own-apps"],
     ],
   },
   {

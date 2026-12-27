@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { AgentView } from "../src/index.js";
 import { FakeAccounts } from "./fake-accounts.js";
 import { FakePhoneRelay } from "./fake-phone-relay.js";
 import { Client, boot, tempHome } from "./helpers.js";
@@ -13,15 +12,11 @@ import { Client, boot, tempHome } from "./helpers.js";
 let accounts: FakeAccounts;
 let relay: FakePhoneRelay;
 let client: Client;
-let agent: AgentView;
 
 beforeAll(async () => {
   accounts = await new FakeAccounts().start();
   relay = await new FakePhoneRelay(accounts).start();
   client = await boot(tempHome(), undefined, { accounts: accounts.origin, phoneRelay: relay.origin });
-  // Email needs a chat agent in a workspace that only this person can reach.
-  const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Silent test" });
-  agent = await client.createAgent({ groupId: group.id, start: false });
 });
 afterAll(async () => {
   await client.destroyAll();
@@ -29,7 +24,7 @@ afterAll(async () => {
   await accounts.stop();
 });
 
-/** What a person without an account does on the screens that know of accounts and of email. */
+/** What a person without an account does on the screens that know of accounts. */
 async function useCatervas() {
   await client.call("GET", "/api/account");
   await client.call("POST", "/api/account/refresh");
@@ -37,18 +32,6 @@ async function useCatervas() {
   await client.call("GET", "/api/own-apps");
   // Phones need an account.
   await client.call("GET", "/api/phones");
-  await client.call("GET", `/api/agents/${agent.id}/personal-mail`);
-  // The start of a mail connection with the person's own Microsoft app, as today.
-  const started = await client.call<{ url: string }>("POST", `/api/agents/${agent.id}/personal-mail`, {
-    provider: "outlook",
-    action: "connect",
-    clientId: "00001111-aaaa-2222-bbbb-3333cccc4444",
-    tenant: "consumers",
-  });
-  // The own-app path goes straight to Microsoft, with the person's own app.
-  expect(new URL(started.url).hostname).toBe("login.microsoftonline.com");
-  expect(new URL(started.url).searchParams.get("client_id")).toBe("00001111-aaaa-2222-bbbb-3333cccc4444");
-  await client.call("POST", `/api/agents/${agent.id}/personal-mail`, { provider: "outlook", action: "cancel" });
 }
 
 describe("a copy of Catervas with no account", () => {

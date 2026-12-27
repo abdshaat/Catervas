@@ -124,7 +124,7 @@ Agents that run on your computer share its network. So if two agents each start 
 
 ### Catervas shows steps instead of signing in
 
-catervas.com is not ready to sign you in to GitHub. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to GitHub and email](/guide/own-apps).
+catervas.com is not ready to sign you in to GitHub. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to GitHub](/guide/own-apps).
 
 ### "Catervas could not reach catervas.com to renew this sign-in"
 
@@ -143,10 +143,6 @@ Claude Code can also say "You've hit your 5-hour limit", with the time of the re
 ### "Could not sign in"
 
 The agent's program refused the message because it has no working sign-in to an AI account. Possibly the agent's Model center holds no key that the program can use. Or possibly the key or subscription no longer works, for example because its maker ended the token. Open the Model center, check the key, and then send your message again.
-
-### "Catervas has made … calls to … with this sign-in in the last 24 hours"
-
-Catervas limits how often it calls each service, so that one agent cannot use all that the service allows. The message says when Catervas can call again. See [How often Catervas calls each service](/guide/own-apps#how-often-catervas-calls-each-service).
 
 ### "Catervas started … GitHub sign-ins"
 

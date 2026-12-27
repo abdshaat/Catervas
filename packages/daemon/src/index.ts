@@ -32,7 +32,6 @@ import { ACCOUNTS_URL, CatervasAccount } from "./catervas-account.js";
 import { Phones } from "./phones/phones.js";
 import type { LinkTimes } from "./phones/relay-link.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "./sign-in-relay.js";
-import { CallLimits, NO_LIMITS, type CallLimitsOptions } from "./call-limits.js";
 import { LAYOUT, Store } from "./store.js";
 import { Vault } from "./vault.js";
 import { systemKeyStore, type KeyStore } from "./keychain.js";
@@ -184,11 +183,6 @@ export interface DaemonOptions {
   phoneRelay?: string | null;
   /** How long the connection to the phone relay waits and how often it checks itself. Tests make it short. */
   phoneTimes?: LinkTimes & { freshMs?: number };
-  /**
-   * Catervas's limits on calls to the services it reaches with Catervas's own apps, or null for none. A test gives
-   * its own; the setting CATERVAS_CALL_LIMITS=off switches them off.
-   */
-  callLimits?: CallLimitsOptions | null;
   github?: { clientId?: string; webUrl?: string; apiUrl?: string; cloneUrl?: string };
   /** A stand-in for Discord, for tests. */
   discord?: SurfaceFactory;
@@ -421,12 +415,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     store,
     vault,
   );
-  const callLimits =
-    options.callLimits === null || (options.callLimits === undefined && setting("CALL_LIMITS") === "off")
-      ? undefined
-      : new CallLimits(options.callLimits ?? {});
   const manager = new AgentManager({
-    mailByAccount: { relay: () => signInRelay, account, limits: callLimits ?? NO_LIMITS },
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
     ...(options.threadRest && { threadRest: options.threadRest }),

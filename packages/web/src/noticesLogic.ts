@@ -80,8 +80,7 @@ export class Asks {
 
   fresh(agents: readonly AgentView[]): Ask[] {
     const all = agents.flatMap((agent) => [
-      // An email draft waits in the person's own mailbox, and no thread waits for it.
-      ...agent.pendingPermissions.filter((each) => each.review !== "drafts").map((each) => ({ id: each.id, agentId: agent.id, sessionId: each.sessionId, approval: true })),
+      ...agent.pendingPermissions.map((each) => ({ id: each.id, agentId: agent.id, sessionId: each.sessionId, approval: true })),
       ...(agent.chatQuestions ?? []).map((each) => ({ id: each.id, agentId: agent.id, sessionId: each.sessionId, approval: false })),
     ]);
     const fresh: Ask[] = [];

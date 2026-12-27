@@ -71,7 +71,6 @@ const SECONDS: Record<string, number> = {
   "packages/daemon/test/own-skills.test.ts": 5,
   "packages/daemon/test/page-export.test.ts": 5,
   "packages/daemon/test/page-history.test.ts": 5,
-  "packages/daemon/test/personal-mail-account.test.ts": 5,
   "packages/daemon/test/phones-hostile.test.ts": 5,
   "packages/adapters/test/detect.test.ts": 4,
   "packages/daemon/test/artifact-pins.test.ts": 4,
@@ -87,7 +86,6 @@ const SECONDS: Record<string, number> = {
   "packages/daemon/test/limit-resume-manager.test.ts": 4,
   "packages/daemon/test/outside-chat.test.ts": 4,
   "packages/daemon/test/page-removal.test.ts": 4,
-  "packages/daemon/test/personal-mail.test.ts": 4,
   "packages/daemon/test/ready-made-spaces.test.ts": 4,
   "packages/daemon/test/workspace-agents.test.ts": 4,
 };
