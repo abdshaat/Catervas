@@ -188,6 +188,22 @@ export class Threads {
     this.host.changed(agentId, sessionId);
   }
 
+  /** Whether the person's newest message has no answer yet: no request tool and no no_new_request came after it. */
+  unanswered(agentId: string, sessionId: string): boolean {
+    const marks = this.store.threadMarks(agentId, sessionId);
+    return marks.personAt > marks.handledAt;
+  }
+
+  /**
+   * The line that goes, hidden from the person, with a later message of theirs. Without it the agent often merged after
+   * "you may merge" and recorded nothing, and the finished thread stayed idle (27 December 2026). A reminder after the
+   * reply would show in the chat as one more message and one more reply.
+   */
+  answerNote(agentId: string, sessionId: string): string {
+    if (!this.unanswered(agentId, sessionId) || this.store.threadRequests(agentId, sessionId).length === 0) return "";
+    return "Before you end your reply, record this message: call add_request for each new thing it asks for, reopen_request if it says that a finished request is wrong, or no_new_request if it asks for nothing new, such as \"go on\", \"you may merge\" or \"thanks\". Without one of these the thread stays unsettled. Do not mention this to the person.";
+  }
+
   /** The agent answered the person's newest message. */
   private handled(agentId: string, sessionId: string): void {
     const marks = this.store.threadMarks(agentId, sessionId);
@@ -252,6 +268,8 @@ export class Threads {
     if (byMerge) {
       const told = { ...request, result: words };
       this.store.updateThreadRequest(told);
+      // The agent says what came of it in answer to a later message, such as "you may merge".
+      this.handled(agentId, sessionId);
       this.host.changed(agentId, sessionId);
       return told;
     }

@@ -68,6 +68,7 @@ import {
   peopleNote,
   personLine,
   isCommandText,
+  isUpkeepCommand,
   takesWorkspaceNote,
   withWorkspaceNote,
   type FirstReader,
@@ -6091,7 +6092,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (first) sent = withWorkspaceNote(sent, this.runNoteFor(record.spec, sessionId, record.spec.group.groupId, text));
       } else {
         const current = this.workspaceNoteFor(record.spec, sessionId, record.spec.group.groupId, text, delivery.stamp);
-        sent = withWorkspaceNote(sent, current.note);
+        // Only what the person writes needs an answer in the list of requests, not an answer card or a notice of Catervas.
+        const answer = !first && !automatic && !keepsQuestions ? this.threads.answerNote(agentId, sessionId) : "";
+        sent = withWorkspaceNote(sent, [current.note, answer].filter((each) => each.trim() !== "").join("\n\n"));
         stamp = current.stamp;
       }
     }
@@ -6783,8 +6786,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.store.getSession(agentId, sessionId)) this.append(agentId, sessionId, { type: "error", message });
   }
 
-  /** The person sent a message in a conversation, in the chat or through Discord or Slack. */
-  notePersonMessage(agentId: string, sessionId: string): void {
+  /**
+   * The person sent a message in a conversation, in the chat or through Discord or Slack. A command such as /compact
+   * asks for no work, and the agent cannot answer it with a request tool, so it changes nothing in the thread.
+   */
+  notePersonMessage(agentId: string, sessionId: string, text = ""): void {
+    if (isUpkeepCommand(text)) return;
     if (this.store.getSession(agentId, sessionId)) this.threads.personMessage(agentId, sessionId);
   }
 
