@@ -210,8 +210,8 @@ export class PhoneSession {
   /** Live changes are sent a few times a second, not one by one: a reply is written in many small pieces. */
   private hear(message: Record<string, unknown>): void {
     if (message.type === "event" && !this.followed.has(String(message.agentId))) return;
-    if(this.host.browser && !["event","agent","groups","removed","threads","subscribed"].includes(String(message.type)))return;
-    const live = this.host.browser ? phoneLive(message) : phoneLive(message, this.eventOf);
+    if(this.host.browser && !["event","agent","groups","removed","threads","subscribed","itemChanged","jobs"].includes(String(message.type)))return;
+    const live = phoneLive(message, this.eventOf);
     if (!live) return;
     this.gathered.push(live);
     this.timer ??= setTimeout(() => {

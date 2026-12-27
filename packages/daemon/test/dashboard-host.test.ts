@@ -87,7 +87,7 @@ async function endOf(devices: typeof browsers | null): Promise<number> {
       computerName: () => "Home PC",
       version: () => "0.0.0",
       newestEvent: () => undefined,
-      browserAccess: { store: {}, group: () => true, agent: () => true },
+      browserAccess: { store: {}, group: () => true, agent: () => true, job: () => true },
     } as unknown as PhonesOptions,
     {
       answer: async () => ({ status: 200, body: {} }),

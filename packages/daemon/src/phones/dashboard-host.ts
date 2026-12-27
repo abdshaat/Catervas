@@ -208,7 +208,13 @@ export class DashboardHost {
             if (!access) return;
             if (message.type === "groups") return show({ type: "groups", groups: [] });
             if (message.type === "removed") return show({ type: "removed" });
-            if (message.type === "threads") return show({ type: "threads" });
+            // Of the schedule it hears only that something changed, and asks again for the workspace on its screen.
+            if (message.type === "jobs") return show({ type: "jobs" });
+            if (message.type === "itemChanged") return void (access.group(String(message.groupId)) && show(message));
+            if (message.type === "threads") {
+              if (!access.group(String(message.groupId))) return;
+              return show(access.agent(String(message.agentId)) ? message : { ...message, thread: null });
+            }
             const id = message.type === "agent" ? (message.agent as { id: string }).id : message.agentId;
             if (typeof id !== "string" || !access.agent(id)) return;
             if (message.type === "event" && !visibleEvent(message as unknown as StoredEvent)) return;

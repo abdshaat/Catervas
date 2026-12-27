@@ -520,16 +520,22 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     home,
   });
   const phoneRelay = options.phoneRelay === undefined ? setting("PHONE_RELAY") : options.phoneRelay;
+  const groupForBrowsers = (id: string) => store.account.ownerOfGroup(id) === DEFAULT_OWNER;
+  const agentForBrowsers = (id: string) => {
+    const record = store.agents.getAgent(id);
+    const group = record?.spec.group?.groupId;
+    if (!record || !group || !groupForBrowsers(group)) return false;
+    const place = manager.rights.placeOfAgent(id);
+    return place !== null && manager.rights.may(DEFAULT_OWNER, "converse", place);
+  };
   phones = new Phones({
     browserAccess: {
       store: store.account,
-      group: (id) => store.account.ownerOfGroup(id) === DEFAULT_OWNER,
-      agent: (id) => {
-        const record = store.agents.getAgent(id);
-        const group = record?.spec.group?.groupId;
-        if (!record || !group || store.account.ownerOfGroup(group) !== DEFAULT_OWNER) return false;
-        const place = manager.rights.placeOfAgent(id);
-        return place !== null && manager.rights.may(DEFAULT_OWNER, "converse", place);
+      group: groupForBrowsers,
+      agent: agentForBrowsers,
+      job: (id) => {
+        const job = store.workspaces.getJob(id);
+        return !!job && (job.groupId ? groupForBrowsers(job.groupId) : job.agentId !== null && agentForBrowsers(job.agentId));
       },
     },
     vault,

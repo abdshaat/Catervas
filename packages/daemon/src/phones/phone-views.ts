@@ -63,7 +63,7 @@ const phoneSession = ({ id, title, live, resumable, createdAt, lastActiveAt, sta
 /**
  * A thread in the list of a workspace. The list shows when each request ended, and the first line of what came of the
  * newest one that says something. All else of the requests stays on the computer: it is nine tenths of the list, which
- * a phone reads again and again. A browser's list has no requests at all (dashboard-calls.ts).
+ * a phone reads again and again.
  */
 function phoneThread({ agentId, sessionId, agentName, title, lastActiveAt, state, settledByPersonAt, requests }: WorkspaceThread) {
   const told = [...(requests ?? [])].sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0)).find((request) => request.state === "closed" || request.result?.trim());
@@ -113,7 +113,7 @@ const usesText = (name: string, kind: string): boolean => kind === "switch_mode"
  * The events of a phone's threads, one after the other. Of a step, the phone shows its name and how it ended, and never
  * its input or output, which were nine tenths of a thread that a phone opens on a slow line. A plan that waits for a
  * yes and a Notion page that a step made come from them, so there they go, and also for a step whose call came before
- * this phone. Browsers get phoneEvent.
+ * this phone.
  */
 export function phoneEvents(): (stored: StoredEvent) => StoredEvent {
   /** By thread, the calls of the turn whose texts stay on the computer. */

@@ -3,22 +3,40 @@ import type { StoredEvent } from "@catervas/core";
 import type { AgentView, GroupView } from "../manager.js";
 import type { PhonesOptions } from "./phones.js";
 import type { SessionHost } from "./phone-session.js";
-import { phoneAgent, phoneGroup, phoneEvent } from "./phone-views.js";
+import { phoneAgent, phoneEvents, phoneGroup } from "./phone-views.js";
 
 type Access = NonNullable<PhonesOptions["browserAccess"]>;
 type Call = SessionHost["answer"];
 const refused = { status: 403, body: { error: "This action needs the main computer." } };
 const conflict = { status: 409, body: { error: "Check the thread on the main computer. Catervas cannot repeat this action." } };
 type Thread = { agentId: string; sessionId: string; title: string | null; lastActiveAt: number };
-const conversation = new Set(["message.delta", "turn.start", "turn.end", "permission.request", "permission.resolved", "permission.answered"]);
+/** What a thread shows in a browser. A thought, a report of the agent's program and what a subagent does stay here. */
+const conversation = new Set([
+  "message.delta",
+  "turn.start",
+  "turn.end",
+  "permission.request",
+  "permission.resolved",
+  "permission.answered",
+  "question.asked",
+  "question.answered",
+  "tool.call",
+  "tool.update",
+  "plan.update",
+  "error",
+  "item.changed",
+  "item.shown",
+  "file.given",
+]);
 export function visibleEvent(stored: StoredEvent) {
   const e = stored.event;
-  return conversation.has(e.type) && !(e.type === "message.delta" && (e.parent || !["user", "assistant"].includes(e.role)));
+  return conversation.has(e.type) && !("parent" in e && e.parent) && !(e.type === "message.delta" && !["user", "assistant"].includes(e.role));
 }
 
 // Resolve membership here on the main computer, even when the other end sends a path by hand.
 export function dashboardCalls(scope: Access, device: string, local: Call) {
   const { store } = scope;
+  const reaches = (kind: string, id: string) => (kind === "groups" ? scope.group(id) : kind === "agents" ? scope.agent(id) : kind === "jobs" && scope.job(id));
   const answer: Call = async (method, path, body) => {
     if (method === "GET" && path.startsWith("/api/dashboard/receipts/")) {
       const receipt = store.browserReceipt(device, path.split("/").at(-1)!);
@@ -46,7 +64,7 @@ export function dashboardCalls(scope: Access, device: string, local: Call) {
       return { status: 200, body: { groups, agents, threads } };
     }
     const [, , kind, id] = path.split("/");
-    if (id && !(kind === "groups" ? scope.group(id) : kind === "agents" && scope.agent(id))) return refused;
+    if (id && !reaches(kind!, id)) return refused;
     const result = await local(method, path, body);
     if (result.status >= 300) {
       const error =
@@ -63,22 +81,20 @@ export function dashboardCalls(scope: Access, device: string, local: Call) {
       return { ...result, body: (result.body as GroupView[]).filter((g) => scope.group(g.id)).map((g) => ({ ...g, members: [] })) };
     if (path === "/api/agents") return { ...result, body: (result.body as AgentView[]).filter((a) => scope.agent(a.id) && !a.jobsOnly) };
     if (path.endsWith("/threads")) {
-      const threads = (result.body as { threads: Thread[] }).threads
-        .filter((t) => scope.agent(t.agentId))
-        .map(({ agentId, sessionId, title, lastActiveAt }) => ({ agentId, sessionId, title, lastActiveAt }));
-      return { ...result, body: { threads } };
+      // `phoneAnswer` makes each thread as short as a phone's.
+      return { ...result, body: { threads: (result.body as { threads: Thread[] }).threads.filter((t) => scope.agent(t.agentId)) } };
     }
     if (method === "GET" && path.includes("/history")) {
       const { events, more } = result.body as { events: StoredEvent[]; more: boolean };
-      return { ...result, body: { events: events.filter(visibleEvent).map(phoneEvent), more, before: events[0]?.seq } };
+      return { ...result, body: { events: events.filter(visibleEvent).map(phoneEvents()), more, before: events[0]?.seq } };
     }
     if (method === "POST" && path.endsWith("/sessions")) return { ...result, body: { id: (result.body as { id: string }).id } };
     return result;
   };
   const answerOnce: SessionHost["answerOnce"] = async (id, once, method, path, body) => {
     if (device !== id) return refused;
-    const agent = path.split("/")[3];
-    if (!agent || !scope.agent(agent)) return refused;
+    const [, , kind, at] = path.split("/");
+    if (!at || !reaches(kind!, at)) return refused;
     const work = JSON.stringify([method, path, body]);
     const fingerprint = createHash("sha256").update(work).digest("hex");
     if (!store.claimBrowserAction(device, once, fingerprint, work)) {

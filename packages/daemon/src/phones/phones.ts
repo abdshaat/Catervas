@@ -90,6 +90,7 @@ export interface PhonesOptions {
     store: Pick<import("../store-account.js").AccountData, "browserReceipt" | "claimBrowserAction" | "takeBrowserAction" | "finishBrowserAction">;
     group(id: string): boolean;
     agent(id: string): boolean;
+    job(id: string): boolean;
   };
   vault: Secrets;
   account: CatervasAccount;
