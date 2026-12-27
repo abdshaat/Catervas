@@ -1,13 +1,13 @@
 import { execFile } from "node:child_process";
 import type { DiscordLink } from "./discord-bridge.js";
 import type { GitHub } from "./github.js";
-import type { AgentManager } from "./manager.js";
+import type { AgentManager, AgentView } from "./manager.js";
 import { updateLine, type UpdateNews } from "./update-check.js";
 
 /** One finding of the setup check, in words fit to show a person. */
 export interface Finding {
-  /** "ok" is fine, "problem" needs attention, "note" is worth knowing. */
-  level: "ok" | "problem" | "note";
+  /** "ok" is fine, "problem" is a fault, "todo" is a step that the person still has to do, "note" is worth knowing. */
+  level: "ok" | "problem" | "todo" | "note";
   text: string;
 }
 
@@ -18,6 +18,16 @@ function available(program: string): Promise<boolean> {
       resolve(!error || (error as NodeJS.ErrnoException).code !== "ENOENT");
     });
   });
+}
+
+/** Whether the agent's chat asks for a model. The dashboard decides it the same way (`needsModel`). */
+function lacksModel(manager: AgentManager, agent: AgentView): boolean {
+  if (agent.retired !== undefined || agent.jobsOnly || agent.group === null) return false;
+  const center = manager.modelCenterView(agent.id);
+  const kinds: string[] = center.agent.kinds.filter((kind) => kind === "anthropic" || kind === "claude" || kind === "chatgpt" || kind === "google");
+  if (kinds.length === 0 || center.agent.sourceId !== null || center.agent.answered === true) return false;
+  if (center.sources.some((source) => kinds.includes(source.kind))) return false;
+  return manager.claudeConnectors.view(agent.id).account === null;
 }
 
 /** Look over a running Catervas and say what is fine and what is not. */
@@ -49,6 +59,9 @@ export async function runChecks(
     if (await available(program)) add("ok", `The ${program} program is installed.`);
     else add(program === "lsof" ? "note" : "problem", `The ${program} program was not found. ${consequence}`);
   }
+
+  if (await available("gh")) add("ok", "The gh program is installed.");
+  else add("todo", "Install the gh program from https://cli.github.com. Without it, agents cannot open a pull request on GitHub.");
 
   const harnesses = await manager.harnesses(true);
   const usable = harnesses.filter((harness) => harness.installed && harness.supported);
@@ -85,6 +98,7 @@ export async function runChecks(
     if (agent.state === "error") {
       add("problem", `${agent.name} stopped with a problem: ${agent.error ?? "no reason was recorded"}`);
     }
+    if (lacksModel(manager, agent)) add("todo", `${agent.name} has no model yet, so it cannot answer. Open its chat and connect your AI plan or key.`);
   }
   return findings;
 }

@@ -168,9 +168,9 @@ export function restoreCommand(name: string, update?: string): string {
   return ownCommandFrom(update, `restore ${name}`);
 }
 
-const ORDER: Record<Finding["level"], number> = { problem: 0, note: 1, ok: 2 };
+const ORDER: Record<Finding["level"], number> = { problem: 0, todo: 1, note: 2, ok: 3 };
 
-/** Problems first, then things worth knowing, then what is fine, each in the order the check found them. */
+/** Problems first, then things left to do, then things worth knowing, then what is fine, each in the order the check found them. */
 export function sortFindings(findings: Finding[]): Finding[] {
   return findings
     .map((finding, index) => ({ finding, index }))
@@ -185,11 +185,14 @@ export function findingSummary(findings: Finding[]): string {
   const notes = count("note");
   const fine = count("ok");
   if (findings.length === 0) return "The check found nothing to report.";
+  const todo = count("todo");
   const rest: string[] = [];
+  if (todo > 0) rest.push(`${todo} ${todo === 1 ? "thing is" : "things are"} left to do`);
   if (notes > 0) rest.push(`${notes} ${notes === 1 ? "thing is" : "things are"} worth knowing`);
   if (fine > 0) rest.push(`${fine} ${fine === 1 ? "thing is" : "things are"} fine`);
-  const tail = rest.join(" and ");
-  if (problems === 0) return tail ? `Nothing needs your attention. ${capital(tail)}.` : "Nothing needs your attention.";
+  const tail = rest.length === 3 ? `${rest[0]}, ${rest[1]} and ${rest[2]}` : rest.join(" and ");
+  const calm = todo > 0 ? "Nothing is wrong." : "Nothing needs your attention.";
+  if (problems === 0) return tail ? `${calm} ${capital(tail)}.` : calm;
   const lead = `${problems} ${problems === 1 ? "thing needs" : "things need"} your attention`;
   return tail ? `${lead}. ${capital(tail)}.` : `${lead}.`;
 }

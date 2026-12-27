@@ -3,6 +3,7 @@ import { GitHubMark } from "./WorkspaceGitHub";
 import {
   Bell,
   Archive,
+  ArrowRight,
   ChartNoAxesColumn,
   Check,
   Copy,
@@ -764,6 +765,8 @@ function FindingRow({ finding }: { finding: Finding }) {
   const mark =
     finding.level === "problem" ? (
       <TriangleAlert size={14} className="text-fail-ink" aria-label="Needs attention" />
+    ) : finding.level === "todo" ? (
+      <ArrowRight size={14} className="text-ink-2" aria-label="Left to do" />
     ) : finding.level === "note" ? (
       <Info size={14} className="text-ink-3" aria-label="Worth knowing" />
     ) : (

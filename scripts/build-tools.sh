@@ -75,6 +75,7 @@ need_tools() {
       echo "  $command"
       echo
       if [ "$(id -u)" != "0" ]; then echo "It can ask for your password. The password does not show while you type it."; fi
+      echo "Type y and press Enter to install them. Enter alone stops here."
       printf "Install them now? [y/N] "
     } >&2
     read -r answer || answer="n"
