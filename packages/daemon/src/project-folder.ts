@@ -49,16 +49,22 @@ export class DiskProjectFolder implements ProjectFolder {
       asked = path.join(this.root, asked.slice(seen.length));
     }
     const resolved = path.resolve(this.root, asked);
+    let realRoot = this.root;
+    try {
+      realRoot = fs.realpathSync(this.root);
+    } catch {
+      // No project folder yet, so there is no file in it either.
+    }
+    const outside = () => new CatervasError(403, `"${file}" is not inside your project folder. ${capital(what)} can only come from a file inside your project folder.`);
     let real: string;
     try {
       real = fs.realpathSync(resolved);
     } catch {
+      // A place outside is refused as such, so that nobody takes the answer for "there is no such file": an agent in a container can have one there.
+      if (!holds(this.root, resolved) && !holds(realRoot, resolved)) throw outside();
       throw new CatervasError(404, `There is no file at "${file}" in your project folder.`);
     }
-    const inside = path.relative(fs.realpathSync(this.root), real);
-    if (inside === "" || inside === ".." || inside.startsWith(".." + path.sep) || path.isAbsolute(inside)) {
-      throw new CatervasError(403, `"${file}" is not inside your project folder. ${capital(what)} can only come from a file inside your project folder.`);
-    }
+    if (!holds(realRoot, real)) throw outside();
     const found = fs.statSync(real, { throwIfNoEntry: false });
     if (found?.isDirectory()) throw new CatervasError(400, `"${file}" is a folder. Name the file inside it.`);
     if (found && !found.isFile()) throw new CatervasError(400, `"${file}" is not an ordinary file, so it cannot be used as ${what}.`);
@@ -82,6 +88,12 @@ export class DiskProjectFolder implements ProjectFolder {
       fs.closeSync(opened);
     }
   }
+}
+
+/** Whether `place` is inside `folder`, and not the folder itself. */
+function holds(folder: string, place: string): boolean {
+  const inside = path.relative(folder, place);
+  return inside !== "" && inside !== ".." && !inside.startsWith(".." + path.sep) && !path.isAbsolute(inside);
 }
 
 function capital(text: string): string {

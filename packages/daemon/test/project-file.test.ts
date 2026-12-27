@@ -67,7 +67,7 @@ describe("a file of the agent's project", () => {
     fs.writeFileSync(path.join(home, "outside.txt"), "SECRET");
     fs.symlinkSync(path.join(own, "sign-in.json"), path.join(folder, "link.json"));
     fs.symlinkSync(own, path.join(folder, "linked"));
-    for (const place of ["../home/sign-in.json", path.join(own, "sign-in.json"), "link.json", "linked/sign-in.json", "../../../outside.txt", "/etc/passwd", ""]) {
+    for (const place of ["../home/sign-in.json", path.join(own, "sign-in.json"), "link.json", "linked/sign-in.json", "../../../outside.txt", "/etc/passwd", "../nothing-there.txt", ""]) {
       for (const more of ["", "&download"]) {
         const answer = await get(place, more);
         expect([place, answer.status]).toEqual([place, 403]);
