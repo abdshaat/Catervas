@@ -15,7 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import type { DaemonPaths } from "@catervas/core";
 import { Tunnel } from "@catervas/core/tunnel";
-import { bootId, bringBack, compareVersions, ownInstall, unprovenUpdate, updateUnderWay, workedVersion, type DaemonInfo, type Install } from "@catervas/daemon";
+import type { DaemonInfo } from "@catervas/daemon";
+import { bootId, bringBack, compareVersions, ownInstall, unprovenUpdate, updateUnderWay, workedVersion, type Install } from "@catervas/daemon/command-parts";
 
 /** What the app hears first. */
 export type DesktopHello =
