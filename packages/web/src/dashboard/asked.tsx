@@ -1,0 +1,140 @@
+import { useId, useState, type ReactNode } from "react";
+import type { ChatAnswer } from "@catervas/core";
+import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
+import { plainPageNames } from "../markdownLogic";
+import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords } from "../phoneWords";
+import { useDeskOf, useShared } from "./context";
+import { useDesk } from "./desk";
+import { Button, Dot } from "./parts";
+import { Text } from "./text";
+
+/** The card of something that waits on the person, with the thread it belongs to at its top where that is not on the screen. */
+export function AskCard({ head, label, children }: { head?: ReactNode; label: string; children: ReactNode }) {
+  return (
+    <section className="d-ask" aria-label={label}>
+      {head}
+      <div className="d-ask-body">{children}</div>
+    </section>
+  );
+}
+
+const Asks = ({ children }: { children: string }) => (
+  <p className="d-asks">
+    <Dot tone="waiting" />
+    {children}
+  </p>
+);
+
+type OnSaid = (words: string, no: boolean) => void;
+
+/** An action that waits for the person's yes. The agent's program gives the answers and their words. */
+export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentId: string; permission: PhonePermission; /** The agent's plan, where this approval is about one and its thread is on the screen. */ plan?: string | null; onOpen?: () => void; onSaid?: OnSaid }) {
+  const { desk, computer } = useShared();
+  const online = useDesk(desk, (state) => state.link === "online");
+  const [busy, setBusy] = useState<string | null>(null);
+  const choose = async (option: PhonePermission["options"][number]) => {
+    setBusy(option.id);
+    if (await desk.approve(agentId, permission.id, option.id)) onSaid?.(saidWords(option.kind), option.kind.startsWith("reject"));
+    setBusy(null);
+  };
+  // Nobody says yes to a plan that they cannot see. It is part of the thread, so the list only leads there.
+  if (isPlan(permission) && !plan) {
+    return (
+      <>
+        <Asks>Asks for your approval of its plan</Asks>
+        <p className="d-ask-words">{onOpen ? "Read the plan first. It is in the thread." : `This page cannot show the plan. Read it on ${computer} and answer there.`}</p>
+        {onOpen && (
+          <Button kind="primary" className="d-wide" onClick={onOpen}>
+            Read the plan
+          </Button>
+        )}
+      </>
+    );
+  }
+  const options = orderedOptions(permission);
+  const button = (option: PhonePermission["options"][number]) => (
+    <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} data-long={option.label.length > 16 || undefined} data-lasting={option.kind.endsWith("always") || undefined} busy={busy === option.id} disabled={!online || busy !== null || !mayChoose(permission, option.kind)} onClick={() => void choose(option)}>
+      {option.label}
+    </Button>
+  );
+  return (
+    <>
+      <Asks>Asks for your approval</Asks>
+      {/* Never shortened: the person must see all of what they allow. */}
+      <div className="d-command">
+        <p>{permission.tool}</p>
+        {permission.input !== undefined && <pre>{permission.input}</pre>}
+      </div>
+      {permission.inputCut && <p className="d-ask-words">This is only the start. Read the rest on {computer} to say yes there. You can say no here.</p>}
+      {plan ? <Text text={plan} /> : null}
+      {options.length === 0 && <p className="d-ask-words">Answer this on {computer}.</p>}
+      <div className="d-answers">{options.map(button)}</div>
+    </>
+  );
+}
+
+const NOTHING: ChatAnswer = { picked: [], own: null };
+
+/** Questions the agent asked. Each can also be answered in the person's own words. */
+export function Questions({ agentId, sessionId, id, questions, onSaid }: { agentId: string; sessionId: string; id: string; questions: PhoneQuestion[]; onSaid?: OnSaid }) {
+  const desk = useDeskOf();
+  const online = useDesk(desk, (state) => state.link === "online");
+  const field = useId();
+  const [answers, setAnswers] = useState<ChatAnswer[]>(() => questions.map(() => NOTHING));
+  const [busy, setBusy] = useState(false);
+  const change = (index: number, answer: ChatAnswer) => setAnswers((have) => have.map((each, at) => (at === index ? answer : each)));
+  const send = async () => {
+    setBusy(true);
+    const given = answers.map((each) => ({ picked: each.picked, own: each.own?.trim() || null }));
+    if (await desk.answer(agentId, sessionId, id, given)) onSaid?.(answeredWords(given), false);
+    setBusy(false);
+  };
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+    >
+      <Asks>Asks you</Asks>
+      {questions.map((question, index) => {
+        const answer = answers[index] ?? NOTHING;
+        return (
+          <fieldset key={index} className="d-question" disabled={busy}>
+            <legend>{question.question}</legend>
+            {question.details ? <Text text={plainPageNames(question.details)} /> : null}
+            {question.choices.map((choice) => {
+              const on = answer.picked.includes(choice);
+              return (
+                <label key={choice} className="d-choice">
+                  <input
+                    type={question.multiple ? "checkbox" : "radio"}
+                    name={`${field}-${index}`}
+                    checked={on}
+                    onChange={() => change(index, question.multiple ? { ...answer, picked: on ? answer.picked.filter((each) => each !== choice) : [...answer.picked, choice] } : { own: null, picked: [choice] })}
+                  />
+                  <span>{choice}</span>
+                </label>
+              );
+            })}
+            <textarea
+              aria-label={`Your own answer to: ${question.question}`}
+              placeholder={question.choices.length > 0 ? "Or write your own answer" : "Your answer"}
+              rows={1}
+              maxLength={2000}
+              value={answer.own ?? ""}
+              onInput={({ currentTarget: box }) => {
+                box.style.height = "auto";
+                box.style.height = `${box.scrollHeight + 2}px`;
+              }}
+              onChange={(event) => change(index, { picked: question.multiple ? answer.picked : [], own: event.target.value })}
+            />
+          </fieldset>
+        );
+      })}
+      <Button type="submit" kind="primary" className="d-wide" busy={busy} disabled={!online || !answered(questions, answers)}>
+        Send answer
+      </Button>
+    </form>
+  );
+}
