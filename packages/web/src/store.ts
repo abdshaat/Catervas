@@ -386,6 +386,15 @@ function keepSpace(space: string | null): void {
 }
 
 /** Everything the dashboard knows, and the actions that change it. */
+/** News of the threads, for the notices (notices.ts). */
+export type ThreadSign =
+  /** One or more threads of a workspace, as they are now. */
+  | { kind: "threads"; groupId: string; threads: readonly WorkspaceThread[] }
+  /** The live connection opened, or so much changed that the threads of a workspace are to be read again. */
+  | { kind: "reread"; groupId: string | null }
+  /** The person stopped the work of a thread, or with no conversation named, the agent and all its work. */
+  | { kind: "stopped"; agentId: string; sessionId: string | null };
+
 class Store {
   constructor() {
     // Before the first chat box reads its draft.
@@ -879,6 +888,7 @@ class Store {
       if (agentId) this.follow(agentId);
       // A new connection knows nothing of what this dashboard shows, so it is told again.
       this.sendViewing();
+      this.threadSign({ kind: "reread", groupId: null });
       // Whatever changed while the page was cut off was never sent to it, so it is read again.
       if (wasCutOff) void this.catchUp().then(() => this.wakeAgain());
     };
@@ -1091,6 +1101,7 @@ class Store {
       // Where the news does not carry the thread, as from an older Catervas, the threads of its workspace are read again
       // a moment later, once for a burst of changes, and only where they were read already.
       if (message.at === undefined) {
+        this.threadSign({ kind: "reread", groupId: message.groupId as string });
         this.threadsSoon(message.groupId as string);
         if (this.state.sessions[message.agentId as string]) this.reloadSessionsSoon(message.agentId as string);
       } else this.threadChanged(message);
@@ -1364,6 +1375,7 @@ class Store {
   }
 
   async lifecycle(agentId: string, action: "start" | "stop" | "restart"): Promise<void> {
+    if (action !== "start") this.threadSign({ kind: "stopped", agentId, sessionId: null });
     await this.attempt(() => call("POST", `/api/agents/${agentId}/${action}`));
     this.clearRestart(agentId);
     await this.loadSessions(agentId);
@@ -2036,6 +2048,7 @@ class Store {
   }
 
   async cancel(agentId: string, sessionId: string): Promise<void> {
+    this.threadSign({ kind: "stopped", agentId, sessionId });
     await this.attempt(() =>
       call("POST", `/api/agents/${agentId}/sessions/${sessionId}/cancel`),
     );
@@ -3145,8 +3158,28 @@ class Store {
     const kept = answer !== undefined && this.threadReads.get(groupId) === asked;
     const { news, again } = ended(kept, answer?.at ?? null);
     if (!kept) return;
-    this.set({ threads: { ...this.state.threads, [groupId]: news.reduce(joinThread, answer.value.threads) } });
+    const threads = news.reduce(joinThread, answer.value.threads);
+    this.set({ threads: { ...this.state.threads, [groupId]: threads } });
+    this.threadSign({ kind: "threads", groupId, threads });
     if (again) this.threadsSoon(groupId);
+  }
+
+  private readonly threadSigns = new Set<(sign: ThreadSign) => void>();
+
+  /** Hear of the threads of every workspace as their news comes, also of those whose list is not read. */
+  watchThreads(listener: (sign: ThreadSign) => void): () => void {
+    this.threadSigns.add(listener);
+    return () => this.threadSigns.delete(listener);
+  }
+
+  private threadSign(sign: ThreadSign): void {
+    for (const listener of this.threadSigns) listener(sign);
+  }
+
+  /** The threads of a workspace, read without keeping them. Null when they cannot be read. */
+  async peekThreads(groupId: string): Promise<WorkspaceThread[] | null> {
+    const answer = await call<{ threads: WorkspaceThread[] }>("GET", `/api/groups/${groupId}/threads`).catch(() => null);
+    return answer?.threads ?? null;
   }
 
   private readonly threadNews = new ListNews<WorkspaceThread>();
@@ -3161,6 +3194,7 @@ class Store {
   private threadChanged(message: { groupId: string; agentId: string; sessionId: string; at: number; thread: WorkspaceThread | null; session: SessionView | null }): void {
     const { groupId, agentId, sessionId: id, at } = message;
     const thread = { id, at, row: message.thread };
+    if (message.thread) this.threadSign({ kind: "threads", groupId, threads: [message.thread] });
     const joins = this.threadNews.take(groupId, thread);
     if (joins) this.set({ threads: { ...this.state.threads, [groupId]: joinThread(this.state.threads[groupId] ?? [], thread) } });
     else if (joins === false) this.threadsSoon(groupId);
@@ -3224,9 +3258,9 @@ class Store {
    * Settle a whole thread by hand, from Waiting on you: every open request settles, and the thread moves to Settled
    * until the person writes in it again. The threads of the agent's workspace are read again at once.
    */
-  async settleThread(agentId: string, sessionId: string): Promise<void> {
+  async settleThread(agentId: string, sessionId: string, quiet = false): Promise<void> {
     const route = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/settle`;
-    await this.changeThread(agentId, sessionId, route);
+    await this.changeThread(agentId, sessionId, route, undefined, quiet ? { quiet } : undefined);
   }
 
   /** Let the agent continue a thread that a restart cut short. The threads are read again, also after a refusal. */
@@ -3242,7 +3276,7 @@ class Store {
     return this.attempt(() => call<WorkspaceSpending>("GET", `/api/groups/${groupId}/spending-by-month`));
   }
 
-  private async changeThread(agentId: string, sessionId: string, route: string, requestId?: string): Promise<void> {
+  private async changeThread(agentId: string, sessionId: string, route: string, requestId?: string, body?: unknown): Promise<void> {
     const group = this.state.agents.find(agent => agent.id === agentId)?.group?.id;
     const now = Date.now();
     await this.edit("thread:" + sessionId, state => {
@@ -3260,7 +3294,7 @@ class Store {
         };
       });
       return { threads: { ...state.threads, [group]: threads } };
-    }, () => call("POST", route));
+    }, () => call("POST", route, body));
     if (group) void this.loadThreads(group, true);
   }
 

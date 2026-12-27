@@ -167,6 +167,7 @@ export function ThreadCard({
   outcome = false,
   when = thread.lastActiveAt,
   settle = false,
+  red = !thread.state.settled && thread.state.reason === "needs-you",
   children,
 }: {
   thread: WorkspaceThread;
@@ -179,6 +180,8 @@ export function ThreadCard({
   when?: number;
   /** Whether the card offers a Settle button, which settles the whole thread by hand, as Waiting on you does. */
   settle?: boolean;
+  /** Whether the thread needs the person, which makes its sentence pink. */
+  red?: boolean;
   children?: ReactNode;
 }) {
   const [settling, setSettling] = useState(false);
@@ -228,7 +231,7 @@ export function ThreadCard({
       {!outcome && <OtherPullRequests pulls={thread.otherPullRequests} />}
       {detail && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <DetailPill detail={detail} needsYou={!thread.state.settled && thread.state.reason === "needs-you"} />
+          <DetailPill detail={detail} needsYou={red} />
           {stoppedThreads([thread]).length > 0 && <GoOnButton thread={thread} />}
         </div>
       )}

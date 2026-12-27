@@ -25,17 +25,17 @@ import { VoiceTyping } from "./VoiceTyping";
 import { Groups } from "./Groups";
 import { Home } from "./Home";
 import { WaitingOnYou } from "./Waiting";
+import { useLooked, useNotices } from "./notices";
 import { agentsOn, spaceOn } from "./Shell";
 import { ShowSidebarButton, Sidebar } from "./Sidebar";
 import { ConversationSidebar } from "./ConversationSidebar";
 import { useHistoryShown } from "./conversationSidebarChoice";
 import { LOOSE_SPACE } from "./space";
-import { waitingOnYouCount } from "./threadsLogic";
+import { needsEverywhere, needsIn } from "./threadsLogic";
 import { Library } from "./Library";
 import { AgentMenuButton, AGENT_TAB_ICONS } from "./Menu";
 import { agentTabsFor, AGENT_TAB_LABELS, onAgentTabWanted, type AgentTab } from "./agentTabs";
 import { ItemMenu } from "./ItemMenu";
-import { waitingCount } from "./Rail";
 import { Settings } from "./Settings";
 import { AgentJobsView } from "./JobsView";
 import { LoopsView } from "./LoopsView";
@@ -144,13 +144,17 @@ export function App() {
   // is read even before the board is opened. Kept above the early returns, as every hook must be.
   const screenSpace = spaceOn(state);
   const spaceGroupId = screenSpace !== null && screenSpace !== LOOSE_SPACE ? screenSpace : null;
-  // Its threads too, for the count beside Waiting on you and the requests beside a chat (threads, 19 December 2026).
+  // The threads of every workspace, for what needs the person there and the requests beside a chat.
   // The quick start fills the window until the agent is connected, also once its workspace is made.
   const [starting, setStarting] = useState(false);
-  const threadsHeld = spaceGroupId !== null && state.threads[spaceGroupId] !== undefined;
+  const openFromNotice = useRef<(agentId: string, sessionId: string | null) => void>(() => undefined);
+  useNotices(openFromNotice);
+  const looked = useLooked();
+  const unread = state.groups.filter((group) => state.threads[group.id] === undefined).map((group) => group.id).join(" ");
   useEffect(() => {
-    if (spaceGroupId !== null && !threadsHeld && state.phase === "ready" && state.offers.agents) void store.loadThreads(spaceGroupId, true);
-  }, [spaceGroupId, threadsHeld, state.phase, state.offers.agents]);
+    if (state.phase !== "ready" || !state.offers.agents) return;
+    for (const id of unread.split(" ").filter(Boolean)) void store.loadThreads(id, true);
+  }, [unread, state.phase, state.offers.agents]);
 
   if (state.phase === "loading") {
     return (
@@ -184,6 +188,10 @@ export function App() {
     setNarrow("agent");
     void store.selectAgent(agentId);
   };
+  openFromNotice.current = (agentId, sessionId) => {
+    if (sessionId) store.selectSession(agentId, sessionId);
+    openAgent(agentId);
+  };
   const itemGroup = state.selectedItem ? state.groups.find((group) => group.id === state.selectedItem!.groupId) : undefined;
   const item = itemGroup ? itemsOf(itemGroup)?.find((each) => each.id === state.selectedItem!.itemId) : undefined;
   // A page in the Deleted list, opened from the list or from a link to it, is shown read only (stage 4).
@@ -192,9 +200,8 @@ export function App() {
   // One workspace fills the screen at a time (the owner's choice of 2026-11-22).
   const space = spaceOn(state);
   const agentsHere = agentsOn(space, state.agents, state.groups);
-  // The workspace's unsettled threads; for the agents in no workspace, and until the threads are read, the approvals
-  // and questions waiting as before.
-  const waitingHere = waitingOnYouCount(spaceGroupId === null ? undefined : state.threads[spaceGroupId], waitingCount(agentsHere), spaceGroupId === null ? 0 : (state.notices[spaceGroupId]?.length ?? 0));
+  // The same count as Home's card, the switcher and the tab's title (`needsPerson`).
+  const waitingHere = needsIn(state, space, looked).count;
 
   return (
     <div className="fade-in flex h-full bg-canvas">
@@ -217,7 +224,7 @@ export function App() {
       {state.offers.agents && <JoiningNotice groups={state.groups} people={state.people} me={state.me} />}
       {/* Told to a screen reader whenever the number of questions waiting for the person changes. */}
       <p className="sr-only" role="status">
-        {waitingWords(state.agents)}
+        {waitingWords(needsEverywhere(state, looked))}
       </p>
       {!noRail && (
         <Sidebar
@@ -426,8 +433,9 @@ function useDocumentTitle(state: ReturnType<typeof useCatervas>) {
           : state.page === "item"
             ? (item?.name ?? group?.name ?? null)
             : (PAGE_TITLES[state.page] ?? null);
-  // The count of waiting questions is from when the page last heard from Catervas, so it is shown only while signed in.
-  const waiting = state.phase === "ready" ? waitingCount(state.agents) : 0;
+  // The count of what waits is from when the page last heard from Catervas, so it is shown only while signed in.
+  const looked = useLooked();
+  const waiting = state.phase === "ready" ? needsEverywhere(state, looked) : 0;
   const title = `${waiting > 0 ? `(${waiting}) ` : ""}${page ? `${page} · ` : ""}Catervas`;
   useEffect(() => {
     document.title = title;
@@ -601,14 +609,9 @@ function ProblemNotice({ state, className = "" }: { state: ReturnType<typeof use
   );
 }
 
-/** What a screen reader is told about the questions waiting for the person. */
-function waitingWords(agents: AgentView[]): string {
-  const waiting = (agent: AgentView) => agent.pendingPermissions.length + (agent.chatQuestions?.length ?? 0);
-  const asking = agents.filter((agent) => waiting(agent) > 0);
-  if (asking.length === 0) return "";
-  const count = asking.reduce((sum, agent) => sum + waiting(agent), 0);
-  const names = asking.map((agent) => agent.name).join(", ");
-  return `${count} ${count === 1 ? "question is" : "questions are"} waiting for your answer, from ${names}.`;
+/** What a screen reader is told about what waits for the person. */
+function waitingWords(count: number): string {
+  return count === 0 ? "" : `${count} ${count === 1 ? "thing is" : "things are"} waiting for you.`;
 }
 
 function AgentPage({

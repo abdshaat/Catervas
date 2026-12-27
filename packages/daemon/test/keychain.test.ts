@@ -187,7 +187,7 @@ describe("the keychain programs", () => {
 describe("a backup when the key is in the keychain", () => {
   it("carries the key, so that it can be put back on its own", async () => {
     const store = memoryStore();
-    const client = new Client(await startDaemon({ home, port: 0, keyStore: store }));
+    const client = new Client(await startDaemon({ home, port: 0, keyStore: store, modelHttp: async () => ({ status: 200, text: async () => "{}" }) }));
     try {
       const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Kept" });
       const agent = await client.createAgent({ name: "keeper", groupId: group.id, start: false });

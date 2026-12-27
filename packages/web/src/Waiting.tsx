@@ -5,12 +5,13 @@ import { asksYouFirst, firstReaderLabel, isShared } from "./people";
 import { store as dashboard, useCatervas } from "./store";
 import { isJobQuestion } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
-import { waitingCount } from "./Rail";
+import { useLooked } from "./notices";
 import { ChatQuestions } from "./ChatQuestions";
 import { ThreadCard } from "./Threads";
-import { approvalsNewestFirst, drawnInThreads, questionsLeftOver, unsettledGroups, waitingOnYouCount, type ReasonGroup } from "./threadsLogic";
+import { NoticesOffer } from "./NoticesSettings";
+import { approvalsNewestFirst, drawnInThreads, needsLook, needsPerson, questionsLeftOver, threadKey, unsettledGroups, type ReasonGroup } from "./threadsLogic";
 const store = dashboard;
-import { Button, EmptyNote, onSinglePress, orderedAnswers, PageHeader, Seal } from "./ui";
+import { Button, ConfirmButton, EmptyNote, onSinglePress, orderedAnswers, PageHeader, Seal } from "./ui";
 
 /**
  * Open the conversation that holds a question, and bring the question into
@@ -52,7 +53,7 @@ export function WaitingOnYou({
     if (groupId !== null) void store.loadThreads(groupId);
   }, [groupId]);
   const threads = groupId === null ? undefined : threadLists[groupId];
-  const groups = unsettledGroups(threads ?? []);
+  const looked = useLooked();
   // Notices from Catervas that belong to no thread, such as an export that failed three times in a row.
   const notices = groupId === null ? [] : (noticeLists[groupId] ?? []);
   const youId = me?.personId ?? null;
@@ -63,20 +64,35 @@ export function WaitingOnYou({
   const anyShared = agents.some(sharedHere);
   const othersFirst = all.filter(({ agent, permission }) => sharedHere(agent) && permission.askFirst && !asksYouFirst(permission.askFirst, youId));
   const waiting = all.filter((each) => !othersFirst.includes(each));
-  const count = waitingOnYouCount(threads, waitingCount(agents), notices.length);
+  const count = needsPerson(agents, threads, notices.length, looked).count;
   const answered = useAnswered(anyShared, all.length);
   // Questions an agent asked inside a chat with ask_in_chat, answerable here as on the chat's own card.
   const allInChats = agents
     .flatMap((agent) => (agent.chatQuestions ?? []).map((question) => ({ agent, question })))
     .sort((a, b) => b.question.askedAt - a.question.askedAt);
-  // A question that a "Needs you" thread card shows is answered there, so it is not listed twice.
-  const inChats = questionsLeftOver(allInChats, drawnInThreads(groups));
+  // A thread whose only approvals are asked of someone else first has its place in their section.
+  const groups = unsettledGroups(threads ?? [], looked)
+    .map((group) =>
+      group.reason !== "needs-you"
+        ? group
+        : { ...group, threads: group.threads.filter((thread) => needsLook(thread, looked) || approvalsOf(thread, othersFirst).length === 0 || approvalsOf(thread, waiting).length > 0 || allInChats.some((each) => threadKey(thread) === `${each.agent.id} ${each.question.sessionId}`)) },
+    )
+    .filter((group) => group.threads.length > 0);
+  // An approval or a question that a "Needs you" thread card shows is answered there, so it is not listed twice.
+  const drawn = drawnInThreads(groups);
+  const approvals = waiting.filter(({ agent, permission }) => !drawn.has(`${agent.id} ${permission.sessionId}`));
+  const inChats = questionsLeftOver(allInChats, drawn);
+  // Things, not cards: a thread with two questions counts two, as the sidebar counts them.
+  const sizeOf = (group: ReasonGroup) =>
+    group.reason !== "needs-you"
+      ? group.threads.length
+      : group.threads.reduce((total, thread) => total + Math.max(1, approvalsOf(thread, waiting).length + allInChats.filter((each) => threadKey(thread) === `${each.agent.id} ${each.question.sessionId}`).length), 0);
   const kinds = [
-    ...(notices.length > 0 ? [{ id: "waiting-catervas", title: "From Catervas", count: notices.length }] : []),
-    ...groups.map((group) => ({ id: `waiting-${group.reason}`, title: group.title, count: group.threads.length })),
-    { id: "waiting-chats", title: "Asked in a chat", count: inChats.length },
-    { id: "waiting-approvals", title: "Approvals", count: waiting.length },
-    { id: "waiting-others", title: "Asked of someone else", count: othersFirst.length },
+    ...(notices.length > 0 ? [{ id: "waiting-catervas", title: "From Catervas", count: notices.length, red: true }] : []),
+    ...groups.map((group) => ({ id: `waiting-${group.reason}`, title: group.title, count: sizeOf(group), red: group.reason === "needs-you" })),
+    { id: "waiting-chats", title: "Asked in a chat", count: inChats.length, red: true },
+    { id: "waiting-approvals", title: "Approvals", count: approvals.length, red: true },
+    { id: "waiting-others", title: "Asked of someone else", count: othersFirst.length, red: true },
   ].filter((kind) => kind.count > 0);
   return (
     <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -86,6 +102,7 @@ export function WaitingOnYou({
         <p className="mb-4 text-[13px] text-ink-3">
           {count === 0 ? "Nothing is waiting for you." : `${count} ${count === 1 ? "thing is" : "things are"} waiting for you.`}
         </p>
+        <NoticesOffer />
         {kinds.length > 1 && (
           <nav aria-label="Kinds of things waiting" className="mb-5 flex flex-wrap gap-1.5">
             {kinds.map((kind) => (
@@ -96,7 +113,7 @@ export function WaitingOnYou({
                 onClick={() => document.getElementById(kind.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
               >
                 {kind.title}
-                <span className="rounded-full bg-wait-soft px-1.5 text-wait-ink">{kind.count}</span>
+                <span className={`rounded-full px-1.5 ${kind.red ? "bg-wait-soft text-wait-ink" : "bg-idle-soft text-idle-ink"}`}>{kind.count}</span>
               </button>
             ))}
           </nav>
@@ -122,7 +139,26 @@ export function WaitingOnYou({
           </Section>
         )}
         {groups.map((group) => (
-          <Section key={group.reason} id={`waiting-${group.reason}`} title={group.title} hint={REASON_HINTS[group.reason]} count={group.threads.length}>
+          <Section
+            key={group.reason}
+            id={`waiting-${group.reason}`}
+            title={group.title}
+            hint={REASON_HINTS[group.reason]}
+            count={sizeOf(group)}
+            action={
+              group.reason === "idle" ? (
+                <ConfirmButton
+                  variant="plain"
+                  dense
+                  question="Their open requests will count as finished."
+                  confirmLabel={`Settle ${group.threads.length} ${group.threads.length === 1 ? "thread" : "threads"}`}
+                  onConfirm={() => void settleAll(group.threads)}
+                >
+                  Settle all
+                </ConfirmButton>
+              ) : undefined
+            }
+          >
             {threadItems(group)}
           </Section>
         ))}
@@ -149,13 +185,13 @@ export function WaitingOnYou({
             ))}
           </Section>
         )}
-        {waiting.length > 0 && (
+        {approvals.length > 0 && (
           <Section
             id="waiting-approvals"
             title="Approvals"
-            count={waiting.length}
+            count={approvals.length}
           >
-            {approvalItems(waiting)}
+            {approvalItems(approvals)}
           </Section>
         )}
         {othersFirst.length > 0 && (
@@ -207,6 +243,16 @@ export function WaitingOnYou({
     </main>
   );
 
+  /** The approvals of a list that were asked in this thread. */
+  function approvalsOf(thread: { agentId: string; sessionId: string }, list: typeof all) {
+    return list.filter(({ agent, permission }) => agent.id === thread.agentId && permission.sessionId === thread.sessionId);
+  }
+
+  /** One thread after another, so that a refusal of one leaves the rest as it is. */
+  async function settleAll(list: ReasonGroup["threads"]) {
+    for (const thread of list) await store.settleThread(thread.agentId, thread.sessionId, true);
+  }
+
   // A plain function, not a component, so that a question's own state is kept when the page is drawn again.
   function threadItems(group: ReasonGroup) {
     return group.threads.map((thread) => {
@@ -221,6 +267,7 @@ export function WaitingOnYou({
           requests={thread.requests.filter((request) => request.state !== "closed")}
           // A thread whose agent works now cannot be settled by hand: the reply would unsettle it again at once.
           settle={group.reason !== "working"}
+          red={group.reason === "needs-you"}
         >
           {agent && questions.length > 0 &&
             questions.map((question) => (
@@ -233,90 +280,98 @@ export function WaitingOnYou({
                 marked={false}
               />
             ))}
+          {group.reason === "needs-you" &&
+            approvalsOf(thread, waiting).map((each) => (
+              <div key={each.permission.id} className="border-t border-line pt-3">
+                {approvalBody(each)}
+              </div>
+            ))}
         </ThreadCard>
       );
     });
   }
 
   function approvalItems(list: typeof all) {
+    return list.map((each) => (
+      <li key={`${each.agent.id}-${each.permission.id}`} className="panel min-w-0 px-4 py-3.5">
+        {approvalBody(each)}
+      </li>
+    ));
+  }
+
+  function approvalBody({ agent, permission }: (typeof all)[number]) {
     return (
-          <>
-            {list.map(({ agent, permission }) => (
-              <li key={`${agent.id}-${permission.id}`} className="panel min-w-0 px-4 py-3.5">
-                <div className="flex items-start gap-3">
-                  <Seal agent={agent} size={28} />
-                  {isJobQuestion(permission.id) ? (
-                    <div className="min-w-0 flex-1">
-                      <JobQuestion agent={agent} question={permission} />
-                      <Button variant="quiet" className="mt-2" onClick={() => openQuestion(agent, permission, onOpen)}>
-                        Open {agent.name}
-                      </Button>
-                    </div>
-                  ) : (
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className="line-clamp-2 text-[13px] [overflow-wrap:anywhere]"
-                      title={`${agent.name} wants to ${permission.tool}`}
-                    >
-                      <button
-                        className="font-medium underline-offset-2 hover:underline"
-                        onClick={() => onOpen(agent.id)}
-                      >
-                        {agent.name}
-                      </button>{" "}
-                      wants to <span className={permission.review ? "" : "font-mono text-[12px]"}>{permission.tool}</span>
-                    </p>
-                    {permission.askFirst && sharedHere(agent) && (
-                      <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-medium ${
-                            asksYouFirst(permission.askFirst, youId) ? "bg-wait-soft text-wait-ink" : "border border-line-mid bg-surface text-ink-2"
-                          }`}
-                        >
-                          {permission.askFirst.kind === "person" && (
-                            <PersonMark personId={permission.askFirst.personId} name={permission.askFirst.name} size={16} />
-                          )}
-                          {firstReaderLabel(permission.askFirst, youId)}
-                        </span>
-                        {agent.group && <span className="text-ink-3">{agent.group.name}</span>}
-                      </p>
-                    )}
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {orderedAnswers(permission.options).map(({ option, variant }) => (
-                        <Button
-                          key={option.id}
-                          variant={variant}
-                          className="max-w-full min-w-0"
-                          title={option.label}
-                          onClick={onSinglePress(() => void store.answer(agent.id, permission.id, option.id))}
-                        >
-                          <span className="truncate">{option.label}</span>
-                        </Button>
-                      ))}
-                      <Button {...(permission.review ? { variant: "primary" as const } : { variant: "quiet" as const, className: "ml-auto" })} onClick={() => openQuestion(agent, permission, onOpen)}>
-                        {permission.review ? "Review in the chat" : "Open the conversation"}
-                      </Button>
-                    </div>
-                  </div>
-                  )}
-                </div>
-              </li>
+      <div className="flex items-start gap-3">
+        <Seal agent={agent} size={28} />
+        {isJobQuestion(permission.id) ? (
+          <div className="min-w-0 flex-1">
+            <JobQuestion agent={agent} question={permission} />
+            <Button variant="quiet" className="mt-2" onClick={() => openQuestion(agent, permission, onOpen)}>
+              Open {agent.name}
+            </Button>
+          </div>
+        ) : (
+        <div className="min-w-0 flex-1">
+          <p
+            className="line-clamp-2 text-[13px] [overflow-wrap:anywhere]"
+            title={`${agent.name} wants to ${permission.tool}`}
+          >
+            <button
+              className="font-medium underline-offset-2 hover:underline"
+              onClick={() => onOpen(agent.id)}
+            >
+              {agent.name}
+            </button>{" "}
+            wants to <span className={permission.review ? "" : "font-mono text-[12px]"}>{permission.tool}</span>
+          </p>
+          {permission.askFirst && sharedHere(agent) && (
+            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-medium ${
+                  asksYouFirst(permission.askFirst, youId) ? "bg-wait-soft text-wait-ink" : "border border-line-mid bg-surface text-ink-2"
+                }`}
+              >
+                {permission.askFirst.kind === "person" && (
+                  <PersonMark personId={permission.askFirst.personId} name={permission.askFirst.name} size={16} />
+                )}
+                {firstReaderLabel(permission.askFirst, youId)}
+              </span>
+              {agent.group && <span className="text-ink-3">{agent.group.name}</span>}
+            </p>
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {orderedAnswers(permission.options).map(({ option, variant }) => (
+              <Button
+                key={option.id}
+                variant={variant}
+                className="max-w-full min-w-0"
+                title={option.label}
+                onClick={onSinglePress(() => void store.answer(agent.id, permission.id, option.id))}
+              >
+                <span className="truncate">{option.label}</span>
+              </Button>
             ))}
-          </>
+            <Button {...(permission.review ? { variant: "primary" as const } : { variant: "quiet" as const, className: "ml-auto" })} onClick={() => openQuestion(agent, permission, onOpen)}>
+              {permission.review ? "Review in the chat" : "Open the conversation"}
+            </Button>
+          </div>
+        </div>
+        )}
+      </div>
     );
   }
 }
 
 /** A short line under each group of threads, saying what the person can do. */
 const REASON_HINTS: Record<ReasonGroup["reason"], string> = {
-  "needs-you": "An agent waits for your answer or your decision, or a restart stopped its work.",
-  idle: "Nothing goes on, and work is left. Open the thread to go on, or close what you no longer want.",
+  "needs-you": "An agent waits for your answer or your decision, a restart stopped its work, or a reply ended with a problem.",
+  idle: "Nothing goes on here and nothing needs you. Open a thread to go on, or settle it.",
   merge: "The work is done. It waits for its pull request to be merged.",
   working: "An agent works on these now.",
 };
 
 /** One kind of thing waiting, under its heading, in two columns where the page is wide enough. */
-function Section({ id, title, hint, count, children }: { id: string; title: string; hint?: string; count: number; children: ReactNode }) {
+function Section({ id, title, hint, count, action, children }: { id: string; title: string; hint?: string; count: number; action?: ReactNode; children: ReactNode }) {
   return (
     <section aria-labelledby={`${id}-title`} id={id} className="mb-7 scroll-mt-4">
       <div className="mb-1 flex items-baseline gap-2">
@@ -324,6 +379,7 @@ function Section({ id, title, hint, count, children }: { id: string; title: stri
           {title}
         </h2>
         <span className="text-[12px] font-medium text-ink-3">{count}</span>
+        {action && <span className="ml-auto self-center">{action}</span>}
       </div>
       {hint ? <p className="mb-3 text-[12px] text-ink-3">{hint}</p> : <div className="mb-3" />}
       <ul className="grid items-start gap-3 lg:grid-cols-2">{children}</ul>

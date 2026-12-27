@@ -205,7 +205,13 @@ function SourceState({ source, now, agentId }: { source: ModelSource; now: numbe
   }
   const found = source.capability;
   const tested = found !== undefined;
-  const words = !tested
+  const bad = source.keyState !== undefined || (tested && !found.usable);
+  const maker = MODEL_SOURCE_INFO[source.kind].maker;
+  const words = source.keyState === "refused"
+    ? "Not signed in: check the key"
+    : source.keyState === "unchecked"
+      ? `Not checked with ${maker}`
+      : !tested
     ? "Ready"
     : found.usable
       ? "Works: signed in and called a tool"
@@ -215,10 +221,14 @@ function SourceState({ source, now, agentId }: { source: ModelSource; now: numbe
           ? "No test for this kind yet"
           : "Signed in, but a tool call failed";
   // What to do next, in the maker's terms: the first result that did not pass says why.
-  const why = tested && !found.usable ? Object.values(found.results).find((each) => each.status === "failed" || each.status === "unsupported")?.detail : undefined;
+  const why = source.keyState === "refused"
+    ? `${maker} refused this key. Remove it and add a key that works.`
+    : source.keyState === "unchecked"
+      ? `Catervas could not check this key with ${maker}. Press Test to try again.`
+      : tested && !found.usable ? Object.values(found.results).find((each) => each.status === "failed" || each.status === "unsupported")?.detail : undefined;
   return (
-    <span className={`inline-flex flex-wrap items-center gap-1.5 text-[12px] font-medium ${tested && !found.usable ? "text-wait-ink" : "text-run-ink"}`} title={why}>
-      <Check size={14} aria-hidden strokeWidth={2.4} />
+    <span className={`inline-flex flex-wrap items-center gap-1.5 text-[12px] font-medium ${bad ? "text-wait-ink" : "text-run-ink"}`} title={why}>
+      {source.keyState ? <CircleAlert size={14} aria-hidden /> : <Check size={14} aria-hidden strokeWidth={2.4} />}
       {words}
       <button
         type="button"

@@ -29,9 +29,10 @@ async function send(http: HttpFetch, url: string, headers: Record<string, string
   return { status: response.status, json, text };
 }
 
-const refused = (status: number): AdapterOutcome =>
-  status === 401 || status === 403
-    ? { status: "failed", detail: "The provider refused the key." }
+// A restricted OpenAI key that may not list models answers 403 and says which permission is missing. It is a good key.
+const refused = (status: number, text: string): AdapterOutcome =>
+  (status === 401 || status === 403) && !/missing scopes|insufficient permissions/i.test(text)
+    ? { status: "failed", detail: "The provider refused the key.", refused: true }
     : { status: "failed", detail: `The provider answered with status ${status}.` };
 
 interface ChatStyle {
@@ -50,7 +51,7 @@ function openAiStyle(protocol: ModelProtocol, base: string, model: string): Chat
 function adapterFor(style: ChatStyle, http: HttpFetch, anthropic: boolean): ProviderAdapter {
   const authenticate = async (secret: string): Promise<AdapterOutcome> => {
     const answer = await send(http, style.base + style.authPath, style.headers(secret));
-    return answer.status === 200 ? { status: "passed", detail: "The key signed in." } : refused(answer.status);
+    return answer.status === 200 ? { status: "passed", detail: "The key signed in." } : refused(answer.status, answer.text);
   };
   const callTool = async (secret: string): Promise<AdapterOutcome> => {
     const answer = anthropic
@@ -67,7 +68,7 @@ function adapterFor(style: ChatStyle, http: HttpFetch, anthropic: boolean): Prov
           tools: [{ type: "function", function: { name: PROBE_TOOL, description: "Record one word.", parameters: { type: "object", properties: { word: { type: "string" } }, required: ["word"] } } }],
           messages: [{ role: "user", content: PROBE_PROMPT }],
         });
-    if (answer.status !== 200) return refused(answer.status);
+    if (answer.status !== 200) return refused(answer.status, answer.text);
     let word: unknown;
     if (anthropic) {
       const block = (answer.json?.content ?? []).find((each: any) => each?.type === "tool_use" && each.name === PROBE_TOOL);
@@ -108,4 +109,6 @@ export const anthropicAdapter = (http: HttpFetch, model = "claude-haiku-5-5"): P
 
 export const openAiAdapter = (http: HttpFetch, model = "gpt-4o-mini"): ProviderAdapter => adapterFor(openAiStyle("openai-chat", "https://api.openai.com/v1", model), http, false);
 
-export const openRouterAdapter = (http: HttpFetch, model = "openai/gpt-4o-mini"): ProviderAdapter => adapterFor(openAiStyle("openrouter", "https://openrouter.ai/api/v1", model), http, false);
+// OpenRouter lists its models to anybody, so its sign-in check asks about the key itself.
+export const openRouterAdapter = (http: HttpFetch, model = "openai/gpt-4o-mini"): ProviderAdapter =>
+  adapterFor({ ...openAiStyle("openrouter", "https://openrouter.ai/api/v1", model), authPath: "/key" }, http, false);

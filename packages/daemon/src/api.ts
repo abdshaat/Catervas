@@ -1251,7 +1251,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The person settles a whole thread by hand from Waiting on you (owner, 20 December 2026).
   routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/settle", async (request) => {
     const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
-    return manager.settleThread(id, session);
+    return manager.settleThread(id, session, (request.body as { quiet?: boolean } | null)?.quiet === true);
   });
   // The person lets the agent continue a thread whose work broke off when Catervas was closed.
   routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/go-on", async (request) => {
