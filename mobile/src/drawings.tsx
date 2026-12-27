@@ -2,47 +2,17 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import Svg, { G, Path, Rect } from "react-native-svg";
 import { programOf, TUFT_PATH } from "../../packages/web/src/cato";
+import { SYMBOLS, type SymbolName } from "../../packages/web/src/phoneSymbols";
 import { useColours, YELLOW, type Colours } from "./theme";
 
-/** The line symbols of the design system, drawn in the colour of the words beside them. */
-const CIRCLE = "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0";
-const PATHS = {
-  clock: [CIRCLE, "M12 7v5l3 2"],
-  agent: ["M7 7V3.5L10.5 7", "M8.5 7h7A4.5 4.5 0 0 1 20 11.5v5a4.5 4.5 0 0 1-4.5 4.5h-7A4.5 4.5 0 0 1 4 16.5v-5A4.5 4.5 0 0 1 8.5 7z", "M9.5 13v2M14.5 13v2"],
-  laptop: ["M6 5h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M2 20h20"],
-  next: ["m10 7 5 5-5 5"],
-  back: ["m14 6-6 6 6 6"],
-  down: ["m7 10 5 5 5-5"],
-  up: ["M12 19V5M6 11l6-6 6 6"],
-  ok: [CIRCLE, "m8.5 12.2 2.4 2.4 4.6-4.8"],
-  no: [CIRCLE, "m9 9 6 6M15 9l-6 6"],
-  tick: ["m5 12.5 4.5 4.5L19 7.5"],
-  list: ["M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"],
-  out: ["M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"],
-  code: ["M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8.5 8.5h7v7h-7z"],
-  alert: [CIRCLE, "M12 7.5v5M12 16h.01"],
-  menu: ["M4 8.5h16M4 15.5h10"],
-  edit: ["M12 3.5H6A2.5 2.5 0 0 0 3.500 6v12A2.5 2.5 0 0 0 6 20.500h12a2.500 2.500 0 0 0 2.500-2.500v-6", "M18.300 2.900a2 2 0 0 1 2.800 2.800l-8.700 8.700-3.700.900.900-3.700z"],
-  copies: ["M10.500 8h9A2.500 2.500 0 0 1 22 10.500v9a2.500 2.500 0 0 1-2.500 2.500h-9A2.500 2.500 0 0 1 8 19.500v-9A2.500 2.500 0 0 1 10.500 8z", "M4.500 16A2.500 2.500 0 0 1 2 13.500v-9A2.500 2.500 0 0 1 4.500 2h9A2.500 2.500 0 0 1 16 4.500"],
-  timer: ["M10 2.500h4", "m12 14 3-3", "M4 14a8 8 0 1 0 16 0a8 8 0 1 0-16 0"],
-  plus: ["M12 5v14M5 12h14"],
-  dots: ["M5.500 12h.01M12 12h.01M18.500 12h.01"],
-  person: ["M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0", "M4.500 20.500c.8-3.700 3.800-6 7.500-6s6.700 2.300 7.500 6"],
-  search: ["M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0", "m20.500 20.500-4.400-4.400"],
-  palette: ["M12 3a9 9 0 0 0 0 18c1.500 0 2.200-1 2.200-2 0-1.400-1-1.700-1-2.900 0-1 .8-1.600 1.800-1.600H17a4 4 0 0 0 4-4C21 6.500 17 3 12 3z", "M8 11h.01M11 7.500h.01M15.500 8.500h.01"],
-  grid: ["M5.500 4h13A1.500 1.500 0 0 1 20 5.500v13a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18.500v-13A1.500 1.500 0 0 1 5.500 4z", "M4 9.500h16M4 15h16M10 4v16"],
-  play: ["M7.500 5v14l11-7z"],
-  paste: ["M9 4h6v3H9z", "M15 5.500h2A1.500 1.500 0 0 1 18.500 7v12a1.500 1.500 0 0 1-1.500 1.500H7A1.500 1.500 0 0 1 5.500 19V7A1.500 1.500 0 0 1 7 5.500h2"],
-  close: ["M6.500 6.500l11 11M17.500 6.500l-11 11"],
-  file: ["M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M14 3v5h5"],
-} as const;
-export type IconName = keyof typeof PATHS;
+/** The line symbols of the design system. The browser dashboard for phones draws the same ones. */
+export type IconName = SymbolName;
 
 export function Icon({ name, size = 22, tone = "ink3", heavy }: { name: IconName; size?: number; tone?: keyof Colours; heavy?: boolean }) {
   const colour = useColours()[tone];
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={colour} strokeWidth={name === "dots" ? 3 : heavy ? 2.2 : 1.75} strokeLinecap="round" strokeLinejoin="round">
-      {PATHS[name].map((d) => (
+      {SYMBOLS[name].map((d) => (
         <Path key={d} d={d} />
       ))}
     </Svg>
