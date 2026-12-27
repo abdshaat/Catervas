@@ -1,6 +1,8 @@
 import type { DeletedPage, GroupView, WorkspaceItem } from "@catervas/daemon";
 import { LoaderCircle, RotateCcw, Search, Trash2, Menu as MenuIcon } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { WhenLoaded } from "./later";
+import { pageEditor } from "./laterParts";
 import { PageHero } from "./PageHero";
 import { PageMark } from "./PageMark";
 import { itemLabel, type WorkspaceItemSummary } from "./workspaceItems";
@@ -14,8 +16,6 @@ import { Button, ConfirmButton } from "./ui";
  * deletes ask one. A deleted design system is listed too, with its own symbol: it cannot be opened from here, only
  * brought back, after which it opens in the Design System, or removed for good.
  */
-
-const PageEditor = lazy(() => import("./PageEditor"));
 
 /** The page "Deleted artifacts", opened from the sidebar. */
 export function DeletedList({ group, onBack }: { group: GroupView; onBack: () => void }) {
@@ -184,9 +184,11 @@ export function DeletedPageView({ group, page }: { group: GroupView; page: Delet
           <div className="catervas-doc-page mx-auto w-full px-2 md:px-6">
             <PageHero page={page as unknown as WorkspaceItemSummary} readOnly />
           </div>
-          <Suspense fallback={null}>
-            <PageEditor content={item.content} onChange={() => undefined} label={`${page.name}, deleted`} groupId={group.id} pageId={page.id} editable={false} />
-          </Suspense>
+          <WhenLoaded part={pageEditor} meanwhile={null}>
+            {(PageEditor) => (
+              <PageEditor content={item.content} onChange={() => undefined} label={`${page.name}, deleted`} groupId={group.id} pageId={page.id} editable={false} />
+            )}
+          </WhenLoaded>
         </div>
       )}
     </div>
