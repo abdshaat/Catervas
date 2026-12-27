@@ -79,7 +79,7 @@ export class SlackLinks {
       const appToken = this.vault.get(key(agent.id, "app"));
       const botToken = this.vault.get(key(agent.id, "bot"));
       if (appToken === undefined || botToken === undefined) continue;
-      this.open(agent.id, appToken, botToken).catch((error: Error) => {
+      this.open(agent.id, appToken, botToken, true).catch((error: Error) => {
         const link = this.links.get(agent.id);
         if (link) link.status = { ...link.status, state: "off", problem: error.message };
       });
@@ -167,7 +167,7 @@ export class SlackLinks {
     await link.surface.stop().catch(() => undefined);
   }
 
-  private async open(agentId: string, appToken: string, botToken: string): Promise<void> {
+  private async open(agentId: string, appToken: string, botToken: string, patient = false): Promise<void> {
     const status: Link["status"] = { state: "connecting", botName: null, teamName: null, ownerName: null, problem: null, files: null };
     const link: Link = { surface: null as unknown as SlackSurface, status, code: null, ownerId: this.vault.get(key(agentId, "owner")) ?? null, relay: null };
     link.surface = this.factory(
@@ -175,6 +175,14 @@ export class SlackLinks {
       {
         message: async (input) => this.onMessage(agentId, link, input),
         button: async (input) => this.onButton(link, input),
+        away: (reason) => {
+          // Before the first connection there is no state to go back to: opening goes on from here.
+          const back = link.status.botName === null ? "connecting" : link.ownerId === null ? "pairing" : "on";
+          link.status =
+            reason === null
+              ? { ...link.status, state: back, problem: null }
+              : { ...link.status, state: "connecting", problem: `Slack cannot be reached: ${reason.replace(/\.$/, "")}. Catervas tries again by itself.` };
+        },
         lost: (reason) => {
           link.relay?.close();
           link.relay = null;
@@ -184,7 +192,7 @@ export class SlackLinks {
       },
     );
     this.links.set(agentId, link);
-    const started = await link.surface.start();
+    const started = await link.surface.start(patient);
     if (this.links.get(agentId) !== link) return;
     link.status = { ...link.status, botName: started.botName, teamName: started.teamName, files: await link.surface.carriesFiles() };
     if (link.ownerId === null) {

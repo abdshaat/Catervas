@@ -44,6 +44,7 @@ async function thread(agentId: string) {
     sent,
     ask: (text: string) => client.ask(agentId, id, text),
     prompt: (text: string) => client.prompt(agentId, id, text),
+    busy: () => inside().liveState(agentId).busy.has(id),
     waits: () => manager().limitResumes.pending().some((wait) => wait.sessionId === id),
     continued: async () => (await sent()).filter((text) => text === CONTINUE_AFTER_LIMIT_TEXT).length,
     errors: async () => (await client.events(agentId)).flatMap(({ sessionId, event }) => (sessionId === id && event.type === "error" ? [event.message] : [])),
@@ -64,9 +65,8 @@ async function continueOnce(threads: Thread[], now?: number) {
     await manager().tickLimitResumes(now);
     return (await Promise.all(threads.map((each) => each.continued()))).every((count) => count > 0);
   });
-  await sleep(300);
+  await until("the replies end", () => threads.every((each) => !each.busy() && !each.waits()));
   for (let i = 0; i < 3; i++) await manager().tickLimitResumes(now);
-  await sleep(100);
   expect(await Promise.all(threads.map((each) => each.continued()))).toEqual(threads.map(() => 1));
 }
 const restartCatervas = async (between?: () => Promise<void>) => {
@@ -280,6 +280,15 @@ describe("several refusals", () => {
     const threads = [await thread(a.id), await thread(a.id), await thread(a.id)];
     fs.mkdirSync(`${home}/agents/${a.id}/home/.fake`, { recursive: true });
     fs.writeFileSync(limitFile(a.id), "You've hit your 5-hour limit");
+    // Hold the first message on its way to the runner until another thread hits the limit.
+    // The restart must account for that message even though its turn has not started yet.
+    const runner = inside().client(a.id);
+    const request = runner.request.bind(runner);
+    vi.spyOn(runner, "request").mockImplementationOnce(async (method, params) => {
+      expect(method).toBe("session.prompt");
+      await until("the first key reaches its limit", () => Boolean(manager().modelCenter.read(a.id).sources[0]!.limitedUntil));
+      return request(method, params);
+    });
     await Promise.all(threads.map((each) => each.prompt("work")));
     await until("every thread waits", () => threads.every((each) => each.waits()));
     fs.rmSync(limitFile(a.id));

@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./paths": {
+      "types": "./dist/paths.d.ts",
+      "default": "./dist/paths.js"
+    },
     "./tunnel": {
       "types": "./dist/tunnel.d.ts",
       "default": "./dist/tunnel.js"
@@ -18,6 +22,10 @@
     "./agent-files": {
       "types": "./dist/agent-files.d.ts",
       "default": "./dist/agent-files.js"
+    },
+    "./event-journal": {
+      "types": "./dist/event-journal.d.ts",
+      "default": "./dist/event-journal.js"
     }
   },
   "dependencies": {

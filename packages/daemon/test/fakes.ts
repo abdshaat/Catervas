@@ -6,6 +6,8 @@ import type { DiscordServer, SurfaceFactory, SurfaceHandlers } from "../src/inde
 
 /** A stand-in for GitHub: the code-confirmation sign-in and the few account details Catervas reads. */
 export class FakeGitHub {
+  /** GitHub answers no question about a repository, because it was asked too often. */
+  askedTooOften = false;
   origin = "";
   /** Who has confirmed which code on "GitHub's page". */
   private readonly confirmed = new Map<string, string>();
@@ -13,6 +15,10 @@ export class FakeGitHub {
   /** Accounts whose sign-in GitHub no longer accepts. */
   private readonly expired = new Set<string>();
   private counter = 0;
+  /** How long, in seconds, a sign-in code is good for. Real GitHub says 900. */
+  codeLifetime = 5;
+  /** How many sign-in codes "GitHub" has handed out. */
+  codes = 0;
   private readonly server = http.createServer((request, response) => void this.handle(request, response));
 
   async start(): Promise<void> {
@@ -20,8 +26,12 @@ export class FakeGitHub {
     this.origin = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
   }
 
+  /** Sign-ins that are still open go on asking on connections that they keep, so close() alone can wait for ever. */
   stop(): Promise<void> {
-    return new Promise((resolve) => this.server.close(() => resolve()));
+    return new Promise((resolve) => {
+      this.server.close(() => resolve());
+      this.server.closeAllConnections();
+    });
   }
 
   /** The repositories each account reaches, when a test set them; otherwise "<login>/billing" and "<login>/docs". */
@@ -223,6 +233,7 @@ export class FakeGitHub {
     const repo = /^\/repos\/([^/]+\/[^/?]+)$/.exec(request.url?.split("?")[0] ?? "");
     if (repo) {
       if (!login) return json({ message: "Requires authentication" }, 401);
+      if (this.askedTooOften) return json({ message: "API rate limit exceeded for user ID 1." }, 403);
       const found = this.repositoriesOf(login).find((each) => each.fullName.toLowerCase() === repo[1]!.toLowerCase());
       if (!found) return json({ message: "Not Found" }, 404);
       return json({
@@ -260,12 +271,13 @@ export class FakeGitHub {
           : json({ total_count: 0, installations: [] });
       case "/login/device/code": {
         const n = ++this.counter;
+        this.codes++;
         return json({
           device_code: `device-CODE-${n}`,
           user_code: `CODE-${n}`,
           verification_uri: `${this.origin}/login/device`,
           interval: 0.02,
-          expires_in: 5,
+          expires_in: this.codeLifetime,
         });
       }
       case "/login/oauth/access_token": {
@@ -359,7 +371,7 @@ export class FakeDiscord {
 
   readonly factory: SurfaceFactory = (_token, handlers) => ({
     start: async () => {
-      if (this.refusal !== null) throw new Error(this.refusal);
+      if (this.refusal !== null) throw Object.assign(new Error(this.refusal), !this.refusal.includes("could not be reached") && { status: 400 });
       this.signIns++;
       this.handlers = handlers;
       return { botName: "catervas-bot", inviteUrl: "https://discord.example/invite", servers: [...this.servers] };

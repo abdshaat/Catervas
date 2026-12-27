@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SubagentRows } from "../src/SubagentThread";
 import { describe, expect, it } from "vitest";
 import { subagentGroups, type Subagent } from "../src/subagents.js";
-
-const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
 
 const sub = (letter: string, state: Subagent["state"], started: number, ended: number | null = null): Subagent => ({
   id: `call-${letter}`,
@@ -42,16 +42,17 @@ describe("subagents in two groups", () => {
     expect(finished.map((each) => each.letter)).toEqual(["A", "B"]);
   });
 
-  it("hides an empty group, folds Finished while a subagent works, and opens it when the last one ends", () => {
-    const rows = read("SubagentThread.tsx");
-    const part = rows.slice(rows.indexOf("export function SubagentRows"), rows.indexOf("function SubagentGroup"));
-    expect(part).toMatch(/\{busy && \(\s*<SubagentGroup title="Working"/);
-    expect(part).toMatch(/\{finished\.length > 0 && \(\s*<SubagentGroup title="Finished"[^>]*open=\{finishedOpen\}/);
-    expect(part).toMatch(/useState\(!busy\)/);
-    expect(part).toMatch(/useEffect\(\(\) => setFinishedOpen\(!busy\), \[busy\]\)/);
-  });
-
-  it("drops the working count from the part's title, because the Working group shows it", () => {
-    expect(read("ChatPanel.tsx")).toContain("<Section title={`Subagents · ${subagents.length}`}>");
+  it("shows finished tasks by default only when no subagent works", () => {
+    const show = (...subagents: Subagent[]) =>
+      renderToStaticMarkup(createElement(SubagentRows, { subagents, openId: null, onOpen: () => {}, agentName: "Alex" }));
+    const done = sub("A", "done", 1, 10);
+    const busy = sub("B", "working", 2);
+    const mixed = show(done, busy);
+    expect(mixed).toContain("Task B");
+    expect(mixed).toContain("Finished · 1");
+    expect(mixed).toContain('aria-expanded="false"');
+    expect(mixed).not.toContain("Task A");
+    expect(show(done)).toContain("Task A");
+    expect(show(busy)).not.toContain("Finished");
   });
 });

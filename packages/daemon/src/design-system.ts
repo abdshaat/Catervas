@@ -11,6 +11,7 @@ import { examplesOf, isReact, knowsImport, missingPackages, modulesIn, planReact
 import { sizeOfItem, type Knows } from "./design-system-modules.js";
 import type { FromFiles } from "./design-system-files.js";
 import { checkStyles, classesWithoutRules, sheetOf, stylesFor, withoutComments } from "./design-system-styles.js";
+import { withoutUnusedFiles } from "./design-system-used.js";
 import { readyForReact } from "./react-code.js";
 
 /*
@@ -1489,7 +1490,8 @@ export class DesignSystem {
         : one.length > 0
           ? one[0]!.code
           : examples.map((each) => `<figure class="ds-example">${each.code}<figcaption>${each.name.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</figcaption></figure>`).join("\n");
-    const html = made ? "" : withAssets(typeof drawn === "string" ? drawn : "", entries);
+    const written = made || typeof drawn !== "string" ? "" : drawn;
+    const html = withAssets(written, entries);
     const css = made ? made.css : typeof entry.data.css === "string" ? entry.data.css : "";
     const js = typeof entry.data.js === "string" ? entry.data.js : "";
     const styles = this.stylesOf(groupId, systemId);
@@ -1501,6 +1503,7 @@ export class DesignSystem {
     } catch (error) {
       fault = (error as Error).message;
     }
+    const values = withoutUnusedFiles(entries, [written, rules, css, js, made?.start ?? ""].join("\n"));
     const screen = entry.section === "mockups";
     // The frame tells the screen how tall and how wide its content is, so a preview is as large as what it shows, and
     // passes on a failure of the script so that the screen can say so, and the colour of its page. Only a number or a short
@@ -1515,7 +1518,7 @@ export class DesignSystem {
       "<head>",
       '<meta charset="utf-8">',
       '<meta name="viewport" content="width=device-width, initial-scale=1">',
-      `<style>${styleText(designCss(entries))}
+      `<style>${styleText(designCss(values))}
 html { color-scheme: ${dark ? "dark" : "light"}; }
 html, body { margin: 0; }
 @layer ds-frame { body { font-family: ui-sans-serif, system-ui, sans-serif; background: transparent; } }

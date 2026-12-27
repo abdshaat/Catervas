@@ -3,7 +3,7 @@ import type { ThreadRequest } from "@catervas/core";
 import type { WorkspaceThread } from "@catervas/daemon";
 import { PullRequestSymbol } from "./PullRequestSymbol";
 import { store } from "./store";
-import { pullRequestWords, requestMark, requestOutcome, threadTitle } from "./threadsLogic";
+import { pullRequestWords, requestMark, requestOutcome, stoppedThreads, threadTitle } from "./threadsLogic";
 import { Button } from "./ui";
 
 /**
@@ -126,6 +126,27 @@ function SettledRequests({ requests, title }: { requests: ThreadRequest[]; title
   );
 }
 
+/** Lets the agent continue a thread that a restart cut short. A stopped agent starts first, which takes a moment. */
+export function GoOnButton({ thread }: { thread: WorkspaceThread }) {
+  const [going, setGoing] = useState(false);
+  return (
+    <Button
+      variant="primary"
+      dense
+      aria-busy={going || undefined}
+      disabled={going}
+      title="Start the agent and let it continue in this thread"
+      aria-label={`Go on with the thread “${threadTitle(thread)}”`}
+      onClick={() => {
+        setGoing(true);
+        void store.goOn(thread.agentId, thread.sessionId).finally(() => setGoing(false));
+      }}
+    >
+      {going ? "Going on…" : "Go on"}
+    </Button>
+  );
+}
+
 /** The sentence about a thread's state, as a soft pill: pink when it needs the person, grey otherwise. */
 export function DetailPill({ detail, needsYou }: { detail: string; needsYou: boolean }) {
   return (
@@ -146,6 +167,7 @@ export function ThreadCard({
   outcome = false,
   when = thread.lastActiveAt,
   settle = false,
+  red = !thread.state.settled && thread.state.reason === "needs-you",
   children,
 }: {
   thread: WorkspaceThread;
@@ -158,6 +180,8 @@ export function ThreadCard({
   when?: number;
   /** Whether the card offers a Settle button, which settles the whole thread by hand, as Waiting on you does. */
   settle?: boolean;
+  /** Whether the thread needs the person, which makes its sentence pink. */
+  red?: boolean;
   children?: ReactNode;
 }) {
   const [settling, setSettling] = useState(false);
@@ -206,9 +230,10 @@ export function ThreadCard({
       )}
       {!outcome && <OtherPullRequests pulls={thread.otherPullRequests} />}
       {detail && (
-        <p className="mt-2">
-          <DetailPill detail={detail} needsYou={!thread.state.settled && thread.state.reason === "needs-you"} />
-        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <DetailPill detail={detail} needsYou={red} />
+          {stoppedThreads([thread]).length > 0 && <GoOnButton thread={thread} />}
+        </div>
       )}
       {children && <div className="mt-3 space-y-2">{children}</div>}
     </li>

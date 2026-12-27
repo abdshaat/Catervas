@@ -80,16 +80,36 @@ Catervas sends "Continue" at most three times in a row while nothing moves forwa
 
 ## Waiting on you
 
-**Waiting on you**, in the sidebar, lists every unsettled thread of the workspace. Its pink count is the number of unsettled threads. The threads are in four groups, in this order:
+**Waiting on you**, in the sidebar, lists every unsettled thread of the workspace. A thread where nobody wrote anything yet is not listed. The threads are in four groups, in this order:
 
-- **Needs you**: the agent waits for your answer, your approval or your decision. This group also holds a thread whose pull request was closed without a merge.
-- **Idle**: nothing happens in the thread, and work is left. For example, a request is still open, a message has no request yet, or the agent stopped with a problem. The thread that waited longest is at the top.
-- **Waiting for merge**: the work is done, and it waits for the merge of its pull request.
+- **Needs you**: the agent waits for your answer, your approval or your decision. This group also holds a thread whose pull request was closed without a merge, a thread that a restart stopped, and a thread whose last reply ended with a problem that you did not look at yet.
 - **Working**: the agent works on the thread now.
+- **Waiting for merge**: the work is done, and it waits for the merge of its pull request.
+- **Not settled yet**: nothing happens in the thread and nothing needs you. For example, the agent finished and recorded no request, or a request is still open. The thread that waited longest is at the top.
 
-Each thread shows as a card with its title, the agent's name and the time of the last change. Under them are the requests with their marks. When Catervas knows more, a short sentence follows, such as "PR 344 was closed without a merge." Press the title to open the thread. Except in **Idle**, the thread with the newest change is at the top of its group.
+### What the pink number counts
 
-When the agent asks you a question, the question shows on the thread's card, with its answer buttons. You answer it there, and you do not need to open the thread. The same question also shows in the chat, and an answer in either place closes it in both. If Catervas cannot tell which thread a question came from, the question gets a new thread of its own. Approvals also wait on **Waiting on you**. [Chat, approvals and previews](/guide/chat-and-approvals#questions-and-decisions-for-you) tells how to answer each kind.
+The pink number beside **Waiting on you** counts only what needs you:
+
+- each question and each approval that waits
+- each thread that a restart stopped
+- each thread whose pull request was closed without a merge
+- each thread with a failed reply that you did not open yet
+- each notice from Catervas
+
+The card on **Home**, the workspace switcher, the title of the browser tab and the first line of **Waiting on you** count in the same way. Finished threads and threads that wait for a merge are not in the number. After you open a thread with a failed reply, it moves to **Not settled yet**. Your browser keeps what you opened, so another browser can still count that thread.
+
+Each thread shows as a card with its title, the agent's name and the time of the last change. Under them are the requests with their marks. When Catervas knows more, a short sentence follows, such as "PR 344 was closed without a merge." Press the title to open the thread. Except in **Not settled yet**, the thread with the newest change is at the top of its group.
+
+When the agent asks you a question, the question shows on the thread's card, with its answer buttons. You answer it there, and you do not need to open the thread. The same question also shows in the chat, and an answer in either place closes it in both. If Catervas cannot tell which thread a question came from, the question gets a new thread of its own. An approval shows on the card of its thread in the same way, one time only. [Chat, approvals and previews](/guide/chat-and-approvals#questions-and-decisions-for-you) tells how to answer each kind.
+
+## Work that a restart stopped
+
+`scripts/stop.sh` and **Quit Catervas** in the desktop app also stop the agents. If an agent works at that moment, or waits for your approval, its work breaks off. After the next start, the thread is in **Needs you** with the words "Stopped by a restart." It also shows on **Home**.
+
+Press **Go on** to let the agent continue in the same thread. Catervas starts the agent first if it is stopped. The agent checks what is already done, and asks again for an approval if it still needs one. You can also write in the thread, or press **Settle** if you no longer want the work.
+
+These words do not show on a thread that you stopped yourself. They also do not show where Catervas continues the work by itself, such as in a run of a job.
 
 ## Closing a request
 
@@ -102,6 +122,8 @@ Sometimes a thread stays on **Waiting on you** when you no longer need it. For e
 When you settle a thread, each open request in it gets the result "Settled by the person". A request that waits for the merge of its pull request also settles at once, and Catervas stops waiting for that merge. The links to its pull requests stay. Catervas does not send the agent "Continue" in a settled thread.
 
 The thread stays settled until you write in it again. A new message makes it an ordinary unsettled thread, and the agent answers as usual.
+
+**Settle all**, beside the heading **Not settled yet**, settles every thread of that group at once. Catervas asks you first. It never settles a thread that needs you, that works or that waits for a merge.
 
 **Settle** is not on a thread in **Working**, because the agent works in it now. If a question or an approval waits for you in the thread, answer it first. Catervas refuses to settle the thread until then.
 

@@ -5,6 +5,7 @@ import { RemoteError } from "@catervas/remote";
 import { Logo, Cato } from "../ui";
 import { savedChoice } from "../theme";
 import { connectBrowser, sessionInfo, type BrowserAccess, type Session } from "./browser";
+import { triedWords, waitWords } from "./waitWords";
 import { Workspace } from "./workspace";
 import "../styles.css";
 import "./remote.css";
@@ -16,6 +17,8 @@ function Dashboard() {
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
   const [expired, setExpired] = useState(false);
+  /** The press of Try again: null before one, then "now" while it looks, then what it found. */
+  const [tried, setTried] = useState<string | null>(null);
   useEffect(() => {
     let done = false,
       busy = false;
@@ -54,6 +57,8 @@ function Dashboard() {
           }
           current = session;
           setReady({ access, session });
+          // The answer to an earlier press is old news when this screen comes back later.
+          if (session.main?.key) setTried(null);
         }
         setError("");
       } catch (e) {
@@ -67,6 +72,7 @@ function Dashboard() {
         setError(e instanceof RemoteError ? e.message : "Catervas cannot check your account. Check your connection and browser storage.");
       } finally {
         busy = false;
+        if (!done) setTried((before) => (before === "now" ? triedWords(new Date()) : before));
       }
     }
     void check();
@@ -83,6 +89,7 @@ function Dashboard() {
   if (ready?.session.main?.key && ready.session.main.version === 1)
     return <Workspace key={ready.session.id + ready.session.main.id} {...ready} problem={error} />;
   const main = ready?.session.main;
+  const waits = waitWords(main ?? null);
   return (
     <main className="desk-wait">
       <Logo size={24} />
@@ -95,33 +102,35 @@ function Dashboard() {
               ? "Connection interrupted"
               : !ready
                 ? "Opening your dashboard…"
-                : main
-                  ? "Waiting for your main computer"
-                  : "Connect your main computer"}
+                : (waits?.title ?? "Connect your main computer")}
         </h1>
         <p role="status">
           {error ||
             (!ready
               ? "Checking your account…"
-              : main?.legacy
-                ? "Open Settings on the computer you want to use. Under Catervas account, select Use this as my main computer."
-                : main && main.version !== 1
-                  ? "Update Catervas on " + (main.name ?? "your main computer") + " before you reconnect."
-                  : main
-                    ? "Open Catervas on your main computer. If it needs an update, update it there. We will reconnect automatically."
-                    : (
-                      <>
-                        Open Catervas on the computer that will run your agents. Sign in as <strong>{ready.session.email}</strong>.
-                        {" "}This page will connect automatically.
-                      </>
-                    ))}
+              : (waits?.text ?? (
+                  <>
+                    Open Catervas on the computer that will run your agents. Sign in as <strong>{ready.session.email}</strong>.
+                    {" "}This page will connect automatically.
+                  </>
+                )))}
         </p>
+        {tried && !expired && <p role="status">{tried === "now" ? "Checking…" : tried}</p>}
         {ready && !main && (
           <a className="primary" href="https://docs.catervas.com/guide/getting-started" target="_blank" rel="noopener noreferrer">
             Installation guide <ArrowUpRight size={16} aria-hidden />
           </a>
         )}
-        {expired ? <a href="/dashboard/login">Sign in</a> : (main || error) && <button onClick={() => retry((n) => n + 1)}>Try again</button>}
+        {expired ? <a href="/dashboard/login">Sign in</a> : (main || error) && (
+          <button
+            onClick={() => {
+              setTried("now");
+              retry((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
+        )}
         {ready && (
           <button onClick={() => void ready.access.remove(ready.session.id).catch(() => setError("Sign-out failed. Try again."))}>Sign out</button>
         )}

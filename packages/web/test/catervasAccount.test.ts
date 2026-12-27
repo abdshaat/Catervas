@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { accountWords, type AccountView } from "../src/catervasAccountLogic";
 
-const none: AccountView = { offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: "https://accounts.catervas.com", problem: null };
+const none: AccountView = { offered: true, linked: false, email: null, name: null, computer: null, page: "https://accounts.catervas.com", problem: null };
 const linked: AccountView = { ...none, linked: true, email: "sam@example.com", name: null, computer: "Sam's laptop" };
 
 describe("the words of Catervas account in Settings", () => {
@@ -32,10 +32,6 @@ describe("the words of Catervas account in Settings", () => {
     });
   });
 
-  it("tells an invited person so", () => {
-    expect(accountWords({ ...linked, tester: true }).detail).toBe("This computer is linked as Sam's laptop. You are invited to try email with Catervas's app.");
-  });
-
   it("passes on what the person should know, in the daemon's own words", () => {
     const removed = accountWords({ ...none, problem: "This computer is no longer linked to your Catervas account. Sign in again." });
     expect(removed).toMatchObject({ action: "sign-in", problem: "This computer is no longer linked to your Catervas account. Sign in again." });
@@ -43,7 +39,7 @@ describe("the words of Catervas account in Settings", () => {
   });
 
   it("uses none of the words the dashboard avoids", () => {
-    const all = [none, linked, { ...linked, tester: true }].map((view) => JSON.stringify(accountWords(view))).join(" ");
+    const all = [none, linked].map((view) => JSON.stringify(accountWords(view))).join(" ");
     expect(all).not.toMatch(/\b(sync|session|instance|token)\b/i);
   });
 });

@@ -27,6 +27,8 @@ export interface CheckResult {
   status: CheckStatus;
   /** Plain words for the person, without the secret. At most 240 characters. */
   detail: string;
+  /** Set when the provider refused the secret itself, and did not only fail to answer. */
+  refused?: true;
   /** When it was tried, in milliseconds, or null when it was not. */
   at: number | null;
 }
@@ -59,6 +61,7 @@ export interface ProviderAdapter {
 export interface AdapterOutcome {
   status: Exclude<CheckStatus, "untested">;
   detail: string;
+  refused?: true;
 }
 
 const DETAIL_MAX = 240;
@@ -106,7 +109,7 @@ export async function runCapabilityChecks(
     } catch (error) {
       outcome = { status: "failed", detail: (error as Error).message || "The check stopped with an error." };
     }
-    results[check] = { check, status: outcome.status, detail: cleanOfSecret(outcome.detail, input.secret), at: now() };
+    results[check] = { check, status: outcome.status, detail: cleanOfSecret(outcome.detail, input.secret), at: now(), ...(outcome.refused && { refused: true as const }) };
   };
   await run("authentication", () => adapter.authenticate(input.secret));
   if (results.authentication.status === "passed") {

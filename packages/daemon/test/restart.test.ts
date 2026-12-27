@@ -5,13 +5,23 @@ import type { StoredEvent } from "@catervas/core";
 import { daemonPaths } from "@catervas/core";
 import { carryOnAfterStopMessage, carryOnWaitingMessage } from "../src/manager.js";
 import { Store } from "../src/store.js";
-import { Client, boot, reply, sleep, tempHome, turnsEnded } from "./helpers.js";
+import { Client, boot, isAlive, reply, sleep, tempHome, turnsEnded } from "./helpers.js";
 
 /** What the user wrote in the history, in order: what the agent was told. */
 function told(events: StoredEvent[]): string[] {
   return events.flatMap((stored) =>
     stored.event.type === "message.delta" && stored.event.role === "user" ? [stored.event.text] : [],
   );
+}
+
+async function stopRunner(agentId: string): Promise<void> {
+  const { runnerPid } = JSON.parse(fs.readFileSync(`${home}/agents/${agentId}/run/runner.pid`, "utf8")) as { runnerPid: number };
+  process.kill(runnerPid, "SIGTERM");
+  const deadline = Date.now() + 5_000;
+  while (isAlive(runnerPid)) {
+    if (Date.now() > deadline) throw new Error(`Runner ${runnerPid} did not stop.`);
+    await sleep(25);
+  }
 }
 
 let home: string;
@@ -87,11 +97,7 @@ describe("restarting the daemon", () => {
     await client.daemon.close();
     // The agent keeps working for a while with no daemon, then is stopped.
     await sleep(400);
-    const pids = JSON.parse(
-      fs.readFileSync(`${home}/agents/${agentId}/run/runner.pid`, "utf8"),
-    ) as { runnerPid: number };
-    process.kill(pids.runnerPid, "SIGTERM");
-    await sleep(500);
+    await stopRunner(agentId);
     if (left) {
       const store = new Store(daemonPaths(home).db);
       left(store);
@@ -129,11 +135,7 @@ describe("restarting the daemon", () => {
     const idle = await client.newSession(agent.id);
     await client.ask(agent.id, idle.id, "hello");
     await client.daemon.close();
-    const pids = JSON.parse(
-      fs.readFileSync(`${home}/agents/${agent.id}/run/runner.pid`, "utf8"),
-    ) as { runnerPid: number };
-    process.kill(pids.runnerPid, "SIGTERM");
-    await sleep(500);
+    await stopRunner(agent.id);
     client = await boot(home);
 
     const events = await client.waitForEvents(agent.id, (all) =>
@@ -168,11 +170,7 @@ describe("restarting the daemon", () => {
     const session = await client.newSession(agent.id);
     await client.ask(agent.id, session.id, "hello");
     await client.daemon.close();
-    const pids = JSON.parse(
-      fs.readFileSync(`${home}/agents/${agent.id}/run/runner.pid`, "utf8"),
-    ) as { runnerPid: number };
-    process.kill(pids.runnerPid, "SIGTERM");
-    await sleep(500);
+    await stopRunner(agent.id);
     client = await boot(home);
 
     await client.waitForAgent(agent.id, (view) => view.state === "running");

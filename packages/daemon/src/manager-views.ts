@@ -102,7 +102,7 @@ export class ManagerViews {
     );
     const writing = running && live !== undefined && live.busy.size > 0;
     const waits = running && live !== undefined && waitingSessions(live, Date.now()).length > 0;
-    const activity: AgentActivity = permissions.some((permission) => permission.review !== "drafts") ? "awaiting-approval" : writing || waits ? "busy" : "idle";
+    const activity: AgentActivity = permissions.length > 0 ? "awaiting-approval" : writing || waits ? "busy" : "idle";
     const { spec } = record;
     const used = this.host.uses(spec);
     const modelPicks = this.host.modelPicks(spec);
@@ -172,7 +172,7 @@ export class ManagerViews {
   sessionView(
     record: AgentRecord,
     session: SessionRecord,
-    fromRuns: Map<string, { runId: string; name: string }> = this.store.runSessions(record.spec.id),
+    fromRun: { runId: string; name: string } | null = this.store.runSession(record.spec.id, session.id),
     fromCatervas: Set<string> = record.spec.group ? this.store.teamConversations(record.spec.id) : new Set(),
     choices: Record<string, string> = this.store.sessionChoices(record.spec.id, session.id),
   ): SessionView {
@@ -183,7 +183,7 @@ export class ManagerViews {
     const writing = running && live?.busy.has(session.id) === true;
     const waits = running && current && live !== undefined && waitsOnResult(live, session.id, Date.now());
     const working = writing || waits;
-    const asked = writing && [...live!.permissions.values()].some((permission) => permission.sessionId === session.id && permission.review !== "drafts");
+    const asked = writing && [...live!.permissions.values()].some((permission) => permission.sessionId === session.id);
     const pullRequests = pullsOf(session.remote).map(({ url, number, state }) => ({ url, number, state }));
     // Only a thread's model and effort are its own; the program's hidden options stay hidden here too.
     const hidden = getAdapter(record.spec.harness.id)?.hideOptions ?? [];
@@ -204,7 +204,7 @@ export class ManagerViews {
       resumable: running && !current && this.host.live.get(record.spec.id)?.canResume === true,
       createdAt: session.createdAt,
       lastActiveAt: session.lastActiveAt ?? session.createdAt,
-      job: fromRuns.get(session.id) ?? null,
+      job: fromRun,
       fromCatervas: fromCatervas.has(session.id),
       ...(Object.keys(visible).length > 0 && { choices: visible }),
       ...(pause && { modelPause: pause }),

@@ -50,6 +50,10 @@ A backup does not include project folders, because they can be large. Also, the 
 
 A backup also leaves out the downloads that programs keep in an agent's own folder, such as `.cache` and `.npm`. Programs download these files again when they need them. If you restore a backup, Catervas does not remove the downloads that are there.
 
+Your first two backups are full copies. From the third backup, a file that did not change is not stored again: the new backup shares it with the backup before the last one. As a result, these backups usually take much less room than their size in the list. A new backup never shares a file with the backup right before it. If a place on your disk gets damaged, the other of the two still has a good copy. You can delete any backup, and the others stay whole. The database and your saved keys are copied in full each time.
+
+Caution: Do not change or move files inside a backup. The same file can belong to other backups too, so the change reaches them. If you need a file from a backup, copy it.
+
 Catervas checks the room on your disk before it copies. If the backup would leave less than 1 GB free, Catervas does not start it, and tells you so.
 
 ::: warning A backup is as sensitive as Catervas itself
@@ -71,7 +75,7 @@ scripts/catervas.sh stop
 scripts/catervas.sh restore <name>
 ```
 
-Catervas also copies your data before an update, and goes back to that copy by itself when the new version does not work. To put the copy back yourself after a start that failed, run `scripts/catervas.sh restore before-update`. It works only until a version started well, so that it never replaces newer work.
+When an update changes how Catervas keeps your data, Catervas first copies its database, and your saved keys and sign-ins. If the new version does not work, Catervas goes back to that copy by itself. An update that does not change this makes no copy, because the earlier version can use your data as it is. An update does not change the folders of your agents, so the copy leaves them out. To put the copy back yourself after a start that failed, run `scripts/catervas.sh restore before-update`. It works only until a version started well, so that it never replaces newer work.
 
 Stop Catervas and its agents before you restore a backup. The **Copy command** button beside each backup in Settings copies its `scripts/catervas.sh restore` command for you.
 
@@ -79,7 +83,7 @@ Stop Catervas and its agents before you restore a backup. The **Copy command** b
 
 In **Settings**, under **Backups**, the section **Data on this computer** shows how much Catervas and your agents keep in Catervas's folder. Each part has its own number:
 
-- **Backups**: the finished backups.
+- **Backups**: the finished backups. A file that several backups share counts one time, so this number can be smaller than the sizes in the list together.
 - **Copies from updates**: copies of the database that Catervas made before an update changed it.
 - **Conversations and pages**: the database.
 - **Downloads of programs**: files that your agents' programs download again when they need them.

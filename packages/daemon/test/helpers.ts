@@ -1,3 +1,4 @@
+import type { HttpFetch } from "@catervas/core";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -22,7 +23,7 @@ export const PNG = Buffer.from(
 export function oldSpreadsheet(daemon: Daemon, groupId: string, name: string, id = `sht_${Math.random().toString(36).slice(2, 12)}`): { id: string; name: string } {
   const store = (daemon.manager as unknown as { store: Store }).store;
   const ownerId = store.listGroups().find((each) => each.spec.id === groupId)!.spec.ownerId;
-  store.insertItem({ id, groupId, folderId: null, kind: "spreadsheet", name, content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: null }, ownerId);
+  store.insertItem({ id, groupId, kind: "spreadsheet", name, content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: null }, ownerId);
   return { id, name };
 }
 
@@ -185,7 +186,6 @@ export class Client {
     }
   }
 
-  /** Send one message and return what the agent said in reply. */
   /**
    * Send one conversation a message and give that conversation's reply. Only that conversation's events
    * count: since each card or task has a conversation of its own (2026-11-18), a teammate's report can end a
@@ -201,9 +201,14 @@ export class Client {
   }
 
   async destroyAll(): Promise<void> {
-    for (const agent of await this.call<AgentView[]>("GET", "/api/agents")) {
-      await this.call("DELETE", `/api/agents/${agent.id}`);
+    const agents = await this.call<AgentView[]>("GET", "/api/agents");
+    // Each agent has a separate process. Wait for each group to stop before we start another.
+    const errors: unknown[] = [];
+    for (let at = 0; at < agents.length; at += 4) {
+      const results = await Promise.allSettled(agents.slice(at, at + 4).map(({ id }) => this.call("DELETE", `/api/agents/${id}`)));
+      for (const result of results) if (result.status === "rejected") errors.push(result.reason);
     }
+    if (errors.length) throw new AggregateError(errors, "Could not delete all test agents.");
   }
 }
 
@@ -244,8 +249,11 @@ export async function boot(
   hostHome?: string,
   more: Partial<Parameters<typeof startDaemon>[0]> = {},
 ): Promise<Client> {
-  return new Client(await startDaemon({ home, port: 0, hostHome, ...more }));
+  return new Client(await startDaemon({ home, port: 0, hostHome, modelHttp: acceptingMaker, ...more }));
 }
+
+/** A maker that takes every key. A saved key is checked with its maker, and no test may send one to a real one. */
+const acceptingMaker: HttpFetch = async () => ({ status: 200, text: async () => "{}" });
 
 /** Make a backup from the dashboard and wait until it is finished, as a person does. */
 export async function backUp(client: Client): Promise<BackupInfo> {

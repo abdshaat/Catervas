@@ -1,16 +1,13 @@
-# Signing in to GitHub and email
+# Signing in to GitHub
 
-GitHub asks each program that signs a person in to register first, as an "app". So do Google and Microsoft. Catervas on your own computer has no app of its own with any of them.
+GitHub asks each program that signs a person in to register first, as an "app". Catervas on your own computer has no app of its own.
 
 - **GitHub:** Catervas signs you in through **catervas.com**, which holds Catervas's app. You press the sign-in button and approve on GitHub's page. You can also use an app of your own, as this page shows.
-- **Gmail and Outlook:** the setup of [Personal email](/guide/connectors-and-skills#personal-email) shows the steps.
 - **Every other service:** the agent program makes the connection itself, and nothing passes through catervas.com. See [Connect a service](/guide/connectors-and-skills#connect-a-service).
 
 ## What passes through catervas.com
 
 When you sign in to GitHub with Catervas's app, catervas.com gives your Catervas the app's public ID. The code that you type goes straight to GitHub. The sign-in needs renewal every few hours, and a renewal asks for the app's secret. Only catervas.com holds that secret. So your Catervas asks catervas.com to renew the sign-in, and catervas.com returns the new sign-in immediately. catervas.com keeps nothing that says who you are.
-
-If you connect Gmail or Outlook with Catervas's app, the sign-in and its renewals go through catervas.com too. Your email does not: it goes directly between this computer and Google or Microsoft. See [Personal email](/guide/connectors-and-skills#personal-email).
 
 Catervas asks catervas.com which sign-ins it offers only when you open or use one of them. It does not ask at each start.
 
@@ -18,17 +15,15 @@ If Catervas cannot reach catervas.com, you lose nothing. Catervas keeps your sig
 
 Your Catervas sends catervas.com a random number with each sign-in and renewal. Catervas chooses this number one time, when it first starts. The number itself names no person and no computer. catervas.com uses it to count how often each copy of Catervas signs in and renews. If you link this computer to a Catervas account, the account keeps the number too, to know your main computer. This count stops one copy from using all that GitHub allows everyone.
 
-## How often Catervas calls each service
+## How often Catervas asks for a sign-in code
 
-Microsoft, Google and GitHub limit how often an app can call them. Everyone who signs in with Catervas's apps shares some of those limits. So Catervas counts its own calls, for each sign-in:
+GitHub limits how often an app can call it. Everyone who signs in with Catervas's app shares some of those limits. So Catervas counts the sign-in codes that it asks for:
 
-| Service | In any minute | In any 24 hours |
+| What | In any hour | In any 24 hours |
 | --- | --- | --- |
-| Outlook email | 300 calls, at most 2 at once | 20,000 calls |
-| Gmail | 120 calls, at most 4 at once | 5,000 calls |
-| GitHub sign-ins with Catervas's app | 3 in any hour | 5 |
+| GitHub sign-in codes with Catervas's app | 10 | 20 |
 
-When Catervas uses all the calls for the minute, it waits its turn for up to 45 seconds. Then it continues. If the wait is longer than that, Catervas says how many seconds to wait. When Catervas uses all the calls for the day, the agent says so, and says when it can call again. In both cases, Catervas keeps your sign-ins. GitHub sign-ins with an app of your own have no limit.
+If you cancel a GitHub sign-in, the next sign-in for the same workspace or agent shows the same code again, and it does not count. GitHub sign-ins with an app of your own have no limit.
 
 ## Using an app of your own instead
 

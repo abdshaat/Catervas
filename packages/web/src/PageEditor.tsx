@@ -4,12 +4,15 @@ import { createReactInlineContentSpec, getDefaultReactSlashMenuItems, Suggestion
 import { BlockNoteView } from "@blocknote/shadcn";
 import "@blocknote/shadcn/style.css";
 import { FilePlus, Sigma } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import type { PageContent } from "@catervas/daemon";
 import { editorSafe } from "./editorSafe";
+import { useViewportForEditor } from "./editorViewport";
 import { typedFormula } from "./formula";
 import { FormulaView } from "./FormulaView";
+import { newPage, newPageShown, UNNAMED } from "./newPage";
 import { PageMark } from "./PageMark";
+import { pageContent } from "./pageContent";
 import { siblingsOf } from "./pageTree";
 import { store, useCatervas } from "./store";
 import { useThemeMode } from "./themeMode";
@@ -99,15 +102,12 @@ function changedLines(ids: string[]): string {
   return `${selector} { margin-left: -14px; padding-left: 11px; border-left: 3px solid var(--color-changed); }`;
 }
 
-/** The name a page made with "Page inside" starts with, until the person renames it. */
-const NEW_PAGE_NAME = "New page";
-
 /**
  * A page, shown the way Notion shows one: blocks with a handle to drag them, a "/" menu to add one, and a
  * formatting bar over selected text. The pages inside it are listed at its foot, apart from its text.
  *
  * The page is built from the editor's own blocks when the owner saved it last,
- * and from its Markdown when an agent did. Every save sends both.
+ * and from its Markdown when an agent did. A save sends the blocks (`pageContent`).
  */
 export default function PageEditor({
   content,
@@ -118,9 +118,11 @@ export default function PageEditor({
   editable = true,
   marked = [],
   compact = false,
+  toStart,
 }: {
   content: unknown;
-  onChange: (read: () => PageContent) => void;
+  /** `read` gives what the editor holds at that moment, and with `forSaving` only what a save needs. */
+  onChange: (read: (forSaving?: boolean) => PageContent) => void;
   /** The page's name, which a screen reader gives the editing area. */
   label?: string;
   groupId: string;
@@ -137,7 +139,10 @@ export default function PageEditor({
    * only the room its text needs. `pageId` is then the id of what the text belongs to.
    */
   compact?: boolean;
+  /** Filled with a way to put the cursor at the start of the text, for Enter in the title. */
+  toStart?: MutableRefObject<(() => void) | null>;
 }) {
+  useViewportForEditor();
   const doc = content as PageContent;
   const savedBlocks = Array.isArray(doc.blocks) && doc.blocks.length > 0;
   // The editor refuses a whole page whose saved blocks it cannot hold, such as code inside bold text. Such blocks are
@@ -178,9 +183,40 @@ export default function PageEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
 
+  useLayoutEffect(() => {
+    if (!toStart || !editable) return;
+    toStart.current = () => {
+      editor.setTextCursorPosition(editor.document[0]!, "start");
+      editor.focus();
+    };
+    return () => {
+      toStart.current = null;
+    };
+  }, [editor, editable, toStart]);
+
+  // The person just made this page: take over the text they typed while it was made, and the cursor if it was there.
+  useLayoutEffect(() => {
+    const start = editable ? newPage(pageId) : undefined;
+    if (!start) return;
+    newPageShown(pageId);
+    if (start.body !== "") {
+      building.current = true;
+      editor.replaceBlocks(editor.document, start.body.split("\n").map((line) => ({ type: "paragraph" as const, content: line })));
+      building.current = false;
+      // The editor does not report changes yet, so this one is reported here to be saved.
+      onChange((forSaving) => pageContent(editor, forSaving));
+    }
+    if (start.at === "body") {
+      editor.setTextCursorPosition(editor.document.at(-1)!, "end");
+      editor.focus();
+    }
+    // Once, when the page first shows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /** "Page inside": make a new page inside this one, and open it. It shows in the list at this page's foot. */
   const addPageInside = async () => {
-    await store.createItem(groupId, "page", NEW_PAGE_NAME, pageId);
+    await store.createItem(groupId, "page", UNNAMED, pageId);
   };
 
   /** "Formula" in the "/" menu: an empty formula where the cursor is, with its LaTeX box open. */
@@ -247,7 +283,7 @@ export default function PageEditor({
           onChange={() => {
             if (building.current || !editable) return;
             formulaTyped();
-            onChange(() => ({ markdown: editor.blocksToMarkdownLossy(editor.document), blocks: editor.document }));
+            onChange((forSaving) => pageContent(editor, forSaving));
           }}
         >
           <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />

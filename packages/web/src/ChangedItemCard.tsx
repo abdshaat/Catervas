@@ -4,7 +4,7 @@ import { ServiceLogo } from "./Catalog";
 import { MAKE_ICON } from "./itemIcon";
 import { store, useCatervas } from "./store";
 import { Button, buttonClass } from "./ui";
-import { itemsOf, type Makeable } from "./workspaceItems";
+import { guidesOf, itemsOf, type Makeable } from "./workspaceItems";
 
 /**
  * What a card in a conversation can be. Slides and creatives left Catervas on 13 December 2026, and spreadsheets in
@@ -41,7 +41,9 @@ export function useItemNow(groupId: string, itemId: string, name: string): { nam
 
 /**
  * A page the agent made or changed during its reply, as a card under the reply
- * with a button that opens it (owner, 26 November 2026).
+ * with a button that opens it (owner, 26 November 2026). A guide of the Context center shows no card, unless the agent
+ * showed it with show_in_chat because the person asked: Catervas notes no change to a guide since 25 December 2026, but
+ * an older conversation still holds some.
  */
 export function ChangedItemCard({
   groupId,
@@ -60,6 +62,8 @@ export function ChangedItemCard({
   shown?: boolean;
 }) {
   const now = useItemNow(groupId, itemId, name);
+  const group = useCatervas().groups.find((each) => each.id === groupId);
+  if (!shown && group && guidesOf(group).some((each) => each.id === itemId)) return null;
   const { Icon, tone } = itemCardLook(kind);
   const what = KIND_WORD[kind];
   const gone = now.gone || leftCatervas(kind);

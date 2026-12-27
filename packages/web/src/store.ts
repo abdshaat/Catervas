@@ -1,15 +1,20 @@
 import { claudeOutcome, SIGN_IN_STOPPED } from "./quickStartLogic";
+import { moveNewPage, startNewPage } from "./newPage";
+import { hasSavedKey, isPanelClosed, needsModel } from "./connectModelLogic";
+import { firstMessageAgents, takeFirstMessage, withFirstMessage } from "./firstMessage";
 import { localThread, recoverLocal, recoverWaiting, rememberLocal, rememberWaiting } from "./localThreads";
 import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
 import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
-import { EVERYTHING_OFFERED, type ActivityPage, type ConversationOverview, type ChatAnswer, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
+import { joinSession, joinThread, ListNews, newsNumber } from "./threadNews";
+import { EVERYTHING_OFFERED, listMark, type ActivityPage, type ConversationOverview, type ChatAnswer, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { artifactsOf, guidesOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { cannotMoveInto, movedWords, placeOf, siblingsOf } from "./pageTree";
 import { deletedWords, restoredWords } from "./pageVersions";
 import type {
+  AutostartView,
   DeviceNews,
   PhonesView,
   WorkspaceRepositories,
@@ -59,6 +64,7 @@ import type {
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
+  ProjectFileView,
   SkillContents,
   SkillInfo,
   ChatKeyView,
@@ -67,7 +73,8 @@ import type {
   UpdateNews,
 } from "@catervas/daemon";
 import type { GlobalSection } from "./globalSettingsLogic";
-import { ArrivedEvents, type ArrivedEvent } from "./arrivedEvents";
+import { ArrivedEvents, isHeldAway, withoutAway, type ArrivedEvent } from "./arrivedEvents";
+import type { ChatMark, MessageHit } from "@catervas/core";
 import { historyKey, mergeEvents, type HistoryPart, type HistoryState } from "./history";
 import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
@@ -156,6 +163,8 @@ export interface State {
   modelCenters: Record<string, ModelCenterView>;
   /** The Claude account of each agent and its connectors, by agent, once read. */
   claudeConnectors: Record<string, ClaudeConnectorsView>;
+  /** A message that a search opened, until its chat shows it. */
+  messageAsked: { agentId: string; sessionId: string; key: number; words: string } | null;
   /** The tab ChatGPT Connectors, by agent, once it was opened. */
   chatgptConnectors: Record<string, ChatGptConnectorsView>;
   /** The agent whose Model center each workspace's Settings show, by workspace. */
@@ -264,6 +273,10 @@ export function pageExportAddress(itemId: string, format: "docx" | "pdf"): strin
   return `/api/items/${encodeURIComponent(itemId)}/export?format=${format}`;
 }
 
+function projectFileAddress(agentId: string, sessionId: string, path: string): string {
+  return `/api/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/file?path=${encodeURIComponent(path)}`;
+}
+
 /** The file name a download's header gives, in full with every letter where it says so, or `fallback`. */
 export function fileNameOf(disposition: string | null, fallback: string): string {
   if (!disposition) return fallback;
@@ -302,6 +315,8 @@ export class HttpError extends Error {
     readonly signedOut = false,
     /** What another program said, such as an installer, for a person who wants to know more. */
     readonly output: string | null = null,
+    /** When a refused GitHub sign-in can be tried again, in milliseconds. */
+    readonly retryAt: number | null = null,
   ) {
     super(message);
   }
@@ -325,6 +340,11 @@ function base(id: string): string {
 }
 
 export async function call<T>(method: string, route: string, body?: unknown): Promise<T> {
+  return (await callForNews<T>(method, route, body)).value;
+}
+
+/** The same, with the number of the newest news that a list of threads holds, or null where Catervas gives none. */
+async function callForNews<T>(method: string, route: string, body?: unknown): Promise<{ value: T; at: number | null }> {
   let response: Response;
   try {
     response = await request(route, {
@@ -338,16 +358,20 @@ export async function call<T>(method: string, route: string, body?: unknown): Pr
   const text = await response.text();
   const data = text === "" ? undefined : JSON.parse(text);
   if (!response.ok) {
-    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, typeof data?.output === "string" ? data.output : null);
+    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, typeof data?.output === "string" ? data.output : null, typeof data?.retryAt === "number" ? data.retryAt : null);
   }
-  return data as T;
+  return { value: data as T, at: newsNumber(response) };
 }
 
 export { LOOSE_SPACE };
 
 const SPACE_KEY = "catervas.space";
+/** Two parts of the page that ask the same thing closer together than this share one question. */
+const SAME_MOMENT_MS = 1000;
 /** Presses of New thread closer together than this are one press: longer than a slow double click. */
 const SAME_PRESS_MS = 1000;
+/** After so long out of sight, the page reads its lists of threads again when it shows. */
+const LONG_AWAY_MS = 5 * 60_000;
 
 /** The workspace that was on screen last time, so that Catervas opens where the person left off. */
 function readSpace(): string | null {
@@ -368,10 +392,21 @@ function keepSpace(space: string | null): void {
 }
 
 /** Everything the dashboard knows, and the actions that change it. */
+/** News of the threads, for the notices (notices.ts). */
+export type ThreadSign =
+  /** One or more threads of a workspace, as they are now. */
+  | { kind: "threads"; groupId: string; threads: readonly WorkspaceThread[] }
+  /** The live connection opened, or so much changed that the threads of a workspace are to be read again. */
+  | { kind: "reread"; groupId: string | null }
+  /** The person stopped the work of a thread, or with no conversation named, the agent and all its work. */
+  | { kind: "stopped"; agentId: string; sessionId: string | null };
+
 class Store {
   constructor() {
     // Before the first chat box reads its draft.
     recoverWaiting();
+    // Each change can be the one that connects the model that a first message waits for.
+    this.subscribe(() => this.sendFirstMessages());
   }
 
   private state: State = {
@@ -406,6 +441,7 @@ class Store {
     spendingChanges: {},
     modelCenters: {},
     claudeConnectors: {},
+    messageAsked: null,
     chatgptConnectors: {},
     modelCenterAgents: {},
     activityChanges: {},
@@ -842,6 +878,7 @@ class Store {
   private connect(): void {
     clearTimeout(this.nextTry);
     window.addEventListener("online", this.connectNow);
+    window.addEventListener("visibilitychange", this.shownAgain);
     this.reconnecting = false;
     const protocol = window.location.protocol === "https:" ? "wss" : "ws";
     const socket = new WebSocket(`${protocol}://${window.location.host}/api/stream`, liveProtocols());
@@ -849,6 +886,7 @@ class Store {
     let opened = false;
     socket.onopen = () => {
       opened = true;
+      this.cutNews();
       const wasCutOff = this.retry > 0;
       this.retry = 0;
       // The notice that Catervas was not answering is no longer true.
@@ -859,6 +897,7 @@ class Store {
       if (agentId) this.follow(agentId);
       // A new connection knows nothing of what this dashboard shows, so it is told again.
       this.sendViewing();
+      this.threadSign({ kind: "reread", groupId: null });
       // Whatever changed while the page was cut off was never sent to it, so it is read again.
       if (wasCutOff) void this.catchUp().then(() => this.wakeAgain());
     };
@@ -867,6 +906,7 @@ class Store {
       if (this.socket !== socket) return;
       this.socket = null;
       this.live.clear();
+      this.cutNews();
       // A connection that was open and closed is tried again at once, quietly:
       // it is often back within a second. A try that itself fails means Catervas
       // is not there, and the person is told.
@@ -909,12 +949,7 @@ class Store {
       // The connection is lost when Catervas is updated, so another version possibly runs now.
       this.state.offers.updates ? this.loadUpdate() : Promise.resolve(),
     ]);
-    // The threads of every workspace read so far: a change missed while the connection was down is not lost.
-    for (const groupId of Object.keys(this.state.threads)) void this.loadThreads(groupId, true);
-    // The conversations of every agent whose list has been opened, and the open page.
-    for (const agentId of Object.keys(this.state.sessions)) {
-      if (this.state.agents.some((agent) => agent.id === agentId)) this.reloadSessionsSoon(agentId);
-    }
+    this.readListsAgain();
     const item = this.state.selectedItem;
     if (this.state.page === "item" && item && this.itemWatchers.has(item.itemId)) {
       await this.loadItem(item.itemId).then(
@@ -923,6 +958,28 @@ class Store {
       );
     }
   }
+
+  /** Read the threads of each workspace and agent again whose list was read so far, so that no missed change stays. */
+  private readListsAgain(): void {
+    for (const groupId of Object.keys(this.state.threads)) void this.loadThreads(groupId, true);
+    for (const agentId of Object.keys(this.state.sessions)) {
+      if (this.state.agents.some((agent) => agent.id === agentId)) this.reloadSessionsSoon(agentId);
+    }
+  }
+
+  private hiddenAt: number | null = null;
+
+  /** The page was hidden or shows again. After a long time away its lists are read again. */
+  private shownAgain = (): void => {
+    if (document.visibilityState === "hidden") {
+      this.hiddenAt = Date.now();
+      return;
+    }
+    const away = this.hiddenAt === null ? 0 : Date.now() - this.hiddenAt;
+    this.hiddenAt = null;
+    // Without a connection, the next one reads them.
+    if (away >= LONG_AWAY_MS && this.socket) this.readListsAgain();
+  };
 
   /** The events of the live stream that the dashboard does not show yet. */
   private readonly arrived = new ArrivedEvents(
@@ -936,6 +993,44 @@ class Store {
     return this.state.events[agentId] ?? [];
   }
 
+  /**
+   * The last event of each agent that the live connection brought, also when it was not kept. The events that came with
+   * a thread that was read do not count: they can be further than the live connection, which still brings those of
+   * other threads.
+   */
+  private readonly arrivedTo = new Map<string, number>();
+
+  /** The threads on the screen, by historyKey, and how many places show each. */
+  private readonly onScreen = new Map<string, number>();
+
+  /** A thread came on the screen. It holds its events until the function given back is called. */
+  showThread(agentId: string, sessionId: string): () => void {
+    const key = historyKey(agentId, sessionId);
+    this.onScreen.set(key, (this.onScreen.get(key) ?? 0) + 1);
+    void this.loadHistory(agentId, sessionId);
+    return () => {
+      const others = (this.onScreen.get(key) ?? 1) - 1;
+      if (others > 0) this.onScreen.set(key, others);
+      else this.onScreen.delete(key);
+    };
+  }
+
+  /** Lets go of the threads that the person left, once they hold very many events. They are read again when opened. */
+  private letGo(agentId: string): void {
+    const gone = new Set<string>();
+    const left = withoutAway(this.state.events[agentId] ?? [], (sessionId) => {
+      const key = historyKey(agentId, sessionId);
+      if (this.onScreen.has(key) || this.state.history[key]?.loading) return false;
+      gone.add(key);
+      return true;
+    });
+    if (left === null) return;
+    this.set({
+      events: { ...this.state.events, [agentId]: left },
+      history: Object.fromEntries(Object.entries(this.state.history).filter(([key]) => !gone.has(key))),
+    });
+  }
+
   private showArrived(arrived: ArrivedEvent[]): void {
     const byAgent = new Map<string, StoredEvent[]>();
     for (const { agentId, stored } of arrived) {
@@ -947,18 +1042,22 @@ class Store {
     const news: { agentId: string; stored: StoredEvent[] }[] = [];
     for (const [agentId, all] of byAgent) {
       const known = this.state.events[agentId] ?? [];
-      let last = lastSeq(known);
+      let last = this.arrivedTo.get(agentId) ?? 0;
       const stored = all.filter((each) => each.seq > last && (last = each.seq) > 0);
       if (stored.length === 0) continue;
+      this.arrivedTo.set(agentId, last);
       news.push({ agentId, stored });
       const listed = new Set(this.state.sessions[agentId]?.map((session) => session.id));
-      // The words of a thread that nobody opened are not kept: opening it reads its latest turns from Catervas.
+      // The words and steps of a thread that nobody opened are not kept: opening it reads its latest turns from Catervas.
       const unread = (sessionId: string | null) =>
         sessionId !== null && listed.has(sessionId) && this.state.selectedSession[agentId] !== sessionId && !this.state.history[historyKey(agentId, sessionId)];
-      const kept = stored.filter(({ event, sessionId }) => !((event.type === "message.delta" || event.type === "thought.delta") && unread(sessionId)));
-      if (kept.length > 0) events[agentId] = [...known, ...kept];
+      // The reader gets the turns before the part that was read whole when they go up.
+      const isBefore = ({ sessionId, seq }: StoredEvent) => sessionId !== null && seq < (this.state.history[historyKey(agentId, sessionId)]?.oldest ?? 0);
+      const kept = stored.filter((each) => (isHeldAway(each) || !unread(each.sessionId)) && !isBefore(each));
+      if (kept.length > 0) events[agentId] = mergeEvents(known, kept);
     }
     if (news.some(({ agentId }) => events[agentId] !== this.state.events[agentId])) this.set({ events });
+    for (const { agentId } of news) this.letGo(agentId);
     for (const { agentId, stored } of news) {
       for (const sessionId of new Set(stored.map((each) => each.sessionId))) if (sessionId !== null) this.sendWaiting(agentId, sessionId);
       // A conversation begun somewhere else, such as Slack or Discord, or one
@@ -1003,9 +1102,13 @@ class Store {
       // a new connection, has new conversation states to show.
       // The marks beside each conversation also follow the agent: which one it is
       // working in, and the pull request one of them opened.
-      if (before && this.state.sessions[agent.id] && (before.state !== "running" || agent.state === "running")) {
+      // When only some of its threads changed, `threads` gives those a moment later.
+      const newsFollows = message.newsFollows === true && this.sessionNews.isWhole(agent.id);
+      if (before && !newsFollows && this.state.sessions[agent.id] && (before.state !== "running" || agent.state === "running")) {
         this.reloadSessionsSoon(agent.id);
       }
+      // The name and the state of an agent show in each of its threads.
+      if (agent.group && (before?.name !== agent.name || before?.state !== agent.state)) this.threadsSoon(agent.group.id);
       // A message sent just before the agent stopped will never be answered, so
       // the next one need not wait for it.
       if (agent.state !== "running") this.clearSentAt(agent.id);
@@ -1027,6 +1130,11 @@ class Store {
       }
     } else if (message.type === "groups") {
       const groups = message.groups as GroupView[];
+      // An agent came, went or moved, with its threads.
+      for (const group of groups) {
+        const before = this.state.groups.find((each) => each.id === group.id);
+        if (before && String(before.members) !== String(group.members)) this.threadsSoon(group.id);
+      }
       this.set({ groups });
     } else if (message.type === "first-use") {
       this.set({ firstUse: message.firstUse as FirstUseView });
@@ -1041,9 +1149,15 @@ class Store {
     } else if (message.type === "notices") {
       void this.loadNotices(message.groupId as string);
     } else if (message.type === "threads") {
-      // A thread's requests or state may have changed: the threads of its workspace are read again a moment later,
-      // once for a burst of changes, and only where they were read already.
-      this.threadsSoon(message.groupId as string);
+      // Where the news does not carry the thread, as from an older Catervas, the threads of its workspace are read again
+      // a moment later, once for a burst of changes, and only where they were read already.
+      if (message.at === undefined) {
+        this.threadSign({ kind: "reread", groupId: message.groupId as string });
+        this.threadsSoon(message.groupId as string);
+        if (this.state.sessions[message.agentId as string]) this.reloadSessionsSoon(message.agentId as string);
+      } else this.threadChanged(message);
+    } else if (message.type === "threadsCheck") {
+      this.compareLists(message);
     } else if (message.type === "modelCenter") {
       const agentId = message.agentId as string;
       if (this.state.modelCenters[agentId]) void this.loadModelCenter(agentId);
@@ -1064,6 +1178,8 @@ class Store {
       this.set({ viewers: { ...this.state.viewers, [viewers.itemId]: { itemId: viewers.itemId, people: viewers.people, agents: viewers.agents } } });
     } else if (message.type === "members") {
       const groupId = message.groupId as string;
+      // Which threads this person sees possibly changed too.
+      this.threadsSoon(groupId);
       const list = membersFromStream(message, this.state.people[groupId], this.state.me);
       if (list) this.set({ people: { ...this.state.people, [groupId]: list } });
     } else if (message.type === "itemChanged") {
@@ -1106,7 +1222,8 @@ class Store {
   private follow(agentId: string): void {
     if (this.socket?.readyState !== WebSocket.OPEN) return;
     const from = this.liveFrom.get(agentId);
-    const after = from === undefined ? undefined : Math.max(from, lastSeq(this.eventsOf(agentId)));
+    this.arrived.flush();
+    const after = from === undefined ? undefined : Math.max(from, this.arrivedTo.get(agentId) ?? 0);
     this.socket.send(JSON.stringify({ type: "subscribe", agentId, ...(after !== undefined && { after }) }));
   }
 
@@ -1143,7 +1260,48 @@ class Store {
     await this.fetchHistory(agentId, sessionId, held.oldest);
   }
 
-  private async fetchHistory(agentId: string, sessionId: string, before: number | null): Promise<void> {
+  /** Fetch in one part everything from the message at `from` to the earliest turn held. The message tree asks for it. */
+  async loadBack(agentId: string, sessionId: string, from: number): Promise<void> {
+    const held = this.state.history[historyKey(agentId, sessionId)];
+    if (!held || held.loading || !held.more || held.oldest === null || from >= held.oldest) return;
+    await this.fetchHistory(agentId, sessionId, held.oldest, from);
+  }
+
+  /**
+   * The messages of a conversation before event number `before`, or those of them that hold `words`, for the message
+   * tree. Null when they could not be fetched: the tree then shows what the dashboard holds, and says nothing.
+   */
+  async chatMarks(agentId: string, sessionId: string, before: number, words?: string): Promise<ChatMark[] | null> {
+    try {
+      const query = `?before=${before}${words === undefined ? "" : `&words=${encodeURIComponent(words)}`}`;
+      return (await call<{ marks: ChatMark[] }>("GET", `/api/agents/${agentId}/sessions/${sessionId}/marks${query}`)).marks;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The threads of a workspace, or of one agent, whose messages hold the words. None when they could not be read. */
+  async searchMessages(where: { groupId: string } | { agentId: string }, words: string, box: string): Promise<MessageHit[]> {
+    try {
+      const place = "groupId" in where ? `groups/${where.groupId}` : `agents/${where.agentId}`;
+      return (await call<{ found: MessageHit[] }>("GET", `/api/${place}/messages/search?${new URLSearchParams({ words: words.slice(0, 200), box })}`)).found;
+    } catch {
+      return [];
+    }
+  }
+
+  /** Open a thread at one of its messages, with the words of the search marked. The chat takes the message from here. */
+  openMessage(hit: Pick<MessageHit, "agentId" | "sessionId" | "key">, words: string): void {
+    this.set({ messageAsked: { agentId: hit.agentId, sessionId: hit.sessionId, key: hit.key, words } });
+    this.selectSession(hit.agentId, hit.sessionId);
+    void this.selectAgent(hit.agentId);
+  }
+
+  messageShown(): void {
+    this.set({ messageAsked: null });
+  }
+
+  private async fetchHistory(agentId: string, sessionId: string, before: number | null, reach?: number): Promise<void> {
     const key = historyKey(agentId, sessionId);
     const held = this.state.history[key];
     this.set({
@@ -1152,7 +1310,7 @@ class Store {
     const part = await this.attempt(() =>
       call<HistoryPart>(
         "GET",
-        `/api/agents/${agentId}/sessions/${sessionId}/history${before === null ? "" : `?before=${before}`}`,
+        `/api/agents/${agentId}/sessions/${sessionId}/history${before === null ? "" : `?before=${before}`}${reach === undefined ? "" : `&from=${reach}`}`,
       ),
     );
     // The conversation may have been deleted while its history was on the way.
@@ -1213,9 +1371,15 @@ class Store {
   /** Read an agent's thread list again. True when this reading was kept, false when it failed or a newer one overtook it. */
   async loadSessions(agentId: string, quiet = false): Promise<boolean> {
     const read = this.nextRead(agentId);
-    const get = () => call<SessionView[]>("GET", `/api/agents/${agentId}/sessions`);
-    const list = quiet ? await get().catch(() => undefined) : await this.attempt(get);
-    if (!list || this.sessionReads.get(agentId) !== read) return false;
+    const ended = this.sessionNews.read(agentId);
+    const get = () => callForNews<SessionView[]>("GET", `/api/agents/${agentId}/sessions`);
+    const answer = quiet ? await get().catch(() => undefined) : await this.attempt(get);
+    const kept = answer !== undefined && this.sessionReads.get(agentId) === read;
+    const { news, again } = ended(kept, answer?.at ?? null);
+    if (!kept) return false;
+    const joined = news.reduce<SessionView[] | null>(joinSession, answer.value);
+    if (again || !joined) this.reloadSessionsSoon(agentId);
+    const list = joined ?? answer.value;
     const local = this.state.sessions[agentId]?.filter(row => this.isLocal(row.id)) ?? recoverLocal(agentId);
     const sessions = [...local, ...list.filter(row => !this.deleting.has(row.id))];
     if (quiet) {
@@ -1304,6 +1468,7 @@ class Store {
   }
 
   async lifecycle(agentId: string, action: "start" | "stop" | "restart"): Promise<void> {
+    if (action !== "start") this.threadSign({ kind: "stopped", agentId, sessionId: null });
     await this.attempt(() => call("POST", `/api/agents/${agentId}/${action}`));
     this.clearRestart(agentId);
     await this.loadSessions(agentId);
@@ -1819,6 +1984,64 @@ class Store {
     }
   }
 
+  /** Each such message that went and has no reply yet, so that the box takes it back when the program refuses it. */
+  readonly firstSent = new Map<string, string>();
+  /** Agents whose first message is being sent now. */
+  private firstSending = new Set<string>();
+  /** The state of each such agent when its model was last read. */
+  private firstRead = new Map<string, AgentView["state"]>();
+
+  /**
+   * Send the message that waits for an agent's model (firstMessage.ts), once that model is connected, in any of the
+   * ways there are. It waits while the start page is open, which sends it itself.
+   */
+  sendFirstMessages(): void {
+    if (this.state.phase !== "ready" || this.state.askingFirstUse) return;
+    for (const agentId of firstMessageAgents()) {
+      const agent = this.state.agents.find((each) => each.id === agentId);
+      if (!agent || agent.jobsOnly || agent.retired !== undefined || agent.group === null || this.firstSending.has(agentId)) continue;
+      // A start or a stop can change what the Model center says of the agent.
+      if (this.firstRead.get(agentId) !== agent.state) {
+        this.firstRead.set(agentId, agent.state);
+        void this.loadModelCenter(agentId).then(() => {
+          if (this.state.modelCenters[agentId]?.agent.claudeSignIn) return this.loadClaudeConnectors(agentId);
+          return null;
+        });
+        continue;
+      }
+      if (this.modelReady(agent)) void this.sendFirstMessage(agentId);
+    }
+  }
+
+  private modelReady(agent: AgentView): boolean {
+    const center = this.state.modelCenters[agent.id];
+    if (!center || center.agent.id !== agent.id) return false;
+    return !needsModel(agent, center, this.state.claudeConnectors[agent.id]?.account != null) || isPanelClosed(agent.id);
+  }
+
+  private async sendFirstMessage(agentId: string): Promise<void> {
+    this.firstSending.add(agentId);
+    try {
+      await withFirstMessage(agentId, async () => {
+        // Read again, because the panel of another tab can have connected and started the agent while this waited.
+        await this.loadModelCenter(agentId);
+        const agent = this.state.agents.find((each) => each.id === agentId);
+        if (!agent || !this.modelReady(agent)) return;
+        const text = takeFirstMessage(agentId);
+        if (text === null) return;
+        const center = this.state.modelCenters[agentId]!;
+        // A running agent that started without a key takes a saved one only at its next start.
+        if (agent.state === "running" && center.agent.sourceId === null && hasSavedKey(center)) await this.lifecycle(agentId, "restart");
+        this.firstSent.set(agentId, text.trim());
+        // Without leaving the screen that the person is on.
+        void this.newSession(agentId);
+        this.wait(agentId, this.state.selectedSession[agentId]!, text.trim());
+      });
+    } finally {
+      this.firstSending.delete(agentId);
+    }
+  }
+
   /** Keep a message until the agent is free in this conversation, then send it. */
   wait(agentId: string, sessionId: string, text: string, attachments: Attached[] = []): void {
     const key = `${agentId} ${sessionId}`;
@@ -1976,6 +2199,7 @@ class Store {
   }
 
   async cancel(agentId: string, sessionId: string): Promise<void> {
+    this.threadSign({ kind: "stopped", agentId, sessionId });
     await this.attempt(() =>
       call("POST", `/api/agents/${agentId}/sessions/${sessionId}/cancel`),
     );
@@ -2144,10 +2368,23 @@ class Store {
     await this.attempt(() => call("POST", `/api/job-runs/${runId}/stop`));
   }
 
-  /** What an agent is serving right now. Fails quietly: it is asked for again a few seconds later. */
+  /** The questions of the last moment about what an agent serves, by the agent's id. */
+  private previewsAsked = new Map<string, Promise<{ port: number; url: string }[]>>();
+
+  /**
+   * What an agent is serving right now. Fails quietly: it is asked for again a few seconds later. The line above the
+   * chat is on the page twice, for a wide window and for a phone, and both ask at the same moment, so one question
+   * serves both. It serves nobody later, because an answer can fail to come at all, as after the computer slept.
+   */
   async previews(agentId: string): Promise<{ port: number; url: string }[]> {
+    let asked = this.previewsAsked.get(agentId);
+    if (!asked) {
+      asked = call<{ port: number; url: string }[]>("GET", `/api/agents/${agentId}/previews`);
+      this.previewsAsked.set(agentId, asked);
+      setTimeout(() => this.previewsAsked.delete(agentId), SAME_MOMENT_MS);
+    }
     try {
-      const found = await call<{ port: number; url: string }[]>("GET", `/api/agents/${agentId}/previews`);
+      const found = await asked;
       return found.map((each) => ({ ...each, url: previewAddress(each.port, window.location.hostname) }));
     } catch {
       return [];
@@ -2367,6 +2604,15 @@ class Store {
   }
 
   /** Catervas's own look over this computer: what works and what needs attention. */
+  /** Whether Catervas starts when the person signs in to this computer. */
+  autostart(): Promise<AutostartView> {
+    return call<AutostartView>("GET", "/api/autostart");
+  }
+
+  setAutostart(on: boolean): Promise<AutostartView> {
+    return call<AutostartView>("PUT", "/api/autostart", { on });
+  }
+
   setupCheck(): Promise<Finding[] | { error: string }> {
     return this.fetchForPage<Finding[]>("/api/doctor");
   }
@@ -3065,12 +3311,68 @@ class Store {
     if (!this.state.offers.agents) return;
     const asked = (this.threadReads.get(groupId) ?? 0) + 1;
     this.threadReads.set(groupId, asked);
-    const read = () => call<{ threads: WorkspaceThread[] }>("GET", `/api/groups/${groupId}/threads`);
+    const ended = this.threadNews.read(groupId);
+    const read = () => callForNews<{ threads: WorkspaceThread[] }>("GET", `/api/groups/${groupId}/threads`);
     void this.loadNotices(groupId);
     const answer = quiet ? await read().catch(() => undefined) : await this.attempt(read, "loadThreads");
-    if (answer && this.threadReads.get(groupId) === asked) {
-      this.set({ threads: { ...this.state.threads, [groupId]: answer.threads } });
-    }
+    const kept = answer !== undefined && this.threadReads.get(groupId) === asked;
+    const { news, again } = ended(kept, answer?.at ?? null);
+    if (!kept) return;
+    const threads = news.reduce(joinThread, answer.value.threads);
+    this.set({ threads: { ...this.state.threads, [groupId]: threads } });
+    this.threadSign({ kind: "threads", groupId, threads });
+    if (again) this.threadsSoon(groupId);
+  }
+
+  private readonly threadSigns = new Set<(sign: ThreadSign) => void>();
+
+  /** Hear of the threads of every workspace as their news comes, also of those whose list is not read. */
+  watchThreads(listener: (sign: ThreadSign) => void): () => void {
+    this.threadSigns.add(listener);
+    return () => this.threadSigns.delete(listener);
+  }
+
+  private threadSign(sign: ThreadSign): void {
+    for (const listener of this.threadSigns) listener(sign);
+  }
+
+  /** The threads of a workspace, read without keeping them. Null when they cannot be read. */
+  async peekThreads(groupId: string): Promise<WorkspaceThread[] | null> {
+    const answer = await call<{ threads: WorkspaceThread[] }>("GET", `/api/groups/${groupId}/threads`).catch(() => null);
+    return answer?.threads ?? null;
+  }
+
+  private readonly threadNews = new ListNews<WorkspaceThread>();
+  private readonly sessionNews = new ListNews<SessionView>();
+
+  private cutNews(): void {
+    this.threadNews.cut();
+    this.sessionNews.cut();
+  }
+
+  /** The news of a thread, with the thread as both lists hold it. It is joined into each list that is whole. */
+  private threadChanged(message: { groupId: string; agentId: string; sessionId: string; at: number; thread: WorkspaceThread | null; session: SessionView | null }): void {
+    const { groupId, agentId, sessionId: id, at } = message;
+    const thread = { id, at, row: message.thread };
+    if (message.thread) this.threadSign({ kind: "threads", groupId, threads: [message.thread] });
+    const joins = this.threadNews.take(groupId, thread);
+    if (joins) this.set({ threads: { ...this.state.threads, [groupId]: joinThread(this.state.threads[groupId] ?? [], thread) } });
+    else if (joins === false) this.threadsSoon(groupId);
+    const session = { id, at, row: message.session };
+    const listed = this.sessionNews.take(agentId, session);
+    const rows = this.state.sessions[agentId];
+    if (!rows || listed === null) return;
+    const joined = listed && joinSession(rows, session);
+    if (joined) this.set({ sessions: { ...this.state.sessions, [agentId]: joined } });
+    else this.reloadSessionsSoon(agentId);
+  }
+
+  /** The marks of an agent's threads in both lists. A list with another mark missed a change, and is read again. */
+  private compareLists({ groupId, agentId, at, threads, sessions }: { groupId: string; agentId: string; at: number; threads: string; sessions: string }): void {
+    const inGroup = this.state.threads[groupId];
+    if (inGroup && this.threadNews.isStale(groupId, at, () => listMark(inGroup.filter((row) => row.agentId === agentId)) === threads)) this.threadsSoon(groupId);
+    const own = this.state.sessions[agentId];
+    if (own && this.sessionNews.isStale(agentId, at, () => listMark(own.filter((row) => !this.isLocal(row.id))) === sessions)) this.reloadSessionsSoon(agentId);
   }
 
   private noticeReads = new Map<string, number>();
@@ -3116,9 +3418,16 @@ class Store {
    * Settle a whole thread by hand, from Waiting on you: every open request settles, and the thread moves to Settled
    * until the person writes in it again. The threads of the agent's workspace are read again at once.
    */
-  async settleThread(agentId: string, sessionId: string): Promise<void> {
+  async settleThread(agentId: string, sessionId: string, quiet = false): Promise<void> {
     const route = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/settle`;
-    await this.changeThread(agentId, sessionId, route);
+    await this.changeThread(agentId, sessionId, route, undefined, quiet ? { quiet } : undefined);
+  }
+
+  /** Let the agent continue a thread that a restart cut short. The threads are read again, also after a refusal. */
+  async goOn(agentId: string, sessionId: string): Promise<void> {
+    await this.attempt(() => call("POST", `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/go-on`), "goOn");
+    const group = this.state.agents.find((agent) => agent.id === agentId)?.group?.id;
+    if (group) await this.loadThreads(group, true);
   }
 
   /** What a workspace's agents spent on model use this month and the months before, where this Catervas counts it. */
@@ -3127,7 +3436,7 @@ class Store {
     return this.attempt(() => call<WorkspaceSpending>("GET", `/api/groups/${groupId}/spending-by-month`));
   }
 
-  private async changeThread(agentId: string, sessionId: string, route: string, requestId?: string): Promise<void> {
+  private async changeThread(agentId: string, sessionId: string, route: string, requestId?: string, body?: unknown): Promise<void> {
     const group = this.state.agents.find(agent => agent.id === agentId)?.group?.id;
     const now = Date.now();
     await this.edit("thread:" + sessionId, state => {
@@ -3145,7 +3454,7 @@ class Store {
         };
       });
       return { threads: { ...state.threads, [group]: threads } };
-    }, () => call("POST", route));
+    }, () => call("POST", route, body));
     if (group) void this.loadThreads(group, true);
   }
 
@@ -3181,6 +3490,8 @@ class Store {
   /** Open the new item immediately. Only the service can supply its saved id. */
   async createItem(groupId: string, kind: Makeable, name: string, parentId?: string): Promise<boolean> {
     const opening = "opening-" + kind + "-" + crypto.randomUUID();
+    // Before the page is shown, so that its first screen has the cursor to give.
+    if (kind === "page") startNewPage(opening, name);
     this.showItem(groupId, opening);
     const item = await this.attempt(async (): Promise<WorkspaceItemSummary> => {
       if (kind === "page") return call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name, parentId });
@@ -3190,6 +3501,7 @@ class Store {
       return { id: sheet.id, kind, name: sheet.name, parentId, version: sheet.version, createdAt: now, updatedAt: now, updatedBy: null };
     });
     const stillHere = this.state.page === "item" && this.state.selectedItem?.itemId === opening;
+    moveNewPage(opening, item?.id ?? null);
     if (!item) {
       if (stillHere) this.byItselfDo(() => this.showArtifacts(groupId));
       return false;
@@ -3208,11 +3520,16 @@ class Store {
    * Download a page as a Word file or a PDF file, which the daemon makes from the page. The browser saves it under the
    * page's name. A page that cannot be exported says why in the notice at the top, rather than saving the refusal.
    */
-  async exportPage(itemId: string, format: "docx" | "pdf"): Promise<void> {
+  exportPage(itemId: string, format: "docx" | "pdf"): Promise<void> {
+    return this.saveAnswer(pageExportAddress(itemId, format), `Page.${format}`, "exportPage");
+  }
+
+  /** Ask for a file, and let the browser save it under the name that Catervas gives it. */
+  private async saveAnswer(address: string, otherName: string, from: string): Promise<void> {
     await this.attempt(async () => {
       let response: Response;
       try {
-        response = await request(pageExportAddress(itemId, format));
+        response = await request(address);
       } catch {
         throw new HttpError(0, NOT_ANSWERING);
       }
@@ -3220,24 +3537,25 @@ class Store {
         const data = await response.json().catch(() => undefined);
         throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true);
       }
-      const address = URL.createObjectURL(await response.blob());
+      const saved = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
-      link.href = address;
-      link.download = fileNameOf(response.headers.get("content-disposition"), `Page.${format}`);
+      link.href = saved;
+      link.download = fileNameOf(response.headers.get("content-disposition"), otherName);
       document.body.append(link);
       link.click();
       link.remove();
       // The browser has taken the file by the time the next task runs.
-      setTimeout(() => URL.revokeObjectURL(address), 1000);
-    }, "exportPage");
+      setTimeout(() => URL.revokeObjectURL(saved), 1000);
+    }, from);
   }
 
-  private async patchItem(id: string, patch: { name: string } | { emoji: string | null }): Promise<void> {
-    await this.edit("item:" + id, state => ({
+  private async patchItem(id: string, patch: { name: string } | { emoji: string | null }): Promise<boolean> {
+    const saved = await this.edit("item:" + id, state => ({
       groups: state.groups.map(group => !group.items?.some(item => item.id === id) ? group : {
         ...group, items: group.items.map(item => item.id === id ? { ...item, ...patch } : item),
       }),
     }), () => call("PATCH", `/api/items/${id}`, patch));
+    return saved !== undefined;
   }
 
   /** Pin an artifact for everyone in the workspace, or take its pin away. */
@@ -3281,8 +3599,22 @@ class Store {
     return moving;
   }
 
-  async renameItem(itemId: string, name: string): Promise<void> {
-    await this.patchItem(itemId, { name });
+  /** Says whether Catervas saved the name. */
+  async renameItem(itemId: string, name: string): Promise<boolean> {
+    return this.patchItem(itemId, { name });
+  }
+
+  /**
+   * Rename while the page is hidden or closed. The request is sent at once, behind no other, and the browser finishes
+   * it even when the page is gone.
+   */
+  async renameItemOnLeaving(itemId: string, name: string): Promise<boolean> {
+    try {
+      const response = await request(`/api/items/${itemId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }), keepalive: true });
+      return response.ok;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -3757,6 +4089,15 @@ class Store {
     return call<SkillContents>("GET", `${root}/${encodeURIComponent(name)}${file === undefined ? "" : `?file=${encodeURIComponent(file)}`}`);
   }
 
+  /** A file of an agent's project as it is now, which a thread of it tells of. */
+  readProjectFile(agentId: string, sessionId: string, path: string): Promise<ProjectFileView> {
+    return call<ProjectFileView>("GET", projectFileAddress(agentId, sessionId, path));
+  }
+
+  downloadProjectFile(agentId: string, sessionId: string, path: string): Promise<void> {
+    return this.saveAnswer(`${projectFileAddress(agentId, sessionId, path)}&download`, "File", "downloadProjectFile");
+  }
+
   /** Put a skill an agent made on the shelf. `replace` puts its newer one in place of its older one. */
   async shelveSkill(agentId: string, name: string, replace: boolean): Promise<boolean> {
     const added = await this.attempt(() => call("POST", "/api/skills/from-agent", { agentId, name, replace }));
@@ -3809,12 +4150,26 @@ class Store {
     await this.attemptChange(agentId, () => call("DELETE", `${base(agentId)}/skills/${name}`));
   }
 
-  /** Begin a GitHub sign-in. The returned code is shown to the user. */
-  async beginGitHubSignIn(): Promise<SignInAttempt | undefined> {
+  /**
+   * Begin a GitHub sign-in. The returned code is shown to the user. A refusal is returned too, for the sign-in card to
+   * show: a notice of the page would be behind the window that holds the card.
+   */
+  async beginGitHubSignIn(target: string | null): Promise<SignInAttempt | { refused: string; retryAt: number | null } | undefined> {
     // Where the person must register an app with GitHub first, the steps are shown, and the sign-in begins once it is saved.
     if (this.state.offers.ownApps && (this.state.ownApps === null || this.needsApp("github"))) await this.ownAppsAgain();
     if (this.needsApp("github") && !(await this.setUpApp("github"))) return undefined;
-    return this.attempt(() => call<SignInAttempt>("POST", "/api/github/sign-in"));
+    try {
+      return await call<SignInAttempt>("POST", "/api/github/sign-in", { target });
+    } catch (error) {
+      if (!isSignedOut(error)) return { refused: (error as Error).message, retryAt: error instanceof HttpError ? error.retryAt : null };
+      this.set({ phase: "signed-out" });
+      return undefined;
+    }
+  }
+
+  /** Say that nobody waits for this sign-in any more, also while the page closes. */
+  releaseGitHubSignIn(id: string): void {
+    void request(`/api/github/sign-in/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
   }
 
   /** Ask how a GitHub sign-in is going. Once it is done, the account is known everywhere. */
@@ -3956,4 +4311,10 @@ export const store = new Store();
 export function useCatervas(): State {
   // The third argument lets a part be drawn outside a browser too, as the tests do.
   return useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+}
+
+/** The same while `open`, and null while not: for one of many small parts that needs the state only once it is opened. */
+export function useCatervasWhile(open: boolean): State | null {
+  const read = () => (open ? store.snapshot() : null);
+  return useSyncExternalStore(store.subscribe, read, read);
 }

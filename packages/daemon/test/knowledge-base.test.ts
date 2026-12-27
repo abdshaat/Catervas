@@ -120,8 +120,8 @@ describe("add_knowledge", () => {
     // Nothing waits on the person for it.
     const events = await client.events(agent.id);
     expect(events.some((stored) => stored.event.type === "question.asked")).toBe(false);
-    // The chat shows the page it changed, as for any page an agent changes.
-    expect(events.some((stored) => stored.sessionId === session.id && stored.event.type === "item.changed" && (stored.event as { name?: string }).name === "About this workspace")).toBe(true);
+    // The chat shows no card for it: a guide shows only in the Context center (owner, 25 December 2026).
+    expect(events.some((stored) => stored.sessionId === session.id && stored.event.type === "item.changed" && (stored.event as { name?: string }).name === "About this workspace")).toBe(false);
     // The version is the agent's.
     const versions = await tools.call("list_page_versions", { page: "About this workspace" });
     expect(JSON.stringify(versions)).toContain(agent.name);

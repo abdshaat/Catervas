@@ -8,7 +8,7 @@ description: Four steps to your first task. Each step says what to do, what you 
 [A desktop app](/guide/desktop-app) that needs no terminal is available for Windows. It has no signature yet, so Windows can warn you or block it.
 :::
 
-This page takes you from nothing to the first task done by your agent, in four steps. The first time takes about 30 minutes. Each step links to a page with more detail.
+This page takes you from nothing to the first task done by your agent, in four steps. The installation takes about 3 minutes. Each step links to a page with more detail.
 
 ## Before you start
 
@@ -31,9 +31,9 @@ cd Catervas
 scripts/start.sh
 ```
 
-If Catervas lists tools that you need, review the list. Type `y` and press Enter to approve the installation.
+Catervas lists what it needs. Press Enter to install it. If the list has a program for the whole computer, type `y` and press Enter instead.
 
-**You see:** the terminal prints a link, and the dashboard opens in your browser.
+**You see:** the terminal names each step and its number. At the end, it prints a link, and the dashboard opens in your browser.
 
 Warning: Do not share the link before you open it. It works once, and the first browser that opens it can use your dashboard.
 
@@ -58,9 +58,7 @@ If Claude Code or Codex is not on your computer, the button says **Install Claud
 1. Press **Connect Gemini**. If you need the program, press **Install Antigravity CLI and connect** instead.
 2. Create a [Gemini API key in Google AI Studio](https://aistudio.google.com/apikey).
 3. Paste the key into **Paste a Gemini API key**.
-4. Press **Connect**.
-5. Check the first message in the chat.
-6. Press Enter to send the message.
+4. Press **Connect**. Catervas then sends your task by itself.
 
 Gemini runs on this computer. Each agent has its own key. Google charges any fees to the account for that key.
 
@@ -71,7 +69,9 @@ Gemini runs on this computer. Each agent has its own key. Google charges any fee
 
 **You see:** three steps that tick themselves, and then the chat with your agent. Your task is in it, and the agent starts to answer.
 
-To use an API key from Anthropic, choose **Claude** and press **Use an API key instead**. Read more in [Giving agents a model](/guide/signing-in).
+To use an API key from Anthropic, choose **Claude** and press **Use an API key instead**. The chat shows your task while it waits for the key, and you can change it there. When the key is connected, Catervas sends the task by itself. If you empty the box, Catervas sends nothing.
+
+Read more in [Giving agents a model](/guide/signing-in).
 
 ## 4. Work with your agent
 

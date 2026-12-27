@@ -40,6 +40,15 @@ describe("threadState", () => {
     expect(threadState({ ...quiet, requests: [request({ state: "settled" }), request({ state: "closed" })] })).toEqual({ settled: true });
   });
 
+  it("needs the person when a restart cut its work short, until a reply goes on again", () => {
+    const stopped = { settled: false, reason: "needs-you", detail: "Stopped by a restart.", goOn: true };
+    expect(threadState({ ...quiet, stoppedByRestart: true, lastEnd: "error" })).toEqual(stopped);
+    expect(threadState({ ...quiet, stoppedByRestart: true, requests: [request()], unhandledMessage: true })).toEqual(stopped);
+    expect(threadState({ ...quiet, stoppedByRestart: true, busy: true })).toMatchObject({ reason: "working" });
+    // An open question is answered first, and its answer lets the agent go on.
+    expect(threadState({ ...quiet, stoppedByRestart: true, asking: true })).toEqual({ settled: false, reason: "needs-you", detail: null });
+  });
+
   it("keeps a thread with no requests, or with a message no request answered, unsettled", () => {
     expect(threadState(quiet)).toEqual({ settled: false, reason: "idle", detail: "No request yet." });
     expect(threadState({ ...quiet, requests: [request({ state: "settled" })], unhandledMessage: true })).toEqual({
@@ -57,6 +66,17 @@ describe("threadState", () => {
     expect(threadState({ ...quiet, requests, waitsOnStarted: true })).toMatchObject({ reason: "working" });
     expect(threadState({ ...quiet, requests: [...requests, request()] })).toMatchObject({ reason: "idle" });
     expect(threadState({ ...quiet, requests })).toEqual({ settled: false, reason: "merge", detail: "Waiting for the merge of PR 3." });
+  });
+
+  it("marks a thread whose last reply ended with a problem, so that the person looks at it", () => {
+    for (const problem of [{ lastEnd: "error" as const }, { lastEnd: "limit" as const }, { stalled: true }]) {
+      expect(threadState({ ...quiet, requests: [request()], ...problem })).toMatchObject({ reason: "idle", failed: true });
+      expect(threadState({ ...quiet, requests: [], ...problem })).toMatchObject({ reason: "idle", failed: true });
+    }
+    // The agent's program can fail long after a thread went quiet: that alone is no problem of this thread's reply.
+    for (const fine of [{}, { lastEnd: "cancelled" as const }, { agentFailed: true }]) {
+      expect(threadState({ ...quiet, requests: [request()], ...fine })).not.toHaveProperty("failed");
+    }
   });
 
   it("says why an idle thread stopped", () => {

@@ -4,7 +4,10 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import readline from "node:readline";
+import { programOf } from "./container-end.js";
 import { readyPty } from "./pty.js";
+import { portsOf, usedBy, type Place, type SystemFiles } from "./container-files.js";
+import { removeFolder } from "./remove-folder.js";
 import { NODE_COMMAND, type LaunchSpec } from "@catervas/adapters";
 import {
   agentPaths,
@@ -244,9 +247,22 @@ export function networkError(stderr: string): string {
 export interface DockerRuntimeOptions {
   catervasHome: string;
   hostEnv?: NodeJS.ProcessEnv;
+  /** Where Linux lists the programs of this computer. A test can name another folder. */
+  proc?: string;
   /** Files on this machine that every agent's container is given, read-only, at the same path. */
   mounts?: string[];
+  /** Where Linux keeps what it knows of the containers. A test can name other folders. */
+  files?: SystemFiles;
 }
+
+/**
+ * How many containers Docker takes away behind an answer. It closes the ports of one after the other, and starts
+ * nothing meanwhile, so an agent started while a large workspace is deleted would wait for each one more.
+ */
+const MOST_LEAVING = 1;
+/** The processor share is counted over at least this long, and over no longer than the page's last few questions. */
+const SHARE_LEAST_MS = 150;
+const SHARE_MOST_MS = 15_000;
 
 /**
  * Runs each agent in its own container: its own filesystem, its own private
@@ -260,13 +276,36 @@ export interface DockerRuntimeOptions {
 export class DockerRuntime implements RuntimeDriver {
   private readonly catervasHome: string;
   private readonly hostEnv: NodeJS.ProcessEnv;
+  /**
+   * The containers whose programs all ended and that Docker still takes away, by the agent's id. Docker closes each
+   * published port after the other, which takes seconds. Until then the name, the ports and the network are not free.
+   */
+  private readonly leaving = new Map<string, Promise<void>>();
+  /** Those among them that an earlier Catervas began with, whose programs possibly still end. */
+  private readonly begun = new Set<string>();
+  /** The last use of Catervas's own address range. The next one waits for it. */
+  private ownRange: Promise<unknown> = Promise.resolve();
+  private readonly proc: string;
   private readonly building = new Map<string, Promise<string>>();
   private readonly mounts: string[];
+  private readonly files: SystemFiles;
+  /**
+   * Where the files of an agent's container are on this computer, for each kind of question. Null when they gave no
+   * answer: the question goes to Docker, as it always did, until the agent's next start.
+   */
+  private readonly places = { ports: new Map<string, Place | null>(), usage: new Map<string, Place | null>() };
+  /** The last count of the processor time of each agent's container. */
+  private readonly counted = new Map<string, { id: string; at: number; cpuMicros: number; cpuPercent: number }>();
+  /** The ports that Docker's last answer named. */
+  private published = new Set<number>();
 
   constructor(options: DockerRuntimeOptions) {
     this.catervasHome = options.catervasHome;
+    this.proc = options.proc ?? "/proc";
+    this.finishLeaving();
     this.hostEnv = options.hostEnv ?? process.env;
     this.mounts = options.mounts ?? [];
+    this.files = options.files ?? { proc: "/proc", cgroups: "/sys/fs/cgroup" };
   }
 
   /**
@@ -471,18 +510,34 @@ export class DockerRuntime implements RuntimeDriver {
   }
 
   private async ensureNetwork(agent: AgentSpec): Promise<string> {
+    await this.leaving.get(agent.id);
     const name = this.container(agent);
-    if ((await docker(["network", "inspect", name])).code === 0) return name;
-    let made = await docker(["network", "create", name]);
-    // Docker's own address ranges hold only about 30 networks. Once they are used up,
-    // each further agent gets a small range of its own from Catervas's range instead.
-    for (let tries = 0; made.code !== 0 && addressRangesUsedUp(made.stderr) && tries < 8; tries++) {
-      const subnet = freeSubnet(await this.subnetsInUse());
-      if (!subnet) break;
-      made = await docker(["network", "create", "--subnet", subnet, name]);
+    for (;;) {
+      if ((await docker(["network", "inspect", name])).code === 0) return name;
+      let made = await docker(["network", "create", name]);
+      // Docker's own address ranges hold only about 30 networks. Once they are used up,
+      // each further agent gets a small range of its own from Catervas's range instead.
+      if (made.code !== 0 && addressRangesUsedUp(made.stderr)) made = await this.createInOwnRange(name);
+      if (made.code === 0) return name;
+      // The containers that Docker still takes away can hold the addresses, or keep it from an answer in time.
+      if (this.leaving.size === 0) throw new Error(networkError(made.stderr));
+      await Promise.all(this.leaving.values());
     }
-    if (made.code !== 0) throw new Error(networkError(made.stderr));
-    return name;
+  }
+
+  /** Make a network in a free block of Catervas's range, for one agent after the other, so that two never pick the same block. */
+  private createInOwnRange(name: string): Promise<Result> {
+    const made = this.ownRange.then(async () => {
+      const refused: string[] = [];
+      for (;;) {
+        const subnet = freeSubnet([...(await this.subnetsInUse()), ...refused]);
+        const result = await docker(["network", "create", ...(subnet ? ["--subnet", subnet] : []), name]);
+        // Another program was faster, or Docker still takes a network away that it no longer lists.
+        if (result.code === 0 || !subnet || refused.push(subnet) >= 8 || !(/pool overlaps/i.test(result.stderr) || addressRangesUsedUp(result.stderr))) return result;
+      }
+    });
+    this.ownRange = made.catch(() => undefined);
+    return made;
   }
 
   /** The address ranges of every Docker network on this machine. */
@@ -495,7 +550,9 @@ export class DockerRuntime implements RuntimeDriver {
 
   async start(agent: AgentSpec, launch: LaunchSpec, options: StartOptions): Promise<void> {
     if (await this.isRunning(agent)) return;
+    this.forget(agent);
     await this.prepare(agent);
+    await this.leaving.get(agent.id);
     const paths = this.paths(agent);
     const image = await this.ensureImage(agent, options.install ?? []);
     this.keep(this.imageFile(agent), image);
@@ -576,29 +633,129 @@ export class DockerRuntime implements RuntimeDriver {
     throw new Error(`The agent's container stopped as soon as it started. ${logs}`);
   }
 
-  async reservedPorts(): Promise<Set<number>> {
+  async reservedPorts(waitMs?: number): Promise<Set<number>> {
     // Every container on this machine counts, including those of another Catervas or of a test run beside this one.
-    const listed = await docker(["ps", "--format", "{{.Ports}}"]);
-    return new Set(listed.code === 0 ? listed.stdout.split("\n").flatMap(publishedPorts) : []);
+    const listed = await docker(["ps", "--format", "{{.Ports}}"], waitMs);
+    if (listed.code === 0) this.published = new Set(listed.stdout.split("\n").flatMap(publishedPorts));
+    else if (waitMs === undefined || !listed.timedOut) return new Set();
+    return new Set(this.published);
+  }
+
+  /**
+   * The answer from the files that this computer has of the agent's container, or null to ask Docker. Docker is asked
+   * once where the container is, not for each look: an open page looks every few seconds.
+   */
+  private async fromFiles<T>(agent: AgentSpec, kind: "ports" | "usage", look: (place: Place) => Promise<T | null>): Promise<T | null> {
+    const places = this.places[kind];
+    const known = places.get(agent.id);
+    if (known === null) return null;
+    const answer = known && (await look(known));
+    if (answer) return answer;
+    // The first look, or the container is another one now.
+    const found = await docker(["inspect", "-f", "{{.State.Running}} {{.State.Pid}} {{.Id}}", this.container(agent)]);
+    const [running, pid, id = ""] = found.stdout.trim().split(" ");
+    if (found.code !== 0 || running !== "true") {
+      places.delete(agent.id);
+      return null;
+    }
+    const place = { id, pid: Number(pid) };
+    const first = await look(place);
+    places.set(agent.id, first === null ? null : place);
+    return first;
   }
 
   async isRunning(agent: AgentSpec): Promise<boolean> {
+    // Docker says that it runs until its last port is closed.
+    // After an earlier Catervas, an older one can have started the agent again. Docker knows.
+    if (this.begun.has(agent.id)) await this.leaving.get(agent.id);
+    if (this.leaving.has(agent.id)) return false;
     const state = await docker(["inspect", "-f", "{{.State.Running}}", this.container(agent)]);
     return state.code === 0 && state.stdout.trim() === "true";
   }
 
+  /** Forget where the files of the agent's container were. Its next one is looked for again. */
+  private forget(agent: AgentSpec): void {
+    this.places.ports.delete(agent.id);
+    this.places.usage.delete(agent.id);
+    this.counted.delete(agent.id);
+  }
+
   async stop(agent: AgentSpec): Promise<void> {
+    this.forget(agent);
     const name = this.container(agent);
-    await docker(["stop", "-t", "10", name]);
-    await docker(["rm", "-f", name]);
-    await docker(["network", "rm", name]);
+    // The answer comes once all of the container's programs ended, and Docker takes the container and its network away
+    // behind it. Where the end of the programs cannot be seen, the answer waits for Docker.
+    if (this.begun.has(agent.id)) await this.leaving.get(agent.id);
+    if (this.leaving.has(agent.id)) return;
+    const found = await docker(["inspect", "-f", "{{.State.Running}} {{.State.Pid}} {{.Id}}", name]);
+    const [running, pid, id = ""] = found.stdout.trim().split(" ");
+    const program = running === "true" ? programOf(this.proc, Number(pid), id) : null;
+    if (program) {
+      const many = this.leaving.size >= MOST_LEAVING;
+      const gone = this.leave(agent.id, name, id);
+      await (many ? gone : Promise.race([program.ended, gone]));
+      program.leave();
+    } else await this.takeAway(name, name);
     fs.rmSync(this.addressFile(agent), { force: true });
+  }
+
+  private async takeAway(container: string, network: string): Promise<void> {
+    await docker(["stop", "-t", "10", container]);
+    await docker(["rm", "-f", container]);
+    await docker(["network", "rm", network]);
+  }
+
+  /** Where Catervas writes down which containers Docker still takes away, so that the next one finishes it after a kill. */
+  private get leavingFolder(): string {
+    return path.join(this.catervasHome, "containers-leaving");
+  }
+
+  /** Take a container away by its long id, which no later container of the agent has. */
+  private leave(agentId: string, name: string, id: string): Promise<void> {
+    const file = path.join(this.leavingFolder, id);
+    this.keep(file, JSON.stringify({ agentId, name }));
+    const before = this.leaving.get(agentId);
+    const gone: Promise<void> = this.takeAway(id, name)
+      .then(() => before)
+      .finally(() => {
+        if (this.leaving.get(agentId) === gone) {
+          this.leaving.delete(agentId);
+          this.begun.delete(agentId);
+        }
+        try {
+          fs.rmSync(file, { force: true });
+        } catch {
+          // The next start of Catervas finds the note, and nothing left to take away.
+        }
+      });
+    this.leaving.set(agentId, gone);
+    return gone;
+  }
+
+  /** Finish what a Catervas that was killed began. */
+  private finishLeaving(): void {
+    let ids: string[] = [];
+    try {
+      ids = fs.readdirSync(this.leavingFolder);
+    } catch {
+      // None was ever stopped.
+    }
+    for (const id of ids) {
+      try {
+        const { agentId, name } = JSON.parse(fs.readFileSync(path.join(this.leavingFolder, id), "utf8")) as { agentId: string; name: string };
+        if (!/^[0-9a-f]{64}$/.test(id) || name !== `catervas-${agentId}`) continue;
+        this.begun.add(agentId);
+        void this.leave(agentId, name, id);
+      } catch {
+        // Cut off in the middle. The agent's next start removes a container of its name, as it always did.
+      }
+    }
   }
 
   /** Remove the agent's whole folder: its home, its skills, its logs and the files it worked on. */
   async destroy(agent: AgentSpec): Promise<void> {
     await this.stop(agent);
-    fs.rmSync(this.paths(agent).root, { recursive: true, force: true });
+    await removeFolder(this.paths(agent).root);
   }
 
   /**
@@ -606,21 +763,59 @@ export class DockerRuntime implements RuntimeDriver {
    * because those are the ones published to this machine.
    */
   async listeningPorts(agent: AgentSpec): Promise<number[]> {
-    if (agent.ports === null || !(await this.isRunning(agent))) return [];
+    if (agent.ports === null) return [];
+    const { start, count } = agent.ports;
+    const open = (await this.fromFiles(agent, "ports", (place) => portsOf(this.files, place, RUNNER_PORT))) ?? (await this.portsByLsof(agent));
+    const ports = open.filter((port) => port >= start && port < start + count);
+    return [...new Set(ports)].sort((a, b) => a - b);
+  }
+
+  /** The ports as `lsof` names them in the container, which works wherever Docker runs. */
+  private async portsByLsof(agent: AgentSpec): Promise<number[]> {
+    if (!(await this.isRunning(agent))) return [];
     const found = await docker([
       "exec", this.container(agent), "lsof", "-iTCP", "-sTCP:LISTEN", "-nP", "-Fn",
     ]);
-    const { start, count } = agent.ports;
-    const ports = found.stdout
+    return found.stdout
       .split("\n")
       .filter((line) => line.startsWith("n"))
-      .map((line) => Number(line.slice(line.lastIndexOf(":") + 1)))
-      .filter((port) => port >= start && port < start + count);
-    return [...new Set(ports)].sort((a, b) => a - b);
+      .map((line) => Number(line.slice(line.lastIndexOf(":") + 1)));
   }
 
   /** How much processor time and memory the agent's container is using right now. */
   async usage(agent: AgentSpec): Promise<AgentUsage | null> {
+    const limit = agent.runtime.memory === undefined ? null : /^(\d+)([kmg])$/i.exec(agent.runtime.memory);
+    const memoryLimitBytes = limit ? Number(limit[1]) * unitBytes(`${limit[2]!}iB`) : null;
+    const now = (await this.fromFiles(agent, "usage", (place) => this.useNow(agent, place))) ?? (await this.useByStats(agent));
+    return now && { ...now, memoryLimitBytes };
+  }
+
+  /** The use from the system's files. The processor share is counted since the last question, or over a moment for the first. */
+  private async useNow(agent: AgentSpec, place: Place): Promise<Omit<AgentUsage, "memoryLimitBytes"> | null> {
+    const count = async () => {
+      const used = await usedBy(this.files, place);
+      return used && { ...used, at: performance.now() };
+    };
+    let now = await count();
+    if (!now) return null;
+    const before = this.counted.get(agent.id);
+    let from = before?.id === place.id && now.at - before.at <= SHARE_MOST_MS ? before : null;
+    // A second page asked just now: too short a time to count over.
+    if (from && now.at - from.at < SHARE_LEAST_MS) return { cpuPercent: from.cpuPercent, memoryBytes: now.memoryBytes };
+    if (!from) {
+      from = { id: place.id, cpuPercent: 0, ...now };
+      await sleep(SHARE_LEAST_MS);
+      now = await count();
+      if (!now) return null;
+    }
+    // As `docker stats` counts it: one whole processor is 100.
+    const cpuPercent = Math.round(((now.cpuMicros - from.cpuMicros) / (now.at - from.at)) * 10) / 100;
+    this.counted.set(agent.id, { id: place.id, at: now.at, cpuMicros: now.cpuMicros, cpuPercent });
+    return { cpuPercent, memoryBytes: now.memoryBytes };
+  }
+
+  /** The use as `docker stats` says, which takes about two seconds and works wherever Docker runs. */
+  private async useByStats(agent: AgentSpec): Promise<Omit<AgentUsage, "memoryLimitBytes"> | null> {
     if (!(await this.isRunning(agent))) return null;
     const result = await docker([
       "stats", "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}", this.container(agent),
@@ -629,11 +824,9 @@ export class DockerRuntime implements RuntimeDriver {
     const [cpu = "", memory = ""] = result.stdout.trim().split("|");
     const used = /^([\d.]+)\s*([kKMGT]?i?B)/.exec(memory.trim());
     if (result.code !== 0 || !used) return null;
-    const limit = agent.runtime.memory === undefined ? null : /^(\d+)([kmg])$/i.exec(agent.runtime.memory);
     return {
       cpuPercent: Number.parseFloat(cpu) || 0,
       memoryBytes: Math.round(Number(used[1]) * unitBytes(used[2]!)),
-      memoryLimitBytes: limit ? Number(limit[1]) * unitBytes(`${limit[2]!}iB`) : null,
     };
   }
 

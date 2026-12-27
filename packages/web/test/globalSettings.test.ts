@@ -137,6 +137,13 @@ describe("the setup check", () => {
     expect(findingSummary([{ level: "problem", text: "x" }])).toBe("1 thing needs your attention.");
     expect(findingSummary([])).toBe("The check found nothing to report.");
   });
+
+  it("tells a thing that is left to do from a fault", () => {
+    const todo = { level: "todo" as const, text: "Scout has no model yet." };
+    expect(findingSummary([todo])).toBe("Nothing is wrong. 1 thing is left to do.");
+    expect(findingSummary([...findings, todo, todo])).toBe("2 things need your attention. 2 things are left to do, 1 thing is worth knowing and 2 things are fine.");
+    expect(sortFindings([...findings, todo]).map((finding) => finding.level)).toEqual(["problem", "problem", "todo", "note", "ok", "ok"]);
+  });
 });
 
 describe("a backup on its way", () => {

@@ -1,32 +1,18 @@
-import { CatervasError } from "./errors.js";
-
 /**
- * Catervas's sign-in relay at catervas.com. The Catervas people install carries no app of its own with GitHub,
- * Microsoft or Google; Catervas's apps live on the relay (owner, 27 November 2026). It gives the public ID of
- * Catervas's GitHub app, and signs people in to their personal Gmail and Outlook. The relay finishes the sign-in with
- * Catervas's app, hands it back to this Catervas alone and keeps nothing; it also renews sign-ins, because the
- * services ask for the app's secret each time. Its code is in the operations repository, `auth-relay/`.
+ * Catervas's sign-in relay at catervas.com. The Catervas people install carries no app of its own
+ * for GitHub; Catervas's app lives on the relay (owner, 27 November 2026). It gives the public ID of that app, and
+ * renews GitHub sign-ins, because GitHub asks for the app's secret each time. It keeps nothing. Its code is in the operations repository, `auth-relay/`.
  */
 
 /** Where the relay is, unless a setting names another, such as its test copy. */
 export const SIGN_IN_RELAY_URL = "https://auth.catervas.com";
 
-export type RelayProvider = "microsoft-mail" | "google-mail";
-
-/**
- * Whether the relay offers mail with Catervas's own app (owner, 21 December 2026): off, open to invited Catervas
- * accounts only, or open to every Catervas account.
- */
-export type MailState = "off" | "testers" | "open";
-
 /** What the relay can sign people in to now, as its `/apps` says. */
 export interface RelayApps {
   github: { clientId: string } | null;
-  mail: { outlook: MailState; gmail: MailState };
 }
 
-const NONE: RelayApps = { github: null, mail: { outlook: "off", gmail: "off" } };
-const mailState = (value: unknown): MailState => (value === "testers" || value === "open" ? value : "off");
+const NONE: RelayApps = { github: null };
 /** How long the relay's list of services is trusted before it is asked again. */
 const FRESH_MS = 5 * 60_000;
 /** After the relay could not be reached, how long before it is asked again. */
@@ -75,64 +61,11 @@ export class SignInRelay {
       const body = (await response.json()) as Partial<RelayApps>;
       this.known = {
         github: typeof body.github?.clientId === "string" ? { clientId: body.github.clientId } : null,
-        // An older relay sends no mail: then no mail is offered.
-        mail: { outlook: mailState(body.mail?.outlook), gmail: mailState(body.mail?.gmail) },
       };
     } catch {
       // Kept as it was: a relay that is down for a moment does not take away what it offered.
     }
     return this.known ?? NONE;
-  }
-
-  /** The relay's page that starts a sign-in, for the browser. */
-  startUrl(provider: RelayProvider, scopes: string[], returnTo: string, challenge: string, state: string, extra: Record<string, string> = {}): string {
-    const url = new URL(`${this.url}/start`);
-    url.search = new URLSearchParams({
-      provider,
-      scope: scopes.join(" "),
-      return: returnTo,
-      challenge,
-      state,
-      ...(this.installation && { installation: this.installation }),
-      ...extra,
-    }).toString();
-    return url.href;
-  }
-
-  /**
-   * Renew a mail sign-in made with Catervas's own mail app. The relay asks the account service to admit it, so the
-   * request carries this computer's id and its proof over the very body sent, and the connection it belongs to.
-   * `sign` gives the computer and the proof for the body, or null when this copy has no linked account.
-   */
-  renewMail(provider: "microsoft-mail" | "google-mail", refreshToken: string, connection: string, sign: (body: string) => { computer: string; proof: string } | null): Promise<Response> {
-    const body = JSON.stringify({ provider, refresh_token: refreshToken, connection, ...(this.installation && { installation: this.installation }) });
-    const signed = sign(body);
-    if (!signed) return Promise.resolve(Response.json({ relayError: "Sign in to your Catervas account again in Settings, then reconnect.", accountError: "unlinked" }, { status: 403, headers: { [ANSWERED_BY]: "relay" } }));
-    return this.send(`${this.url}/renew`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-catervas-computer": signed.computer, "x-catervas-proof": signed.proof },
-      body,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-  }
-
-  /** Collect a finished sign-in, once, with the verifier only this Catervas knows. Answers with the service's own reply. */
-  async collect(code: string, verifier: string): Promise<Response> {
-    let response: Response;
-    try {
-      response = await this.send(`${this.url}/collect`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code, verifier, ...(this.installation && { installation: this.installation }) }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-    } catch {
-      throw new CatervasError(502, "Catervas could not reach catervas.com to finish the sign-in. Press Sign in again.");
-    }
-    if (response.headers.get(ANSWERED_BY) !== "provider") {
-      throw new CatervasError(502, "catervas.com could not finish this sign-in. Press Sign in again.");
-    }
-    return response;
   }
 
   /**

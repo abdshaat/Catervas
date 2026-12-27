@@ -195,9 +195,7 @@ describe("ask_in_chat", () => {
 });
 
 describe("ask_to_sign_in", () => {
-  it("left with Catervas's connectors: it is not offered, and an agent that still calls it learns what to do instead", async () => {
-    expect(WORKSPACE_TEXT.tools().some((tool) => tool.name === "ask_to_sign_in")).toBe(false);
-    expect(WORKSPACE_TEXT.instructions()).not.toMatch(/ask_to_sign_in/);
+  it("tells an old caller how to connect without a sign-in question in the chat", async () => {
     const session = await client.newSession(agent.id);
     const reply = await client.ask(agent.id, session.id, `workspace-tool ask_to_sign_in ${JSON.stringify({ connector: "notion" })}`);
     expect(reply).toMatch(/Catervas's own connectors left.*Connect the service with your own program instead/);

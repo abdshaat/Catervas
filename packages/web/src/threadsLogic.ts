@@ -1,5 +1,6 @@
 import type { ThreadReason, ThreadRequest } from "@catervas/core";
-import type { SessionView, WorkspaceThread } from "@catervas/daemon";
+import type { AgentView, GroupView, SessionView, WorkspaceNotice, WorkspaceThread } from "@catervas/daemon";
+import { agentsOn, LOOSE_SPACE } from "./space";
 
 /**
  * Threads in the dashboard (owner, 19 December 2026; design "Threads: settled and unsettled work"). Every conversation
@@ -17,15 +18,15 @@ export function threadTitle(thread: Pick<WorkspaceThread, "title">): string {
   return title === "" ? NEW_THREAD : title;
 }
 
-/** The groups of Waiting on you, top to bottom, as the approved mockup orders them. */
-export const REASON_ORDER: readonly ThreadReason[] = ["needs-you", "idle", "merge", "working"];
+/** The groups of Waiting on you, top to bottom. The last one is the quiet group. */
+export const REASON_ORDER: readonly ThreadReason[] = ["needs-you", "working", "merge", "idle"];
 
 /** The heading of each group, and the word for the reason beside a chat. */
 export const REASON_WORDS: Record<ThreadReason, string> = {
   "needs-you": "Needs you",
-  idle: "Idle",
-  merge: "Waiting for merge",
   working: "Working",
+  merge: "Waiting for merge",
+  idle: "Not settled yet",
 };
 
 /** The threads of one reason, under its heading. */
@@ -35,32 +36,85 @@ export interface ReasonGroup {
   threads: WorkspaceThread[];
 }
 
+/** Names a thread among all agents. */
+export function threadKey(thread: Pick<WorkspaceThread, "agentId" | "sessionId">): string {
+  return `${thread.agentId} ${thread.sessionId}`;
+}
+
+/** The failed replies that the person looked at: by thread, its last change at that time. */
+export type Looked = Readonly<Record<string, number>>;
+
 /**
- * Every unsettled thread, grouped by why it is not settled, in the order "Needs you", "Idle", "Waiting for merge",
- * "Working". A group with no thread is left out. Idle threads come oldest change first, so that the thread left longest
- * is at the top; the other groups come newest change first.
+ * A thread that needs the person although no approval or question of it waits: a restart stopped its work, its pull
+ * request was closed without a merge, or its last reply ended with a problem that the person did not look at.
  */
-export function unsettledGroups(threads: readonly WorkspaceThread[]): ReasonGroup[] {
+export function needsLook(thread: WorkspaceThread, looked: Looked = {}): boolean {
+  if (thread.state.settled) return false;
+  // Without words of its own, "needs-you" is an approval or a question, which is counted by itself.
+  if (thread.state.reason === "needs-you") return thread.state.goOn === true || thread.state.detail !== null;
+  return thread.state.reason === "idle" && thread.state.failed === true && (looked[threadKey(thread)] ?? 0) < thread.lastActiveAt;
+}
+
+/**
+ * What needs the person in one place. Every count of the dashboard comes from here, so that they never disagree: the
+ * approvals and questions of the agents there, the threads of `needsLook`, and the notices from Catervas. Threads are
+ * left out until they are read, and for the agents in no workspace, which have none.
+ */
+export function needsPerson(
+  agents: readonly Pick<AgentView, "pendingPermissions" | "chatQuestions">[],
+  threads: readonly WorkspaceThread[] | undefined,
+  notices: number,
+  looked: Looked = {},
+): { count: number; threads: WorkspaceThread[] } {
+  const asks = agents.reduce((total, agent) => total + agent.pendingPermissions.length + (agent.chatQuestions?.length ?? 0), 0);
+  const own = (threads ?? []).filter((thread) => needsLook(thread, looked)).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+  return { count: asks + own.length + notices, threads: own };
+}
+
+/** What the lists of the dashboard hold that `needsPerson` reads. */
+export interface NeedsState {
+  agents: AgentView[];
+  groups: GroupView[];
+  threads: Readonly<Record<string, WorkspaceThread[] | undefined>>;
+  notices: Readonly<Record<string, WorkspaceNotice[] | undefined>>;
+}
+
+/** What needs the person in a workspace, or among the agents in no workspace. */
+export function needsIn(state: NeedsState, space: string | null, looked: Looked) {
+  const group = space === null || space === LOOSE_SPACE ? null : space;
+  return needsPerson(agentsOn(space, state.agents, state.groups), group === null ? undefined : state.threads[group], group === null ? 0 : (state.notices[group]?.length ?? 0), looked);
+}
+
+/** How many things need the person in all places together, for the tab's title and a screen reader. */
+export function needsEverywhere(state: NeedsState, looked: Looked): number {
+  return [...state.groups.map((group) => group.id), LOOSE_SPACE].reduce((total, space) => total + needsIn(state, space, looked).count, 0);
+}
+
+/** A thread where nobody wrote anything yet: it has no title and no request. Waiting on you does not list it. */
+function nobodyWrote(thread: WorkspaceThread): boolean {
+  return !thread.state.settled && thread.state.reason === "idle" && !thread.state.failed && thread.title === null && thread.requests.length === 0;
+}
+
+/**
+ * Every unsettled thread, grouped by why it is not settled: "Needs you", "Working", "Waiting for merge", and the quiet
+ * "Not settled yet". A group with no thread is left out. Quiet threads come oldest change first, so that the thread
+ * left longest is at the top; the other groups come newest change first.
+ */
+export function unsettledGroups(threads: readonly WorkspaceThread[], looked: Looked = {}): ReasonGroup[] {
+  const listed = threads.filter((thread) => !thread.state.settled && !nobodyWrote(thread));
   return REASON_ORDER.map((reason) => {
-    const own = threads.filter((thread) => !thread.state.settled && thread.state.reason === reason);
+    const own = listed.filter((thread) => !thread.state.settled && (needsLook(thread, looked) ? "needs-you" : thread.state.reason) === reason);
     const sorted = [...own].sort((a, b) => (reason === "idle" ? a.lastActiveAt - b.lastActiveAt : b.lastActiveAt - a.lastActiveAt));
     return { reason, title: REASON_WORDS[reason], threads: sorted };
   }).filter((group) => group.threads.length > 0);
 }
 
-/** How many threads are not settled. */
-export function unsettledCount(threads: readonly WorkspaceThread[]): number {
-  return threads.filter((thread) => !thread.state.settled).length;
-}
-
 /**
- * The count beside "Waiting on you" in the sidebar, for the workspace on screen: its unsettled threads and the board's
- * cards that wait on the person. The approvals and the questions in a chat are inside threads now, so they are not
- * counted again. Until the workspace's threads are read, and for the agents in no workspace, which have no threads to
- * read, it stays the count of before: `before` is the approvals and the questions in a chat waiting there.
+ * The threads whose work a restart cut short and that wait for Go on, newest change first. The service decides which
+ * (`threadState` in core); Home and Waiting on you both read the mark `goOn` through this one function.
  */
-export function waitingOnYouCount(threads: readonly WorkspaceThread[] | undefined, before: number, cards: number): number {
-  return (threads === undefined ? before : unsettledCount(threads)) + cards;
+export function stoppedThreads(threads: readonly WorkspaceThread[]): WorkspaceThread[] {
+  return threads.filter((thread) => !thread.state.settled && thread.state.goOn === true).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
 }
 
 /**
@@ -101,11 +155,13 @@ export function dayLabel(at: number, now: number): string {
 export function settledByDay(threads: readonly WorkspaceThread[], now: number): SettledDay[] {
   const settled = threads.filter((thread) => thread.state.settled).sort((a, b) => settledAt(b) - settledAt(a));
   const days: SettledDay[] = [];
+  let day: number | null = null;
   for (const thread of settled) {
-    const label = dayLabel(settledAt(thread), now);
-    const last = days[days.length - 1];
-    if (last && last.label === label) last.threads.push(thread);
-    else days.push({ label, threads: [thread] });
+    const at = settledAt(thread);
+    // The words of a date take the browser long to write, so they are written once for each day.
+    if (dayStart(at) === day) days[days.length - 1]!.threads.push(thread);
+    else days.push({ label: dayLabel(at, now), threads: [thread] });
+    day = dayStart(at);
   }
   return days;
 }
@@ -160,15 +216,14 @@ export function requestOutcome(request: Pick<ThreadRequest, "state" | "result">)
 }
 
 /**
- * The questions asked in a chat that a "Needs you" thread card draws, as "<agent id> <conversation id>". Waiting on
- * you leaves these out of its "Asked in a chat" section, so that a question is not shown twice. A question of an
- * agent in no workspace, or of a thread not in the list read, stays in that section.
+ * The conversations that a "Needs you" thread card stands for, as "<agent id> <conversation id>". Waiting on you draws
+ * their approvals and questions on the card, and leaves them out of the sections below, so that nothing shows twice.
  */
 export function drawnInThreads(groups: readonly ReasonGroup[]): Set<string> {
   const drawn = new Set<string>();
   for (const group of groups) {
     if (group.reason !== "needs-you") continue;
-    for (const thread of group.threads) drawn.add(`${thread.agentId} ${thread.sessionId}`);
+    for (const thread of group.threads) drawn.add(threadKey(thread));
   }
   return drawn;
 }

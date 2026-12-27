@@ -97,8 +97,12 @@ try {
   await setupPage.screenshot({ path: path.join(shots, "20-one-step.png") });
   stop = film("film-ubuntu");
   const began = Date.now();
-  await setupPage.getByRole("button", { name: "Install Ubuntu" }).click();
-  await setupPage.getByRole("heading", { name: "Installing Ubuntu" }).waitFor({ timeout: 10_000 });
+  async function installUbuntu() {
+    await setupPage.getByRole("button", { name: "Install Ubuntu" }).click();
+    await setupPage.getByRole("heading", { name: "Installing Ubuntu" }).waitFor({ timeout: 10_000 });
+  }
+  await installUbuntu();
+  let retries = 0;
   const seen = new Set();
   const start = pageAt(browser, (url) => /^http:\/\/127\.0\.0\.1:\d+\//.test(url), 8 * 60_000);
   let there = false;
@@ -108,8 +112,15 @@ try {
     if (!seen.has(words)) {
       seen.add(words);
       if (seen.size < 40) console.log(`        ${((Date.now() - began) / 1000).toFixed(0).padStart(4)} s  ${words}`);
-      if (/problem|not installed/.test(words)) throw new Error(words);
     }
+    // WSL sometimes gets a 503 before it can download the list of systems. Use the same button a person sees.
+    if (retries < 2 && words.startsWith("Ubuntu is not installed | Failed to fetch the distribution list") && words.includes("Service unavailable (503)")) {
+      console.log(`        WSL distribution list unavailable. Retry ${++retries} of 2 in 15 s.`);
+      await sleep(15_000);
+      await installUbuntu();
+      continue;
+    }
+    if (/problem|not installed/.test(words)) throw new Error(words);
     if (seen.size === 4) await setupPage.screenshot({ path: path.join(shots, "21-ubuntu.png") });
     await sleep(500);
   }

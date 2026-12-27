@@ -16,6 +16,7 @@ import type { AgentView, SessionView } from "@catervas/daemon";
 import { PullRequestSymbol } from "./PullRequestSymbol";
 import { buttonTitle, conversationGroups, isWorking, shownSessions, UNTITLED } from "./conversationMenu";
 import { remoteMark, statusMark, type RemoteMark, type StatusMark } from "./conversationMarks";
+import { MessageHitList, useMessageHits } from "./messageSearch";
 import { store, useCatervas } from "./store";
 import { newChatWith } from "./Menu";
 import { choosePanel, usePanelChoice } from "./chatPanelChoice";
@@ -348,6 +349,7 @@ export function ConversationBar({
   const running = canWrite(agent);
   const previews = usePreviews(agent);
   const groups = useMemo(() => conversationGroups(sessions, query, new Date(), showOlder), [sessions, query, showOlder]);
+  const inside = useMessageHits(open ? { agentId: agent.id } : null, query);
   const busy = sessions.filter(isWorking).length;
   const pick = (id: string) => {
     store.selectSession(agent.id, id);
@@ -484,8 +486,10 @@ export function ConversationBar({
                   {running ? "No conversations yet." : `No conversations yet. Your first message wakes ${agent.name} up.`}
                 </p>
               )}
-              {sessions.length > 0 && groups.working.length === 0 && groups.bands.length === 0 && (
-                <p className="px-2 py-1.5 text-[13px] text-ink-3">Nothing matches “{query.trim()}”.</p>
+              {sessions.length > 0 && groups.working.length === 0 && groups.bands.length === 0 && inside.hits.length === 0 && (
+                <p role="status" className="px-2 py-1.5 text-[13px] text-ink-3">
+                  {inside.searching ? "Searching the messages…" : `Nothing matches “${query.trim()}”.`}
+                </p>
               )}
               {groups.working.length > 0 && (
                 <section aria-label="Working now" className={groups.bands.length > 0 ? "mb-1 border-b border-line pb-1.5" : ""}>
@@ -517,6 +521,16 @@ export function ConversationBar({
                   Show older ({groups.older})
                 </button>
               )}
+              <MessageHitList
+                hits={inside.hits}
+                words={inside.words}
+                agentName={agent.name}
+                titleOf={(hit) => sessions.find((each) => each.id === hit.sessionId)?.title ?? null}
+                onOpen={() => {
+                  close(false);
+                  onPick();
+                }}
+              />
             </nav>
           </div>,
           document.body,

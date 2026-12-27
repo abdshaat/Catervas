@@ -8,14 +8,15 @@
  * The secret of Catervas is said only here, in a message through the pipe between the two programs. It is never in a
  * command line, an address or a log.
  */
-import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { DaemonPaths } from "@catervas/core";
 import { Tunnel } from "@catervas/core/tunnel";
-import { bootId, bringBack, compareVersions, ownInstall, unprovenUpdate, updateUnderWay, workedVersion, type DaemonInfo, type Install } from "@catervas/daemon";
+import type { DaemonInfo } from "@catervas/daemon";
+import { bootId, bringBack, compareVersions, ownInstall, unprovenUpdate, updateUnderWay, workedVersion, type Install } from "@catervas/daemon/command-parts";
 
 /** What the app hears first. */
 export type DesktopHello =
@@ -36,7 +37,7 @@ export type DesktopHello =
       /** How long the person's shell took to say its PATH, and the start after it, in milliseconds. */
       took?: { shell: number; start: number };
     }
-  /** Said every few seconds while something takes long: the backup before an update and its change of the data, or an update that runs already. */
+  /** Said every few seconds while something takes long: a new version that copies and changes the data ("backup"), or an update that runs already. */
   | { type: "working"; what: "backup" | "update" }
   | { type: "problem"; text: string; log: string };
 
@@ -385,25 +386,15 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     const info = running();
     if (!info) return;
     const { token } = JSON.parse(fs.readFileSync(paths.auth, "utf8")) as { token: string };
-    const call = (method: string, route: string) => fetch(`http://127.0.0.1:${info.port}${route}`, { method, headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5_000) });
-    const agents = (await (await call("GET", "/api/agents")).json()) as { id: string; state: string }[];
-    await Promise.allSettled(agents.filter((agent) => agent.state === "running").map((agent) => call("POST", `/api/agents/${agent.id}/stop`)));
-  }
-
-  let copying: ChildProcess | null = null;
-  async function backup(): Promise<void> {
-    // The app waits only so long for an answer, and a copy of much work takes longer. It hears that the work goes on.
-    // The copy runs in a process of its own, so that the app's messages are answered meanwhile.
-    tunnel.send({ type: "working", what: "backup" } satisfies DesktopHello);
-    const beat = setInterval(() => tunnel.send({ type: "working", what: "backup" } satisfies DesktopHello), 5_000);
-    try {
-      await new Promise<void>((resolve, reject) => {
-        copying = execFile(process.execPath, [process.argv[1]!, "backup"], { env: process.env }, (error, _out, said) => (error ? reject(new Error(said.trim().split("\n").pop() || error.message)) : resolve()));
+    const call = (method: string, route: string, body?: unknown) =>
+      fetch(`http://127.0.0.1:${info.port}${route}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { "content-type": "application/json" }) },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(5_000),
       });
-    } finally {
-      copying = null;
-      clearInterval(beat);
-    }
+    const agents = (await (await call("GET", "/api/agents")).json()) as { id: string; state: string }[];
+    await Promise.allSettled(agents.filter((agent) => agent.state === "running").map((agent) => call("POST", `/api/agents/${agent.id}/stop`, { closing: true })));
   }
 
   /** Wait for an update that the person started, because a Catervas started now would use the data in the middle of it. */
@@ -429,9 +420,11 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     // Catervas was started by the person, and is replaced only when they ask. Its agents keep running either way.
     const older = info !== null && !didNotWork() && own?.kind === "ready" && info.kind === "ready" && info.version !== undefined && compareVersions(own.version, info.version) > 0;
     if (info && (replace || older)) {
-      ours = false;
-      if (fs.existsSync(paths.db)) await backup();
       if (leaving) return;
+      ours = false;
+      // No backup here: it holds the folders of all agents, which an update does not change, and it took many minutes.
+      // The new version copies what it can change by itself, before it opens the data (before-update.ts).
+      tunnel.send({ type: "working", what: "backup" } satisfies DesktopHello);
       if (!(await stop())) return tunnel.send({ type: "problem", text: "The Catervas that runs did not stop. Restart the computer, then open Catervas again.", log } satisfies DesktopHello);
       info = null;
     }
@@ -463,7 +456,6 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     } else if (type === "stop") {
       ours = false;
       leaving = true;
-      copying?.kill();
       void turn
         .then(stopAgents)
         .catch(() => undefined)

@@ -107,6 +107,12 @@ describe("sheets in the Artifacts place", () => {
     expect(transcript.items).toContainEqual(expect.objectContaining({ kind: "item", itemKind: "sheet", shown: true }));
     const card = renderToStaticMarkup(createElement(ChangedItemCard, { ...event, made: false, shown: true }));
     expect(card).toContain("Sheet from the agent: Orders");
+    // A guide of the Context center shows no card in an older conversation, unless the person asked to see it.
+    const guide = { ...sheet, id: "page_guide", kind: "page" as const, name: "Runbook", guide: true };
+    store.snapshot().groups[0]!.items!.push(guide as never);
+    const ofGuide = { groupId, itemId: guide.id, name: "Runbook", kind: "page" as const, made: false };
+    expect(renderToStaticMarkup(createElement(ChangedItemCard, ofGuide))).toBe("");
+    expect(renderToStaticMarkup(createElement(ChangedItemCard, { ...ofGuide, shown: true }))).toContain("Runbook");
     expect(card).toContain("Open");
     await store.renameItem(created.id, "Sales");
     expect(await store.deletePages([created.id], ["Sales"])).toBe(true);

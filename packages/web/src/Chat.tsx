@@ -1,19 +1,19 @@
 import { AutomaticNotice } from "./AutomaticMessages";
-import { MailApproval } from "./MailApproval";
-import { MailDrafts } from "./MailDrafts";
+import { mailHistoryLine } from "./mailHistory";
 import { conversationNote } from "./agentWords";
 import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, sameSource } from "@catervas/core";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, MODEL_SOURCE_INFO, sameSource } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
 import { AttachedFiles, FileChip, GivenFileCard } from "./FileChip";
+import { FileChanges } from "./FileChanges";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
-import { subagentsOf, type Subagent } from "./subagents";
+import { outputText, subagentsOf, type Subagent } from "./subagents";
 import { threadOf as findThread } from "./threadsLogic";
 import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePanelChoice } from "./chatPanelChoice";
 import type { AgentView, SessionView } from "@catervas/daemon";
@@ -22,6 +22,7 @@ import {
   answeredMessage,
   buildTranscript,
   refusedMessage,
+  sameItem,
   type ChatItem,
 } from "./chatLogic";
 import { Chooser } from "./Chooser";
@@ -31,8 +32,11 @@ import { useSlashMenu } from "./SlashMenu";
 import { useVoiceInput, type VoiceInput } from "./speech";
 import { threadEvents } from "./arrivedEvents";
 import { historyKey } from "./history";
+import { useLatestRows } from "./latestRows";
+import { messageRow, MessageTree, roomAtTop } from "./MessageTree";
 import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
+import { firstMessage, keepFirstMessage } from "./firstMessage";
 import { store, useCatervas } from "./store";
 import { canWrite } from "./agentState";
 import { clock, HOLD_MS, insertSpoken, isShortcut, keepToldWhereVoiceGoes, SHORTCUT, toldWhereVoiceGoes, WHERE_VOICE_GOES } from "./voice";
@@ -162,21 +166,27 @@ export function Chat({
   };
   const dropping = overChat > 0 && canAttach;
   const waitingForAnswer = transcript.items.some(
-    (item) => item.kind === "permission" && item.choice === undefined && item.review !== "drafts",
+    (item) => item.kind === "permission" && item.choice === undefined && item.review === undefined,
   );
   // A conversation is read a few turns at a time: the latest when it is
   // opened, and earlier ones only when the reader goes up in it.
   const held = useCatervas().history[sessionId ? historyKey(agent.id, sessionId) : ""];
   const firstPartComing = sessionId !== null && (!held || (held.loading && held.oldest === null));
   useEffect(() => {
-    if (sessionId) void store.loadHistory(agent.id, sessionId);
+    if (sessionId) return store.showThread(agent.id, sessionId);
   }, [agent.id, sessionId]);
+  const pinned = useRef(true);
+  // A question that waits for the person is always on the page, because Waiting on you leads to it.
+  const waitsForPerson = (item: ChatItem) =>
+    (item.kind === "permission" && agent.pendingPermissions.some((each) => each.id === item.id)) || (item.kind === "questions" && (agent.chatQuestions ?? []).some((each) => each.id === item.id));
+  const { start, showEarlier, showFrom } = useLatestRows(transcript.items, sessionId, () => pinned.current, waitsForPerson);
   const loadEarlier = () => {
-    if (sessionId && held?.more && !held.loading) void store.loadEarlier(agent.id, sessionId);
+    if (start > 0) showEarlier();
+    else if (sessionId && held?.more && !held.loading) void store.loadEarlier(agent.id, sessionId);
   };
 
   // In a workspace of several people every message carries its author's name; with one person nothing changes.
-  const { people, me } = useCatervas();
+  const { people, me, messageAsked } = useCatervas();
   const workspace = agent.group ? people[agent.group.id] : undefined;
   const shared = isShared(workspace);
   const youId = workspace?.you.personId ?? me?.personId ?? null;
@@ -186,7 +196,6 @@ export function Chat({
   const [connecting, setConnecting] = useState<string | null>(null);
   const needsModel = useNeedsModel(agent) || connecting === agent.id;
   const scroller = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
   /** Whether the reader has scrolled up from the newest message, which shows the Newest button. */
   const [away, setAway] = useState(false);
   const toNewest = () => {
@@ -211,18 +220,18 @@ export function Chat({
     return () => keep.disconnect();
   }, [sessionId]);
   /** What the list looked like after it was last drawn, to tell what a new drawing added and where. */
-  const drawn = useRef<{ sessionId: string | null; first: number | undefined; height: number; top: number; lastUser?: number }>({
+  const drawn = useRef<{ sessionId: string | null; row: HTMLElement | null; rowTop: number; top: number; lastUser?: number }>({
     sessionId: null,
-    first: undefined,
-    height: 0,
+    row: null,
+    rowTop: 0,
     top: 0,
   });
+  const rows = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
     const before = drawn.current;
-    const first = transcript.items[0]?.key;
     // A conversation that has just been opened starts at its newest message, and so does
     // the person's own message: what they send is always shown, even if they had scrolled up.
     const last = transcript.items[transcript.items.length - 1];
@@ -234,18 +243,66 @@ export function Chat({
     if (pinned.current) {
       // Follow new output only while the reader is already at the bottom.
       element.scrollTop = element.scrollHeight;
-    } else if (before.sessionId === sessionId && before.first !== undefined && first !== before.first) {
-      // Earlier turns were put above. Keep the message the reader was looking at where it was.
-      element.scrollTop += element.scrollHeight - before.height;
+    } else if (before.sessionId === sessionId && before.row?.isConnected) {
+      // Earlier rows were put above. Keep the message the reader was looking at where it was. The row that was the first
+      // one tells how far it moved, because the list also grows at its end.
+      const moved = before.row.offsetTop - before.rowTop;
+      if (moved !== 0) element.scrollTop += moved;
     }
+    const row = rows.current?.firstElementChild as HTMLElement | null;
     drawn.current = {
       sessionId,
-      first,
-      height: element.scrollHeight,
+      row,
+      rowTop: row?.offsetTop ?? 0,
       top: element.scrollTop,
       lastUser: last?.kind === "user" ? last.key : drawn.current.lastUser,
     };
-  }, [transcript, sessionId, submitting]);
+  }, [transcript, sessionId, submitting, start]);
+
+  // A press in the message tree: draw the message, fetching it first where it is not held, and put it at the top.
+  const [jump, setJump] = useState<{ sessionId: string; key: number } | null>(null);
+  const jumpAsked = useRef<number | null>(null);
+  const goTo = (key: number) => {
+    if (!sessionId) return;
+    jumpAsked.current = null;
+    pinned.current = false;
+    setAway(true);
+    setJump({ sessionId, key });
+  };
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element || !jump) return;
+    if (jump.sessionId !== sessionId) return setJump(null);
+    const index = transcript.items.findIndex((item) => item.key === jump.key);
+    if (index === -1) {
+      // Each part is asked for once, so that one that does not come ends the jump.
+      if (!held || held.loading) return;
+      if (!held.more || held.oldest === null || jumpAsked.current === held.oldest) return setJump(null);
+      jumpAsked.current = held.oldest;
+      void store.loadBack(agent.id, sessionId, jump.key);
+      return;
+    }
+    if (index < start) return showFrom(index);
+    const row = messageRow(element, jump.key);
+    if (row) {
+      element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - roomAtTop(element) - 8;
+      // This move is not the reader going up, so it must not fetch earlier turns.
+      drawn.current.top = element.scrollTop;
+      pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+      setAway(!pinned.current);
+    }
+    setJump(null);
+  }, [jump, transcript, start, held, sessionId]);
+
+  // A search opened this chat at one of its messages, with the words that it searched.
+  const askedHere = !embedded && messageAsked?.agentId === agent.id && messageAsked.sessionId === sessionId ? messageAsked : null;
+  const [find, setFind] = useState<{ words: string; key: number } | null>(null);
+  useEffect(() => {
+    if (!askedHere || firstPartComing) return;
+    setFind({ words: askedHere.words, key: askedHere.key });
+    goTo(askedHere.key);
+    store.messageShown();
+  }, [askedHere, firstPartComing]);
 
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -282,6 +339,9 @@ export function Chat({
           Drop files here to attach them: {acceptedKinds()}
         </div>
       )}
+      {!embedded && sessionId !== null && !firstPartComing && (
+        <MessageTree key={`${agent.id}:${sessionId}`} agentId={agent.id} agentName={agent.name} sessionId={sessionId} items={transcript.items} more={held?.more ?? false} scroller={scroller} find={find} onGo={goTo} />
+      )}
       <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div
           ref={scroller}
@@ -296,10 +356,10 @@ export function Chat({
             drawn.current.top = element.scrollTop;
           }}
         >
-          {held?.more && (
+          {(held?.more || start > 0) && (
             // One height for both, so the messages below do not move when one replaces the other.
             <div className="mx-auto flex h-10 max-w-3xl items-center justify-center">
-              {held.loading ? (
+              {held?.loading && start === 0 ? (
                 <p className="text-[13px] text-ink-2" role="status">
                   Loading earlier messages…
                 </p>
@@ -312,7 +372,7 @@ export function Chat({
           )}
           {/* Each message rises into place as it arrives (styles.css). */}
           {/* A live log: a screen reader reads out what is added, such as a reply or a question. */}
-          <div role="log" aria-label={`Conversation with ${agent.name}`} className="stream mx-auto flex max-w-3xl flex-col gap-3 py-1">
+          <div ref={rows} role="log" aria-label={`Conversation with ${agent.name}`} className="stream mx-auto flex max-w-3xl flex-col gap-3 py-1">
             {sessionId && store.isLocal(sessionId) && (failed ? (
               <div className="flex items-center gap-2 text-[13px] text-ink-2" role="alert">
                 Catervas cannot open this thread. Your draft stays here.
@@ -320,12 +380,19 @@ export function Chat({
               </div>
             ) : <p role="status" className="text-[13px] text-ink-2">New thread · You can type now.</p>)}
             {transcript.items.length === 0 && !firstPartComing && <Empty agent={agent} needsModel={needsModel} />}
-            {transcript.items.map((item) => {
+            {(start > 0 ? transcript.items.slice(start) : transcript.items).map((item) => {
               // Where the agent started a subagent, a card that opens its thread takes the place of the plain step.
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
               const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
-              return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} asker={asker} />;
+              const drawnItem = <Item key={item.key} item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} asker={asker} />;
+              // A message has a box of its own, which the message tree goes to. It changes nothing in the layout.
+              if (item.kind !== "assistant" && (item.kind !== "user" || item.automatic)) return drawnItem;
+              return (
+                <div key={item.key} data-message={item.key} className="flex flex-col">
+                  {drawnItem}
+                </div>
+              );
             })}
             {submitting && !transcript.items.some(item => item.kind === "user" && item.key > submitting.after && item.text === submitting.text) && (
               <div role="status" className="ml-auto max-w-[85%] rounded-lg bg-active px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -371,6 +438,7 @@ export function Chat({
               onClose={() => setClosed((count) => count + 1)}
             />
           )}
+          {!needsModel && <UncheckedKey agentId={agent.id} />}
           {agent.retired !== undefined && (
             <p role="status" className="panel flex items-start gap-2 px-4 py-3 text-[13px] text-pretty text-ink-2">
               <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
@@ -450,6 +518,22 @@ export function Chat({
   );
 }
 
+/** Said under the chat while the maker of the key in use could not be asked about it. A reply that works ends it. */
+function UncheckedKey({ agentId }: { agentId: string }) {
+  const center = useCatervas().modelCenters[agentId];
+  const source = center?.sources.find((each) => each.id === center.agent.sourceId);
+  if (source?.keyState !== "unchecked") return null;
+  const { maker } = MODEL_SOURCE_INFO[source.kind];
+  return (
+    <p role="status" className="panel flex items-start gap-2 px-4 py-3 text-[13px] text-pretty text-ink-2">
+      <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
+      <span className="min-w-0 flex-1">
+        Catervas saved your key, but could not check it with {maker}. A reply that works shows that the key is good.
+      </span>
+    </p>
+  );
+}
+
 /** The button that opens this agent's own Model center, in the workspace's Settings. */
 function OpenModelCenter({ agent }: { agent: AgentView }) {
   const groupId = agent.group?.id;
@@ -493,8 +577,8 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
   }
   // A stopped agent needs no Start first: the first message wakes it up (owner, 21 December 2026).
   const asleep = agent.state !== "running";
-  // The box is not there without a model, so a message written before, on the start page for example, looked lost.
-  const waits = needsModel ? readChatDraft(chatDraftKey(agent.id, null)) : null;
+  // The box is not there without a model, so the message that the person sent from the start page shows here.
+  const waits = needsModel ? firstMessage(agent.id) : null;
   return (
     <div className="fade-in flex flex-col items-center px-4 pt-[12vh] pb-6 text-center">
       <Seal agent={agent} size={64} alive={!asleep} />
@@ -502,7 +586,7 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
       <p className="mt-1 max-w-sm text-[13px] text-ink-2">
         {needsModel
           ? waits !== null
-            ? "First connect it to a model below. Your message waits:"
+            ? "First connect it to a model below. Your message waits and then goes by itself:"
             : "First connect it to a model below. Then you can write to it."
           : agent.state === "starting"
           ? `${agent.name} is waking up. Type a message below, and it goes as soon as ${agent.name} is ready.`
@@ -510,19 +594,31 @@ function Empty({ agent, needsModel = false }: { agent: AgentView; needsModel?: b
           ? `${agent.name} is asleep. Type a message below and press Enter: ${agent.name} wakes up and answers it.`
           : "Type a message below. Press Enter to send it, and Shift and Enter for a new line."}
       </p>
-      {waits !== null && <p className="mt-3 line-clamp-3 max-w-md rounded-xl bg-active px-3.5 py-2 text-[14px] text-pretty [overflow-wrap:anywhere]">{waits}</p>}
+      {waits !== null && <FirstMessage key={agent.id} agentId={agent.id} />}
     </div>
   );
 }
 
-function Item({
-  item,
-  agent,
-  sessionId,
-  shared = false,
-  youId = null,
-  asker,
-}: {
+/** The message that waits for a model. The person can change it or empty it, and what they see is what goes. */
+function FirstMessage({ agentId }: { agentId: string }) {
+  const [text, setText] = useState(() => firstMessage(agentId) ?? "");
+  return (
+    <textarea
+      aria-label="Your waiting message"
+      rows={1}
+      value={text}
+      maxLength={20000}
+      placeholder="Nothing is sent."
+      className="bare mt-3 max-h-40 w-full max-w-md resize-none rounded-xl bg-active px-3.5 py-2 text-center text-[14px] [field-sizing:content] placeholder:text-ink-3"
+      onChange={(event) => {
+        setText(event.target.value);
+        keepFirstMessage(agentId, event.target.value);
+      }}
+    />
+  );
+}
+
+interface ItemProps {
   item: ChatItem;
   agent: AgentView;
   /** The conversation the item is in. */
@@ -533,7 +629,21 @@ function Item({
   shared?: boolean;
   /** The id of the person reading, whose own messages stay on the right. */
   youId?: string | null;
-}) {
+}
+
+/** One item of the conversation. While a reply arrives, only the items that changed are drawn again. */
+const Item = memo(
+  ItemRow,
+  (before, after) =>
+    sameItem(before.item, after.item) &&
+    before.agent === after.agent &&
+    before.sessionId === after.sessionId &&
+    before.asker === after.asker &&
+    before.shared === after.shared &&
+    before.youId === after.youId,
+);
+
+function ItemRow({ item, agent, sessionId, shared = false, youId = null, asker }: ItemProps) {
   switch (item.kind) {
     case "user":
       if (item.automatic) return <AutomaticNotice reason={item.automatic} groupId={agent.group?.id} />;
@@ -631,11 +741,10 @@ function Item({
         </details>
       );
     case "tool":
-      return <Tool item={item} />;
+      return <Tool item={item} agent={agent} sessionId={sessionId} />;
     case "permission":
-      if (item.review === "drafts") return <MailDrafts item={item} agent={agent} sessionId={sessionId} />;
-      if (item.review === "email") return <MailApproval item={item} agent={agent} sessionId={sessionId} />;
-      return <Permission item={item} agent={agent} shared={shared} youId={youId} asker={asker} />;
+      if (item.review) return <MailHistory item={{ ...item, review: item.review }} agentName={agent.name} />;
+      return <Permission item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} asker={asker} />;
     case "plan":
       return (
         <ol className="space-y-1 text-[13px]">
@@ -740,17 +849,27 @@ function show(value: unknown): string {
 }
 
 /** A tool the agent used, as one dense line. Opening it shows what went in and what came out. */
-function Tool({ item }: { item: Extract<ChatItem, { kind: "tool" }> }) {
+function Tool({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "tool" }>; agent: AgentView; sessionId: string | null }) {
   const status = TOOL_STATUS[item.status];
   const hasDetail = item.input !== undefined || item.output !== undefined;
+  // The lines of a changed file are compared only for a row that is open: a long thread has hundreds of rows.
+  const [open, setOpen] = useState(false);
+  const problem = item.changes && item.status === "failed" ? outputText(item.output) : null;
   return (
-    <details className="group -my-1 text-[13px]">
+    <details className="group -my-1 text-[13px]" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="flex h-8 cursor-pointer list-none items-center gap-2 rounded-md px-1 transition-colors select-none hover:bg-hover [&::-webkit-details-marker]:hidden">
         <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-3 transition-transform group-open:rotate-90" />
         <StatusPill status={status} />
         <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-2">{item.name}</span>
       </summary>
-      {hasDetail && (
+      {item.changes ? (
+        open && (
+          <div className="mt-1 mb-2 ml-6 space-y-2">
+            {problem && <p className="whitespace-pre-wrap text-fail-ink [overflow-wrap:anywhere]">{problem}</p>}
+            <FileChanges agent={agent} sessionId={sessionId} changes={item.changes} stage={item.status === "ok" ? "done" : "not-done"} />
+          </div>
+        )
+      ) : hasDetail && (
         <div className="mt-1 mb-2 ml-6 space-y-2 rounded-md bg-sunken px-3 py-2">
           {item.input !== undefined && (
             <pre className="overflow-x-auto font-mono text-[12px] text-ink-2">{show(item.input)}</pre>
@@ -764,15 +883,29 @@ function Tool({ item }: { item: Extract<ChatItem, { kind: "tool" }> }) {
   );
 }
 
+/** What came of a question of Personal email, in a chat from before it left Catervas. */
+function MailHistory({ item, agentName }: { item: Parameters<typeof mailHistoryLine>[0]; agentName: string }) {
+  const line = mailHistoryLine(item, agentName);
+  if (!line) return null;
+  return (
+    <p className="flex items-center gap-1.5 text-[13px] text-ink-2">
+      {line.done ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}
+      <span className="min-w-0 [overflow-wrap:anywhere]">{line.words}</span>
+    </p>
+  );
+}
+
 function Permission({
   item,
   agent,
+  sessionId,
   shared = false,
   youId = null,
   asker,
 }: {
   item: Extract<ChatItem, { kind: "permission" }>;
   agent: AgentView;
+  sessionId: string | null;
   shared?: boolean;
   youId?: string | null;
   /** The subagent that asks, when one asks. */
@@ -837,6 +970,11 @@ function Permission({
       {item.detail && (
         <div className="mt-2 max-h-80 overflow-auto rounded-md bg-sunken px-3 py-2 text-[13px]">
           <Markdown text={item.detail} />
+        </div>
+      )}
+      {item.changes && (
+        <div className="mt-2">
+          <FileChanges agent={agent} sessionId={sessionId} changes={item.changes} stage="asked" />
         </div>
       )}
       <div className="mt-2.5 flex flex-wrap gap-2">
@@ -1028,15 +1166,19 @@ function Composer({
   // A harness that is not signed in refuses a message after Catervas has accepted it.
   // The refused message goes back in the box, with its files, so it need not be written again.
   useEffect(() => {
+    // The message that waited for a model went without this box, and is watched in the same way.
+    pending.current ??= store.firstSent.get(agent.id) ?? null;
     if (pending.current === null) return;
     // Once the agent works on the message, it got through and is forgotten here.
     if (answeredMessage(items) === pending.current) {
+      store.firstSent.delete(agent.id);
       pending.current = null;
       pendingFiles.current = [];
       return;
     }
     const refused = refusedMessage(items);
     if (refused !== pending.current) return;
+    store.firstSent.delete(agent.id);
     pending.current = null;
     setText((current) => afterFailedSend(refused, current));
     if (pendingFiles.current.length > 0) onGiveBack(pendingFiles.current);

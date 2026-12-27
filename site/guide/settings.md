@@ -10,6 +10,37 @@ Choose how Catervas looks: **Light**, **Dark**, or **Match my computer**. **Matc
 
 Catervas opens in Light until you choose. Catervas remembers your choice only in the browser where you made it. So another browser can look different. The menu of your own row, at the foot of the sidebar, changes the same setting.
 
+## Start with this computer
+
+The switch **Start with this computer** is on the **Appearance** page, below the looks. It is off until you switch it on. With it on, agents and scheduled jobs run again after a restart of your computer, and you do not need to start Catervas by hand.
+
+- Catervas starts when you sign in to your computer, not before. It opens no browser tab.
+- Agents that were at work continue, as after any [restart](/guide/chat-and-approvals#if-your-computer-restarts-or-you-restart-an-agent).
+- If you stop Catervas with `scripts/stop.sh`, it stays stopped now. The next restart of your computer starts it again, while the switch is on.
+- On Linux, Catervas stops when you sign out of your last session. This includes a server that you reach over the network. To keep it on, run `loginctl enable-linger` once. Catervas then starts with the computer.
+- Inside Windows (WSL), Linux starts only when you open it or a program uses it. To start Catervas with Windows, use the [Catervas app](/guide/desktop-app).
+- The Catervas app has its own switch, in its menu.
+
+The terminal does the same: `scripts/catervas.sh autostart on`, `off` or `status`.
+
+On Linux, the switch adds the file `~/.config/systemd/user/catervas.service`. On a Mac, it adds `~/Library/LaunchAgents/com.catervas.start.plist`. Switching off removes that file. If you changed the file, Catervas leaves it as it is, and the switch cannot be pressed. If you move the `Catervas` folder, start Catervas once by hand, and the file then names the new place.
+
+The switch cannot be pressed where this cannot work, for example in a container or on a Linux without systemd. A line below the switch says why.
+
+## Notices
+
+Your browser can tell you when work needs you or ends while no Catervas tab is in front. Notices are off until you switch on **Notices in this browser**. Your browser then asks you for permission one time. Three more switches choose the events:
+
+- **An agent asks you something**: a question or an approval.
+- **Work fails or stops**: a reply ends in an error or at a usage limit, or the agent's program stops.
+- **Work finishes**: the agent ends its reply.
+
+A notice names the workspace and the thread. It never shows a message or a command, because another person can see your screen. The name of a thread can come from your first message. Press a notice to open its thread. Threads that finish at almost the same moment in one workspace give one notice.
+
+Catervas sends notices from an open tab. So keep one Catervas tab open. Work that you stop yourself gives no notice. A browser that slows a tab in the background can bring a notice late.
+
+If your browser blocks notices, the section says so. To allow them, open the site settings beside the address, allow **Notifications**, then load the page again. The Catervas app for Windows and Mac does not show notices yet, so open Catervas in your browser for them. Each browser keeps its own choice.
+
 ## Accounts
 
 These Settings hold no AI model. Each agent keeps its keys and plans in its own Model center, in the workspace's **Settings**. See [Giving agents a model](/guide/signing-in).
@@ -64,14 +95,15 @@ A restore replaces what Catervas holds now. So you restore a backup from a termi
 Catervas checks your computer and says what works and what needs attention. It checks these items:
 
 - the programs that it needs
+- the program `gh`, which agents need to open a pull request
 - the agent programs that it found
 - GitHub sign-in
 - Discord
-- any agent that stopped with a problem or still needs a sign-in.
+- any agent that stopped with a problem or has no model yet.
 
 The check changes nothing.
 
-The check runs when you open the section. After you fix something, **Check again** runs the check once more. The list shows first each item that needs your attention. Catervas hides the items that are fine under **Show the things that are fine**. This check is the same as the `scripts/catervas.sh doctor` command.
+The check runs when you open the section. After you fix something, **Check again** runs the check once more. The list shows first each item that needs your attention, then each step that is left for you. Catervas hides the items that are fine under **Show the things that are fine**. This check is the same as the `scripts/catervas.sh doctor` command.
 
 ## An agent program's own settings file
 

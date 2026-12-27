@@ -92,6 +92,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/skills/:name": machine,
   "POST /api/skills/from-agent": machine,
   "GET /api/doctor": machine,
+  // Whether Catervas starts when the person signs in to this computer. Not for phones: it changes the computer.
+  "GET /api/autostart": machine,
+  "PUT /api/autostart": machine,
   "GET /api/update": machine,
   // Not for phones (phones/phone-routes.ts): the person starts an update at the computer that it changes.
   "POST /api/update": machine,
@@ -133,6 +136,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "DELETE /api/own-apps/:provider": machine,
   "POST /api/github/sign-in": machine,
   "GET /api/github/sign-in/:id": machine,
+  "DELETE /api/github/sign-in/:id": machine,
   "DELETE /api/github/accounts/:id": machine,
   "GET /api/github/accounts/:id/installation": machine,
   "GET /api/github/accounts/:id/repositories": machine,
@@ -153,7 +157,10 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/uploads": at("agent", "converse"),
   "POST /api/agents/:id/sessions/:session/cancel": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/history": at("agent", "converse"),
+  "GET /api/agents/:id/sessions/:session/marks": at("agent", "converse"),
+  "GET /api/agents/:id/messages/search": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/overview": at("agent", "converse"),
+  "GET /api/agents/:id/sessions/:session/file": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/usage": at("agent", "converse"),
   "GET /api/agents/:id/events": at("agent", "converse"),
   "GET /api/agents/:id/slack": at("agent", "converse"),
@@ -162,6 +169,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/sessions/:session/questions/:question": at("agent", "converse"),
   "POST /api/agents/:id/sessions/:session/requests/:request/close": at("agent", "converse"),
   "POST /api/agents/:id/sessions/:session/settle": at("agent", "converse"),
+  "POST /api/agents/:id/sessions/:session/go-on": at("agent", "converse"),
   "POST /api/agents/:id/start": at("agent", "run"),
   "POST /api/agents/:id/stop": at("agent", "run"),
   "POST /api/agents/:id/restart": at("agent", "run"),
@@ -177,8 +185,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/skills": at("agent", "manage-agents"),
   "DELETE /api/agents/:id/skills/:name": at("agent", "manage-agents"),
   "POST /api/agents/:id/repositories": at("agent", "manage-agents"),
-  "GET /api/agents/:id/personal-mail": at("agent", "manage-connections"),
-  "POST /api/agents/:id/personal-mail": at("agent", "manage-connections"),
   "POST /api/agents/:id/ecosystems": at("agent", "manage-connections"),
   "PUT /api/agents/:id/slack": at("agent", "manage-connections"),
   "POST /api/agents/:id/slack/code": at("agent", "manage-connections"),
@@ -298,6 +304,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   // The record of what the workspace's agents did, which anyone in the workspace may read.
   "GET /api/groups/:id/activity": at("group", "write"),
   "GET /api/groups/:id/threads": at("group", "write"),
+  "GET /api/groups/:id/messages/search": at("group", "write"),
   "GET /api/groups/:id/notices": at("group", "write"),
   "POST /api/groups/:id/notices/:notice/dismiss": at("group", "write"),
   // The Design System (design-system.ts): everyone in the workspace who may change its pages reads and changes its
@@ -364,6 +371,14 @@ function refusal(right: Right | "machine", inWorkspace: boolean): CatervasError 
 /** The one answer to "may this person do this in this workspace". */
 export class Rights {
   constructor(private readonly store: Store) {}
+
+  /** The agents whose history is being deleted now. A request for one is answered as if it were gone already. */
+  readonly leaving = new Set<string>();
+
+  /** Refuse, in the words for an agent that does not exist, when the agent is being deleted. */
+  refuseLeaving(agentId: string): void {
+    if (this.leaving.has(agentId)) throw new CatervasError(404, "There is no agent with that id.");
+  }
 
   /** May this person do this here? */
   may(personId: string, right: Right, place: Place): boolean {
@@ -454,6 +469,7 @@ export class Rights {
       this.check(personId, access.right!, { groupId });
       return;
     }
+    if (access.where === "agent") this.refuseLeaving((request.params as Record<string, string | undefined>).id ?? "");
     const place = this.placeOf(access.where, request);
     // What does not exist is left to the route, which says so in its own words.
     if (place === null) return;

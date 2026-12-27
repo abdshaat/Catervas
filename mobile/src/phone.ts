@@ -4,7 +4,7 @@ import { ComputerLink, RemoteError, beginSignIn, computersOf, finishSignIn, leav
 import { underAnotherKey, withAccountComputers, withComputer, type Held, type Keychain } from "./computers";
 import { mergeEvents } from "./words";
 
-/** A thread as the computer lists it (`WorkspaceThread` of the daemon). */
+/** A thread as the computer lists it (`phoneThread` of the daemon). An older one sends more of each request. */
 export interface PhoneThread {
   agentId: string;
   sessionId: string;
@@ -12,7 +12,7 @@ export interface PhoneThread {
   title: string | null;
   lastActiveAt: number;
   state: ThreadState;
-  requests: ThreadRequest[];
+  requests: Pick<ThreadRequest, "state" | "result" | "endedAt">[];
   /** When the person settled it by hand, until their next message. */
   settledByPersonAt?: number;
 }
@@ -77,6 +77,17 @@ const NEW_CHAT: Chat = { events: [], more: false, loading: true, read: false };
 const KEPT_CHATS = 8;
 /** How long an agent may take to start. */
 const STARTS_MS = 30_000;
+/** The news of one thread: the thread as it is now, null when it is gone, or nothing from an older computer. */
+type ThreadNews = { agentId: string; sessionId: string; thread?: PhoneThread | null };
+const withNews = (list: PhoneThread[], { agentId, sessionId, thread }: ThreadNews): PhoneThread[] => [
+  ...list.filter((each) => each.sessionId !== sessionId || each.agentId !== agentId),
+  ...(thread ? [thread] : []),
+];
+/** How long after the news of a thread the whole list is read, one time for all news until then. */
+const WHOLE_LIST_MS = 60_000;
+
+/** The longest that the lists of threads wait for the thread on the screen. */
+const FIRST_MS = 5_000;
 const chatKey = (agentId: string, sessionId: string) => `${agentId}/${sessionId}`;
 
 /**
@@ -325,10 +336,16 @@ export class Phone {
   private async load(): Promise<void> {
     const { link } = this;
     if (!link) return;
+    // The link follows its agent again now, and then it is read (hear), also when the last try ended with the connection.
+    const key = this.open && chatKey(this.open.agentId, this.open.sessionId);
+    const chat = key && this.state.chats[key];
+    if (key && chat && !chat.read) this.set({ chats: { ...this.state.chats, [key]: { ...chat, loading: true } } });
     try {
       const [groups, agents] = await Promise.all([link.call<PhoneGroup[]>("GET", "/api/groups"), link.call<PhoneAgent[]>("GET", "/api/agents")]);
       if (this.link !== link) return;
       this.set({ groups, agents, loaded: true });
+      await this.openIsRead();
+      if (this.link !== link) return;
       void this.readSetup(link);
       await Promise.all(groups.map((group) => this.readThreads(group.id)));
       // A thread that was opened while the computer was away.
@@ -336,6 +353,28 @@ export class Phone {
     } catch {
       // The connection ended meanwhile. The next one reads everything again.
     }
+  }
+
+  /**
+   * Until the thread on the screen is read, or cannot be. On a slow line one answer waits for another, and the lists of
+   * threads are by far the longest, so the thread would stand behind them. With no thread to read, nothing waits.
+   */
+  private openIsRead(): Promise<void> {
+    const waits = () => {
+      const { open } = this;
+      const chat = open && this.state.chats[chatKey(open.agentId, open.sessionId)];
+      return this.state.link === "online" && !!chat && !chat.read && chat.loading && this.state.agents.some((each) => each.id === open?.agentId);
+    };
+    if (!waits()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const end = () => {
+        clearTimeout(timer);
+        stop();
+        resolve();
+      };
+      const timer = setTimeout(end, FIRST_MS);
+      const stop = this.listen(() => !waits() && end());
+    });
   }
 
   /** What the screens beside the threads showed before is read again, because it changed unheard while the phone was away. */
@@ -364,9 +403,24 @@ export class Phone {
   readonly readArtifacts = (group: string): Promise<void> => this.read("artifacts", group, `/api/groups/${group}/artifacts`);
   readonly readJobs = (group: string): Promise<void> => this.read("jobs", group, `/api/groups/${group}/jobs`);
 
+  /** The lists of threads on their way, each with the news that came meanwhile, which the list possibly does not hold. */
+  private readonly listReads = new Set<{ groupId: string; news: ThreadNews[] }>();
+
   private async readThreads(groupId: string): Promise<void> {
+    const reading = { groupId, news: [] as ThreadNews[] };
+    this.listReads.add(reading);
     const read = await this.link?.call<{ threads: PhoneThread[] }>("GET", `/api/groups/${groupId}/threads`).catch(() => null);
-    if (read) this.set({ threads: { ...this.state.threads, [groupId]: read.threads } });
+    this.listReads.delete(reading);
+    if (read) this.set({ threads: { ...this.state.threads, [groupId]: reading.news.reduce(withNews, read.threads) } });
+  }
+
+  private readThreadsSoon(groupId: string): void {
+    this.soon(groupId, () => this.readThreads(groupId), 1_000);
+  }
+
+  /** An agent came, went or changed: the lists of its workspaces are read again, where there is one. */
+  private readThreadsOf(...groupIds: (string | null | undefined)[]): void {
+    for (const id of new Set(groupIds)) if (id && this.state.threads[id]) this.readThreadsSoon(id);
   }
 
   private hear(message: LiveMessage): void {
@@ -395,11 +449,14 @@ export class Phone {
       }
       case "agent": {
         const agent = message.agent as PhoneAgent;
-        const known = this.state.agents.some((each) => each.id === agent.id);
+        const known = this.state.agents.find((each) => each.id === agent.id);
+        // Its name shows with each of its threads, which gives no news of the threads. Nor does a move.
+        if (known?.name !== agent.name || known.groupId !== agent.groupId) this.readThreadsOf(known?.groupId, agent.groupId);
         this.set({ agents: known ? this.state.agents.map((each) => (each.id === agent.id ? agent : each)) : [...this.state.agents, agent] });
         return;
       }
       case "removed":
+        this.readThreadsOf(this.state.agents.find((each) => each.id === message.agentId)?.groupId);
         this.set({ agents: this.state.agents.filter((each) => each.id !== message.agentId) });
         return;
       case "groups":
@@ -419,9 +476,18 @@ export class Phone {
         for (const group of Object.keys(this.state.jobs)) this.soon(`jobs ${group}`, () => this.readJobs(group));
         return;
       case "threads": {
-        // A working agent changes its thread many times a second. The list is read at most once a second.
-        const groupId = message.groupId as string;
-        this.soon(groupId, () => this.readThreads(groupId), 1_000);
+        const news = message as unknown as ThreadNews & { groupId: string };
+        const { groupId } = news;
+        const list = this.state.threads[groupId];
+        if (news.thread === undefined || !list) {
+          // Without the thread in the news, as from an older computer, the list is read, at most once a second.
+          this.readThreadsSoon(groupId);
+          return;
+        }
+        for (const read of this.listReads) if (read.groupId === groupId) read.news.push(news);
+        this.set({ threads: { ...this.state.threads, [groupId]: withNews(list, news) } });
+        // A change that gave no news shows with the whole list, once a minute while there is news.
+        this.soon(`${groupId} whole`, () => this.readThreads(groupId), WHOLE_LIST_MS);
       }
     }
   }
@@ -451,15 +517,17 @@ export class Phone {
       return;
     }
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 5_000);
-      this.subscribed = {
+      const heard = {
         agentId,
         done: () => {
           clearTimeout(timer);
-          this.subscribed = null;
+          // Left in place, it would take the word of the next connection for itself, and nobody would read the thread then.
+          if (this.subscribed === heard) this.subscribed = null;
           resolve();
         },
       };
+      const timer = setTimeout(heard.done, 5_000);
+      this.subscribed = heard;
       this.link?.follow(agentId);
     });
     await this.readOpen();

@@ -5,7 +5,7 @@ description: Install the desktop app for Windows and use Claude, ChatGPT or Gemi
 # The desktop app
 
 ::: info Only for Windows now, and without a signature
-Each release after 0.1.14 holds the app for Windows. The app has no signature from Microsoft yet, so Windows can warn you when you open the installer. If Smart App Control is on, Windows blocks the app. Then [install Catervas from its repository](/guide/getting-started). The app for the Mac is not available yet. This page describes it for the time when it is.
+Each release after 0.1.14 holds the app for Windows. The app has no signature from Microsoft yet, so Windows can warn you when you open the installer. If Smart App Control is on, Windows blocks the app. Then [install Catervas from its repository](/guide/getting-started). The app for the Mac is not available yet. This page is for Windows now. The words about a Mac are for the time when that app is available.
 :::
 
 The desktop app is the quickest way to start. It brings everything that Catervas needs, so you install no Node.js and type no command.
@@ -105,4 +105,4 @@ On Windows, the app then updates itself to the same version:
 
 To update it at once, open the menu of its symbol beside the clock and choose **Update the app to…**. The app does this only when the release holds an app for Windows. On a Mac, download the newest app yourself. The Microsoft Store updates an app that came from it.
 
-Before a new version opens your data, Catervas copies it. If the Catervas of the newest app does not work on your computer, the version from before goes on with your work as it was, and the app says so. It does not try that new version again by itself. To try it again, choose **Update Catervas to…** in the menu of its symbol.
+Before a new version changes how your data is kept, Catervas copies its database. If the Catervas of the newest app does not work on your computer, the version from before goes on with your work, and the app says so. It does not try that new version again by itself. To try it again, choose **Update Catervas to…** in the menu of its symbol.

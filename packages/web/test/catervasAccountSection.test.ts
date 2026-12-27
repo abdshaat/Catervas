@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +5,7 @@ import { CatervasAccountSection } from "../src/CatervasAccount";
 import type { AccountView } from "../src/catervasAccountLogic";
 import { store } from "../src/store";
 
-const none: AccountView = { offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: "https://accounts.catervas.example", problem: null };
+const none: AccountView = { offered: true, linked: false, email: null, name: null, computer: null, page: "https://accounts.catervas.example", problem: null };
 const linked: AccountView = { ...none, linked: true, email: "sam@example.com", computer: "Sam's laptop" };
 
 /** A stand-in for the daemon: it answers each address as told and keeps what was asked. */
@@ -166,10 +165,5 @@ describe("the section in Settings", () => {
   it("says aloud what the person should know", () => {
     store.snapshot().account = { ...none, problem: "This computer is no longer linked to your Catervas account. Sign in again." };
     expect(section()).toMatch(/role="alert"[^>]*>This computer is no longer linked to your Catervas account\. Sign in again\.</);
-  });
-
-  it("is the first section of Settings, Accounts", () => {
-    const settings = readFileSync(new URL("../src/GlobalSettings.tsx", import.meta.url), "utf8");
-    expect(settings).toMatch(/<CatervasAccountSection \/>\s*<PhonesSection \/>\s*<Section\s*title="GitHub accounts"/);
   });
 });

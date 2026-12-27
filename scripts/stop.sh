@@ -12,9 +12,10 @@ cd "$(dirname "$0")/.."
 source scripts/use-node.sh
 home="${CATERVAS_HOME:-$HOME/.catervas}"
 
+stopped=""
 if [ -f "$home/daemon.json" ] && [ -f "$home/auth.json" ] && [ -f packages/cli/dist/main.js ]; then
   echo "Stopping agents..."
-  CATERVAS_HOME_DIR="$home" node --input-type=module -e '
+  stopped="$(CATERVAS_HOME_DIR="$home" node --input-type=module -e '
     import fs from "node:fs";
     import path from "node:path";
     const home = process.env.CATERVAS_HOME_DIR;
@@ -26,19 +27,28 @@ if [ -f "$home/daemon.json" ] && [ -f "$home/auth.json" ] && [ -f packages/cli/d
       const agents = await (await fetch(base, { headers })).json();
       for (const agent of agents) {
         if (agent.state !== "running") continue;
-        await fetch(`${base}/${agent.id}/stop`, { method: "POST", headers });
-        console.log(`  stopped ${agent.name}`);
+        // "closing": work that breaks off now waits under Needs you after the next start.
+        const answer = await fetch(`${base}/${agent.id}/stop`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ closing: true }) });
+        if (!answer.ok) console.error(`  could not stop ${agent.name}`);
+        else console.log(`  stopped ${agent.name}`);
       }
     } catch {
-      console.log("  the daemon could not be reached; Docker is cleaned up below anyway");
+      console.error("  Catervas did not answer, so no agent was asked to stop.");
     }
-  '
+  ')"
+  if [ -n "$stopped" ]; then echo "$stopped"; else echo "  no agent was running"; fi
 fi
 
 [ -f packages/cli/dist/main.js ] && node packages/cli/dist/main.js stop
 
+next_start() {
+  if [ -n "$stopped" ]; then
+    echo "Work that was not finished waits for you: after the next start, open \"Waiting on you\" and press Go on."
+  fi
+  echo "To start Catervas again, run scripts/start.sh"
+}
 if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
-  echo "Docker is not available, so there are no Catervas containers to remove."
+  next_start
   exit 0
 fi
 
@@ -65,4 +75,4 @@ else
   echo "  none found"
 fi
 
-echo "Catervas is closed off."
+next_start

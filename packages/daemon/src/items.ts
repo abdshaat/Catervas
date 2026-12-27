@@ -222,14 +222,14 @@ function artifactName(record: ItemRecord): string {
   return record.kind === "design_system" ? "design system" : record.kind;
 }
 
-function full(record: ItemRecord, store: Store): WorkspaceItem {
+function full(record: ItemRecord, store: Store, content = pageContent(record, store)): WorkspaceItem {
   const deleted = record.kind === "page" ? store.pages.deletedRow(record.id) : null;
   return {
     ...summaryOf(store, record),
     groupId: record.groupId,
     revision: record.revision,
     ...(deleted && { deleted: { by: deleted.deletedBy, at: deleted.deletedAt, rootId: deleted.rootId } }),
-    content: pageContent(record, store),
+    content,
   };
 }
 
@@ -711,7 +711,7 @@ export class WorkspaceItems extends EventEmitter<{
     const content = sheetContent(data);
     const id = newId("sheet");
     const item = this.store.inTransaction(() => {
-      const record = this.store.insertItem({ id, groupId, folderId: null, kind: "sheet", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
+      const record = this.store.insertItem({ id, groupId, kind: "sheet", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
       if (parentId === null) this.store.pages.placeAtEnd(id);
       else this.store.pages.place(id, parentId, by);
       return this.store.sheets.save(record, content);
@@ -785,7 +785,7 @@ export class WorkspaceItems extends EventEmitter<{
     const id = newId("page");
     const record = this.store.inTransaction(() => {
       // A new page goes after the pages beside it, at the top level or at the end of its parent.
-      const made = this.store.insertItem({ id, groupId, folderId: null, kind: "page", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
+      const made = this.store.insertItem({ id, groupId, kind: "page", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
       this.store.pages.create(id, markdownToBlocks(markdown), clean, by, mark);
       if (parent) this.store.pages.place(id, parent.id, by);
       else this.store.pages.placeAtEnd(id);
@@ -1279,6 +1279,32 @@ export class WorkspaceItems extends EventEmitter<{
     return this.savePage(record, blocks, by, revision);
   }
 
+  /**
+   * Store a page in which an agent changed one passage: only what is around the passage is read and stored
+   * (page-part.ts), with the same result as `saveMarkdown`, which stores the page whenever that is in doubt.
+   */
+  private savePassage(record: ItemRecord, markdown: string, by: string): WorkspaceItem {
+    const pages = this.store.pages;
+    const plan = pages.planPart(record.id, withoutInnerLines(markdown, this.insideOf(record)));
+    if (!plan) return this.saveMarkdown(record, markdown, by, record.revision);
+    this.refuseUnlessAppended(record, plan.markdown);
+    let saved: ItemRecord | undefined;
+    try {
+      saved = this.store.inTransaction(() => {
+        const bumped = this.store.saveItemContent(record.id, "", by, record.revision);
+        if (bumped) pages.savePart(record.id, plan, bumped.name, by);
+        return bumped;
+      });
+    } catch {
+      // Nothing of it stayed. The page is stored whole, or the error comes again from there.
+      return this.saveMarkdown(record, markdown, by, record.revision);
+    }
+    if (!saved) throw stale(this.record(record.id));
+    const item = full(saved, this.store, { markdown: plan.markdown, blocks: plan.blocks.length > 0 ? plan.blocks : null });
+    this.emit("item", item);
+    return item;
+  }
+
   // ---- What agents do ------------------------------------------------------
 
   /**
@@ -1353,6 +1379,11 @@ export class WorkspaceItems extends EventEmitter<{
       throw new CatervasError(404, `"${record.name}" has no version ${number}. Its versions go from 1 to ${latest}.`);
     }
     return { ...info, content: { markdown: blocksToMarkdown(blocks), blocks: blocks.length > 0 ? blocks : null } };
+  }
+
+  /** Every version of a page, the oldest first, each with its Markdown as `readVersion` gives it (`PageStore.history`). */
+  history(id: string, groupId?: string): Generator<VersionInfo & { markdown: string | null }> {
+    return this.store.pages.history(this.pageRecord(id, groupId, true).id);
   }
 
   /**
@@ -1472,20 +1503,23 @@ export class WorkspaceItems extends EventEmitter<{
     return atOnce(this.searchSteps(groupId, query));
   }
 
-  /** The same search, one page for each step, so that a search of many long pages gives other work its turn. */
-  *searchSteps(groupId: string, query: string): Generator<undefined, { words: string[]; found: PageFound[] }> {
-    const records = this.artifactRows(groupId);
+  /**
+   * The same search, one page for each step, so that a search of many long pages gives other work its turn. With
+   * `withGuides` false it leaves out the guides of the Context center, as the person's search does: they are for agents.
+   */
+  *searchSteps(groupId: string, query: string, withGuides = true): Generator<undefined, { words: string[]; found: PageFound[] }> {
+    const marks = withGuides ? null : this.store.workspaces.guideMarks(groupId);
+    const records = this.artifactRows(groupId).filter((record) => !marks?.has(record.id));
     const tree = this.pageTree(groupId);
     // A page whose name and stored text hold none of the words is never turned into Markdown at all.
     const words = searchWords(query);
     if (!words.length) return { words, found: [] };
-    const holds = (text: string) => words.some((word) => text.toLowerCase().includes(word));
-    // A page whose Markdown is kept is looked through as it is, which costs less than reading its stored text.
-    const keys = this.store.pages.blockKeys({ groupId });
-    const isKept = (id: string) => this.store.pages.keepsMarkdown(id, keys.get(id) ?? "");
+    const holdsLower = (text: string) => words.some((word) => text.includes(word));
+    const holds = (text: string) => holdsLower(text.toLowerCase());
     const sheets = new Set<string>();
     const systems = new Set<string>();
     const { pages: store, sheets: sheetStore } = this.store;
+    const all = new Set(records.map((record) => record.id));
     // Something can go away between two steps, or hold what cannot be written. The others are still found.
     const ifAny = (id: string, read: () => string) => this.markdownIfAny(id, read);
     const designSystems = () => designSystemSearchText(this.store, groupId);
@@ -1501,8 +1535,12 @@ export class WorkspaceItems extends EventEmitter<{
           sheets.add(id);
           yield { id, name, path, markdown };
         } else if (record.kind === "page") {
-          if (!isKept(id) && !holds(path) && !holds(store.storedTextIn(groupId, [id]).get(id) ?? "")) continue;
-          const markdown = ifAny(id, () => store.markdown(id, keys.get(id) ?? ""));
+          // A page whose Markdown is kept is looked through as it is, which costs less than its stored text.
+          if (!store.keepsMarkdown(id)) {
+            if (!holds(path) && !holdsLower(store.storedText(groupId, id, all))) continue;
+            if (!store.has(id)) continue;
+          }
+          const markdown = ifAny(id, () => store.markdown(id));
           if (markdown !== null) yield { id, name, path, markdown };
         }
       }
@@ -1553,7 +1591,7 @@ export class WorkspaceItems extends EventEmitter<{
     if (place === "many") {
       throw new CatervasError(409, `That passage appears more than once in "${record.name}". Include more of the text around it so it appears only once.`);
     }
-    return this.saveMarkdown(record, withPassage(markdown, place, find, replace), by, record.revision);
+    return this.savePassage(record, withPassage(markdown, place, find, replace), by);
   }
 
   /** Add Markdown at the end of a page's text. */
@@ -1561,7 +1599,7 @@ export class WorkspaceItems extends EventEmitter<{
     const record = this.resolve(groupId, idOrName, "page");
     const markdown = this.markdownOf(record);
     const joined = markdown.trim() === "" ? text : `${markdown.trimEnd()}\n\n${text}`;
-    return this.saveMarkdown(record, joined, by, record.revision);
+    return this.savePassage(record, joined, by);
   }
 
 }

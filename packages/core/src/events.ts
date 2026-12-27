@@ -143,10 +143,9 @@ export const AgentEvent = z.discriminatedUnion("type", [
     input: z.unknown().optional(),
     options: z.array(PermissionOption),
     /**
-     * Set for a question about the person's email ("email"), and for the emails that the agent wrote and that wait
-     * for the person to send them ("drafts", answered with "<sent>/<all>"). Its card in the chat reads the details from the email route, which
-     * only that person can reach, so the question itself holds none of them: it also goes to Waiting on you, Discord
-     * and Slack. It has no answers of its own (`options` is empty).
+     * Only in chats from before Personal email left Catervas (27 December 2026): a question about the person's email
+     * ("email"), or emails that the agent wrote and that waited for the person ("drafts", answered with
+     * "<sent>/<all>"). It has no answers of its own (`options` is empty). Catervas makes no new one.
      */
     review: z.enum(["email", "drafts"]).optional(),
     /**
@@ -196,8 +195,9 @@ export const AgentEvent = z.discriminatedUnion("type", [
   /**
    * The harness's own name for the conversation, which it writes once it has
    * read what is being asked. It replaces the title Catervas took from the first message.
+   * `own` marks a title of Codex's own making, as opposed to one that repeats a message until Codex made one.
    */
-  z.object({ type: z.literal("title.update"), title: z.string() }),
+  z.object({ type: z.literal("title.update"), title: z.string(), own: z.boolean().optional() }),
   /**
    * Catervas's own: the next message a person sends in this conversation was written by this person. Added just
    * before the message, so that a conversation several people share shows who wrote each one.

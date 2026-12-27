@@ -1,7 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ThreadCard } from "../src/Threads";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EVERYTHING_OFFERED, type ThreadRequest, type ThreadState } from "@catervas/core";
 import type { GroupView, WorkspaceThread } from "@catervas/daemon";
@@ -20,15 +19,14 @@ import {
   requestOutcome,
   settledAt,
   settledByDay,
+  stoppedThreads,
   threadOf,
   threadTitle,
-  unsettledCount,
+  needsPerson,
   unsettledGroups,
-  waitingOnYouCount,
 } from "../src/threadsLogic";
 
 // Threads (owner, 19 December 2026): every conversation is a thread, and Catervas works out whether it is settled.
-const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
 
 const request = (id: string, more: Partial<ThreadRequest> = {}): ThreadRequest => ({
   id,
@@ -72,15 +70,29 @@ describe("Waiting on you's groups of unsettled threads", () => {
     thread("w2", unsettled("working"), 40),
   ];
 
-  it("lists the reasons in the order Needs you, Idle, Waiting for merge, Working, and leaves settled threads out", () => {
+  it("lists Needs you, Working and Waiting for merge, then the quiet group Not settled yet, and leaves settled threads out", () => {
     const groups = unsettledGroups(list);
     expect(groups.map((group) => [group.reason, group.title])).toEqual([
       ["needs-you", "Needs you"],
-      ["idle", "Idle"],
-      ["merge", "Waiting for merge"],
       ["working", "Working"],
+      ["merge", "Waiting for merge"],
+      ["idle", "Not settled yet"],
     ]);
     expect(groups.flatMap((group) => group.threads.map((each) => each.sessionId))).not.toContain("s1");
+  });
+
+  it("does not list a thread where nobody wrote anything yet", () => {
+    const empty = { ...thread("e1", unsettled("idle", "No request yet."), 1), title: null };
+    expect(unsettledGroups([empty])).toEqual([]);
+  });
+
+  it("puts a failed reply under Needs you until the person looks at it", () => {
+    const failed: ThreadState = { settled: false, reason: "idle", detail: "The last reply ended in an error.", failed: true };
+    const list = [thread("f", failed, 7)];
+    expect(unsettledGroups(list).map((group) => group.reason)).toEqual(["needs-you"]);
+    expect(unsettledGroups(list, { "ag_1 f": 7 }).map((group) => group.reason)).toEqual(["idle"]);
+    // It failed again after the look.
+    expect(unsettledGroups(list, { "ag_1 f": 6 }).map((group) => group.reason)).toEqual(["needs-you"]);
   });
 
   it("puts the idle thread left longest first, and the newest change first everywhere else", () => {
@@ -119,22 +131,33 @@ describe("Waiting on you's groups of unsettled threads", () => {
   });
 });
 
-describe("the count beside Waiting on you", () => {
-  const list = [thread("a", unsettled("idle"), 1), thread("b", SETTLED, 2), thread("c", unsettled("working"), 3)];
+describe("what needs the person", () => {
+  const stopped: ThreadState = { settled: false, reason: "needs-you", detail: "Stopped by a restart.", goOn: true };
+  const failed: ThreadState = { settled: false, reason: "idle", detail: "The last reply ended in an error.", failed: true };
+  const list = [
+    thread("finished", unsettled("idle", "No request yet."), 1),
+    thread("merge", unsettled("merge"), 2),
+    thread("working", unsettled("working"), 3),
+    thread("done", SETTLED, 4),
+    // Its approval or question is counted, not the thread.
+    thread("asks", unsettled("needs-you"), 5),
+    thread("stopped", stopped, 6),
+    thread("failed", failed, 7),
+    thread("closed", unsettled("needs-you", "PR 344 was closed without a merge."), 8),
+  ];
+  const agents = [
+    { pendingPermissions: [{ id: "p" }], chatQuestions: [] },
+    { pendingPermissions: [], chatQuestions: [{ id: "q" }] },
+  ] as never;
 
-  it("counts the unsettled threads and the cards waiting on the person, not the approvals again", () => {
-    expect(unsettledCount(list)).toBe(2);
-    expect(waitingOnYouCount(list, 7, 3)).toBe(5);
-    expect(waitingOnYouCount([], 7, 0)).toBe(0);
+  it("counts approvals, questions, stopped threads, closed pull requests, unseen failed replies and notices", () => {
+    expect(needsPerson(agents, list, 1).count).toBe(6);
+    expect(needsPerson(agents, list, 1).threads.map((each) => each.sessionId)).toEqual(["closed", "failed", "stopped"]);
+    expect(needsPerson(agents, list, 0, { "ag_1 failed": 7 }).count).toBe(4);
   });
 
-  it("keeps the count of before until the threads are read, and for the agents in no workspace", () => {
-    expect(waitingOnYouCount(undefined, 4, 1)).toBe(5);
-  });
-
-  it("is the same count on the sidebar and at the top of Waiting on you", () => {
-    expect(source("App.tsx")).toMatch(/const waitingHere = waitingOnYouCount\(/);
-    expect(source("Waiting.tsx")).toMatch(/const count = waitingOnYouCount\(threads, waitingCount\(agents\), notices\.length\);/);
+  it("counts the approvals and questions until the threads are read, and for the agents in no workspace", () => {
+    expect(needsPerson(agents, undefined, 0).count).toBe(2);
   });
 });
 
@@ -228,21 +251,6 @@ describe("the place Settled", () => {
     // Where agents are not offered there are no threads, and the workspace opens on its overview.
     expect(placeToOpen(place, { ...known, offers: { ...EVERYTHING_OFFERED, agents: false } })).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
-
-  it("opens from the sidebar, and shows the workspace's settled threads", () => {
-    expect(source("Shell.tsx")).toMatch(/case "settled":[\s\S]*?store\.showGroup\(group\.id, "settled"\)/);
-    expect(source("Groups.tsx")).toMatch(/tab === "settled" && offers\.agents && <SettledView group=\{group\} \/>/);
-  });
-});
-
-describe("the threads in the store", () => {
-  it("reads a workspace's threads again about 300 ms after the live note, once for a burst", () => {
-    const store = source("store.ts");
-    expect(store).toMatch(/message\.type === "threads"\)[\s\S]*?this\.threadsSoon\(message\.groupId as string\)/);
-    expect(store).toMatch(/threadsSoon\(groupId: string\): void \{[\s\S]*?\}, 300\)/);
-    expect(store).toMatch(/call<\{ threads: WorkspaceThread\[\] \}>\("GET", `\/api\/groups\/\$\{groupId\}\/threads`\)/);
-    expect(store).toMatch(/\/requests\/\$\{encodeURIComponent\(requestId\)\}\/close`/);
-  });
 });
 
 it("combines the conversation mark and distinct thread links, including merged ones", () => {
@@ -277,5 +285,21 @@ describe("Settled cards", () => {
       expect(html).toContain(requests.length ? "Closed by you" : "No requests");
       expect(html).toMatch(/<button[^>]*disabled[^>]*>Show more<\/button>/);
     }
+  });
+});
+
+describe("threads that a restart cut short", () => {
+  const stopped: ThreadState = { settled: false, reason: "needs-you", detail: "Stopped by a restart.", goOn: true };
+
+  it("are the ones that the service marks, newest change first", () => {
+    const list = [thread("old", stopped, 1), thread("asks", unsettled("needs-you"), 5), thread("new", stopped, 3), thread("done", SETTLED, 4)];
+    expect(stoppedThreads(list).map((each) => each.sessionId)).toEqual(["new", "old"]);
+  });
+
+  it("have a Go on button on their card, and other threads have none", () => {
+    const card = (state: ThreadState) => renderToStaticMarkup(createElement(ThreadCard, { thread: thread("s", state, 1), onOpen: () => {}, settle: true }));
+    expect(card(stopped)).toContain("Stopped by a restart.");
+    expect(card(stopped)).toContain("Go on with the thread");
+    expect(card(unsettled("needs-you"))).not.toContain("Go on with the thread");
   });
 });

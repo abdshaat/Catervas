@@ -1,7 +1,9 @@
 import { useGitHubSignIn } from "./GitHubSignIn";
 import { GitHubMark } from "./WorkspaceGitHub";
 import {
+  Bell,
   Archive,
+  ArrowRight,
   ChartNoAxesColumn,
   Check,
   Copy,
@@ -21,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { CatervasAccountSection } from "./CatervasAccount";
 import { PhonesSection } from "./Phones";
 import { OwnAppsList } from "./OwnAppSetup";
+import { StartWithComputer } from "./Autostart";
 import type { AgentView, BackupInfo, BackupState, Finding, GroupView } from "@catervas/daemon";
 import {
   backupEndWords,
@@ -36,6 +39,7 @@ import {
   whenWords,
   type GlobalSection,
 } from "./globalSettingsLogic";
+import { NoticesSettings } from "./NoticesSettings";
 import { Section } from "./Settings";
 import { StorageSection } from "./StorageSection";
 import { Usage } from "./Usage";
@@ -48,6 +52,7 @@ import { CopyButton } from "./CopyButton";
 
 const SECTIONS: { id: GlobalSection; label: string; icon: React.ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden className="max-sm:hidden" /> },
+  { id: "notices", label: "Notices", icon: <Bell size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "accounts", label: "Accounts", icon: <KeyRound size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "usage", label: "Usage", icon: <ChartNoAxesColumn size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "loops", label: "Loops", icon: <Repeat size={15} aria-hidden className="max-sm:hidden" /> },
@@ -140,9 +145,11 @@ export function GlobalSettings({
             {section === "appearance" && (
               <>
                 <Appearance />
+                <StartWithComputer />
                 <FirstSteps />
               </>
             )}
+            {section === "notices" && <NoticesSettings />}
             {section === "accounts" && (
               <Accounts agents={agents} groups={groups} github={github} />
             )}
@@ -760,6 +767,8 @@ function FindingRow({ finding }: { finding: Finding }) {
   const mark =
     finding.level === "problem" ? (
       <TriangleAlert size={14} className="text-fail-ink" aria-label="Needs attention" />
+    ) : finding.level === "todo" ? (
+      <ArrowRight size={14} className="text-ink-2" aria-label="Left to do" />
     ) : finding.level === "note" ? (
       <Info size={14} className="text-ink-3" aria-label="Worth knowing" />
     ) : (

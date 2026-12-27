@@ -785,7 +785,8 @@ describe.skipIf(!hasDocker)("the Claude sign-in of an agent in a container", { t
     // The agent takes the plan at once, which starts it again in a new container. Then the person stops and starts it.
     await settled(agent);
     await client.call("POST", `/api/agents/${agent.id}/stop`);
-    expect(containersOf(agent.id)).toEqual([]);
+    // Docker takes the container away a moment after the answer, which comes once the agent's programs ended.
+    await vi.waitFor(() => expect(containersOf(agent.id)).toEqual([]), { timeout: 60_000, interval: 200 });
     await client.call("POST", `/api/agents/${agent.id}/start`);
     const second = containerOf(agent.id);
     expect(second).not.toBe("");
@@ -809,7 +810,8 @@ describe.skipIf(!hasDocker)("the Claude sign-in of an agent in a container", { t
     expect(containersOf(agent.id)).toEqual([]);
     expect((await post(agent.id, "sign-in")).signingIn).toMatchObject({ page: PAGE, byCode: true });
     await post(agent.id, "code", { code: "good#code" });
-    await vi.waitFor(async () => expect((await view(agent.id)).account).not.toBeNull(), { timeout: 60_000, interval: 200 });
+    // The account appears before the connector check ends. Its container still needs the agent's files.
+    await vi.waitFor(async () => expect(await view(agent.id)).toMatchObject({ account: { email: "ada@example.com" }, checking: false }), { timeout: 60_000, interval: 200 });
     expect(fs.existsSync(path.join(agentPaths(agent.id, home).home, ".claudish", ".claudish-sign-in"))).toBe(true);
   });
 
@@ -834,7 +836,7 @@ describe.skipIf(!hasDocker)("the Claude sign-in of an agent in a container", { t
     await post(agent.id, "code", { code: "half-of-the-code" });
     await vi.waitFor(async () => expect((await view(agent.id)).signingIn).toMatchObject({ byCode: true, codeProblem: "That doesn't look like the full code. Copy all of it, including the # in the middle." }), { timeout: 20_000, interval: 200 });
     await post(agent.id, "code", { code: "good#code" });
-    await vi.waitFor(async () => expect(await view(agent.id)).toMatchObject({ signingIn: null, account: { email: "ada@example.com" } }), { timeout: 30_000, interval: 200 });
+    await vi.waitFor(async () => expect(await view(agent.id)).toMatchObject({ signingIn: null, checking: false, account: { email: "ada@example.com" } }), { timeout: 30_000, interval: 200 });
   });
 
   it("says what Claude's page answered when the code is refused", async () => {

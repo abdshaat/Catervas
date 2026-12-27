@@ -97,14 +97,17 @@ cd Catervas
 scripts/start.sh
 ```
 
+The installation takes about 3 minutes. The terminal names each step, its number and its usual time. The full output of the steps is in the file `logs/install.log` in the folder `.catervas` of your home folder.
+
 When Catervas starts, it prints a link to the dashboard and opens the dashboard in your browser.
 
 If Catervas needs tools or packages, it lists them before it downloads anything.
 
-1. To approve the list, type **y** and press **Enter**. To cancel, press **Enter** alone.
-2. If Linux asks for your password, enter it.
-3. If macOS opens a window for the command line tools, choose **Install**.
-4. If Catervas stops for the Mac tools, run `scripts/start.sh` again after the installation.
+1. If the question ends with `[Y/n]`, press **Enter** to approve the list. To cancel, type **n** first. Everything on this list goes into your own account.
+2. If the question ends with `[y/N]`, type **y** and press **Enter** to approve the list. To cancel, press **Enter** alone. This list has a program for the whole computer.
+3. If Linux asks for your password, enter it.
+4. If macOS opens a window for the command line tools, choose **Install**.
+5. If Catervas stops for the Mac tools, run `scripts/start.sh` again after the installation.
 
 On Linux and macOS (x64 or Arm64), Catervas can install Node.js 24 in `~/.local/share/catervas/node`. Other programs keep their own version. If your system lacks a compatible download, use the manual steps above.
 
@@ -116,7 +119,7 @@ To stop Catervas and everything it started:
 scripts/stop.sh
 ```
 
-This stops every agent and Catervas itself, then removes the Docker containers and networks that Catervas created. It leaves Docker images in place, so the next start is quick.
+This stops every agent and Catervas itself, then removes the Docker containers and networks that Catervas created. It leaves Docker images in place, so the next start is quick. Work that was not finished [waits for you](/guide/threads#work-that-a-restart-stopped) after the next start.
 
 ## Updating Catervas
 
@@ -124,9 +127,9 @@ Catervas tells you when a new release is available. You do not need to type a Gi
 
 Once a day, Catervas asks GitHub for the newest release. When a newer one exists, the dashboard shows a line at the top: "Catervas 0.1.3 is available". **What is new** opens the release note. Catervas never installs a release by itself.
 
-To install the release, press **Update**. Catervas stops for a short time, installs the release and starts again. Then the page loads the new version. Agents that run at that time continue to run.
+To install the release, press **Update**. Catervas builds the release in a second folder first, and you can go on with your work. Then Catervas stops for some seconds and starts again, and the page loads the new version. The second folder is beside your `Catervas` folder. Catervas deletes it at the end. Agents that run at that time continue to run.
 
-Before a new version opens your data, Catervas copies it. The copy holds your workspaces, conversations, saved keys and sign-ins, and it needs free space on your disk. If there is not enough, the update changes nothing and says so.
+Before a new version changes how your data is kept, Catervas copies it. The copy holds your workspaces, conversations, saved keys and sign-ins. An update needs free space on your disk for this copy. If there is not enough, the update says so, and you keep the version that you have.
 
 If the new version cannot be built or does not work on your computer, Catervas goes back to the version that you had, with your data as it was. The dashboard then says why. What the update printed is in the file `logs/update.log` in the folder `.catervas` of your home folder. The copy stays on your computer until the next update replaces it.
 
@@ -166,6 +169,7 @@ Find the last lines that the terminal printed in this table.
 | `Catervas needs Node.js 22 or newer, and this computer has Node.js 20…` | Do [Install Node.js](#install-node-js) again to get version 24. |
 | `Catervas needs pnpm, and could not fetch it…` | Install pnpm from [pnpm.io/installation](https://pnpm.io/installation), then run `scripts/start.sh` again. |
 | `One more step: Catervas needs make and g++.` | Type **y** and press **Enter** to let Catervas install them, or do [Install the build tools](#install-the-build-tools). Then run `scripts/start.sh` again. |
+| `Catervas could not install its parts.` or `Catervas could not build its parts.` | Read the lines above that text for the reason. The full output is in the file that the last line names. Then run `scripts/start.sh` again. |
 | `git: command not found` | Do [Check that Git is there](#check-that-git-is-there). |
 | `scripts/start.sh: No such file or directory` | The terminal is not in the `Catervas` folder. Run `cd Catervas` first. |
 | `Catervas is already running.` | Use the link that it prints after that line. |

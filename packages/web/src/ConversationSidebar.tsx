@@ -5,6 +5,7 @@ import { chooseHistory } from "./conversationSidebarChoice";
 import { conversationGroups, foldRounds, roundOf } from "./conversationMenu";
 import { newChatWith } from "./Menu";
 import { ConversationSideRow } from "./Sidebar";
+import { MessageHitList, useMessageHits } from "./messageSearch";
 import { useCatervas } from "./store";
 import { FIELD, Seal } from "./ui";
 
@@ -15,7 +16,8 @@ import { FIELD, Seal } from "./ui";
  * narrower one there is no room for two columns and the chat, so the conversations stay under the agent's row there.
  *
  * The list is the same as the menu of conversations in the agent's header: the ones the agent is busy in at the top,
- * then the rest by the day they were last written in, the newest 20 until "Show older", and a search box. The rounds
+ * then the rest by the day they were last written in, the newest 20 until "Show older", and a search box, which also
+ * looks inside the messages. The rounds
  * of one run of a loop take one row here, with the earlier rounds folded under it; a search looks through all of them.
  */
 export function ConversationSidebar({ agent, onShown, className = "" }: { agent: AgentView; onShown: () => void; className?: string }) {
@@ -28,6 +30,7 @@ export function ConversationSidebar({ agent, onShown, className = "" }: { agent:
   /** The runs whose earlier rounds the person opened or closed, by the run's id. */
   const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
   const current = selectedSession[agent.id] ?? null;
+  const inside = useMessageHits({ agentId: agent.id }, query);
   const line = (session: SessionView, label?: string) => (
     <ConversationSideRow
       key={session.id}
@@ -101,8 +104,10 @@ export function ConversationSidebar({ agent, onShown, className = "" }: { agent:
       )}
       <div className="side-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {all.length === 0 && <p className="px-2 py-1 text-[12.5px] text-ink-3">No conversations yet.</p>}
-        {all.length > 0 && groups.working.length === 0 && groups.bands.length === 0 && (
-          <p className="px-2 py-1 text-[12.5px] text-ink-3">Nothing matches “{query.trim()}”.</p>
+        {all.length > 0 && groups.working.length === 0 && groups.bands.length === 0 && inside.hits.length === 0 && (
+          <p role="status" className="px-2 py-1 text-[12.5px] text-ink-3">
+            {inside.searching ? "Searching the messages…" : `Nothing matches “${query.trim()}”.`}
+          </p>
         )}
         {groups.working.length > 0 && (
           <section aria-label="Working now">
@@ -123,6 +128,7 @@ export function ConversationSidebar({ agent, onShown, className = "" }: { agent:
             Show older ({groups.older})
           </button>
         )}
+        <MessageHitList hits={inside.hits} words={inside.words} agentName={agent.name} titleOf={(hit) => all.find((each) => each.id === hit.sessionId)?.title ?? null} onOpen={onShown} />
       </div>
     </nav>
   );

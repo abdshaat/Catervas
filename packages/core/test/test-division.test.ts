@@ -12,22 +12,21 @@ const files = fs.readdirSync(path.join(root, "packages")).flatMap((name) => {
 });
 
 describe("the division of the tests over GitHub's computers", () => {
-  it("runs every test file one time, on one computer", () => {
-    expect(files.length).toBeGreaterThan(300);
-    for (const count of [1, 3, 4, 7]) {
+  it("runs every file exactly once, even when each computer reads the list in a different order", () => {
+    for (const count of [1, 3, 4, 7, 8]) {
       const parts = deal(files, count);
       expect(parts).toHaveLength(count);
       expect(parts.flat().sort()).toEqual([...files].sort());
+      expect(deal([...files].reverse(), count)).toEqual(parts);
     }
   });
 
-  it("comes to the same division whatever the order it reads the files in, as each computer divides them itself", () => {
-    expect(deal([...files].reverse(), 4)).toEqual(deal(files, 4));
-  });
-
-  it("starts the slowest file first", () => {
-    const docker = path.join(root, "packages/daemon/test/docker.test.ts");
-    expect(slowestFirst(files).slice(0, 2)).toContain(docker);
-    expect(deal(files, 4).filter((part) => part[0] === docker)).toHaveLength(1);
+  it("starts long files first and sends the two container suites to different computers", () => {
+    const daemon = (name: string) => path.join(root, "packages/daemon/test", name + ".test.ts");
+    const containers = [daemon("docker"), daemon("claude-connectors")];
+    const first = deal(files, 8).map((part) => part[0]);
+    expect(first).toEqual(expect.arrayContaining(containers));
+    const quick = daemon("activity-notes");
+    for (const slow of containers) expect(slowestFirst([quick, slow])).toEqual([slow, quick]);
   });
 });

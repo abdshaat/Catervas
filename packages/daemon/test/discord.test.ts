@@ -11,6 +11,7 @@ import { Vault } from "../src/vault.js";
 let home: string;
 let client: Client;
 let discord: FakeDiscord;
+let docsId: string;
 
 const start = async () =>
   new Client(await startDaemon({ home, port: 0, discord: discord.factory, loadTimeoutMs: 3000 }));
@@ -103,7 +104,7 @@ describe("connecting a Discord bot", () => {
   it("gives every agent its own channel once the bot is in a server", async () => {
     const first = await client.createAgent({ name: "Billing Bot" });
     // Several agents made before the bot is in a server get their channels one at a time.
-    await client.createAgent({ name: "Docs" });
+    docsId = (await client.createAgent({ name: "Docs" })).id;
     for (const name of ["Second", "Third", "Fourth"]) await client.createAgent({ name, start: false });
     discord.enter({ id: "server-1", name: "Home", ownerId: "owner" });
     expect(await confirm("owner")).toMatchObject({ state: "on", ownerId: "owner" });
@@ -158,6 +159,8 @@ describe("talking to an agent from Discord", () => {
     const before = discord.messages("docs").length;
     await discord.say("docs", "stream 12 300");
     await shows("docs", "chunk 12");
+    // Discord can show the last edit before the turn ends. The next message must start its own turn.
+    await client.waitForAgent(docsId, (agent) => agent.activity === "idle");
     const added = discord.messages("docs").slice(before);
     expect(added).toHaveLength(1);
     expect(added[0]!.edits).toBeGreaterThan(0);
@@ -166,7 +169,7 @@ describe("talking to an agent from Discord", () => {
   it("cuts a reply that is too long for one message into several", async () => {
     const before = discord.messages("docs").length;
     const long = Array.from({ length: 700 }, (_, index) => `word${index}`).join(" ");
-    await discord.say("docs", long);
+    expect(await discord.say("docs", long)).toBeNull();
     await shows("docs", "word699");
     const added = discord.texts("docs").slice(before);
     expect(added.length).toBeGreaterThan(1);
@@ -175,30 +178,24 @@ describe("talking to an agent from Discord", () => {
   });
 
   it("shows what was written in the dashboard, so the channel tells the whole story", async () => {
-    const agent = (await client.call<AgentView[]>("GET", "/api/agents")).find(
-      (each) => each.name === "Docs",
-    )!;
-    const session = await client.newSession(agent.id);
-    await client.prompt(agent.id, session.id, "from the dashboard");
+    const session = await client.newSession(docsId);
+    await client.prompt(docsId, session.id, "from the dashboard");
     await shows("docs", "> from the dashboard");
     await shows("docs", "echo: from the dashboard");
 
     // The channel now follows that conversation.
-    const sessions = await client.call<{ id: string }[]>("GET", `/api/agents/${agent.id}/sessions`);
-    const before = (await client.events(agent.id)).length;
+    const sessions = await client.call<{ id: string }[]>("GET", `/api/agents/${docsId}/sessions`);
+    const before = (await client.events(docsId)).length;
     await discord.say("docs", "back in discord");
     await shows("docs", "echo: back in discord");
-    const mine = (await client.events(agent.id)).slice(before);
+    const mine = (await client.events(docsId)).slice(before);
     expect(new Set(mine.map((stored) => stored.sessionId))).toEqual(new Set([session.id]));
     expect(sessions.length).toBeGreaterThan(1);
   });
 
   it("starts a new conversation when asked to", async () => {
-    const agent = (await client.call<AgentView[]>("GET", "/api/agents")).find(
-      (each) => each.name === "Docs",
-    )!;
     const count = async () =>
-      (await client.call<unknown[]>("GET", `/api/agents/${agent.id}/sessions`)).length;
+      (await client.call<unknown[]>("GET", `/api/agents/${docsId}/sessions`)).length;
     const before = await count();
     expect(await discord.command("docs", "new")).toContain("new conversation");
     expect(await count()).toBe(before + 1);
@@ -256,10 +253,8 @@ describe("answering an agent's question from Discord", () => {
     await shows("trusted", "This channel belongs to");
     await discord.say("trusted", "tool");
     await shows("trusted", "tool ran");
-    await sleep(600);
+    await shows("trusted", "-# Used: run ls");
     expect(discord.texts("trusted").join("\n")).not.toContain("asks to use");
-    // With no question to say so, a short line names the tool that was used.
-    expect(discord.texts("trusted").join("\n")).toContain("-# Used: run ls");
   });
 });
 
@@ -334,13 +329,9 @@ describe("texts that are longer than Discord allows", () => {
   });
 
   it("splits a long message written in the dashboard across several messages", async () => {
-    const agent = (await client.call<AgentView[]>("GET", "/api/agents")).find(
-      (each) => each.name === "Docs",
-    )!;
-    const session = await client.newSession(agent.id);
+    const session = await client.newSession(docsId);
     const long = Array.from({ length: 1000 }, (_, index) => `w${index}`).join(" ");
-    expect(long.length).toBeGreaterThan(4000);
-    await client.prompt(agent.id, session.id, long);
+    await client.prompt(docsId, session.id, long);
     await shows("docs", "Written in the dashboard");
     await shows("docs", "w999");
     const quoted = discord
@@ -557,6 +548,25 @@ describe("across a restart of Catervas", () => {
     await discord.say("check the phone page", "after the restart");
     await shows("check the phone page", "echo: after the restart");
     expect(discord.threads("phone-work")).toHaveLength(3);
+  });
+
+  // A computer often has no network yet when Catervas starts. Discord then stayed off until the next start.
+  it("connects by itself when Discord could not be reached while Catervas started", async () => {
+    const status = () => client.call<DiscordStatus>("GET", "/api/discord");
+    await client.daemon.close();
+    discord.refusal = "Discord could not be reached: fetch failed";
+    client = await start();
+    await expect.poll(status).toMatchObject({ state: "connecting", problem: expect.stringContaining("tries again by itself") });
+    discord.refusal = null;
+    await expect.poll(status, { timeout: 4000 }).toMatchObject({ state: "on", ownerName: "Name of owner", problem: null });
+  });
+
+  it("does not try again with a token that Discord refused", async () => {
+    await client.daemon.close();
+    discord.refusal = "Discord did not accept that token.";
+    client = await start();
+    await expect.poll(() => client.call<DiscordStatus>("GET", "/api/discord")).toMatchObject({ state: "off", problem: discord.refusal });
+    discord.refusal = null;
   });
 
   it("stays disconnected after the bot is disconnected", async () => {

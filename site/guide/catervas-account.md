@@ -2,7 +2,7 @@
 
 A Catervas account is optional. You can run agents on this computer without an account. You need an account for access from another browser.
 
-With an account, you see your computers in one place. It also prepares email connections with Catervas's own app, in one press. See **Two ways to connect** in [Connectors and skills](/guide/connectors-and-skills#two-ways-to-connect). Without an account, you connect email with an app of your own, by numbered steps. The same page has the steps.
+With an account, you see your computers in one place, and you can open your dashboard from another device.
 
 Your agents, files and chats stay on your computer in both cases.
 
@@ -31,6 +31,14 @@ If the tab does not open, allow new tabs for Catervas and try again.
 3. Use the same email address and enter the new code.
 
 If you see **Connect your main computer**, open Catervas on the computer that will run your agents. Sign in there with the email address on this page. The **Installation guide** opens in a new tab. The dashboard connects automatically.
+
+If you see **Choose your main computer**, your computer is linked to your account from an earlier version, but it is not your main computer yet:
+
+1. On that computer, open **Settings**, then **Accounts**.
+2. Under **Catervas account**, select **Use this as my main computer**.
+3. Enter the new email code.
+
+If you see **Your main computer is signed out**, open the same place on that computer and select **Sign in**. In both cases the dashboard then connects automatically.
 
 You do not need an installation on the device that you use for remote access. If you installed Catervas there, its sign-in opens the same dashboard in a browser. Your local projects on that device stay separate.
 
@@ -73,7 +81,7 @@ To return to email codes alone, select **Remove passkey** under **Manage passkey
 - If the main computer is offline, wake it and open Catervas. The dashboard will try again.
 - If the dashboard cannot confirm delivery, check the thread before you repeat a message. **Check delivery** asks the main computer for the result.
 - If the browser loses access, sign in again. To remove another browser, open **Devices** or your account page.
-- If an older installation lacks web access, update it and sign in again on the main computer.
+- If an older installation lacks web access, update it. Then select **Use this as my main computer** in its **Settings**, under **Accounts**.
 
 ## Replace a main computer
 
@@ -93,29 +101,14 @@ Other browsers need a new sign-in. If you sign out on the main computer, the acc
 - The name of each computer that you link, and the public half of a key that identifies it.
 - The name, public keys, sign-in and last connection time of each browser that you use for your dashboard.
 - The name of each [phone](/guide/phone) that you add, and the public half of its key.
-- A count of the email connections that use Catervas's app, and the times of their sign-ins.
 
-It keeps no email, no email sign-in, and no name of a workspace or an agent. The private half of the key stays on your computer. Catervas signs each request to catervas.com with it, so a copy of your sign-in is of no use on another computer.
+It keeps no name of a workspace or an agent. The private half of the key stays on your computer. Catervas signs each request to catervas.com with it, so a copy of your sign-in is of no use on another computer.
 
 A computer without an account sends nothing to the account service.
 
 ## Limits
 
-Everybody with an account shares Catervas's own email apps at Microsoft and Google. These limits keep the apps working for all people:
-
-| What | Limit |
-| --- | --- |
-| Main computers per account | 1 |
-| Linked computers for email, including older installations | 3 |
-| Email connections of one account | 10 |
-| New email sign-ins of one account | 10 in 24 hours |
-| Renewals of email sign-ins of one account | 300 in 24 hours |
-| Calls to one Outlook mailbox | 300 a minute and 20,000 in 24 hours |
-| Calls to one Gmail mailbox | 120 a minute and 5,000 in 24 hours |
-
-If an agent reaches a limit of the minute, Catervas waits for the next free place. If it reaches a limit of the day, Catervas stops the call and says when it can continue. Two agents that use the same mailbox share its limit.
-
-An app of your own does not have these limits. Microsoft and Google apply their own limits to it.
+An account has one main computer and at most 3 linked computers, including older installations.
 
 ## Your account page
 
@@ -132,7 +125,7 @@ An app of your own does not have these limits. Microsoft and Google apply their 
 2. Press **Sign out…** beside **Catervas account**.
 3. Confirm.
 
-Catervas tells catervas.com to forget this computer, and it deletes the key from this computer. Email connections that use Catervas's app stop, and your browsers and [phones](/guide/phone) can no longer reach this computer. After you sign in again, open each mailbox under **Personal email** and select **Connect again**. Connections that use an app of your own continue.
+Catervas tells catervas.com to forget this computer, and it deletes the key from this computer. Your browsers and [phones](/guide/phone) can no longer reach this computer.
 
 ## If something is wrong
 

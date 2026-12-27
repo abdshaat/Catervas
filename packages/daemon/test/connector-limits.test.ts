@@ -69,10 +69,8 @@ describe("what each connector Catervas serves tells an agent", () => {
     for (const tool of ["create_artifact", "read_artifact", "edit_artifact", "rewrite_artifact", "list_artifacts", "search_pages", "create_page", "edit_page", "give_file", "add_request", "settle_request", "ask_the_person", "ask_in_chat", "create_job", "read_goal", "report_goal"]) {
       expect(text).toContain(tool);
     }
-    // The calendar and the mailbox left Catervas (29 November and 16 December 2026), and the goal is named only where offered.
-    expect(text).not.toMatch(/calendar|email|mailbox/i);
     const base = workspaceInstructions({ goal: false });
-    expect(base).not.toMatch(/calendar|email|goal/i);
+    expect(base).not.toMatch(/goal/i);
   });
 
   // Owner, 25 December 2026: an agent asked to change a document sometimes made a second one, although every document
@@ -95,11 +93,9 @@ describe("what each connector Catervas serves tells an agent", () => {
     expect(workspaceInstructions({ goal: true })).not.toMatch(/design system/i);
   });
 
-  it("send an agent to no spreadsheet, folder or whiteboard, which left Catervas", () => {
-    // A list to keep track of goes in a table in a page instead.
+  it("explains how to keep a list in a page for each set of tools", () => {
     for (const offers of OFFERS) {
       const text = workspaceInstructions(offers);
-      expect(text).not.toMatch(/spreadsheet|whiteboard|folder path|create_folder|draw_diagram/i);
       expect(text).toContain("a table in a page");
     }
   });

@@ -54,6 +54,9 @@ function openLink(
     };
   }
   const socket = address.kind === "unix" ? net.connect(address.path) : net.connect({ host: address.host, port: address.port });
+  // A small message goes at once. Without this the system holds it back until the other end answered the one before,
+  // which came to 20 to 40 ms for each message to an agent in a container.
+  if (address.kind !== "unix") socket.setNoDelay(true);
   socket.once("connect", handlers.onOpen);
   socket.on("error", handlers.onError);
   socket.on("close", handlers.onClose);

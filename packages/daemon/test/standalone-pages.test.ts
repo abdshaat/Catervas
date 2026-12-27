@@ -6,8 +6,7 @@ import { Client, tempHome } from "./helpers.js";
 /*
  * Every page stands alone (owner, 18 December 2026), so that it exports on its own: a page's text never shows another
  * page. A name an agent writes between double square brackets is plain text, every save drops links and the lines of
- * pages inside, and the "Connected" area and its tool are gone. Links made before were turned into names once at
- * start (standalone-changeover.test.ts).
+ * pages inside. The test in standalone-changeover.test.ts checks the conversion of older links to names.
  */
 
 /** The workspace connector, the way the agent's harness would reach it. */
@@ -135,17 +134,6 @@ describe("a save from the owner's editor", () => {
     // The page inside stays inside: it is an order, not a line of text.
     expect((await item(inner.id)).parentId).toBe(mine.id);
     expect(await markdownOf("Owner's page")).toBe("See Cloud plan, Their page and A gone page.\n\n- Item\n\n↳ Inner");
-  });
-});
-
-describe("the Connected area", () => {
-  it("is gone: its route answers 404, and its tool answers with the removed tool's words", async () => {
-    const page = (await mcp.call("read_page", { page: "Cloud plan" })) as { id: string };
-    await expect(client.call("GET", `/api/items/${page.id}/connections`)).rejects.toMatchObject({ status: 404 });
-    const answer = await mcp.call("read_page_connections", { page: "Cloud plan" });
-    expect(answer.error).toBe(
-      "Links between pages left Catervas, and read_page_connections went with them: every page stands alone. Find a page by name with search_pages or list_items; read_page lists the pages inside a page under its text.",
-    );
   });
 });
 

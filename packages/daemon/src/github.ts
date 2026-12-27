@@ -1,4 +1,4 @@
-import { CatervasError } from "./errors.js";
+import { CatervasError, TooManySignIns } from "./errors.js";
 import { newId } from "./names.js";
 import { stateFrom, type PullRequestState } from "./remote.js";
 import type { Secrets } from "./vault.js";
@@ -48,7 +48,7 @@ export interface GitHubConfig {
   refresh?: () => Promise<unknown>;
   /**
    * True while the sign-in uses Catervas's own GitHub app, which everyone shares. GitHub gives that app 50 sign-in
-   * codes an hour for everyone together, so this copy of Catervas starts only a few (owner, 27 November 2026).
+   * codes an hour for everyone together, so this copy of Catervas asks for only a few (owner, 27 November 2026).
    */
   sharedApp?: () => boolean;
   /**
@@ -66,8 +66,15 @@ export interface GitHubConfig {
   fetch?: typeof fetch;
 }
 
-/** How many GitHub sign-ins this copy of Catervas starts with Catervas's own app, in any hour and in any 24 hours. */
-export const SHARED_GITHUB_SIGN_INS = { perHour: 3, perDay: 5 };
+/**
+ * How many new sign-in codes this copy of Catervas asks GitHub for with Catervas's own app, in any hour and in any 24
+ * hours: enough to connect an account for each of several clients on one day. A cancelled code that is shown again is
+ * not a new one.
+ */
+export const SHARED_GITHUB_SIGN_INS = { perHour: 10, perDay: 20 };
+
+/** A cancelled code is shown again only while the person has at least this long to type it on GitHub. */
+const CODE_TIME_LEFT_MS = 2 * 60_000;
 
 export interface SignInAttempt {
   id: string;
@@ -100,6 +107,43 @@ const ANSWERED_BY = "x-catervas-relay";
 /** How many pages of a hundred repositories are read at most, so that a very large account still answers soon. */
 const REPOSITORY_PAGES = 10;
 
+/** How many pages of lists are asked for at the same moment. GitHub allows an account 100 questions, and likes fewer. */
+const PAGES_AT_ONCE = 10;
+
+/** Asks for some pages at a time, in their order. After one fails, no other is asked for, and the first failure counts. */
+class Pages {
+  private asking = 0;
+  private readonly waiting: (() => void)[] = [];
+  private failed: { error: unknown } | null = null;
+
+  async ask<T>(page: () => Promise<T>): Promise<T> {
+    if (this.asking >= PAGES_AT_ONCE) await new Promise<void>((go) => this.waiting.push(go));
+    else this.asking += 1;
+    try {
+      if (this.failed) throw this.failed.error;
+      return await page();
+    } catch (error) {
+      this.failed ??= { error };
+      throw error;
+    } finally {
+      // The place goes straight to the next one, so that no other can take it between.
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.asking -= 1;
+    }
+  }
+}
+
+/** The work that is under way for this key, or new work. */
+function shared<T>(underway: Map<string, Promise<T>>, key: string, work: () => Promise<T>): Promise<T> {
+  let answer = underway.get(key);
+  if (!answer) {
+    answer = work().finally(() => underway.delete(key));
+    underway.set(key, answer);
+  }
+  return answer;
+}
+
 /** What GitHub said about one repository the person chose. */
 export type RepositoryCheck =
   | { fullName: string; ok: true; private: boolean }
@@ -110,6 +154,17 @@ export interface ListedRepository {
   fullName: string;
   private: boolean;
   reason?: string;
+}
+
+/** A code that GitHub gave, which Catervas asks GitHub about until it is approved, refused or too old. */
+interface SignInCode {
+  attempt: SignInAttempt;
+  /** The workspace or agent that the sign-in was begun for, or null for the card in Settings. */
+  target: string | null;
+  clientId: string;
+  endsAt: number;
+  /** Told, after the next question to GitHub, whether the code is still not approved. */
+  asking: ((unapproved: boolean) => void)[];
 }
 
 /** Why nobody can push to a repository with this account, from what GitHub says about it, or nothing. */
@@ -128,7 +183,10 @@ export interface AccountStore {
 }
 
 export class GitHub {
-  private readonly attempts = new Map<string, SignInAttempt>();
+  /** The sign-ins that a dialog shows, by the name that only that dialog has. */
+  private readonly attempts = new Map<string, SignInCode>();
+  /** Codes whose dialog was cancelled or closed. No dialog can ask about them under their old names. */
+  private spare: SignInCode[] = [];
   /** When each sign-in with Catervas's own app started, in the last 24 hours. */
   private readonly sharedStarts: number[] = [];
   /**
@@ -138,6 +196,12 @@ export class GitHub {
   private readonly renewing = new Map<string, Promise<string | undefined>>();
   /** Until when each account's renewal is not tried again, after a try that changed nothing. */
   private readonly held = new Map<string, number>();
+  /**
+   * The lists that GitHub is asked for now, by account and sign-in: who asks meanwhile waits for the same answer. A
+   * new sign-in asks for itself, so that the refusal of the old one never reaches a person who signed in again.
+   */
+  private readonly listing = new Map<string, Promise<ListedRepository[]>>();
+  private readonly granting = new Map<string, Promise<RepositoryCheck[] | null>>();
 
   constructor(
     private readonly config: GitHubConfig,
@@ -280,30 +344,38 @@ export class GitHub {
   }
 
   /**
-   * Count a sign-in with Catervas's own app, or refuse it when this copy of Catervas has started its share. Everyone
+   * Count a new code from Catervas's own app, or refuse it when this copy of Catervas has had its share. Everyone
    * else who uses Catervas signs in to GitHub with the same app, and GitHub's limit is for all of them together.
    */
   private countSharedStart(): void {
     const now = this.now();
     while (this.sharedStarts.length > 0 && this.sharedStarts[0]! <= now - 24 * 60 * 60_000) this.sharedStarts.shift();
     const lastHour = this.sharedStarts.filter((at) => at > now - 60 * 60_000);
-    const full =
+    const hour =
       lastHour.length >= SHARED_GITHUB_SIGN_INS.perHour
         ? { count: SHARED_GITHUB_SIGN_INS.perHour, span: "hour", from: lastHour[0]! + 60 * 60_000 }
-        : this.sharedStarts.length >= SHARED_GITHUB_SIGN_INS.perDay
-          ? { count: SHARED_GITHUB_SIGN_INS.perDay, span: "24 hours", from: this.sharedStarts[0]! + 24 * 60 * 60_000 }
-          : null;
+        : null;
+    const day =
+      this.sharedStarts.length >= SHARED_GITHUB_SIGN_INS.perDay
+        ? { count: SHARED_GITHUB_SIGN_INS.perDay, span: "24 hours", from: this.sharedStarts[0]! + 24 * 60 * 60_000 }
+        : null;
+    // With both full, the later one is told, so that the person is not refused again at the time given.
+    const full = day && (!hour || day.from >= hour.from) ? day : hour;
     if (full) {
-      throw new CatervasError(
-        429,
-        `Catervas has started ${full.count} GitHub sign-ins in the last ${full.span}, which is its limit, because GitHub allows only a few for everyone who signs in with Catervas's app. You can start another from ${new Date(full.from).toISOString().slice(11, 16)} UTC, or use an app of your own with GitHub under Settings, Your own apps.`,
+      // The dashboard says when, in the person's own time.
+      throw new TooManySignIns(
+        `Catervas started ${full.count} GitHub sign-ins in the last ${full.span}, and that is its limit. GitHub allows only a few for all people who use Catervas's app. To connect now, use an app of your own with GitHub under Settings › Accounts › Your own app.`,
+        full.from,
       );
     }
     this.sharedStarts.push(now);
   }
 
-  /** Begin a sign-in. The returned code is shown to the user; Catervas waits for GitHub in the background. */
-  async begin(): Promise<SignInAttempt> {
+  /**
+   * Begin a sign-in for a workspace or an agent, or for none. The returned code is shown to the user; Catervas waits
+   * for GitHub in the background.
+   */
+  async begin(target: string | null = null): Promise<SignInAttempt> {
     await this.config.refresh?.();
     const clientId = this.clientId();
     if (clientId === null) {
@@ -312,6 +384,8 @@ export class GitHub {
         "GitHub sign-in needs an app of your own with GitHub first. Press Connect GitHub to see the steps.",
       );
     }
+    const again = await this.showAgain(clientId, target);
+    if (again) return again;
     if (this.config.sharedApp?.()) this.countSharedStart();
     const response = await this.post(`${this.config.webUrl}/login/device/code`, {
       client_id: clientId,
@@ -337,28 +411,61 @@ export class GitHub {
       verificationUri: response.verification_uri,
       status: "waiting",
     };
-    this.attempts.set(attempt.id, attempt);
-    void this.wait(attempt, clientId, response.device_code, response.interval ?? 5, response.expires_in ?? 900);
+    const code: SignInCode = { attempt, target, clientId, endsAt: this.now() + (response.expires_in ?? 900) * 1000, asking: [] };
+    this.attempts.set(attempt.id, code);
+    void this.wait(code, response.device_code, response.interval ?? 5, response.expires_in ?? 900);
     return attempt;
+  }
+
+  /**
+   * A code that a person cancelled, for the next dialog of the same target, so that no new one is needed. Never for
+   * another target: the person can still approve the cancelled code on GitHub later, and that account must not reach a
+   * different workspace. It gets a new name, so the dialog that cancelled it can no longer ask about it. GitHub is asked
+   * first, and a code that is already approved is not shown again.
+   */
+  private async showAgain(clientId: string, target: string | null): Promise<SignInAttempt | null> {
+    for (;;) {
+      this.spare = this.spare.filter((code) => code.attempt.status === "waiting");
+      const at = this.spare.findIndex((code) => code.target === target && code.clientId === clientId && code.endsAt - this.now() >= CODE_TIME_LEFT_MS);
+      if (at < 0) return null;
+      // Taken before anything is waited for, so that two dialogs never get the same code.
+      const [code] = this.spare.splice(at, 1);
+      if (await new Promise<boolean>((answer) => code!.asking.push(answer))) {
+        code!.attempt.id = newId("gh");
+        this.attempts.set(code!.attempt.id, code!);
+        return code!.attempt;
+      }
+    }
+  }
+
+  /** The dialog that shows this sign-in was cancelled or closed. The code itself stays good at GitHub. */
+  release(id: string): void {
+    const code = this.attempts.get(id);
+    if (!code) return;
+    this.attempts.delete(id);
+    if (code.attempt.status === "waiting") this.spare.push(code);
   }
 
   attempt(id: string): SignInAttempt {
-    const attempt = this.attempts.get(id);
-    if (!attempt) throw new CatervasError(404, "That sign-in is no longer in progress.");
-    return attempt;
+    const code = this.attempts.get(id);
+    if (!code) throw new CatervasError(404, "That sign-in is no longer in progress.");
+    return code.attempt;
   }
 
   private async wait(
-    attempt: SignInAttempt,
-    clientId: string,
+    code: SignInCode,
     deviceCode: string,
     intervalSeconds: number,
     expiresInSeconds: number,
   ): Promise<void> {
+    const { attempt, clientId } = code;
     const deadline = Date.now() + expiresInSeconds * 1000;
     let interval = intervalSeconds * 1000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, interval));
+      // Only those who asked before this question is sent can learn from its answer.
+      const asking = code.asking.splice(0);
+      const tell = (unapproved: boolean) => asking.forEach((answer) => answer(unapproved));
       const response = await this.post(`${this.config.webUrl}/login/oauth/access_token`, {
         client_id: clientId,
         device_code: deviceCode,
@@ -372,13 +479,20 @@ export class GitHub {
           attempt.status = "failed";
           attempt.error = (error as Error).message;
         }
+        tell(false);
         return;
       }
-      if (response?.error === "authorization_pending") continue;
+      if (response?.error === "authorization_pending") {
+        tell(true);
+        continue;
+      }
       if (response?.error === "slow_down") {
+        // GitHub did not say whether the code is approved, so the next answer decides.
+        code.asking.push(...asking);
         interval += 5000;
         continue;
       }
+      tell(false);
       attempt.status = "failed";
       attempt.error =
         response?.error === "access_denied"
@@ -386,6 +500,7 @@ export class GitHub {
           : "The code expired before it was confirmed. Start again.";
       return;
     }
+    code.asking.splice(0).forEach((answer) => answer(false));
     attempt.status = "failed";
     attempt.error = "The code expired before it was confirmed. Start again.";
   }
@@ -409,29 +524,33 @@ export class GitHub {
   }
 
   /**
-   * The repositories an account can reach, most recently changed first. GitHub hands them out a hundred at a time,
-   * so the pages are read one after another, up to ten of them. A sign-in through Catervas's app lists only what the
+   * The repositories an account can reach, most recently changed first. GitHub hands them out a hundred at a time, and
+   * up to ten of these pages are read. GitHub can take a second for each page, and a person who works for many clients
+   * has many installations of the app, so pages and installations are read beside each other. A sign-in through Catervas's app lists only what the
    * app was given, because the agents reach nothing else. One that nobody can push to says why.
    */
   async repositories(accountId: string): Promise<ListedRepository[]> {
+    return shared(this.listing, `${accountId} ${await this.signedIn(accountId)}`, () => this.readRepositories(accountId));
+  }
+
+  private async readRepositories(accountId: string): Promise<ListedRepository[]> {
     const token = await this.signedIn(accountId);
     const login = this.account(accountId).login;
-    const found: ListedRepository[] = [];
-    for (let page = 1; page <= REPOSITORY_PAGES; page++) {
-      const answer = await this.get(`/user/repos?per_page=100&sort=pushed&page=${page}`, token);
-      this.refuseLostSignIn(answer.status);
-      const repos = answer.body;
-      if (!Array.isArray(repos)) {
-        const said = typeof repos?.message === "string" ? ` GitHub said: ${repos.message}` : "";
-        throw new CatervasError(502, `GitHub did not list the repositories.${said}`);
-      }
-      for (const repo of repos) {
-        const reason = refusalOf(repo, login);
-        found.push({ fullName: String(repo.full_name), private: repo.private === true, ...(reason && { reason }) });
-      }
-      if (repos.length < 100) break;
-    }
-    const granted = await this.grantedRepositories(accountId);
+    const granting = this.grantedRepositories(accountId);
+    // When both lists fail, the person reads what is wrong with the first one.
+    granting.catch(() => {});
+    const repos = await this.everyPage("/user/repos?per_page=100&sort=pushed", token, REPOSITORY_PAGES, new Pages(), (answer) => {
+      if (Array.isArray(answer.body)) return answer.body;
+      const said = typeof answer.body?.message === "string" ? ` GitHub said: ${answer.body.message}` : "";
+      throw new CatervasError(502, `GitHub did not list the repositories.${said}`);
+    });
+    const found = repos.map((repo): ListedRepository => {
+      const reason = refusalOf(repo, login);
+      return { fullName: String(repo.full_name), private: repo.private === true, ...(reason && { reason }) };
+    });
+    const granted = await granting;
+    // The person can remove the account meanwhile.
+    this.account(accountId);
     if (!granted) return found;
     const checks = new Map(granted.map((check) => [check.fullName.toLowerCase(), check]));
     const listed: ListedRepository[] = [];
@@ -452,6 +571,24 @@ export class GitHub {
   }
 
   /**
+   * Every page of one of GitHub's lists, in its order. The first page says how many there are, and the others are
+   * then read beside each other. When it does not say so, they are read one after another until one is not full.
+   */
+  private async everyPage(route: string, token: string, most: number, pages: Pages, read: (answer: { status: number | null; body: any }) => any[]): Promise<any[]> {
+    const page = (number: number) =>
+      pages.ask(async () => {
+        const answer = await this.get(`${route}&page=${number}`, token);
+        this.refuseLostSignIn(answer.status);
+        return { entries: read(answer), last: answer.pages ?? 1 };
+      });
+    const first = await page(1);
+    const others = Array.from({ length: Math.min(first.last, most) - 1 }, (_, at) => page(at + 2));
+    const all = [first, ...(await Promise.all(others))].map((each) => each.entries);
+    while (all.length < most && all.at(-1)!.length === 100) all.push((await page(all.length + 1)).entries);
+    return all.flat();
+  }
+
+  /**
    * Ask GitHub whether the account can work on one repository: see it, and push to it. The answer says why not in
    * words for the person, such as a repository that GitHub does not show to this account.
    */
@@ -466,7 +603,9 @@ export class GitHub {
       if (reason) return { fullName: name, ok: false, reason };
       return { fullName: name, ok: true, private: answer.body.private === true };
     }
-    if (answer.status === 404 || answer.status === 403) {
+    // GitHub also answers 403 when it was asked too often, which says nothing about the repository.
+    const tooOften = answer.status === 403 && /rate limit/i.test(String(answer.body?.message ?? ""));
+    if (answer.status === 404 || (answer.status === 403 && !tooOften)) {
       return {
         fullName,
         ok: false,
@@ -510,26 +649,29 @@ export class GitHub {
 
   /** Only the grants for this app count, even if the user can see other repositories on GitHub. */
   async grantedRepositories(accountId: string): Promise<RepositoryCheck[] | null> {
+    return shared(this.granting, `${accountId} ${await this.signedIn(accountId)}`, () => this.readGranted(accountId));
+  }
+
+  private async readGranted(accountId: string): Promise<RepositoryCheck[] | null> {
     const app = await this.catervasInstallations(accountId);
     if (!app) return null;
-    const checks: RepositoryCheck[] = [];
-    for (const id of app.ids) {
-      for (let page = 1; ; page++) {
-        const answer = await this.get(`/user/installations/${id}/repositories?per_page=100&page=${page}`, app.token);
-        this.refuseLostSignIn(answer.status);
-        const repos = answer.body?.repositories;
-        if (answer.status !== 200 || !Array.isArray(repos)) {
+    const pages = new Pages();
+    const lists = await Promise.all(
+      app.ids.map((id) =>
+        this.everyPage(`/user/installations/${id}/repositories?per_page=100`, app.token, Infinity, pages, (answer) => {
+          const repos = answer.body?.repositories;
+          if (answer.status === 200 && Array.isArray(repos)) return repos;
           throw new CatervasError(502, "GitHub did not list the repositories for Catervas. Try again.");
-        }
-        for (const repo of repos) {
-          const fullName = repo.full_name;
-          if (repo.archived) checks.push({ fullName, ok: false, reason: "GitHub marks this repository as archived." });
-          else if (repo.permissions?.push === true) checks.push({ fullName, ok: true, private: repo.private === true });
-          else if (repo.permissions?.push === false) checks.push({ fullName, ok: false, reason: "This account only has read access." });
-          else checks.push(await this.checkRepository(accountId, fullName));
-        }
-        if (repos.length < 100) break;
-      }
+        }),
+      ),
+    );
+    const checks: RepositoryCheck[] = [];
+    for (const repo of lists.flat()) {
+      const fullName = repo.full_name;
+      if (repo.archived) checks.push({ fullName, ok: false, reason: "GitHub marks this repository as archived." });
+      else if (repo.permissions?.push === true) checks.push({ fullName, ok: true, private: repo.private === true });
+      else if (repo.permissions?.push === false) checks.push({ fullName, ok: false, reason: "This account only has read access." });
+      else checks.push(await this.checkRepository(accountId, fullName));
     }
     return checks;
   }
@@ -587,10 +729,10 @@ export class GitHub {
    * A GET of GitHub's API with an account's sign-in, for the software factory's delivery check. The status is null
    * when the account has no sign-in or GitHub cannot be reached.
    */
-  async apiGet(accountId: string, route: string): Promise<{ status: number | null; body: any }> {
+  async apiGet(accountId: string, route: string, etag?: string): Promise<{ status: number | null; body: any; etag?: string }> {
     const token = await this.token(accountId);
     if (!token) return { status: null, body: null };
-    return this.get(route, token);
+    return this.get(route, token, etag);
   }
 
   /**
@@ -667,19 +809,26 @@ export class GitHub {
     return response;
   }
 
-  /** Ask GitHub, keeping its answer. The status is null when GitHub could not be reached at all. */
-  private async get(route: string, token: string): Promise<{ status: number | null; body: any }> {
+  /**
+   * Ask GitHub, keeping its answer. The status is null when GitHub could not be reached at all, and 304 when the
+   * answer is still the one that came with this `etag`. GitHub does not count such a question against its limit.
+   */
+  private async get(route: string, token: string, etag?: string): Promise<{ status: number | null; body: any; etag?: string; pages?: number }> {
     try {
       const response = await (this.config.fetch ?? fetch)(`${this.config.apiUrl}${route}`, {
         headers: {
           accept: "application/vnd.github+json",
           authorization: `Bearer ${token}`,
           "user-agent": "catervas",
+          ...(etag !== undefined && { "if-none-match": etag }),
         },
         signal: AbortSignal.timeout(15_000),
       });
       const body = await response.json().catch(() => null);
-      return { status: response.status, body };
+      const mark = response.headers.get("etag");
+      // A list in several pages names the address of its last one.
+      const last = /[?&]page=(\d+)[^>]*>; *rel="last"/.exec(response.headers.get("link") ?? "");
+      return { status: response.status, body, ...(mark !== null && { etag: mark }), ...(last && { pages: Number(last[1]) }) };
     } catch {
       return { status: null, body: null };
     }

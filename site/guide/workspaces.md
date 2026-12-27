@@ -6,7 +6,7 @@ A **workspace** keeps the work for one project in a place of its own. It holds t
 
 A workspace can hold several agents that you talk to. For example, on your own computer you can add a Codex agent beside a Claude Code agent and talk to each one in its own chat. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them.
 
-The agents of a workspace share its pages, threads, guides and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connections to services, conversations and folder. The skills that you give to the whole workspace go to every agent in it.
+The agents of a workspace share its pages, threads, guides and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connections to services, conversations and project files. The skills that you give to the whole workspace go to every agent in it.
 
 The agents work independently. An agent can give another agent in the workspace a task. Catervas opens a separate thread for the task and returns the result to the first thread. Each agent sees which threads of the workspace are not settled, so that it does not ask you the same question again.
 
@@ -54,7 +54,7 @@ The job is switched off. It does nothing until you switch it on in **Schedule**.
 
 To connect GitHub and add skills for everything inside the workspace, open **Settings** in the sidebar. Then choose **Shared access**.
 
-Catervas shows one workspace at a time. To move to another workspace, open the switcher and pick it. Then the sidebar and the page change to that workspace. A pink dot on the switcher means that an agent in another workspace waits for you, and the menu shows which one. Agents that belong to no workspace show in the menu as **Agents in no workspace**. Catervas opens on the Home of the workspace that you looked at last.
+Catervas shows one workspace at a time. To move to another workspace, open the switcher and pick it. Then the sidebar and the page change to that workspace. A pink dot on the switcher means that an agent in another workspace waits for you, and the menu shows which one. A grey ring means that work ended in another workspace, and you did not open that workspace yet. The ring goes away when you open it. Each browser keeps its own rings. To get a message while you are in another window, see [Notices](/guide/settings#notices). Agents that belong to no workspace show in the menu as **Agents in no workspace**. Catervas opens on the Home of the workspace that you looked at last.
 
 ## Finding your way: the sidebar
 
@@ -63,7 +63,7 @@ The sidebar on the left holds every place of Catervas. From the top down, it has
 - **The workspace switcher**: the workspace's tile and name, with a down arrow. Its menu lists your workspaces, then **Agents in no workspace** when there are such agents. Then come **New workspace** and **Workspace settings**. When the menu holds more than six entries, it also has a search box.
 - **The button that hides the sidebar**, at the top right of the sidebar. The section "Hiding the sidebar" below describes it.
 - **Search**, with the key hint Ctrl K, which opens the command bar. Beside it, **New thread** (a pen on a square) starts a new conversation with the open agent. When no agent is open, it starts a conversation with the workspace's first agent. When that agent is stopped, **New thread** starts it first.
-- **The places**, always in this order: **Home**, **Waiting on you**, **Settled**, **[Artifacts](/guide/artifacts)** and **Schedule**. **Waiting on you** shows a pink count: the number of unsettled threads in the workspace. **Settled** lists the threads that are finished. [Threads](/guide/threads) explains both. **Schedule** shows the number of jobs.
+- **The places**, always in this order: **Home**, **Waiting on you**, **Settled**, **[Artifacts](/guide/artifacts)** and **Schedule**. **Waiting on you** shows a pink count: the number of things that need you in the workspace. **Settled** lists the threads that are finished. [Threads](/guide/threads) explains both. **Schedule** shows the number of jobs.
 - **Agents**, with a row for each agent of the workspace.
 - **At the foot**: **First steps** while the checklist is on, then **Catervas Skills**, **Settings** and your own row, with your initial, your name and your email.
 
@@ -152,7 +152,11 @@ The command bar searches only the workspace on screen. It lists that workspace's
 
 The command bar lists pages and design systems together, in one section called **Artifacts**. Each one shows the artifacts that it sits inside. **Artifacts** under **Go to** opens the Artifacts place.
 
-In a workspace, the command bar also searches inside the workspace's pages, design systems and threads. It finds the pages and design systems whose text holds the words that you typed, and shows the line that holds them beside each name. It also finds the threads whose title or requests hold the words, and says whether each thread is settled. Choose a page or a thread to open it. The command bar also offers **New page**, which makes a page with the words that you typed as its name, and opens it.
+In a workspace, the command bar also searches inside the workspace's pages, design systems and threads. It finds the pages and design systems whose text holds the words that you typed, and shows the line that holds them beside each name. It also finds the threads whose title or requests hold the words, and says whether each thread is settled.
+
+The command bar also finds words inside the messages of the threads, from the third letter. Each result shows the thread, who wrote the message and the line with the words. Choose it to open the thread at that message. The search in the thread then opens with the same words, so that you can go to the other messages that hold them. The notes that Catervas writes for an agent are not found, and a deleted thread is not found.
+
+Choose a page or a thread to open it. The command bar also offers **New page**, which makes a page with the words that you typed as its name, and opens it. When nothing matches, the command bar says so. Then use the down arrow to choose **New page**, because Enter alone makes nothing.
 
 Use the up and down arrows and Enter to choose. Escape closes the command bar.
 
@@ -201,18 +205,19 @@ Under the box, choices say what you want the agent to do with your words:
 
 At first, Home shows two cards:
 
-- **Waiting on you** shows the first three questions that the workspace's agents wait on, each with its answers. So you can say yes or no without opening the agent. **See all** opens **Waiting on you** in the sidebar, which lists every one.
+- **Waiting on you** shows the first three things that need you, and their number. Questions and approvals come first, each with its answers, so you can say yes or no without opening the agent. Threads that need you and notices from Catervas follow. **See all** opens **Waiting on you** in the sidebar, which lists every one.
 - **Recent** shows the five newest changes in the workspace, newest first: pages by their last change, and conversations by the last message. Each row shows when it changed. Press one to open it. **See all** opens the Artifacts place.
 
-The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. Five more cards are available there:
+The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. You can add six cards.
 
+- **Brief** shows up to three changes in this workspace since midnight in your local time. The newest change appears first. For a thread that settled today, Brief shows the first line of the result if available. Choose **Threads**, **Artifacts** or **All** beside **Today**. This browser remembers the choice for this workspace. Press **Refresh** to read the latest changes. Press a line to open its thread or artifact.
 - **Artifacts** shows the five artifacts that changed most recently, newest change first. A new artifact counts as changed when someone makes it. An old one moves to the top when you or an agent edits it. Each row shows its kind and when it was made or changed. A page shows its own emoji when it has one. Press one to open it. **Open all** opens the Artifacts place, with every artifact of the workspace. [Artifacts](/guide/artifacts) describes this place.
 - **Coming up on the schedule** lists the workspace's jobs, soonest wake-up first, with how each last run went. Press one to open it in **Schedule**. The section "Schedule" below describes this place.
 - **Agents** lists every agent in the workspace with what it does now, and **See all** opens the full list of agents. A workspace can have more than four agents. Then a thin bar above the list shows how many agents are in each state: waiting for you, working, ready or stopped.
 - **Shared access** summarises the GitHub account and skills that the workspace shares. **Manage** opens the full controls.
 - **Pinned** keeps what you open often. To add an artifact, choose **Pin to Home** in its **⋯** menu, or ask an agent to pin it. To add a link to any website, press **Pin a link**. To remove a pin, point at it and press its pin mark. The workspace keeps the pinned artifacts, so every browser shows them. This browser keeps the links. If the **Pinned** card is off, Catervas puts it on Home when you or an agent pins an artifact.
 
-Your choice holds for every workspace and stays after Catervas restarts.
+This browser remembers which cards you chose for all workspaces after Catervas restarts.
 
 The **Home** page gives the same kind of overview for everything at once. Anything that needs you appears at the top, such as a question that an agent waits on. Beside the list of agents, Home shows a **Schedule** of every job across the workspaces, soonest first, with each workspace on one line. Home also shows the newest conversations. When you press a job there, it opens in its workspace's **Schedule**.
 
@@ -245,7 +250,7 @@ You cannot move an existing agent into a workspace, take it out of one or move i
 | GitHub account, and the name on its commits | Its own account if it has one, otherwise the workspace's |
 | Connections to services, such as Notion | Its own only. The agent program keeps them in the agent's own folder |
 | Skills | Its own, plus the workspace's |
-| Project folder, conversations, agent program and its options | The agent's own alone |
+| Project files, conversations, agent program and its options | The agent's own alone |
 | The account behind the agent program | The agent's own choice |
 
 In an agent's Settings, everything that comes from the workspace shows the workspace's name. You change these items in the workspace's own **Settings**, such as **Shared access**.
@@ -262,7 +267,7 @@ At the top of **Schedule**, the **Today** strip shows the day as a line from 00:
 
 Under the strip, the jobs stand in four groups:
 
-- **Needs you**: a job whose run asks you a question, a job whose last run failed, and a job that cannot run. Answer the question where it is. For a failed run, the row says which step failed and why, with **Open the run** and **Run again**.
+- **Needs you**: a job whose run asks you a question, a job whose last run failed or ended without a report from the agent, and a job that cannot run. Answer the question where it is. For a failed run, the row says which step failed and why, with **Open the run** and **Run again**.
 - **Running now**: a job with a run that goes on, with the step it is on, **Watch** to open the run's conversation, and **Stop this run**.
 - **Scheduled**: the other switched-on jobs, the soonest wake-up first.
 - **Switched off**: the jobs that are off. This group is folded until you open it.
@@ -345,11 +350,11 @@ A job cannot start when an email arrives. Catervas switched off each job that di
 
 A job can run a piece of code at a set time, as a cron job does on a server. Catervas runs the code by itself. It does not start the agent, open a conversation or call an AI model. As a result, a job of code steps runs even when your model credit is gone.
 
-The easiest way to make one is to ask an agent in a chat. For example: "Every 15 minutes, check the prices on our shop page and write any change to prices.csv." The agent writes the code into a file in its project folder, tries the code once, and makes the job. A job that you ask an agent for is switched on at once.
+The easiest way to make one is to ask an agent in a chat. For example: "Every 15 minutes, check the prices on our shop page and write any change to prices.csv." The agent writes the code into a file of the project, tries the code once, and makes the job. A job that you ask an agent for is switched on at once.
 
 To add a code step yourself, choose **Run code** under **Add a step**. Then write the code, such as `python3 scripts/backup.py`. Here is how Catervas runs it:
 
-- The code runs with `sh` in the project folder of the agent that runs the job, with that agent's own settings and sign-ins. An agent in a container gets a short-lived container that sees the same folders.
+- The code runs with `sh` on the project files of the agent that runs the job, with that agent's own settings and sign-ins. An agent in a container gets a short-lived container that sees the same files.
 - If the code ends without an error (exit code 0), the run goes on to the next step. Any other exit code ends the run as **Failed**.
 - The code may run for 10 minutes. To change this limit, set **Stop the code after** on the step, up to 240 minutes. When the code runs longer, Catervas stops it, and the run fails.
 - **Runs** keeps the end of what the code printed. A run of code steps has no conversation, so press the run to see the output below it.
@@ -474,7 +479,7 @@ When the work for a client ends, you can give the client everything in the works
 
 If the workspace holds a very large amount of text in its pages and their versions, or more files than one zip file can hold, Catervas does not make the zip file. Then the download fails in your browser. Delete pages and files that the workspace no longer needs, and try again.
 
-Warning: Download the zip file before you close the workspace. Closing deletes the workspace's agents, with their folders, connections, keys and sign-ins, and then the workspace itself. Catervas keeps nothing of it.
+Warning: Download the zip file before you close the workspace. Closing deletes the workspace's agents, with their files, connections, keys and sign-ins, and then the workspace itself. Catervas keeps nothing of it.
 
 ## Deleting a workspace
 

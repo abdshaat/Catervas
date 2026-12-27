@@ -1,3 +1,4 @@
+import { useTitleWaits } from "./titleSave";
 import { useEffect, useRef, useState } from "react";
 import { Download, History } from "lucide-react";
 import { changeSheet, type SheetChanges, type SheetData } from "@catervas/core";
@@ -19,6 +20,7 @@ export function SheetEditor({ id, version }: { id: string; version?: number }) {
   const [history, setHistory] = useState<Version[]>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const titleWaits = useTitleWaits(id);
   const [latest, setLatest] = useState<Snapshot>();
   const [failed, setFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -170,7 +172,7 @@ export function SheetEditor({ id, version }: { id: string; version?: number }) {
       {data && (
         <>
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
-            <span role="status">{failed ? "Not saved" : busy ? "Saving…" : "Saved"}</span>
+            <span role="status">{failed ? "Not saved" : busy ? "Saving…" : titleWaits ? "Not saved yet" : "Saved"}</span>
             <Button
               dense
               icon={<History size={14} />}

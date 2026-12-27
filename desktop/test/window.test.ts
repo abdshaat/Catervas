@@ -73,8 +73,8 @@ describe("links that leave the window", () => {
   it("name the ports that the browser comes back to", () => {
     expect(localPorts(new URL("http://localhost:21080/shop"))).toEqual([21080]);
     expect(localPorts(new URL(`https://claude.com/cai/oauth/authorize?redirect_uri=${encodeURIComponent("http://localhost:36635/callback")}`))).toEqual([36635]);
-    // Gmail and Outlook come back through catervas.com to a port that is made for that one sign-in.
-    expect(localPorts(new URL(`https://auth.catervas.com/start?return=${encodeURIComponent("http://127.0.0.1:40123/api/oauth/callback")}`))).toEqual([40123]);
+    // A Catervas account comes back from catervas.com to the port of Catervas.
+    expect(localPorts(new URL(`https://accounts.catervas.com/link?return=${encodeURIComponent("http://127.0.0.1:40123/api/oauth/callback")}`))).toEqual([40123]);
     expect(localPorts(new URL("https://example.com/?redirect_uri=https://example.com/back"))).toEqual([]);
     expect(localPorts(new URL("http://localhost:80/"))).toEqual([]);
   });
@@ -130,7 +130,7 @@ it("lets only the dashboard use the microphone and copy text, and refuses the re
 
 it("says each moment of the start in few words, with a button only when something stands in the way", () => {
   expect(shown({ at: "copy", host: "Ubuntu", part: 0.4 })).toMatchObject({ title: "Getting Catervas ready", text: "Copying Catervas to Ubuntu…", buttons: [], stuck: false });
-  expect(shown({ at: "backup" })).toMatchObject({ title: "Updating Catervas", bar: null });
+  expect(shown({ at: "backup" })).toMatchObject({ title: "Updating Catervas", text: "Catervas prepares your data for the new version. This can take a minute.", bar: null });
   expect(shown({ at: "update" })).toMatchObject({ title: "Updating Catervas", bar: null });
   const problem = shown({ at: "problem", title: "T", text: "Why", help: "install-wsl" });
   expect(problem.buttons.map((button) => button.id)).toEqual(["install-wsl", "quit"]);

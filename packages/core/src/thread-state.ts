@@ -53,7 +53,9 @@ export type ThreadReason = "needs-you" | "working" | "merge" | "idle";
 
 export type ThreadState =
   | { settled: true }
-  | { settled: false; reason: ThreadReason; detail: string | null };
+  /** `goOn`: a restart cut the thread's work short, and the person can press Go on to let the agent continue. */
+  /** `failed`: nothing goes on, and the last reply ended with a problem, so the person has to look at it. */
+  | { settled: false; reason: ThreadReason; detail: string | null; goOn?: true; failed?: true };
 
 /** What the state of a thread is made from. */
 export interface ThreadFacts {
@@ -64,6 +66,8 @@ export interface ThreadFacts {
   asking: boolean;
   /** A reply goes on in the thread. */
   busy: boolean;
+  /** Work of the thread broke off when Catervas was closed, and nothing took it up again since. */
+  stoppedByRestart?: boolean;
   /** The reply ended but waits on something it started, such as a command or a helper in the background. */
   waitsOnStarted: boolean;
   /** A helper agent (a sub-thread) of this thread still works. */
@@ -94,9 +98,18 @@ export function requestIsOpen(request: ThreadRequest): boolean {
   return request.state === "open" || request.state === "merge";
 }
 
+/** The words for work that did not end well, as an idle thread's detail says them. */
+export const THREAD_TROUBLES = {
+  agent: "The agent's program stopped with a problem.",
+  stalled: "The agent stopped three times without progress.",
+  error: "The last reply ended in an error.",
+  limit: "The last reply stopped at the model's usage limit.",
+} as const;
+
 /** The state of a thread, from its facts. */
 export function threadState(facts: ThreadFacts): ThreadState {
   if (facts.asking) return { settled: false, reason: "needs-you", detail: null };
+  if (facts.stoppedByRestart && !facts.busy) return { settled: false, reason: "needs-you", detail: "Stopped by a restart.", goOn: true };
   for (const request of facts.requests) {
     const closed = closedWithoutMerge(request);
     if (closed) return { settled: false, reason: "needs-you", detail: `PR ${closed.number} was closed without a merge.` };
@@ -107,18 +120,24 @@ export function threadState(facts: ThreadFacts): ThreadState {
   if (facts.settledByPerson && !facts.requests.some(requestIsOpen)) return { settled: true };
   if (facts.waitsOnStarted || facts.helpersWorking) return { settled: false, reason: "working", detail: null };
   const trouble =
-    facts.agentFailed ? "The agent's program stopped with a problem."
-    : facts.stalled ? "The agent stopped three times without progress."
-    : facts.lastEnd === "error" ? "The last reply ended in an error."
-    : facts.lastEnd === "limit" ? "The last reply stopped at the model's usage limit."
+    facts.agentFailed ? THREAD_TROUBLES.agent
+    : facts.stalled ? THREAD_TROUBLES.stalled
+    : facts.lastEnd === "error" ? THREAD_TROUBLES.error
+    : facts.lastEnd === "limit" ? THREAD_TROUBLES.limit
     : null;
+  const idle = (detail: string | null): ThreadState => ({
+    settled: false,
+    reason: "idle",
+    detail,
+    ...((facts.stalled || facts.lastEnd === "error" || facts.lastEnd === "limit") && { failed: true as const }),
+  });
   if (facts.requests.length === 0 && facts.beforeThreads && !facts.unhandledMessage) return { settled: true };
-  if (facts.requests.length === 0) return { settled: false, reason: "idle", detail: trouble ?? "No request yet." };
-  if (facts.unhandledMessage) return { settled: false, reason: "idle", detail: trouble ?? "A message has no request yet." };
+  if (facts.requests.length === 0) return idle(trouble ?? "No request yet.");
+  if (facts.unhandledMessage) return idle(trouble ?? "A message has no request yet.");
   const open = facts.requests.filter((request) => request.state === "open");
   if (open.length > 0) {
     const pushedOnly = open.find((request) => request.code && request.pullRequests.length === 0);
-    return { settled: false, reason: "idle", detail: trouble ?? (pushedOnly ? "No pull request found yet." : null) };
+    return idle(trouble ?? (pushedOnly ? "No pull request found yet." : null));
   }
   // A thread can open a pull request after the merge of an earlier one settled its request. The work is then not done.
   // Requests that the person closed leave nothing to wait for.

@@ -61,7 +61,7 @@ import { Button, buttonClass, ConfirmButton, FIELD, ROW, rowTone, useHarnessName
  * Whatever holds a GitHub account and skills: one agent, or a group
  * of agents that share them. The same controls serve both.
  */
-export type Holder = Pick<AgentView, "id" | "skills" | "github"> & {
+export type Holder = Pick<AgentView, "id" | "name" | "skills" | "github"> & {
   /** For an agent: the repositories in its workspace. A group has none. */
   repositories?: string[];
   /** For an agent in a group: the group, and what the agent has from it. */
@@ -463,7 +463,7 @@ export function Settings({
           <Section
             title="Duplicate"
             icon={<Copy size={15} aria-hidden />}
-            hint="Same settings, fresh history, empty project folder."
+            hint="Same settings, fresh history, no project files."
           >
             <Button onClick={() => void store.duplicate(agent.id)}>
               Duplicate {agent.name}
@@ -595,7 +595,12 @@ function TerminalSetup({ agent }: { agent: AgentView }) {
   );
 }
 
-export function GitHubSection({ agent, github, autoStart = false }: { agent: Holder; github: State["github"]; autoStart?: boolean }) {
+export function GitHubSection(props: { agent: Holder; github: State["github"]; autoStart?: boolean }) {
+  // One card for each agent or workspace: a sign-in that was begun for one is never given to another.
+  return <GitHubAccountOf key={props.agent.id} {...props} />;
+}
+
+function GitHubAccountOf({ agent, github, autoStart = false }: { agent: Holder; github: State["github"]; autoStart?: boolean }) {
   const { groups } = useCatervas();
   const [repos, setRepos] = useState<{ fullName: string }[] | null>(null);
   const [cloning, setCloning] = useState(false);
@@ -607,7 +612,7 @@ export function GitHubSection({ agent, github, autoStart = false }: { agent: Hol
   const { panel, begin, chooseAccount } = useGitHubSignIn(account => {
     if (account.id === accountId) setRenewed(count => count + 1);
     else void store.actAs(agent.id, account.id);
-  }, autoStart);
+  }, autoStart, { id: agent.id, words: `${agent.repositories === undefined ? "the workspace" : "the agent"} “${agent.name}”` });
 
   useEffect(() => {
     setRepos(null);
@@ -1840,19 +1845,6 @@ function Details({ agent }: { agent: AgentView }) {
             .join("; "),
     ],
     ["Starts with Catervas", agent.autostart ? "Yes" : "No"],
-    [
-      "Project folder",
-      // A long path breaks only after a slash, never inside a name.
-      <span key="folder" className="font-mono text-[12px]" title={agent.workspacePath}>
-        {agent.workspacePath.split("/").map((part, index) => (
-          <span key={index}>
-            {index > 0 && "/"}
-            {index > 0 && <wbr />}
-            {part}
-          </span>
-        ))}
-      </span>,
-    ],
     ["Made", new Date(agent.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })],
   ];
   return (
@@ -2081,6 +2073,22 @@ function SlackSection({ agent }: { agent: AgentView }) {
         </p>
         {status.problem && <p className="notice px-3 py-2 [overflow-wrap:anywhere]">{status.problem}</p>}
         {status.files === false && <SlackFilesNotice onChecked={setStatus} agentId={agent.id} />}
+        <ConfirmButton
+          confirmLabel="Disconnect Slack"
+          question="You will need both tokens again to reconnect."
+          onConfirm={() => void store.disconnectSlack(agent.id).then((next) => next && setStatus(next))}
+        >
+          Disconnect Slack…
+        </ConfirmButton>
+      </div>
+    );
+  }
+
+  // Slack is away, but the tokens are still there: the form would ask for them again for nothing.
+  if (status.state === "connecting" && status.problem) {
+    return (
+      <div className="space-y-3 text-[13px]">
+        <p role="status" className="notice px-3 py-2 [overflow-wrap:anywhere]">{status.problem}</p>
         <ConfirmButton
           confirmLabel="Disconnect Slack"
           question="You will need both tokens again to reconnect."

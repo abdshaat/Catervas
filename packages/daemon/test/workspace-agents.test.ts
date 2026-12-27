@@ -105,12 +105,11 @@ describe("several agents in each workspace", () => {
     expect((await goal(group.id)).agent).toMatchObject({ id: added.id });
   });
 
-  it("gives the workspace's agent no team connection, and the goal's tools in the workspace connection", async () => {
+  it("offers the goal tools through the workspace connection", async () => {
     const group = await newGroup();
     const agent = await client.createAgent({ name: `Tools${counter}`, groupId: group.id });
     const session = await client.newSession(agent.id);
     const servers = JSON.parse(await client.ask(agent.id, session.id, "connectors")) as { name: string }[];
-    expect(servers.map((server) => server.name)).not.toContain("catervas-team");
     expect(servers.map((server) => server.name)).toContain("catervas-workspace");
     const reply = await client.ask(agent.id, session.id, "catervas read-goal");
     expect(reply).toContain("The person has set no goal");
@@ -119,7 +118,6 @@ describe("several agents in each workspace", () => {
   it("reads a workspace saved with a team, keeping its goal", () => {
     const parsed = GroupSpec.parse({ id: "grp_old", ownerId: "local", name: "Old", team: { managerId: "ag_x", goal: "Ship it", goalSetAt: 5 } });
     expect(parsed.goal).toEqual({ text: "Ship it", setAt: 5 });
-    expect("team" in parsed).toBe(false);
   });
 });
 

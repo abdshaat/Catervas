@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
-import { agentPaths } from "@catervas/core";
+import { agentPaths, type AgentSpec } from "@catervas/core";
 import { DockerRuntime } from "@catervas/runtimes";
 import {
   startDaemon,
@@ -12,6 +12,7 @@ import {
   type GroupView,
   type SignInAttempt,
 } from "../src/index.js";
+import { Vault } from "../src/vault.js";
 import { FakeGitHub } from "./fakes.js";
 import { Client, boot, reply, sleep, tempHome, turnsEnded } from "./helpers.js";
 
@@ -38,6 +39,13 @@ function containers(): string[] {
   return execFileSync("docker", ["ps", "-a", "--format", "{{.Names}}"]).toString().split("\n");
 }
 
+/** A stop is answered once the agent's programs ended. Docker takes the container and its network away a moment later. */
+async function gone(agentId: string): Promise<void> {
+  const left = () =>
+    [["ps", "-a", "--format", "{{.Names}}"], ["network", "ls", "--format", "{{.Name}}"]].flatMap((args) => execFileSync("docker", args).toString().split("\n"));
+  await vi.waitFor(() => expect(left()).not.toContain(`catervas-${agentId}`), { timeout: 60_000, interval: 200 });
+}
+
 describe.skipIf(!hasDocker)("agents in containers", () => {
   beforeAll(async () => {
     home = tempHome();
@@ -49,7 +57,9 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
   // test used to be kept until the whole file ended, so two full runs side by side ran out of networks at the
   // eighth test: "network catervas-ag_… not found". So each test's agents are deleted as soon as it ends.
   afterEach(async () => {
+    const made = await client.call<AgentView[]>("GET", "/api/agents");
     await client.destroyAll();
+    for (const agent of made) if (agent.runtime.type === "docker") await gone(agent.id);
   }, 120_000);
 
   afterAll(async () => {
@@ -75,7 +85,7 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     );
   }, 600_000);
 
-  it("cannot see another agent's files or this machine's files at all", async () => {
+  it("cannot see the host files, the vault or another agent's files or secrets", async () => {
     const first = await inContainer();
     const second = await inContainer();
     await ask(first.id, "write private.txt for-first-only");
@@ -87,6 +97,25 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     expect(await ask(second.id, `exists ${firstFile}`)).toBe("no");
     expect(await ask(second.id, `exists ${home}`)).toBe("no");
     expect(await ask(second.id, "read private.txt")).toBe("(missing)");
+
+    const vault = new Vault(path.join(home, "vault.enc"), path.join(home, "vault.key"));
+    const firstSecret = vault.get(`agent/${first.id}/proxy-secret`)!;
+    const secondSecret = vault.get(`agent/${second.id}/proxy-secret`)!;
+    expect(firstSecret).toBeTruthy();
+
+    // The agent does have its own secret, so the search below is able to find one.
+    expect(await ask(first.id, "env CATERVAS_AGENT_SECRET")).toBe(firstSecret);
+    const searchFor = (secret: string) =>
+      ask(second.id, `sh cat /proc/*/environ 2>/dev/null | tr '\\0' '\\n' | grep -c ${secret} || true`);
+    expect(Number(await searchFor(secondSecret))).toBeGreaterThan(0);
+    expect(Number(await searchFor(firstSecret))).toBe(0);
+
+    for (const file of ["vault.enc", "vault.key"]) {
+      expect(await ask(second.id, `exists ${path.join(home, file)}`)).toBe("no");
+    }
+    expect(await ask(second.id, `exists ${agentPaths(first.id, home).root}`)).toBe("no");
+    expect(await ask(second.id, "env HOME")).toBe("/home/agent");
+
     // A local agent, by contrast, could have seen it.
     const local = await client.createAgent();
     expect(await ask(local.id, `exists ${firstFile}`)).toBe("yes");
@@ -115,8 +144,10 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     expect(containers()).toContain(`catervas-${agent.id}`);
 
     await client.call("POST", `/api/agents/${agent.id}/stop`);
-    expect(containers()).not.toContain(`catervas-${agent.id}`);
+    // None of its programs is left, though Docker can still take the container away.
+    expect(spawnSync("docker", ["top", `catervas-${agent.id}`], { encoding: "utf8" }).stdout).not.toContain("runner.cjs");
 
+    // A start at once waits until its ports and its network are free.
     await client.call("POST", `/api/agents/${agent.id}/start`);
     expect(await ask(agent.id, "read keep.txt")).toBe("still-here");
   }, 600_000);
@@ -225,6 +256,30 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
     expect(await page.text()).toBe("served by container-web");
   }, 600_000);
 
+  it("show the same ports as a look with lsof in the container", async () => {
+    const agent = await inContainer();
+    const name = `catervas-${agent.id}`;
+    const published = execFileSync("docker", ["port", name]).toString().split("\n").map((line) => Number.parseInt(line, 10)).filter((port) => port > 0 && port !== 7700);
+    const start = Math.min(...published);
+    const spec = { ...agent, ports: { start, count: published.length } } as unknown as AgentSpec;
+    const files = new DockerRuntime({ catervasHome: home });
+    const lsof = new DockerRuntime({ catervasHome: home, files: { proc: "/nowhere", cgroups: "/nowhere" } });
+    const listen = (port: number, address: string, user: string[] = []) =>
+      execFileSync("docker", ["exec", "-d", ...user, name, "node", "-e", `require("net").createServer().listen(${port}, "${address}"); setTimeout(() => process.exit(), 4000)`]);
+    listen(start + 1, "0.0.0.0");
+    listen(start + 2, "127.0.0.1");
+    listen(start + 3, "::1");
+    listen(start + 4, "0.0.0.0", ["-u", "root"]);
+    await sleep(1500);
+    const seen = await lsof.listeningPorts(spec);
+    expect(seen).toEqual(expect.arrayContaining([start + 1, start + 2]));
+    expect(seen).not.toContain(start + 4);
+    expect(await files.listeningPorts(spec)).toEqual(seen);
+    await sleep(4000);
+    expect(await lsof.listeningPorts(spec)).toEqual([]);
+    expect(await files.listeningPorts(spec)).toEqual([]);
+  }, 600_000);
+
   it("have a terminal inside the container", async () => {
     const agent = await inContainer();
     const socket = new WebSocket(
@@ -247,7 +302,7 @@ describe.skipIf(!hasDocker)("agents in containers", () => {
   it("leave nothing behind when deleted", async () => {
     const agent = await inContainer();
     await client.call("DELETE", `/api/agents/${agent.id}`);
-    expect(containers()).not.toContain(`catervas-${agent.id}`);
+    await gone(agent.id);
     expect(fs.existsSync(agentPaths(agent.id, home).root)).toBe(false);
     expect((await client.call<AgentView[]>("GET", "/api/agents")).some((a) => a.id === agent.id)).toBe(false);
   }, 600_000);
@@ -277,7 +332,9 @@ describe.skipIf(!hasDocker)("an agent in a container reaching Catervas", () => {
   }, 600_000);
 
   afterAll(async () => {
+    const made = await reach.call<AgentView[]>("GET", "/api/agents");
     await reach.destroyAll();
+    for (const agent of made) await gone(agent.id);
     await reach.daemon.close();
     await github.stop();
     fs.rmSync(reachHome, { recursive: true, force: true });

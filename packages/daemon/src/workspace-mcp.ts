@@ -1,5 +1,4 @@
 import type { SkillInfo } from "./library.js";
-import { mailTool } from "./mail-provider.js";
 import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool, type HandedOver } from "./thread-tools.js";
 import type { Threads } from "./threads.js";
 import type { RouteTable } from "./routes.js";
@@ -52,7 +51,7 @@ export function workspaceInstructions(offers: WorkspaceOffers): string {
     "",
     "Which tools for which request:",
     // The artifact tools come first (plan "Artifacts", 19 December 2026); the older page tools still work.
-    "- A doc, a report, notes, a plan or a summary: a document artifact. Make it with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change it with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
+    "- Documents: make one with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change one with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
     // Agent-facing text goes to the Context center (owner, 20 December 2026), not to the artifacts.
     "- Text for agents, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from: a guide of the Context center, never an artifact. See them with list_guides, make one with create_guide, move one with move_guide. read_artifact and edit_artifact read and change a guide by its id.",
     // Where the Context center is offered, a lesson about the code goes there and add_knowledge keeps the workspace's
@@ -98,7 +97,6 @@ const pageRef = {
 const emoji = { type: "string", description: "One emoji, such as 📘. Empty to remove it." };
 /** What an agent can do with its workspace's pages, and the tools of the conversation with the person. */
 const BASE_TOOLS = [
-  mailTool,
   {
     name: "give_file",
     description:
@@ -198,7 +196,7 @@ const BASE_TOOLS = [
   {
     name: "create_page",
     description:
-      "Make a new page, for anything the person will read or keep, such as a doc, a report, notes, a plan or a summary, rather than a file in your project folder or another service. Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions. A page can hold other pages inside it, up to 20 deep, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you. Same as create_artifact; this older tool still works.",
+      "Make a new page in the workspace, rather than a file in your project folder or another service. Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions. A page can hold other pages inside it, up to 20 deep, as in Notion: put a page that belongs with another inside it with \"inside\". Without \"inside\" it is at the top level of the workspace. Give it an emoji so that the person finds it at a glance. In its Markdown, name another page in plain words, as every page stands alone and exports on its own, and write a formula as LaTeX between single dollar signs, such as $E = mc^2$; write \\$ for a dollar sign that must never start a formula. Write a checklist, which the person ticks off on the page, as lines such as \"- [ ] Send the invoice\", and \"- [x] Send the invoice\" for an item already done. Do not put open questions or decisions for the person in a page: ask each one with ask_the_person, so that it waits for them on Waiting on you. Same as create_artifact; this older tool still works.",
     inputSchema: {
       type: "object",
       properties: {
@@ -544,9 +542,10 @@ export const EMAIL_LEFT_TOOLS = [
   "list_domain_aliases",
   "list_domain_emails",
   "read_domain_email",
+  "personal_mail",
 ];
 const EMAIL_LEFT =
-  "Email left Catervas, and its tools went with it: Catervas agents do not read, write or send email, because Catervas is a software factory. Tell the person that this task needs email, and do the rest of the work without it.";
+  "Email left Catervas, and its tools went with it: Catervas has no email connection of its own. If a connector of your own program reaches a mailbox, use that one. If not, tell the person that this task needs such a connector, and do the rest of the work without it.";
 /** Visibility's tools, which left Catervas with it (owner, 13 December 2026). A job or a skill may still name one. */
 const VISIBILITY_LEFT_TOOLS = [
   "read_visibility",
@@ -579,10 +578,6 @@ const DESIGNS_LEFT =
 const SHEETS_LEFT_TOOLS = ["create_spreadsheet", "read_table", "add_records", "update_records", "delete_records", "add_field", "change_field", "add_table"];
 const SHEETS_LEFT =
   "Spreadsheets left Catervas in their old form. Use create_artifact with kind sheet, read_artifact and edit_artifact. For a short example, use a table in a page with create_page and edit_page.";
-/** The tools of folders, which left Catervas with spreadsheets, the only things that went in them. */
-const FOLDERS_LEFT_TOOLS = ["list_folders", "create_folder", "rename_folder", "move_folder", "delete_folder", "move_item"];
-const FOLDERS_LEFT =
-  'Folders left Catervas, and their tools went with them. Pages sit inside other pages instead: make a page inside another with create_page and "inside", move one with move_page, and see them all with list_items.';
 /**
  * The tools of the whiteboard connection, which left Catervas with whiteboards. That connection is gone, so these
  * names are answered here, where an agent that still reaches for one looks next.
@@ -669,14 +664,12 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
     .concat(VISIBILITY_LEFT_TOOLS.map((old): [string, string] => [old, VISIBILITY_LEFT]))
     .concat(DESIGNS_LEFT_TOOLS.map((old): [string, string] => [old, DESIGNS_LEFT]))
     .concat(SHEETS_LEFT_TOOLS.map((old): [string, string] => [old, SHEETS_LEFT]))
-    .concat(FOLDERS_LEFT_TOOLS.map((old): [string, string] => [old, FOLDERS_LEFT]))
     .concat(WHITEBOARDS_LEFT_TOOLS.map((old): [string, string] => [old, WHITEBOARDS_LEFT]))
     .concat([["read_page_connections", CONNECTIONS_LEFT], ["ask_to_sign_in", CONNECTORS_LEFT]])
 );
 
 /** Who is asking: an agent, in the workspace it belongs to. */
 export interface WorkspaceCaller {
-  personalMail?: (args: Record<string, unknown>) => Promise<unknown>;
   groupId: string;
   agentId: string;
   agentName: string;
@@ -761,7 +754,7 @@ export type ShownItem = Omit<ItemChange, "made" | "versionBefore">;
 
 /**
  * The tools that make or change one page, and so show it in the chat once they succeed.
- * Reading tools and deleting are left out: there is nothing new to open. The artifact tools are among them, and show
+ * Reading tools and deleting are left out: there is nothing new to open. A guide shows none (`showChange`). The artifact tools are among them, and show
  * a card for a document only: the chat's card cannot show a design system yet, so a design system changed with them
  * shows none, as with write_design_system.
  */
@@ -798,7 +791,8 @@ function changesItem(name: string, args: Args): boolean {
 /**
  * After a tool that made or changed an item succeeded, show that item in the conversation the call came from. The
  * item is the one the answer names, or else the one the call named. Nothing is shown when neither is found, and a
- * failure here never fails the tool, whose work is done.
+ * failure here never fails the tool, whose work is done. A guide of the Context center is a page for agents, so a change
+ * to one shows nothing to the person: they find it in the Context center (owner, 25 December 2026).
  */
 function showChange(
   items: WorkspaceItems,
@@ -819,6 +813,7 @@ function showChange(
     const named = [answered, args.item, args.page, args.artifact].find((each): each is string => typeof each === "string" && each !== "");
     if (named === undefined) return;
     const record = kind === "sheet" ? items.resolveArtifact(caller.groupId, named) : items.resolve(caller.groupId, named);
+    if (items.isGuide(record.id)) return;
     // The version the page had before the call is named only when the call made a new one after it.
     const after = before?.id === record.id ? items.pageVersionOf(caller.groupId, record.id) : null;
     const versionBefore = before && after && after.version > before.version ? before.version : undefined;
@@ -1028,9 +1023,6 @@ async function callTool(
       return listed;
     }
     case "create_page": {
-      if (args.folder !== undefined && args.folder !== null && args.folder !== "") {
-        throw new CatervasError(400, 'Catervas has no folders. Leave out "folder": make the page at the top level, or inside another page with "inside".');
-      }
       const inside = text(args, "inside", true);
       const parent = inside === undefined || inside.trim() === "" ? null : items.resolve(groupId, inside, "page");
       const created = items.createPage(groupId, text(args, "name")!, agentName, text(args, "markdown", true) ?? "", parent?.id ?? null, args.emoji ?? null);
@@ -1354,12 +1346,11 @@ export async function registerWorkspaceMcp(
     name: WORKSPACE_CONNECTOR,
     title: "Catervas workspace pages, threads and jobs",
     instructions: workspaceInstructions(offers),
-    tools: (caller) => caller.personalMail && !caller.inRun ? workspaceTools(offers) : workspaceTools(offers).filter((tool) => tool !== mailTool),
+    tools: () => workspaceTools(offers),
     removed: REMOVED_TOOLS,
     authorise,
-    waits: new Set([mailTool.name, ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job"]),
+    waits: new Set([ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job"]),
     call: async (caller, name, args) => {
-      if (name === mailTool.name && caller.personalMail && !caller.inRun) return caller.personalMail(args);
       // A section, an outline or an older version is not a receipt for the current guide.
       if (caller.guideReads && !caller.inRun && (changesItem(name, args) ||
           /^(delete_|create_|update_|write_|comment_|save_|move_|rename_|propose_|report_|hand_to_agent|settle_request)/.test(name))) {

@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import type { IncomingFile, OutgoingFile } from "./bridge-files.js";
+import { reachAgainAfter } from "./bridge-retry.js";
 import type { RelayMessage } from "./relay.js";
 
 /**
@@ -30,13 +31,18 @@ export interface SlackHandlers {
   message(input: { channelId: string; userId: string; text: string; files: IncomingFile[] }): Promise<string | null>;
   /** A button pressed under one of the bot's messages. */
   button(input: { channelId: string; userId: string; actionId: string }): Promise<string | null>;
+  /** Slack cannot be reached for now, with a reason fit to show, or can again with null. It is tried until it can. */
+  away(reason: string | null): void;
   /** The connection was lost for good, with a reason fit to show. */
   lost(reason: string): void;
 }
 
 export interface SlackSurface {
-  /** Check the tokens and connect. Fails with a reason fit to show when Slack refuses. */
-  start(): Promise<{ botName: string; botUserId: string; teamName: string }>;
+  /**
+   * Check the tokens and connect. Fails with a reason fit to show when Slack refuses. With `patient`, a Slack that
+   * cannot be reached is tried until it can, as when Catervas starts before the computer has a network.
+   */
+  start(patient?: boolean): Promise<{ botName: string; botUserId: string; teamName: string }>;
   /**
    * Whether the app may read and write files, as Slack last said. Looked up again when it may not, so that an
    * app approved again with the new permissions is noticed at once.
@@ -69,6 +75,9 @@ const MEANINGS: Record<string, string> = {
   not_allowed_token_type: "That is the wrong kind of token for this box.",
 };
 
+/** The answers that stay the same however often the call is made, such as a channel that is gone or a removed app. */
+const FOR_GOOD = /^(invalid_|not_|account_|token_|channel_not_found|is_|missing_scope|message_not_found|cant_|edit_window_closed|msg_|no_|restricted_|access_denied|org_login_required)/;
+
 function explain(where: string, code: string): string {
   return `${where}: ${MEANINGS[code] ?? `Slack answered "${code}".`}`;
 }
@@ -98,7 +107,16 @@ export function atSlack(address: string, base: string): boolean {
   return url.protocol === "https:" && /(^|\.)slack(-gov)?\.com$/.test(url.hostname);
 }
 
+/** How often Slack is asked whether the connection still works. */
+const PING_MS = 30_000;
+
+/** The tries that fail before the person reads that Slack is away: a short gap is nothing to read about. */
+const QUIET_TRIES = 3;
+
 export interface SlackApiOptions {
+  /** The wait before each new try, and how often the connection is checked. Tests make them short. */
+  waitMs?: (attempt: number) => number;
+  pingMs?: number;
   /** Where Slack's Web API is. Tests point it at a stand-in. */
   apiBase?: string;
 }
@@ -131,18 +149,28 @@ export function slackSurface(options: SlackApiOptions = {}): SlackSurfaceFactory
       const named = response.headers.get("x-oauth-scopes");
       if (token === botToken && named !== null) scopes = named.split(",").map((each) => each.trim()).filter(Boolean);
       const answer = (await response.json()) as { ok: boolean; error?: string };
-      if (!answer.ok) throw new Error(explain(method, answer.error ?? "unknown_error"));
+      if (!answer.ok) throw Object.assign(new Error(explain(method, answer.error ?? "unknown_error")), FOR_GOOD.test(answer.error ?? "") && { status: 400 });
       return answer;
     }
 
     /** Open the event connection. Resolves once Slack says hello. */
     async function connect(): Promise<void> {
       const { url } = (await call("apps.connections.open", appToken, {})) as { url: string };
+      if (stopped) throw new Error("Slack was disconnected.");
       await new Promise<void>((resolve, reject) => {
-        const ws = new WebSocket(url);
+        const ws = new WebSocket(url, { handshakeTimeout: 15_000 });
         socket = ws;
         let greeted = false;
+        // After the computer slept or changed its network, a connection can look open while nothing comes through it.
+        let heard = true;
+        const check = setInterval(() => {
+          if (!heard) return ws.terminate();
+          heard = false;
+          if (ws.readyState === WebSocket.OPEN) ws.ping();
+        }, options.pingMs ?? PING_MS);
+        ws.on("pong", () => (heard = true));
         ws.on("message", (data) => {
+          heard = true;
           let frame: any;
           try {
             frame = JSON.parse(String(data));
@@ -167,6 +195,7 @@ export function slackSurface(options: SlackApiOptions = {}): SlackSurfaceFactory
           if (!greeted) reject(new Error(`The connection to Slack failed: ${error.message}`));
         });
         ws.on("close", () => {
+          clearInterval(check);
           if (socket === ws) socket = null;
           if (!greeted) reject(new Error("Slack closed the connection before it was ready."));
           else if (!stopped) void reconnect();
@@ -174,18 +203,30 @@ export function slackSurface(options: SlackApiOptions = {}): SlackSurfaceFactory
       });
     }
 
-    async function reconnect(attempt = 0): Promise<void> {
-      if (stopped) return;
-      try {
-        await connect();
-      } catch (error) {
-        if (attempt >= 5) {
-          handlers.lost((error as Error).message);
-          return;
+    /**
+     * Do `reach` until it works. It ends only when Slack refuses for good, such as for a token that was revoked, or
+     * when this app is stopped. It once gave up after 33 seconds, and Slack then stayed off until the next start.
+     */
+    async function untilReached<T>(reach: () => Promise<T>): Promise<T> {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const reached = await reach();
+          if (attempt >= QUIET_TRIES) handlers.away(null);
+          return reached;
+        } catch (error) {
+          if (stopped || (error as { status?: number }).status === 400) throw error;
+          if (attempt + 1 >= QUIET_TRIES) handlers.away((error as Error).message);
+          await new Promise((resolve) => setTimeout(resolve, (options.waitMs ?? reachAgainAfter)(attempt)).unref());
+          if (stopped) throw error;
         }
-        await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
-        return reconnect(attempt + 1);
       }
+    }
+
+    async function reconnect(): Promise<void> {
+      if (stopped) return;
+      await untilReached(connect).catch((error: Error) => {
+        if (!stopped) handlers.lost(error.message);
+      });
     }
 
     const hasFileScopes = () => scopes !== null && SLACK_FILE_SCOPES.every((scope) => scopes!.includes(scope));
@@ -247,12 +288,13 @@ export function slackSurface(options: SlackApiOptions = {}): SlackSurfaceFactory
     }
 
     return {
-      async start() {
-        const who = await call("auth.test", botToken, {}).catch((error: Error) => {
+      async start(patient = false) {
+        const reach = <T>(from: () => Promise<T>) => (patient ? untilReached(from) : from());
+        const who = await reach(() => call("auth.test", botToken, {})).catch((error: Error) => {
           throw new Error(error.message.replace("auth.test", "The bot token"));
         });
         botUserId = String(who.user_id);
-        await connect().catch((error: Error) => {
+        await reach(connect).catch((error: Error) => {
           throw new Error(error.message.replace("apps.connections.open", "The app-level token"));
         });
         return { botName: String(who.user), botUserId, teamName: String(who.team) };

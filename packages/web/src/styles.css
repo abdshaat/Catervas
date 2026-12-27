@@ -499,6 +499,11 @@ summary {
   .stagger > :nth-child(7) { animation-delay: 240ms; }
   .stagger > :nth-child(n + 8) { animation-delay: 280ms; }
 
+  /* The words of the search in a chat (MessageTree.tsx). */
+  ::highlight(chat-search) {
+    background: color-mix(in oklab, var(--color-focus) 35%, transparent);
+  }
+
   /*
    * Messages in a conversation rise into place as they arrive. Each message
    * keeps its place while words stream into it, so this plays once per message.
@@ -856,6 +861,33 @@ summary {
   font-weight: 700;
   letter-spacing: -0.015em;
   color: var(--color-ink);
+}
+/* A title with no name yet shows "Untitled" in its place, out of the way of the cursor. */
+.catervas-page-title {
+  min-height: 1lh;
+}
+h1[data-empty] {
+  position: relative;
+  min-width: 8ch;
+  min-height: 1lh;
+}
+h1[data-empty]::before {
+  content: "Untitled";
+  position: absolute;
+  inset-inline-start: 0;
+  pointer-events: none;
+  color: var(--color-ink-3);
+}
+/* The text typed into a new page before its editor shows, set where the editor will set it. */
+.catervas-new-page-text {
+  padding-inline: 54px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+@media (max-width: 767px) {
+  .catervas-new-page-text {
+    padding-inline: 20px 16px;
+  }
 }
 .catervas-doc .bn-block-content {
   line-height: 1.5;

@@ -25,7 +25,7 @@ In a workspace, Catervas adds a short note for the agent to the first message of
 
 The agent can ask for the same note again later. The chat shows your message as you typed it, without the note. A run of a job or a loop gets a shorter note, with only the project description, the memory and a few lessons of the [Context center](/guide/context-center). The steps of the run stay as you wrote them.
 
-A long conversation opens at its latest messages. To read further back, scroll up. Catervas loads the earlier messages when you reach the top. A **Show earlier messages** button at the top does the same.
+A long conversation opens at its latest messages. To read further back, scroll up. Catervas loads the earlier messages when you reach the top. A **Show earlier messages** button at the top does the same. A very long answer also opens at its latest steps, and shows the steps before them as you scroll up.
 
 You can write your next message while the agent still works. Press Enter as usual. The message then waits above the box and does not go to the agent yet. When the agent finishes its reply, Catervas sends the first waiting message. When the agent finishes with that message, Catervas sends the next one. As a result, the messages arrive one at a time, in the order that you wrote them.
 
@@ -80,7 +80,7 @@ Catervas does not judge a file by its name only. It reads the first bytes of eac
 
 Each attached file shows above the message box as a small chip. The chip shows an icon for the file's kind, the file's name and its size. While the file goes to Catervas, the chip says "Sending…". You can send the message after every file arrives. To remove a file before you send, press the cross on its chip.
 
-When you send, Catervas saves each file inside that agent's own project folder. Catervas also adds a line to your message that tells the agent the file's name, its size and its place. As a result, the agent reads the file. Catervas also tells the agent never to change your file itself. The agent must save any changed version under a new name beside your file.
+When you send, Catervas saves each file with that agent's own project files. Catervas also adds a line to your message that tells the agent the file's name, its size and its place. As a result, the agent reads the file. Catervas also tells the agent never to change your file itself. The agent must save any changed version under a new name beside your file.
 
 Most AI models cannot play a video. For a video, Catervas tells the agent to save still pictures from it and to look at those. The agent does this with **ffmpeg**, a free program for video. If ffmpeg is not on your computer, the agent tells you, and it installs ffmpeg only if you agree. Still pictures have no sound, so the agent possibly does not know what people say in the video.
 
@@ -88,7 +88,7 @@ In the chat, your message shows the same chips under your words. You can send fi
 
 ### Getting a file back from an agent
 
-You can ask an agent in a workspace for a file, or send it a file and ask for a change. The agent then saves the result in its project folder and gives it to you. Under the agent's reply, a card shows the file's icon, its name, its size, a line from the agent about it, and a **Download** button. The agent gives a changed file a new name, such as `budget (edited).xlsx`. The file that you sent stays as it was.
+You can ask an agent in a workspace for a file, or send it a file and ask for a change. The agent then saves the result with its project files and gives it to you. Under the agent's reply, a card shows the file's icon, its name, its size, a line from the agent about it, and a **Download** button. The agent gives a changed file a new name, such as `budget (edited).xlsx`. The file that you sent stays as it was.
 
 When the file is a picture (PNG, JPEG, WebP or GIF), the card also shows the picture above its name. As a result, you see the picture without a download. Click the picture to open it at full size in a new browser tab.
 
@@ -96,11 +96,11 @@ Catervas keeps a copy of the file as it was at the moment that the agent gave it
 
 The card stays in the conversation, so it is still there when you open the conversation again. Anyone who can open the workspace can download the file. The button always saves the file to your computer, where you open it in your own program. Apart from pictures, Catervas never opens a file in the browser.
 
-The agent can give the same kinds of file that you can attach. Each file that it gives can be up to 20 MB, videos too. Catervas asks you nothing when an agent gives a file, because the file only moves from the agent's folder to you inside Catervas. An agent that is in no workspace cannot give files this way. Instead, it tells you in its reply where the file is in its project folder. An agent that started before your copy of Catervas had this feature needs a restart before it can give files.
+The agent can give the same kinds of file that you can attach. Each file that it gives can be up to 20 MB, videos too. Catervas asks you nothing when an agent gives a file, because the file only moves from the agent to you inside Catervas. An agent that is in no workspace cannot give files this way. Instead, it tells you in its reply where the file is in its project folder. An agent that started before your copy of Catervas had this feature needs a restart before it can give files.
 
 ### Opening what the agent made or changed
 
-When an agent makes or changes a page in its workspace, a card under its reply names the page. The card also says whether the agent made the page or changed it. Press **Open** on the card to go directly to the page. Each page shows one time under a reply, however many times the agent changed it in that reply. If somebody deleted the page after that, the card says so and has no button.
+When an agent makes or changes a page in its workspace, a card under its reply names the page. The card also says whether the agent made the page or changed it. Press **Open** on the card to go directly to the page. Each page shows one time under a reply, however many times the agent changed it in that reply. If somebody deleted the page after that, the card says so and has no button. A change to a [guide](/guide/context-center#guides), which is a page for agents, shows no card. You find guides in the Context center.
 
 Catervas adds this card by itself, however the agent made the change. For example, an agent can change a page with a script of its own. Then the card shows in the conversation that the agent replies in at that moment. If the agent replies in no conversation at that moment, no card shows.
 
@@ -108,11 +108,38 @@ You can also ask the agent to show you a page, for example "show me the launch p
 
 When an agent makes or changes a page in Notion through its Notion connection, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
 
+### Reading what the agent changed in a file
+
+Click a step such as `Write index.html` in the chat. It opens and shows the lines that the agent changed in the file:
+
+- A line that the agent added has a green background and the sign `+`.
+- A line that the agent removed has a red background and the sign `-`.
+- A few lines around each change show without a sign, so that you see where the change is.
+
+A long change shows its start first. Press **Show all** below it to see the rest.
+
+Two buttons are beside the name of each file that the agent wrote:
+
+- **Open** shows the file as it is now. A Markdown file shows as formatted text and a picture shows as a picture. Any other text, such as the code of a web page, shows as it is written, and Catervas never runs it.
+- **Download** saves the file to your computer.
+
+Catervas opens only files inside the agent's project folder. The same lines show in an [approval](#approvals), before the agent changes the file. They also show when you click a step in the checkpoints card of [the panel beside the chat](#the-panel-beside-the-chat).
+
+### Finding a message in a long chat
+
+A narrow column of short lines stands at the left edge of the chat, beside the list of threads. Each line is one message: one of yours, or one of the agent's replies. Your lines are a little longer. The line of the message on your screen is darker. The column covers the whole chat, also the messages that are not on the page yet.
+
+Point at a line to see who wrote the message and its first words. Press the line to go to that message. With the keyboard, press **Tab** to reach the column, then move with the arrow keys and press **Enter**. A long chat has more lines than fit, so the column scrolls by itself.
+
+To search the chat, press the search symbol at the top of the column and type. The lines of the messages that hold your words turn blue, and a count shows how many there are. Press **Enter** to go to the next one, and **Shift+Enter** to go to the one before. Press **Escape** to close the search. The search of your browser (**Ctrl+F**) stays as it was, and it reads only the messages on the page.
+
+The column shows for a chat with four messages or more. A screen as narrow as a phone does not show it. A browser that you connect from another device shows lines only for the messages that it has loaded.
+
 ### Finding a conversation
 
 The agent's conversations are in a menu above the chat, so the chat has the whole width of the page. The button at the top left names the open conversation. When no conversation is open, the button says **New conversation**. Press the button to see the list.
 
-On a screen 1024 pixels wide or wider, the open agent's conversations also show in a second sidebar, to the right of the first sidebar. This second sidebar lists the conversations in the same order as the menu, and it has its own search box. Its pen button starts a new conversation. To hide the second sidebar, press the button at its top right. To show it again, press the agent in the first sidebar. On a narrower screen, the first sidebar lists the open agent's five newest conversations under its row. **All conversations** under them shows the rest.
+On a screen 1024 pixels wide or wider, the open agent's conversations also show in a second sidebar, to the right of the first sidebar. This second sidebar lists the conversations in the same order as the menu, and it has its own search box. The search box, in the menu too, finds the titles of the conversations. Under **In messages**, it also lists the conversations with the words inside a message. Press one to open it at that message. Its pen button starts a new conversation. To hide the second sidebar, press the button at its top right. To show it again, press the agent in the first sidebar. On a narrower screen, the first sidebar lists the open agent's five newest conversations under its row. **All conversations** under them shows the rest.
 
 At the top, under **Working now**, are the conversations where the agent is still busy. In these conversations, the agent works on an answer, or waits for you to allow something. Below them are all the others, under **Today**, **Yesterday**, **This week** and **Earlier**. The conversation that you or the agent wrote in most recently comes first. A conversation goes under the day of its last message, not the day that it began. For example, a conversation that you started yesterday and continued today is at the top of **Today**.
 
@@ -236,7 +263,7 @@ A few commands belong to the window of a terminal. Catervas does their work in t
 | `/model`, `/effort` | Change the model or the effort of this thread. On Home, the change is for new threads |
 | `/permissions` | Choose what the agent can do without a question to you. The choice is for all threads of the agent |
 | `/plan` | Make the agent plan first and change nothing. The choice is for all threads of the agent. Words after the command go to the agent as your message |
-| `/status` | Show the model, the mode, the GitHub account and the folder |
+| `/status` | Show the model, the mode and the GitHub account |
 | `/copy` | Copy the last reply. `/copy 2` copies the reply before it |
 | `/export` | Save the thread as a text file |
 | `/help` | Show the keys and these commands |
@@ -279,7 +306,7 @@ When a conversation has content, a panel on the right of the chat shows the prog
 - **Used in this conversation** shows the files that you attached and the connectors that the agent used, with their logos. It also shows how many web searches the agent made, how many web pages it read, and the skills that it used.
 - **Checkpoints**, the card at the bottom, is the timeline of the agent's latest reply.
 
-In the checkpoints card, each row is a step, in plain words. A row shows the logo of the connector that the step used, or a mark for the kind of step. It also shows how many files the step changed, and how long after your message the step finished. Catervas tells a series of steps of the same kind as one step, such as "Read 3 files". A step that did not succeed has the mark **Failed**.
+In the checkpoints card, each row is a step, in plain words. A row shows the logo of the connector that the step used, or a mark for the kind of step. It also shows how many files the step changed, and how long after your message the step finished. Catervas tells a series of steps of the same kind as one step, such as "Read 3 files". A step that did not succeed has the mark **Failed**. Click a step that changed files to see the changed lines.
 
 While the agent works, the last row shows what it does now. When the agent program tells the cost of the reply, the card shows that cost too. Only the last eight steps show. To see all steps, click "earlier steps" above the card.
 
@@ -319,6 +346,8 @@ When an agent wants to do something that needs permission, it stops and asks. Th
 
 **Waiting on you** has the answer buttons, so you do not need to open each agent to answer. While an approval waits, its thread is in the group **Needs you**. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
 
+When an agent asks to change a file, the request in the chat shows the file and [the lines that change](#reading-what-the-agent-changed-in-a-file). Read them before you press **Yes**. When the file exists already and the agent writes all of it again, Catervas compares the new text with the file, so you see only what is different.
+
 Each agent has one of three settings, in its Settings under **Safety**:
 
 | Setting | What happens |
@@ -338,7 +367,7 @@ When an agent needs something from you, it asks on **Waiting on you**. It does n
 Each question waits in the thread that the agent asked it from. On **Waiting on you**, it shows on the thread's card, in the group **Needs you**. It also shows in the chat, under the agent's reply. Below the groups of threads, the page has these sections:
 
 - **Asked in a chat**: a quick question from a conversation that no thread card shows, as a section below tells
-- **Approvals**: an agent or a job step that waits for your yes
+- **Approvals**: an agent or a job step that waits for your yes, where no thread card shows it
 - **Asked of someone else**: in a workspace that several people share, the approvals that wait first for another person
 
 The buttons at the top of the page go to each group and section. Each question has its answer buttons on the page:
@@ -379,7 +408,7 @@ A new agent learns its modes when its first conversation opens. To choose a mode
 | Program | Its modes |
 | --- | --- |
 | Claude Code | **Manual** asks before it makes changes. **Accept edits** changes files and does not ask, but still asks before it runs commands. **Plan** writes a plan and asks you to approve it before it changes anything. **Auto** lets Claude decide what needs a question. **Bypass permissions** never asks. |
-| Codex | **Read-only** asks before it changes a file or uses the internet. **Workspace access** changes files in the project folder and asks for anything outside it. **Auto review** asks only about actions that it thinks are unsafe. **Full access** never asks. |
+| Codex | **Read-only** asks before it changes a file or uses the internet. **Workspace access** changes the project files and asks for anything outside them. **Auto review** asks only about actions that it thinks are unsafe. **Full access** never asks. |
 
 The approvals setting above still applies in addition to the mode. A mode that never asks sends you nothing to answer. As a result, Catervas shows a warning under the message box when you choose such a mode.
 
@@ -397,11 +426,11 @@ Agents do not need Catervas to stay up. A task in progress continues while Cater
 
 ## If your computer restarts, or you restart an agent
 
-A reboot of your computer does stop the agents. When Catervas starts again, it starts every agent that was on before. It also writes in each conversation that was in the middle of a task, to tell the agent to continue. You do not need to write to each agent yourself. The same happens when you press **Restart** on an agent in the middle of a task. When the agent is back, Catervas tells it to continue.
+A reboot of your computer does stop the agents. Catervas does not start by itself after a reboot, unless you switch on [Start with this computer](/guide/settings#start-with-this-computer). When Catervas starts again, it starts every agent that was on before. It also writes in each conversation that was in the middle of a task, to tell the agent to continue. You do not need to write to each agent yourself. The same happens when you press **Restart** on an agent in the middle of a task. When the agent is back, Catervas tells it to continue.
 
 This rule also covers a conversation whose reply ended while the agent still waited for something that it started. Examples are a command that still ran in the background, or a time that the agent set to look again. A restart stops that command or that wait, so Catervas tells the agent what stopped. Then the agent checks what is already done. It does the work again if it is still necessary, and then it continues.
 
-The rule is about who caused the interruption. What you stopped stays stopped. Catervas does not start an agent that you stopped, or continue a reply that you stopped, until you say so. What Catervas interrupted, Catervas starts again by itself.
+The rule is about who caused the interruption. What you stopped stays stopped. Catervas does not start an agent that you stopped, or continue a reply that you stopped, until you say so. What Catervas interrupted, Catervas starts again by itself. If you close Catervas with `scripts/stop.sh` or **Quit Catervas** while an agent works, the agent stays stopped, and [its thread waits for you](/guide/threads#work-that-a-restart-stopped) with a **Go on** button.
 
 Know these three things:
 
@@ -415,6 +444,7 @@ You can keep as many threads open as you want. A thread that nobody uses goes to
 
 - A thread goes to rest about an hour after its last word. If your computer has little free memory, a thread that is quiet for 20 seconds can rest.
 - A thread never rests while the agent works, while it waits for a permission from you, or while something that it started still runs.
+- The first thread after a start of a Claude Code agent does not wait for the agent's own connectors. Catervas remembers what each connector on your computer offers, and asks it again behind the open thread. If a connector has other tools since then, the thread learns them some seconds later. New instructions of a connector reach the threads that you open after that. The same is true for the files and data that a connector gives to read, when it gave none before.
 - Rest closes what a connector keeps open for the thread, such as a browser page. When memory is short, Catervas waits 10 minutes before it closes such a thread. The agent can open the page again.
 - Many messages at the same time can need more memory than your computer has. Then some of them wait for a short time. If there is still too little memory after 30 seconds, Catervas does not send the message and tells you so. Your text stays, so you can send it again when other threads are finished.
 
@@ -436,13 +466,13 @@ A new agent's instructions already ask it to write to you plainly. The agent put
 
 Each time an agent starts, Catervas also tells it that it works inside Catervas. The note tells the agent these items:
 
-- its name and its project folder
+- its name and where its project files are
 - the ports that it can use for a server
 - its workspace and GitHub account
 - that you read its work in the chat, not in a terminal
 - to ask you to add a connection in Catervas, and not to ask for a password
 
-An agent in a workspace also learns that it can make [pages](/guide/artifacts) for you, in the same plain style. You can ask such an agent for a document, a report, notes or a list. By default, it then makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
+An agent in a workspace also learns that it can make [pages](/guide/artifacts) for you, in the same plain style. When you ask such an agent for a document, it makes a page in Catervas. It does not make a file or use another service, unless you ask for that. You do not need to write any of this yourself.
 
 Claude Code gets this note together with its own built-in instructions, so the note does not show in the instructions file. Codex finds the note at the top of its instructions file, between two marker lines. Catervas writes that part again at every start, so a change inside it does not last. Write your own instructions below it.
 
@@ -461,6 +491,10 @@ Every agent has the soul, for every agent program. An agent that already runs ta
 ## The agent program's own options
 
 Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, after the agent opens its first conversation. The keys and plans come from each agent's Model center, so these options hold no key and no account. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
+
+New Claude Code threads start on **Opus 5.6**. New Codex threads start on **GPT-6.3-Astra**. If your account does not offer that model, Catervas keeps the usual choice. Existing threads and jobs that specify a model keep their choices.
+
+New Astra threads use **Persistent** effort when Codex offers it. You can change the effort under the message box. Jobs keep their own effort settings.
 
 **Default (automatic)** lets the program choose a model. For Codex, this choice restores the model that Codex supplied when the thread opened or resumed. For a named model, Catervas asks the program to confirm your choice before each message.
 
@@ -496,5 +530,5 @@ Under **Safety**, in **Approvals**, you choose when the agent must ask you befor
 When you stop or delete an agent, Catervas stops everything that the agent started. This includes programs that still run in the background. Catervas never touches another agent's programs. An agent that you stopped stays stopped, also after Catervas or your computer restarts. The exception is an agent that you set to start with Catervas.
 
 ::: danger Deleting an agent removes its files
-Warning: Push any work that you want to keep to its repository before you delete the agent. Delete removes the agent's whole folder: its settings, connections, skills, conversations and the files in its project folder. The dashboard reminds you before you confirm.
+Warning: Push any work that you want to keep to its repository before you delete the agent. Delete removes the agent's whole folder: its settings, connections, skills, conversations and project files. The dashboard reminds you before you confirm.
 :::

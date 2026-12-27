@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { itemHits, matchesQuery, type ItemSection } from "./itemSearch";
 import { PageMark } from "./PageMark";
 import { WorkspaceMark } from "./Rail";
+import { hitLine, hitsToList, useMessageHits } from "./messageSearch";
 import { store, useCatervas } from "./store";
 import { setThemeChoice, useThemeChoice } from "./theme";
 import { Seal, StatusDot, statusOf } from "./ui";
-import { artifactsOf, guidesOf } from "./workspaceItems";
+import { artifactsOf } from "./workspaceItems";
 import { openDirectory } from "./Directory";
 import { ArtifactsSymbol, DesignSystemSymbol, HomeSymbol, LibrarySymbol, WaitingSymbol } from "./placeSymbols";
 import { commandRank, commandScope, newThingTitle, PAGE_TEXT_MIN_LETTERS, pagesFoundInside } from "./commandActions";
@@ -32,11 +33,15 @@ interface Entry {
 
 const SECTIONS: Entry["section"][] = ["Agents", "Go to", "Workspaces", "Artifacts", "Threads", "Actions"];
 
+/** How long a closed bar keeps its list: a little longer than its way out in styles.css. */
+const LEAVE_MS = 200;
+
 /** The command bar: type to go to any screen, agent, workspace or page, or to start and stop agents. */
 export function CommandBar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  /** The entry chosen with the arrows or the pointer, or null while the first one stands ready. */
+  const [active, setActive] = useState<number | null>(null);
   const state = useCatervas();
   const theme = useThemeChoice();
   // What the bar searches: only the workspace on screen, or only the agents in no workspace (owner, 20 December 2026).
@@ -69,18 +74,32 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
     };
   }, [open, query, here]);
 
+  // And the threads whose messages hold them.
+  const inside = useMessageHits(open && here !== null ? { groupId: here } : null, query);
+
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
     if (open && !element.open) {
       setQuery("");
-      setActive(0);
+      setActive(null);
       element.showModal();
     } else if (!open && element.open) element.close();
   }, [open]);
 
+  // A closed bar lists nothing. A workspace can hold thousands of entries, and each change in Catervas worked them all
+  // out again for a bar nobody saw. The list stays until the bar has faded out, so that it does not shrink on its way.
+  const [gone, setGone] = useState(!open);
+  useEffect(() => {
+    if (open) return setGone(false);
+    const timer = setTimeout(() => setGone(true), LEAVE_MS);
+    return () => clearTimeout(timer);
+  }, [open]);
+  const empty = gone && !open;
+
   const entries = useMemo<Entry[]>(() => {
     const list: Entry[] = [];
+    if (empty) return list;
     // Inside a workspace only its own agents and its own artifacts are searched; another workspace's never show.
     const shownAgents = space === null ? state.agents : agentsOn(space, state.agents, state.groups);
     const shownGroups = scope.kind === "all" ? state.groups : state.groups.filter((group) => group.id === here);
@@ -261,15 +280,14 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       return entry !== undefined && matchesQuery(entry, pageHits.words);
     };
     for (const page of pagesFoundInside(pageHits.pages, listedByName)) {
-      const item = (hereGroup ? [...artifactsOf(hereGroup), ...guidesOf(hereGroup)] : []).find((each) => each.id === page.id);
+      const item = (hereGroup ? artifactsOf(hereGroup) : []).find((each) => each.id === page.id);
       // A design system found by the words of its sections says so, and opens its own screen.
       const system = pageHits.pages.find((each) => each.id === page.id)?.kind === "design_system";
       list.push({
         id: `pagetext-${page.id}`,
         label: page.name,
         also: pageHits.words,
-        // A guide of the Context center says so.
-        where: system ? `Design system · “${page.line}”` : item?.kind === "sheet" ? `Sheet · “${page.line}”` : item?.guide ? `Guide · “${page.line}”` : `“${page.line}”`,
+        where: system ? `Design system · “${page.line}”` : item?.kind === "sheet" ? `Sheet · “${page.line}”` : `“${page.line}”`,
         icon: system ? <DesignSystemSymbol size={15} /> : item ? <PageMark page={item} /> : <FileText size={15} />,
         section: "Artifacts",
         onlyWhenSearching: true,
@@ -295,6 +313,22 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
           },
         });
       }
+    }
+    // And those that hold the words inside a message, each with the newest such message, which it opens.
+    const threadOf = (hit: { agentId: string; sessionId: string }) => (state.threads[here ?? ""] ?? []).find((each) => each.agentId === hit.agentId && each.sessionId === hit.sessionId);
+    for (const hit of hitsToList(inside.hits, (each) => threadOf(each)?.title ?? null, inside.words).slice(0, 8)) {
+      const thread = threadOf(hit);
+      const agentName = thread?.agentName ?? state.agents.find((each) => each.id === hit.agentId)?.name ?? "The agent";
+      list.push({
+        id: `message-${hit.agentId}-${hit.sessionId}`,
+        label: thread?.title ?? "New thread",
+        also: inside.words,
+        where: hitLine(hit, agentName),
+        icon: <MessageSquare size={14} />,
+        section: "Threads",
+        onlyWhenSearching: true,
+        run: () => store.openMessage(hit, inside.words),
+      });
     }
     // Common actions in the workspace on screen: a new page with the words typed as its name, and the Artifacts place.
     const title = newThingTitle(query);
@@ -335,7 +369,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
       run: () => setThemeChoice(dark ? "light" : "dark"),
     });
     return list;
-  }, [state.agents, state.groups, state.threads, theme, scope.kind, here, space, pageHits, query]);
+  }, [empty, state.agents, state.groups, state.threads, theme, scope.kind, here, space, pageHits, inside.hits, inside.words, query]);
 
   const searching = query.trim() !== "";
   const shown = entries.filter((entry) => (searching ? matchesQuery(entry, query) : !entry.onlyWhenSearching));
@@ -347,7 +381,11 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
   });
   const best = (entries: Entry[]) => (entries.length === 0 ? 99 : commandRank(entries[0]!, query));
   const ordered = (searching ? [...groupsOf].sort((a, b) => best(a) - best(b)) : groupsOf).flat();
-  const pick = Math.min(active, Math.max(0, ordered.length - 1));
+  // With nothing found, only "New page" and "New sheet" are left. None of them stands ready then, so that Enter makes
+  // nothing by mistake (friction report, 26 December 2026).
+  const nothingFound = searching && ordered.every((entry) => entry.makesNew);
+  const looking = inside.searching || (here !== null && query.trim().length >= PAGE_TEXT_MIN_LETTERS && pageHits.words !== query.trim());
+  const pick = nothingFound && active === null ? -1 : Math.min(active ?? 0, Math.max(0, ordered.length - 1));
   // The highlighted entry is kept in view, so Enter never runs one the person cannot see.
   useEffect(() => {
     const id = ordered[pick]?.id;
@@ -356,6 +394,9 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
 
   const run = (entry: Entry | undefined) => {
     if (!entry) return;
+    // While this dialog is open, the browser lets nothing behind it take the cursor, so it is closed before a new
+    // page draws and takes it (27 December 2026: the first words typed into a new page were sometimes lost).
+    if (entry.makesNew) dialog.current?.close();
     onClose();
     entry.run();
   };
@@ -388,13 +429,13 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
             className="bare h-12 min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-ink-3"
             onChange={(event) => {
               setQuery(event.target.value);
-              setActive(0);
+              setActive(null);
             }}
             onKeyDown={(event) => {
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
                 const step = event.key === "ArrowDown" ? 1 : -1;
-                setActive((pick + step + ordered.length) % Math.max(1, ordered.length));
+                setActive(pick === -1 && step === -1 ? Math.max(0, ordered.length - 1) : (pick + step + ordered.length) % Math.max(1, ordered.length));
               } else if (event.key === "Enter") {
                 event.preventDefault();
                 run(ordered[pick]);
@@ -404,8 +445,10 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
           <kbd className="shrink-0 rounded-[5px] border border-line px-1.5 py-0.5 font-sans text-[11px] text-ink-3">Esc</kbd>
         </div>
         <ul id="command-results" role="listbox" aria-label="Results" className="max-h-[min(420px,60vh)] overflow-y-auto p-1.5">
-          {ordered.length === 0 && (
-            <li className="px-3 py-6 text-center text-[13px] text-ink-3">Nothing matches “{query.trim()}”.</li>
+          {(nothingFound || ordered.length === 0) && (
+            <li role="status" className={`px-2.5 text-[13px] text-ink-3 ${ordered.length === 0 ? "py-6 text-center" : "pt-2 pb-1"}`}>
+              {looking ? "Searching…" : `Nothing${hereName ? ` in ${hereName}` : ""} matches “${query.trim()}”.`}
+            </li>
           )}
           {ordered.map((entry, index) => {
             const first = index === 0 || ordered[index - 1]!.section !== entry.section;

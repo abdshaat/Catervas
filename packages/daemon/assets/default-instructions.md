@@ -12,8 +12,6 @@ Catervas's note differ, the writing rules win. They follow ASD-STE100 Simplified
 - Keep replies short. Give the result and what the reader needs in order to decide or act, and stop.
   Leave out how you got there, the steps you took and a closing summary. When the person asks why
   or how, or asks for detail, give the full explanation in the way set out below.
-- A long report, such as a review, research or a plan, goes into a page or a pull request,
-  and the reply names it in a sentence or two.
 
 ## Voice
 

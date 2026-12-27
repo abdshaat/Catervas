@@ -1,6 +1,6 @@
 /*
  * The optional Catervas account (owner, 21 December 2026), as Settings shows it. A person may link this computer to
- * an account at catervas.com, and then connect Outlook with Catervas's own app. Without one, Catervas works as
+ * an account at catervas.com, and then reach it from a phone or another browser. Without one, Catervas works as
  * before. The daemon's side is `catervas-account.ts`.
  */
 
@@ -20,8 +20,6 @@ export interface AccountView {
   name: string | null;
   /** The name this computer has on the person's account page. */
   computer: string | null;
-  /** True when the owner invited this account to try email with Catervas's app. */
-  tester: boolean;
   /** The person's account page at catervas.com, or null. */
   page: string | null;
   /** What the person should know, in the daemon's own words, or null. */
@@ -64,7 +62,7 @@ export function accountWords(view: AccountView | null, here = true): AccountWord
   return {
     shown: true,
     line: view.name ?? view.email ?? "Signed in",
-    detail: `${view.name && view.email ? `${view.email}. ` : ""}This computer is linked as ${view.computer ?? "this computer"}.${view.tester ? " You are invited to try email with Catervas's app." : ""}`,
+    detail: `${view.name && view.email ? `${view.email}. ` : ""}This computer is linked as ${view.computer ?? "this computer"}.`,
     problem: view.problem,
     action: "sign-out",
     page: view.page,

@@ -80,7 +80,7 @@ A loop has a choice under **Conversations** when you make or change it:
 - **A new conversation for each round** is the choice for a new loop. Each round starts clean, without the words of earlier rounds. As a result, a long loop stays quick and costs less with the model's maker. The agent learns what earlier rounds did from the pages, GitHub and git, so a round must write there what a later round needs.
 - **One conversation for all rounds** keeps every round in one conversation, named "Loop ·" and the loop's name. The agent reads what earlier rounds did. A long loop fills this conversation, and the agent then keeps only a summary of the earlier rounds.
 
-A loop that you made before this choice existed keeps one conversation for all rounds. You can change the choice when the loop is stopped. The change applies from the next start. Either way, the same agent does each round, with the same folders, settings and effort. The limits count all rounds together, and a round that the agent cannot do is tried again in the conversation of that round.
+A loop that you made before this choice existed keeps one conversation for all rounds. You can change the choice when the loop is stopped. The change applies from the next start. Either way, the same agent does each round, with the same files, settings and effort. The limits count all rounds together, and a round that the agent cannot do is tried again in the conversation of that round.
 
 **Stop after this round** ends the loop when the current round is finished, so no work is left half done. If you pressed it by mistake, press **Keep going** before the round ends. **Stop now**, behind **⋯**, ends the loop at once and cuts the round short.
 
@@ -90,7 +90,7 @@ If the agent cannot do a round, the loop does not try again by itself. It waits 
 
 An agent runs one loop at a time, and does one thing of this kind at a time. While a loop runs, a job of the same agent that wakes up waits until the loop ends, and then runs. A loop that waits for your answer still holds its agent. So answer the loop or stop it when you want the agent's jobs to go ahead.
 
-A loop starts at once, even while the agent answers you in another conversation. The loop works in a new conversation of its own, beside the other open conversations, and lets them finish. Both work in the same project folder. Remember this when you ask the agent to change the same files at the same time. A job that wakes up still waits until the agent is free.
+A loop starts at once, even while the agent answers you in another conversation. The loop works in a new conversation of its own, beside the other open conversations, and lets them finish. Both work on the same project files. Remember this when you ask the agent to change the same files at the same time. A job that wakes up still waits until the agent is free.
 
 ## When a loop stops to ask you
 

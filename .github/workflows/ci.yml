@@ -82,6 +82,17 @@ jobs:
       # The first builds the public website, which also fails on any broken link between its pages. The second installs
       # the finished package into an empty folder and runs an agent from it.
       - run: node scripts/together.mjs "pnpm --filter @catervas/site build" "node scripts/check-package.mjs"
+      # "Start with this computer" with the real systemd of this computer. The runner has no sign-in of its own, so the
+      # user's services are switched on first.
+      - name: Catervas starts with the computer (systemd)
+        run: |
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          for attempt in $(seq 1 50); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 0.2; done
+          # First the start of the guide, as a person does it. Without it, the start at sign-in would ask to install.
+          printf "y\n" | scripts/start.sh --no-open
+          scripts/stop.sh
+          node scripts/check-autostart.mjs
   # Updates as a person does them: from the newest release to this code, to a good next one, and to a broken one, after
   # which Catervas must go back by itself with all of the person's work.
   updates:
@@ -116,7 +127,8 @@ jobs:
             pnpm-lock.yaml
             mobile/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      # Shared dashboard sources need daemon types. This job needs neither the runner bundle nor the dashboard build.
+      - run: pnpm exec tsc -b packages/daemon
       - run: pnpm install --frozen-lockfile
         working-directory: mobile
       - run: node ../scripts/together.mjs "pnpm typecheck" "pnpm test" "pnpm bundle:phones"
@@ -171,6 +183,8 @@ jobs:
         run: node scripts/check-started.mjs
       - name: Catervas installs Claude Code and Codex
         run: node scripts/check-installs.mjs
+      - name: Catervas starts with the computer (launchd)
+        run: scripts/stop.sh && node scripts/check-autostart.mjs
       - if: always()
         run: scripts/stop.sh
   # What a new customer with Ubuntu or Windows does: the steps of the guide on a clean Ubuntu, as a normal user. Every

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import zlib from "node:zlib";
+import { partChange, partView, type PartChange, type PartRow, type PartView } from "./page-part.js";
 import { CatervasError } from "./errors.js";
 import type { SqlDatabase } from "./sql.js";
-import { blocksToMarkdown, editorSafe, markdownToBlocks, newBlockId, standAlone, type NameOf, type PageBlock } from "./page-markdown.js";
+import { blocksToMarkdown, editorSafe, joinPassages, markdownToBlocks, newBlockId, passageOf, standAlone, type NameOf, type PageBlock } from "./page-markdown.js";
 
 /*
  * Pages stored as blocks, with every version kept the way Git keeps files (connected pages, stage 1,
@@ -37,6 +38,18 @@ export const SITTING_MS = 10 * 60 * 1000;
  * than reading it, and a search needs that of every page that may hold its words.
  */
 export const KEPT_MARKDOWN = 12_000_000;
+
+/**
+ * The most characters of pages' stored text kept in memory for searches, of the pages that held none of the words.
+ * Unpacking the blocks of every such page was most of the time of a search.
+ */
+export const KEPT_STORED_TEXT = 16_000_000;
+
+/** From this length on, an agent's change of one passage reads and stores only what is around it (page-part.ts). */
+const PART_FROM = 8_000;
+/** How many pages, and how many characters of them, are kept ready for the next such change. */
+const PART_PAGES = 20;
+const PART_CHARACTERS = 1_000_000;
 
 /** How deep pages, sheets and design systems can sit inside each other. */
 const MOST_DEEP = 20;
@@ -147,12 +160,51 @@ export function fingerprint(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 24);
 }
 
+/** A key for a page's blocks, each given as the block it sits inside and its fingerprint. */
+function blocksKey(entries: string[]): string {
+  return createHash("sha1").update(entries.join("\n")).digest("base64");
+}
+
 export function pack(text: string): Buffer {
   return zlib.deflateRawSync(Buffer.from(text), { level: 9, dictionary: DICTIONARY });
 }
 
 function unpack(data: Buffer): string {
   return zlib.inflateRawSync(data, { dictionary: DICTIONARY }).toString();
+}
+
+/** What changed from one version's list to the next: how many entries went at a place, and those that came there. */
+interface Change {
+  at: number;
+  remove: number;
+  add: Entry[];
+}
+
+const withChange = (list: Entry[], { at, remove, add }: Change): Entry[] => [...list.slice(0, at), ...add, ...list.slice(at + remove)];
+
+const hashOf = (entry: Entry): string => entry.slice(entry.indexOf(":") + 1);
+
+/** The blocks that a list stands for, with new ids. A block whose content is not there any more is an empty paragraph. */
+function blocksOfList(list: Entry[], contentOf: (hash: string) => Record<string, unknown> | undefined): PageBlock[] {
+  const root: PageBlock[] = [];
+  const stack: PageBlock[][] = [root];
+  for (const entry of list) {
+    const depth = Number(entry.slice(0, entry.indexOf(":")));
+    const block = { id: newBlockId(), ...(contentOf(hashOf(entry)) ?? { type: "paragraph" }) } as PageBlock;
+    const at = Math.min(depth, stack.length - 1);
+    stack.length = at + 1;
+    stack[at]!.push(block);
+    block.children = [];
+    stack.push(block.children);
+  }
+  const prune = (list: PageBlock[]) => {
+    for (const block of list) {
+      if (block.children && block.children.length === 0) delete block.children;
+      else if (block.children) prune(block.children);
+    }
+  };
+  prune(root);
+  return root;
 }
 
 /** Only what changed between two lists: the common start and end are kept, and the middle is given. */
@@ -162,6 +214,10 @@ function delta(before: Entry[], after: Entry[]): { at: number; remove: number; a
   let end = 0;
   while (end < before.length - start && end < after.length - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
   return { at: start, remove: before.length - start - end, add: after.slice(start, after.length - end) };
+}
+
+function sameRows(a: PartRow[], b: PartRow[]): boolean {
+  return a.length === b.length && a.every((row, at) => row.id === b[at]!.id && row.hash === b[at]!.hash && row.parent_id === b[at]!.parent_id && row.kind === b[at]!.kind);
 }
 
 export class PageStore {
@@ -206,17 +262,21 @@ export class PageStore {
 
   /**
    * A page's Markdown as it is now. It is kept until the page's blocks are others: the key comes from the stored blocks
-   * themselves, so a save, a save that was undone and a repair of the data all count.
+   * themselves, so a save and a save that was undone both count.
    */
-  markdown(pageId: string, known?: string): string {
+  markdown(pageId: string): string {
     const had = this.kept.get(pageId);
-    // A key that the caller read before can be old by now, so new Markdown always gets the key of the blocks it is made of.
-    const key = known !== undefined && had?.key === known ? known : (this.blockKeys({ pageId }).get(pageId) ?? "");
-    if (had) {
-      this.kept.delete(pageId);
-      this.keptCharacters -= had.markdown.length;
-    }
+    const key = this.blockKey(pageId);
     const markdown = had?.key === key ? had.markdown : blocksToMarkdown(this.blocks(pageId));
+    this.keepMarkdown(pageId, key, markdown);
+    return markdown;
+  }
+
+  private keepMarkdown(pageId: string, key: string, markdown: string): void {
+    this.keptCharacters -= this.kept.get(pageId)?.markdown.length ?? 0;
+    this.kept.delete(pageId);
+    // A search looks through kept Markdown, so the page's stored text is not needed beside it.
+    this.forgetStoredText(pageId);
     this.kept.set(pageId, { key, markdown });
     this.keptCharacters += markdown.length;
     for (const [id, oldest] of this.kept) {
@@ -224,30 +284,71 @@ export class PageStore {
       this.kept.delete(id);
       this.keptCharacters -= oldest.markdown.length;
     }
-    return markdown;
   }
 
-  /** Whether the Markdown of a page is kept for these blocks, so that reading it costs nothing. */
-  keepsMarkdown(pageId: string, key: string): boolean {
-    return this.kept.get(pageId)?.key === key;
+  /** Whether the Markdown of a page as it is now is kept, so that reading it costs nothing. */
+  keepsMarkdown(pageId: string): boolean {
+    return this.kept.get(pageId)?.key === this.blockKey(pageId);
   }
 
-  /** For one page, or for each page of a workspace that has blocks, a key that is another one when its blocks are others. */
-  blockKeys(of: { pageId: string } | { groupId: string }): Map<string, string> {
-    const read = `SELECT page_id, parent_id, hash FROM page_blocks`;
-    const rows = (
-      "pageId" in of
-        ? this.db.prepare(`${read} WHERE page_id = ? ORDER BY position`).all(of.pageId)
-        : this.db.prepare(`${read} WHERE page_id IN (SELECT id FROM workspace_items WHERE group_id = ?) ORDER BY page_id, position`).all(of.groupId)
-    ) as { page_id: string; parent_id: string | null; hash: string }[];
-    const lists = new Map<string, string[]>();
-    for (const row of rows) {
-      const list = lists.get(row.page_id);
-      const entry = `${row.parent_id ?? ""}:${row.hash}`;
-      if (list) list.push(entry);
-      else lists.set(row.page_id, [entry]);
+  /** The stored text of pages that searches looked through, each with the key of its blocks. */
+  private readonly storedTexts = new Map<string, { key: string; text: string }>();
+  private storedCharacters = 0;
+  /** The pages of the search that made room last. */
+  private roomFor: ReadonlySet<string> | null = null;
+  /** A test sets it lower. */
+  keptStoredText = KEPT_STORED_TEXT;
+
+  private forgetStoredText(pageId: string): void {
+    this.storedCharacters -= this.storedTexts.get(pageId)?.text.length ?? 0;
+    this.storedTexts.delete(pageId);
+  }
+
+  /** One page's stored text for a search of the pages `all`, as `storedTextIn` gives it, kept until the page's blocks are others. */
+  storedText(groupId: string, pageId: string, all: ReadonlySet<string>): string {
+    const key = this.blockKey(pageId);
+    const had = this.storedTexts.get(pageId);
+    if (had?.key === key) return had.text;
+    this.forgetStoredText(pageId);
+    const text = this.storedTextIn(groupId, [pageId]).get(pageId) ?? "";
+    const fits = () => this.storedCharacters + text.length <= this.keptStoredText;
+    // Room comes only from pages that this search does not look through: those of another workspace, or removed ones.
+    // Its own stay. It takes the pages in the same order each time, so with the oldest removed for the newest, no page
+    // of a very large workspace would be there when the next search asks for it.
+    if (!fits() && this.roomFor !== all) {
+      for (const id of [...this.storedTexts.keys()]) if (!all.has(id)) this.forgetStoredText(id);
+      this.roomFor = all;
     }
-    return new Map([...lists].map(([id, list]) => [id, createHash("sha1").update(list.join("\n")).digest("base64")]));
+    if (fits()) {
+      this.storedTexts.set(pageId, { key, text });
+      this.storedCharacters += text.length;
+    }
+    return text;
+  }
+
+  /** The key of each page's blocks as they are now, from its first read until its blocks are written again. */
+  private readonly keys = new Map<string, string>();
+  /** The pages whose blocks were written in the work that runs now, which can still be undone. */
+  private readonly changing = new Set<string>();
+
+  /**
+   * Say it before each write to a page's blocks. A change to the database that is undone is undone before the work that
+   * runs now ends, so until then the page's key is read each time and not kept.
+   */
+  private blocksChange(pageId: string): void {
+    this.keys.delete(pageId);
+    if (this.changing.size === 0) queueMicrotask(() => this.changing.clear());
+    this.changing.add(pageId);
+  }
+
+  /** A key that is another one when the blocks of the page are others. */
+  private blockKey(pageId: string): string {
+    const had = this.keys.get(pageId);
+    if (had !== undefined) return had;
+    const rows = this.db.prepare(`SELECT parent_id, hash FROM page_blocks WHERE page_id = ? ORDER BY position`).all(pageId) as Pick<BlockRow, "parent_id" | "hash">[];
+    const key = blocksKey(rows.map((row) => `${row.parent_id ?? ""}:${row.hash}`));
+    if (!this.changing.has(pageId)) this.keys.set(pageId, key);
+    return key;
   }
 
   /**
@@ -343,10 +444,92 @@ export class PageStore {
       }
     };
     walk(blocks, null, 0);
+    this.blocksChange(pageId);
     this.db.prepare(`DELETE FROM page_blocks WHERE page_id = ?`).run(pageId);
     const insert = this.db.prepare(`INSERT INTO page_blocks (id, page_id, parent_id, position, kind, hash) VALUES (?, ?, ?, ?, ?, ?)`);
     for (const row of rows) insert.run(`${pageId}/${row.id}`, pageId, row.parent_id === null ? null : `${pageId}/${row.parent_id}`, row.position, row.kind, row.hash);
     return entries;
+  }
+
+  // ---- A change of one passage ---------------------------------------------------------------------
+
+  /** From which length a page takes a change by its part. A test sets it to 0. */
+  partFrom = PART_FROM;
+  /** Pages ready for a change of a part, the one used longest ago first. Each holds only for the rows it was made from. */
+  private readonly views = new Map<string, PartView>();
+  /** For each page, how many changes in a row had to read it whole. */
+  private readonly misses = new Map<string, number>();
+
+  /**
+   * What an agent's change of one passage stores, worked out from the blocks around it, or null when the page is to be
+   * read whole, as with any doubt. It stores nothing. `next` is the whole Markdown after the change.
+   */
+  planPart(pageId: string, next: string): PartChange | null {
+    if (next.length < this.partFrom) return null;
+    const missed = this.misses.get(pageId) ?? 0;
+    this.misses.delete(pageId);
+    this.misses.set(pageId, missed + 1);
+    if (this.misses.size > 1000) this.misses.delete(this.misses.keys().next().value!);
+    // A page that is not made for this way is looked at again only now and then, so that it costs nearly nothing.
+    if (missed >= 2 && missed % 20 !== 0) return null;
+    let plan: PartChange | null = null;
+    try {
+      const view = this.viewOf(pageId);
+      plan = view && partChange(pageId, view, next, (block) => {
+        const words = canonical(contentOf(block));
+        return { words, hash: fingerprint(words) };
+      });
+    } catch {
+      // Reading the page whole decides, and says what is wrong when something is.
+    }
+    if (plan) this.misses.delete(pageId);
+    else this.views.delete(pageId);
+    return plan;
+  }
+
+  private rowsOf(pageId: string): (PartRow & { position: number })[] {
+    return this.db
+      .prepare(`SELECT id, parent_id, position, kind, hash FROM page_blocks WHERE page_id = ? ORDER BY position`)
+      .all(pageId) as (PartRow & { position: number })[];
+  }
+
+  private viewOf(pageId: string): PartView | null {
+    const rows = this.rowsOf(pageId);
+    if (rows.some((row, index) => row.position !== index)) return null;
+    const had = this.views.get(pageId);
+    if (had && sameRows(had.rows, rows)) return had;
+    return partView(rows, this.blocks(pageId), this.markdown(pageId));
+  }
+
+  /**
+   * Store a planned change and record it as a version, as `save` does for a whole page. Runs inside a transaction. It
+   * throws when the stored rows are then not the planned ones, so that nothing of it stays.
+   */
+  savePart(pageId: string, plan: PartChange, name: string, by: string, now = Date.now()): void {
+    const group = this.groupOf(pageId);
+    this.blocksChange(pageId);
+    this.db.prepare(`DELETE FROM page_blocks WHERE page_id = ? AND position >= ? AND position < ?`).run(pageId, plan.at, plan.at + plan.remove);
+    const moved = plan.add.length - plan.remove;
+    if (moved !== 0) this.db.prepare(`UPDATE page_blocks SET position = position + ? WHERE page_id = ? AND position >= ?`).run(moved, pageId, plan.at + plan.remove);
+    const insert = this.db.prepare(`INSERT INTO page_blocks (id, page_id, parent_id, position, kind, hash) VALUES (?, ?, ?, ?, ?, ?)`);
+    plan.add.forEach(({ row, words }, index) => {
+      this.keep(group, words);
+      insert.run(row.id, pageId, row.parent_id, plan.at + index, row.kind, row.hash);
+    });
+    const rows = this.rowsOf(pageId);
+    if (!sameRows(plan.rows, rows) || rows.some((row, index) => row.position !== index)) throw new Error("A change of one passage did not store what it planned.");
+    this.record(pageId, this.currentList(pageId), name, by, now);
+    // Both are used only for as long as the page's rows are these, so a change that is undone leaves nothing wrong.
+    this.keepMarkdown(pageId, blocksKey(rows.map((row) => `${row.parent_id ?? ""}:${row.hash}`)), plan.markdown);
+    this.views.delete(pageId);
+    if (!plan.view) return;
+    this.views.set(pageId, plan.view);
+    let characters = 0;
+    for (const [id, view] of [...this.views].reverse()) {
+      characters += view.markdown.length;
+      if (id !== pageId && characters > PART_CHARACTERS) this.views.delete(id);
+    }
+    if (this.views.size > PART_PAGES) this.views.delete(this.views.keys().next().value!);
   }
 
   /** Record a change of name, which is a version of its own, as a version holds the name. */
@@ -576,26 +759,96 @@ export class PageStore {
     const list = this.listOf(pageId, number);
     if (list === null) return null;
     const contents = this.contents(this.groupOf(pageId), [...new Set(list.map((entry) => entry.slice(entry.indexOf(":") + 1)))]);
-    const root: PageBlock[] = [];
-    const stack: PageBlock[][] = [root];
-    for (const entry of list) {
-      const depth = Number(entry.slice(0, entry.indexOf(":")));
-      const hash = entry.slice(entry.indexOf(":") + 1);
-      const block = { id: newBlockId(), ...(contents.get(hash) ?? { type: "paragraph" }) } as PageBlock;
-      const at = Math.min(depth, stack.length - 1);
-      stack.length = at + 1;
-      stack[at]!.push(block);
-      block.children = [];
-      stack.push(block.children);
-    }
-    const prune = (list: PageBlock[]) => {
-      for (const block of list) {
-        if (block.children && block.children.length === 0) delete block.children;
-        else if (block.children) prune(block.children);
+    return blocksOfList(list, (hash) => contents.get(hash));
+  }
+
+  /**
+   * Every version of a page with its Markdown, the oldest first, for work on the whole history. A version's Markdown is
+   * that of its blocks standing alone, and null when the version cannot be read. Each version is read once: its list
+   * is the one before it with its change, and a passage that did not change is not written again.
+   *
+   * All that the versions hold is read from the database now, and turned into Markdown one version at a time. So the
+   * caller can let other work run between two versions: what that work changes or removes is not in what this gives.
+   */
+  history(pageId: string): Generator<VersionInfo & { markdown: string | null }> {
+    const group = this.groupOf(pageId);
+    const infos = new Map(this.versions(pageId).map((info) => [info.number, info]));
+    const read = this.db.prepare(`SELECT data FROM page_objects WHERE group_id = ? AND hash = ?`);
+    const packed = new Map<string, Buffer | null>();
+    const versions = this.changesOf(pageId).map(({ number, change }) => {
+      for (const entry of change === null ? [] : Array.isArray(change) ? change : change.add) {
+        const hash = hashOf(entry);
+        if (!packed.has(hash)) packed.set(hash, (read.get(group, hash) as { data: Buffer } | undefined)?.data ?? null);
       }
+      return { info: infos.get(number)!, change };
+    });
+    const nameOf = this.namesIn(group);
+    const contentOf = (hash: string) => {
+      const data = packed.get(hash);
+      return data ? (JSON.parse(unpack(data)) as Record<string, unknown>) : undefined;
     };
-    prune(root);
-    return root;
+    const passages = new Map<string, string | null>();
+    const passage = (entries: Entry[], apart: boolean): string | null => {
+      const key = `${apart ? "apart" : "beside"} ${entries.join(" ")}`;
+      let text = passages.get(key);
+      if (text === undefined) passages.set(key, (text = passageOf(standAlone(blocksOfList(entries, contentOf), nameOf), apart)));
+      return text;
+    };
+    const markdownOf = (list: Entry[]): string => {
+      const out: string[] = [];
+      // The blocks side by side that cannot be written apart from each other, such as the items of a list.
+      let beside: Entry[] = [];
+      const writeBeside = () => {
+        const text = beside.length > 0 ? passage(beside, false) : null;
+        if (text !== null) out.push(text);
+        beside = [];
+      };
+      for (let from = 0; from < list.length; ) {
+        // A block at the top of the page, with those inside it.
+        let to = from + 1;
+        while (to < list.length && !list[to]!.startsWith("0:")) to++;
+        const entries = list.slice(from, to);
+        const text = passage(entries, true);
+        if (text === null) beside.push(...entries);
+        else {
+          writeBeside();
+          out.push(text);
+        }
+        from = to;
+      }
+      writeBeside();
+      return joinPassages(out);
+    };
+    return (function* () {
+      let list: Entry[] | null = null;
+      for (const { info, change } of versions) {
+        // Without a version that cannot be read, those after it are not known either, until the next whole list.
+        if (change === null) list = null;
+        else if (Array.isArray(change)) list = change;
+        else if (list !== null) list = withChange(list, change);
+        let markdown: string | null = null;
+        try {
+          if (list !== null) markdown = markdownOf(list);
+        } catch {
+          // The content of one of its blocks cannot be read.
+        }
+        yield { ...info, markdown };
+      }
+    })();
+  }
+
+  /** What each version of a page keeps, the oldest first: its whole list, or its change to the list before. Null when it cannot be read. */
+  private changesOf(pageId: string): { number: number; change: Entry[] | Change | null }[] {
+    const rows = this.db.prepare(`SELECT number, whole, list FROM page_versions WHERE page_id = ? ORDER BY number`).all(pageId) as { number: number; whole: number; list: Buffer }[];
+    return rows.map(({ number, whole, list }) => {
+      try {
+        const change = JSON.parse(unpack(list)) as Entry[] | Change;
+        const entries = whole === 1 ? change : (change as Change).add;
+        return { number, change: Array.isArray(entries) && entries.every((entry) => typeof entry === "string") ? change : null };
+      } catch {
+        return { number, change: null };
+      }
+    });
   }
 
   /** How many bytes are stored for a page: its blocks, the content only it uses, and its versions. */
@@ -618,6 +871,11 @@ export class PageStore {
   /**
    * Remove the stored content of a workspace's blocks that no page and no version still uses, after a
    * page was removed for good.
+   *
+   * A version's list is made only of what the stored texts of its page's versions say. So every word of each of these
+   * texts, between its quote marks and colons, counts as in use, whatever its place in the text means. This can find
+   * more in use than the lists hold, and never less, and it reads each version once. A version that cannot be read
+   * stops this before anything is removed.
    */
   sweep(groupId: string): number {
     const used = new Set<string>();
@@ -628,7 +886,13 @@ export class PageStore {
       .prepare(`SELECT DISTINCT v.page_id AS id FROM page_versions v JOIN workspace_items i ON i.id = v.page_id WHERE i.group_id = ?`)
       .all(groupId) as { id: string }[];
     for (const doc of pages) {
-      for (const version of this.versions(doc.id)) for (const entry of this.listOf(doc.id, version.number) ?? []) used.add(entry.slice(entry.indexOf(":") + 1));
+      const versions = this.db.prepare(`SELECT number, whole, list FROM page_versions WHERE page_id = ?`).all(doc.id) as { number: number; whole: number; list: Buffer }[];
+      for (const { number, whole, list } of versions) {
+        const text = unpack(list);
+        const kept = JSON.parse(text) as Entry[] | { add: Entry[] };
+        if (!Array.isArray(whole === 1 ? kept : (kept as { add: Entry[] }).add)) throw new Error(`Version ${number} of the page ${doc.id} cannot be read.`);
+        for (const word of text.match(/[^":]+/g) ?? []) used.add(word);
+      }
     }
     const all = this.db.prepare(`SELECT hash FROM page_objects WHERE group_id = ?`).all(groupId) as { hash: string }[];
     const remove = this.db.prepare(`DELETE FROM page_objects WHERE group_id = ? AND hash = ?`);

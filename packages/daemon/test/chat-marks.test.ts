@@ -1,0 +1,59 @@
+import fs from "node:fs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ChatMark, StoredEvent } from "@catervas/core";
+import { Client, boot, tempHome } from "./helpers.js";
+
+let home: string;
+let client: Client;
+
+beforeEach(async () => {
+  home = tempHome();
+  client = await boot(home);
+});
+
+afterEach(async () => {
+  await client.destroyAll();
+  await client.daemon.close();
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+const marks = (agentId: string, sessionId: string, query = "") =>
+  client.call<{ marks: ChatMark[] }>("GET", `/api/agents/${agentId}/sessions/${sessionId}/marks${query}`).then((read) => read.marks);
+
+describe("the messages of a chat, for the message tree", () => {
+  it("gives every message of one conversation with its place, writer and first words", async () => {
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    const other = await client.newSession(agent.id);
+    await client.ask(agent.id, other.id, "/echo not in this chat");
+    for (let turn = 1; turn <= 12; turn += 1) await client.ask(agent.id, session.id, `/echo answer ${turn}`);
+
+    const all = await marks(agent.id, session.id);
+    expect(all.map((each) => [each.who, each.words])).toEqual(
+      Array.from({ length: 12 }, (_, at) => [
+        ["person", `/echo answer ${at + 1}`],
+        ["agent", `answer ${at + 1}`],
+      ]).flat(),
+    );
+    const places = all.map((each) => each.key);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    // Only what is before a place, and only the messages that hold the words.
+    expect(await marks(agent.id, session.id, `?before=${places[4]}`)).toEqual(all.slice(0, 4));
+    expect((await marks(agent.id, session.id, "?words=ANSWER%2012")).map((each) => each.words)).toEqual(["/echo answer 12", "answer 12"]);
+    expect(await marks(agent.id, session.id, "?words=not%20in%20this%20chat")).toEqual([]);
+  });
+
+  it("gives the history from a message on in one part", async () => {
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    for (let turn = 1; turn <= 25; turn += 1) await client.ask(agent.id, session.id, `message ${turn}`);
+    const [first] = await marks(agent.id, session.id);
+    const url = `/api/agents/${agent.id}/sessions/${session.id}/history`;
+    const latest = await client.call<{ events: StoredEvent[] }>("GET", url);
+    const earlier = await client.call<{ events: StoredEvent[]; more: boolean }>("GET", `${url}?before=${latest.events[0]!.seq}&from=${first!.key}`);
+    expect(earlier.events[0]!.seq).toBeLessThanOrEqual(first!.key);
+    expect(earlier.more).toBe(false);
+    const all = (await client.events(agent.id)).filter((stored) => stored.sessionId === session.id);
+    expect([...earlier.events, ...latest.events]).toEqual(all);
+  });
+});

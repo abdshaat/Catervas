@@ -15,7 +15,7 @@ The context has four kinds of file:
 
 A guide is a page for the agents of the workspace, not for people. Every agent of the workspace reads guides. A guide keeps every version, as any page does.
 
-- **Where guides show.** The Context center lists the guides under **Guides**. Press a guide to read it there. To change it, press **Open in the page editor**. Guides do not show in Artifacts.
+- **Where guides show.** The Context center lists the guides under **Guides**. Press a guide to read it there. To change it, press **Open in the page editor**. Guides do not show in Artifacts or in the search that **Ctrl K** opens. When an agent makes or changes a guide, the chat, the panel beside it and **Activity** do not show it.
 - **Required guides come first.** Start a guide with `Use when: every task.` to make it required. Catervas also recognises **About this workspace**, **Standing rules** and **Agent guide: standing rules**. Keep required guides short. Put detailed steps in separate guides for specific tasks.
 - **Other guides depend on the task.** The first message includes a short list: first the guides whose name and "Use when" line fit the words of your message, then the guides that agents read last. Agents can search all guides. For example, a guide can start with `Use when: a release fails.` Keep this line short, because the list shows its first 120 characters.
 - **New guides.** When an agent makes a page whose first line starts with "Use when:", the page becomes a guide. A page that you or an agent make inside a guide is a guide too. A page that you write in the editor stays in Artifacts until you move it. Agents make guides for their own notes, rules and plans.

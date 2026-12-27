@@ -59,6 +59,18 @@ function toolKind(kind: unknown): ToolKind {
   return typeof kind === "string" && TOOL_KINDS.has(kind) ? (kind as ToolKind) : "other";
 }
 
+/** The marks under which codex-acp 2.6.0 sends a piece of what a running command prints or reads. Catervas shows none of them. */
+const OUTPUT_PIECES = new Set(["terminal_output", "terminal_output_delta", "terminal_input", "mcp_output_delta"]);
+
+/** The fields of an update that carries such a piece and nothing else. */
+const PIECE_FIELDS = new Set(["sessionUpdate", "toolCallId", "status", "_meta"]);
+
+/**
+ * How long a call may print before one piece is passed on again, in milliseconds. A command can go on after its reply,
+ * and Catervas closes a thread that sends nothing for a while: these events keep it open, as every piece did before.
+ */
+const PIECE_EVERY_MS = 5_000;
+
 /** How many tool calls' statuses are remembered, for updates that leave the status out. */
 const STATUSES_KEPT = 1000;
 
@@ -143,6 +155,9 @@ export function readCommands(raw: unknown): SlashCommand[] {
 /** The harness itself answered a request by refusing it, as opposed to the request failing on the way. */
 export class HarnessRefusal extends Error {}
 
+/** Claude Code's own words when a plan's limit refuses a call: "You've hit your 5-hour limit · resets 4pm". */
+const LIMIT_WORDS = /^\s*You['’]ve hit your (?:[\w'-]+ ){0,3}limit\b/i;
+
 /** How a harness says that it no longer holds a conversation. claude-agent-acp says "Resource not found". */
 const FORGOTTEN = /^(Resource|Session) not found\b/i;
 
@@ -155,6 +170,23 @@ export class AcpConnection implements HarnessConnection {
   private supportsSystemPrompt = false;
   /** Whether the harness can pick up a conversation from before it was restarted. */
   private canLoad = false;
+  /** Whether the harness can also pick one up without playing it back, with the request `session/resume`. */
+  private resuming = false;
+  /**
+   * Conversations that this connection saw from their start, or from their playback on, with no task list in them.
+   * Claude Code's helper (claude-agent-acp 0.116.0) keeps the task list of a conversation in its memory and builds it
+   * again only from the playback: without it, a later change of one task sends a list without the others.
+   */
+  private readonly withoutTasks = new Set<string>();
+  /**
+   * Conversations of Codex that have a title of its own making. Its helper (codex-acp 2.6.0) makes the title after a whole
+   * reply, but never in a conversation that was picked up without its playback, so one that waits for its title is loaded.
+   */
+  private readonly titled = new Set<string>();
+  /** The start of the last message sent in each conversation. Until Codex made a title, its helper gives this as one. */
+  private readonly lastAsked = new Map<string, string>();
+  /** The title given at the start of a playback, until the first message played back shows whether it only repeats that. */
+  private readonly playedTitle = new Map<string, string>();
   /** Conversations being picked up again right now, whose playback is not recorded. */
   private readonly replaying = new Set<string>();
   /** How each conversation was opened or picked up, to pick it up again after the harness forgot it. */
@@ -230,6 +262,7 @@ export class AcpConnection implements HarnessConnection {
     this.steering = result?._meta?.steering?.supported === true;
     const sessionCapabilities = result?.agentCapabilities?.sessionCapabilities;
     this.closing = typeof sessionCapabilities?.close === "object" && sessionCapabilities.close !== null;
+    this.resuming = typeof sessionCapabilities?.resume === "object" && sessionCapabilities.resume !== null;
     this.supportsSystemPrompt =
       typeof sessionCapabilities === "object" && sessionCapabilities !== null && "systemPrompt" in sessionCapabilities;
     const methods = Array.isArray(result?.authMethods) ? result.authMethods : [];
@@ -358,14 +391,19 @@ export class AcpConnection implements HarnessConnection {
       throw new Error("The harness did not return a session id.");
     }
     const sessionId: string = result.sessionId;
+    this.withoutTasks.add(sessionId);
     this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
     return { sessionId, options: this.remember(sessionId, await this.applySettings(sessionId, result.configOptions, settings)) };
   }
 
   /**
-   * Pick up a conversation the harness still holds from before it was
+   * Pick up a conversation the harness still holds from before it rested or was
    * restarted. While it loads, the harness plays the whole conversation back;
    * that is already in the agent's history, so it is not recorded a second time.
+   * Where nothing is lost without the playback, the harness is asked for none.
+   * `titled` says that Catervas knows of a title of the program's own making for it. The answer's `ownTitle` tells
+   * Catervas of one that it did not know of. An event sent during the load could not: it comes before Catervas knows
+   * which of its threads this is.
    */
   async loadSession(
     sessionId: string,
@@ -373,27 +411,71 @@ export class AcpConnection implements HarnessConnection {
     settings: Record<string, string>,
     conversation?: string,
     force: readonly string[] = [],
-  ): Promise<{ sessionId: string; options: HarnessOption[] }> {
+    titled = false,
+  ): Promise<{ sessionId: string; options: HarnessOption[]; ownTitle?: true }> {
+    if (titled) this.titled.add(sessionId);
     if (!this.canLoad) throw new HarnessRefusal("This harness cannot pick a conversation up again.");
     await this.goingToClose.get(sessionId)?.catch(() => undefined);
     this.replaying.add(sessionId);
     let result: any;
     try {
-      result = await this.inTurn(() => this.request("session/load", {
-        sessionId,
-        cwd,
-        mcpServers: this.usableServers(conversation),
-        ...this.systemPromptParams(),
-        ...this.claudeCodeParams(),
-      }));
+      result = await this.inTurn(async () => {
+        const params = {
+          sessionId,
+          cwd,
+          mcpServers: this.usableServers(conversation),
+          ...this.systemPromptParams(),
+          ...this.claudeCodeParams(),
+        };
+        if (this.needsNoPlayback(sessionId)) {
+          const resumed = await this.request("session/resume", params).catch(() => null);
+          if (Array.isArray(resumed?.configOptions)) return resumed;
+        }
+        this.withoutTasks.add(sessionId);
+        return this.request("session/load", params).catch((error) => {
+          this.withoutTasks.delete(sessionId);
+          throw error;
+        });
+      });
     } finally {
       this.replaying.delete(sessionId);
+      this.playedTitle.delete(sessionId);
     }
     this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
     return {
       sessionId,
       options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings, force)),
+      ...(!titled && this.titled.has(sessionId) && { ownTitle: true as const }),
     };
+  }
+
+  /** Whether a conversation can be picked up without its playback. Only for the helpers whose code was read for this. */
+  private needsNoPlayback(sessionId: string): boolean {
+    if (!this.resuming) return false;
+    if (this.harnessId === "codex") return this.titled.has(sessionId);
+    return this.harnessId === "claude-code" && this.withoutTasks.has(sessionId);
+  }
+
+  /** Whether a title that Codex gives is of its own making, and not the start of the person's message. Unsure is no. */
+  private ownTitle(sessionId: string | null, title: string): boolean {
+    if (this.harnessId !== "codex" || sessionId === null) return false;
+    if (this.replaying.has(sessionId)) {
+      this.playedTitle.set(sessionId, title);
+      return false;
+    }
+    const asked = this.lastAsked.get(sessionId);
+    if (asked === undefined || repeats(title, asked)) return false;
+    this.titled.add(sessionId);
+    return true;
+  }
+
+  /** Compare the title given at the start of a playback with the message that follows it, which must be the first one. */
+  private comparePlayedTitle(sessionId: string, update: any): void {
+    const title = this.playedTitle.get(sessionId);
+    if (title === undefined) return;
+    this.playedTitle.delete(sessionId);
+    const first = update.sessionUpdate === "user_message_chunk" ? contentText(update.content) : null;
+    if (first !== null && !repeats(title, first)) this.titled.add(sessionId);
   }
 
   /** Apply the same Gemini restriction to new, restored and asynchronously updated model lists. */
@@ -547,6 +629,8 @@ export class AcpConnection implements HarnessConnection {
     this.emit(sessionId, { type: "message.delta", role: "user", text, ...(automatic && { automatic }) });
     this.emit(sessionId, { type: "turn.start" });
     this.prompting.add(sessionId);
+    if (this.harnessId === "codex") this.lastAsked.set(sessionId, oneLine(text).slice(0, 300));
+    this.ownTurns.delete(sessionId);
     if (isCommandText(text)) this.commandAnswers.set(sessionId, null);
     try {
       this.checkModel(this.known.get(sessionId) ?? []);
@@ -622,6 +706,9 @@ export class AcpConnection implements HarnessConnection {
       this.schedules.delete(sessionId);
       this.opened.delete(sessionId);
       this.known.delete(sessionId);
+      this.refusing.delete(sessionId);
+      this.ownTurns.delete(sessionId);
+      this.lastAsked.delete(sessionId);
       if (opened?.conversation !== undefined) this.connectors?.endConversation(opened.conversation);
     });
     this.goingToClose.set(sessionId, closing);
@@ -808,13 +895,17 @@ export class AcpConnection implements HarnessConnection {
     // The harness's own title for the conversation. Claude Code's bridge sends it
     // a few seconds into the first answer, and again when a conversation is picked up.
     if (update.sessionUpdate === "session_info_update") {
-      const title = typeof update.title === "string" ? update.title.replace(/\s+/g, " ").trim() : "";
-      if (title !== "") this.emit(sessionId, { type: "title.update", title });
+      const title = typeof update.title === "string" ? oneLine(update.title) : "";
+      if (title !== "") this.emit(sessionId, { type: "title.update", title, ...(this.ownTitle(sessionId, title) && { own: true }) });
       return;
     }
+    if (sessionId !== null && update.sessionUpdate === "plan") this.withoutTasks.delete(sessionId);
     // A conversation being picked up again is played back by the harness. It is
     // already recorded, and the options it ends up with come with the answer to the load.
-    if (sessionId !== null && this.replaying.has(sessionId)) return;
+    if (sessionId !== null && this.replaying.has(sessionId)) {
+      this.comparePlayedTitle(sessionId, update);
+      return;
+    }
     if (update.sessionUpdate === "config_option_update" || update.sessionUpdate === "current_mode_update") {
       this.optionsChanged(sessionId, update);
       return;
@@ -847,9 +938,11 @@ export class AcpConnection implements HarnessConnection {
     if (sessionId !== null && this.repeatsAnswer(sessionId, update)) return;
     if (sessionId !== null) this.noteWaiting(sessionId, update);
     if (sessionId !== null) this.noteRateLimit(sessionId, update);
+    if (this.onlyOutputPiece(update)) return;
     const events = this.withParent(update, this.translate(update));
     if (events.length === 0) this.raw(sessionId, update);
     for (const event of events) this.emit(sessionId, event);
+    if (sessionId !== null) this.noteOwnTurnLimit(sessionId, update);
   }
 
   /** Whether an update is a command's whole answer, sent a second time. */
@@ -959,15 +1052,51 @@ export class AcpConnection implements HarnessConnection {
   private noteRateLimit(sessionId: string, update: any): void {
     if (update.sessionUpdate !== "usage_update") return;
     const limit = update._meta?.["_claude/rateLimit"];
-    if (!limit || limit.status !== "rejected") return;
+    if (!limit) return;
     // An account that pays for extra usage goes on working past its plan's limit.
-    if (limit.isUsingOverage === true || limit.overageInUse === true || limit.overageStatus === "allowed" || limit.overageStatus === "allowed_warning") return;
-    if (!this.prompting.has(sessionId) || this.limited.has(sessionId)) return;
-    this.limited.add(sessionId);
+    const paysMore = limit.isUsingOverage === true || limit.overageInUse === true || limit.overageStatus === "allowed" || limit.overageStatus === "allowed_warning";
+    if (limit.status !== "rejected" || paysMore) {
+      this.refusing.delete(sessionId);
+      this.ownTurns.delete(sessionId);
+      return;
+    }
     const resets = typeof limit.resetsAt === "number" && Number.isFinite(limit.resetsAt) ? new Date(limit.resetsAt * 1000) : null;
     const when = resets && !Number.isNaN(resets.getTime()) ? ` It resets at ${resets.toISOString().slice(0, 16).replace("T", " ")} UTC.` : "";
-    this.emit(sessionId, { type: "error", message: `Usage limit reached: the model refuses more work for now.${when}` });
+    this.refusing.set(sessionId, `Usage limit reached: the model refuses more work for now.${when}`);
+    if (!this.prompting.has(sessionId) || this.limited.has(sessionId)) return;
+    this.limited.add(sessionId);
+    this.emit(sessionId, { type: "error", message: this.refusing.get(sessionId)! });
     this.cancel(sessionId);
+  }
+
+  /** What Catervas says of the usage limit that refuses each conversation's calls, from the bridge's last word on it. */
+  private refusing = new Map<string, string>();
+
+  /** Conversations whose own turn was refused, and whether Catervas said so already. */
+  private ownTurns = new Map<string, "refused" | "said">();
+
+  /**
+   * Claude Code also starts turns by itself, such as when a subagent in the background ends. A limit that refuses
+   * such a turn answers no message, so no reply fails: Claude Code only says its words, and the turn is over. Until
+   * 26 December 2026 Catervas noted nothing then, so the conversation did not continue after the reset.
+   * The words alone are no proof, because a model can write them, and neither is the limit alone, because it can
+   * refuse only a subagent on another model. It is said once the turn is over and the conversation is at rest.
+   */
+  private noteOwnTurnLimit(sessionId: string, update: any): void {
+    if (this.prompting.has(sessionId)) return;
+    if (update.sessionUpdate === "agent_message_chunk") {
+      const main = update._meta?.claudeCode?.parentToolUseId === undefined;
+      if (main && !this.ownTurns.has(sessionId) && LIMIT_WORDS.test(contentText(update.content) ?? "")) this.ownTurns.set(sessionId, "refused");
+      return;
+    }
+    if (update.sessionUpdate !== "usage_update" || update.cost === undefined || this.ownTurns.get(sessionId) !== "refused") return;
+    const message = this.refusing.get(sessionId);
+    if (message === undefined) {
+      this.ownTurns.delete(sessionId);
+      return;
+    }
+    this.ownTurns.set(sessionId, "said");
+    this.emit(sessionId, { type: "error", message });
   }
 
   /** The input last passed on for each tool call still going, so that the same input is not passed on with every update. */
@@ -979,13 +1108,37 @@ export class AcpConnection implements HarnessConnection {
    */
   private statusKnown = new Map<string, "running" | "ok" | "failed">();
 
+  /** The tool calls whose last passed-on status is "running", and when it was passed on. */
+  private readonly saidRunning = new Map<string, number>();
+
+  /**
+   * Whether an update only carries a piece of a running command's output. Codex sends one for each piece, thousands for
+   * a command that prints much, and each became an event that says "running" once more and nothing else.
+   * An update with any other field or mark, or with another status, is passed on, and so is one piece every few seconds.
+   */
+  private onlyOutputPiece(update: any): boolean {
+    if (update.sessionUpdate !== "tool_call_update") return false;
+    const since = Date.now() - (this.saidRunning.get(String(update.toolCallId)) ?? -Infinity);
+    // Below zero, the clock of the computer was set back.
+    if (since < 0 || since >= PIECE_EVERY_MS) return false;
+    if (update.status !== undefined && update.status !== "in_progress") return false;
+    const marks = typeof update._meta === "object" && update._meta !== null ? Object.keys(update._meta) : [];
+    return marks.length > 0 && marks.every((mark) => OUTPUT_PIECES.has(mark)) && Object.keys(update).every((field) => PIECE_FIELDS.has(field));
+  }
+
   /** The status an update gives its tool call, or the one it had when the update leaves it out. */
   private statusOf(id: string, status: unknown): "running" | "ok" | "failed" {
     const now = status === undefined || status === null ? (this.statusKnown.get(id) ?? "running") : toolStatus(status);
     this.statusKnown.delete(id);
     this.statusKnown.set(id, now);
+    if (now === "running") this.saidRunning.set(id, Date.now());
+    else this.saidRunning.delete(id);
     // Kept for the most recent calls only, so that a conversation that goes on for days does not grow it without end.
-    if (this.statusKnown.size > STATUSES_KEPT) this.statusKnown.delete(this.statusKnown.keys().next().value!);
+    if (this.statusKnown.size > STATUSES_KEPT) {
+      const oldest = this.statusKnown.keys().next().value!;
+      this.statusKnown.delete(oldest);
+      this.saidRunning.delete(oldest);
+    }
     return now;
   }
 
@@ -1022,6 +1175,7 @@ export class AcpConnection implements HarnessConnection {
       }
       case "tool_call": {
         const id = String(update.toolCallId);
+        this.saidRunning.delete(id);
         if (hasInput(update.rawInput)) this.inputKnown.set(id, JSON.stringify(update.rawInput));
         const events: AgentEvent[] = [
           {
@@ -1032,8 +1186,10 @@ export class AcpConnection implements HarnessConnection {
             input: update.rawInput,
           },
         ];
-        if (update.status && update.status !== "pending") {
-          events.push({ type: "tool.update", id, status: this.statusOf(id, update.status) });
+        // Codex tells the change of a file with the call itself, before it asks, and not again when the call ends.
+        const change = Array.isArray(update.content) && update.content.some((block: any) => block?.type === "diff");
+        if (change || (update.status && update.status !== "pending")) {
+          events.push({ type: "tool.update", id, status: this.statusOf(id, update.status), ...(change && { output: { content: update.content, raw: update.rawOutput } }) });
         }
         return events;
       }
@@ -1085,6 +1241,18 @@ export class AcpConnection implements HarnessConnection {
         return [];
     }
   }
+}
+
+/** A text on one line, as a title is. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/** Whether a title, which can be cut at its end, is the start of a message, or the message the start of it. */
+function repeats(title: string, message: string): boolean {
+  const start = title.replace(/…$/, "").trim();
+  const said = oneLine(message);
+  return said.startsWith(start) || start.startsWith(said);
 }
 
 /** Whether a tool's input says something: not missing and not an empty object. */

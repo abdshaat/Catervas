@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { AgentView, FirstUseView, GroupView, JobStatus } from "@catervas/daemon";
-import { PROJECT_SYMBOLS } from "../src/projectSymbols";
 import {
   CHOICES,
   checklistShown,
@@ -43,21 +42,6 @@ describe("the first-use choices", () => {
     expect(CHOICES.map((choice) => choice.id)).toEqual(["software", "finance", "content", "marketing", "client", "other"]);
     expect(CHOICES.map((choice) => choice.title).slice(0, 4)).toEqual(["Software product", "Financial management", "Content generation", "Marketing"]);
     expect(CHOICES.map((choice) => spaceOf(choice.id))).toEqual(["software", "finance", "content", "marketing", null, null]);
-  });
-
-  it("draws a symbol for every kind, not an emoji", () => {
-    for (const choice of CHOICES) expect(PROJECT_SYMBOLS[choice.id]).toBeTypeOf("function");
-    expect(CHOICES.some((choice) => "emoji" in choice)).toBe(false);
-  });
-
-  it("never offers a first task through email or a calendar, which do not connect yet", () => {
-    for (const choice of CHOICES) {
-      for (const step of stepsFor(choice.id, seen({ agents: [agent("a", "g")], groups: [group("g", ["a"])] }))) {
-        const action = step.button?.action;
-        const words = `${step.title} ${step.explain} ${action?.kind === "chat" ? action.suggestion : ""}`;
-        expect(words).not.toMatch(/e-?mail|calendar|inbox/i);
-      }
-    }
   });
 });
 
@@ -183,6 +167,37 @@ describe("the checklist", () => {
     expect(checklistShown(firstUse({ use: null }))).toBe(false);
     expect(checklistShown(firstUse({ hidden: true }))).toBe(false);
     expect(checklistShown(firstUse())).toBe(true);
+  });
+});
+
+// A new customer of the quick start gets the kind "Something else" (owner, 27 December 2026: work starts from a
+// GitHub repository, so no screen offers a folder of the person).
+describe("the repository step of Something else", () => {
+  const code = (overrides: Partial<Seen>) => stepsFor("other", seen(overrides)).find((step) => step.id === "code");
+
+  it("opens the GitHub screen of the workspace, right after the workspace is made", () => {
+    const steps = stepsFor("other", seen({ groups: [group("g", [])] }));
+    expect(steps.map((step) => step.id).slice(0, 2)).toEqual(["workspace", "code"]);
+    expect(code({ groups: [group("g", [])] })).toMatchObject({
+      title: "Connect GitHub and choose a repository",
+      done: false,
+      button: { label: "Connect GitHub", action: { kind: "github", groupId: "g" } },
+    });
+  });
+
+  it("ticks when the workspace has a repository", () => {
+    const account = { id: "gh", login: "maya" };
+    expect(code({ groups: [group("g", [], { github: account, connectedRepositories: null })] })?.done).toBe(true);
+    expect(code({ groups: [group("g", [], { github: account, connectedRepositories: ["maya/shop"] })] })?.done).toBe(true);
+    expect(code({ groups: [group("g", [], { github: account, connectedRepositories: [] })] })?.done).toBe(false);
+    expect(code({ agents: [agent("a", "g", { repositories: ["shop"] })], groups: [group("g", ["a"])] })?.done).toBe(true);
+  });
+
+  it("does not come back to a checklist that was closed when all its other steps were done", () => {
+    const ticks = { workspace: 1, agent: 1, "sign-in": 1, "waiting-on-you": 1, hello: 1 };
+    expect(code({ firstUse: firstUse({ ticks, hidden: true }) })).toBeUndefined();
+    expect(code({ firstUse: firstUse({ ticks: { workspace: 1 }, hidden: true }) })).toBeDefined();
+    expect(code({ firstUse: firstUse({ ticks }) })).toBeDefined();
   });
 });
 

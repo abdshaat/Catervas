@@ -16,7 +16,7 @@ Each workspace has a colour of its own. The colour shows on the workspace's tile
 
 ### Agent
 
-An **agent** is one AI helper that works for you. An agent is an agent program with everything that belongs to it. That is its settings, sign-ins, connectors, skills, conversations and the folder it works in. Two agents are always separate, also when they use the same agent program.
+An **agent** is one AI helper that works for you. An agent is an agent program with everything that belongs to it. That is its settings, sign-ins, connectors, skills, conversations and the project files it works on. Two agents are always separate, also when they use the same agent program.
 
 A workspace can have several agents that you talk to, and agents that only run its jobs. Read more in [Your first agent](/guide/first-agent).
 
@@ -42,7 +42,7 @@ Each chat is a **thread**. You start one with **New thread** in the sidebar. In 
 
 ### Waiting on you
 
-**Waiting on you** is the one place for everything that needs your answer. Examples are a question from an agent, a request to run a command and a decision for a job. At its top, it lists every unsettled thread of the workspace. Its pink count in the sidebar on the left shows how many threads are unsettled. **Settled**, under it in the sidebar, lists the threads that are finished.
+**Waiting on you** is the one place for everything that needs your answer. Examples are a question from an agent, a request to run a command and a decision for a job. It also lists every unsettled thread of the workspace. Its pink count in the sidebar on the left shows how many things need you. **Settled**, under it in the sidebar, lists the threads that are finished.
 
 ## Planning work
 

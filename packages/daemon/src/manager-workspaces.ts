@@ -169,7 +169,7 @@ export class WorkspaceManager {
     this.items = new WorkspaceItems(this.store);
     // The sidebar lists each workspace's pages and spreadsheets.
     this.items.on("list", () => this.host.emit("groups", this.host.views.groups()));
-    this.exports = new WorkspaceExports(this.store, this.vault, (groupId) => this.exportSource(groupId));
+    this.exports = new WorkspaceExports(this.store, this.vault, (groupId, textLimit) => this.exportSource(groupId, textLimit));
     this.exports.noticesChanged = (groupId) => this.host.emit("notices", groupId);
     this.designSystem = new DesignSystem(
       this.store,
@@ -235,7 +235,7 @@ export class WorkspaceManager {
     this.pullRequestComments = new PullRequestCommentWatch({
       watches: () => this.jobs.pullRequestWatches(),
       account: (groupId) => {
-        const spec = this.store.listGroups().find((group) => group.spec.id === groupId)?.spec;
+        const spec = this.store.getGroup(groupId)?.spec;
         if (!spec?.github) return null;
         const account = this.github.accounts().find((each) => each.id === spec.github!.accountId);
         return account ? { accountId: account.id, login: account.login, repositories: spec.repositories ?? null } : null;
@@ -256,7 +256,7 @@ export class WorkspaceManager {
         ...(agents.forgetJobKeys && { forgetKeys: (jobId: string) => agents.forgetJobKeys!(jobId) }),
         runsCode: agents.runJobCode !== undefined,
         pullRequestRepositories: (groupId: string) => {
-          const spec = this.store.listGroups().find((group) => group.spec.id === groupId)?.spec;
+          const spec = this.store.getGroup(groupId)?.spec;
           return spec?.github ? (spec.repositories ?? null) : null;
         },
       },
@@ -290,6 +290,7 @@ export class WorkspaceManager {
         groups: () => this.store.listGroups().map((group) => group.spec),
         agent: (agentId) => this.store.getAgent(agentId),
         members: (groupId) => this.members(groupId),
+        agents: () => this.store.listAgents().map((record) => record.spec),
         start: (agentId) => agents.start(agentId),
         settled: (agentId) => agents.settled(agentId),
         unsettled: (agentId) => agents.connecting(agentId) || this.store.interruptedTurns(agentId, "catervas").length > 0,
@@ -536,7 +537,7 @@ export class WorkspaceManager {
   }
 
   groupSpec(id: string): GroupSpec {
-    const found = this.store.listGroups().find((group) => group.spec.id === id);
+    const found = this.store.getGroup(id);
     if (!found) throw new CatervasError(404, "There is no workspace with that id.");
     return found.spec;
   }
@@ -547,10 +548,7 @@ export class WorkspaceManager {
 
   /** The agents in a group. */
   members(groupId: string): AgentSpec[] {
-    return this.store
-      .listAgents()
-      .map((record) => record.spec)
-      .filter((spec) => spec.group?.groupId === groupId);
+    return this.store.agentsIn(groupId).map((record) => record.spec);
   }
 
   /** Tell the dashboard that a group changed, and with it every agent in the group. */
@@ -577,17 +575,17 @@ export class WorkspaceManager {
   /** The group an agent is in, if any. */
   groupOf(spec: AgentSpec): GroupSpec | null {
     if (!spec.group) return null;
-    return this.store.listGroups().find((each) => each.spec.id === spec.group!.groupId)?.spec ?? null;
+    return this.store.getGroup(spec.group.groupId)?.spec ?? null;
   }
 
   /**
    * What a workspace's export is built from: its content, read as the dashboard reads it (`exportSourceOf`, which the
    * cloud's workspace object uses too). Nothing from the vault is read, so no key, password or sign-in can end up in it.
    */
-  exportSource(groupId: string): ExportSource {
+  async exportSource(groupId: string, textLimit?: number): Promise<ExportSource> {
     const people = this.store.account.members(groupId).map((member) => ({ name: member.name, email: member.email ?? null, role: member.role }));
     const parts = { store: this.store, items: this.items, threads: (id: string) => this.agentsHost.threadsOf?.(id) ?? [], jobBook: this.jobBook, files: this.files };
-    return exportSourceOf(parts, groupId, this.groupSpec(groupId).name, people);
+    return exportSourceOf(parts, groupId, this.groupSpec(groupId).name, people, textLimit);
   }
 
 }

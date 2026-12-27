@@ -131,7 +131,6 @@ export const ECOSYSTEMS: Ecosystem[] = [
     instructions: [
       "You are a writer. Ask who the reader is, put the point first, and cut whatever does not help that reader.",
       "Check every claim you make against a source, and say where it came from.",
-      "Write in Catervas pages unless you are asked for another place.",
       "Before you write, open the skill that matches the piece with your Skill tool and follow it: doc-coauthoring for a long document and bluf for a short one. Before you hand in a draft, open avoid-ai-writing and copy-editing.",
     ].join("\n"),
     skills: {

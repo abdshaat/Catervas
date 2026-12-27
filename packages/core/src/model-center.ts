@@ -60,6 +60,11 @@ export interface ModelSource {
    * itself: Catervas has no secret of it, and the agent starts on it with no key in its environment.
    */
   signIn?: true;
+  /**
+   * "unchecked": the maker could not be asked about the key. "refused": the maker refused it, at a test or in a reply.
+   * Left out when nothing speaks against the key.
+   */
+  keyState?: "unchecked" | "refused";
   /** What the last connection test showed: signed in, called a tool, renewal, isolation. Left out until it has run. */
   capability?: ModelCapability;
 }
@@ -131,6 +136,18 @@ const LONGEST_LIMIT_MS = 8 * 24 * 60 * 60 * 1000;
 export function isLimitRefusal(text: string): boolean {
   return /rate.?limit|too many requests|\b429\b|quota|usage limit|limit (reached|exceeded)|exceeded your|credit balance|insufficient.?(credit|funds|balance)|out of credits|resource.?exhausted|overloaded_error|hit your (?:[\w'-]+ ){0,3}limit|try again (later|in)/i.test(
     text,
+  );
+}
+
+/**
+ * Whether a reply failed because the maker refused the key or token itself. `error` is what the program reported, and
+ * `words` the last words of the reply: Claude Code says only "Authentication required" in the first and "Invalid API
+ * key" in the second. Words in the middle of a reply do not count, because an agent can write about keys.
+ */
+export function isKeyRefusal(error: string, words = ""): boolean {
+  return (
+    /authentication required|authentication_error|invalid.{0,3}(x-)?api.?key|incorrect api key|\b401\b|API Error: 403\b/i.test(error) ||
+    /^\s*(Invalid API key|Failed to authenticate|API Error: 40[13]\b)/.test(words)
   );
 }
 

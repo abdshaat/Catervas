@@ -1,4 +1,3 @@
-import { readDraftEdit, provider as mailProvider } from "./mail-provider.js";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -37,6 +36,7 @@ import { registerOutsideChat, type OutsideChat } from "./outside-chat.js";
 import type { SlackLinks } from "./slack-bridge.js";
 import { MAX_RECORDING_BYTES, type Voice } from "./voice.js";
 import { FIRST_USES, type FirstUse, type FirstUseView } from "./first-use.js";
+import { Autostart } from "./autostart.js";
 import { runChecks } from "./doctor.js";
 import { NO_UPDATE_NEWS, type UpdateCheck } from "./update-check.js";
 import { securityHeaders } from "./security-headers.js";
@@ -60,6 +60,7 @@ import { MAX_ATTACHMENTS } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { cleanEmoji, type ItemChange, type WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
+import { viewOfFile } from "./project-file.js";
 import { exportFormatOf, exportHeaders, exportPage } from "./page-export.js";
 import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
@@ -83,6 +84,8 @@ export interface ApiOptions {
   discord: DiscordLink;
   slack: SlackLinks;
   outsideChat: OutsideChat;
+  /** Resolves when a call that changes something can go on: at once, except right after the start. With an agent, when that agent takes messages. */
+  settled: (agentId: string | null) => Promise<void>;
   voice: Voice;
   firstUse: FirstUse;
   token: string;
@@ -202,6 +205,8 @@ const FirstUseBody = z.object({
   ticked: z.array(z.string().max(40)).max(20).optional(),
 });
 const HarnessFileBody = z.object({ content: z.string() });
+/** The workspace or agent that gets the account. Left out by the card in Settings, which gives it to none. */
+const GitHubSignInBody = z.object({ target: z.string().max(100).nullable().default(null) });
 const ModelKeyBody = z.object({ key: z.string().min(1).max(4000), kind: z.enum(MODEL_SOURCE_KINDS).optional(), label: z.string().max(60).optional() });
 const ModelPlanBody = z.object({
   label: z.string().max(60).optional(),
@@ -229,7 +234,10 @@ const Subscribe = z.object({
   /** Left out by a reader that wants only what happens from now on. */
   after: z.number().int().min(0).optional(),
 });
-const HistoryQuery = z.object({ before: z.coerce.number().int().min(1).optional() });
+const ProjectFileQuery = z.object({ path: z.string(), download: z.string().optional() });
+const HistoryQuery = z.object({ before: z.coerce.number().int().min(1).optional(), from: z.coerce.number().int().min(1).optional() });
+const MarksQuery = z.object({ before: z.coerce.number().int().min(1).optional(), words: z.string().max(200).optional() });
+const MessageSearchQuery = z.object({ words: z.string().max(200), box: z.string().max(64).optional() });
 
 /** The cookies a browser sent, by name. */
 function cookies(header: string | undefined): Record<string, string> {
@@ -275,6 +283,9 @@ function personOf(request: RouteRequest): { id: string } {
   return request.person;
 }
 
+/** Beside a list of threads: the number of the newest news that the list holds already (thread-news.ts). */
+const THREAD_NEWS_HEADER = "catervas-news";
+
 /**
  * The text of an event as the live stream sends it. Every open dashboard that follows the agent gets the same event,
  * so its text is written once and kept with the event, instead of once for each dashboard.
@@ -296,6 +307,9 @@ function eventFrame(agentId: string, stored: StoredEvent): string {
 function refuseOwnModelAccount(body: unknown): void {
   if (ownModelCredentialIn(body) !== null) throw new CatervasError(400, OWN_MODEL_ACCOUNT_REFUSAL);
 }
+
+/** The routes of a new thread, a message and its files, which need only the agent that they go to. */
+const TO_ONE_AGENT = /^\/api\/agents\/:id\/(sessions|sessions\/:session\/prompt|uploads)$/;
 
 export async function buildApi(options: ApiOptions): Promise<Api> {
   /** Each changed item's sidebar entry, worked out once however many dashboards are told of the change. */
@@ -484,6 +498,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get("/api/runtimes", async () => manager.runtimeTypes());
 
   routes.get("/api/doctor", async () => runChecks(manager, github, options.discord, options.webDir !== null, options.updates?.news()));
+  // "Start with this computer" (autostart.ts).
+  const autostart = () => new Autostart({ home: options.home, port: options.port() });
+  routes.get("/api/autostart", async () => autostart().view());
+  routes.put("/api/autostart", async (request) => autostart().set(z.strictObject({ on: z.boolean() }).parse(request.body).on));
   // What Catervas last learned about a newer release. It never asks GitHub here: the daily check does.
   routes.get("/api/update", async () => options.updates?.news() ?? NO_UPDATE_NEWS);
   // The Update button. The update is a program of its own that stops this Catervas, so this answers at once.
@@ -570,7 +588,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   // The optional Catervas account (owner, 21 December 2026). Reading it calls nothing: `view` knows only what this
   // computer keeps. Only Sign in, a refresh of a linked copy and Sign out reach the account service.
-  const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, tester: false, page: null, problem: null };
+  const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, page: null, problem: null };
   routes.get("/api/account", async () => options.account?.view() ?? NO_ACCOUNT);
   routes.post("/api/account/sign-in", async (request) => {
     if (!options.account || !options.accountReturn) throw new CatervasError(404, "A Catervas account is not available in this copy of Catervas.");
@@ -651,12 +669,16 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     ownApps().remove(appProvider(request.params.provider));
     return reply.code(204).send();
   });
-  routes.post("/api/github/sign-in", async (_request, reply) =>
-    reply.code(201).send(await github.begin()),
+  routes.post("/api/github/sign-in", async (request, reply) =>
+    reply.code(201).send(await github.begin(GitHubSignInBody.parse(request.body ?? {}).target)),
   );
   routes.get<{ Params: Params }>("/api/github/sign-in/:id", async (request) =>
     github.attempt(request.params.id),
   );
+  routes.delete<{ Params: Params }>("/api/github/sign-in/:id", async (request, reply) => {
+    github.release(request.params.id);
+    return reply.code(204).send();
+  });
   routes.delete<{ Params: Params }>("/api/github/accounts/:id", async (request, reply) => {
     manager.removeGitHubAccount(request.params.id);
     return reply.code(204).send();
@@ -855,7 +877,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // Who has a page or spreadsheet open: the people on a dashboard, and the agents that read it lately.
   const viewersOf = (itemId: string) => ({ itemId, people: presence.viewers(itemId), agents: manager.items.agentReaders(itemId) });
   routes.get<{ Params: Params }>("/api/items/:id/viewers", async (request) => {
-    if (manager.items.kindOf(request.params.id) !== "sheet") manager.items.get(request.params.id);
+    const kind = manager.items.kindOf(request.params.id);
+    // Only the refusal reads the item: a page's text is long, and the dashboard asks again every minute.
+    if (kind !== "sheet" && kind !== "page") manager.items.get(request.params.id);
     return viewersOf(request.params.id);
   });
 
@@ -894,7 +918,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   // The whole workspace as one zip file for its client, and closing it once it is handed over.
   routes.get<{ Params: Params }>("/api/groups/:id/export/download", async (request, reply) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     const { name, body } = await manager.exports.forClient(request.params.id);
     return reply
       .header("content-type", "application/zip")
@@ -921,7 +945,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     "/api/groups/:id/files",
     { bodyLimit: MAX_FILE_BYTES },
     async (request, reply) => {
-      manager.group(request.params.id);
+      manager.groupSpec(request.params.id);
       if (!Buffer.isBuffer(request.body)) {
         throw new CatervasError(415, "Send the picture itself, with the type the browser gives it, such as image/png.");
       }
@@ -929,7 +953,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     },
   );
   routes.get<{ Params: Params }>("/api/groups/:id/files", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return manager.files.list(request.params.id);
   });
   routes.get<{ Params: Params & { fileId: string }; Querystring: { download?: string } }>("/api/groups/:id/files/:fileId", async (request, reply) => {
@@ -954,7 +978,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   routes.post<{ Params: Params }>("/api/groups/:id/sheets", async (request, reply) => {
     const body = NewSheetBody.parse(request.body);
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return reply.code(201).send(manager.items.createSheet(request.params.id, body.name, {}, null, body.parentId));
   });
   routes.get<{ Params: Params }>("/api/items/:id/sheet", async (request) => manager.items.readSheet(request.params.id));
@@ -979,7 +1003,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // A workspace's pages ("items"). The spreadsheets kept from before are not given: asked for, one is not found.
   routes.post<{ Params: Params }>("/api/groups/:id/items", async (request, reply) => {
     const body = NewItemBody.parse(request.body);
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return reply.code(201).send(manager.items.createPage(request.params.id, body.name, null, "", body.parentId ?? null, body.emoji ?? null));
   });
   routes.get<{ Params: Params }>("/api/items/:id", async (request) => manager.items.get(request.params.id));
@@ -1041,7 +1065,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
   routes.delete<{ Params: Params }>("/api/items/:id/for-good", async (request) => manager.items.removeForGood(request.params.id));
   routes.post<{ Params: Params }>("/api/groups/:id/deleted-pages/seen", async (request, reply) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     manager.items.deletedListSeen(request.params.id);
     return reply.code(204).send();
   });
@@ -1143,24 +1167,24 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     });
   }
   routes.get<{ Params: Params }>("/api/groups/:id/spending-by-month", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return manager.spending(request.params.id);
   });
   // What the workspace's agents did, and as which account, newest first; "before" pages back through older entries.
   routes.get<{ Params: Params; Querystring: { before?: string } }>("/api/groups/:id/activity", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     const before = Number(request.query?.before);
     return manager.activity(request.params.id, Number.isInteger(before) && before > 0 ? before : null);
   });
-  // The pages whose name or text holds the words, for the command bar's search.
+  // The artifacts whose name or text holds the words, for the command bar's search. Guides show only in the Context center.
   routes.get<{ Params: Params; Querystring: { words?: string } }>("/api/groups/:id/pages/search", async (request) => {
-    manager.group(request.params.id);
-    return pageTextAnswer(await inTurns(manager.items.searchSteps(request.params.id, String(request.query?.words ?? "").slice(0, 200))));
+    manager.groupSpec(request.params.id);
+    return pageTextAnswer(await inTurns(manager.items.searchSteps(request.params.id, String(request.query?.words ?? "").slice(0, 200), false)));
   });
   // The Design System (design-system.ts): the look and the voice of the workspace's project, under Apps.
   registerDesignSystemRoutes(routes, {
     designSystem: (groupId) => {
-      manager.group(groupId);
+      manager.groupSpec(groupId);
       return manager.designSystem;
     },
     whoAsks: (request) => {
@@ -1171,7 +1195,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The Context center (context/): the context files the agents read in each conversation, their versions and proposals.
   registerContextRoutes(routes, {
     context: (groupId) => {
-      manager.group(groupId);
+      manager.groupSpec(groupId);
       return manager.context;
     },
     whoAsks: (request) => {
@@ -1179,47 +1203,59 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
     },
     items: (groupId) => {
-      manager.group(groupId);
+      manager.groupSpec(groupId);
       return manager.items;
     },
   });
   // The code map of each repository the workspace connects (context/codemap/).
   registerCodemapRoutes(routes, {
     codemap: (groupId) => {
-      manager.group(groupId);
+      manager.groupSpec(groupId);
       return manager.codemap;
     },
   });
   // A workspace's export on a schedule into storage the company owns. Only an Owner sets it; agents have no tool for it.
   routes.get<{ Params: Params }>("/api/groups/:id/export", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return manager.exports.view(request.params.id);
   });
   routes.put<{ Params: Params }>("/api/groups/:id/export", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return manager.exports.save(request.params.id, request.body ?? {}, personOf(request).id);
   });
   routes.delete<{ Params: Params }>("/api/groups/:id/export", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return manager.exports.remove(request.params.id);
   });
   routes.post<{ Params: Params }>("/api/groups/:id/export/run", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     const made = await manager.exports.run(request.params.id);
     return { ...made, view: manager.exports.view(request.params.id) };
   });
   // Every thread of the workspace's agents that this person may read, each with its state and requests (threads).
-  routes.get<{ Params: Params }>("/api/groups/:id/threads", async (request) => {
+  routes.get<{ Params: Params }>("/api/groups/:id/threads", async (request, reply) => {
     manager.group(request.params.id);
+    reply.header(THREAD_NEWS_HEADER, manager.newestThreadNews);
     return { threads: manager.workspaceThreads(request.params.id, (agentId) => seesAgent(request, agentId)) };
+  });
+  // The threads whose messages hold the words: of the agents of one workspace that this person sees, or of one agent.
+  // `box` names the search box that asks, whose next search ends this one.
+  routes.get<{ Params: Params }>("/api/groups/:id/messages/search", async (request) => {
+    manager.group(request.params.id);
+    const { words, box } = MessageSearchQuery.parse(request.query);
+    return { found: await manager.searchWorkspaceMessages(request.params.id, (agentId) => seesAgent(request, agentId), words, box) };
+  });
+  routes.get<{ Params: Params }>("/api/agents/:id/messages/search", async (request) => {
+    const { words, box } = MessageSearchQuery.parse(request.query);
+    return { found: await manager.searchAgentMessages(request.params.id, words, box) };
   });
   // Notices from Catervas that need the person and belong to no thread, such as failed exports (threads, gap 3).
   routes.get<{ Params: Params }>("/api/groups/:id/notices", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     return { notices: manager.workspaceNotices(request.params.id) };
   });
   routes.post<{ Params: Params & { notice?: string } }>("/api/groups/:id/notices/:notice/dismiss", async (request) => {
-    manager.group(request.params.id);
+    manager.groupSpec(request.params.id);
     manager.dismissNotice(request.params.id, (request.params as { notice: string }).notice);
     return { ok: true };
   });
@@ -1232,7 +1268,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // The person settles a whole thread by hand from Waiting on you (owner, 20 December 2026).
   routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/settle", async (request) => {
     const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
-    return manager.settleThread(id, session);
+    return manager.settleThread(id, session, (request.body as { quiet?: boolean } | null)?.quiet === true);
+  });
+  // The person lets the agent continue a thread whose work broke off when Catervas was closed.
+  routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/go-on", async (request) => {
+    const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
+    return manager.goOn(id, session);
   });
 
   routes.get("/api/agents", async (request) => manager.list().filter((agent) => seesAgent(request, agent.id)));
@@ -1314,8 +1355,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.post<{ Params: Params }>("/api/agents/:id/start", async (request) =>
     manager.start(request.params.id),
   );
-  routes.post<{ Params: Params }>("/api/agents/:id/stop", async (request) =>
-    manager.stop(request.params.id),
+  // `closing`: Catervas itself is being closed (scripts/stop.sh, the desktop app), so work that breaks off waits for the person.
+  routes.post<{ Params: Params; Body: { closing?: boolean } | null }>("/api/agents/:id/stop", async (request) =>
+    manager.stop(request.params.id, request.body?.closing === true),
   );
   routes.post<{ Params: Params }>("/api/agents/:id/restart", async (request) =>
     manager.restart(request.params.id),
@@ -1341,9 +1383,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     usage: await manager.usage(request.params.id),
   }));
 
-  routes.get<{ Params: Params }>("/api/agents/:id/sessions", async (request) =>
-    manager.sessions(request.params.id),
-  );
+  routes.get<{ Params: Params }>("/api/agents/:id/sessions", async (request, reply) => {
+    reply.header(THREAD_NEWS_HEADER, manager.newestThreadNews);
+    return manager.sessions(request.params.id);
+  });
 
   routes.post<{ Params: Params }>("/api/agents/:id/sessions", async (request, reply) => {
     manager.refuseChatOfJobsOnly(request.params.id, null);
@@ -1431,6 +1474,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       let terminal;
       try {
         // Only an Owner opens a terminal in an agent's computer.
+        manager.rights.refuseLeaving(request.params.id);
         const place = manager.rights.placeOfAgent(request.params.id);
         if (place) manager.rights.check(personOfSocket(request).id, "terminal", place);
         terminal = await manager.openTerminal(
@@ -1467,13 +1511,33 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // at a time, and never through the live stream.
   routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/history", async (request) => {
     const query = HistoryQuery.parse(request.query);
-    return manager.history(request.params.id, request.params.session!, query.before ?? null);
+    return manager.history(request.params.id, request.params.session!, query.before ?? null, query.from ?? null);
+  });
+
+  // The messages of one conversation, or those that hold some words, for the message tree beside the chat.
+  routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/marks", async (request) => {
+    const query = MarksQuery.parse(request.query);
+    return { marks: await manager.marks(request.params.id, request.params.session!, query.before ?? null, query.words ?? null) };
   });
 
   // What one conversation made and used, over all of it, for the panel beside the chat.
   routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/overview", async (request) =>
     manager.overview(request.params.id, request.params.session!),
   );
+
+  // A file that a thread tells of, as it is now in the agent's project: what to show of it, or with `download` the file.
+  routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/file", async (request, reply) => {
+    const query = ProjectFileQuery.parse(request.query);
+    const file = await manager.projectFile(request.params.id, request.params.session!, query.path);
+    reply.header("Cache-Control", "no-store");
+    if (query.download === undefined) return viewOfFile(file);
+    // Whatever the file is, the browser saves it and never opens it as a page of Catervas.
+    return reply
+      .type("application/octet-stream")
+      .header("Content-Disposition", downloadDisposition(file.name))
+      .header("X-Content-Type-Options", "nosniff")
+      .send(Buffer.from(file.bytes));
+  });
 
   // Live updates. A reader says which agent it wants. If it gives the last
   // event number it has seen, it gets everything after that, then new events as
@@ -1519,10 +1583,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       together();
       socket.send(eventFrame(agentId, stored));
     };
-    const onAgent = (agent: AgentView) => {
+    const onAgent = (agent: AgentView, newsFollows?: boolean) => {
       // A change to the agent, such as a move to another workspace, can change who may see it.
       sees.delete(agent.id);
-      if (seesAgentId(agent.id)) send({ type: "agent", agent });
+      if (seesAgentId(agent.id)) send({ type: "agent", agent, ...(newsFollows && { newsFollows }) });
     };
     // Only the id of a deleted agent is sent, to every reader, because whose it was is gone with it.
     const onRemoved = (agentId: string) => {
@@ -1561,11 +1625,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       if (inGroup(groupId)) send({ type: "activity", groupId });
     };
     manager.on("activity", onActivity);
-    // A thread's requests or state may have changed: Waiting on you, Settled and the open chat read the threads again.
-    const onThreads = (groupId: string, agentId: string, sessionId: string) => {
-      if (inGroup(groupId) && seesAgentId(agentId)) send({ type: "threads", groupId, agentId, sessionId });
+    // A thread may have changed. It comes with the news as both lists of threads hold it, so that no dashboard reads
+    // every thread of the workspace again.
+    const onThreads = (groupId: string, agentId: string, _sessionId: string, message: () => string) => {
+      if (inGroup(groupId) && seesAgentId(agentId) && socket.readyState === socket.OPEN) socket.send(message());
     };
     manager.on("threads", onThreads);
+    const onThreadsCheck = (groupId: string, agentId: string, message: () => string) => onThreads(groupId, agentId, "", message);
+    manager.on("threads-check", onThreadsCheck);
     // A workspace's notices from Catervas changed: Waiting on you reads them again.
     const onNotices = (groupId: string) => {
       if (inGroup(groupId)) send({ type: "notices", groupId });
@@ -1627,6 +1694,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.off("chatgpt-connectors", onChatGptConnectors);
       manager.off("activity", onActivity);
       manager.off("threads", onThreads);
+      manager.off("threads-check", onThreadsCheck);
       manager.off("notices", onNotices);
       manager.off("event", onEvent);
       manager.off("agent", onAgent);
@@ -1672,55 +1740,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     });
   });
 
-  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
-    reply.header("cache-control", "no-store");
-    // Read without a thread by the screen that connects a mailbox, which offers what the relay offers now. The cards in
-    // a chat read it again and again, and ask the relay nothing.
-    if ((request.query as { thread?: string }).thread === undefined) await manager.mail.askWays(manager.rights.mayReachMachine(personOf(request).id));
-    const status = (provider: "gmail" | "outlook") => {
-      const person = personOf(request).id;
-      const s = manager.mailScope(request.params.id, person, provider);
-      const { thread } = z.object({ thread: z.string().optional() }).parse(request.query);
-      return { ...manager.mail.status(s, manager.rights.mayReachMachine(person)), reviews: thread ? manager.mail.reviews(s, thread) : [], drafts: thread ? manager.mail.batches(s, thread) : [] };
-    };
-    return { gmail: status("gmail"), outlook: status("outlook") };
-  });
-  // This work goes on after the answer. A fault in it must never end Catervas.
-  const lostMail = (error: unknown) => console.error("The work on the emails ended early:", error);
-  routes.post<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
-    reply.header("cache-control", "no-store");
-    const body = z.object({
-      provider: mailProvider,
-      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer", "send-drafts", "discard-drafts", "edit-draft", "allow-drafts", "save-drafts", "keep-in-chat", "hold-draft"]),
-    }).parse(request.body);
-    const s = manager.mailScope(request.params.id, personOf(request).id, body.provider);
-    if (body.action === "connect" || body.action === "enable" || body.action === "allow-drafts") {
-      const owner = manager.rights.mayReachMachine(personOf(request).id);
-      return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s), owner, body.action === "allow-drafts");
-    }
-    if (body.action === "answer") {
-      const { thread, id, allow, always } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean(), always: z.boolean().optional() }).parse(request.body);
-      manager.mail.answer(s, thread, id, allow, always);
-    } else if (body.action === "send-drafts" || body.action === "discard-drafts") {
-      const { thread, ids, versions } = z.object({ thread: z.string(), ids: z.array(z.string()).min(1).max(100), versions: z.record(z.string(), z.number()).optional() }).parse(request.body);
-      if (body.action === "discard-drafts") manager.mail.drafts.discard(s, thread, ids);
-      // The emails go out one after the other. The card reads how far that is.
-      else manager.mail.drafts.send(s, thread, ids, (draft) => manager.mail.deliver(s, draft, () => manager.mailAccess(s)), versions).catch(lostMail);
-    } else if (body.action === "save-drafts" || body.action === "keep-in-chat") {
-      const { thread } = z.object({ thread: z.string() }).parse(request.body);
-      if (body.action === "keep-in-chat") manager.mail.keepInChat(s, thread);
-      else manager.mail.saveWaiting(s, () => manager.mailAccess(s), thread).catch(lostMail);
-    } else if (body.action === "edit-draft") {
-      const { thread, id, version } = z.object({ thread: z.string(), id: z.string(), version: z.number().optional() }).parse(request.body);
-      manager.mail.drafts.edit(s, thread, id, readDraftEdit(request.body), version);
-    } else if (body.action === "hold-draft") {
-      const { thread, id, on } = z.object({ thread: z.string(), id: z.string(), on: z.boolean() }).parse(request.body);
-      manager.mail.drafts.hold(s, thread, id, on);
-    } else if (body.action === "cancel") manager.mail.cancel(s);
-    else manager.mail.disconnect(s);
-    return manager.mail.status(s, manager.rights.mayReachMachine(personOf(request).id));
-  });
-
   await registerModelProxy(app, manager);
   await registerWorkspaceMcp(
     routes,
@@ -1754,10 +1773,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   }
   routes.guardEvery(async (route, request) => {
     const access = accessOf(route.method, route.path)!;
-    if (access.where === "open" || access.where === "agent-secret") return;
-    const person = await caller(request.headers);
-    if (person) request.person = person;
-    manager.rights.checkCall(access, person?.id ?? null, request);
+    if (access.where !== "open" && access.where !== "agent-secret") {
+      const person = await caller(request.headers);
+      if (person) request.person = person;
+      manager.rights.checkCall(access, person?.id ?? null, request);
+    }
+    // Right after its start Catervas possibly still looks for its agents. What it shows can be read, and the browser can
+    // sign in. A call that changes something waits, or it would change an agent, a job or a page under that work.
+    if (route.method !== "GET" && !route.path.startsWith("/api/auth")) await options.settled(TO_ONE_AGENT.test(route.path) ? request.params.id! : null);
   });
   serveOnFastify(app, routes);
 

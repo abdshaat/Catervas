@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConversationOverview, StoredEvent } from "@catervas/core";
+import { withoutGuides } from "../src/ChatPanel.js";
 import { mergedOverview, replyCheckpoints, stepWords } from "../src/chatSteps.js";
 
 
@@ -40,6 +41,12 @@ describe("the overview the panel shows", () => {
       "file",
     ]);
     expect(merged).toMatchObject({ uploads: ["call.png"], connectors: ["notion"], searches: 2 });
+  });
+
+  it("leaves out the guides of the Context center, which older conversations still name", () => {
+    const groups = [{ id: "g", items: [{ id: "page_1", kind: "page", name: "Plan", guide: true }] }] as never;
+    expect(withoutGuides(fetched, groups).outputs.map((each) => each.kind)).toEqual(["file"]);
+    expect(withoutGuides(fetched, [])).toBe(fetched);
   });
 
   it("is worked out from the turns held where Catervas gave none", () => {

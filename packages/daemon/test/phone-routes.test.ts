@@ -5,7 +5,9 @@ import { PHONE_ROUTES, phoneRoute } from "../src/phones/phone-routes.js";
 import { boot, tempHome } from "./helpers.js";
 import { phoneCommands } from "../src/phones/phone-commands.js";
 import { askedInput } from "../src/manager-shared.js";
-import { TOOL_TEXT_LIMIT, phoneAgent, phoneAnswer, phoneEvent, phoneLive } from "../src/phones/phone-views.js";
+import type { AgentEvent, StoredEvent } from "@catervas/core";
+import { buildTranscript } from "../../web/src/chatLogic.js";
+import { TOOL_TEXT_LIMIT, phoneAgent, phoneAnswer, phoneEvent, phoneEvents, phoneLive } from "../src/phones/phone-views.js";
 
 /* A phone controls agents from far away, so what it may ask is a short list, and everything else is refused. */
 describe("what a phone may ask", () => {
@@ -132,6 +134,62 @@ describe("what a phone is shown", () => {
     expect(phoneEvent(short)).toEqual(short);
   });
 
+  describe("of the steps of an agent", () => {
+    const history = "GET /api/agents/:id/sessions/:session/history";
+    const events = (...all: AgentEvent[]): StoredEvent[] => all.map((event, at) => ({ seq: at + 1, sessionId: "ses_1", ts: 1, event }));
+    const sent = (all: StoredEvent[]) => (phoneAnswer(history, { events: all, more: false }) as { events: StoredEvent[] }).events;
+    /** All that a phone's screen reads: a thread's items without what goes into a step and what comes out of it. */
+    const onScreen = (all: StoredEvent[]) => buildTranscript(all, "ses_1").items.map((item) => (item.kind === "tool" ? { ...item, input: 0, output: 0, changes: 0 } : item));
+    const text = (words: string) => ({ content: [{ type: "content", content: { type: "text", text: words } }] });
+    const step = (id: string, name: string, kind: "execute" | "other" | "switch_mode", output: string, status: "ok" | "failed" = "ok"): AgentEvent[] => [
+      { type: "tool.call", id, name, kind, input: {} },
+      { type: "tool.update", id, status: "running", ...(kind === "execute" && { name: `cat ${id}` }), input: { command: "cat " + "a".repeat(500) } },
+      { type: "tool.update", id, status, output: text(output) },
+    ];
+
+    it("gets their names and how they ended, and not what they put out, which no screen of a phone shows", () => {
+      const all = events({ type: "turn.start" }, ...step("t1", "Terminal", "execute", "y".repeat(3_000)), ...step("t2", "Terminal", "execute", "no", "failed"), ...step("t3", "mcp__catervas-workspace__read_page", "other", "z".repeat(3_000)), { type: "message.delta", role: "assistant", text: "Done." }, { type: "turn.end", reason: "done" });
+      expect(sent(all).map((each) => each.seq)).toEqual(all.map((each) => each.seq));
+      expect(onScreen(sent(all))).toEqual(onScreen(all));
+      expect(sent(all).filter(({ event }) => "input" in event || "output" in event)).toEqual([]);
+      expect(JSON.stringify(sent(all)).length).toBeLessThan(2_500);
+    });
+
+    it("gets a plan that waits for the person's yes, in what came out of the step too", () => {
+      const all = events(...step("t1", "Approve Plan", "switch_mode", "1. Write hello.txt"), { type: "permission.request", id: "p1", tool: "Approve Plan", toolKind: "switch_mode", toolCallId: "t1", options: [] });
+      expect(onScreen(sent(all)).find((item) => item.kind === "permission")).toMatchObject({ detail: "1. Write hello.txt" });
+    });
+
+    it("gets the card of a Notion page that a step made", () => {
+      const all = events({ type: "turn.start" }, ...step("t1", "mcp__notion__notion-create-pages", "other", '{"title": "Plan", "url": "https://www.notion.so/Plan-0123456789abcdef0123456789abcdef"}'), { type: "turn.end", reason: "done" });
+      expect(onScreen(sent(all)).filter((item) => item.kind === "outside")).toHaveLength(1);
+      expect(onScreen(sent(all))).toEqual(onScreen(all));
+    });
+
+    it("gets the same while the agent works, and what came out of a step whose call it does not know", () => {
+      const live = phoneEvents();
+      const all = events({ type: "turn.start" }, ...step("t1", "Terminal", "execute", "y".repeat(3_000)));
+      expect(all.map(live)).toEqual(sent(all));
+      const unknown = events({ type: "tool.update", id: "t9", status: "ok", output: text("late") })[0]!;
+      expect(live(unknown)).toEqual(unknown);
+    });
+
+    it("gets a plan whole, also when its number was the number of another step before", () => {
+      const live = phoneEvents();
+      const plan = { type: "tool.call", id: "t1", name: "Plan", kind: "switch_mode", input: { plan: "1. Look" } };
+      const [, call, end] = events({ type: "tool.call", id: "t1", name: "Terminal", kind: "execute", input: {} }, plan, { type: "tool.update", id: "t1", status: "ok", output: text("1. Look") }).map((each) => [each, live(each)]);
+      expect(call![1]).toEqual(call![0]);
+      expect(end![1]).toEqual(end![0]);
+    });
+
+    it("gets a step of no known kind as before, because it can be a plan", () => {
+      const [call, , end] = events({ type: "tool.call", id: "t1", name: "Plan", kind: "other" }, { type: "tool.update", id: "t1", status: "running" }, { type: "tool.update", id: "t1", status: "ok", output: text("1. Look") });
+      const live = phoneEvents();
+      live(call!);
+      expect(live(end!)).toEqual(end);
+    });
+  });
+
   it("gets no raw report of the agent's program, and still its number", () => {
     expect(phoneEvent(stored({ type: "raw", harness: "codex", payload: { folder: "/home/maya/private" } }))).toEqual(stored({ type: "raw", harness: "codex", payload: null }));
   });
@@ -141,6 +199,36 @@ describe("what a phone is shown", () => {
     const more = { pushed: true, pullRequest: { url: "x" }, job: { runId: "run_1", name: "Nightly" }, choices: { model: "opus" }, options: [{ id: "mode" }] };
     expect(phoneAnswer("GET /api/agents/:id/sessions", [{ ...record, ...more }])).toEqual([record]);
     expect(phoneAnswer("POST /api/agents/:id/sessions", { ...record, ...more })).toEqual({ id: "ses_1" });
+  });
+
+  it("gets of the threads of a workspace only what its lists show, and of its requests one line that says what came of them", () => {
+    const request = { id: "req_1", agentId: "ag_1", sessionId: "ses_1", words: "Correct the menu", code: true, state: "settled", result: "\n  Corrected in [the menu](https://example.com/1).\nThe second line.", pullRequests: [{ url: "x" }], createdAt: 1, endedAt: 2 };
+    const open = { ...request, state: "open", result: null, endedAt: null };
+    const earlier = { ...request, result: "The first try.", endedAt: 1 };
+    const silent = { ...request, result: " ", endedAt: 3 };
+    const thread = { agentId: "ag_1", sessionId: "ses_1", agentName: "Maya's agent", title: "Menu", lastActiveAt: 3, state: { settled: true }, settledByPersonAt: 4 };
+    const all = [earlier, request, silent, open];
+    const short = [
+      { state: "settled", result: null, endedAt: 1 },
+      { state: "settled", result: "Corrected in [the menu](https://example.com/1).", endedAt: 2 },
+      { state: "settled", result: null, endedAt: 3 },
+      { state: "open", result: null, endedAt: null },
+    ];
+    expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [{ ...thread, requests: all, otherPullRequests: [{ url: "y" }] }] })).toEqual({ threads: [{ ...thread, requests: short }] });
+    const closed = [request, { ...request, state: "closed", endedAt: 5 }];
+    expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [{ ...thread, requests: closed }] })).toMatchObject({ threads: [{ requests: [{ result: null }, { state: "closed", endedAt: 5 }] }] });
+    // A browser's list was made shorter before, and has no requests.
+    const row = { agentId: "ag_1", sessionId: "ses_1", title: "Menu", lastActiveAt: 3 };
+    expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [row] })).toEqual({ threads: [row] });
+  });
+
+  it("gets the news of a changed thread with the thread as its lists show it", () => {
+    const thread = { agentId: "ag_1", sessionId: "ses_1", agentName: "Maya's agent", title: "Menu", lastActiveAt: 3, state: { settled: true }, settledByPersonAt: 4, requests: [{ id: "req_1", words: "Correct the menu", state: "settled", result: "Done.\nMore.", endedAt: 2 }], otherPullRequests: [{ url: "y" }] };
+    const news = { type: "threads", groupId: "grp_1", agentId: "ag_1", sessionId: "ses_1" };
+    const [listed] = (phoneAnswer("GET /api/groups/:id/threads", { threads: [thread] }) as { threads: unknown[] }).threads;
+    expect(phoneLive({ ...news, at: 7, thread, session: { id: "ses_1", options: ["private"] } })).toEqual({ ...news, thread: listed });
+    expect(phoneLive({ ...news, at: 8, thread: null, session: null })).toEqual({ ...news, thread: null });
+    expect(phoneLive(news)).toEqual(news);
   });
 
   it("gets with an approval what the call was given, and is told when that is only the start", () => {

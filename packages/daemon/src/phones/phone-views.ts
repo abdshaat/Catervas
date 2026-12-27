@@ -1,8 +1,8 @@
-import { withoutWorkspaceNote, type StoredEvent } from "@catervas/core";
+import { connectorTool, withoutWorkspaceNote, writesNotion, type StoredEvent } from "@catervas/core";
 import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneJob, PhonePage, PhoneProgram, PhoneSheet } from "@catervas/remote";
 import type { WorkspaceItem, WorkspaceItemSummary } from "../items.js";
 import type { JobDetail, JobSummary } from "../job-book.js";
-import type { AgentView, GroupView, HarnessView, SessionView } from "../manager.js";
+import type { AgentView, GroupView, HarnessView, SessionView, WorkspaceThread } from "../manager.js";
 import type { SheetItem } from "../sheet-store.js";
 
 /**
@@ -60,6 +60,17 @@ const phoneSheet = ({ id, name, content }: SheetItem): PhoneSheet => ({
 /** What a list of threads needs. The choices, the options and the job of a thread stay on the computer. */
 const phoneSession = ({ id, title, live, resumable, createdAt, lastActiveAt, status, waitingForResult }: SessionView) => ({ id, title, live, resumable, createdAt, lastActiveAt, status, waitingForResult });
 
+/**
+ * A thread in the list of a workspace. The list shows when each request ended, and the first line of what came of the
+ * newest one that says something. All else of the requests stays on the computer: it is nine tenths of the list, which
+ * a phone reads again and again. A browser's list has no requests at all (dashboard-calls.ts).
+ */
+function phoneThread({ agentId, sessionId, agentName, title, lastActiveAt, state, settledByPersonAt, requests }: WorkspaceThread) {
+  const told = [...(requests ?? [])].sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0)).find((request) => request.state === "closed" || request.result?.trim());
+  const short = requests?.map((request) => ({ state: request.state, result: request === told && request.result ? request.result.trim().split("\n", 1)[0]!.trimEnd() : null, endedAt: request.endedAt }));
+  return { agentId, sessionId, agentName, title, lastActiveAt, state, settledByPersonAt, requests: short };
+}
+
 const phoneJob = ({ id, name, on, ready, agent, scheduleWords, nextWake, lastRun }: JobSummary): PhoneJob => ({ id, name, on, ready, agentId: agent?.id ?? null, scheduleWords, nextWake, lastRun: { result: lastRun.result, words: lastRun.words, at: lastRun.at } });
 
 /** The longest input or output of a tool that a phone is sent, in letters. */
@@ -95,6 +106,34 @@ export function phoneEvent(stored: StoredEvent): StoredEvent {
   return stored;
 }
 
+/** Whether a screen of a phone uses what went into a step or came out of it. An unknown kind can be a plan. */
+const usesText = (name: string, kind: string): boolean => kind === "switch_mode" || (kind === "other" && connectorTool(name) === null) || writesNotion(name);
+
+/**
+ * The events of a phone's threads, one after the other. Of a step, the phone shows its name and how it ended, and never
+ * its input or output, which were nine tenths of a thread that a phone opens on a slow line. A plan that waits for a
+ * yes and a Notion page that a step made come from them, so there they go, and also for a step whose call came before
+ * this phone. Browsers get phoneEvent.
+ */
+export function phoneEvents(): (stored: StoredEvent) => StoredEvent {
+  /** By thread, the calls of the turn whose texts stay on the computer. */
+  const known = new Map<string | null, Set<string>>();
+  return (stored) => {
+    const { event, sessionId } = stored;
+    if (event.type === "turn.end") known.delete(sessionId);
+    if (event.type !== "tool.call" && event.type !== "tool.update") return phoneEvent(stored);
+    const calls = known.get(sessionId) ?? new Set();
+    if (event.type === "tool.call") {
+      if (usesText(event.name, event.kind)) calls.delete(event.id);
+      else known.set(sessionId, calls.add(event.id));
+    }
+    if (event.type === "tool.update" && event.name !== undefined && writesNotion(event.name)) calls.delete(event.id);
+    if (!calls.has(event.id)) return phoneEvent(stored);
+    const { input: _input, output: _output, ...shown } = event as typeof event & { output?: unknown };
+    return { ...stored, event: shown as StoredEvent["event"] };
+  };
+}
+
 /** The answer of a route, as a phone is given it. */
 export function phoneAnswer(route: string, body: unknown): unknown {
   switch (route) {
@@ -108,11 +147,13 @@ export function phoneAnswer(route: string, body: unknown): unknown {
       return phoneAgent(body as AgentView);
     case "GET /api/agents/:id/sessions":
       return (body as SessionView[]).map(phoneSession);
+    case "GET /api/groups/:id/threads":
+      return { threads: (body as { threads: WorkspaceThread[] }).threads.map(phoneThread) };
     case "POST /api/agents/:id/sessions":
       return { id: (body as SessionView).id };
     case "GET /api/agents/:id/sessions/:session/history": {
       const history = body as { events: StoredEvent[]; more: boolean };
-      return { events: history.events.map(phoneEvent), more: history.more };
+      return { events: history.events.map(phoneEvents()), more: history.more };
     }
     case "POST /api/new-workspace":
       return phoneGroup(body as GroupView);
@@ -137,10 +178,10 @@ export function phoneAnswer(route: string, body: unknown): unknown {
 }
 
 /** One message of the dashboard's live stream as a phone is given it, or null for a kind no phone screen uses. */
-export function phoneLive(message: Record<string, unknown> & { type?: unknown }): ({ type: string } & Record<string, unknown>) | null {
+export function phoneLive(message: Record<string, unknown> & { type?: unknown }, eventOf = phoneEvent): ({ type: string } & Record<string, unknown>) | null {
   switch (message.type) {
     case "event":
-      return { ...phoneEvent(message as unknown as StoredEvent), type: "event", agentId: message.agentId };
+      return { ...eventOf(message as unknown as StoredEvent), type: "event", agentId: message.agentId };
     case "agent":
       return { type: "agent", agent: phoneAgent(message.agent as AgentView) };
     case "groups":
@@ -148,7 +189,14 @@ export function phoneLive(message: Record<string, unknown> & { type?: unknown })
     case "removed":
       return { type: "removed", agentId: message.agentId };
     case "threads":
-      return { type: "threads", groupId: message.groupId, agentId: message.agentId, sessionId: message.sessionId };
+      return {
+        type: "threads",
+        groupId: message.groupId,
+        agentId: message.agentId,
+        sessionId: message.sessionId,
+        // The changed thread itself, or null when it is gone, so that the phone does not read the whole list for it.
+        ...(message.thread !== undefined && { thread: message.thread && phoneThread(message.thread as WorkspaceThread) }),
+      };
     // Only that something changed. The screen that shows it asks again.
     case "modelCenter":
     case "claudeConnectors":

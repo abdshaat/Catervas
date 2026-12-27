@@ -1,9 +1,13 @@
-import { useEffect } from "react";
-import type { GroupView } from "@catervas/daemon";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { GroupView, WorkspaceThread } from "@catervas/daemon";
+import { useWholePage, watchNear, type WhenNear } from "./nearScreen";
 import { store, useCatervas } from "./store";
 import { ThreadCard } from "./Threads";
-import { settledAt, settledByDay } from "./threadsLogic";
+import { settledAt, settledByDay, threadTitle } from "./threadsLogic";
 import { EmptyNote } from "./ui";
+
+/** How many cards are drawn whole when the place opens: more than a tall screen holds. */
+export const FIRST_CARDS = 24;
 
 /**
  * Settled, under Waiting on you in the sidebar (threads, owner, 19 December 2026): the workspace's threads whose every
@@ -15,10 +19,15 @@ export function SettledView({ group }: { group: GroupView }) {
     void store.loadThreads(group.id);
   }, [group.id]);
   const list = threads[group.id];
-  const days = settledByDay(list ?? [], Date.now());
+  const today = new Date().toDateString();
+  const days = useMemo(() => settledByDay(list ?? [], Date.now()), [list, today]);
   const open = (agentId: string) => void store.selectAgent(agentId);
+  const whole = useWholePage();
+  const place = useRef<HTMLDivElement>(null);
+  const [whenNear] = useState(() => watchNear(() => place.current?.closest("main") ?? null));
+  let before = 0;
   return (
-    <div className="mx-auto w-full max-w-[820px]">
+    <div ref={place} className="mx-auto w-full max-w-[820px]">
       <p className="mb-4 text-[13px] text-ink-3">
         {list === undefined
           ? "Reading the threads…"
@@ -37,11 +46,29 @@ export function SettledView({ group }: { group: GroupView }) {
           </h2>
           <ul className="grid items-start gap-3 lg:grid-cols-2">
             {day.threads.map((thread) => (
-              <ThreadCard key={`${thread.agentId}-${thread.sessionId}`} thread={thread} onOpen={open} outcome when={settledAt(thread)} />
+              <SettledCard key={`${thread.agentId}-${thread.sessionId}`} thread={thread} onOpen={open} drawn={whole || before++ < FIRST_CARDS} whenNear={whenNear} />
             ))}
           </ul>
         </section>
       ))}
     </div>
+  );
+}
+
+/**
+ * One settled thread. A workspace gathers thousands of them, so a card far from the screen is only its frame with the
+ * thread's title, in the same size, and is drawn whole once the person comes near it. A card that was whole once
+ * stays whole, also when newer threads push it down: made anew, it would lose the focus and the request it shows.
+ */
+function SettledCard({ thread, onOpen, drawn, whenNear }: { thread: WorkspaceThread; onOpen: (agentId: string) => void; drawn: boolean; whenNear: WhenNear }) {
+  const [whole, setWhole] = useState(drawn);
+  if (drawn && !whole) setWhole(true);
+  const frame = useRef<HTMLLIElement>(null);
+  useEffect(() => (whole || !frame.current ? undefined : whenNear(frame.current, () => setWhole(true))), [whole, whenNear]);
+  if (whole) return <ThreadCard thread={thread} onOpen={onOpen} outcome when={settledAt(thread)} />;
+  return (
+    <li ref={frame} className="panel h-56 min-w-0 px-4 py-3.5">
+      <p className="line-clamp-2 text-[14px] font-medium text-ink [overflow-wrap:anywhere]">{threadTitle(thread)}</p>
+    </li>
   );
 }

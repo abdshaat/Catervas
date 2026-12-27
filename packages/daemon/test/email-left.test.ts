@@ -2,12 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
-import { DB_NAME } from "@catervas/core";
-import type { GroupView } from "../src/index.js";
+import { DB_NAME, daemonPaths } from "@catervas/core";
+import type { AgentView, GroupView } from "../src/index.js";
 import type { JobDetail } from "../src/job-book.js";
 import { BOARD_ARCHIVE_NAME } from "../src/board-left.js";
 import { EMAIL_LEFT_NOTE, forgetEmailSecrets } from "../src/email-left.js";
 import { EMAIL_LEFT_STEP, Store } from "../src/store.js";
+import { Vault } from "../src/vault.js";
+import { REMOVED_TOOLS, workspaceTools } from "../src/workspace-mcp.js";
 import { Client, boot, restoreBoardTables, tempHome } from "./helpers.js";
 
 /*
@@ -181,5 +183,67 @@ describe("Catervas after email left it", () => {
     };
     forgetEmailSecrets(secrets as never, "grp_1");
     expect([...kept.keys()].sort()).toEqual(["agent/grp_1/connector/search-console/oauth", "agent/grp_2/connector/email-outlook/oauth"]);
+  });
+
+  /*
+   * Personal email came after that, for one agent and one person, and left on 27 December 2026 (owner: "catervas will
+   * provide no email connection of its own"). An agent that needs a mailbox uses a connector of its own program.
+   */
+  it("forgets the sign-ins and the unsent emails of Personal email at its start, and closes their cards", async () => {
+    const home = tempHome();
+    homes.push(home);
+    let client: Client = await boot(home);
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: "Shop" });
+    const agent = await client.createAgent({ name: "Ada", groupId: group.id, start: false });
+    const other = await client.createAgent({ name: "Ben", groupId: group.id, start: false });
+    await client.daemon.close();
+
+    const paths = daemonPaths(home);
+    const before = new Vault(paths.vault, paths.vaultKey, null);
+    const mailbox = `agent/${agent.id}/personal-mail/${group.id}/owner/outlook/`;
+    const drafts = `agent/${agent.id}/mail-drafts/${group.id}/owner/outlook/chat`;
+    before.set(mailbox, JSON.stringify({ address: "me@example.com", token: "made-up", refresh: "made-up" }));
+    before.set(drafts, JSON.stringify([{ id: "b1", thread: "ses_1", drafts: [{ id: "draft_1", subject: "Hello" }], discarded: 0 }]));
+    before.set(`agent/${agent.id}/kept`, "x");
+    const store = new Store(path.join(home, DB_NAME));
+    store.setHostSetting(`mail-drafts/${agent.id}`, JSON.stringify(["b1"]));
+    const seq = store.maxSeq(agent.id) + 1;
+    store.insertEvent(agent.id, { seq, sessionId: null, ts: Date.now(), event: { type: "permission.request", id: "catervas-drafts-b1", tool: "send email from Outlook", toolKind: "fetch", options: [], review: "drafts" } });
+    store.setSeqOffset(agent.id, store.seqOffset(agent.id) + 1);
+    store.close();
+
+    client = await boot(home);
+    try {
+      const after = new Vault(paths.vault, paths.vaultKey, null);
+      expect([after.has(mailbox), after.has(drafts), after.has(`agent/${agent.id}/kept`)]).toEqual([false, false, true]);
+      const agents = await client.call<AgentView[]>("GET", "/api/agents");
+      expect(agents.find((each) => each.id === agent.id)?.pendingPermissions).toEqual([]);
+      const closed = async (id: string) => (await client.events(id)).filter((each) => each.event.type === "permission.resolved").map((each) => each.event);
+      expect(await closed(agent.id)).toEqual([{ type: "permission.resolved", id: "catervas-drafts-b1", choice: null }]);
+      expect(await closed(other.id)).toEqual([]);
+      // A second start closes nothing again.
+      await client.daemon.close();
+      client = await boot(home);
+      expect(await closed(agent.id)).toHaveLength(1);
+    } finally {
+      await client.destroyAll().catch(() => undefined);
+      await client.daemon.close();
+    }
+  });
+
+  it("offers no email tool and no email address, and tells an agent that still asks where to go", async () => {
+    const home = tempHome();
+    homes.push(home);
+    const client = await boot(home);
+    try {
+      const group = await client.call<GroupView>("POST", "/api/groups", { name: "Shop" });
+      const agent = await client.createAgent({ groupId: group.id, start: false });
+      await expect(client.call("GET", `/api/agents/${agent.id}/personal-mail`)).rejects.toMatchObject({ status: 404 });
+      expect(workspaceTools({ goal: true, threads: true, designSystem: true, context: true }).map((tool) => tool.name)).not.toContain("personal_mail");
+      expect(REMOVED_TOOLS.personal_mail).toContain("a connector of your own program");
+    } finally {
+      await client.destroyAll();
+      await client.daemon.close();
+    }
   });
 });

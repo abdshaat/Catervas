@@ -22,3 +22,23 @@ export function matchesReply(wanted: string, reported: string): boolean {
   // Claude Code also offers family aliases. An exact version never matches a different version.
   return ["opus", "haiku", "sonnet", "fable"].includes(wanted) && reported.startsWith(`claude-${wanted}-`);
 }
+
+// Use the list from the new conversation. An older list can belong to another plan.
+export function startingModel(program: string, choices: readonly { value: string; name: string }[]): string | undefined {
+  if (program === "codex") return choices.find(item => item.value === "gpt-6.3-astra")?.value;
+  if (program !== "claude-code") return undefined;
+  return choices.find(item => item.value === "claude-opus-5-6")?.value
+    ?? choices.find(item => item.value === "opus" && /\bOpus 5\.6\b/i.test(item.name))?.value;
+}
+
+// The effort list can change when the program confirms the model.
+export function startingEffort(
+  program: string,
+  model: string | undefined,
+  levels: readonly { value: string }[],
+  explicit?: string,
+): string | undefined {
+  const astra = program === "codex" && model?.endsWith("-astra");
+  const wanted = explicit ?? (astra ? "persistent" : undefined);
+  return levels.find(level => level.value === wanted)?.value;
+}

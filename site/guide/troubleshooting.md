@@ -8,7 +8,7 @@ scripts/catervas.sh doctor
 
 Open a terminal in the `Catervas` folder before you run a script on this page.
 
-The check lists what it looked at and marks each item that needs a fix. It says in plain words what each problem causes. While Catervas runs, the dashboard has the same check. To use it, open **Settings** at the foot of the sidebar and choose **Setup check**, under **Catervas**.
+The check lists what it looked at and marks each item that needs a fix with ✗. An arrow marks a step that is left for you, such as an agent that has no model yet. It says in plain words what each problem causes. While Catervas runs, the dashboard has the same check. To use it, open **Settings** at the foot of the sidebar and choose **Setup check**, under **Catervas**.
 
 ## When something you asked for fails
 
@@ -49,6 +49,10 @@ Run `scripts/start.sh`. It prints a new link and opens the dashboard. A link wor
 ### The dashboard asks for its link again after an update
 
 Catervas changed how a browser signs in on 25 December 2026. Before, a page that an agent showed on this computer was able to use the sign-in of the dashboard. As a result, each browser that signed in before that change must open a new link, one time. Run `scripts/start.sh`. The desktop app signs in by itself.
+
+### An agent stays on "Starting" after Catervas started
+
+The program of that agent does not answer. The dashboard opens without it, and your other agents take messages. Catervas gives the agent about 15 seconds. Then it stops the program and starts the agent again. You can write to the agent meanwhile. Your message goes when the agent is ready. Other changes, such as a new agent or a saved setting, also wait until then.
 
 ### An agent program is missing from the list
 
@@ -120,7 +124,7 @@ Agents that run on your computer share its network. So if two agents each start 
 
 ### Catervas shows steps instead of signing in
 
-catervas.com is not ready to sign you in to GitHub. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to GitHub and email](/guide/own-apps).
+catervas.com is not ready to sign you in to GitHub. So Catervas shows the steps to make a free app of your own. Follow these steps one time. See [Signing in to GitHub](/guide/own-apps).
 
 ### "Catervas could not reach catervas.com to renew this sign-in"
 
@@ -132,7 +136,7 @@ catervas.com answered but did not renew the sign-in. The message gives the reaso
 
 ### "Usage limit reached: the model refuses more work for now"
 
-Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Catervas continues the conversation by itself after that time. If you switched **Continue after a limit** off, send your message again. If your plan pays for extra usage, the agent goes on working and you do not see this message.
+Your Claude plan used all of its usage for now, such as its 5-hour limit. Catervas stops the reply, because the model does not answer until the time in the message. The time is in UTC. Catervas continues the conversation by itself after that time, also when the limit stops a helper that works in the background after the reply ended. If you switched **Continue after a limit** off, send your message again. If your plan pays for extra usage, the agent goes on working and you do not see this message.
 
 Claude Code can also say "You've hit your 5-hour limit", with the time of the reset on your computer's clock. Catervas takes both messages for a limit. If the agent's Model center has another key that it can use, the agent moves to it and sends your message again. See [The order, and what happens at a limit](/guide/signing-in#the-order-and-what-happens-at-a-limit).
 
@@ -140,13 +144,9 @@ Claude Code can also say "You've hit your 5-hour limit", with the time of the re
 
 The agent's program refused the message because it has no working sign-in to an AI account. Possibly the agent's Model center holds no key that the program can use. Or possibly the key or subscription no longer works, for example because its maker ended the token. Open the Model center, check the key, and then send your message again.
 
-### "Catervas has made … calls to … with this sign-in in the last 24 hours"
+### "Catervas started … GitHub sign-ins"
 
-Catervas limits how often it calls each service, so that one agent cannot use all that the service allows. The message says when Catervas can call again. See [How often Catervas calls each service](/guide/own-apps#how-often-catervas-calls-each-service).
-
-### "Catervas has started … GitHub sign-ins"
-
-GitHub allows Catervas's app only a few sign-ins an hour, for all users together. So each copy of Catervas starts at most 3 sign-ins an hour and 5 a day. Wait until the time that the message gives. Or use an app of your own with GitHub under **Settings › Accounts › Your own app**.
+GitHub allows Catervas's app only a few sign-ins an hour, for all users together. So each copy of Catervas asks for at most 10 new sign-in codes an hour and 20 a day. If you cancel a code, the same workspace or agent shows it again, and it does not count. Wait until the time that the message gives, which is your local time. Or use an app of your own with GitHub under **Settings › Accounts › Your own app**.
 
 ### "That does not look like a … Client ID"
 

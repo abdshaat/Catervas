@@ -90,3 +90,22 @@ describe("an answer kept from the earlier question", () => {
     expect(kept("writing").ticks).toEqual({ workspace: 1, page: 2 });
   });
 });
+
+describe("the first hello", () => {
+  function checklist() {
+    const saved = new Map([["first-use", JSON.stringify({ use: "other", asked: true })]]);
+    const vault = { get: (key: string) => saved.get(key) ?? null, set: (key: string, value: string) => saved.set(key, value) };
+    return new FirstUse(vault as never);
+  }
+  // A refused reply has words too: Claude Code writes "Invalid API key" as the reply, and then ends the turn as an error.
+  const turn = (firstUse: FirstUse, words: string, reason: "done" | "error") => {
+    for (const event of [{ type: "message.delta", role: "assistant", text: words }, { type: "turn.end", reason }]) firstUse.observe("ag_1", { sessionId: "ses_1", event } as never);
+    return firstUse.view().replies.ag_1;
+  };
+
+  it("counts a reply only when it worked", () => {
+    const firstUse = checklist();
+    expect(turn(firstUse, "Invalid API key · Fix external API key", "error")).toBeUndefined();
+    expect(turn(firstUse, "Hello.", "done")).toBeGreaterThan(0);
+  });
+});

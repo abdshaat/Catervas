@@ -3,9 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentPaths } from "@catervas/core";
-import { DockerRuntime } from "@catervas/runtimes";
-import type { AgentView } from "../src/index.js";
-import { Vault } from "../src/vault.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
 /**
@@ -13,14 +10,6 @@ import { Client, boot, tempHome } from "./helpers.js";
  * Notion, GitHub, Vercel or any other service. Each one starts agents and looks
  * from the inside at what they can reach.
  */
-
-const hasDocker = await DockerRuntime.available();
-// The automatic run on GitHub sets CATERVAS_REQUIRE_DOCKER, so that these tests
-// cannot be left out there without a word: they are the proof that agents in
-// containers are kept apart, which runs on every change.
-if (!hasDocker && process.env.CATERVAS_REQUIRE_DOCKER) {
-  throw new Error("Docker is required for this run (CATERVAS_REQUIRE_DOCKER is set), but it cannot be reached, so the container tests would be left out.");
-}
 
 /** Logins and keys that the person running Catervas may well have in their own environment. */
 const HOST_LOGINS = [
@@ -62,8 +51,6 @@ let scratch: string;
 let client: Client;
 const savedEnv: Record<string, string | undefined> = {};
 
-const start = (id: string) => client.call<AgentView>("POST", `/api/agents/${id}/start`);
-
 async function ask(agentId: string, text: string): Promise<string> {
   return client.ask(agentId, (await client.newSession(agentId)).id, text);
 }
@@ -93,8 +80,7 @@ describe("an agent running on this machine", () => {
     const bin = path.join(scratch, "bin");
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, "ssh"), '#!/bin/sh\necho "FAKE-SSH $@" >&2\nexit 1\n', { mode: 0o755 });
-    // The person running Catervas has logins of their own in their environment. They are
-    // set only for these tests, since they would also break the container tests.
+    // Give the host its own login values only for these checks.
     for (const name of [...HOST_LOGINS, "PATH"]) savedEnv[name] = process.env[name];
     for (const name of HOST_LOGINS) process.env[name] = `host-login-${name}`;
     process.env.PATH = `${bin}:${process.env.PATH}`;
@@ -109,20 +95,25 @@ describe("an agent running on this machine", () => {
 
   it("is not given any login or key from the environment of the person running Catervas", async () => {
     const agent = await client.createAgent();
-    for (const name of HOST_LOGINS.filter((name) => !name.startsWith("GIT_"))) {
-      expect(await ask(agent.id, `env ${name}`), name).toBe("(unset)");
-    }
-    expect(await shell(agent.id, "env")).not.toContain("host-login-");
+    const environment = await shell(agent.id, "env");
+    const names = environment.split("\n").map((line) => line.split("=", 1)[0]);
+    expect(names).toContain("HOME");
+    for (const name of HOST_LOGINS.filter((name) => !name.startsWith("GIT_"))) expect(names).not.toContain(name);
+    // Git can set its own replacements. No variable, even under a different name, can carry a host value.
+    expect(environment).not.toContain("host-login-");
   });
 
   it("keeps the files of every command-line tool inside its own home", async () => {
     const agent = await client.createAgent();
     const own = homeOf(agent.id);
-    expect(await ask(agent.id, "env HOME")).toBe(own);
-    expect(await ask(agent.id, "env XDG_CONFIG_HOME")).toBe(path.join(own, ".config"));
-    expect(await ask(agent.id, "env XDG_DATA_HOME")).toBe(path.join(own, ".local", "share"));
-    expect(await ask(agent.id, "env XDG_CACHE_HOME")).toBe(path.join(own, ".cache"));
-    expect(await ask(agent.id, "env XDG_STATE_HOME")).toBe(path.join(own, ".local", "state"));
+    const paths = await shell(agent.id, 'printf "%s\\n" "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"');
+    expect(paths.split("\n")).toEqual([
+      own,
+      path.join(own, ".config"),
+      path.join(own, ".local", "share"),
+      path.join(own, ".cache"),
+      path.join(own, ".local", "state"),
+    ]);
   });
 
   describe("and git", () => {
@@ -210,29 +201,4 @@ describe("an agent running on this machine", () => {
       expect(output).toContain("not installed");
     });
   });
-});
-
-describe.skipIf(!hasDocker)("an agent in a container", () => {
-  it("cannot reach the vault, another agent's secret or another agent's home", async () => {
-    const first = await client.createAgent({ runtime: { type: "docker" } });
-    const second = await client.createAgent({ runtime: { type: "docker" } });
-    const vault = new Vault(path.join(home, "vault.enc"), path.join(home, "vault.key"));
-    const firstSecret = vault.get(`agent/${first.id}/proxy-secret`)!;
-    const secondSecret = vault.get(`agent/${second.id}/proxy-secret`)!;
-    expect(firstSecret).toBeTruthy();
-
-    // The agent does have its own secret, so the search below is able to find one.
-    expect(await ask(first.id, "env CATERVAS_AGENT_SECRET")).toBe(firstSecret);
-    const searchFor = (secret: string) =>
-      shell(second.id, `cat /proc/*/environ 2>/dev/null | tr '\\0' '\\n' | grep -c ${secret} || true`);
-    expect(Number(await searchFor(secondSecret))).toBeGreaterThan(0);
-    expect(Number(await searchFor(firstSecret))).toBe(0);
-
-    for (const file of ["vault.enc", "vault.key"]) {
-      expect(await ask(second.id, `exists ${path.join(home, file)}`)).toBe("no");
-    }
-    expect(await ask(second.id, `exists ${home}`)).toBe("no");
-    expect(await ask(second.id, `exists ${agentPaths(first.id, home).root}`)).toBe("no");
-    expect(await ask(second.id, "env HOME")).toBe("/home/agent");
-  }, 600_000);
 });

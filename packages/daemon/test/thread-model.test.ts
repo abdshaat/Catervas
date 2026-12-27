@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { matchesReply, MODEL_CHECK, modelPause, READY, UNKNOWN } from "../src/thread-model.js";
+import { startingEffort, startingModel, matchesReply, MODEL_CHECK, modelPause, READY, UNKNOWN } from "../src/thread-model.js";
 
 it("asks nothing in a thread from before the check, and nothing after a deliberate choice", () => {
   expect(modelPause({ model: "opus" }, undefined)).toBeUndefined();
@@ -16,4 +16,43 @@ it("compares a Claude family only to that family and exact IDs only to the same 
   expect(matchesReply("opus", "claude-fable-5-2")).toBe(false);
   expect(matchesReply("claude-opus-5-6", "claude-opus-5-5")).toBe(false);
   expect(matchesReply("default", "claude-fable-5-2")).toBe(true);
+});
+
+it("starts each program on its own version, even when Default comes first", () => {
+  const models = [
+    { value: "default", name: "Default" },
+    { value: "opus", name: "Opus 5.6" },
+    { value: "claude-opus-5-6", name: "Opus 5.6" },
+    { value: "gpt-6.3-astra", name: "GPT-6.3-Astra" },
+  ];
+  expect(startingModel("claude-code", models)).toBe("claude-opus-5-6");
+  expect(startingModel("codex", models)).toBe("gpt-6.3-astra");
+  expect(startingModel("gemini", models)).toBeUndefined();
+  expect(startingModel("claude-code", models.slice(0, 2))).toBe("opus");
+});
+
+it("leaves automatic selection alone when the requested version is absent", () => {
+  const models = [
+    { value: "default", name: "Default (Opus 5.6)" },
+    { value: "opus", name: "Opus 5.5" },
+    { value: "gpt-6.2-astra", name: "GPT-6.2-Astra" },
+  ];
+  expect(startingModel("claude-code", models)).toBeUndefined();
+  expect(startingModel("codex", models)).toBeUndefined();
+});
+
+it("uses Persistent for Astra only when Codex offers it after model selection", () => {
+  const levels = [{ value: "medium" }, { value: "persistent" }];
+  expect(startingEffort("codex", "gpt-6.3-astra", levels)).toBe("persistent");
+  expect(startingEffort("codex", "gpt-6-astra", levels)).toBe("persistent");
+  expect(startingEffort("codex", "gpt-6.2-astra", [{ value: "medium" }])).toBeUndefined();
+  expect(startingEffort("codex", "gpt-6.2-sol", levels)).toBeUndefined();
+  expect(startingEffort("codex", "default", levels)).toBeUndefined();
+  expect(startingEffort("claude-code", "claude-opus-5-6", levels)).toBeUndefined();
+});
+
+it("keeps an explicit job effort on Astra", () => {
+  const levels = [{ value: "low" }, { value: "persistent" }];
+  expect(startingEffort("codex", "gpt-6.3-astra", levels, "low")).toBe("low");
+  expect(startingEffort("codex", "gpt-6.3-astra", levels, "high")).toBeUndefined();
 });

@@ -4,7 +4,7 @@ Each agent can have a Slack app of its own, so you can talk to the agent from Sl
 
 ## Connecting an agent to Slack
 
-1. Open the agent, then **Settings**, then **Access**.
+1. Open the agent, then **Customize**, then **Access**.
 2. Find the **Slack** card.
 3. Press **Make the Slack app**. Slack opens its own page, with the app already described.
 4. Choose your Slack workspace.
@@ -66,6 +66,10 @@ The Slack card in the agent's settings tells you about this problem and how to f
 ## What the Slack app can see
 
 The Slack app can see only the direct messages that people send to its bot, and the files attached to them. It cannot read channels or anything else in your Slack workspace.
+
+## When Slack cannot be reached
+
+If your computer has no network, or Slack has a problem, Catervas tries again by itself until Slack answers. It waits longer between the tries, and at most one minute. The Slack card says so during this time. You do not need the tokens again. If Slack refuses a token, for example because someone revoked it, Catervas stops and the card shows the reason.
 
 ## Disconnecting
 

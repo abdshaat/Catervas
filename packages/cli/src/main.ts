@@ -8,18 +8,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { catervasHome, daemonPaths, setting } from "@catervas/core";
 import { readAgentTextIfSafe } from "@catervas/core/agent-files";
+import { catervasHome, daemonPaths, setting } from "@catervas/core/paths";
+import type { DaemonInfo, ExportManifest, Finding } from "@catervas/daemon";
 import {
+  Autostart,
   bootId,
   bringBack,
   codeMark,
+  copyBeforeUpdate,
   createBackup,
   listBackups,
   restoreBackup,
   roomForUpdate,
   unprovenUpdate,
-  unlockExport,
   fetchLatestRelease,
   ownCommand,
   ownInstall,
@@ -29,12 +31,9 @@ import {
   updateUnderWay,
   writeUpdateRun,
   type BackupInfo,
-  type ExportManifest,
-  type DaemonInfo,
-  type Finding,
   type UpdateNews,
   type UpdateRun,
-} from "@catervas/daemon";
+} from "@catervas/daemon/command-parts";
 import { commandLineOf, desktop, stillCatervas } from "./desktop.js";
 import { runsOldCode } from "./outdated.js";
 import { freeRoom, startProblem } from "./start-problem.js";
@@ -125,8 +124,11 @@ async function sayUpdate(port: number): Promise<void> {
   }
 }
 
-/** Start Catervas. `orStop` ends one that does not answer in time, so that an update can go back to the version before. */
-async function start(foreground: boolean, open: boolean, orStop = false): Promise<void> {
+/**
+ * Start Catervas. `orStop` ends one that does not answer in time, so that an update can go back to the version before.
+ * `atSignIn` is the start with the computer: nobody reads it, so it prints no link into the system's log.
+ */
+async function start(foreground: boolean, open: boolean, orStop = false, atSignIn = false): Promise<void> {
   let running = readInfo();
   if (running && runsOldCode(running, commandLineOf(running.pid), daemonEntry, codeMark()) && (await healthy(running.port))) {
     // scripts/start.sh built this folder again. The dashboard is new from that moment, so the service must be too.
@@ -137,7 +139,7 @@ async function start(foreground: boolean, open: boolean, orStop = false): Promis
   if (running) {
     if (await healthy(running.port)) {
       console.log("Catervas is already running.");
-      await announce(running.port, open);
+      if (!atSignIn) await announce(running.port, open);
       await sayUpdate(running.port);
       return;
     }
@@ -185,7 +187,7 @@ async function start(foreground: boolean, open: boolean, orStop = false): Promis
     const info = readInfo();
     if (info && (await healthy(info.port))) {
       console.log("Catervas is running.");
-      await announce(info.port, open);
+      if (!atSignIn) await announce(info.port, open);
       await sayUpdate(info.port);
       return;
     }
@@ -200,7 +202,7 @@ async function start(foreground: boolean, open: boolean, orStop = false): Promis
   failed(fs.readFileSync(logFile).subarray(before).toString("utf8"));
   const updating = unprovenUpdate(paths.home);
   // The update command brings the data back itself. This is for a new version that came in another way, as with git.
-  if (updating && !orStop) {
+  if (updating && !orStop && copyBeforeUpdate(paths.home)) {
     console.error(
       `\nThis was the first start of Catervas ${updating.to} with your data. The data from before it is kept. ` +
         `To put it back, before you start the earlier version again, run:\n\n  ${own("restore before-update")}`,
@@ -227,6 +229,16 @@ async function returnData(): Promise<void> {
   bringBack(paths.home);
 }
 
+/** How many agents run, or null when Catervas does not say. */
+async function agentsAtWork(port: number): Promise<number | null> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/agents`, { headers: { authorization: `Bearer ${token()}` }, signal: AbortSignal.timeout(2_000) });
+    return ((await response.json()) as { state: string }[]).filter((agent) => agent.state === "running").length;
+  } catch {
+    return null;
+  }
+}
+
 /** Stop Catervas, and say whether it is stopped at the end. */
 async function stop(seconds = 10): Promise<boolean> {
   const info = readInfo();
@@ -234,6 +246,7 @@ async function stop(seconds = 10): Promise<boolean> {
     console.log("Catervas is not running.");
     return true;
   }
+  const working = await agentsAtWork(info.port);
   process.kill(info.pid, "SIGTERM");
   for (let attempt = 0; attempt < seconds * 10 && readInfo(); attempt++) await sleep(100);
   if (readInfo()) {
@@ -241,7 +254,8 @@ async function stop(seconds = 10): Promise<boolean> {
     process.exitCode = 1;
     return false;
   }
-  console.log("Catervas has stopped. Agents that were running keep running.");
+  // scripts/stop.sh stops the agents first, and then nothing is left that keeps running.
+  console.log(working === 0 ? "Catervas has stopped." : "Catervas has stopped. Agents that were running keep running.");
   return true;
 }
 
@@ -283,14 +297,12 @@ async function doctor(): Promise<void> {
     headers: { authorization: `Bearer ${token()}` },
   });
   const findings = (await response.json()) as Finding[];
-  const mark = { ok: "✓", problem: "✗", note: "·" } as const;
+  const mark = { ok: "✓", problem: "✗", todo: "→", note: "·" } as const;
   for (const finding of findings) console.log(`${mark[finding.level]} ${finding.text}`);
   const problems = findings.filter((finding) => finding.level === "problem").length;
-  console.log(
-    problems === 0
-      ? "\nNothing needs fixing."
-      : `\n${problems} thing${problems === 1 ? "" : "s"} need${problems === 1 ? "s" : ""} fixing, marked ✗ above.`,
-  );
+  const todo = findings.filter((finding) => finding.level === "todo").length;
+  const fixes = problems === 0 ? (todo === 0 ? "Nothing needs fixing." : "Catervas works.") : `${problems} thing${problems === 1 ? "" : "s"} need${problems === 1 ? "s" : ""} fixing, marked ✗ above.`;
+  console.log(`\n${fixes}${todo === 0 ? "" : ` ${todo} thing${todo === 1 ? " is" : "s are"} left to do, marked → above.`}`);
   if (problems > 0) process.exitCode = 1;
 }
 
@@ -408,16 +420,18 @@ function restore(name: string | undefined): void {
  * its passphrase, read from the CATERVAS_EXPORT_PASSPHRASE setting so that it never shows in the list of commands.
  * The opened files are written beside it, in a folder of the same name ending in "-opened".
  */
-function unlock(folder: string | undefined): void {
+async function unlock(folder: string | undefined): Promise<void> {
   const passphrase = process.env.CATERVAS_EXPORT_PASSPHRASE;
   if (!folder || !passphrase) {
-    console.log('Copy the export\'s folder from your storage, then run: CATERVAS_EXPORT_PASSPHRASE="your passphrase" catervas unlock-export <folder>');
+    console.log(`Copy the export's folder from your storage, then run these two commands:\n\n  export CATERVAS_EXPORT_PASSPHRASE="your passphrase"\n  ${own("unlock-export <folder>")}`);
     process.exitCode = 1;
     return;
   }
   try {
     const manifest = JSON.parse(fs.readFileSync(path.join(folder, "manifest.json"), "utf8")) as ExportManifest;
     const files = new Map<string, Uint8Array>();
+    // The one command that needs the service itself, and a rare one.
+    const { unlockExport } = await import("@catervas/daemon");
     for (const entry of manifest.files) files.set(entry.path, fs.readFileSync(path.join(folder, entry.path)));
     const opened = unlockExport(files, manifest, passphrase);
     const out = `${folder.replace(/(?<![\\/])[\\/]+$/, "")}-opened`;
@@ -437,6 +451,24 @@ function unlock(folder: string | undefined): void {
     }
     console.log(`Opened ${opened.size} files into ${out}`);
     if (renamed.length > 0) console.log(`These files got another name, because their own led out of the folder: ${renamed.join(", ")}`);
+  } catch (error) {
+    console.log((error as Error).message);
+    process.exitCode = 1;
+  }
+}
+
+/** Say or change whether Catervas starts when the person signs in to this computer. */
+async function autostart(word: string | undefined): Promise<void> {
+  if (word !== "on" && word !== "off" && word !== "status") {
+    console.log(`Use: ${own("autostart on|off|status")}`);
+    process.exitCode = 1;
+    return;
+  }
+  const here = new Autostart({ home: paths.home, port: readInfo()?.port });
+  try {
+    const view = word === "status" ? await here.view() : await here.set(word === "on");
+    console.log(view.on ? "Catervas starts when you sign in to this computer." : "Catervas does not start with this computer.");
+    if (view.why ?? view.note) console.log(view.why ?? view.note);
   } catch (error) {
     console.log((error as Error).message);
     process.exitCode = 1;
@@ -492,10 +524,33 @@ async function updateOnce(): Promise<boolean> {
   }
 }
 
+/** Every command, as the person types it here. A copy of the repository has scripts, and no `catervas` command. */
+function commandList(): string {
+  const install = ownInstall();
+  const clone = install?.kind === "clone";
+  const typed = (name: string) => (!clone ? `catervas ${name}` : name === "start" || name === "update" ? `scripts/${name}.sh` : `scripts/catervas.sh ${name}`);
+  const commands: [string, string][] = [
+    [typed("start"), "Start Catervas and open the dashboard"],
+    [typed("open"), "Open the dashboard again"],
+    [typed("status"), "Say whether Catervas is running, and list the agents"],
+    [typed("autostart on|off|status"), "Start Catervas when you sign in to this computer"],
+    ...(clone ? [["scripts/stop.sh", "Stop Catervas and every agent"] as [string, string]] : []),
+    [typed("stop"), "Stop Catervas. Agents that are running keep running"],
+    [typed("doctor"), "Check the setup and say what needs fixing"],
+    [typed("update"), "Install the newest release, and show what is new in it"],
+    [typed("backup"), "Make a backup"],
+    [typed("backups"), "List the backups"],
+    [typed("restore <name>"), "Put a backup back (Catervas must be stopped)"],
+    [typed("unlock-export <folder>"), "Open a workspace export locked with a passphrase"],
+  ];
+  const width = Math.max(...commands.map(([words]) => words.length)) + 3;
+  return [...(clone ? [`Run these in the folder ${install.root}`, ""] : []), ...commands.map(([words, does]) => words.padEnd(width) + does)].join("\n");
+}
+
 const [command, ...flags] = process.argv.slice(2);
 switch (command) {
   case "start":
-    await start(flags.includes("--foreground"), !flags.includes("--no-open"), flags.includes("--or-stop"));
+    await start(flags.includes("--foreground"), !flags.includes("--no-open"), flags.includes("--or-stop"), flags.includes("--at-sign-in"));
     break;
   case "open": {
     const info = readInfo();
@@ -505,6 +560,9 @@ switch (command) {
   }
   case "stop":
     await stop();
+    break;
+  case "autostart":
+    await autostart(flags[0]);
     break;
   case "status":
     await status();
@@ -526,26 +584,13 @@ switch (command) {
     restore(flags[0]);
     break;
   case "unlock-export":
-    unlock(flags[0]);
+    await unlock(flags[0]);
     break;
   case "update": {
     if (!(await updateOnce())) process.exitCode = 1;
     break;
   }
   default:
-    console.log(
-      [
-        "catervas start      Start Catervas and open the dashboard",
-        "catervas open       Open the dashboard again",
-        "catervas status     Say whether Catervas is running, and list the agents",
-        "catervas stop       Stop Catervas. Agents that are running keep running",
-        "catervas doctor     Check the setup and say what needs fixing",
-        "catervas update     Install the newest release, and show what is new in it",
-        "catervas backup     Make a backup",
-        "catervas backups    List the backups",
-        "catervas restore    Put a backup back (Catervas must be stopped)",
-        "catervas unlock-export <folder>   Open a workspace export locked with a passphrase",
-      ].join("\n"),
-    );
+    console.log(commandList());
     process.exitCode = command === undefined ? 0 : 1;
 }

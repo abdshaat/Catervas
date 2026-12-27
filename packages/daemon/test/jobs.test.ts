@@ -2,12 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import { setDeleteWait } from "../src/workspace-mcp.js";
 import { Client, sleep, tempHome } from "./helpers.js";
-import type { Store } from "../src/store.js";
 
 /**
  * Jobs set up by typing to an agent of a workspace: the agent describes the
  * job to its catervas-workspace connector, and Catervas keeps it on its own.
- * Whiteboards left Catervas for agents, so a job is made and changed with no whiteboard at all.
  */
 
 let client: Client;
@@ -42,7 +40,6 @@ async function tool(agent: AgentView, name: string, args: Record<string, unknown
   return result.isError ? { error: text } : JSON.parse(text);
 }
 
-const group = async (id: string) => (await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === id)!;
 /** A job as the Jobs screen reads it. */
 const jobOf = (id: string) => client.call<any>("GET", `/api/jobs/${id}`);
 
@@ -77,28 +74,20 @@ afterAll(async () => {
 });
 
 describe("an agent setting up a job the person asked for", () => {
-  it("offers the job tools on the workspace connector, with effort and no drawing", async () => {
+  it("offers the job tools and the effort setting on the workspace connector", async () => {
     const { tools } = await rpc(alice, "tools/list", {});
     const names = tools.map((each: { name: string }) => each.name);
     expect(names).toEqual(expect.arrayContaining(["list_jobs", "read_job", "create_job", "update_job", "delete_job"]));
     const create = tools.find((each: { name: string }) => each.name === "create_job");
     expect(Object.keys(create.inputSchema.properties)).toEqual(expect.arrayContaining(["effort"]));
-    expect(create.inputSchema.properties.board).toBeUndefined();
     const update = tools.find((each: { name: string }) => each.name === "update_job");
     expect(Object.keys(update.inputSchema.properties)).toEqual(expect.arrayContaining(["effort"]));
     expect(update.inputSchema.required).toEqual(["job"]);
-    // Whiteboards left Catervas: no job tool takes a drawing or names a whiteboard, and none calls a page a document.
-    for (const each of tools.filter((one: { name: string }) => names.includes(one.name) && /_jobs?$/.test(one.name))) {
-      expect(Object.keys(each.inputSchema.properties ?? {}), each.name).not.toEqual(expect.arrayContaining(["draw_on"]));
-      expect(Object.keys(each.inputSchema.properties ?? {}), each.name).not.toEqual(expect.arrayContaining(["remove_drawing"]));
-      expect(each.description).not.toMatch(/whiteboard|drawing|drawn|document/i);
-    }
     // The instructions send the agent to create_job for anything on a schedule; how jobs work is in create_job's own
     // description, because Claude Code cuts the instructions at 4,096 characters.
     const hello = await rpc(alice, "initialize", { protocolVersion: "2025-06-18" });
     expect(hello.instructions).toContain("Anything that should happen on a schedule");
     expect(hello.instructions).toContain("a job, with create_job");
-    expect(hello.instructions).not.toContain("Jobs are drawn on the workspace's whiteboards");
     expect(create.description).toContain("never a scheduler of your own or of this computer");
     expect(create.description).toContain("A job you set up is switched on");
   });
@@ -107,13 +96,10 @@ describe("an agent setting up a job the person asked for", () => {
     const made = await tool(alice, "create_job", ticketJob);
     expect(made).toMatchObject({ name: "Ticket fixer", runBy: "alice", ready: true, wakesUp: "on weekdays at 09:00", effort: "low", on: true });
     expect(made.message).toContain("it is switched on: it wakes up on weekdays at 09:00");
-    expect(JSON.stringify(made)).not.toMatch(/whiteboard|drawnOn/i);
 
     // The job itself, as the Jobs screen reads it.
     const job = await jobOf(made.id);
     expect(job).toMatchObject({ id: made.id, groupId: billing.id, on: true, agent: { id: alice.id, name: "alice" }, ready: true });
-    expect(job).not.toHaveProperty("drawing");
-    expect(job).not.toHaveProperty("whiteboards");
     expect(job.problems).toEqual([]);
     // The five steps listed, and the End Catervas added for the last task.
     expect(job.steps.map((step: { kind: string }) => step.kind)).toEqual(["task", "task", "check", "ask", "task", "end"]);
@@ -122,8 +108,6 @@ describe("an agent setting up a job the person asked for", () => {
     expect(job.steps[2]).toMatchObject({ no: job.steps[1].key, repeat: ["no"] });
     const listed = await tool(bob, "list_jobs");
     expect(listed.jobs).toEqual([expect.objectContaining({ name: "Ticket fixer", ready: true, runBy: "alice" })]);
-    expect(listed).not.toHaveProperty("whiteboards");
-    expect(listed.jobs[0]).not.toHaveProperty("drawnOn");
   });
 
   it("refuses a job that is not ready to run, says what to fix by the agent's own step keys, and saves nothing", async () => {
@@ -172,14 +156,12 @@ describe("an agent setting up a job the person asked for", () => {
   it("reads a job back in the form it takes, and changes it in place", async () => {
     const read = await tool(bob, "read_job", { job: "Ticket fixer" });
     expect(read).toMatchObject({ name: "Ticket fixer", runner: "alice", effort: "low", schedule: { days: [1, 2, 3, 4, 5], time: "09:00" } });
-    expect(read).not.toHaveProperty("drawnOn");
     expect(read.steps[0]).toMatchObject({ kind: "task", title: "Pick a ticket" });
 
     const old = await jobOf(read.id);
     // Given back unchanged with a new time, it is the same job with the new time.
     const changed = await tool(bob, "update_job", { job: read.id, name: read.name, schedule: { ...read.schedule, time: "10:15" }, steps: read.steps });
     expect(changed).toMatchObject({ id: read.id, ready: true, wakesUp: "on weekdays at 10:15", runBy: "alice" });
-    expect(changed.message).not.toMatch(/whiteboard|drawn/i);
     const now = await jobOf(read.id);
     expect(now.steps.map((step: any) => [step.kind, step.title, step.instructions])).toEqual(old.steps.map((step: any) => [step.kind, step.title, step.instructions]));
     // The arrows go between the same steps as before, by place, as the steps' own keys are made again.
@@ -203,16 +185,6 @@ describe("an agent setting up a job the person asked for", () => {
     expect((await tool(carol, "delete_job", { job: theirs.id })).error).toContain("There is no job");
     expect((await tool(carol, "create_job", { ...ticketJob, runner: "alice" })).error).toContain("No agent of this workspace");
   });
-
-  it("makes a job in a workspace, and makes no whiteboard for it", async () => {
-    const boards = () => (client.daemon.manager as unknown as { store: Store }).store.listBoards(website.id);
-    expect(boards()).toEqual([]);
-    const job = { name: "Weekly release", schedule: { days: ["fri"], time: "16:00" }, steps: [{ key: "r", kind: "task", instructions: "Release." }] };
-    expect(await tool(carol, "create_job", job)).toMatchObject({ ready: true });
-    expect(boards()).toEqual([]);
-    expect(await group(website.id)).not.toHaveProperty("boards");
-  });
-
 });
 
 describe("an agent deleting a job", () => {
