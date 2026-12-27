@@ -29,9 +29,8 @@ export function SignInCode({ code, address, target, onOpen }: {
         <p className="font-mono text-[22px] font-medium tracking-[0.12em]">{code}</p>
         <CopyButton text={code} label="Copy code" words="Copy code" />
       </div>
-      <p className="text-ink-2">
-        GitHub connects the account that your browser is signed in to. For a different account, open{" "}
-        <span className="[overflow-wrap:anywhere]">{address.replace(/^https?:\/\//, "")}</span> in a private window.
+      <p className="text-ink-2 [overflow-wrap:anywhere]">
+        {`GitHub connects the account that your browser is signed in to. For a different account, open ${address.replace(/^https?:\/\//, "")} in a private window.`}
       </p>
       <a href={address} target="_blank" rel="noreferrer" className={buttonClass({ variant: "primary" })} onClick={onOpen}>
         Open GitHub

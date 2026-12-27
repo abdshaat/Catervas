@@ -306,12 +306,16 @@ export class GitHub {
     const now = this.now();
     while (this.sharedStarts.length > 0 && this.sharedStarts[0]! <= now - 24 * 60 * 60_000) this.sharedStarts.shift();
     const lastHour = this.sharedStarts.filter((at) => at > now - 60 * 60_000);
-    const full =
+    const hour =
       lastHour.length >= SHARED_GITHUB_SIGN_INS.perHour
         ? { count: SHARED_GITHUB_SIGN_INS.perHour, span: "hour", from: lastHour[0]! + 60 * 60_000 }
-        : this.sharedStarts.length >= SHARED_GITHUB_SIGN_INS.perDay
-          ? { count: SHARED_GITHUB_SIGN_INS.perDay, span: "24 hours", from: this.sharedStarts[0]! + 24 * 60 * 60_000 }
-          : null;
+        : null;
+    const day =
+      this.sharedStarts.length >= SHARED_GITHUB_SIGN_INS.perDay
+        ? { count: SHARED_GITHUB_SIGN_INS.perDay, span: "24 hours", from: this.sharedStarts[0]! + 24 * 60 * 60_000 }
+        : null;
+    // With both full, the later one is told, so that the person is not refused again at the time given.
+    const full = day && (!hour || day.from >= hour.from) ? day : hour;
     if (full) {
       // The dashboard says when, in the person's own time.
       throw new TooManySignIns(
