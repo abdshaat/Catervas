@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { removeFolder } from "../src/remove-folder.js";
 
 /*
@@ -47,6 +47,24 @@ describe("the removal of a folder", () => {
     await removed;
     clearInterval(late);
     expect(fs.existsSync(at("agent"))).toBe(false);
+  });
+
+  it("removes the folder by itself when the computer has no room for another thread", async () => {
+    vi.resetModules();
+    vi.doMock("node:worker_threads", () => ({
+      Worker: class {
+        constructor() {
+          throw new Error("ERR_WORKER_INIT_FAILED");
+        }
+      },
+    }));
+    try {
+      const without = await import("../src/remove-folder.js");
+      await without.removeFolder(at("agent"));
+      expect(fs.existsSync(at("agent"))).toBe(false);
+    } finally {
+      vi.doUnmock("node:worker_threads");
+    }
   });
 
   it("says nothing about a folder that is not there", async () => {

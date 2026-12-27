@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import { Worker } from "node:worker_threads";
 
+const REMOVE = `require("node:fs").rmSync(require("node:worker_threads").workerData, { recursive: true, force: true });`;
+
 /**
  * Remove a folder and everything in it. A project can hold 100,000 files, and Catervas would stand still for more than a
  * second while it removed them itself. So a second thread does it. It ends with Catervas, so when Catervas is killed in
@@ -11,9 +13,14 @@ import { Worker } from "node:worker_threads";
  */
 export async function removeFolder(folder: string): Promise<void> {
   await new Promise<void>((resolve) => {
-    const thread = new Worker(`const { workerData } = require("node:worker_threads"); require("node:fs").rmSync(workerData, { recursive: true, force: true });`, { eval: true, workerData: folder });
-    thread.on("error", () => resolve());
-    thread.on("exit", () => resolve());
+    try {
+      const thread = new Worker(REMOVE, { eval: true, workerData: folder });
+      thread.on("error", () => resolve());
+      thread.on("exit", () => resolve());
+    } catch {
+      // The computer has no room for another thread.
+      resolve();
+    }
   });
   fs.rmSync(folder, { recursive: true, force: true });
 }
