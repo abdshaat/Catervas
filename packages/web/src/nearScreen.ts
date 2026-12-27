@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 /*
@@ -37,14 +37,22 @@ export function watchNear(scroller: () => Element | null): WhenNear {
   };
 }
 
-/** True once the person looks for words with the browser's own find, or prints: both need every card whole. */
-export function useWholePage(): boolean {
-  const [whole, setWhole] = useState(false);
+/**
+ * True once the person looks for words with the browser's own find, selects everything, or prints: these need every
+ * card whole. With `part`, such as the open thread, it holds for this part only.
+ */
+export function useWholePage(part: string | null = null): boolean {
+  const [whole, setWhole] = useState<{ part: string | null } | null>(null);
+  const now = useRef(part);
+  now.current = part;
   useEffect(() => {
     // Drawn before this moment ends, because the browser reads the page right after it.
-    const draw = () => flushSync(() => setWhole(true));
+    const draw = () => flushSync(() => setWhole((before) => (before?.part === now.current ? before : { part: now.current })));
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "F3" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f")) draw();
+      const key = event.ctrlKey || event.metaKey ? event.key.toLowerCase() : "";
+      // In a box, Ctrl+A selects only the words of the box.
+      const all = key === "a" && !(event.target as Element | null)?.closest?.("input, textarea, [contenteditable]");
+      if (event.key === "F3" || key === "f" || all) draw();
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("beforeprint", draw);
@@ -53,5 +61,5 @@ export function useWholePage(): boolean {
       window.removeEventListener("beforeprint", draw);
     };
   }, []);
-  return whole;
+  return whole !== null && whole.part === part;
 }
