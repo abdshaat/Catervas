@@ -154,6 +154,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/agents/:id/uploads": at("agent", "converse"),
   "POST /api/agents/:id/sessions/:session/cancel": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/history": at("agent", "converse"),
+  "GET /api/agents/:id/sessions/:session/marks": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/overview": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/file": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/usage": at("agent", "converse"),
