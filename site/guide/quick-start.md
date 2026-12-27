@@ -8,7 +8,7 @@ description: Four steps to your first task. Each step says what to do, what you 
 [A desktop app](/guide/desktop-app) that needs no terminal is available for Windows. It has no signature yet, so Windows can warn you or block it.
 :::
 
-This page takes you from nothing to the first task done by your agent, in four steps. The first time takes about 30 minutes. Each step links to a page with more detail.
+This page takes you from nothing to the first task done by your agent, in four steps. The installation takes a few minutes on a computer that has Git and Node.js. Each step links to a page with more detail.
 
 ## Before you start
 
