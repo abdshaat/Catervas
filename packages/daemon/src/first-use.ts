@@ -123,15 +123,23 @@ export class FirstUse extends EventEmitter<{ changed: [FirstUseView] }> {
     return this.save(next);
   }
 
-  /** Called for every event an agent sends. Only a reply that has text in it counts. */
+  /** The conversations whose reply under way has text in it. */
+  private readonly replying = new Set<string>();
+
+  /**
+   * Called for every event an agent sends. Only a reply that has text in it and worked counts: a refused reply has
+   * words too, such as "Invalid API key".
+   */
   observe(agentId: string, stored: StoredEvent): void {
-    const { event } = stored;
-    if (event.type !== "message.delta" || event.role !== "assistant" || event.parent !== undefined) return;
+    const { event, sessionId } = stored;
+    const reply = `${agentId} ${sessionId}`;
+    if (event.type === "message.delta" && event.role === "assistant" && event.parent === undefined) this.replying.add(reply);
+    if (event.type !== "turn.end" || !this.replying.delete(reply) || event.reason !== "done") return;
     const view = this.view();
     // Replies matter only while there is a checklist to tick.
     if (!view.asked || view.use === null || view.hidden) return;
     const now = Date.now();
-    // A reply comes in many small pieces, so it is written at most once a minute,
+    // It is written at most once a minute,
     // unless a step has been ticked since: then this reply is the first after it.
     const last = view.replies[agentId] ?? 0;
     const lastTick = Math.max(0, ...Object.values(view.ticks));

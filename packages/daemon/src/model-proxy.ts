@@ -52,7 +52,7 @@ const NOT_RETURNED = new Set(["content-encoding", "content-length", "transfer-en
  * The maker's address, or, for development and tests, the same path on the address in CATERVAS_MODEL_UPSTREAM, such
  * as a stand-in model service on 127.0.0.1.
  */
-function upstreamOf(upstream: string): string {
+export function upstreamOf(upstream: string): string {
   const instead = process.env.CATERVAS_MODEL_UPSTREAM;
   if (!instead) return upstream;
   const real = new URL(upstream);

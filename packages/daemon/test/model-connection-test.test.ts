@@ -10,11 +10,13 @@ const GOOD = "sk-ant-api03-fixture-good-key-0000AAAA";
 // A second good key, which only the isolation test holds, so that no earlier test's agent holds it too.
 const SHARED = "sk-ant-api03-fixture-shared-key-3333DDDD";
 const sent: string[] = [];
+// Keys that the maker takes now and refuses later, as when a person revokes one.
+const revocable = new Set<string>();
 const fixture: HttpFetch = async (url, init) => {
   const key = init.headers["x-api-key"] ?? "";
   sent.push(`${url} ${key}`);
   const reply = (status: number, json: unknown) => ({ status, text: async () => JSON.stringify(json) });
-  if (key !== GOOD && key !== SHARED) return reply(401, { error: `bad key ${key}` });
+  if (key !== GOOD && key !== SHARED && !revocable.has(key)) return reply(401, { error: `bad key ${key}` });
   if (url.endsWith("/v1/messages")) return reply(200, { content: [{ type: "tool_use", name: "record_word", input: { word: "catervas" } }] });
   return reply(200, { data: [] });
 };
@@ -50,7 +52,9 @@ describe("the Model center's connection test", () => {
   it("shows a bad key as refused, with the key nowhere in the answer", async () => {
     const agent = await agentIn("Bad");
     const bad = "sk-ant-api03-fixture-bad-key-1111BBBB";
+    revocable.add(bad);
     const source = (await add(agent.id, bad)).sources[0]!;
+    revocable.delete(bad);
     const view = await client.call<ModelCenterView>("POST", `/api/agents/${agent.id}/model-center/sources/${source.id}/test`);
     expect(view.sources[0]!.capability!.results.authentication.status).toBe("failed");
     expect(view.sources[0]!.capability!.usable).toBe(false);
@@ -60,6 +64,7 @@ describe("the Model center's connection test", () => {
   it("will not test another agent's source, and says nothing of whether it exists", async () => {
     const a = await agentIn("A");
     const b = await agentIn("B");
+    revocable.add("sk-ant-api03-fixture-other-key-2222CCCC");
     const source = (await add(a.id, "sk-ant-api03-fixture-other-key-2222CCCC")).sources[0]!;
     await expect(client.call("POST", `/api/agents/${b.id}/model-center/sources/${source.id}/test`)).rejects.toMatchObject({ status: 404 });
   });

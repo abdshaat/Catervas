@@ -1,3 +1,4 @@
+import type { HttpFetch } from "@catervas/core";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -248,8 +249,11 @@ export async function boot(
   hostHome?: string,
   more: Partial<Parameters<typeof startDaemon>[0]> = {},
 ): Promise<Client> {
-  return new Client(await startDaemon({ home, port: 0, hostHome, ...more }));
+  return new Client(await startDaemon({ home, port: 0, hostHome, modelHttp: acceptingMaker, ...more }));
 }
+
+/** A maker that takes every key. A saved key is checked with its maker, and no test may send one to a real one. */
+const acceptingMaker: HttpFetch = async () => ({ status: 200, text: async () => "{}" });
 
 /** Make a backup from the dashboard and wait until it is finished, as a person does. */
 export async function backUp(client: Client): Promise<BackupInfo> {
