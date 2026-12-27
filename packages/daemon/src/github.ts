@@ -196,7 +196,10 @@ export class GitHub {
   private readonly renewing = new Map<string, Promise<string | undefined>>();
   /** Until when each account's renewal is not tried again, after a try that changed nothing. */
   private readonly held = new Map<string, number>();
-  /** The lists that GitHub is asked for now, by account: who asks meanwhile waits for the same answer. */
+  /**
+   * The lists that GitHub is asked for now, by account and sign-in: who asks meanwhile waits for the same answer. A
+   * new sign-in asks for itself, so that the refusal of the old one never reaches a person who signed in again.
+   */
   private readonly listing = new Map<string, Promise<ListedRepository[]>>();
   private readonly granting = new Map<string, Promise<RepositoryCheck[] | null>>();
 
@@ -526,8 +529,8 @@ export class GitHub {
    * has many installations of the app, so pages and installations are read beside each other. A sign-in through Catervas's app lists only what the
    * app was given, because the agents reach nothing else. One that nobody can push to says why.
    */
-  repositories(accountId: string): Promise<ListedRepository[]> {
-    return shared(this.listing, accountId, () => this.readRepositories(accountId));
+  async repositories(accountId: string): Promise<ListedRepository[]> {
+    return shared(this.listing, `${accountId} ${await this.signedIn(accountId)}`, () => this.readRepositories(accountId));
   }
 
   private async readRepositories(accountId: string): Promise<ListedRepository[]> {
@@ -643,8 +646,8 @@ export class GitHub {
   }
 
   /** Only the grants for this app count, even if the user can see other repositories on GitHub. */
-  grantedRepositories(accountId: string): Promise<RepositoryCheck[] | null> {
-    return shared(this.granting, accountId, () => this.readGranted(accountId));
+  async grantedRepositories(accountId: string): Promise<RepositoryCheck[] | null> {
+    return shared(this.granting, `${accountId} ${await this.signedIn(accountId)}`, () => this.readGranted(accountId));
   }
 
   private async readGranted(accountId: string): Promise<RepositoryCheck[] | null> {

@@ -13,7 +13,7 @@ const repo = (full_name: string, more: Partial<Repo> = {}): Repo => ({ full_name
 const some = (owner: string, count: number) => Array.from({ length: count }, (_, at) => repo(`${owner}/project-${at}`));
 
 /** A GitHub that answers what is asked together in one round, and counts the rounds. */
-function standIn(reachable: Repo[], installations: Repo[][], options: { link?: boolean; last?: number; silent?: string; fail?: (path: string, page: number) => number | null } = {}) {
+function standIn(reachable: Repo[], installations: Repo[][], options: { link?: boolean; last?: number; silent?: string; fail?: (path: string, page: number) => number | null; ended?: string } = {}) {
   const seen = { rounds: 0, together: 0, most: 0, paths: [] as string[] };
   let waiting: (() => void)[] = [];
   const answer = (address: string): Response => {
@@ -49,6 +49,7 @@ function standIn(reachable: Repo[], installations: Repo[][], options: { link?: b
       }, 5);
     });
     seen.together -= 1;
+    if (init.headers.authorization === `Bearer ${options.ended}`) return Response.json({ message: "Bad credentials" }, { status: 401 });
     return answer(address);
   }) as unknown as typeof globalThis.fetch;
   const secrets = new Map([["account/acc_1/token", "ghu_made-up"], ["account/acc_1/app", APP], ["account/acc_2/token", "ghu_silent"], ["account/acc_2/app", APP]]);
@@ -58,7 +59,7 @@ function standIn(reachable: Repo[], installations: Repo[][], options: { link?: b
     { listAccounts: () => accounts, getAccount: (id: string) => accounts.find((each) => each.id === id) } as never,
     { get: (key: string) => secrets.get(key) } as never,
   );
-  return { github, seen, remove: () => accounts.splice(0) };
+  return { github, seen, remove: () => accounts.splice(0), signInAgain: () => secrets.set("account/acc_1/token", "ghu_new") };
 }
 
 describe("the repositories of a person with many clients", () => {
@@ -92,6 +93,16 @@ describe("the repositories of a person with many clients", () => {
     expect(new Set(seen.paths).size).toBe(seen.paths.length);
     await github.grantedRepositories("acc_1");
     expect(seen.paths.filter((each) => each.startsWith("/user/installations?"))).toHaveLength(2);
+  });
+
+  it("does not give the refusal of an ended sign-in to a person who signed in again", async () => {
+    const { github, signInAgain } = standIn(reachable, clients, { ended: "ghu_made-up" });
+    const before = Promise.allSettled([github.repositories("acc_1"), github.grantedRepositories("acc_1")]);
+    await new Promise((done) => setTimeout(done, 1));
+    signInAgain();
+    const [listed, granted] = await Promise.all([github.repositories("acc_1"), github.grantedRepositories("acc_1")]);
+    expect([listed.length, granted!.length]).toEqual([reachable.length, reachable.length]);
+    expect((await before).map((each) => each.status)).toEqual(["rejected", "rejected"]);
   });
 
   it("does not let one account wait for the lists of another that never come", async () => {
