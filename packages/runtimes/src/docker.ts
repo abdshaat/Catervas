@@ -254,6 +254,11 @@ export interface DockerRuntimeOptions {
   files?: SystemFiles;
 }
 
+/**
+ * How many containers Docker takes away behind an answer. It closes the ports of one after the other, and starts
+ * nothing meanwhile, so with more of them an agent started then would wait longer than a `docker` command may take.
+ */
+const MOST_LEAVING = 6;
 /** The processor share is counted over at least this long, and over no longer than the page's last few questions. */
 const SHARE_LEAST_MS = 150;
 const SHARE_MOST_MS = 15_000;
@@ -277,6 +282,8 @@ export class DockerRuntime implements RuntimeDriver {
   private readonly leaving = new Map<string, Promise<void>>();
   /** Those among them that an earlier Catervas began with, whose programs possibly still end. */
   private readonly begun = new Set<string>();
+  /** The last use of Catervas's own address range. The next one waits for it. */
+  private ownRange: Promise<unknown> = Promise.resolve();
   private readonly proc: string;
   private readonly building = new Map<string, Promise<string>>();
   private readonly mounts: string[];
@@ -504,17 +511,32 @@ export class DockerRuntime implements RuntimeDriver {
   private async ensureNetwork(agent: AgentSpec): Promise<string> {
     await this.leaving.get(agent.id);
     const name = this.container(agent);
-    if ((await docker(["network", "inspect", name])).code === 0) return name;
-    let made = await docker(["network", "create", name]);
-    // Docker's own address ranges hold only about 30 networks. Once they are used up,
-    // each further agent gets a small range of its own from Catervas's range instead.
-    for (let tries = 0; made.code !== 0 && addressRangesUsedUp(made.stderr) && tries < 8; tries++) {
-      const subnet = freeSubnet(await this.subnetsInUse());
-      if (!subnet) break;
-      made = await docker(["network", "create", "--subnet", subnet, name]);
+    for (;;) {
+      if ((await docker(["network", "inspect", name])).code === 0) return name;
+      let made = await docker(["network", "create", name]);
+      // Docker's own address ranges hold only about 30 networks. Once they are used up,
+      // each further agent gets a small range of its own from Catervas's range instead.
+      if (made.code !== 0 && addressRangesUsedUp(made.stderr)) made = await this.createInOwnRange(name);
+      if (made.code === 0) return name;
+      // The containers that Docker still takes away can hold the addresses, or keep it from an answer in time.
+      if (this.leaving.size === 0) throw new Error(networkError(made.stderr));
+      await Promise.all(this.leaving.values());
     }
-    if (made.code !== 0) throw new Error(networkError(made.stderr));
-    return name;
+  }
+
+  /** Make a network in a free block of Catervas's range, for one agent after the other, so that two never pick the same block. */
+  private createInOwnRange(name: string): Promise<Result> {
+    const made = this.ownRange.then(async () => {
+      const refused: string[] = [];
+      for (;;) {
+        const subnet = freeSubnet([...(await this.subnetsInUse()), ...refused]);
+        const result = await docker(["network", "create", ...(subnet ? ["--subnet", subnet] : []), name]);
+        // Another program was faster, or Docker still takes a network away that it no longer lists.
+        if (result.code === 0 || !subnet || refused.push(subnet) >= 8 || !(/pool overlaps/i.test(result.stderr) || addressRangesUsedUp(result.stderr))) return result;
+      }
+    });
+    this.ownRange = made.catch(() => undefined);
+    return made;
   }
 
   /** The address ranges of every Docker network on this machine. */
@@ -643,11 +665,9 @@ export class DockerRuntime implements RuntimeDriver {
 
   async isRunning(agent: AgentSpec): Promise<boolean> {
     // Docker says that it runs until its last port is closed.
-    const leaving = this.leaving.get(agent.id);
-    if (leaving) {
-      if (this.begun.has(agent.id)) await leaving;
-      return false;
-    }
+    // After an earlier Catervas, an older one can have started the agent again. Docker knows.
+    if (this.begun.has(agent.id)) await this.leaving.get(agent.id);
+    if (this.leaving.has(agent.id)) return false;
     const state = await docker(["inspect", "-f", "{{.State.Running}}", this.container(agent)]);
     return state.code === 0 && state.stdout.trim() === "true";
   }
@@ -664,13 +684,15 @@ export class DockerRuntime implements RuntimeDriver {
     const name = this.container(agent);
     // The answer comes once all of the container's programs ended, and Docker takes the container and its network away
     // behind it. Where the end of the programs cannot be seen, the answer waits for Docker.
+    if (this.begun.has(agent.id)) await this.leaving.get(agent.id);
     if (this.leaving.has(agent.id)) return;
     const found = await docker(["inspect", "-f", "{{.State.Running}} {{.State.Pid}} {{.Id}}", name]);
     const [running, pid, id = ""] = found.stdout.trim().split(" ");
     const program = running === "true" ? programOf(this.proc, Number(pid), id) : null;
     if (program) {
+      const many = this.leaving.size >= MOST_LEAVING;
       const gone = this.leave(agent.id, name, id);
-      await Promise.race([program.ended, gone]);
+      await (many ? gone : Promise.race([program.ended, gone]));
       program.leave();
     } else await this.takeAway(name, name);
     fs.rmSync(this.addressFile(agent), { force: true });
@@ -695,10 +717,15 @@ export class DockerRuntime implements RuntimeDriver {
     const gone: Promise<void> = this.takeAway(id, name)
       .then(() => before)
       .finally(() => {
-        fs.rmSync(file, { force: true });
-        if (this.leaving.get(agentId) !== gone) return;
-        this.leaving.delete(agentId);
-        this.begun.delete(agentId);
+        if (this.leaving.get(agentId) === gone) {
+          this.leaving.delete(agentId);
+          this.begun.delete(agentId);
+        }
+        try {
+          fs.rmSync(file, { force: true });
+        } catch {
+          // The next start of Catervas finds the note, and nothing left to take away.
+        }
       });
     this.leaving.set(agentId, gone);
     return gone;
