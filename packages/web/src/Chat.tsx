@@ -178,7 +178,7 @@ export function Chat({
   const pinned = useRef(true);
   // A question that waits for the person is always on the page, because Waiting on you leads to it.
   const waitsForPerson = (item: ChatItem) =>
-    (item.kind === "permission" && agent.pendingPermissions.some((each) => each.id === item.id)) || (item.kind === "questions" && agent.chatQuestions.some((each) => each.id === item.id));
+    (item.kind === "permission" && agent.pendingPermissions.some((each) => each.id === item.id)) || (item.kind === "questions" && (agent.chatQuestions ?? []).some((each) => each.id === item.id));
   const { start, showEarlier } = useLatestRows(transcript.items, sessionId, () => pinned.current, waitsForPerson);
   const loadEarlier = () => {
     if (start > 0) showEarlier();
