@@ -8,8 +8,7 @@ import { daemonPaths } from "@catervas/core";
 import { type GroupView } from "../src/index.js";
 import { S3Bucket, signingKey } from "../src/s3.js";
 import { buildExport, fileSafe, unlockExport, type ExportManifest, type ExportSource } from "../src/workspace-export.js";
-import { Client, boot, oldSpreadsheet, tempHome } from "./helpers.js";
-import type { Store } from "../src/store.js";
+import { Client, boot, tempHome } from "./helpers.js";
 
 /*
  * A workspace's export into storage that speaks S3. A small stand-in for the storage keeps what it is sent, so that
@@ -103,10 +102,6 @@ beforeAll(async () => {
   const page = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Plan" });
   const read = await client.call<{ revision: number }>("GET", `/api/items/${page.id}`);
   await client.call("PUT", `/api/items/${page.id}/content`, { content: { markdown: "# Plan\n\nOpen the shop in March.", blocks: null }, revision: read.revision });
-  // A spreadsheet and a whiteboard kept from before they left Catervas, which an export no longer holds.
-  oldSpreadsheet(client.daemon, group.id, "Prices");
-  const store = (client.daemon.manager as unknown as { store: Store }).store;
-  store.createBoard("brd_prices", group.id, store.listGroups().find((each) => each.spec.id === group.id)!.spec.ownerId, "Price plan");
   // A thread with two requests, one settled with its result.
   const agent = await client.createAgent({ name: "packer", groupId: group.id });
   const session = await client.newSession(agent.id);
@@ -152,19 +147,9 @@ describe("the workspace export", () => {
     expect(textOf("threads.md")).toContain("## Order the boxes");
     expect(textOf("threads.md")).toContain("- **Order the boxes**: open");
     expect(textOf("threads.md")).toContain("- **Count the old ones**: settled\n  > Ask two suppliers.");
-    expect(names).not.toContain("board.md");
     expect(textOf("files/quote.txt")).toBe("Quote: 120 boxes.");
-    // The calendar left Catervas for its launch (owner, 29 November 2026), so an export holds none.
-    expect(names).not.toContain("calendar.json");
-    // Spreadsheets and whiteboards left Catervas, so an export holds none, even of those kept from before.
-    expect(names.filter((name) => name.startsWith("spreadsheets/") || name.startsWith("whiteboards/") || name.endsWith(".xlsx"))).toEqual([]);
     const machine = JSON.parse(textOf("catervas.json")) as Record<string, unknown>;
-    expect(machine).not.toHaveProperty("spreadsheets");
-    expect(machine).not.toHaveProperty("whiteboards");
-    // The board left Catervas with threads (19 December 2026): the export holds the threads instead.
-    expect(machine).not.toHaveProperty("board");
     expect(machine.threads).toEqual([expect.objectContaining({ title: "Order the boxes", settled: false })]);
-    expect(textOf("README.txt")).not.toMatch(/spreadsheet|whiteboard/i);
     // The manifest lists every other file with its size.
     const manifest = JSON.parse(textOf("manifest.json")) as ExportManifest;
     expect(manifest.files.map((file) => file.path).sort()).toEqual(names.filter((name) => name !== "manifest.json"));

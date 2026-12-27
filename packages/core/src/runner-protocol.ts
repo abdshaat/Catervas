@@ -75,7 +75,7 @@ export type RunnerRequest =
       /**
        * Pick up a conversation the harness holds from before it was restarted.
        */
-      params: { sessionId: string; cwd?: string; settings?: Record<string, string>; conversation?: string; /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */ force?: string[] };
+      params: { sessionId: string; cwd?: string; settings?: Record<string, string>; conversation?: string; /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */ force?: string[]; /** Whether an event `title.update` with `own` was saved for it. */ titled?: boolean };
     }
   | { method: "session.prompt"; params: { sessionId: string; text: string; automatic?: AutomaticMessage } }
   /**

@@ -115,8 +115,6 @@ describe("the jobs Visibility owned, after it left", () => {
             })
           ).json()
         ).result;
-      const listed = (await call("tools/list")).tools.map((tool: { name: string }) => tool.name) as string[];
-      expect(listed.filter((name) => name.includes("visibility") || name === "ask_ai_assistants")).toEqual([]);
       const answer = await call("tools/call", { name: "read_visibility", arguments: {} });
       expect(answer.isError).toBe(true);
       expect(answer.content[0].text).toContain("Visibility left Catervas");

@@ -142,6 +142,23 @@ describe("an agent's change of one passage in a long page", () => {
       other.store.close();
     }
   });
+
+  it("proves a changed passage again when it is written in another way than the agent wrote it", () => {
+    // A list in a quote is kept as the line "- milk" and written as that, which reads as an item of a list. So the
+    // next change of the page, wherever it is, makes it one. The part must not leave it as the kept line.
+    const whole = open("proof", true);
+    const [wanted, got] = [whole, copy].map((of) => {
+      const id = make(long(100), false, of);
+      of.items.editPage(group, id, "Paragraph number 50 ", "> - milk\n\nParagraph number 50 ", "agent");
+      const kept = of.store.pages.blocks(id)[50]!;
+      expect(kept).toMatchObject({ type: "paragraph", raw: "- milk" });
+      of.items.editPage(group, id, "number 90 says", "number 90 tells", "agent");
+      return of.store.pages.blocks(id).map(({ id: _id, ...block }) => block);
+    });
+    whole.store.close();
+    expect(wanted![50]).toMatchObject({ type: "bulletListItem" });
+    expect(got).toEqual(wanted);
+  });
 });
 
 // ---- Random changes, by the part and by the whole page side by side ------------------------------------------------

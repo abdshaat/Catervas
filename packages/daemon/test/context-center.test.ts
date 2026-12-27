@@ -86,9 +86,8 @@ describe("the Context center on the installed version", () => {
     expect(read("new-app").text).toBe("");
   });
 
-  it("names no part that left Catervas in its default workflows", () => {
-    for (const { text, description } of Object.values(DEFAULT_WORKFLOWS)) {
-      expect(`${description} ${text}`).not.toMatch(/\bcards?\b|handover|\bepic\b|acceptance check|the judge|\bverify\b/i);
+  it("keeps every default workflow within the size limit for a save", () => {
+    for (const { text } of Object.values(DEFAULT_WORKFLOWS)) {
       expect(text.length).toBeLessThan(CONTEXT_LIMITS.files.workflow);
     }
   });

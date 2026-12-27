@@ -59,7 +59,7 @@ describe("reading the formatting inside a line", () => {
 describe("reading the blocks of a reply", () => {
   it("recognises headings, paragraphs, lists and code", () => {
     const blocks = parseBlocks(
-      ["# Plan", "", "First line", "second line", "", "- one", "  - nested", "- two", "", "```ts", "const a = 1;", "```"].join(
+      ["# Plan", "", "First line", "second line", "", "- one", "  - nested", "- two", "", "```ts", "const a = 1;", "", "b();", "```"].join(
         "\n",
       ),
     );
@@ -72,7 +72,7 @@ describe("reading the blocks of a reply", () => {
         { depth: 0, ordered: false },
       ],
     });
-    expect(blocks[3]).toEqual({ kind: "code", language: "ts", text: "const a = 1;" });
+    expect(blocks[3]).toEqual({ kind: "code", language: "ts", text: "const a = 1;\n\nb();" });
   });
 
   it("keeps formatting marks inside a code block as they are", () => {

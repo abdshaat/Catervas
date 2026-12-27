@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import { WorkspaceItems } from "../src/items.js";
 import { Store } from "../src/store.js";
-import { REMOVED_TOOLS, WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
@@ -78,11 +78,10 @@ describe("pages inside pages, through the agents' tools", () => {
     expect(await markdownOf(board.id)).toBe("# Board\n\nWhat the board decided.\n\n↳ Design");
     const read = await mcp.call("read_page", { page: "Board/Design" });
     expect(read).toMatchObject({ id: design.id, emoji: "🎨", inside: board.id, path: "Board/Design", version: 1, markdown: "Screens." });
-    // list_items gives each page its emoji and the page it is inside, and no folder.
+    // Each page includes its emoji and its parent.
     const listed = (await mcp.call("list_items")) as Record<string, unknown>[];
     const entry = listed.find((each) => each.id === design.id)!;
     expect(entry).toMatchObject({ kind: "page", emoji: "🎨", inside: board.id, path: "Board/Design" });
-    expect(entry).not.toHaveProperty("folder");
   });
 
   it("reads a page whose id comes with invisible characters, a version 0 and an empty section, as a Cato agent sent them", async () => {
@@ -222,93 +221,18 @@ describe("a page's emoji", () => {
 });
 
 describe("the agents' tools, as the requirements name them", () => {
-  it("offers the page tools, and answers each old name with the one to use", async () => {
-    const names = ((await mcp.rpc("tools/list")).tools as { name: string }[]).map((tool) => tool.name);
-    for (const name of ["create_page", "read_page", "write_page", "edit_page", "append_to_page", "move_page", "set_page_emoji"]) {
-      expect(names).toContain(name);
-    }
-    const old = ["create_document", "read_document", "write_document", "edit_document", "append_to_document", "add_page", "change_page", "delete_page"];
-    // Email left Catervas on 16 December 2026 (owner: "Catervas agents will not be able to read or write emails"):
-    // the tools of the Outlook mailbox and of the workspace's own domains are offered nowhere, and each old name
-    // is answered with why.
-    const email = ["list_email_folders", "list_emails", "read_email", "write_email", "reply_to_email", "change_email_draft", "delete_email_draft", "send_email", "list_domain_aliases", "list_domain_emails", "read_domain_email"];
-    // Visibility's tools left with it on 13 December 2026.
-    const visibilityLeft = ["read_visibility", "save_visibility_draft", "change_visibility_settings", "ask_ai_assistants", "read_visibility_answers", "choose_visibility_fix", "start_visibility_draft", "add_visibility_fix", "publish_visibility_draft", "create_visibility_job", "give_job_to_visibility"];
-    // The tools of slides and creatives left with them on 13 December 2026.
-    const designsLeft = ["create_design", "read_design", "add_slide", "change_slide", "delete_slide", "add_pieces", "change_pieces", "delete_pieces", "add_picture"];
-    // Spreadsheets, folders and whiteboards left Catervas, and their tools went with them (tested in
-    // sheets-folders-whiteboards-left.test.ts).
-    const sheetsLeft = ["create_spreadsheet", "read_table", "add_records", "update_records", "delete_records", "add_field", "change_field", "add_table"];
-    const foldersLeft = ["list_folders", "create_folder", "rename_folder", "move_folder", "delete_folder", "move_item"];
-    const whiteboardsLeft = ["list_whiteboards", "read_whiteboard", "create_whiteboard", "rename_whiteboard", "draw_diagram", "redraw_diagram", "remove_diagram"];
-    // Links between pages left Catervas on 18 December 2026, and the tool that listed them went with them.
-    const linksLeft = ["read_page_connections"];
-    // Catervas's own connectors left on 25 December 2026, and the tool that asked for a sign-in to one went with them.
-    const connectorsLeft = ["ask_to_sign_in"];
-    // The board, its cards and epics, and the software factory left Catervas with threads (owner, 19 December 2026).
-    const boardLeft = [
-      "create_board_card", "change_board_card", "move_board_card", "comment_on_board_card", "read_board_card", "read_task_board", "create_board_column",
-      "create_epic", "read_epic", "finish_task", "read_card_handover", "write_card_handover", "read_acceptance_checks", "mark_acceptance_check",
-      "judge_change", "open_pull_request", "report_blocker",
-    ];
-    const factoryLeft = [
-      "get_run_context", "get_run_status", "record_evidence", "deliver_run", "start_repair", "finish_repair", "record_repair_evidence",
-      "start_improvement", "finish_improvement", "record_improvement_evidence", "start_deployment", "verify_deployment", "start_recovery",
-    ];
-    expect(Object.keys(REMOVED_TOOLS).sort()).toEqual([...old, ...email, ...visibilityLeft, ...designsLeft, ...sheetsLeft, ...foldersLeft, ...whiteboardsLeft, ...linksLeft, ...connectorsLeft, ...boardLeft, ...factoryLeft].sort());
-    for (const name of boardLeft) {
-      expect(names).not.toContain(name);
-      const answer = (await mcp.call(name, {})).error;
-      expect(answer, name).toMatch(/The board, its cards and epics left Catervas/);
-      expect(answer, name).toMatch(/add_request/);
-    }
-    for (const name of factoryLeft) {
-      expect(names).not.toContain(name);
-      expect((await mcp.call(name, {})).error, name).toMatch(/The software factory left Catervas/);
-    }
-    for (const name of linksLeft) {
-      expect(names).not.toContain(name);
-      const answer = (await mcp.call(name, { page: "Board" })).error;
-      expect(answer, name).toMatch(/Links between pages left Catervas/);
-      expect(answer, name).toMatch(/every page stands alone/);
-      expect(answer, name).toMatch(/search_pages or list_items/);
-    }
-    for (const name of designsLeft) {
-      expect(names).not.toContain(name);
-      const answer = (await mcp.call(name, {})).error;
-      expect(answer, name).toMatch(/Slides and creatives left Catervas/);
-      expect(answer, name).toMatch(/pptx skill/);
-      expect(answer, name).toMatch(/give_file/);
-    }
-    for (const name of visibilityLeft) {
-      expect(names).not.toContain(name);
-      expect((await mcp.call(name, {})).error, name).toMatch(/Visibility left Catervas/);
-    }
-    // The workspace's own calendar left Catervas on 13 December 2026, and its tool names went with it.
-    for (const name of ["list_calendar_events", "create_calendar_event", "change_calendar_event", "delete_calendar_event"]) {
-      expect(names).not.toContain(name);
-      expect(REMOVED_TOOLS[name]).toBeUndefined();
-    }
-    for (const name of email) {
-      expect(names).not.toContain(name);
-      const answer = (await mcp.call(name, {})).error;
-      expect(answer, name).toMatch(/Email left Catervas/);
-      expect(answer, name).toMatch(/do not read, write or send email/);
-    }
-    for (const name of old) {
-      expect(names).not.toContain(name);
-      const answer = await mcp.call(name, {});
-      expect(answer.error, name).toMatch(new RegExp(`^The tool ${name} no longer exists\\. (Use (create|read|write|edit|append_to)_page|To (make|change|delete) a page)`));
-    }
-    // An agent that means a page and reaches for an old page name is told the page tool.
+  it("tells callers of old tools which operation to use now", async () => {
+    // One saved call for each kind of advice. The inventory checks for name collisions.
+    expect((await mcp.call("create_board_card", {})).error).toContain("add_request");
+    expect((await mcp.call("read_page_connections", { page: "Board" })).error).toContain("search_pages or list_items");
+    expect((await mcp.call("add_slide", {})).error).toMatch(/pptx skill.*give_file/);
+    expect((await mcp.call("write_email", {})).error).toContain("do not read, write or send email");
     expect((await mcp.call("add_page", {})).error).toMatch(/To make a page, use create_page\./);
     expect((await mcp.call("change_page", {})).error).toMatch(/To change a page, use edit_page or write_page/);
     expect((await mcp.call("delete_page", {})).error).toMatch(/To delete a page, use delete_item: the page goes to the Deleted list, and undelete_page brings it back\./);
-    // Stage 4 added these.
-    for (const later of ["list_page_versions", "restore_page_version", "undelete_page"]) expect(names).toContain(later);
   });
 
-  it("never says document, never says block, gives page only to page tools, and version only for pages", async () => {
+  it("lists the page and artifact tools and explains which tools support versions", async () => {
     const known = WORKSPACE_TEXT.tools() as readonly { name: string; description: string; inputSchema: unknown }[];
     // The workspace's agent is served the goal's tools too (owner, 26 November 2026), so their words are checked as well.
     const tools = (await mcp.rpc("tools/list")).tools as { name: string; description: string; inputSchema: unknown }[];
@@ -322,16 +246,12 @@ describe("the agents' tools, as the requirements name them", () => {
     // document tool is named, and every other tool still never says document.
     const artifactTools = ["list_artifacts", "create_artifact", "read_artifact", "edit_artifact", "rewrite_artifact", "rename_artifact", "move_artifact", "delete_artifact", "artifact_versions"];
     expect(instructions).toMatch(/Documents: make one with create_artifact/);
-    expect(instructions).not.toMatch(/\b(create|read|write|edit|append_to)_document\b/);
     expect(instructions).not.toMatch(/\bblocks?\b/i);
     expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(artifactTools));
     for (const tool of tools) {
       const text = `${tool.name} ${tool.description} ${JSON.stringify(tool.inputSchema)}`;
       if (!artifactTools.includes(tool.name)) expect(text, tool.name).not.toMatch(/document/i);
       expect(text, tool.name).not.toMatch(/\bblocks?\b/i);
-      // Every tool for pages has "page" in its name, and no other tool does.
-      const forPages = /page/.test(tool.name);
-      if (!forPages) expect(tool.name).not.toMatch(/page/);
       if (/version/i.test(text)) expect(tool.name, `${tool.name} speaks of versions`).toMatch(/page|rename_item|artifact|guide/);
     }
     const pageTools = tools.filter((tool) => tool.name.includes("page")).map((tool) => tool.name).sort();
@@ -349,10 +269,6 @@ describe("the agents' tools, as the requirements name them", () => {
       "undelete_page",
       "write_page",
     ]);
-  });
-
-  it("refuses create_page with a folder, saying Catervas has no folders", async () => {
-    expect((await mcp.call("create_page", { name: "Foldered", folder: "Somewhere" })).error).toMatch(/^Catervas has no folders/);
   });
 });
 

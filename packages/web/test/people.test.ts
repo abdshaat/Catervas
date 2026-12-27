@@ -51,9 +51,12 @@ describe("people in a workspace", () => {
     expect(initialOf("Élodie")).toBe("É");
   });
 
-  it("gives the same person the same colour every time", () => {
-    expect(personTone("p_1")).toBe(personTone("p_1"));
-    expect(PERSON_TONES).toContain(personTone("anyone"));
+  it("keeps each person's colour when the list changes order", () => {
+    const ids = ["p_1", "p_2", "p_3", "p_4"];
+    const colours = ids.map(personTone);
+    for (const colour of colours) expect(PERSON_TONES).toContain(colour);
+    expect(new Set(colours).size).toBeGreaterThan(1);
+    expect([...ids].reverse().map(personTone)).toEqual([...colours].reverse());
   });
 
   it("says when someone was last here in words", () => {

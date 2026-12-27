@@ -6,6 +6,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { programOf } from "./container-end.js";
 import { readyPty } from "./pty.js";
+import { portsOf, usedBy, type Place, type SystemFiles } from "./container-files.js";
 import { NODE_COMMAND, type LaunchSpec } from "@catervas/adapters";
 import {
   agentPaths,
@@ -249,7 +250,13 @@ export interface DockerRuntimeOptions {
   proc?: string;
   /** Files on this machine that every agent's container is given, read-only, at the same path. */
   mounts?: string[];
+  /** Where Linux keeps what it knows of the containers. A test can name other folders. */
+  files?: SystemFiles;
 }
+
+/** The processor share is counted over at least this long, and over no longer than the page's last few questions. */
+const SHARE_LEAST_MS = 150;
+const SHARE_MOST_MS = 15_000;
 
 /**
  * Runs each agent in its own container: its own filesystem, its own private
@@ -273,6 +280,16 @@ export class DockerRuntime implements RuntimeDriver {
   private readonly proc: string;
   private readonly building = new Map<string, Promise<string>>();
   private readonly mounts: string[];
+  private readonly files: SystemFiles;
+  /**
+   * Where the files of an agent's container are on this computer, for each kind of question. Null when they gave no
+   * answer: the question goes to Docker, as it always did, until the agent's next start.
+   */
+  private readonly places = { ports: new Map<string, Place | null>(), usage: new Map<string, Place | null>() };
+  /** The last count of the processor time of each agent's container. */
+  private readonly counted = new Map<string, { id: string; at: number; cpuMicros: number; cpuPercent: number }>();
+  /** The ports that Docker's last answer named. */
+  private published = new Set<number>();
 
   constructor(options: DockerRuntimeOptions) {
     this.catervasHome = options.catervasHome;
@@ -280,6 +297,7 @@ export class DockerRuntime implements RuntimeDriver {
     this.finishLeaving();
     this.hostEnv = options.hostEnv ?? process.env;
     this.mounts = options.mounts ?? [];
+    this.files = options.files ?? { proc: "/proc", cgroups: "/sys/fs/cgroup" };
   }
 
   /**
@@ -509,6 +527,7 @@ export class DockerRuntime implements RuntimeDriver {
 
   async start(agent: AgentSpec, launch: LaunchSpec, options: StartOptions): Promise<void> {
     if (await this.isRunning(agent)) return;
+    this.forget(agent);
     await this.prepare(agent);
     await this.leaving.get(agent.id);
     const paths = this.paths(agent);
@@ -591,10 +610,35 @@ export class DockerRuntime implements RuntimeDriver {
     throw new Error(`The agent's container stopped as soon as it started. ${logs}`);
   }
 
-  async reservedPorts(): Promise<Set<number>> {
+  async reservedPorts(waitMs?: number): Promise<Set<number>> {
     // Every container on this machine counts, including those of another Catervas or of a test run beside this one.
-    const listed = await docker(["ps", "--format", "{{.Ports}}"]);
-    return new Set(listed.code === 0 ? listed.stdout.split("\n").flatMap(publishedPorts) : []);
+    const listed = await docker(["ps", "--format", "{{.Ports}}"], waitMs);
+    if (listed.code === 0) this.published = new Set(listed.stdout.split("\n").flatMap(publishedPorts));
+    else if (waitMs === undefined || !listed.timedOut) return new Set();
+    return new Set(this.published);
+  }
+
+  /**
+   * The answer from the files that this computer has of the agent's container, or null to ask Docker. Docker is asked
+   * once where the container is, not for each look: an open page looks every few seconds.
+   */
+  private async fromFiles<T>(agent: AgentSpec, kind: "ports" | "usage", look: (place: Place) => Promise<T | null>): Promise<T | null> {
+    const places = this.places[kind];
+    const known = places.get(agent.id);
+    if (known === null) return null;
+    const answer = known && (await look(known));
+    if (answer) return answer;
+    // The first look, or the container is another one now.
+    const found = await docker(["inspect", "-f", "{{.State.Running}} {{.State.Pid}} {{.Id}}", this.container(agent)]);
+    const [running, pid, id = ""] = found.stdout.trim().split(" ");
+    if (found.code !== 0 || running !== "true") {
+      places.delete(agent.id);
+      return null;
+    }
+    const place = { id, pid: Number(pid) };
+    const first = await look(place);
+    places.set(agent.id, first === null ? null : place);
+    return first;
   }
 
   async isRunning(agent: AgentSpec): Promise<boolean> {
@@ -608,7 +652,15 @@ export class DockerRuntime implements RuntimeDriver {
     return state.code === 0 && state.stdout.trim() === "true";
   }
 
+  /** Forget where the files of the agent's container were. Its next one is looked for again. */
+  private forget(agent: AgentSpec): void {
+    this.places.ports.delete(agent.id);
+    this.places.usage.delete(agent.id);
+    this.counted.delete(agent.id);
+  }
+
   async stop(agent: AgentSpec): Promise<void> {
+    this.forget(agent);
     const name = this.container(agent);
     // The answer comes once all of the container's programs ended, and Docker takes the container and its network away
     // behind it. Where the end of the programs cannot be seen, the answer waits for Docker.
@@ -683,21 +735,59 @@ export class DockerRuntime implements RuntimeDriver {
    * because those are the ones published to this machine.
    */
   async listeningPorts(agent: AgentSpec): Promise<number[]> {
-    if (agent.ports === null || !(await this.isRunning(agent))) return [];
+    if (agent.ports === null) return [];
+    const { start, count } = agent.ports;
+    const open = (await this.fromFiles(agent, "ports", (place) => portsOf(this.files, place, RUNNER_PORT))) ?? (await this.portsByLsof(agent));
+    const ports = open.filter((port) => port >= start && port < start + count);
+    return [...new Set(ports)].sort((a, b) => a - b);
+  }
+
+  /** The ports as `lsof` names them in the container, which works wherever Docker runs. */
+  private async portsByLsof(agent: AgentSpec): Promise<number[]> {
+    if (!(await this.isRunning(agent))) return [];
     const found = await docker([
       "exec", this.container(agent), "lsof", "-iTCP", "-sTCP:LISTEN", "-nP", "-Fn",
     ]);
-    const { start, count } = agent.ports;
-    const ports = found.stdout
+    return found.stdout
       .split("\n")
       .filter((line) => line.startsWith("n"))
-      .map((line) => Number(line.slice(line.lastIndexOf(":") + 1)))
-      .filter((port) => port >= start && port < start + count);
-    return [...new Set(ports)].sort((a, b) => a - b);
+      .map((line) => Number(line.slice(line.lastIndexOf(":") + 1)));
   }
 
   /** How much processor time and memory the agent's container is using right now. */
   async usage(agent: AgentSpec): Promise<AgentUsage | null> {
+    const limit = agent.runtime.memory === undefined ? null : /^(\d+)([kmg])$/i.exec(agent.runtime.memory);
+    const memoryLimitBytes = limit ? Number(limit[1]) * unitBytes(`${limit[2]!}iB`) : null;
+    const now = (await this.fromFiles(agent, "usage", (place) => this.useNow(agent, place))) ?? (await this.useByStats(agent));
+    return now && { ...now, memoryLimitBytes };
+  }
+
+  /** The use from the system's files. The processor share is counted since the last question, or over a moment for the first. */
+  private async useNow(agent: AgentSpec, place: Place): Promise<Omit<AgentUsage, "memoryLimitBytes"> | null> {
+    const count = async () => {
+      const used = await usedBy(this.files, place);
+      return used && { ...used, at: performance.now() };
+    };
+    let now = await count();
+    if (!now) return null;
+    const before = this.counted.get(agent.id);
+    let from = before?.id === place.id && now.at - before.at <= SHARE_MOST_MS ? before : null;
+    // A second page asked just now: too short a time to count over.
+    if (from && now.at - from.at < SHARE_LEAST_MS) return { cpuPercent: from.cpuPercent, memoryBytes: now.memoryBytes };
+    if (!from) {
+      from = { id: place.id, cpuPercent: 0, ...now };
+      await sleep(SHARE_LEAST_MS);
+      now = await count();
+      if (!now) return null;
+    }
+    // As `docker stats` counts it: one whole processor is 100.
+    const cpuPercent = Math.round(((now.cpuMicros - from.cpuMicros) / (now.at - from.at)) * 10) / 100;
+    this.counted.set(agent.id, { id: place.id, at: now.at, cpuMicros: now.cpuMicros, cpuPercent });
+    return { cpuPercent, memoryBytes: now.memoryBytes };
+  }
+
+  /** The use as `docker stats` says, which takes about two seconds and works wherever Docker runs. */
+  private async useByStats(agent: AgentSpec): Promise<Omit<AgentUsage, "memoryLimitBytes"> | null> {
     if (!(await this.isRunning(agent))) return null;
     const result = await docker([
       "stats", "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}", this.container(agent),
@@ -706,11 +796,9 @@ export class DockerRuntime implements RuntimeDriver {
     const [cpu = "", memory = ""] = result.stdout.trim().split("|");
     const used = /^([\d.]+)\s*([kKMGT]?i?B)/.exec(memory.trim());
     if (result.code !== 0 || !used) return null;
-    const limit = agent.runtime.memory === undefined ? null : /^(\d+)([kmg])$/i.exec(agent.runtime.memory);
     return {
       cpuPercent: Number.parseFloat(cpu) || 0,
       memoryBytes: Math.round(Number(used[1]) * unitBytes(used[2]!)),
-      memoryLimitBytes: limit ? Number(limit[1]) * unitBytes(`${limit[2]!}iB`) : null,
     };
   }
 

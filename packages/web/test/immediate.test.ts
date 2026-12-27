@@ -28,6 +28,39 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+it("opens the requested Customize section and clears the delete question on a fresh visit", () => {
+  store.openSettings("a", "manage", { confirmDelete: true });
+  expect(store.snapshot()).toMatchObject({
+    selectedAgentId: "a", agentTab: "customize", settingsPanel: { agentId: "a", section: "manage", confirmDelete: true },
+  });
+  store.closeSettings();
+  expect(store.snapshot().settingsPanel).toBeNull();
+  store.openSettings("a", "manage");
+  expect(store.snapshot().settingsPanel).toEqual({ agentId: "a", section: "manage" });
+});
+
+it("refuses a new chat for a missing, jobs-only or retired agent before it sends a request", async () => {
+  Object.assign(store.snapshot(), { agents: [{ ...agent, jobsOnly: true }, { ...agent, id: "b", retired: "retired" }] });
+  for (const id of ["a", "b", "missing"]) await store.newChat(id);
+  expect(store.snapshot().selectedSession).toEqual({ a: "old" });
+  expect(calls).toEqual([]);
+});
+
+it("refreshes the known workspace once after a burst of thread changes", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const events = store as unknown as { receive(message: unknown): void };
+    for (const groupId of ["g", "unread", "g"]) events.receive({ type: "threads", groupId });
+    const reads = () => calls.filter((call) => call.endsWith("/threads"));
+    expect(reads()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(reads()).toEqual(["GET /api/groups/g/threads"]);
+    expect(store.snapshot().threads.g).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("opens before the list and creation reply, then sends only to the saved thread", async () => {
   const opened = store.newChat("a");
   const id = store.snapshot().selectedSession.a!;

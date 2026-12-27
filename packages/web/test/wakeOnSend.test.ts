@@ -1,9 +1,14 @@
-import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { AgentView, SessionView } from "@catervas/daemon";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 // A message written to a stopped agent wakes it up (owner, 21 December 2026): the person no longer presses Start
 // before writing. The message waits in its thread, the agent starts, the thread list is read again, and only then
 // does the message go, so that it reaches the same thread and not a new one.
+
+// No browser chooses the panel width on the server.
+vi.mock("../src/chatPanelChoice", () => ({ usePanelChoice: () => ({ open: false, available: false, working: 0 }) }));
 
 let store: typeof import("../src/store").store;
 const stoppedAgent = { id: "a", name: "Alex", state: "stopped", group: { id: "g" } };
@@ -154,30 +159,6 @@ it("opens a new thread for a message written where no thread is open yet", async
   expect(store.snapshot().selectedSession.a).toBe("fresh");
 });
 
-describe("the chat of a stopped agent", () => {
-  const chat = readFileSync(new URL("../src/Chat.tsx", import.meta.url), "utf8");
-  const composer = chat.slice(chat.indexOf("function Composer("), chat.indexOf("function WaitingList("));
-
-  it("lets the person write, attach and speak without pressing Start", () => {
-    expect(composer).not.toMatch(/disabled=\{!running\}/);
-    expect(composer).toContain("const writable = awake || store.isLocal(sessionId) || !agent.jobsOnly;");
-    expect(composer).not.toContain("to send a message`");
-    expect(composer).toContain("It wakes up when you send…");
-    expect(chat).not.toContain("Start it to begin a conversation.");
-  });
-
-  it("lets the conversations menu begin a new conversation, which wakes the agent", () => {
-    const menu = readFileSync(new URL("../src/Conversations.tsx", import.meta.url), "utf8");
-    expect(menu).not.toContain("to begin a conversation`");
-    expect(menu).not.toContain("to begin one.`");
-    expect(menu).toContain("wakes up for it.`");
-  });
-
-  it("sends a message to a stopped agent through the wake", () => {
-    expect(composer).toMatch(/if \(!canWrite\(agent\)\) \{\s*void store\.wakeAndSend\(agent\.id, sessionId, message, files\);/);
-  });
-});
-
 it("sends a message on when a second window was first, and shows no fault", async () => {
   vi.useFakeTimers();
   try {
@@ -227,4 +208,19 @@ it("does not wake an agent again by itself when its own start failed", async () 
   (store as unknown as { wakeAgain(): void }).wakeAgain();
   await Promise.resolve();
   expect(calls).toEqual([]);
+});
+
+it("allows a message and an attachment for a stopped chat agent, and neither for an agent that only runs jobs", async () => {
+  const { Chat } = await import("../src/Chat");
+  const show = (jobsOnly: boolean) => renderToStaticMarkup(createElement(Chat, {
+    agent: { ...stoppedAgent, harness: { id: "fake" }, jobsOnly, pendingPermissions: [], options: [], commands: [] } as unknown as AgentView,
+    sessions: [oldStopped as SessionView], sessionId: "old", events: [], embedded: true,
+  }));
+  for (const jobsOnly of [false, true]) {
+    const chat = show(jobsOnly);
+    const message = chat.match(/<textarea\b[^>]*>/)?.[0];
+    const attach = chat.match(/<button\b[^>]*aria-label="Attach a file"[^>]*>/)?.[0];
+    expect(message?.includes(" disabled=")).toBe(jobsOnly);
+    expect(attach?.includes(" disabled=")).toBe(jobsOnly);
+  }
 });

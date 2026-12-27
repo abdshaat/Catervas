@@ -3,7 +3,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
 import type { RunnerAddress, RunnerLaunch, StoredEvent } from "@catervas/core";
 import { RunnerClient } from "../src/runner-client.js";
@@ -32,7 +32,7 @@ function freePort(): Promise<number> {
 }
 
 /** Start a runner with the stand-in harness, listening where it is told. */
-function startRunner(listen: RunnerAddress): string {
+function startRunner(listen: RunnerAddress, nodeArgs: string[] = []): string {
   const home = tempHome();
   const launch: RunnerLaunch = {
     agentId: "ag_ws",
@@ -52,7 +52,7 @@ function startRunner(listen: RunnerAddress): string {
   };
   const file = path.join(home, "launch.json");
   fs.writeFileSync(file, JSON.stringify(launch));
-  const runner = spawn(process.execPath, [bundle, "--launch", file], { stdio: "ignore" });
+  const runner = spawn(process.execPath, [...nodeArgs, bundle, "--launch", file], { stdio: "ignore" });
   started.push({ runner, home });
   return home;
 }
@@ -131,6 +131,26 @@ describe("a runner reached over a WebSocket", () => {
     // Wait until the runner listens, by connecting with the right secret once.
     (await connectWhenListening({ kind: "ws", host: "127.0.0.1", port, token: "secret-2" })).close();
     await expect(RunnerClient.connect({ kind: "ws", host: "127.0.0.1", port, token: "wrong" }, 0, () => {})).rejects.toThrow();
+  });
+
+  it("sends each small message at once at both ends of a network port, not together with the next one", async () => {
+    const place = tempHome();
+    const told = path.join(place, "told");
+    // Writes down in the runner's process that a connection was told to wait for nothing.
+    const watch = path.join(place, "watch.cjs");
+    fs.writeFileSync(watch, `const { Socket } = require("node:net"); const real = Socket.prototype.setNoDelay; Socket.prototype.setNoDelay = function (on) { require("node:fs").appendFileSync(${JSON.stringify(told)}, on + " "); return real.call(this, on); };`);
+    const address: RunnerAddress = { kind: "tcp", host: "127.0.0.1", port: await freePort(), token: "secret-5" };
+    startRunner(address, ["--require", watch]);
+    const here = vi.spyOn(net.Socket.prototype, "setNoDelay");
+    try {
+      const client = await connectWhenListening(address);
+      expect(here).toHaveBeenCalledWith(true);
+      expect(fs.readFileSync(told, "utf8")).toMatch(/^true /);
+      await client.request("shutdown", {});
+    } finally {
+      here.mockRestore();
+      fs.rmSync(place, { recursive: true, force: true });
+    }
   });
 
   it("still serves a network port as before", async () => {

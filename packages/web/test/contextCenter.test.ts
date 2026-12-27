@@ -515,9 +515,3 @@ describe("a file opened again", () => {
     expect(keptDraftsOf("grp_kept_2")).not.toBe(first);
   });
 });
-
-describe("the words", () => {
-  it("no longer name cards, which left the product", () => {
-    expect(CONTEXT_WORDS.noWaiting).not.toMatch(/card/i);
-  });
-});

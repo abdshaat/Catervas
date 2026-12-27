@@ -128,6 +128,8 @@ const BOARDS_COLUMNS = `(
 // Each database remembers how many of these steps it has had, by number. So a
 // step, once on main, is never removed or moved, not even by a revert: a
 // database that had the old step at that number would skip the new one.
+// The data is copied before an update only when this list got longer (before-update.ts). So a release that changes
+// saved data at its start in another way, also in vault.enc, needs a step here too, even an empty one ("SELECT 1;").
 const MIGRATIONS: string[] = [
   SCHEMA,
   `CREATE TABLE connectors (
@@ -2362,6 +2364,12 @@ export interface JobRunRecord {
   workflow: Workflow;
   progress: JobRunProgress;
 }
+
+/** What a run is shown from: a whole run, or one that `lastRuns` read without its steps and reports. */
+export type ShortRun = Omit<JobRunRecord, "ownerId" | "jobId" | "name" | "workflow" | "progress"> & {
+  workflow: Pick<Workflow, "steps">;
+  progress: Pick<JobRunProgress, "stepId" | "pass" | "sessionIds" | "reports">;
+};
 
 /** Where a job is drawn: on one whiteboard, as the frame its steps are in. */
 export interface JobDrawing {

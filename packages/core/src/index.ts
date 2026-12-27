@@ -35,3 +35,4 @@ export * from "./list-mark.js";
 export * from "./sheet.js";
 export * from "./chatgpt-connectors.js";
 export * from "./claude-connectors.js";
+export * from "./grouped.js";

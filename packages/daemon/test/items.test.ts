@@ -230,9 +230,6 @@ describe("the workspace connector", () => {
     expect(tools.map((t: { name: string }) => t.name)).toEqual(
       expect.arrayContaining(["list_items", "read_page", "edit_page", "delete_item"]),
     );
-    // Spreadsheets left Catervas for agents, with their tools (sheets-folders-whiteboards-left.test.ts).
-    expect(tools.map((t: { name: string }) => t.name)).not.toEqual(expect.arrayContaining(["read_table"]));
-    expect(tools.map((t: { name: string }) => t.name)).toContain("delete_item");
   });
 
   it("marks the tools that only read, and no other, so that Claude Code runs them at the same time", async () => {

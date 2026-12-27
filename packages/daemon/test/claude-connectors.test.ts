@@ -810,7 +810,8 @@ describe.skipIf(!hasDocker)("the Claude sign-in of an agent in a container", { t
     expect(containersOf(agent.id)).toEqual([]);
     expect((await post(agent.id, "sign-in")).signingIn).toMatchObject({ page: PAGE, byCode: true });
     await post(agent.id, "code", { code: "good#code" });
-    await vi.waitFor(async () => expect((await view(agent.id)).account).not.toBeNull(), { timeout: 60_000, interval: 200 });
+    // The account appears before the connector check ends. Its container still needs the agent's files.
+    await vi.waitFor(async () => expect(await view(agent.id)).toMatchObject({ account: { email: "ada@example.com" }, checking: false }), { timeout: 60_000, interval: 200 });
     expect(fs.existsSync(path.join(agentPaths(agent.id, home).home, ".claudish", ".claudish-sign-in"))).toBe(true);
   });
 
@@ -835,7 +836,7 @@ describe.skipIf(!hasDocker)("the Claude sign-in of an agent in a container", { t
     await post(agent.id, "code", { code: "half-of-the-code" });
     await vi.waitFor(async () => expect((await view(agent.id)).signingIn).toMatchObject({ byCode: true, codeProblem: "That doesn't look like the full code. Copy all of it, including the # in the middle." }), { timeout: 20_000, interval: 200 });
     await post(agent.id, "code", { code: "good#code" });
-    await vi.waitFor(async () => expect(await view(agent.id)).toMatchObject({ signingIn: null, account: { email: "ada@example.com" } }), { timeout: 30_000, interval: 200 });
+    await vi.waitFor(async () => expect(await view(agent.id)).toMatchObject({ signingIn: null, checking: false, account: { email: "ada@example.com" } }), { timeout: 30_000, interval: 200 });
   });
 
   it("says what Claude's page answered when the code is refused", async () => {
