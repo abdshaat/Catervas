@@ -3355,12 +3355,13 @@ class Store {
     }, from);
   }
 
-  private async patchItem(id: string, patch: { name: string } | { emoji: string | null }): Promise<void> {
-    await this.edit("item:" + id, state => ({
+  private async patchItem(id: string, patch: { name: string } | { emoji: string | null }): Promise<boolean> {
+    const saved = await this.edit("item:" + id, state => ({
       groups: state.groups.map(group => !group.items?.some(item => item.id === id) ? group : {
         ...group, items: group.items.map(item => item.id === id ? { ...item, ...patch } : item),
       }),
     }), () => call("PATCH", `/api/items/${id}`, patch));
+    return saved !== undefined;
   }
 
   /** Pin an artifact for everyone in the workspace, or take its pin away. */
@@ -3404,8 +3405,22 @@ class Store {
     return moving;
   }
 
-  async renameItem(itemId: string, name: string): Promise<void> {
-    await this.patchItem(itemId, { name });
+  /** Says whether Catervas saved the name. */
+  async renameItem(itemId: string, name: string): Promise<boolean> {
+    return this.patchItem(itemId, { name });
+  }
+
+  /**
+   * Rename while the page is hidden or closed. The request is sent at once, behind no other, and the browser finishes
+   * it even when the page is gone.
+   */
+  async renameItemOnLeaving(itemId: string, name: string): Promise<boolean> {
+    try {
+      const response = await request(`/api/items/${itemId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }), keepalive: true });
+      return response.ok;
+    } catch {
+      return false;
+    }
   }
 
   /**
