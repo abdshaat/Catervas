@@ -3,7 +3,7 @@ import { accountPerson, accountWords, canStartSignIn, asksForAccount, onThisComp
 import type { Me } from "../src/people";
 
 const me: Me = { personId: "owner", email: null, name: "Owner", ownsThisCatervas: true, workspaces: [] };
-const none: AccountView = { offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: "https://accounts.catervas.example", problem: null };
+const none: AccountView = { offered: true, linked: false, email: null, name: null, computer: null, page: "https://accounts.catervas.example", problem: null };
 const linked: AccountView = { ...none, linked: true, email: "sam@example.com", name: "Sam Rivera", computer: "Sam's laptop" };
 
 describe("the person at the foot of the sidebar", () => {

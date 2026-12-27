@@ -67,10 +67,8 @@ export default defineConfig({
     // given a block that a stopped agent elsewhere starts again on a moment later, and Docker would refuse one of
     // the two. So the agents of each worker of a run take ports from a window of their own (portWindow above), from 22000 to below
     // 32768, where this computer's short-lived ports begin.
-    // The stand-ins for Microsoft, Google and Slack answer at once and are asked far more often than a person would,
-    // so Catervas's limits on calls are off, except in call-limits.test.ts, which gives its own.
     // No test daemon asks GitHub whether a newer release of Catervas exists; update-check.test.ts gives its own stand-in.
-    env: { CATERVAS_UPDATE_CHECK: "off", CATERVAS_KEYCHAIN: "off", CATERVAS_SIGN_IN_RELAY: "off", CATERVAS_ACCOUNTS: "off", CATERVAS_PHONE_RELAY: "off", CATERVAS_CALL_LIMITS: "off", CATERVAS_TEST_PORTS: Array.from({ length: WORKERS }, portWindow).join() },
+    env: { CATERVAS_UPDATE_CHECK: "off", CATERVAS_KEYCHAIN: "off", CATERVAS_SIGN_IN_RELAY: "off", CATERVAS_ACCOUNTS: "off", CATERVAS_PHONE_RELAY: "off", CATERVAS_TEST_PORTS: Array.from({ length: WORKERS }, portWindow).join() },
     // Gives each worker the window of ports that is its own.
     setupFiles: ["./vitest.setup.ts"],
     include: ["packages/*/test/**/*.test.ts"],

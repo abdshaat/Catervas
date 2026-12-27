@@ -54,6 +54,10 @@ export class FakeSlack {
   private ts = 1000;
   private envelope = 0;
   url = "";
+  /** Slack cannot be reached, as when the computer has no network. */
+  away = false;
+  /** How many event connections were opened. */
+  opened = 0;
 
   addApp(name: string): FakeApp {
     const n = this.apps.length + 1;
@@ -73,6 +77,8 @@ export class FakeSlack {
     this.server = http.createServer((request, response) => void this.api(request, response));
     this.wss = new WebSocketServer({ noServer: true });
     this.server.on("upgrade", (request, socket, head) => {
+      if (this.away) return void socket.destroy();
+      this.opened += 1;
       const token = new URL(request.url ?? "", "http://x").searchParams.get("app") ?? "";
       this.wss.handleUpgrade(request, socket, head, (ws) => {
         this.sockets.set(token, ws);
@@ -88,7 +94,7 @@ export class FakeSlack {
   }
 
   async stop(): Promise<void> {
-    for (const ws of this.sockets.values()) ws.terminate();
+    for (const ws of this.wss.clients) ws.terminate();
     this.wss.close();
     await new Promise((resolve) => this.server.close(resolve));
   }
@@ -96,6 +102,17 @@ export class FakeSlack {
   /** Whether an app's event connection is open. */
   connected(app: FakeApp): boolean {
     return this.sockets.get(app.appToken)?.readyState === 1;
+  }
+
+  /** The network goes: open connections end, and nothing is answered until `away` is false again. */
+  leave(): void {
+    this.away = true;
+    for (const ws of this.sockets.values()) ws.terminate();
+  }
+
+  /** The connection stays open for the app, but nothing comes through it any more, as after the computer slept. */
+  silence(app: FakeApp): void {
+    this.sockets.get(app.appToken)!.pause();
   }
 
   /** Slack asks the app to reconnect, as it does from time to time. */
@@ -166,6 +183,7 @@ export class FakeSlack {
   }
 
   private async api(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
+    if (this.away) return void request.socket.destroy();
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const raw = Buffer.concat(chunks);

@@ -1,4 +1,3 @@
-import { readDraftEdit, provider as mailProvider } from "./mail-provider.js";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -589,7 +588,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   // The optional Catervas account (owner, 21 December 2026). Reading it calls nothing: `view` knows only what this
   // computer keeps. Only Sign in, a refresh of a linked copy and Sign out reach the account service.
-  const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, tester: false, page: null, problem: null };
+  const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, page: null, problem: null };
   routes.get("/api/account", async () => options.account?.view() ?? NO_ACCOUNT);
   routes.post("/api/account/sign-in", async (request) => {
     if (!options.account || !options.accountReturn) throw new CatervasError(404, "A Catervas account is not available in this copy of Catervas.");
@@ -1739,55 +1738,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
         send({ type: "error", error: (error as Error).message });
       }
     });
-  });
-
-  routes.get<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
-    reply.header("cache-control", "no-store");
-    // Read without a thread by the screen that connects a mailbox, which offers what the relay offers now. The cards in
-    // a chat read it again and again, and ask the relay nothing.
-    if ((request.query as { thread?: string }).thread === undefined) await manager.mail.askWays(manager.rights.mayReachMachine(personOf(request).id));
-    const status = (provider: "gmail" | "outlook") => {
-      const person = personOf(request).id;
-      const s = manager.mailScope(request.params.id, person, provider);
-      const { thread } = z.object({ thread: z.string().optional() }).parse(request.query);
-      return { ...manager.mail.status(s, manager.rights.mayReachMachine(person)), reviews: thread ? manager.mail.reviews(s, thread) : [], drafts: thread ? manager.mail.batches(s, thread) : [] };
-    };
-    return { gmail: status("gmail"), outlook: status("outlook") };
-  });
-  // This work goes on after the answer. A fault in it must never end Catervas.
-  const lostMail = (error: unknown) => console.error("The work on the emails ended early:", error);
-  routes.post<{ Params: Params }>("/api/agents/:id/personal-mail", async (request, reply) => {
-    reply.header("cache-control", "no-store");
-    const body = z.object({
-      provider: mailProvider,
-      action: z.enum(["connect", "enable", "cancel", "disconnect", "answer", "send-drafts", "discard-drafts", "edit-draft", "allow-drafts", "save-drafts", "keep-in-chat", "hold-draft"]),
-    }).parse(request.body);
-    const s = manager.mailScope(request.params.id, personOf(request).id, body.provider);
-    if (body.action === "connect" || body.action === "enable" || body.action === "allow-drafts") {
-      const owner = manager.rights.mayReachMachine(personOf(request).id);
-      return manager.mail.begin(s, request.body, body.action === "enable", () => manager.mailAccess(s), owner, body.action === "allow-drafts");
-    }
-    if (body.action === "answer") {
-      const { thread, id, allow, always } = z.object({ thread: z.string(), id: z.string(), allow: z.boolean(), always: z.boolean().optional() }).parse(request.body);
-      manager.mail.answer(s, thread, id, allow, always);
-    } else if (body.action === "send-drafts" || body.action === "discard-drafts") {
-      const { thread, ids, versions } = z.object({ thread: z.string(), ids: z.array(z.string()).min(1).max(100), versions: z.record(z.string(), z.number()).optional() }).parse(request.body);
-      if (body.action === "discard-drafts") manager.mail.drafts.discard(s, thread, ids);
-      // The emails go out one after the other. The card reads how far that is.
-      else manager.mail.drafts.send(s, thread, ids, (draft) => manager.mail.deliver(s, draft, () => manager.mailAccess(s)), versions).catch(lostMail);
-    } else if (body.action === "save-drafts" || body.action === "keep-in-chat") {
-      const { thread } = z.object({ thread: z.string() }).parse(request.body);
-      if (body.action === "keep-in-chat") manager.mail.keepInChat(s, thread);
-      else manager.mail.saveWaiting(s, () => manager.mailAccess(s), thread).catch(lostMail);
-    } else if (body.action === "edit-draft") {
-      const { thread, id, version } = z.object({ thread: z.string(), id: z.string(), version: z.number().optional() }).parse(request.body);
-      manager.mail.drafts.edit(s, thread, id, readDraftEdit(request.body), version);
-    } else if (body.action === "hold-draft") {
-      const { thread, id, on } = z.object({ thread: z.string(), id: z.string(), on: z.boolean() }).parse(request.body);
-      manager.mail.drafts.hold(s, thread, id, on);
-    } else if (body.action === "cancel") manager.mail.cancel(s);
-    else manager.mail.disconnect(s);
-    return manager.mail.status(s, manager.rights.mayReachMachine(personOf(request).id));
   });
 
   await registerModelProxy(app, manager);

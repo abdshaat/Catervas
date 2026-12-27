@@ -11,7 +11,7 @@ There are two ways to connect a service:
 | [Ask the agent](#connect-a-service) | The agent makes a connection of its own to the service | Each agent can use a different account of the same service |
 | [Claude Connectors](#claude-connectors) or [ChatGPT Connectors](#chatgpt-connectors) | The services that you connected at claude.ai or chatgpt.com | Each connected account belongs to one workspace |
 
-GitHub has its own button in each workspace. See [GitHub](/guide/github). For Gmail and Outlook, Catervas also has [Personal email](#personal-email).
+GitHub has its own button in each workspace. See [GitHub](/guide/github). For Gmail and Outlook, use one of the two ways in the table. See [Email](#email).
 
 ## Connect a service
 
@@ -151,138 +151,29 @@ Everything is off at first. Switch on what this agent needs. A connector of one 
 
 **Sign out** in the same tab removes the plan from the agent, with every choice. To disconnect a service itself, use chatgpt.com.
 
-## Personal email
+## Email
 
-Open **Catervas Skills → Personal email** in the workspace you want to use. The list shows only chat agents in that workspace. Each connection belongs to one agent in one workspace. Only a workspace without other people or open invitations can use email.
+Catervas has no email connection of its own. For Gmail or Outlook, use the connector of your Claude or ChatGPT account:
 
-1. Open Catervas on the computer that runs it.
-2. Choose **Gmail** or **Outlook**.
-3. Check the workspace and agent.
-4. Follow the instructions for your provider below.
+- For a Claude Code agent, see [Claude Connectors](#claude-connectors).
+- For a Codex agent, see [ChatGPT Connectors](#chatgpt-connectors).
 
-If Catervas cannot reach email setup, check which copy of Catervas you started. A new build can replace the dashboard while the previous service still runs. For a development copy, run `pnpm build` in the project folder. Stop the previous service with `node packages/cli/dist/main.js stop`. Start the new service with `node packages/cli/dist/main.js start`. Open **Personal email** again.
+The agent's mode and its **Safety** setting control when the agent asks you before it uses the connector.
 
-Warning: Keep your client secret out of chat. Enter it only in the **Client secret** field.
+### If you used Personal email
 
-### Two ways to connect
+Catervas had its own connection to Gmail and Outlook, with the name **Personal email**, until 27 December 2026. When Catervas starts for the first time without it, it does these things:
 
-When Catervas offers Catervas's own email app, the setup first asks how you want to connect:
+- It deletes the Gmail and Outlook sign-ins from this computer.
+- It deletes the emails that an agent wrote and that you did not send yet. You can still read their texts in the chat.
+- It leaves your mailbox as it is. Drafts that are already in your mailbox stay there.
 
-- **Sign in to Catervas** uses Catervas's own app. You press one button and approve on Microsoft's or Google's page. This way needs an optional [Catervas account](/guide/catervas-account), and limits apply to each account. If you have no account yet, **Sign in to Catervas** opens the sign-in, and the setup continues after you link this computer.
-- **Use your own app** shows the numbered steps below. Your email never passes through catervas.com.
-
-Only the owner of the computer can use the first way. Where Catervas does not offer its own app, for example for Gmail today, the setup shows the numbered steps at once.
-
-With either way, your email goes directly between this computer and Microsoft or Google. With Catervas's app, catervas.com renews the sign-in about once an hour while an agent uses the mailbox. It keeps no email and no sign-in.
-
-### Connect Gmail
-
-1. Select **Open Google Cloud**. Choose the account that owns your mailbox.
-2. Choose a personal project or create one.
-3. Select **Desktop app** and enter **Catervas**.
-4. Check **Use this client for an AI-powered agent**.
-5. Review the terms. If you agree, select **Continue**.
-6. In Catervas, select **I have my details**.
-7. Copy **Client ID** and **Client Secret** into their matching fields.
-8. Select **Check details**.
-9. Review the data notice and select **Continue with Google**.
-10. Choose the same account. If you agree to the requested permissions, select **Allow**.
-11. Return to Catervas and check the email address.
-
-[Google’s personal setup guide](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server) explains project access. If Google blocks project creation, choose an existing personal project or ask your administrator.
-
-### Connect Outlook
-
-You need permission to register an app in a Microsoft Entra directory. An Outlook.com address alone does not give you that permission.
-
-1. Select **Open Microsoft Entra** and choose your directory.
-2. Open **Entra ID → App registrations → New registration**.
-3. Enter **Catervas Mail**.
-4. For Outlook.com, select **Personal Microsoft accounts only**. For work or school, select **Single tenant only**.
-5. Select **Register**. In Catervas, select **I registered the app**.
-6. In Microsoft Entra, open **Authentication → Add a platform → Mobile and desktop applications**.
-7. Enter `http://localhost` and select **Configure**.
-8. Open **API permissions → Add a permission → Microsoft Graph → Delegated permissions**.
-9. Select **Mail.Read** and **User.Read**. Select **Add permissions**.
-10. Open **Overview**. In Catervas, select **I have my details**.
-11. Choose your account type and copy **Application (client) ID** into Catervas.
-12. For work or school, also copy **Directory (tenant) ID**.
-13. Select **Check details**. Review the data notice.
-14. Select **Continue with Microsoft**. Choose your account and review the permissions.
-15. If you agree, select **Accept**. Return to Catervas and check the email address.
-
-If **New registration** is missing, check [Microsoft’s registration requirements](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app). Ask your administrator for access if necessary. Outlook needs no client secret.
-
-### Read, draft and send
-
-Select **Return to chat**. Try “Find the latest email from Kim and write a reply.” The reply is in draft until you send it.
-
-Before the agent searches or reads, a card in the chat asks you one time. The card shows the mailbox and what the agent looks for. You can go on writing while it waits.
-
-- **Allow** lets the agent do this one search or read.
-- **Allow reading in this chat** lets the agent search and read in this chat without another question. It ends when you disconnect the account or restart Catervas. Another chat asks again.
-- **Don't allow** stops the action.
-
-If you do not answer within 45 seconds, the agent ends its reply and the card stays. After you allow it, the agent goes on by itself.
-
-The agent never sends an email by itself. What you see depends on how many emails you ask for.
-
-**One email.** A card at the end of the chat shows the email:
-
-1. Check the recipients, the subject and the text.
-2. To change it, select **Edit**, or tell the agent what to change.
-3. Select **Send**. If you do not want the email, select **Discard** two times.
-
-If the mailbox does not allow sending yet, the card shows **Allow sending**. Select it one time, and allow it on the page of Google or Microsoft. For Outlook with an app of your own, add **Mail.Send** to the delegated permissions if your organisation requires it.
-
-If the card holds more than one email, each row shows everyone who gets that email: the recipients (To), the copies (Cc) and the hidden copies (Bcc). Read the rows before you select **Send all**. **Edit** also shows the copies. To change them, tell the agent, or discard the draft.
-
-While you change an email on its card, the agent cannot replace it, and **Send all** waits until you save or cancel. If an email changed after your page showed it, Catervas does not send it. It shows you the new text first.
-
-If you delete a thread, the emails that wait in it are deleted too.
-
-**Several emails.** The agent puts them into the **Drafts** folder of your own mailbox and tells you how many are there. You see no card for each email. Open Outlook or Gmail, then read and send them there.
-
-If the agent does not know the address of a person, it still saves the email, with no recipient. The agent tells you how many emails have no address. Add the address in Outlook or Gmail before you send the email. If the email is on a card in the chat, select **Add the address**.
-
-The first time, a card asks you to allow drafts:
-
-1. Select **Allow drafts…**.
-2. On the page of Google or Microsoft, allow the access. Catervas then puts the emails into your drafts by itself.
-
-Note: Microsoft and Google have no permission for drafts only. Microsoft's page says that Catervas can read and change your email. Google's page says that it can manage drafts and send emails. Catervas uses this permission only to add drafts. If you do not want to give it, select **Show them here instead**. You can then read and send the emails in the chat. For Outlook with an app of your own, add **Mail.ReadWrite** to the delegated permissions if your organisation requires it.
-
-Emails that wait in the chat stay when you stop the agent, restart Catervas or connect the mailbox again.
-
-If you are in another place in Catervas, a question or a draft counts under **Waiting on you**. Select **Review in the chat** to see it. Discord and Slack only say that something waits, and show nothing of the email.
-
-If a provider blocks an action, check the permissions. If the send result is uncertain, check **Sent** before another attempt.
-
-### Remove access
-
-1. Open **Catervas Skills → Personal email** and choose the provider and agent.
-2. Select **Disconnect**.
-3. To revoke provider access too, remove the app in your Google or Microsoft account.
-
-Catervas stores sign-in details on this computer. Your model provider can receive mail text. Disconnect does not delete past chat replies. Anyone who joins the workspace later can see its chat history. Only use this feature for mail that you can share with that model provider.
-
-### Former workspace mailbox
-
-The former Outlook mailbox, domain mail and jobs that started on receipt of email remain unavailable. Personal connections do not restore previous mail or sign-ins.
-
-When Catervas first starts after the removal of the former mailbox, it does these things:
-
-- It deletes the email that it kept for your own domains, the record of what agents did with the mailbox, and the emails that waited for your yes, with their cards.
-- It forgets the Microsoft sign-in of the Outlook mailbox and the Cloudflare sign-in of your domains. Your email stays in Outlook and in your other mail services.
-- It switches off each job that woke when an email arrived. Such a job keeps its steps and gets a note. It has no time to wake until you give it a schedule or a pull request comment.
-
-Caution: If you added a domain for email in Catervas, remove its alias rules in your own Cloudflare account. Catervas does not change your Cloudflare account, and mail to those addresses now goes back to its sender.
+To end the access at Google or Microsoft too, remove Catervas from the connected apps in your account there.
 
 ## Finding skills in Catervas Skills
 
 Every skill is on the **Catervas Skills** page. Open it from **Catervas Skills** at the foot of the sidebar. At the top are a search box and a **Write a skill** button to add your own. Below them come these parts:
 
-- **Personal email**
 - **Yours**, with what you added yourself
 - the **Ready-made sets**
 - four rows, laid out in two columns.

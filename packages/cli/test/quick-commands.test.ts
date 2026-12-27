@@ -32,7 +32,7 @@ function run(...args: string[]): { said: string; loaded: string[] } {
  * and a start that finds Catervas running. The service has its own program, which the command only starts.
  */
 it("a command loads its own few parts and not the service", () => {
-  for (const [command, words] of [["status", "Catervas is not running."], ["open", "Catervas is not running."], ["stop", "Catervas is not running."], ["backups", "There are no backups yet."], ["help", "catervas start"]] as const) {
+  for (const [command, words] of [["status", "Catervas is not running."], ["open", "Catervas is not running."], ["stop", "Catervas is not running."], ["backups", "There are no backups yet."], ["help", "scripts/start.sh"]] as const) {
     const { said, loaded } = run(command);
     expect(said).toContain(words);
     expect(loaded.some((url) => url.endsWith("/cli/dist/main.js"))).toBe(true);

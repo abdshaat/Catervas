@@ -10,6 +10,9 @@ import type { Secrets } from "./vault.js";
  * each job that woke when an email arrived and kept its id in `jobs_from_email`. At each start, before any job can
  * run, each such job loses the email from its wake-up, so that it has no time to wake, and gets a note that says so.
  * It runs in code, not in that step, because only code reads and writes a job's steps.
+ *
+ * Personal email, a mailbox of one person for one agent, came on 20 December 2026 and left a week later (owner,
+ * 27 December 2026: "catervas will provide no email connection of its own").
  */
 
 /** The note each job that woke when an email arrived is given. */
@@ -57,4 +60,16 @@ export function forgetEmailSecrets(secrets: Secrets, groupId: string): void {
   secrets.removePrefix(`agent/${groupId}/connector/email-outlook/`);
   secrets.removePrefix(`agent/${groupId}/connector/email-cloudflare/`);
   secrets.removePrefix(`group/${groupId}/mail-box/`);
+}
+
+/** Where Catervas noted that chats of an agent held unsent emails. */
+export const mailDraftsKey = (agentId: string): string => `mail-drafts/${agentId}`;
+
+/**
+ * Forget an agent's part of Personal email: its Gmail and Outlook sign-ins, the person's own mail app with its secret,
+ * and the emails that the agent wrote and nobody sent. Their texts are still in the chat, in the agent's calls.
+ */
+export function forgetPersonalMail(secrets: Secrets, agentId: string): void {
+  secrets.removePrefix(`agent/${agentId}/personal-mail/`);
+  secrets.removePrefix(`agent/${agentId}/mail-drafts/`);
 }

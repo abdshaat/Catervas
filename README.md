@@ -143,7 +143,7 @@ Each agent has its own sign-in. Use one ChatGPT plan in one agent only, because 
 
 No. Catervas runs on your computer and keeps your projects, conversations and sign-ins there. The sign-ins are encrypted, and you do not need a Catervas account.
 
-Your agents send their work to the company that makes the model, such as Anthropic or OpenAI, and to the services that you connect. Some sign-ins, such as Google and Slack, go through catervas.com, which does not keep them. [What passes through catervas.com](https://docs.catervas.com/guide/own-apps#what-passes-through-catervas-com) gives the details.
+Your agents send their work to the company that makes the model, such as Anthropic or OpenAI, and to the services that you connect. A GitHub sign-in is renewed through catervas.com, which does not keep it. [What passes through catervas.com](https://docs.catervas.com/guide/own-apps#what-passes-through-catervas-com) gives the details.
 
 </details>
 

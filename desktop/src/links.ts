@@ -32,7 +32,7 @@ export function localPorts(url: URL): number[] {
     if (LOCAL.test(each.hostname) && port >= 1024) ports.add(port);
   };
   add(url);
-  // "return" is the name at auth.catervas.com, where a sign-in to Gmail or Outlook begins.
+  // "return" is the name at accounts.catervas.com, where a sign-in to a Catervas account begins.
   for (const name of ["redirect_uri", "redirect_url", "return"]) {
     try {
       add(new URL(url.searchParams.get(name) ?? ""));

@@ -95,14 +95,15 @@ A restore replaces what Catervas holds now. So you restore a backup from a termi
 Catervas checks your computer and says what works and what needs attention. It checks these items:
 
 - the programs that it needs
+- the program `gh`, which agents need to open a pull request
 - the agent programs that it found
 - GitHub sign-in
 - Discord
-- any agent that stopped with a problem or still needs a sign-in.
+- any agent that stopped with a problem or has no model yet.
 
 The check changes nothing.
 
-The check runs when you open the section. After you fix something, **Check again** runs the check once more. The list shows first each item that needs your attention. Catervas hides the items that are fine under **Show the things that are fine**. This check is the same as the `scripts/catervas.sh doctor` command.
+The check runs when you open the section. After you fix something, **Check again** runs the check once more. The list shows first each item that needs your attention, then each step that is left for you. Catervas hides the items that are fine under **Show the things that are fine**. This check is the same as the `scripts/catervas.sh doctor` command.
 
 ## An agent program's own settings file
 

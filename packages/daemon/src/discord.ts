@@ -45,16 +45,17 @@ const THREAD_ARCHIVE_MINUTES = 1440;
 const NO_THREADS =
   "The bot is not allowed to open threads in this channel. Invite the bot again with the link on the Discord page of Catervas, or give it the permissions “Create Public Threads” and “Send Messages in Threads” in your Discord server's settings.";
 
+/** Discord gave its answer, so a new try gives the same one. */
+const refused = (words: string): Error => Object.assign(new Error(words), { status: 400 });
+
 /** Say why Discord refused, in words the owner can act on. */
 function explain(error: Error): Error {
   const text = error.message;
   if (/invalid token|TokenInvalid/i.test(text)) {
-    return new Error(
-      "Discord did not accept that token. Copy it again from the Bot page of your application.",
-    );
+    return refused("Discord did not accept that token. Copy it again from the Bot page of your application.");
   }
   if (/disallowed intents/i.test(text)) {
-    return new Error(
+    return refused(
       "Discord refused the connection because the bot is not allowed to read messages. Switch on “Message Content Intent” on the Bot page of your application, then connect again.",
     );
   }

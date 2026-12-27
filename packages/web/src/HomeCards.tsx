@@ -1,4 +1,3 @@
-import { openQuestion } from "./needsYou";
 import { Check, ExternalLink, Pin as PinIcon, PinOff, Plus, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentView, GroupView } from "@catervas/daemon";
@@ -15,12 +14,10 @@ import { useLooked } from "./notices";
 import { approvalsNewestFirst, needsPerson, threadTitle } from "./threadsLogic";
 import { Button, buttonClass, onSinglePress, orderedAnswers, Seal } from "./ui";
 
-/**
- * The cards a workspace's Home can show, in the order they are laid out. Since the owner's design of 2026-11-25
- * ("Catervas Home redesign: message box first") the first three are on Home and the rest wait under Customise.
- */
+/** The cards on a workspace's Home, in display order. */
 export const HOME_CARDS = [
   { id: "waiting", label: "Waiting on you" },
+  { id: "brief", label: "Brief" },
   { id: "recent", label: "Recent" },
   // The id stays "pages", so that a choice saved before 19 December 2026 still holds; the card shows the artifacts changed
   // most recently, new ones included (owner, 20 December 2026).
@@ -41,7 +38,7 @@ export function homeCardsFor(offers: { agents: boolean; jobs: boolean; shelf: bo
   return HOME_CARDS.map((card) => card.id).filter(
     (card) =>
       (card !== "waiting" || offers.agents) &&
-      (card !== "recent" || offers.agents || hasItems) &&
+      ((card !== "recent" && card !== "brief") || offers.agents || hasItems) &&
       (card !== "jobs" || offers.jobs) &&
       (card !== "access" || offers.shelf) &&
       ((card !== "pages" && card !== "pinned") || hasItems),
@@ -49,18 +46,20 @@ export function homeCardsFor(offers: { agents: boolean; jobs: boolean; shelf: bo
 }
 
 /** The cards that are off Home until the person adds them with Customise (the owner's design of 2026-11-25). */
-export const OFF_HOME_AT_FIRST: HomeCard[] = ["pages", "jobs", "agents", "access", "pinned"];
+export const OFF_HOME_AT_FIRST: HomeCard[] = ["brief", "pages", "jobs", "agents", "access", "pinned"];
 
-// A new name, so that Home opens as the redesign of 16 December 2026 drew it (Waiting on you, then Recent) also in a
-// browser that saved its choice of cards before; v2 was the cut to three cards of 25 November 2026.
-const HIDDEN_KEY = "catervas.home.hidden.v3";
+// A saved v3 list only names hidden cards. Brief must also start hidden for people who customised Home before it existed.
+const HIDDEN_KEY = "catervas.home.hidden.v4";
 
-/** The cards kept off Home, from what this browser saved, or the first choice when nothing usable was saved. */
-export function hiddenCardsFrom(saved: string | null): HomeCard[] {
-  if (saved === null) return [...OFF_HOME_AT_FIRST];
+export function hiddenCardsFrom(saved: string | null, previous: string | null = null): HomeCard[] {
+  const value = saved ?? previous;
+  if (value === null) return [...OFF_HOME_AT_FIRST];
   try {
-    const list = JSON.parse(saved) as unknown;
-    return Array.isArray(list) ? (list.filter((id) => HOME_CARDS.some((card) => card.id === id)) as HomeCard[]) : [...OFF_HOME_AT_FIRST];
+    const list: unknown = JSON.parse(value);
+    if (!Array.isArray(list)) return [...OFF_HOME_AT_FIRST];
+    const hidden = list.filter((id): id is HomeCard => HOME_CARDS.some((card) => card.id === id));
+    if (saved === null && !hidden.includes("brief")) hidden.unshift("brief");
+    return hidden;
   } catch {
     return [...OFF_HOME_AT_FIRST];
   }
@@ -70,7 +69,7 @@ const hiddenListeners = new Set<(hidden: HomeCard[]) => void>();
 
 function readHidden(): HomeCard[] {
   try {
-    return hiddenCardsFrom(localStorage.getItem(HIDDEN_KEY));
+    return hiddenCardsFrom(localStorage.getItem(HIDDEN_KEY), localStorage.getItem("catervas.home.hidden.v3"));
   } catch {
     return [...OFF_HOME_AT_FIRST];
   }
@@ -247,7 +246,7 @@ export function WaitingCard({ members, groupId, limit = 3 }: { members: AgentVie
                     "has a job step that asks you"
                   ) : (
                     <>
-                      wants to <span className={permission.review ? "" : "font-mono text-[12px]"}>{permission.tool}</span>
+                      wants to <span className="font-mono text-[12px]">{permission.tool}</span>
                     </>
                   )}
                 </p>
@@ -255,10 +254,6 @@ export function WaitingCard({ members, groupId, limit = 3 }: { members: AgentVie
                   {isJobQuestion(permission.id) ? (
                     <Button dense onClick={() => store.showPage("waiting")}>
                       Answer
-                    </Button>
-                  ) : permission.review ? (
-                    <Button dense onClick={() => openQuestion(agent.id, permission.sessionId, (id, session) => store.selectSession(id, session), (id) => void store.selectAgent(id))}>
-                      Review in the chat
                     </Button>
                   ) : (
                     orderedAnswers(permission.options).map(({ option, variant }) => (

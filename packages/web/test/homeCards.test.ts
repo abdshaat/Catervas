@@ -5,21 +5,33 @@ import { recentActivity } from "../src/overview";
 
 describe("the cards on a workspace's Home", () => {
   it("shows every card, in the owner's order, where everything is offered", () => {
-    // Recent follows Waiting on you since the redesign of 16 December 2026, as the design system's Home draws it.
-    expect(homeCardsFor({ agents: true, jobs: true, shelf: true }, true)).toEqual(["waiting", "recent", "pages", "jobs", "agents", "access", "pinned"]);
+    expect(homeCardsFor({ agents: true, jobs: true, shelf: true }, true)).toEqual(["waiting", "brief", "recent", "pages", "jobs", "agents", "access", "pinned"]);
   });
 
   it("leaves out what this Catervas does not offer", () => {
     // Recent also lists pages, so a host without agents keeps it where the workspace has pages.
-    expect(homeCardsFor({ agents: false, jobs: false, shelf: false }, true)).toEqual(["recent", "pages", "agents", "pinned"]);
+    expect(homeCardsFor({ agents: false, jobs: false, shelf: false }, true)).toEqual(["brief", "recent", "pages", "agents", "pinned"]);
     expect(homeCardsFor({ agents: false, jobs: false, shelf: false }, false)).not.toContain("recent");
     expect(homeCardsFor({ agents: true, jobs: true, shelf: true }, false)).not.toContain("pages");
     expect(homeCardsFor({ agents: true, jobs: true, shelf: true }, false)).not.toContain("pinned");
   });
 
   it("keeps only Waiting on you and Recent on Home at first", () => {
-    expect(hiddenCardsFrom(null)).toEqual(["pages", "jobs", "agents", "access", "pinned"]);
-    expect(hiddenCardsFrom("not a list")).toEqual(["pages", "jobs", "agents", "access", "pinned"]);
+    expect(hiddenCardsFrom(null)).toEqual(["brief", "pages", "jobs", "agents", "access", "pinned"]);
+    expect(hiddenCardsFrom("not a list")).toEqual(["brief", "pages", "jobs", "agents", "access", "pinned"]);
+  });
+
+  it("preserves old choices without opting anyone into Brief", () => {
+    expect(hiddenCardsFrom(null, "[]")).toEqual(["brief"]);
+    expect(hiddenCardsFrom(null, '["waiting","gone","jobs"]')).toEqual(["brief", "waiting", "jobs"]);
+    expect(hiddenCardsFrom("[]", '["jobs"]')).toEqual([]);
+    expect(hiddenCardsFrom(null, "invalid")).toEqual(hiddenCardsFrom(null));
+  });
+
+  it("offers Brief only where there is a source of changes", () => {
+    const offers = { agents: false, jobs: false, shelf: false };
+    expect(homeCardsFor(offers, false)).not.toContain("brief");
+    expect(homeCardsFor({ ...offers, agents: true }, false)).toContain("brief");
   });
 
   it("keeps what the person chose with Customise, and forgets cards that no longer exist", () => {
