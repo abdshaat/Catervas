@@ -112,7 +112,7 @@ describe.skipIf(process.platform !== "linux")("Start with this computer", () => 
   });
 
   it("can be switched by the owner of this computer only", async () => {
-    const client = await open(tempHome(), { sockets: { identity: new StandInPeople() } });
+    const client = await open(tempHome(), { sockets: { identity: new StandInPeople({ ada: { email: "ada@example.com", name: "Ada" } }) } });
     await expect(client.as("ada").call("PUT", "/api/autostart", { on: true })).rejects.toMatchObject({ status: 403 });
     await expect(client.as("ada").call("GET", "/api/autostart")).rejects.toMatchObject({ status: 403 });
     expect(fs.existsSync(unit)).toBe(false);
