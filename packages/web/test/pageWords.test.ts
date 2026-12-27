@@ -55,3 +55,34 @@ describe("the dashboard's words", () => {
     expect(said).toEqual([]);
   });
 });
+
+/*
+ * Folders left Catervas (owner, 27 December 2026): work starts from a GitHub repository, and no daily screen names a
+ * project folder. The board left on 19 December 2026. Texts that an agent reads can say "project folder".
+ */
+
+/** Where a person truly works with the disk: what a backup holds and how much room the data takes. */
+const DISK = [
+  "Project folders are not copied",
+  "Project folders are not touched",
+  "Large project folders take a while",
+  "project folders and the newest backup always stay",
+  'label: "Project folders"',
+];
+
+const DAEMON = path.join(import.meta.dirname, "..", "..", "daemon", "src");
+
+describe("the words a person reads every day", () => {
+  it("name no project folder and no board", () => {
+    const said: string[] = [];
+    const written = ["welcome-page.ts", "ready-made-spaces.ts", "loop-templates.ts"].map((name) => path.join(DAEMON, name));
+    for (const file of [...sources(SRC), ...written]) {
+      let code = fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+      for (const allowed of DISK) code = code.replaceAll(allowed, "");
+      for (const match of code.matchAll(/project folders?|"Folder"|and the folder"|its own folders|their folders|pages, board|pages and board|board and files|the board, jobs|accounts and board|Read the board of/gi)) {
+        said.push(`${path.basename(file)}: ${match[0]}`);
+      }
+    }
+    expect(said).toEqual([]);
+  });
+});

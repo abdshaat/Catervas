@@ -22,7 +22,7 @@ export const PNG = Buffer.from(
 export function oldSpreadsheet(daemon: Daemon, groupId: string, name: string, id = `sht_${Math.random().toString(36).slice(2, 12)}`): { id: string; name: string } {
   const store = (daemon.manager as unknown as { store: Store }).store;
   const ownerId = store.listGroups().find((each) => each.spec.id === groupId)!.spec.ownerId;
-  store.insertItem({ id, groupId, folderId: null, kind: "spreadsheet", name, content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: null }, ownerId);
+  store.insertItem({ id, groupId, kind: "spreadsheet", name, content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: null }, ownerId);
   return { id, name };
 }
 

@@ -64,10 +64,10 @@ describe("a reload opens the place that was open", () => {
     expect(placeToOpen(item, known)).toEqual({ page: "item", selectedGroupId: "grp_1", selectedItem: { groupId: "grp_1", itemId: "page_1" } });
   });
 
-  it("opens Artifacts for a tab kept on Files or All files, and the overview for one kept on Whiteboards", () => {
-    // Spreadsheets, whiteboards and folders left Catervas in December 2026.
-    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "files" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
-    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "items" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
+  it("opens the overview for a tab kept on Files, All files or Whiteboards", () => {
+    // Spreadsheets, whiteboards and folders left Catervas in December 2026, and nothing of the folder views stays.
+    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "files" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
+    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "items" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
     expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "whiteboards" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 
@@ -76,7 +76,7 @@ describe("a reload opens the place that was open", () => {
     expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "design-system" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts", artifactKind: "design_system" });
     expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "artifacts" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
     // A page kept as opened from Pages or the Design System counts as opened from Artifacts.
-    for (const from of ["pages", "design-system", "files"]) {
+    for (const from of ["pages", "design-system"]) {
       expect(placeToOpen({ page: "item", groupId: "grp_1", itemId: "page_1", from } as never, known)).toEqual({
         page: "item",
         selectedGroupId: "grp_1",

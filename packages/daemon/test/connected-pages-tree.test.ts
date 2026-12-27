@@ -69,6 +69,14 @@ const revisionOf = async (id: string) => ((await mcp.call("read_page", { page: i
 const versionOf = async (id: string) => ((await mcp.call("read_page", { page: id })) as { version: number }).version;
 const markdownOf = async (id: string) => ((await mcp.call("read_page", { page: id })) as { markdown: string }).markdown;
 
+/** What is left of the folders in a database: their rows, and the items that still name one. */
+function folderRows(file: string): { folders: number; filed: number } {
+  const db = new Database(file, { readonly: true });
+  const row = db.prepare(`SELECT (SELECT COUNT(*) FROM workspace_folders) AS folders, (SELECT COUNT(*) FROM workspace_items WHERE folder_id IS NOT NULL) AS filed`).get();
+  db.close();
+  return row as { folders: number; filed: number };
+}
+
 describe("pages inside pages, through the agents' tools", () => {
   it("makes a page inside another, which read_page lists on a line of its own under the parent's text", async () => {
     const board = await mcp.call("create_page", { name: "Board", markdown: "# Board\n\nWhat the board decided." });
@@ -284,12 +292,12 @@ describe("the changeover to pages", () => {
     const file = path.join(home, "catervas.db");
     const first = new Store(file);
     first.saveGroup({ id: "grp_old", ownerId: "local", name: "Old", connectors: [], skills: [], github: null } as never);
-    first.insertFolder({ id: "fld_old", groupId: "grp_old", parentId: null, name: "Notes" }, "local");
     first.close();
     // A database from before stage 2: the step that renames the kind and makes page_parents has not run, and
     // a document saved before stage 1 is still kept as Markdown in a folder.
     const db = new Database(file);
     db.exec(`DROP TABLE page_parents`);
+    db.prepare(`INSERT INTO workspace_folders (id, owner_id, group_id, parent_id, name, created_at) VALUES ('fld_old', 'local', 'grp_old', NULL, 'Notes', 1000)`).run();
     // Back to before step 25, the step for pages inside pages. The steps after it, for the order of top-level
     // pages, for links between pages, for the Deleted list and what the owner has seen, for jobs kept on their
     // own and those that came later, only make tables and are left alone when they are there.
@@ -305,11 +313,10 @@ describe("the changeover to pages", () => {
     const read = items.readPage("grp_old", "doc_old1");
     expect(read.markdown).toBe("# Minutes\n\nWe met.");
     expect(read.item).toMatchObject({ id: "doc_old1", kind: "page", parentId: null, path: "Minutes", emoji: null });
-    expect(store.getItem("doc_old1")?.folderId).toBeNull();
+    expect(folderRows(file)).toEqual({ folders: 0, filed: 0 });
     expect(read.version).toBe(1);
     // The changeover leaves folders alone; folders then left Catervas (owner, 18 December 2026), so the same start
     // deletes them.
-    expect(store.listFolders("grp_old")).toEqual([]);
     store.close();
 
     // Opened again, nothing is converted again.
@@ -326,17 +333,18 @@ describe("the changeover to pages", () => {
     const file = path.join(home, "catervas.db");
     const first = new Store(file);
     first.saveGroup({ id: "grp_s1", ownerId: "local", name: "Stage one", connectors: [], skills: [], github: null } as never);
-    first.insertFolder({ id: "fld_s1", groupId: "grp_s1", parentId: null, name: "Box" }, "local");
     const items = new WorkspaceItems(first);
     const page = items.createPage("grp_s1", "In a box", "alice", "Text.");
     // A spreadsheet, as Catervas kept them before they left it: written straight into the database.
     const sheet = first.insertItem(
-      { id: "sht_s1", groupId: "grp_s1", folderId: "fld_s1", kind: "spreadsheet", name: "Sheet", content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: "alice" },
+      { id: "sht_s1", groupId: "grp_s1", kind: "spreadsheet", name: "Sheet", content: JSON.stringify({ kind: "tables", tables: [] }), updatedBy: "alice" },
       "local",
     );
     first.close();
-    // As stage 1 left it: a page stored as blocks, of the kind "document", in a folder.
+    // As stage 1 left it: a page stored as blocks, of the kind "document", in a folder, beside the spreadsheet.
     const db = new Database(file);
+    db.prepare(`INSERT INTO workspace_folders (id, owner_id, group_id, parent_id, name, created_at) VALUES ('fld_s1', 'local', 'grp_s1', NULL, 'Box', 1000)`).run();
+    db.prepare(`UPDATE workspace_items SET folder_id = 'fld_s1' WHERE id = ?`).run(sheet.id);
     db.prepare(`UPDATE workspace_items SET kind = 'document', folder_id = 'fld_s1' WHERE id = ?`).run(page.id);
     // Back to before stage 2, as above.
     db.pragma(`user_version = 24`);
@@ -345,11 +353,10 @@ describe("the changeover to pages", () => {
     const store = new Store(file);
     const after = new WorkspaceItems(store);
     expect(after.get(page.id)).toMatchObject({ kind: "page" });
-    expect(store.getItem(page.id)?.folderId).toBeNull();
+    expect(folderRows(file)).toEqual({ folders: 0, filed: 0 });
     expect(after.readPage("grp_s1", page.id)).toMatchObject({ markdown: "Text.", version: 1 });
     // Spreadsheets and folders left Catervas (owner, 18 December 2026), so the same start deletes both.
     expect(store.getItem(sheet.id)).toBeUndefined();
-    expect(store.listFolders("grp_s1")).toEqual([]);
     store.close();
   });
 });
