@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { catervasOpening, questionsInWords, readAttachmentNote, withoutWorkspaceNote, type PermissionOption, type StoredEvent } from "@catervas/core";
 import { givenFile, givenInstead, takeIncoming, type GivenEvent, type IncomingFile, type OutgoingFile } from "./bridge-files.js";
-import { Pause, sendOnce, showLast } from "./bridge-retry.js";
+import { updateLast } from "./bridge-retry.js";
 import { deliver, deliveryNote, WaitingMessages, type Delivery } from "./bridge-steer.js";
 import { CatervasError } from "./errors.js";
 import type { AgentManager, AgentView } from "./manager.js";
@@ -123,7 +123,8 @@ export class Relay {
   /** Messages typed while the agent worked, which its program could not take then: they go when the reply ends. */
   private readonly waiting = new WaitingMessages();
   private closed = false;
-  private readonly pause = new Pause();
+  /** Ends the new tries of an update for good, once Catervas leaves the chat. */
+  private readonly left = new AbortController();
 
   constructor(
     private readonly manager: AgentManager,
@@ -143,7 +144,7 @@ export class Relay {
 
   close(): void {
     this.closed = true;
-    this.pause.cut();
+    this.left.abort();
     if (this.timer) clearTimeout(this.timer);
     for (const timer of this.approvalTimers.values()) clearTimeout(timer);
     for (const tool of this.tools.values()) if (tool.timer) clearTimeout(tool.timer);
@@ -331,7 +332,7 @@ export class Relay {
     if (draft.waits && !last) return;
     draft.waits = true;
     this.queue = this.queue.then(() => void (draft.waits = false));
-    this.enqueue(() => (last ? showLast(() => this.show(draft), this.pause.wait) : this.show(draft)));
+    this.enqueue(() => this.show(draft, last));
   }
 
   /**
@@ -343,16 +344,23 @@ export class Relay {
     this.draft = emptyDraft();
   }
 
-  private async show(draft: Draft): Promise<void> {
+  private async show(draft: Draft, final: boolean): Promise<void> {
     const text = draft.text;
     const pieces = this.style.split(text, this.style.limit);
     for (const [index, piece] of pieces.entries()) {
       if (index < draft.done) continue;
+      // Catervas can leave the chat while the piece before is on its way.
+      if (this.closed) return;
       const last = index === pieces.length - 1;
       const content = piece.trimEnd();
       if (content !== "" && content !== draft.shown) {
-        if (draft.messageId === null) draft.messageId = await sendOnce(this.send({ content }));
-        else await this.edit(draft.messageId, { content });
+        const id = draft.messageId;
+        const update = async () => {
+          if (id === null) draft.messageId = await this.send({ content });
+          else await this.edit(id, { content });
+        };
+        // A new message can be there although the service answered with an error, so it is never sent again.
+        await (final && id !== null ? updateLast(update, this.left.signal) : update());
         draft.shown = content;
       }
       if (!last) {

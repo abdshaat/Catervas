@@ -154,38 +154,44 @@ describe("a long reply in a chat service", () => {
       expect(calls()).toBe(tries);
     });
 
-    it("ends at once when Catervas stops", async () => {
-      const { relay, calls } = await refused(10_000_000);
-      await vi.advanceTimersByTimeAsync(500);
-      const tries = calls();
-      relay.close();
-      await relay.settled();
-      await vi.advanceTimersByTimeAsync(1_000_000);
-      expect(calls()).toBe(tries);
-      expect(vi.getTimerCount()).toBe(0);
+    it("writes nothing more once Catervas left the chat, also when the last update was on its way then", async () => {
+      // The update that is refused goes out a moment after the end, so it is on its way after 20 ms and waits after 500.
+      for (const after of [20, 500]) {
+        const { relay, calls } = await refused(1000);
+        await vi.advanceTimersByTimeAsync(after);
+        const tries = calls();
+        relay.close();
+        await vi.advanceTimersByTimeAsync(100);
+        await relay.settled();
+        await vi.advanceTimersByTimeAsync(1_000_000);
+        expect(calls()).toBe(tries);
+        expect(vi.getTimerCount()).toBe(0);
+        vi.useRealTimers();
+      }
     });
   });
 
-  it("does not send a new message again when no answer came, because the service can hold it already", async () => {
+  it("sends no further message of a long text once Catervas left the chat", async () => {
     vi.useFakeTimers();
-    let sent = 0;
-    const lost = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
-    const { calls, say, event } = chat(() => 60, (what) => what === "send" && ++sent === 1 && lost);
-    say("short");
+    const { relay, shown, say, event } = chat(() => 60);
+    say(Array.from({ length: 900 }, (_, i) => `word${i}`).join(" "));
     event({ type: "turn.end", reason: "end_turn" });
+    await vi.advanceTimersByTimeAsync(80);
+    relay.close();
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(calls()).toBe(1);
+    expect(shown.length).toBe(2);
   });
 
-  it("sends a new message again when the service could not be reached", async () => {
+  it("sends a new message only once at the end, whatever the error, because the service can hold it already", async () => {
     vi.useFakeTimers();
-    let sent = 0;
-    const away = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
-    const { shown, say, event } = chat(() => 60, (what) => what === "send" && ++sent === 1 && away);
-    say("short");
-    event({ type: "turn.end", reason: "end_turn" });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(shown).toEqual(["short"]);
+    for (const error of [new Error("fatal_error"), Object.assign(new Error("server"), { status: 500 }), new TypeError("fetch failed")]) {
+      const { calls, problems, say, event } = chat(() => 60, () => error);
+      say("short");
+      event({ type: "turn.end", reason: "end_turn" });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(calls()).toBe(1);
+      expect(problems).toHaveLength(1);
+    }
   });
 
   it("does not repeat its first messages when a later one fails", async () => {
@@ -194,6 +200,8 @@ describe("a long reply in a chat service", () => {
     const { shown, say, event } = chat(() => 60, (what) => what === "send" && ++sent === 3);
     const said = Array.from({ length: 900 }, (_, i) => `word${i}`);
     say(said.join(" "));
+    await vi.advanceTimersByTimeAsync(1000);
+    // The next update brings what is missing.
     event({ type: "turn.end", reason: "end_turn" });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(words(shown)).toEqual(said);
@@ -204,13 +212,17 @@ describe("a long reply in Discord", () => {
   it("has an update for each moment and not for each word, and loses nothing", async () => {
     const discord = new FakeDiscord();
     let calls = 0;
-    let busy = false;
+    let refused = true;
     const factory: typeof discord.factory = (token, handlers) => {
       const real = discord.factory(token, handlers);
       const slow = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A) => {
         calls += 1;
         await sleep(100);
-        if (busy) throw new Error("the service is busy");
+        // Refuse the last update of the second reply once.
+        if (!refused && JSON.stringify(args).includes("chunk 60")) {
+          refused = true;
+          throw new Error("the service is busy");
+        }
         return call(...args);
       };
       return { ...real, send: slow(real.send), edit: slow(real.edit) };
@@ -229,17 +241,88 @@ describe("a long reply in Discord", () => {
       expect(words([whole()]).slice(-words([text]).length)).toEqual(words([text]));
       expect(calls).toBeLessThan(25);
 
-      // Discord refuses every call just at the end of the next reply.
-      busy = true;
-      await client.ask(agent.id, session.id, "stream 40 1");
-      await sleep(400);
-      busy = false;
-      for (let tries = 0; !whole().trimEnd().endsWith("chunk 40") && tries < 200; tries += 1) await sleep(20);
-      expect(whole().trimEnd().endsWith("chunk 40")).toBe(true);
+      // Discord refuses the last update of the next reply, which has a message there since its first second and a half.
+      refused = false;
+      await client.ask(agent.id, session.id, "stream 60 40");
+      for (let tries = 0; !whole().trimEnd().endsWith("chunk 60") && tries < 200; tries += 1) await sleep(20);
+      expect(refused).toBe(true);
+      expect(whole().trimEnd().endsWith("chunk 60")).toBe(true);
     } finally {
       await client.destroyAll();
       await client.daemon.close();
       fs.rmSync(home, { recursive: true, force: true });
     }
-  });
+  }, 20_000);
+
+  it("is not tried again in a server that has another owner now", async () => {
+    const discord = new FakeDiscord();
+    let calls = 0;
+    let last = Infinity;
+    let onItsWay = () => {};
+    const leaving = new Promise<void>((resolve) => (onItsWay = resolve));
+    const factory: typeof discord.factory = (token, handlers) => {
+      const real = discord.factory(token, handlers);
+      const edit: typeof real.edit = async (...args) => {
+        calls += 1;
+        // Only the last update is refused.
+        if (!args[2].content.includes("chunk 60") || calls > last) return real.edit(...args);
+        last = calls;
+        onItsWay();
+        await sleep(100);
+        throw new Error("the service is busy");
+      };
+      return { ...real, edit };
+    };
+    const home = tempHome();
+    const client = new Client(await startDaemon({ home, port: 0, discord: factory }));
+    try {
+      await client.call("PUT", "/api/discord", { token: "bot-secret" });
+      await client.call("POST", "/api/discord/owner", { ownerId: "owner" });
+      const agent = await client.createAgent({ name: "Long" });
+      const session = await client.newSession(agent.id);
+      // The reply takes long enough to have a message in Discord before its end.
+      await client.ask(agent.id, session.id, "stream 60 40");
+      await leaving;
+      discord.update({ id: "server-1", name: "Home", ownerId: "stranger" });
+      const before = calls;
+      await sleep(1500);
+      expect(calls).toBe(before);
+    } finally {
+      await client.destroyAll();
+      await client.daemon.close();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  }, 20_000);
+
+  it("sends no further message of a long text once the server has another owner", async () => {
+    const discord = new FakeDiscord();
+    const sent: string[] = [];
+    const factory: typeof discord.factory = (token, handlers) => {
+      const real = discord.factory(token, handlers);
+      const send: typeof real.send = async (...args) => {
+        const { content } = args[1];
+        if (!content.includes("chunk")) return real.send(...args);
+        sent.push(content);
+        discord.update({ id: "server-1", name: "Home", ownerId: "stranger" });
+        await sleep(50);
+        return real.send(...args);
+      };
+      return { ...real, send };
+    };
+    const home = tempHome();
+    const client = new Client(await startDaemon({ home, port: 0, discord: factory }));
+    try {
+      await client.call("PUT", "/api/discord", { token: "bot-secret" });
+      await client.call("POST", "/api/discord/owner", { ownerId: "owner" });
+      const agent = await client.createAgent({ name: "Long" });
+      const session = await client.newSession(agent.id);
+      await client.ask(agent.id, session.id, "stream 900 0");
+      await sleep(500);
+      expect(sent).toHaveLength(1);
+    } finally {
+      await client.destroyAll();
+      await client.daemon.close();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  }, 20_000);
 });
