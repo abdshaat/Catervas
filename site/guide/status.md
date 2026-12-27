@@ -8,7 +8,7 @@ Catervas is released. The first version, 0.1.0, came out on 3 December 2026, as 
 
 New versions come out often. When one is out, a line at the top of the dashboard opens its release note and installs it with one press.
 
-An automatic test suite runs the whole product against stand-ins for the agent programs, so that the tests need no account and no model. People also tried many features with real Claude Code and Codex agents on Linux.
+An automatic test suite runs the whole product against stand-ins for the agent programs, so that the tests need no account and no model. It runs on Linux, and it tests GitHub sign-in against a stand-in too. Other automatic tests check the installation and the desktop app on a Mac and on Windows. People also tried many features with real Claude Code and Codex agents on Linux.
 
 The Gemini check used Antigravity CLI on Linux and a local service that simulated Google’s replies. The check did not use a live Google key.
 
@@ -16,10 +16,9 @@ The Gemini check used Antigravity CLI on Linux and a local service that simulate
 
 These parts ran only against stand-ins. A stand-in behaves the way the service's own documentation describes:
 
-- **GitHub sign-in** did not run against GitHub itself yet.
 - **Discord** and **Slack** ran against stand-ins, not against the real services.
 - **Voice typing** ran in a real browser with stand-ins for the speech services, but not with a real voice.
-- **macOS** is not fully tried. All tests so far ran on Linux.
+- **macOS** is not fully tried. The automatic tests on a Mac use a stand-in agent, without a real account or model.
 
 ## What comes later
 
