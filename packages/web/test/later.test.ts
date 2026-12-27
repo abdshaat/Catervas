@@ -195,18 +195,39 @@ describe("the styles of a part that loads later", () => {
     expect(await second).toBe(Editor);
   });
 
-  it("are there too when two places ask for the part's styles at the same moment", async () => {
-    const get = vite();
-    const one = later(get);
-    const other = later(get);
-    const first = one.load();
+  it("never keep another part away, whether they fail each time or do not answer", async () => {
+    const bad = later(vite());
+    const first = bad.load();
     await sleep(0);
     links()[0]!.ends("error");
     await expect(first).rejects.toThrow();
-    const both = [one.load(), other.load()];
+    const good = later(vite());
+    const one = good.load();
     await sleep(0);
-    expect(one.loaded).toBeNull();
-    expect(other.loaded).toBeNull();
+    const [broken, own] = links();
+    expect(broken!.href).toBe("/editor.css");
+    own!.ends("load");
+    expect(await one).toBe(Editor);
+    // The second try of the first part gets no answer. A third part does not wait for it.
+    void bad.load();
+    const third = later(vite());
+    const other = third.load();
+    await sleep(0);
+    links().at(-1)!.ends("load");
+    expect(await other).toBe(Editor);
+    expect(bad.loaded).toBeNull();
+  });
+
+  it("are asked for one time when two places open the part at the same moment", async () => {
+    const part = later(vite());
+    const first = part.load();
+    await sleep(0);
+    links()[0]!.ends("error");
+    await expect(first).rejects.toThrow();
+    const both = [part.load(), part.load()];
+    await sleep(0);
+    expect(part.loaded).toBeNull();
+    expect(links()).toHaveLength(1);
     links()[0]!.ends("load");
     expect(await Promise.all(both)).toEqual([Editor, Editor]);
   });

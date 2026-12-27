@@ -8,18 +8,9 @@ export interface Later<T> {
   load: () => Promise<T>;
 }
 
-/** The style files that the browser could not load. */
-const broken = new Set<HTMLLinkElement>();
-let mending: Promise<unknown> = Promise.resolve();
-
-function noteBroken({ target }: Event) {
-  if ((target as HTMLLinkElement | null)?.rel === "stylesheet") broken.add(target as HTMLLinkElement);
-}
-
 /** Asks for a style file again: the browser does that only for a new element. */
 function askAgain(link: HTMLLinkElement): Promise<void> {
   const next = link.cloneNode() as HTMLLinkElement;
-  broken.delete(link);
   return new Promise((done, fail) => {
     next.addEventListener("load", () => done());
     next.addEventListener("error", () => fail(new Error(`Could not load the styles ${next.href}`)));
@@ -32,20 +23,37 @@ function askAgain(link: HTMLLinkElement): Promise<void> {
  * Loads the code of a part together with its styles. Vite asks for a style file one time only, also when it could not
  * load. Without this, the next try gave the part without its styles, and nobody was told.
  */
-async function withStyles<T>(get: () => Promise<T>): Promise<T> {
-  // An element tells its failure only to itself, but the page can listen on the way to it.
-  document.addEventListener("error", noteBroken, true);
-  mending = mending.catch(() => undefined).then(() => Promise.all([...broken].map(askAgain)));
-  await mending;
-  return get();
+function withStyles<T>(get: () => Promise<T>): () => Promise<T> {
+  /** The style files that failed in the last try of this part. Another part never waits for them. */
+  let broken: HTMLLinkElement[] = [];
+  return async () => {
+    const again = broken;
+    broken = [];
+    const note = ({ target }: Event) => {
+      if ((target as HTMLLinkElement | null)?.rel === "stylesheet") broken.push(target as HTMLLinkElement);
+    };
+    // An element tells its failure only to itself, but the page can listen on the way to it.
+    document.addEventListener("error", note, true);
+    try {
+      // Each one ends before the try does, so that no failure is missed.
+      const failed = (await Promise.allSettled(again.map(askAgain))).find((each) => each.status === "rejected");
+      if (failed) throw failed.reason;
+      const loaded = await get();
+      broken = [];
+      return loaded;
+    } finally {
+      document.removeEventListener("error", note, true);
+    }
+  };
 }
 
 export function later<T>(get: () => Promise<T>): Later<T> {
   let loading: Promise<T> | null = null;
+  const start = withStyles(get);
   const part: Later<T> = {
     loaded: null,
     load: () =>
-      (loading ??= withStyles(get).then(
+      (loading ??= start().then(
         (loaded) => (part.loaded = loaded),
         (error: unknown) => {
           loading = null;
