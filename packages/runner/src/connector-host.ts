@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { CONVERSATION_PLACEHOLDER, onLines, type McpServerSpec } from "@catervas/core";
 import type { OwnProgram } from "./own-programs.js";
@@ -111,8 +112,26 @@ interface Session {
 const refusal = (id: RpcId, text: string): Message => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }], isError: true } });
 const failure = (id: RpcId | null, message: string, code = -32000): Message => ({ jsonrpc: "2.0", id, error: { code, message } });
 
-/** The settings of a connector can hold a key, so only a sum of them goes to the disk. */
-const sumOf = (settings: string): string => createHash("sha256").update(settings).digest("hex");
+/**
+ * Names a connector on the disk. Its settings can hold a key, so only a sum of them goes there. The files that its
+ * command names count too, by size and time, so that a program that was updated in its place is another connector.
+ */
+function sumOf(settings: string, cwd: string): string {
+  const [, command, args] = JSON.parse(settings) as [string, string, string[]];
+  const files = [command, ...args].map((each) => {
+    if (!each.includes("/") && !each.includes("\\")) return null;
+    const found = fs.statSync(path.resolve(cwd, each), { throwIfNoEntry: false });
+    return found?.isFile() ? [found.size, found.mtimeMs] : null;
+  });
+  return createHash("sha256").update(JSON.stringify([settings, files])).digest("hex");
+}
+/** The greeting of a connector, with the word that its lists can change: the runner tells it to every open conversation. */
+function greeting(hello: any): any {
+  const offers = hello?.capabilities;
+  if (!isObject(offers)) return hello;
+  const lists = ["tools", "prompts", "resources"].filter((each) => isObject(offers[each]));
+  return { ...hello, capabilities: { ...offers, ...Object.fromEntries(lists.map((each) => [each, { ...offers[each], listChanged: true }])) } };
+}
 const isObject = (value: unknown): value is Record<string, any> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export class ConnectorHost {
@@ -195,7 +214,7 @@ export class ConnectorHost {
     const same = JSON.stringify([name, command, args, env]);
     const known = this.connectors.get(same);
     if (known) return known;
-    const said = this.memory[sumOf(same)];
+    const said = this.memory[this.sum(same)];
     const made: Connector = {
       key: randomBytes(9).toString("base64url"),
       name,
@@ -209,6 +228,15 @@ export class ConnectorHost {
     };
     this.connectors.set(same, made);
     return made;
+  }
+
+  private sum(settings: string): string {
+    try {
+      return sumOf(settings, this.options.cwd);
+    } catch {
+      // A name that this computer cannot look at, such as one that is too long. It matches nothing that was kept.
+      return randomBytes(9).toString("base64url");
+    }
   }
 
   /** What the connectors said before the agent started. */
@@ -231,7 +259,7 @@ export class ConnectorHost {
     const kept: Memory = { version: 1, connectors: {} };
     for (const settings of now) {
       const known = this.connectors.get(settings);
-      if (known && known.hello.size > 0) kept.connectors[sumOf(settings)] = { hello: Object.fromEntries(known.hello), lists: Object.fromEntries(known.lists) };
+      if (known && known.hello.size > 0) kept.connectors[this.sum(settings)] = { hello: Object.fromEntries(known.hello), lists: Object.fromEntries(known.lists) };
     }
     try {
       fs.writeFileSync(`${file}.new`, JSON.stringify(kept), { mode: 0o600 });
@@ -367,7 +395,7 @@ export class ConnectorHost {
         return this.json(response, 200, failure(message.id!, (error as Error).message));
       }
     }
-    this.json(response, 200, { jsonrpc: "2.0", id: message.id, result: connector.hello.get(version) }, { "mcp-session-id": session.id });
+    this.json(response, 200, { jsonrpc: "2.0", id: message.id, result: greeting(connector.hello.get(version)) }, { "mcp-session-id": session.id });
     if (!connector.remembered) return;
     // One after the other, so that the programs of many connectors do not take the processor from the first reply.
     connector.remembered = false;

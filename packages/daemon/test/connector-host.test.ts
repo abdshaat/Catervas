@@ -204,10 +204,15 @@ describe("what the connectors offered before the agent started again", () => {
   const memory = () => path.join(home, "connectors.json");
   let program: { name: string; command: string; args: string[]; env: Record<string, string> };
 
+  beforeEach(() => {
+    // As with `npx`, nothing in the settings shows that the program behind them is another one now.
+    fs.writeFileSync(path.join(home, "npx.cjs"), 'require("./program.cjs");');
+  });
+
   /** The runner of the agent starts again. */
   const again = async (env: Record<string, string> = {}): Promise<void> => {
     host.close();
-    program = { name: "notes", command: process.execPath, args: [path.join(home, "program.cjs")], env: { STARTS: path.join(home, "starts"), TOKEN: "a-secret-value", ...env } };
+    program = { name: "notes", command: process.execPath, args: [path.join(home, "npx.cjs")], env: { STARTS: path.join(home, "starts"), TOKEN: "a-secret-value", ...env } };
     host = new ConnectorHost({ env: { PATH: process.env.PATH! }, cwd: home, logFile: path.join(home, "connectors.log"), memory: memory(), programs: () => [program], times: { unusedMs: 300, stopMs: 300 } });
     await host.listen();
     served = host.programs([])[0] as typeof served;
@@ -287,7 +292,7 @@ describe("what the connectors offered before the agent started again", () => {
       fs.writeFileSync(path.join(home, "program.cjs"), code);
       host = new ConnectorHost({
         env: { PATH: process.env.PATH! }, cwd: home, logFile: path.join(home, "connectors.log"), memory: memory(), times: { unusedMs: 300, stopMs: 100 },
-        programs: () => names.map((name) => ({ name, command: process.execPath, args: [path.join(home, "program.cjs")], env: { NAME: name, STARTS: path.join(home, "starts") } })),
+        programs: () => names.map((name) => ({ name, command: process.execPath, args: [path.join(home, "npx.cjs")], env: { NAME: name, STARTS: path.join(home, "starts") } })),
       });
       await host.listen();
       for (const each of host.programs([])) {
@@ -302,6 +307,47 @@ describe("what the connectors offered before the agent started again", () => {
     await many(PROGRAM.replace('if (method === "initialize")', 'if (method === "initialize" && process.env.NAME === "a") return;\n  if (method === "initialize")'));
     expect(host.running()).toBeLessThanOrEqual(1);
     await until(() => starts().length === 6);
+  });
+
+  it("answers a call to a tool that is gone, or to a connector that does not start, as it always did", async () => {
+    await learned();
+    // The new version knows no tool "note" any more.
+    release((code) => code.replace('name: "note"', 'name: "write"').replace('if (params.name === "die")', 'if (params.name === "note") return send({ id, error: { code: -32602, message: "Unknown tool: note" } });\n  if (params.name === "die")'));
+    await again();
+    const one = await new Connection("one").open();
+    expect((await one.ask("tools/call", { name: "note", arguments: {} })).error.message).toBe("Unknown tool: note");
+    release(() => "process.exit(4);");
+    await again();
+    const two = await new Connection("two").open();
+    const answer = (await two.ask("tools/call", { name: "write", arguments: {} })).result;
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0].text).toMatch(/stopped \(exit code 4\)/);
+  });
+
+  it("says in its greeting that the lists can change, because an agent program listens for that only then", async () => {
+    await learned();
+    await again();
+    const answer = await new Connection("one").ask("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+    expect(answer.result.capabilities).toEqual({ tools: { listChanged: true } });
+  });
+
+  it("asks the connector first when the program that its command names was updated in its place", async () => {
+    await learned();
+    fs.writeFileSync(path.join(home, "npx.cjs"), 'require("./program.cjs"); // 2');
+    release((code) => code.replace('name: "note"', 'name: "write"'));
+    await again();
+    expect(await (await new Connection("one").open()).tools()).toEqual(["write"]);
+  });
+
+  it("serves nothing of a connector that the agent switched off or removed", async () => {
+    await learned();
+    await again();
+    const url = served.url;
+    host.close();
+    host = new ConnectorHost({ env: { PATH: process.env.PATH! }, cwd: home, logFile: path.join(home, "connectors.log"), memory: memory(), programs: () => [] });
+    await host.listen();
+    expect(host.programs([])).toEqual([]);
+    expect((await fetch(url).catch(() => ({ status: 0 }))).status).toBe(0);
   });
 
   it("asks the connector first when its settings, or the way the agent program speaks, are others", async () => {
@@ -324,6 +370,7 @@ describe("what the connectors offered before the agent started again", () => {
   });
 
   it("does not matter when it is damaged or cannot be written", async () => {
+    fs.writeFileSync(`${memory()}.new`, '{"version":1,"conn');
     for (const text of ["", "{", "[]", '{"version":1,"connectors":{"x":null}}', '{"version":2}']) {
       fs.rmSync(memory(), { recursive: true, force: true });
       fs.writeFileSync(memory(), text);
