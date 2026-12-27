@@ -82,7 +82,7 @@ To make a page, press **New artifact** and choose **Document**. You can also poi
 
 Catervas saves everything a moment after you stop typing. The thin bar at the top of a page says who changed it last and whether Catervas saved your latest change.
 
-A page opens with its emoji, large, above its title, and the text below. To rename a page, click its title, type the new name and press Enter. Enter saves the name and moves the cursor to the start of the text. Escape keeps the old name.
+A page opens with its emoji, large, above its title, and the text below. To rename a page, click its title, type the new name and press Enter. Enter saves the name and moves the cursor to the start of the text. Catervas also saves the name when you stop typing for a moment, and when you close or reload the page. Escape brings back the name from before you started to type. An empty title keeps the old name.
 
 After you make a page, the cursor is in its empty title, so you can type at once. Type the name, press Enter, and type the text. A page without a name shows "Untitled" in gray.
 
