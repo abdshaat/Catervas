@@ -143,10 +143,9 @@ export const AgentEvent = z.discriminatedUnion("type", [
     input: z.unknown().optional(),
     options: z.array(PermissionOption),
     /**
-     * Set for a question about the person's email ("email"), and for the emails that the agent wrote and that wait
-     * for the person to send them ("drafts", answered with "<sent>/<all>"). Its card in the chat reads the details from the email route, which
-     * only that person can reach, so the question itself holds none of them: it also goes to Waiting on you, Discord
-     * and Slack. It has no answers of its own (`options` is empty).
+     * Only in chats from before Personal email left Catervas (27 December 2026): a question about the person's email
+     * ("email"), or emails that the agent wrote and that waited for the person ("drafts", answered with
+     * "<sent>/<all>"). It has no answers of its own (`options` is empty). Catervas makes no new one.
      */
     review: z.enum(["email", "drafts"]).optional(),
     /**

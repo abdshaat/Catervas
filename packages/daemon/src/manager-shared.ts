@@ -75,7 +75,7 @@ export interface PendingPermission {
   /** Set when `input` is only the start of it: nobody can say yes to a part. */
   inputCut?: true;
   options: PermissionOption[];
-  /** Set for a question about the person's email, which only its card in the chat can answer. */
+  /** A question of Personal email, which left Catervas. An open one closes when Catervas starts. */
   review?: "email" | "drafts";
   /** Who is asked first: the person whose message led to it, or the workspace's Owners. Anyone in it may answer. */
   askFirst?: FirstReader;

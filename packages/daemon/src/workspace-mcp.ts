@@ -1,5 +1,4 @@
 import type { SkillInfo } from "./library.js";
-import { mailTool } from "./mail-provider.js";
 import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool, type HandedOver } from "./thread-tools.js";
 import type { Threads } from "./threads.js";
 import type { RouteTable } from "./routes.js";
@@ -98,7 +97,6 @@ const pageRef = {
 const emoji = { type: "string", description: "One emoji, such as 📘. Empty to remove it." };
 /** What an agent can do with its workspace's pages, and the tools of the conversation with the person. */
 const BASE_TOOLS = [
-  mailTool,
   {
     name: "give_file",
     description:
@@ -544,9 +542,10 @@ export const EMAIL_LEFT_TOOLS = [
   "list_domain_aliases",
   "list_domain_emails",
   "read_domain_email",
+  "personal_mail",
 ];
 const EMAIL_LEFT =
-  "Email left Catervas, and its tools went with it: Catervas agents do not read, write or send email, because Catervas is a software factory. Tell the person that this task needs email, and do the rest of the work without it.";
+  "Email left Catervas, and its tools went with it: Catervas has no email connection of its own. If a connector of your own program reaches a mailbox, use that one. If not, tell the person that this task needs such a connector, and do the rest of the work without it.";
 /** Visibility's tools, which left Catervas with it (owner, 13 December 2026). A job or a skill may still name one. */
 const VISIBILITY_LEFT_TOOLS = [
   "read_visibility",
@@ -671,7 +670,6 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
 
 /** Who is asking: an agent, in the workspace it belongs to. */
 export interface WorkspaceCaller {
-  personalMail?: (args: Record<string, unknown>) => Promise<unknown>;
   groupId: string;
   agentId: string;
   agentName: string;
@@ -1348,12 +1346,11 @@ export async function registerWorkspaceMcp(
     name: WORKSPACE_CONNECTOR,
     title: "Catervas workspace pages, threads and jobs",
     instructions: workspaceInstructions(offers),
-    tools: (caller) => caller.personalMail && !caller.inRun ? workspaceTools(offers) : workspaceTools(offers).filter((tool) => tool !== mailTool),
+    tools: () => workspaceTools(offers),
     removed: REMOVED_TOOLS,
     authorise,
-    waits: new Set([mailTool.name, ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job"]),
+    waits: new Set([ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job"]),
     call: async (caller, name, args) => {
-      if (name === mailTool.name && caller.personalMail && !caller.inRun) return caller.personalMail(args);
       // A section, an outline or an older version is not a receipt for the current guide.
       if (caller.guideReads && !caller.inRun && (changesItem(name, args) ||
           /^(delete_|create_|update_|write_|comment_|save_|move_|rename_|propose_|report_|hand_to_agent|settle_request)/.test(name))) {

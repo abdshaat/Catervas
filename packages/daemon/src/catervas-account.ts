@@ -5,11 +5,11 @@ import type { Secrets } from "./vault.js";
 
 /**
  * The optional Catervas account (owner, 21 December 2026). A person may link this copy of Catervas to an account at
- * catervas.com, and then connect Outlook, and later Gmail, with Catervas's own app instead of an app of their own.
+ * catervas.com, and then reach it from a phone or another browser.
  * Nothing else needs it: a copy with no account works as before and never calls the account service.
  *
  * Linking makes a key of its own for this computer (ES256). The account service keeps the public half, and Catervas
- * signs every later request to the account service or to the sign-in relay with the private half, which stays in
+ * signs every later request to the account service or to the relay for phones and browsers with the private half, which stays in
  * the vault. A copied credential is then of no use on another computer. The account service's code is in the
  * operations repository, `accounts/`.
  */
@@ -66,8 +66,6 @@ export interface AccountView {
   name: string | null;
   /** The name this computer has on the person's account page. */
   computer: string | null;
-  /** True when the owner invited this account to mail providers that are not open to everybody yet. */
-  tester: boolean;
   /** The person's account page at the account service, for the browser, or null where no account is offered. */
   page: string | null;
   /** What the person should know, such as that the link was removed, or null. */
@@ -85,7 +83,6 @@ interface Link {
   /** The name of this computer. */
   name: string;
   privateJwk: JsonWebKey;
-  tester: boolean;
   /** The phone relay's address, where phones are open for this account. */
   phoneRelay?: string | null;
 }
@@ -224,7 +221,6 @@ export class CatervasAccount {
       name: link?.person || null,
       computer: link?.name ?? null,
       ...(link?.dashboard && { dashboard: true }),
-      tester: link?.tester ?? false,
       page: this.url,
       problem: this.problem,
     };
@@ -324,7 +320,6 @@ export class CatervasAccount {
       person: answer.account.name || null,
       name: pending.name,
       privateJwk: pending.privateJwk,
-      tester: false,
     };
     this.vault.removePrefix("catervas-account/remote");
     this.vault.set(LINK_KEY, JSON.stringify(link));
@@ -335,7 +330,7 @@ export class CatervasAccount {
 
   /**
    * A proof by this computer's key for one request, or null when this copy is not linked. Every call to the account
-   * service or to the relay's mail routes passes through here, so a copy with no account cannot make one.
+   * service or to the relay for phones and browsers passes through here, so a copy with no account cannot make one.
    */
   proof(method: string, address: string, body?: string): string | null {
     const link = this.link();
@@ -389,7 +384,6 @@ export class CatervasAccount {
         error?: string;
         account?: { email?: string; name?: string };
         computer?: { name?: string };
-        tester?: boolean;
         dashboardRelay?: unknown;
         phoneRelay?: unknown;
         phones?: unknown[];
@@ -405,7 +399,6 @@ export class CatervasAccount {
           email: answer.account.email,
           person: answer.account.name || null,
           name: answer.computer?.name ?? link.name,
-          tester: answer.tester === true,
           dashboard: dashboardRelay ? true : undefined,
           phoneRelay,
         });
@@ -428,11 +421,6 @@ export class CatervasAccount {
       return this.view();
     }
     return this.view();
-  }
-
-  /** End one mail connection at the account service, so that it no longer counts. It lapses by itself otherwise. */
-  async endConnection(id: string): Promise<void> {
-    await this.signed("POST", `/connections/${encodeURIComponent(id)}/end`, "{}").catch(() => null);
   }
 
   /**

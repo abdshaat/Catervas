@@ -85,12 +85,6 @@ describe("questions and approvals", () => {
     ]);
     expect(asks.fresh(next)).toEqual([]);
   });
-
-  it("leaves out an email draft, which waits in the mailbox of the person", () => {
-    const asks = new Asks();
-    asks.fresh([agent("a")]);
-    expect(asks.fresh([agent("a", [{ id: "p1", sessionId: "s1", review: "drafts" }])])).toEqual([]);
-  });
 });
 
 describe("the words of a notice", () => {

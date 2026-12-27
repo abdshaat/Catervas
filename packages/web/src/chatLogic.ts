@@ -42,7 +42,7 @@ export type ChatItem =
       id: string;
       tool: string;
       options: PermissionOption[];
-      /** The person's email: a question, drawn by MailApproval, or the agent's drafts, drawn by MailDrafts. */
+      /** A question about an email from before Personal email left Catervas, which mailHistory.ts puts in words. */
       review?: "email" | "drafts";
       /**
        * For a request to change the harness's mode, such as leaving plan mode:
@@ -287,9 +287,6 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
       case "permission.resolved": {
         const permission = permissions.get(event.id);
         if (permission) permission.choice = event.choice;
-        // The card of the drafts stood at the end of the chat. The line about what came of them stays there, because
-        // its first place can be far above what the person sees.
-        if (permission?.review === "drafts" && items.includes(permission)) items.push(...items.splice(items.indexOf(permission), 1));
         permissions.delete(event.id);
         break;
       }
@@ -446,9 +443,6 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
     const detail = tool ? (textOf(tool.input) ?? textOf(tool.output)) : null;
     if (detail) permission.detail = detail;
   }
-  // Drafts that wait stay at the end of the chat, where the person sees them, however long the chat goes on.
-  const drafts = items.filter((item) => item.kind === "permission" && item.review === "drafts" && item.choice === undefined);
-  if (drafts.length > 0) return { items: [...items.filter((item) => !drafts.includes(item)), ...drafts], busy };
   return { items, busy };
 }
 

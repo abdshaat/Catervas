@@ -1,6 +1,4 @@
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
-import { PersonalMail, type MailByAccount, type MailScope } from "./personal-mail.js";
-import { isMailToolName, operation, provider, type Provider } from "./mail-provider.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
 import { listMark, requestIsOpen } from "@catervas/core";
@@ -16,7 +14,7 @@ import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core"
 import { isKeyRefusal, isLimitRefusal, MODEL_PICK_SETTING, pickModelSource, MODEL_SOURCE_INFO, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, modelPickValue, readModelPick, sameSource, type ModelCenterView, type ModelPicks, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
-import { forgetEmailSecrets, noteJobsFromEmail } from "./email-left.js";
+import { forgetEmailSecrets, forgetPersonalMail, mailDraftsKey, noteJobsFromEmail } from "./email-left.js";
 import { archiveBoards, noteJobsFromBoard } from "./board-left.js";
 import type { DesignSystem } from "./design-system.js";
 import { isUtf8 } from "node:buffer";
@@ -335,9 +333,6 @@ export function isAskInChatToolName(name: string | undefined): boolean {
 
 /** How the id of an approval request begins when Catervas itself asks it, and not the harness. */
 const OWNER_QUESTION = "catervas-ask-";
-/** The drafts of a chat, which wait for the person also while the agent is stopped and after a restart. */
-const MAIL_DRAFTS = "catervas-drafts-";
-const draftsKey = (agentId: string) => `mail-drafts/${agentId}`;
 /** How the id of a card of questions an agent asked inside its chat with ask_in_chat begins. */
 const CHAT_QUESTION = "chatq-";
 
@@ -385,8 +380,6 @@ export interface EcosystemAdded {
 }
 
 export interface ManagerOptions {
-  /** The account way of Personal email: the sign-in relay and this copy's Catervas account. Left out, only own apps. */
-  mailByAccount?: MailByAccount;
   catervasHome: string;
   /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
   threadContinueMs?: number;
@@ -605,27 +598,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly restartWhenIdle = new Map<string, string[]>();
   private readonly host: HostInfo;
   private readonly library: Library;
-  readonly mail: PersonalMail;
-
-  mailScope(agent: string, person: string, service: Provider): MailScope {
-    const { spec } = this.record(agent);
-    if (!spec.group || spec.jobsOnly) throw new CatervasError(403, "Choose a chat agent in a workspace.");
-    const group = spec.group.groupId;
-    const { members, invitations } = this.people.members(group);
-    if (members.length !== 1 || members[0]?.personId !== person || invitations.length) {
-      throw new CatervasError(403, "Email needs a workspace that only you can access, without open invitations.");
-    }
-    return { agent, person, group, provider: service };
-  }
-
-  mailAccess(s: MailScope): boolean {
-    try {
-      return this.mailScope(s.agent, s.person, s.provider).group === s.group;
-    } catch {
-      return false;
-    }
-  }
-
   private readonly vault: Secrets;
   private readonly modelHttp: HttpFetch;
   private readonly limits: Limits;
@@ -679,18 +651,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.host = options.host;
     this.library = options.library;
     this.vault = options.vault;
-    this.mail = new PersonalMail(this.vault, fetch, options.mailByAccount);
-    this.mail.host = {
-      opened: ({ agent, provider }, thread, id, mailbox) => {
-        this.noteDrafts(agent, (open) => [...open, id]);
-        this.append(agent, thread, { type: "permission.request", id: `${MAIL_DRAFTS}${id}`, tool: `${mailbox ? "put emails into the drafts of" : "send email from"} ${provider === "gmail" ? "Gmail" : "Outlook"}`, toolKind: "fetch", options: [], review: "drafts" });
-      },
-      closed: ({ agent }, thread, id, sent, total, mailbox) => {
-        this.noteDrafts(agent, (open) => open.filter((each) => each !== id));
-        this.append(agent, thread, { type: "permission.resolved", id: `${MAIL_DRAFTS}${id}`, choice: `${mailbox ? "mailbox " : ""}${sent}/${total}` });
-      },
-      answeredLate: ({ agent, person }, thread, allowed) => void this.tellLateAnswer(agent, thread, person, allowed),
-    };
     this.limits = options.limits ?? noLimits;
     this.costs = options.usage ?? new LoggedUsage(daemonPaths(options.catervasHome).logs);
     this.github = options.github;
@@ -805,7 +765,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         connecting: (agentId) => this.connectionRestarts.has(agentId),
         busy: (agentId) => (this.store.getAgent(agentId)?.state === "running" ? [...this.liveState(agentId).busy] : []),
         waiting: (agentId) => (this.store.getAgent(agentId)?.state === "running" ? waitingSessions(this.liveState(agentId), Date.now()) : []),
-        asking: (agentId) => this.store.getAgent(agentId)?.state === "running" && [...this.liveState(agentId).permissions.values()].some((permission) => permission.review !== "drafts"),
+        asking: (agentId) => this.store.getAgent(agentId)?.state === "running" && this.liveState(agentId).permissions.size > 0,
         hasQuestion: (agentId, id) => this.liveState(agentId).permissions.has(id),
         newSession: (agentId, choices) => this.newSession(agentId, choices),
         prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text),
@@ -4282,15 +4242,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       folder: this.projectFolder(spec),
       handOver: this.handOver(agentId, conversation),
       handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
-      personalMail: async ({ provider: name, ...input }) => {
-        const thread = this.currentConversation(agentId, conversation);
-        if (!thread || this.store.runSession(agentId, thread) !== null) throw new CatervasError(403, "Email needs a private chat.");
-        const scope = this.mailScope(agentId, spec.ownerId, provider.parse(name));
-        return this.mail.use(scope, thread, operation.parse(input), () =>
-          this.mailAccess(scope) && this.currentConversation(agentId, conversation) === thread &&
-          this.liveState(agentId).busy.has(thread) && this.store.runSession(agentId, thread) === null,
-          this.mailQuestion(agentId, thread, scope.provider));
-      },
       askInChat: this.chatAsker(agentId, conversation),
       askPerson: (question) => this.askPerson(agentId, conversation, question),
       addSkill: this.skillAdder(agentId),
@@ -4582,22 +4533,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       else signal.addEventListener("abort", () => this.settleOwnerQuestion(id, null), { once: true });
     }
     return answer;
-  }
-
-  /**
-   * Show that a question about an email waits: in its place in the chat, in the counts and on Waiting on you. It says
-   * nothing of the email itself. The card in the chat reads the details and answers through the email route.
-   */
-  private mailQuestion(agentId: string, thread: string, provider: "gmail" | "outlook"): (review: { idOfReview: string; action: "search" | "read" }) => (answer: boolean | null) => void {
-    return ({ idOfReview, action }) => {
-      const id = `${OWNER_QUESTION}${idOfReview}`;
-      const mail = provider === "gmail" ? "Gmail" : "Outlook";
-      const tool = action === "search" ? `search your ${mail} email` : `read an email in ${mail}`;
-      // Closed from outside, such as when the agent stops: the review ends with it.
-      this.ownerQuestions.set(id, { agentId, sessionId: thread, resolve: () => this.mail.withdraw(agentId, thread) });
-      this.append(agentId, thread, { type: "permission.request", id, tool, toolKind: "read", options: [], review: "email" });
-      return (answer) => this.settleOwnerQuestion(id, answer === null ? null : answer ? "allow" : "reject");
-    };
   }
 
   /** The agent asks that another program may write to it (outside-chat.ts). Only the person can say yes. */
@@ -5451,7 +5386,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       } finally {
         this.rights.leaving.delete(id);
       }
-      this.mail.forgetAgent(id);
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
       this.claudeConnectors.forget(id);
@@ -5467,6 +5401,23 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.emit("removed", id);
       if (record.spec.group) this.emit("groups", this.views.groups());
     });
+  }
+
+  /**
+   * Personal email left Catervas (owner, 27 December 2026). Its sign-ins and the emails that waited are forgotten, and
+   * each question about an email that is still open closes, so that nothing waits for an answer nobody can give. Only a
+   * running agent, or one whose drafts were noted, can have such a question, so no other history is read here.
+   */
+  private closePersonalMail(): void {
+    for (const { spec, state } of this.store.listAgents()) {
+      forgetPersonalMail(this.vault, spec.id);
+      const drafts = this.store.hostSetting(mailDraftsKey(spec.id));
+      if (!drafts && state !== "running") continue;
+      for (const permission of [...this.liveState(spec.id).permissions.values()]) {
+        if (permission.review) this.append(spec.id, permission.sessionId, { type: "permission.resolved", id: permission.id, choice: null });
+      }
+      if (drafts) this.store.setHostSetting(mailDraftsKey(spec.id), "");
+    }
   }
 
   /**
@@ -5489,6 +5440,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const noted = noteJobsFromEmail(this.store, this.jobBook);
     if (noted > 0) console.log(`Catervas switched off ${noted === 1 ? "1 job" : `${noted} jobs`} that woke when an email arrived, because email left Catervas.`);
     for (const { spec } of this.store.listGroups()) forgetEmailSecrets(this.vault, spec.id);
+    this.closePersonalMail();
     // The board, its cards and epics left Catervas with threads: each workspace keeps its board on a page, and the
     // jobs that woke for a card or ran a health check are switched off with a note.
     const archived = archiveBoards(this.store, this.items, (_groupId, assignee) =>
@@ -6220,7 +6172,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.liveState(agentId).busy.has(sessionId)) {
       this.store.noteInterrupted(agentId, sessionId, "person", null);
     }
-    this.mail.withdraw(agentId, sessionId);
     // Stopping the reply of a job's run ends the run, or it would send the step again.
     this.jobs.onCancelled(agentId, sessionId);
     await this.endTurn(agentId, sessionId);
@@ -6269,9 +6220,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.store.deleteSession(agentId, sessionId);
     // The Schedule leads to the conversations of runs, so it must hear that this one is gone.
     this.jobs.refresh();
-    // The emails that wait in the conversation go with it. Without it nothing shows them, and they still went out.
-    const { group, ownerId } = record.spec;
-    if (group) for (const each of provider.options) this.mail.forgetThread({ agent: agentId, group: group.groupId, person: ownerId, provider: each }, sessionId);
     this.openChatQuestions.delete(agentId);
     this.changed(agentId);
     this.threadNews.add(agentId, sessionId);
@@ -6279,7 +6227,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * The conversations that nobody used since a moment, for the deletion of old data (storage.ts). One that waits for
-   * the person, works, waits for a merge, has an open request or holds an email in draft stays, however old it is.
+   * the person, works, waits for a merge, or has an open request stays, however old it is.
    */
   async oldConversations(before: number): Promise<{ old: OldConversation[]; kept: number }> {
     const old: OldConversation[] = [];
@@ -6304,9 +6252,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (requests.some(requestIsOpen)) return false;
     const state = this.threads.stateOf(spec.id, sessionId, requests);
     if (!state.settled && state.reason !== "idle") return false;
-    if ([...this.liveState(spec.id).permissions.values()].some((permission) => permission.sessionId === sessionId)) return false;
-    const { group, ownerId } = spec;
-    return !group || !provider.options.some((each) => this.mail.batches({ agent: spec.id, group: group.groupId, person: ownerId, provider: each }, sessionId).length > 0);
+    return ![...this.liveState(spec.id).permissions.values()].some((permission) => permission.sessionId === sessionId);
   }
 
   /** How many bytes each conversation holds in the database, by agent and conversation id. */
@@ -6376,7 +6322,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     by?: { personId: string },
   ): Promise<void> {
     this.record(agentId);
-    if (this.liveState(agentId).permissions.get(permissionId)?.review) throw new CatervasError(409, "Open the chat to see this email and answer there.");
     // A question from a job's Ask a person step is answered by the run.
     if (permissionId.startsWith(JOB_QUESTION)) {
       this.jobs.answer(agentId, permissionId, optionId, note);
@@ -6572,33 +6517,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return this.repositoryFolders.in(agentPaths(agentId, this.catervasHome).workspace);
   }
 
-  /** What waits on the person while the agent is not running: the questions of a job's run, and the drafts of its chats. */
+  /** What waits on the person while the agent is not running: the questions of a job's run. */
   private jobQuestions(agentId: string): PendingPermission[] {
-    const job = this.jobs.asks(agentId);
-    if (!job && !this.store.hostSetting(draftsKey(agentId))) return [];
-    return [...this.liveState(agentId).permissions.values()].filter((permission) => (job && permission.id.startsWith(JOB_QUESTION)) || permission.review === "drafts");
-  }
-
-  /** Keep which chats of an agent hold drafts, so that a stopped agent's history is read only when it has some. */
-  private noteDrafts(agentId: string, change: (open: string[]) => string[]): void {
-    const open = change(JSON.parse(this.store.hostSetting(draftsKey(agentId)) || "[]") as string[]);
-    this.store.setHostSetting(draftsKey(agentId), open.length > 0 ? JSON.stringify(open) : "");
-  }
-
-  /** The person allowed a search or a read after the agent stopped its wait: the agent goes on from there. */
-  private async tellLateAnswer(agentId: string, sessionId: string, personId: string, allowed: string): Promise<void> {
-    const text = `From Catervas:\nThe person allowed you to ${allowed}. Make the same call to personal_mail again, and go on.`;
-    try {
-      if (this.busyIn(agentId, sessionId)) {
-        const key = `${agentId} ${sessionId}`;
-        this.waitingAnswers.set(key, [...(this.waitingAnswers.get(key) ?? []), { text, by: { personId } }]);
-        return;
-      }
-      if (this.store.getAgent(agentId)?.state !== "running") await this.start(agentId);
-      await this.whenMemory(() => this.promptBeside(agentId, sessionId, text, { personId }), () => this.store.getSession(agentId, sessionId) !== null);
-    } catch (error) {
-      this.append(agentId, sessionId, { type: "error", message: `Your answer could not be sent: ${(error as Error).message}` });
-    }
+    if (!this.jobs.asks(agentId)) return [];
+    return [...this.liveState(agentId).permissions.values()].filter((permission) => permission.id.startsWith(JOB_QUESTION));
   }
 
   /** The questions each agent asked inside its chats that still wait, worked out again after each change to them. */
@@ -6609,7 +6531,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!record) return { asking: false, busy: false, waitsOnStarted: false, helpersWorking: false, lastEnd: null, agentFailed: false };
     const live = record.state === "running" ? this.liveState(agentId) : null;
     const asking =
-      (live !== null && [...live.permissions.values()].some((permission) => permission.sessionId === sessionId && permission.review !== "drafts")) ||
+      (live !== null && [...live.permissions.values()].some((permission) => permission.sessionId === sessionId)) ||
       this.chatQuestions(agentId).some((question) => question.sessionId === sessionId);
     const waiting = live !== null && live.waiting.has(sessionId) && waitsOnResult(live, sessionId, Date.now()) ? live.waiting.get(sessionId)! : [];
     const lastEnd = withEnd ? this.store.lastTurnEnd(agentId, sessionId) : null;
@@ -7131,7 +7053,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private onlyFromCatervas(event: AgentEvent): boolean {
     if (MADE_BY_CATERVAS.has(event.type)) return true;
     if (event.type !== "permission.request" && event.type !== "permission.resolved") return false;
-    if (typeof event.id !== "string" || [JOB_QUESTION, OWNER_QUESTION, MAIL_DRAFTS].some((start) => event.id.startsWith(start))) return true;
+    if (typeof event.id !== "string" || [JOB_QUESTION, OWNER_QUESTION].some((start) => event.id.startsWith(start))) return true;
     return event.type === "permission.request" && event.review !== undefined;
   }
 
@@ -7263,7 +7185,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.jobs.onEvent(agentId, stored);
     if (stored.sessionId !== null && AgentManager.THREAD_EVENTS.has(stored.event.type)) this.tellThreads(agentId, stored.sessionId);
     if (stored.sessionId !== null && stored.event.type === "turn.end") this.threads.onTurnEnd(agentId, stored.sessionId);
-    if (stored.sessionId !== null && stored.event.type === "turn.end") this.mail.withdraw(agentId, stored.sessionId, true);
     if (stored.sessionId !== null && stored.event.type === "plan.update") this.threads.onProgress(agentId, stored.sessionId);
     const news = turnNews(stored);
     if (news) this.notices.onEvent(agentId, news);
@@ -7278,8 +7199,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /**
    * A harness that is set to ask does so before it uses one of Catervas's own
    * tools that change nothing outside Catervas, such as report_goal, give_file,
-   * ask_in_chat and the Design System's tools. The email tool is one too: Catervas asks the person about each email
-   * itself, so the harness's question would be a second one for the same thing. Catervas answers yes itself, as it does for a job's
+   * ask_in_chat and the Design System's tools. Catervas answers yes itself, as it does for a job's
    * finish_step, or each would wait on Waiting on you for the person. A harness
    * that does not give a tool's own name gets no such answer, and the person is
    * asked, which is the safe side to err on.
@@ -7298,7 +7218,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // Only the tool's own name counts, which the harness gives apart from the words it shows.
     // The words shown are no proof: for a shell command they are the command itself, so a
     // command that merely contained the tool's name would otherwise be allowed without the person.
-    const own = isGoalToolName(event.toolName) || isGiveFileToolName(event.toolName) || isAskInChatToolName(event.toolName) || isDesignSystemToolName(event.toolName) || isThreadToolName(event.toolName) || isMailToolName(event.toolName);
+    const own = isGoalToolName(event.toolName) || isGiveFileToolName(event.toolName) || isAskInChatToolName(event.toolName) || isDesignSystemToolName(event.toolName) || isThreadToolName(event.toolName);
     if (!own && !this.artifactCallForDesignSystem(agentId, event.toolName, event.toolCallId, event.input)) return null;
     // Such a tool changes no file and runs no command, so a request of such a kind is not one.
     if (event.toolKind !== undefined && ["execute", "edit", "delete", "move"].includes(event.toolKind)) return null;
@@ -7414,7 +7334,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // waiting for the answer, and starts the agent again when it comes.
       if (permission.id.startsWith(JOB_QUESTION)) continue;
       // The drafts of a chat outlive the agent too: the person sends them without it.
-      if (permission.review === "drafts") continue;
       this.append(agentId, permission.sessionId, {
         type: "permission.resolved",
         id: permission.id,

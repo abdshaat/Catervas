@@ -16,7 +16,7 @@ export default defineConfig({
   },
   test: {
     // The walk starts a daemon of its own, as the daemon's tests do, and nothing of it may reach the internet.
-    env: { CATERVAS_UPDATE_CHECK: "off", CATERVAS_KEYCHAIN: "off", CATERVAS_SIGN_IN_RELAY: "off", CATERVAS_CALL_LIMITS: "off" },
+    env: { CATERVAS_UPDATE_CHECK: "off", CATERVAS_KEYCHAIN: "off", CATERVAS_SIGN_IN_RELAY: "off" },
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },

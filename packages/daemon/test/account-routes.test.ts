@@ -34,7 +34,7 @@ async function signIn(email = "sam@example.com") {
 
 describe("Catervas account in Settings", () => {
   it("says that this computer has no account, to the person at this computer only", async () => {
-    expect(await view()).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: accounts.origin, problem: null });
+    expect(await view()).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, page: accounts.origin, problem: null });
     const stranger = await fetch(`${client.daemon.url}/api/account`);
     expect(stranger.status).toBe(401);
   });
@@ -81,14 +81,12 @@ describe("Catervas account in Settings", () => {
 
   it("asks the account service again on request, and learns an invitation", async () => {
     await fetch((await signIn()).back);
-    accounts.testers.add("sam@example.com");
-    expect(await client.call<AccountView>("POST", "/api/account/refresh")).toMatchObject({ linked: true, tester: true });
-    accounts.testers.clear();
+    expect(await client.call<AccountView>("POST", "/api/account/refresh")).toMatchObject({ linked: true });
   });
 
   it("signs out: the account service forgets this computer, and so does Catervas", async () => {
     await fetch((await signIn()).back);
-    expect(await client.call<AccountView>("POST", "/api/account/sign-out")).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: accounts.origin, problem: null });
+    expect(await client.call<AccountView>("POST", "/api/account/sign-out")).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, page: accounts.origin, problem: null });
     expect(accounts.computers.size).toBe(0);
   });
 });

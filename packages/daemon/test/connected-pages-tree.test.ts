@@ -234,7 +234,7 @@ describe("the agents' tools, as the requirements name them", () => {
     expect((await mcp.call("create_board_card", {})).error).toContain("add_request");
     expect((await mcp.call("read_page_connections", { page: "Board" })).error).toContain("search_pages or list_items");
     expect((await mcp.call("add_slide", {})).error).toMatch(/pptx skill.*give_file/);
-    expect((await mcp.call("write_email", {})).error).toContain("do not read, write or send email");
+    expect((await mcp.call("write_email", {})).error).toContain("no email connection of its own");
     expect((await mcp.call("add_page", {})).error).toMatch(/To make a page, use create_page\./);
     expect((await mcp.call("change_page", {})).error).toMatch(/To change a page, use edit_page or write_page/);
     expect((await mcp.call("delete_page", {})).error).toMatch(/To delete a page, use delete_item: the page goes to the Deleted list, and undelete_page brings it back\./);

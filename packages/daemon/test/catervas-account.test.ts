@@ -45,15 +45,15 @@ async function link(email = "sam@example.com", from = account) {
 
 describe("a copy of Catervas with no account", () => {
   it("says so, without a call to the account service", () => {
-    expect(account.view()).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: accounts.origin, problem: null });
+    expect(account.view()).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, page: accounts.origin, problem: null });
     expect(account.proof("GET", `${accounts.origin}/me`)).toBeNull();
     expect(accounts.requests).toEqual([]);
   });
 
-  it("asks nothing of the account service when asked to refresh, to sign out or to end a connection", async () => {
+  it("asks nothing of the account service when asked to refresh, to sign out or to name its key", async () => {
     await account.refresh();
     await account.signOut();
-    await account.endConnection("con_1");
+    expect(await account.publishChannel("key")).toBe(false);
     expect(accounts.requests).toEqual([]);
   });
 
@@ -83,7 +83,7 @@ describe("linking this computer", () => {
 
   it("collects the link with the one-time secret and a proof by its key, and knows its account from then on", async () => {
     const view = await link();
-    expect(view).toEqual({ offered: true, linked: true, email: "sam@example.com", name: null, computer: "Sam's laptop", tester: false, page: accounts.origin, problem: null });
+    expect(view).toEqual({ offered: true, linked: true, email: "sam@example.com", name: null, computer: "Sam's laptop", page: accounts.origin, problem: null });
     expect(accounts.requests).toEqual([{ method: "POST", path: "/link/collect", computer: INSTALLATION }]);
     expect(accounts.computers.size).toBe(1);
     // A second object with the same vault, as after a restart, is linked without a call.
@@ -143,9 +143,8 @@ describe("a linked computer", () => {
     await link();
     const view = await account.refresh();
     expect(view).toMatchObject({ linked: true, email: "sam@example.com", problem: null });
-    await account.endConnection("con_1");
-    expect(accounts.ended).toEqual(["con_1"]);
-    expect(accounts.requests.slice(1).map((each) => `${each.method} ${each.path}`)).toEqual(["GET /me", "POST /connections/con_1/end"]);
+    expect(await account.publishChannel("key")).toBe(true);
+    expect(accounts.requests.slice(1).map((each) => `${each.method} ${each.path}`)).toEqual(["GET /me", "POST /channel-key"]);
   });
 
   it("makes a proof for the very request it is for: another address, method or body is another proof", async () => {
@@ -156,24 +155,17 @@ describe("a linked computer", () => {
     expect(one.iss).toBe([...accounts.computers.keys()][0]);
     expect(claims(account.proof("POST", "https://auth.catervas.example/renew", '{"a":2}')).bh).not.toBe(one.bh);
     // A GET's hash is of its query, with the proof left out and the rest sorted by name.
-    const a = claims(account.proof("GET", "https://auth.catervas.example/start?scope=Mail.Read&provider=microsoft-mail"));
-    const b = claims(account.proof("GET", "https://auth.catervas.example/start?provider=microsoft-mail&scope=Mail.Read&proof=old"));
+    const a = claims(account.proof("GET", "https://auth.catervas.example/start?b=2&a=1"));
+    const b = claims(account.proof("GET", "https://auth.catervas.example/start?a=1&b=2&proof=old"));
     expect(a.bh).toBe(b.bh);
     expect(a.htu).toBe("https://auth.catervas.example/start");
-  });
-
-  it("learns that the owner invited its account", async () => {
-    await link();
-    accounts.testers.add("sam@example.com");
-    expect((await account.refresh()).tester).toBe(true);
-    expect(new CatervasAccount(vault, accounts.origin, INSTALLATION).view().tester).toBe(true);
   });
 
   it("forgets its link when the person removed this computer on the account page, and says so once", async () => {
     await link();
     accounts.remove([...accounts.computers.keys()][0]!);
     const view = await account.refresh();
-    expect(view).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: accounts.origin, problem: "This computer is no longer linked to your Catervas account. Sign in again." });
+    expect(view).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, page: accounts.origin, problem: "This computer is no longer linked to your Catervas account. Sign in again." });
     expect(vault.names()).toEqual([]);
     const before = accounts.requests.length;
     await account.refresh();
@@ -201,7 +193,7 @@ describe("a linked computer", () => {
   it("signs out: tells the account service, forgets the key, and is silent from then on", async () => {
     await link();
     const view = await account.signOut();
-    expect(view).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, tester: false, page: accounts.origin, problem: null });
+    expect(view).toEqual({ offered: true, linked: false, email: null, name: null, computer: null, page: accounts.origin, problem: null });
     expect(accounts.computers.size).toBe(0);
     expect(vault.names()).toEqual([]);
     const before = accounts.requests.length;

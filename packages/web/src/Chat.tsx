@@ -1,6 +1,5 @@
 import { AutomaticNotice } from "./AutomaticMessages";
-import { MailApproval } from "./MailApproval";
-import { MailDrafts } from "./MailDrafts";
+import { mailHistoryLine } from "./mailHistory";
 import { conversationNote } from "./agentWords";
 import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
@@ -167,7 +166,7 @@ export function Chat({
   };
   const dropping = overChat > 0 && canAttach;
   const waitingForAnswer = transcript.items.some(
-    (item) => item.kind === "permission" && item.choice === undefined && item.review !== "drafts",
+    (item) => item.kind === "permission" && item.choice === undefined && item.review === undefined,
   );
   // A conversation is read a few turns at a time: the latest when it is
   // opened, and earlier ones only when the reader goes up in it.
@@ -734,8 +733,7 @@ function ItemRow({ item, agent, sessionId, shared = false, youId = null, asker }
     case "tool":
       return <Tool item={item} agent={agent} sessionId={sessionId} />;
     case "permission":
-      if (item.review === "drafts") return <MailDrafts item={item} agent={agent} sessionId={sessionId} />;
-      if (item.review === "email") return <MailApproval item={item} agent={agent} sessionId={sessionId} />;
+      if (item.review) return <MailHistory item={{ ...item, review: item.review }} agentName={agent.name} />;
       return <Permission item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} asker={asker} />;
     case "plan":
       return (
@@ -872,6 +870,18 @@ function Tool({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "too
         </div>
       )}
     </details>
+  );
+}
+
+/** What came of a question of Personal email, in a chat from before it left Catervas. */
+function MailHistory({ item, agentName }: { item: Parameters<typeof mailHistoryLine>[0]; agentName: string }) {
+  const line = mailHistoryLine(item, agentName);
+  if (!line) return null;
+  return (
+    <p className="flex items-center gap-1.5 text-[13px] text-ink-2">
+      {line.done ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}
+      <span className="min-w-0 [overflow-wrap:anywhere]">{line.words}</span>
+    </p>
   );
 }
 
