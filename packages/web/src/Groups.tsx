@@ -343,7 +343,7 @@ function Workspace({
                 .filter((card) => !hiddenCards.includes(card))
                 .map((card) => (
                   <div key={card} className="grid min-w-0">
-                    {card === "waiting" && <WaitingCard members={members} />}
+                    {card === "waiting" && <WaitingCard members={members} groupId={group.id} />}
                     {card === "pinned" && <PinnedCard group={group} />}
                     {card === "agents" && (
                 <Panel

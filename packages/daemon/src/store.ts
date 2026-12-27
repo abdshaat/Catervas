@@ -31,9 +31,11 @@ export interface HarnessAccount {
  * Who cut an agent or one of its turns short. The person did it on purpose, so
  * what they stopped stays stopped until they say otherwise. Catervas does it only as
  * a side effect of something else, such as a restart, so it owes the agent a
- * new start and the task a message to carry on.
+ * new start and the task a message to carry on. "closing" is Catervas closed by
+ * the person with work still going on: the agent stays stopped, and each of its
+ * threads waits until the person says to go on.
  */
-export type InterruptSource = "person" | "catervas";
+export type InterruptSource = "person" | "catervas" | "closing";
 
 /** A turn that was cut short, and what the agent is to be told if Catervas owes it a message. */
 export interface InterruptedTurn {
@@ -54,7 +56,9 @@ export interface AgentRecord {
   /** When a person last picked the agent's mode, or null if nobody has. */
   modeChosenAt: number | null;
   /** Who last stopped the agent, until it next starts; null if nobody has since. */
-  stoppedBy: InterruptSource | null;
+  stoppedBy: "person" | "catervas" | null;
+  /** True when it was stopped because the person closed Catervas, for which `stoppedBy` is "person". */
+  stoppedByClosing?: boolean;
   /** The start (see `epoch`) that was given the tool a job's run reports through, or null if none was. */
   jobsEpoch: number | null;
   createdAt: number;
@@ -2296,6 +2300,8 @@ export interface JobRunProgress {
    * container for each conversation. That message is then sent with the run's opening words, as a new one is.
    */
   firstWaits?: boolean;
+  /** True when the run ended because the agent ended its reply twice without reporting the step. */
+  noReport?: boolean;
   /** A message of the run that could not go yet, because other threads used the computer's memory. It is sent as it is. */
   unsent?: string;
   /** While the run waits for its agent's usage limit to end: when that is, by the model maker's words. */

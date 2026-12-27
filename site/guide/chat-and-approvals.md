@@ -401,7 +401,7 @@ A reboot of your computer does stop the agents. When Catervas starts again, it s
 
 This rule also covers a conversation whose reply ended while the agent still waited for something that it started. Examples are a command that still ran in the background, or a time that the agent set to look again. A restart stops that command or that wait, so Catervas tells the agent what stopped. Then the agent checks what is already done. It does the work again if it is still necessary, and then it continues.
 
-The rule is about who caused the interruption. What you stopped stays stopped. Catervas does not start an agent that you stopped, or continue a reply that you stopped, until you say so. What Catervas interrupted, Catervas starts again by itself.
+The rule is about who caused the interruption. What you stopped stays stopped. Catervas does not start an agent that you stopped, or continue a reply that you stopped, until you say so. What Catervas interrupted, Catervas starts again by itself. If you close Catervas with `scripts/stop.sh` or **Quit Catervas** while an agent works, the agent stays stopped, and [its thread waits for you](/guide/threads#work-that-a-restart-stopped) with a **Go on** button.
 
 Know these three things:
 

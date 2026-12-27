@@ -53,7 +53,8 @@ export type ThreadReason = "needs-you" | "working" | "merge" | "idle";
 
 export type ThreadState =
   | { settled: true }
-  | { settled: false; reason: ThreadReason; detail: string | null };
+  /** `goOn`: a restart cut the thread's work short, and the person can press Go on to let the agent continue. */
+  | { settled: false; reason: ThreadReason; detail: string | null; goOn?: true };
 
 /** What the state of a thread is made from. */
 export interface ThreadFacts {
@@ -64,6 +65,8 @@ export interface ThreadFacts {
   asking: boolean;
   /** A reply goes on in the thread. */
   busy: boolean;
+  /** Work of the thread broke off when Catervas was closed, and nothing took it up again since. */
+  stoppedByRestart?: boolean;
   /** The reply ended but waits on something it started, such as a command or a helper in the background. */
   waitsOnStarted: boolean;
   /** A helper agent (a sub-thread) of this thread still works. */
@@ -97,6 +100,7 @@ export function requestIsOpen(request: ThreadRequest): boolean {
 /** The state of a thread, from its facts. */
 export function threadState(facts: ThreadFacts): ThreadState {
   if (facts.asking) return { settled: false, reason: "needs-you", detail: null };
+  if (facts.stoppedByRestart && !facts.busy) return { settled: false, reason: "needs-you", detail: "Stopped by a restart.", goOn: true };
   for (const request of facts.requests) {
     const closed = closedWithoutMerge(request);
     if (closed) return { settled: false, reason: "needs-you", detail: `PR ${closed.number} was closed without a merge.` };

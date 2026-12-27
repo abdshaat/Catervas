@@ -406,6 +406,8 @@ describe("an agent reporting its steps", () => {
     const run = await waitRun(job, ended);
     expect(run.state).toBe("stopped");
     expect(run.reason).toContain("ended its reply twice without reporting");
+    // The Schedule asks the person to look at such a run, and tells it apart from one that the person stopped.
+    expect((await listed(job)).recentRuns.at(-1)).toMatchObject({ state: "stopped", noReport: true });
     const events = await client.events(job.agent.id);
     expect(events.some((stored) => stored.sessionId === run.sessionIds[0] && stored.event.type === "error" && stored.event.message.includes("was stopped"))).toBe(true);
     // The step after it was never sent.
@@ -705,6 +707,7 @@ describe("stopping a run", () => {
     await client.call("POST", `/api/job-runs/${going.id}/stop`);
     const run = await waitRun(job, ended);
     expect(run).toMatchObject({ state: "stopped", reason: "You stopped it." });
+    expect((await listed(job)).recentRuns.at(-1)).not.toHaveProperty("noReport");
     // Catervas wrote a line of its own into the history while the agent was still replying. The
     // end of the agent's reply must still be kept: it is not given the number that line took.
     // Which of the two comes first depends on timing: when Catervas is busy at the moment of
