@@ -898,7 +898,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.threadPullRequests = new ThreadPullRequests(this.store, this.threads, {
       agents: () => this.store.listAgents().flatMap((record) => (record.spec.group ? [{ agentId: record.spec.id, groupId: record.spec.group.groupId }] : [])),
       account: (groupId) => {
-        const spec = this.store.listGroups().find((group) => group.spec.id === groupId)?.spec;
+        const spec = this.store.getGroup(groupId)?.spec;
         if (!spec?.github) return null;
         const { accountId } = spec.github;
         const login = this.github.accounts().find((account) => account.id === accountId)?.login;
@@ -2356,7 +2356,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** An agent and its workspace as the person calls them. */
   private asKnown(spec: AgentSpec): { id: string; agent: string; workspace: string | null } {
-    return { id: spec.id, agent: spec.name, workspace: spec.group ? (this.store.listGroups().find((each) => each.spec.id === spec.group?.groupId)?.spec.name ?? null) : null };
+    return { id: spec.id, agent: spec.name, workspace: spec.group ? (this.store.getGroup(spec.group.groupId)?.spec.name ?? null) : null };
   }
 
   /** The same for a call that needs it, with the reason when it does not. Answers the agent's id. */

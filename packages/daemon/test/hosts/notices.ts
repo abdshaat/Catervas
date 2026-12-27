@@ -57,6 +57,7 @@ function place(store: Store, reopen: () => Store): Place {
       groups: () => [t.group],
       agent: (agentId): AgentRecord | null => t.store.getAgent(agentId),
       members: () => [bo],
+      agents: () => [bo],
       start: async () => undefined,
       settled: async () => undefined,
       unsettled: () => false,

@@ -484,7 +484,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
   });
   // How many tokens each thread draws. A thread is read again when a reply told its cost, which Claude Code does at its end.
   const usage = new Usage(home, store, {
-    agents: () => manager.list().map((agent) => ({ id: agent.id, name: agent.name, programId: agent.harness.id, program: getAdapter(agent.harness.id)?.displayName ?? agent.harness.id })),
+    agents: () => store.listAgents().map(({ spec }) => ({ id: spec.id, name: spec.name, programId: spec.harness.id, program: getAdapter(spec.harness.id)?.displayName ?? spec.harness.id })),
     sessions: (agentId) => manager.usageSessions(agentId),
     settled: (agentId, sessionId) => manager.threadSettled(agentId, sessionId),
   });

@@ -236,7 +236,7 @@ export class WorkspaceFiles {
     height: number | null,
     addedBy: string | null,
   ): Promise<WorkspaceFileSummary> {
-    if (!this.store.listGroups().some((group) => group.spec.id === groupId)) {
+    if (!this.store.getGroup(groupId)) {
       throw new CatervasError(404, `There is no workspace with the id "${groupId}".`);
     }
     const verdict = await this.sockets.limits.check({ kind: "file.add", groupId, bytes: bytes.length });
