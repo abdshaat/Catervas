@@ -10,7 +10,6 @@ import { removeFolder } from "../src/remove-folder.js";
 
 let home: string;
 const at = (...names: string[]) => path.join(home, ...names);
-const before = process.env.PATH;
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-remove-"));
@@ -18,16 +17,8 @@ beforeEach(() => {
   for (const name of ["one", "workspace/two", "workspace/deep/er/three", "workspace/-rf"]) fs.writeFileSync(at("agent", name), "x");
 });
 afterEach(() => {
-  process.env.PATH = before;
   fs.rmSync(home, { recursive: true, force: true });
 });
-
-/** Another `rm` for Catervas to find. */
-function standIn(script: string): void {
-  fs.mkdirSync(at("bin"));
-  fs.writeFileSync(at("bin", "rm"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-  process.env.PATH = `${at("bin")}:${before}`;
-}
 
 describe("the removal of a folder", () => {
   it("removes everything in it, and nothing that a link in it leads to", async () => {
@@ -40,24 +31,21 @@ describe("the removal of a folder", () => {
   });
 
   it("lets Catervas do other work meanwhile", async () => {
-    standIn(`while [ ! -e "${at("go")}" ]; do sleep 0.01; done; exec /bin/rm "$@"`);
+    let worked = false;
+    setImmediate(() => (worked = true));
+    await removeFolder(at("agent"));
+    expect(worked).toBe(true);
+    expect(fs.existsSync(at("agent"))).toBe(false);
+  });
+
+  it("removes what comes into the folder before the end", async () => {
     const removed = removeFolder(at("agent"));
-    // Only a Catervas that does not stand still can write this file.
-    setTimeout(() => fs.writeFileSync(at("go"), ""), 50);
+    const late = setInterval(() => {
+      fs.mkdirSync(at("agent", "late"), { recursive: true });
+      fs.writeFileSync(at("agent", "late", "file"), "x");
+    }, 0);
     await removed;
-    expect(fs.existsSync(at("go"))).toBe(true);
-    expect(fs.existsSync(at("agent"))).toBe(false);
-  });
-
-  it("removes what the program left", async () => {
-    standIn(`/bin/rm "$3/one"; exit 1`);
-    await removeFolder(at("agent"));
-    expect(fs.existsSync(at("agent"))).toBe(false);
-  });
-
-  it("removes the folder by itself where there is no such program", async () => {
-    process.env.PATH = at("nowhere");
-    await removeFolder(at("agent"));
+    clearInterval(late);
     expect(fs.existsSync(at("agent"))).toBe(false);
   });
 
