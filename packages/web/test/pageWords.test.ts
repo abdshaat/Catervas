@@ -79,7 +79,8 @@ describe("the words a person reads every day", () => {
     for (const file of [...sources(SRC), ...written]) {
       let code = fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
       for (const allowed of DISK) code = code.replaceAll(allowed, "");
-      for (const match of code.matchAll(/project folders?|"Folder"|and the folder"|its own folders|their folders|pages, board|pages and board|board and files|the board, jobs|accounts and board|Read the board of/gi)) {
+      const bad = [/project folders?|and the folder"|its own folders|their folders|pages, board|pages and board|board and files|the board, jobs|accounts and board|Read the board of/gi, /"Folder"/g];
+      for (const match of bad.flatMap((each) => [...code.matchAll(each)])) {
         said.push(`${path.basename(file)}: ${match[0]}`);
       }
     }

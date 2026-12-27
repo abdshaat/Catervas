@@ -74,7 +74,7 @@ export async function saveAttachments(workspace: string, files: AttachmentFile[]
     try {
       await inAgentFolder(workspace, path.join(ATTACHMENTS_FOLDER, folder), (at) => fs.promises.copyFile(file.path, at(name), fs.constants.COPYFILE_EXCL));
     } catch (error) {
-      if (error instanceof UnsafePlace) throw new CatervasError(400, "The agent's attachments folder leads outside its project files, so nothing was saved.");
+      if (error instanceof UnsafePlace) throw new CatervasError(400, "The agent's attachments folder leads outside its project folder, so nothing was saved.");
       diskFull(error);
     }
     saved.push({ name: file.name, relative: path.posix.join(ATTACHMENTS_FOLDER, folder, name), bytes: file.bytes });

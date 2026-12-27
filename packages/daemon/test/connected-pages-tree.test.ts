@@ -172,8 +172,8 @@ describe("pages inside pages, through the agents' tools", () => {
 
     expect(await mcp.call("move_page", { page: b.id })).toMatchObject({ inside: null, path: "Beta" });
     expect(await markdownOf(other.id)).toBe("");
-    // move_item left Catervas with folders, and an agent that still reaches for it is sent to move_page.
-    expect((await mcp.call("move_item", { item: b.id, folder: "" })).error).toMatch(/move_page/);
+    // move_item left Catervas with folders, and nothing of it stays: it is an unknown tool.
+    expect((await mcp.call("move_item", { item: b.id, folder: "" })).error).toBe('There is no tool named "move_item".');
   });
 
   it("files, moves and removes inner pages without a new version of the parent or a change to its revision", async () => {
