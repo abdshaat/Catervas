@@ -13,7 +13,7 @@ const repo = (full_name: string, more: Partial<Repo> = {}): Repo => ({ full_name
 const some = (owner: string, count: number) => Array.from({ length: count }, (_, at) => repo(`${owner}/project-${at}`));
 
 /** A GitHub that answers what is asked together in one round, and counts the rounds. */
-function standIn(reachable: Repo[], installations: Repo[][], options: { link?: boolean; fail?: (path: string, page: number) => number | null } = {}) {
+function standIn(reachable: Repo[], installations: Repo[][], options: { link?: boolean; last?: number; silent?: string; fail?: (path: string, page: number) => number | null } = {}) {
   const seen = { rounds: 0, together: 0, most: 0, paths: [] as string[] };
   let waiting: (() => void)[] = [];
   const answer = (address: string): Response => {
@@ -23,7 +23,7 @@ function standIn(reachable: Repo[], installations: Repo[][], options: { link?: b
     if (failed) return Response.json({ message: "Server Error" }, { status: failed });
     const part = <T>(all: T[]) => all.slice((page - 1) * 100, page * 100);
     if (url.pathname === "/user/repos") {
-      const last = Math.ceil(reachable.length / 100);
+      const last = options.last ?? Math.ceil(reachable.length / 100);
       const link = page < last ? { link: `<https://api.test/user/repos?per_page=100&sort=pushed&page=${page + 1}>; rel="next", <https://api.test/user/repos?per_page=100&sort=pushed&page=${last}>; rel="last"` } : undefined;
       return Response.json(part(reachable), { headers: options.link === false ? undefined : link });
     }
@@ -36,10 +36,11 @@ function standIn(reachable: Repo[], installations: Repo[][], options: { link?: b
     const single = [...installations.flat(), ...reachable].find((each) => url.pathname === `/repos/${each.full_name}`);
     return single ? Response.json({ ...single, permissions: { push: false } }) : Response.json({ message: "Not Found" }, { status: 404 });
   };
-  const fetch = (async (address: string) => {
+  const fetch = (async (address: string, init: { headers: Record<string, string> }) => {
     seen.paths.push(address.replace("https://api.test", ""));
     seen.together += 1;
     seen.most = Math.max(seen.most, seen.together);
+    if (address.includes("/repositories") && init.headers.authorization === `Bearer ${options.silent}`) await new Promise(() => {});
     await new Promise<void>((go) => {
       if (waiting.push(go) > 1) return;
       setTimeout(() => {
@@ -50,14 +51,14 @@ function standIn(reachable: Repo[], installations: Repo[][], options: { link?: b
     seen.together -= 1;
     return answer(address);
   }) as unknown as typeof globalThis.fetch;
-  const secrets = new Map([["account/acc_1/token", "ghu_made-up"], ["account/acc_1/app", APP]]);
-  const account = { id: "acc_1", login: "maya", name: "Maya", email: "maya@example.com" };
+  const secrets = new Map([["account/acc_1/token", "ghu_made-up"], ["account/acc_1/app", APP], ["account/acc_2/token", "ghu_silent"], ["account/acc_2/app", APP]]);
+  const accounts = ["acc_1", "acc_2"].map((id) => ({ id, login: `maya-${id}`, name: "Maya", email: "maya@example.com" }));
   const github = new GitHub(
     { clientId: APP, webUrl: "https://web.test", apiUrl: "https://api.test", fetch },
-    { listAccounts: () => [account], getAccount: () => account } as never,
+    { listAccounts: () => accounts, getAccount: (id: string) => accounts.find((each) => each.id === id) } as never,
     { get: (key: string) => secrets.get(key) } as never,
   );
-  return { github, seen };
+  return { github, seen, remove: () => accounts.splice(0) };
 }
 
 describe("the repositories of a person with many clients", () => {
@@ -73,7 +74,7 @@ describe("the repositories of a person with many clients", () => {
     expect(seen.paths).toHaveLength(22);
     expect(new Set(seen.paths).size).toBe(22);
     expect(seen.rounds).toBeLessThanOrEqual(5);
-    // GitHub allows an account 100 questions at the same moment.
+    // GitHub allows an account 100 questions at the same moment, and prefers few.
     expect(seen.most).toBeLessThanOrEqual(20);
   });
 
@@ -82,6 +83,35 @@ describe("the repositories of a person with many clients", () => {
     const granted = await github.grantedRepositories("acc_1");
     expect(granted!.map((each) => each.fullName)).toEqual(clients.flat().map((each) => each.full_name));
     expect(seen.rounds).toBeLessThanOrEqual(5);
+  });
+
+  it("asks GitHub once for what several ask at the same moment, and again for the next one", async () => {
+    const { github, seen } = standIn(reachable, clients);
+    // The dashboard asks for both when the person comes back to its window, here three times.
+    await Promise.all([1, 2, 3].flatMap(() => [github.repositories("acc_1"), github.grantedRepositories("acc_1")]));
+    expect(new Set(seen.paths).size).toBe(seen.paths.length);
+    await github.grantedRepositories("acc_1");
+    expect(seen.paths.filter((each) => each.startsWith("/user/installations?"))).toHaveLength(2);
+  });
+
+  it("does not let one account wait for the lists of another that never come", async () => {
+    const { github, seen } = standIn(reachable, clients.concat(clients), { silent: "ghu_silent" });
+    void github.grantedRepositories("acc_2").catch(() => {});
+    await new Promise((done) => setTimeout(done, 40));
+    expect(await github.grantedRepositories("acc_1")).toHaveLength(2 * reachable.length);
+    expect(seen.together).toBe(10);
+  });
+
+  it("reads on when the last page that GitHub names is full", async () => {
+    const { github } = standIn(reachable, clients, { last: 3 });
+    expect((await github.repositories("acc_1")).map((each) => each.fullName)).toEqual(reachable.map((each) => each.full_name));
+  });
+
+  it("gives no list of an account that the person removed meanwhile", async () => {
+    const { github, remove } = standIn(reachable, clients);
+    const asked = github.repositories("acc_1");
+    remove();
+    await expect(asked).rejects.toThrow();
   });
 
   it("reads on page by page when GitHub does not say how many there are", async () => {
@@ -126,7 +156,7 @@ describe("the repositories of a person with many clients", () => {
     await expect(many.github.repositories("acc_1")).rejects.toThrow("for Catervas");
     await new Promise((done) => setTimeout(done, 60));
     // The list of what the person reaches, the installations, and the ones asked at the moment of the failure.
-    expect(many.seen.paths.length).toBeLessThanOrEqual(7 + 1 + 20);
+    expect(many.seen.paths.length).toBeLessThanOrEqual(7 + 1 + 10);
     broken = false;
     expect(await many.github.grantedRepositories("acc_1")).toHaveLength(3 * reachable.length);
     expect(seen.together).toBe(0);
