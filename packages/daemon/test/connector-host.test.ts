@@ -309,6 +309,218 @@ describe("what the connectors offered before the agent started again", () => {
     await until(() => starts().length === 6);
   });
 
+  /** The connector as it is now, with other tools than before the agent started. */
+  const other = (code: string) => code.replace('name: "note"', 'name: "write"');
+  const go = () => fs.writeFileSync(path.join(home, "starts.go"), "");
+  /** A thread as an agent program has it: it reads the tools again each time it is told that they changed. */
+  const follows = async (thread: Connection): Promise<() => string[]> => {
+    let last = await thread.tools();
+    void (async () => {
+      for (;;) {
+        await thread.hears("notifications/tools/list_changed");
+        last = await thread.tools();
+      }
+    })().catch(() => undefined);
+    return () => last;
+  };
+  const all = async (threads: Array<() => string[]>, tools: string[]) => until(() => threads.every((each) => String(each()) === String(tools)));
+
+  it("tells the other threads too when one of them called the connector before it was asked again", async () => {
+    // "slow" is asked first, so "notes" waits for its turn.
+    const two = async (code: string) => {
+      host.close();
+      fs.writeFileSync(path.join(home, "program.cjs"), code);
+      const env = { STARTS: path.join(home, "starts") };
+      host = new ConnectorHost({
+        env: { PATH: process.env.PATH! }, cwd: home, logFile: path.join(home, "connectors.log"), memory: memory(), times: { unusedMs: 3_000, stopMs: 100 },
+        programs: () => ["slow", "notes"].map((name) => ({ name, command: process.execPath, args: [path.join(home, "npx.cjs")], env: { ...env, NAME: name } })),
+      });
+      await host.listen();
+      const both = host.programs([]) as Array<typeof served>;
+      served = both[0]!;
+      await (await new Connection("one").open()).tools();
+      served = both[1]!;
+    };
+    await two(PROGRAM);
+    await (await new Connection("one").open()).tools();
+    await until(() => Object.keys(JSON.parse(fs.readFileSync(memory(), "utf8")).connectors).length === 2);
+    await two(other(PROGRAM).replace('if (method === "initialize")', HELD.replace('if (method === "initialize")', 'if (method === "initialize" && process.env.NAME === "slow")')));
+    const [a, b, c] = [await new Connection("a").open(), await new Connection("b").open(), await new Connection("c").open()];
+    const views = [await follows(a), await follows(b), await follows(c)];
+    expect(await b.call("note")).toBe(" call 1");
+    go();
+    await all(views, ["write"]);
+  });
+
+  it("asks a connector that says at its start that its tools changed, for all threads and for the next start", async () => {
+    const early = 'if (method === "initialize") send({ method: "notifications/tools/list_changed" });\n  if (method === "initialize")';
+    const late = 'if (method === "tools/list" && !globalThis.said) { globalThis.said = true; send({ id, result: { tools: [] } }); return setTimeout(() => send({ method: "notifications/tools/list_changed" }), 100); }\n  if (method === "initialize")';
+    for (const says of [early, late]) {
+      release((code) => code);
+      fs.rmSync(memory(), { force: true });
+      fs.rmSync(path.join(home, "starts"), { force: true });
+      await learned();
+      release((code) => other(code).replace('if (method === "initialize")', says));
+      await again();
+      const views = [await follows(await new Connection("a").open()), await follows(await new Connection("b").open())];
+      await all(views, ["write"]);
+      expect(await (await new Connection("late").open()).tools()).toEqual(["write"]);
+      expect(fs.readFileSync(memory(), "utf8")).toContain('"write"');
+      expect(starts()).toHaveLength(2);
+    }
+  });
+
+  it("asks also when the first thread closes, or opens its connection again, before the connector answered", async () => {
+    for (const next of ["closes", "opens again"]) {
+      release((code) => code);
+      fs.rmSync(memory(), { force: true });
+      fs.rmSync(path.join(home, "starts.go"), { force: true });
+      await learned();
+      release((code) => other(hold(code)));
+      await again();
+      await new Connection("one").open();
+      const views = [await follows(await new Connection("two").open())];
+      await until(() => host.running() === 1);
+      if (next === "closes") host.endConversation("one");
+      else views.push(await follows(await new Connection("one").open()));
+      go();
+      await all(views, ["write"]);
+    }
+  });
+
+  it("asks again when the thread closes that called the connector before it answered", async () => {
+    await learned();
+    release((code) => other(hold(code)));
+    await again();
+    const one = await new Connection("one").open();
+    const view = await follows(await new Connection("two").open());
+    const called = one.ask("tools/call", { name: "note", arguments: {} }).catch(() => undefined);
+    await until(() => host.holds("one"));
+    host.endConversation("one");
+    await called;
+    go();
+    await all([view], ["write"]);
+  });
+
+  it("answers a call to a connector that says nothing any more when it starts", async () => {
+    await learned();
+    release((code) => code.replace('if (method === "initialize")', 'if (method === "initialize") return;\n  if (method === "initialize")'));
+    await again();
+    const one = await new Connection("one").open();
+    const answer = (await one.ask("tools/call", { name: "note", arguments: {} })).result;
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0].text).toMatch(/notes did not answer/);
+  });
+
+  it("asks the connector first when it had no tools before, because an open thread would never ask for them", async () => {
+    release((code) => code.replace("capabilities: { tools: {} }", "capabilities: {}"));
+    await again();
+    await new Connection("one").open();
+    release(other);
+    await again();
+    const answer = await new Connection("two").ask("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+    expect(answer.result.capabilities.tools).toBeDefined();
+  });
+
+  it("tells an open thread of prompts too, when the connector had none before", async () => {
+    await learned();
+    release((code) => hold(code).replaceAll("capabilities: { tools: {} }", "capabilities: { tools: {}, prompts: {} }").replace('if (method === "tools/list")', 'if (method === "prompts/list") return send({ id, result: { prompts: [{ name: "plan" }] } });\n  if (method === "tools/list")'));
+    await again();
+    const one = new Connection("one");
+    const greeting = (await one.ask("initialize", { protocolVersion: "2025-06-18", capabilities: {} })).result;
+    expect(greeting.capabilities.prompts).toEqual({ listChanged: true });
+    expect((await one.ask("prompts/list")).result).toEqual({ prompts: [] });
+    const heard = one.hears("notifications/prompts/list_changed");
+    go();
+    await heard;
+    expect((await one.ask("prompts/list")).result.prompts).toEqual([{ name: "plan" }]);
+    // Asked now, so the next thread gets the connector's own greeting.
+    const next = await new Connection("two").ask("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+    expect(Object.keys(next.result.capabilities)).toEqual(["tools", "prompts"]);
+  });
+
+  it("tells an open thread also of a list that was promised and not kept", async () => {
+    // It said that its lists changed while it was asked, so the runner of that time kept its greeting alone.
+    const early = 'if (method === "initialize") send({ method: "notifications/tools/list_changed" });\n  if (method === "initialize")';
+    release((code) => code.replaceAll("capabilities: { tools: {} }", "capabilities: { tools: {}, prompts: {} }").replace('if (method === "initialize")', early));
+    await again();
+    await (await new Connection("first").open()).tools();
+    await until(() => fs.existsSync(memory()));
+    release(hold);
+    await again();
+    const one = await new Connection("one").open();
+    // The kept greeting promised prompts, and there are none now. That is an empty list, not an error.
+    const asked = one.ask("prompts/list");
+    await sleep(100);
+    go();
+    expect((await asked).result).toEqual({ prompts: [] });
+    await one.hears("notifications/prompts/list_changed");
+  });
+
+  it("gives an open thread an empty list when the connector does not have that kind any more", async () => {
+    release((code) => code.replaceAll("capabilities: { tools: {} }", "capabilities: { tools: {}, resources: {} }"));
+    await again();
+    await (await new Connection("first").open()).tools();
+    await until(() => fs.existsSync(memory()));
+    release((code) => hold(code).replaceAll("capabilities: { tools: {} }", "capabilities: {}").replace('if (method === "tools/list") return', 'if (method === "nothing") return'));
+    await again();
+    const one = await new Connection("one").open();
+    expect(await one.tools()).toEqual(["note"]);
+    const heard = one.hears("notifications/tools/list_changed");
+    go();
+    await heard;
+    expect(await one.tools()).toEqual([]);
+    expect((await one.ask("resources/list")).result).toEqual({ resources: [] });
+    expect((await one.ask("resources/templates/list")).result).toEqual({ resourceTemplates: [] });
+    // The same when its own program says that something changed.
+    await one.ask("tools/call", { name: "grow", arguments: {} });
+    expect(await one.tools()).toEqual([]);
+  });
+
+  it("starts a connector anew after it answered its first greeting with an error", async () => {
+    await learned();
+    release((code) => code.replace('if (method === "initialize")', 'if (method === "initialize" && !fs.existsSync(process.env.STARTS + ".go")) return send({ id, error: { code: -32000, message: "Sign in first" } });\n  if (method === "initialize")'));
+    await again();
+    const one = await new Connection("one").open();
+    await one.hears("notifications/tools/list_changed");
+    expect((await one.ask("tools/list")).error.message).toMatch(/Sign in first/);
+    expect(host.running()).toBe(0);
+    go();
+    expect(await one.call("note")).toBe(" call 1");
+  });
+
+  it("starts a connector that is broken now one time, however many threads are open, and tells them when it works again", async () => {
+    await learned();
+    release(() => 'require("node:fs").appendFileSync(process.env.STARTS, process.pid + "\\n"); setTimeout(() => process.exit(4), 200);');
+    await again();
+    const threads = await Promise.all(Array.from({ length: 10 }, (_, at) => new Connection(`c${at}`).open()));
+    await Promise.all(threads.map((each) => each.hears("notifications/tools/list_changed")));
+    for (const each of threads) expect((await each.ask("tools/list")).error.message).toMatch(/exit code 4/);
+    expect(starts()).toHaveLength(2);
+    release(other);
+    const heard = threads.map((each) => each.hears("notifications/tools/list_changed"));
+    await new Connection("new").open();
+    await Promise.all(heard);
+    for (const each of threads) expect(await each.tools()).toEqual(["write"]);
+  });
+
+  it("answers what a connector asks while Catervas asks it", async () => {
+    await learned();
+    release((code) => other(code).replace('if (id === undefined) return;', 'if (method === "notifications/initialized") return send({ id: "r", method: "roots/list" });\n  if (id === undefined) return;\n  if (id === "r") { globalThis.roots = true; return; }')
+      .replace('if (method === "tools/list") return', 'if (method === "tools/list") { const wait = () => (globalThis.roots ? send({ id, result: { tools } }) : setTimeout(wait, 10)); return wait(); }\n  if (method === "tools/list") return'));
+    await again();
+    await all([await follows(await new Connection("one").open())], ["write"]);
+  });
+
+  it("forgets a connector that the agent removed, also the last one", async () => {
+    await learned();
+    host.close();
+    host = new ConnectorHost({ env: { PATH: process.env.PATH! }, cwd: home, logFile: path.join(home, "connectors.log"), memory: memory(), programs: () => [] });
+    await host.listen();
+    host.programs([]);
+    expect(JSON.parse(fs.readFileSync(memory(), "utf8")).connectors).toEqual({});
+  });
+
   it("answers a call to a tool that is gone, or to a connector that does not start, as it always did", async () => {
     await learned();
     // The new version knows no tool "note" any more.
@@ -328,7 +540,7 @@ describe("what the connectors offered before the agent started again", () => {
     await learned();
     await again();
     const answer = await new Connection("one").ask("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
-    expect(answer.result.capabilities).toEqual({ tools: { listChanged: true } });
+    expect(answer.result.capabilities.tools).toEqual({ listChanged: true });
   });
 
   it("asks the connector first when the program that its command names was updated in its place", async () => {
@@ -374,6 +586,15 @@ describe("what the connectors offered before the agent started again", () => {
     for (const text of ["", "{", "[]", '{"version":1,"connectors":{"x":null}}', '{"version":2}']) {
       fs.rmSync(memory(), { recursive: true, force: true });
       fs.writeFileSync(memory(), text);
+      await again();
+      expect(await (await new Connection("one").open()).tools()).toEqual(["note"]);
+    }
+    for (const greeting of ["null", "5", "{}", '{"capabilities":{"tools":5}}']) {
+      fs.rmSync(memory(), { force: true });
+      await learned();
+      const kept = JSON.parse(fs.readFileSync(memory(), "utf8"));
+      for (const each of Object.values<any>(kept.connectors)) each.hello["2025-06-18"] = JSON.parse(greeting);
+      fs.writeFileSync(memory(), JSON.stringify(kept));
       await again();
       expect(await (await new Connection("one").open()).tools()).toEqual(["note"]);
     }
