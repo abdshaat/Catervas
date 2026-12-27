@@ -4,7 +4,7 @@ Each agent can have a Slack app of its own, so you can talk to the agent from Sl
 
 ## Connecting an agent to Slack
 
-1. Open the agent, then **Settings**, then **Access**.
+1. Open the agent, then **Customize**, then **Access**.
 2. Find the **Slack** card.
 3. Press **Make the Slack app**. Slack opens its own page, with the app already described.
 4. Choose your Slack workspace.
