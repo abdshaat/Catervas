@@ -494,6 +494,11 @@ function StepRow({ step, number, current }: { step: Step; number: number; curren
         </p>
         {!step.done && step.explain && <p className="mt-0.5 max-w-prose text-[12px] text-pretty text-ink-2">{withGitHubMarks(step.explain, 12)}</p>}
         {current && step.button && <StepButton action={step.button.action} label={step.button.label} />}
+        {current && step.skippable && (
+          <Button className="mt-2 ml-2" variant="quiet" onClick={() => void store.changeFirstUse({ ticked: [step.id] })}>
+            Skip this step
+          </Button>
+        )}
       </div>
     </li>
   );

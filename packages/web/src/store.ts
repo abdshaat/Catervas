@@ -61,6 +61,7 @@ import type {
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
+  ProjectFileView,
   SkillContents,
   SkillInfo,
   ChatKeyView,
@@ -266,6 +267,10 @@ export function pageExportAddress(itemId: string, format: "docx" | "pdf"): strin
   return `/api/items/${encodeURIComponent(itemId)}/export?format=${format}`;
 }
 
+function projectFileAddress(agentId: string, sessionId: string, path: string): string {
+  return `/api/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/file?path=${encodeURIComponent(path)}`;
+}
+
 /** The file name a download's header gives, in full with every letter where it says so, or `fallback`. */
 export function fileNameOf(disposition: string | null, fallback: string): string {
   if (!disposition) return fallback;
@@ -304,6 +309,8 @@ export class HttpError extends Error {
     readonly signedOut = false,
     /** What another program said, such as an installer, for a person who wants to know more. */
     readonly output: string | null = null,
+    /** When a refused GitHub sign-in can be tried again, in milliseconds. */
+    readonly retryAt: number | null = null,
   ) {
     super(message);
   }
@@ -345,7 +352,7 @@ async function callForNews<T>(method: string, route: string, body?: unknown): Pr
   const text = await response.text();
   const data = text === "" ? undefined : JSON.parse(text);
   if (!response.ok) {
-    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, typeof data?.output === "string" ? data.output : null);
+    throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true, typeof data?.output === "string" ? data.output : null, typeof data?.retryAt === "number" ? data.retryAt : null);
   }
   return { value: data as T, at: newsNumber(response) };
 }
@@ -379,6 +386,15 @@ function keepSpace(space: string | null): void {
 }
 
 /** Everything the dashboard knows, and the actions that change it. */
+/** News of the threads, for the notices (notices.ts). */
+export type ThreadSign =
+  /** One or more threads of a workspace, as they are now. */
+  | { kind: "threads"; groupId: string; threads: readonly WorkspaceThread[] }
+  /** The live connection opened, or so much changed that the threads of a workspace are to be read again. */
+  | { kind: "reread"; groupId: string | null }
+  /** The person stopped the work of a thread, or with no conversation named, the agent and all its work. */
+  | { kind: "stopped"; agentId: string; sessionId: string | null };
+
 class Store {
   constructor() {
     // Before the first chat box reads its draft.
@@ -872,6 +888,7 @@ class Store {
       if (agentId) this.follow(agentId);
       // A new connection knows nothing of what this dashboard shows, so it is told again.
       this.sendViewing();
+      this.threadSign({ kind: "reread", groupId: null });
       // Whatever changed while the page was cut off was never sent to it, so it is read again.
       if (wasCutOff) void this.catchUp().then(() => this.wakeAgain());
     };
@@ -1084,6 +1101,7 @@ class Store {
       // Where the news does not carry the thread, as from an older Catervas, the threads of its workspace are read again
       // a moment later, once for a burst of changes, and only where they were read already.
       if (message.at === undefined) {
+        this.threadSign({ kind: "reread", groupId: message.groupId as string });
         this.threadsSoon(message.groupId as string);
         if (this.state.sessions[message.agentId as string]) this.reloadSessionsSoon(message.agentId as string);
       } else this.threadChanged(message);
@@ -1357,6 +1375,7 @@ class Store {
   }
 
   async lifecycle(agentId: string, action: "start" | "stop" | "restart"): Promise<void> {
+    if (action !== "start") this.threadSign({ kind: "stopped", agentId, sessionId: null });
     await this.attempt(() => call("POST", `/api/agents/${agentId}/${action}`));
     this.clearRestart(agentId);
     await this.loadSessions(agentId);
@@ -2029,6 +2048,7 @@ class Store {
   }
 
   async cancel(agentId: string, sessionId: string): Promise<void> {
+    this.threadSign({ kind: "stopped", agentId, sessionId });
     await this.attempt(() =>
       call("POST", `/api/agents/${agentId}/sessions/${sessionId}/cancel`),
     );
@@ -3138,8 +3158,28 @@ class Store {
     const kept = answer !== undefined && this.threadReads.get(groupId) === asked;
     const { news, again } = ended(kept, answer?.at ?? null);
     if (!kept) return;
-    this.set({ threads: { ...this.state.threads, [groupId]: news.reduce(joinThread, answer.value.threads) } });
+    const threads = news.reduce(joinThread, answer.value.threads);
+    this.set({ threads: { ...this.state.threads, [groupId]: threads } });
+    this.threadSign({ kind: "threads", groupId, threads });
     if (again) this.threadsSoon(groupId);
+  }
+
+  private readonly threadSigns = new Set<(sign: ThreadSign) => void>();
+
+  /** Hear of the threads of every workspace as their news comes, also of those whose list is not read. */
+  watchThreads(listener: (sign: ThreadSign) => void): () => void {
+    this.threadSigns.add(listener);
+    return () => this.threadSigns.delete(listener);
+  }
+
+  private threadSign(sign: ThreadSign): void {
+    for (const listener of this.threadSigns) listener(sign);
+  }
+
+  /** The threads of a workspace, read without keeping them. Null when they cannot be read. */
+  async peekThreads(groupId: string): Promise<WorkspaceThread[] | null> {
+    const answer = await call<{ threads: WorkspaceThread[] }>("GET", `/api/groups/${groupId}/threads`).catch(() => null);
+    return answer?.threads ?? null;
   }
 
   private readonly threadNews = new ListNews<WorkspaceThread>();
@@ -3154,6 +3194,7 @@ class Store {
   private threadChanged(message: { groupId: string; agentId: string; sessionId: string; at: number; thread: WorkspaceThread | null; session: SessionView | null }): void {
     const { groupId, agentId, sessionId: id, at } = message;
     const thread = { id, at, row: message.thread };
+    if (message.thread) this.threadSign({ kind: "threads", groupId, threads: [message.thread] });
     const joins = this.threadNews.take(groupId, thread);
     if (joins) this.set({ threads: { ...this.state.threads, [groupId]: joinThread(this.state.threads[groupId] ?? [], thread) } });
     else if (joins === false) this.threadsSoon(groupId);
@@ -3319,11 +3360,16 @@ class Store {
    * Download a page as a Word file or a PDF file, which the daemon makes from the page. The browser saves it under the
    * page's name. A page that cannot be exported says why in the notice at the top, rather than saving the refusal.
    */
-  async exportPage(itemId: string, format: "docx" | "pdf"): Promise<void> {
+  exportPage(itemId: string, format: "docx" | "pdf"): Promise<void> {
+    return this.saveAnswer(pageExportAddress(itemId, format), `Page.${format}`, "exportPage");
+  }
+
+  /** Ask for a file, and let the browser save it under the name that Catervas gives it. */
+  private async saveAnswer(address: string, otherName: string, from: string): Promise<void> {
     await this.attempt(async () => {
       let response: Response;
       try {
-        response = await request(pageExportAddress(itemId, format));
+        response = await request(address);
       } catch {
         throw new HttpError(0, NOT_ANSWERING);
       }
@@ -3331,24 +3377,25 @@ class Store {
         const data = await response.json().catch(() => undefined);
         throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true);
       }
-      const address = URL.createObjectURL(await response.blob());
+      const saved = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
-      link.href = address;
-      link.download = fileNameOf(response.headers.get("content-disposition"), `Page.${format}`);
+      link.href = saved;
+      link.download = fileNameOf(response.headers.get("content-disposition"), otherName);
       document.body.append(link);
       link.click();
       link.remove();
       // The browser has taken the file by the time the next task runs.
-      setTimeout(() => URL.revokeObjectURL(address), 1000);
-    }, "exportPage");
+      setTimeout(() => URL.revokeObjectURL(saved), 1000);
+    }, from);
   }
 
-  private async patchItem(id: string, patch: { name: string } | { emoji: string | null }): Promise<void> {
-    await this.edit("item:" + id, state => ({
+  private async patchItem(id: string, patch: { name: string } | { emoji: string | null }): Promise<boolean> {
+    const saved = await this.edit("item:" + id, state => ({
       groups: state.groups.map(group => !group.items?.some(item => item.id === id) ? group : {
         ...group, items: group.items.map(item => item.id === id ? { ...item, ...patch } : item),
       }),
     }), () => call("PATCH", `/api/items/${id}`, patch));
+    return saved !== undefined;
   }
 
   /** Pin an artifact for everyone in the workspace, or take its pin away. */
@@ -3392,8 +3439,22 @@ class Store {
     return moving;
   }
 
-  async renameItem(itemId: string, name: string): Promise<void> {
-    await this.patchItem(itemId, { name });
+  /** Says whether Catervas saved the name. */
+  async renameItem(itemId: string, name: string): Promise<boolean> {
+    return this.patchItem(itemId, { name });
+  }
+
+  /**
+   * Rename while the page is hidden or closed. The request is sent at once, behind no other, and the browser finishes
+   * it even when the page is gone.
+   */
+  async renameItemOnLeaving(itemId: string, name: string): Promise<boolean> {
+    try {
+      const response = await request(`/api/items/${itemId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }), keepalive: true });
+      return response.ok;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -3868,6 +3929,15 @@ class Store {
     return call<SkillContents>("GET", `${root}/${encodeURIComponent(name)}${file === undefined ? "" : `?file=${encodeURIComponent(file)}`}`);
   }
 
+  /** A file of an agent's project as it is now, which a thread of it tells of. */
+  readProjectFile(agentId: string, sessionId: string, path: string): Promise<ProjectFileView> {
+    return call<ProjectFileView>("GET", projectFileAddress(agentId, sessionId, path));
+  }
+
+  downloadProjectFile(agentId: string, sessionId: string, path: string): Promise<void> {
+    return this.saveAnswer(`${projectFileAddress(agentId, sessionId, path)}&download`, "File", "downloadProjectFile");
+  }
+
   /** Put a skill an agent made on the shelf. `replace` puts its newer one in place of its older one. */
   async shelveSkill(agentId: string, name: string, replace: boolean): Promise<boolean> {
     const added = await this.attempt(() => call("POST", "/api/skills/from-agent", { agentId, name, replace }));
@@ -3920,12 +3990,26 @@ class Store {
     await this.attemptChange(agentId, () => call("DELETE", `${base(agentId)}/skills/${name}`));
   }
 
-  /** Begin a GitHub sign-in. The returned code is shown to the user. */
-  async beginGitHubSignIn(): Promise<SignInAttempt | undefined> {
+  /**
+   * Begin a GitHub sign-in. The returned code is shown to the user. A refusal is returned too, for the sign-in card to
+   * show: a notice of the page would be behind the window that holds the card.
+   */
+  async beginGitHubSignIn(target: string | null): Promise<SignInAttempt | { refused: string; retryAt: number | null } | undefined> {
     // Where the person must register an app with GitHub first, the steps are shown, and the sign-in begins once it is saved.
     if (this.state.offers.ownApps && (this.state.ownApps === null || this.needsApp("github"))) await this.ownAppsAgain();
     if (this.needsApp("github") && !(await this.setUpApp("github"))) return undefined;
-    return this.attempt(() => call<SignInAttempt>("POST", "/api/github/sign-in"));
+    try {
+      return await call<SignInAttempt>("POST", "/api/github/sign-in", { target });
+    } catch (error) {
+      if (!isSignedOut(error)) return { refused: (error as Error).message, retryAt: error instanceof HttpError ? error.retryAt : null };
+      this.set({ phase: "signed-out" });
+      return undefined;
+    }
+  }
+
+  /** Say that nobody waits for this sign-in any more, also while the page closes. */
+  releaseGitHubSignIn(id: string): void {
+    void request(`/api/github/sign-in/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
   }
 
   /** Ask how a GitHub sign-in is going. Once it is done, the account is known everywhere. */

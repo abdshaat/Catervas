@@ -6,7 +6,7 @@ A **workspace** keeps the work for one project in a place of its own. It holds t
 
 A workspace can hold several agents that you talk to. For example, on your own computer you can add a Codex agent beside a Claude Code agent and talk to each one in its own chat. A workspace can also hold agents that only run jobs. The section "An agent that only runs jobs" below describes them.
 
-The agents of a workspace share its pages, threads, guides and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connections to services, conversations and folder. The skills that you give to the whole workspace go to every agent in it.
+The agents of a workspace share its pages, threads, guides and files. Each agent can read, change, make and delete any of these items. Each agent also keeps its own skills, connections to services, conversations and project files. The skills that you give to the whole workspace go to every agent in it.
 
 The agents work independently. An agent can give another agent in the workspace a task. Catervas opens a separate thread for the task and returns the result to the first thread. Each agent sees which threads of the workspace are not settled, so that it does not ask you the same question again.
 
@@ -54,7 +54,7 @@ The job is switched off. It does nothing until you switch it on in **Schedule**.
 
 To connect GitHub and add skills for everything inside the workspace, open **Settings** in the sidebar. Then choose **Shared access**.
 
-Catervas shows one workspace at a time. To move to another workspace, open the switcher and pick it. Then the sidebar and the page change to that workspace. A pink dot on the switcher means that an agent in another workspace waits for you, and the menu shows which one. Agents that belong to no workspace show in the menu as **Agents in no workspace**. Catervas opens on the Home of the workspace that you looked at last.
+Catervas shows one workspace at a time. To move to another workspace, open the switcher and pick it. Then the sidebar and the page change to that workspace. A pink dot on the switcher means that an agent in another workspace waits for you, and the menu shows which one. A grey ring means that work ended in another workspace, and you did not open that workspace yet. The ring goes away when you open it. Each browser keeps its own rings. To get a message while you are in another window, see [Notices](/guide/settings#notices). Agents that belong to no workspace show in the menu as **Agents in no workspace**. Catervas opens on the Home of the workspace that you looked at last.
 
 ## Finding your way: the sidebar
 
@@ -245,7 +245,7 @@ You cannot move an existing agent into a workspace, take it out of one or move i
 | GitHub account, and the name on its commits | Its own account if it has one, otherwise the workspace's |
 | Connections to services, such as Notion | Its own only. The agent program keeps them in the agent's own folder |
 | Skills | Its own, plus the workspace's |
-| Project folder, conversations, agent program and its options | The agent's own alone |
+| Project files, conversations, agent program and its options | The agent's own alone |
 | The account behind the agent program | The agent's own choice |
 
 In an agent's Settings, everything that comes from the workspace shows the workspace's name. You change these items in the workspace's own **Settings**, such as **Shared access**.
@@ -345,11 +345,11 @@ A job cannot start when an email arrives. Catervas switched off each job that di
 
 A job can run a piece of code at a set time, as a cron job does on a server. Catervas runs the code by itself. It does not start the agent, open a conversation or call an AI model. As a result, a job of code steps runs even when your model credit is gone.
 
-The easiest way to make one is to ask an agent in a chat. For example: "Every 15 minutes, check the prices on our shop page and write any change to prices.csv." The agent writes the code into a file in its project folder, tries the code once, and makes the job. A job that you ask an agent for is switched on at once.
+The easiest way to make one is to ask an agent in a chat. For example: "Every 15 minutes, check the prices on our shop page and write any change to prices.csv." The agent writes the code into a file of the project, tries the code once, and makes the job. A job that you ask an agent for is switched on at once.
 
 To add a code step yourself, choose **Run code** under **Add a step**. Then write the code, such as `python3 scripts/backup.py`. Here is how Catervas runs it:
 
-- The code runs with `sh` in the project folder of the agent that runs the job, with that agent's own settings and sign-ins. An agent in a container gets a short-lived container that sees the same folders.
+- The code runs with `sh` on the project files of the agent that runs the job, with that agent's own settings and sign-ins. An agent in a container gets a short-lived container that sees the same files.
 - If the code ends without an error (exit code 0), the run goes on to the next step. Any other exit code ends the run as **Failed**.
 - The code may run for 10 minutes. To change this limit, set **Stop the code after** on the step, up to 240 minutes. When the code runs longer, Catervas stops it, and the run fails.
 - **Runs** keeps the end of what the code printed. A run of code steps has no conversation, so press the run to see the output below it.
@@ -474,7 +474,7 @@ When the work for a client ends, you can give the client everything in the works
 
 If the workspace holds a very large amount of text in its pages and their versions, or more files than one zip file can hold, Catervas does not make the zip file. Then the download fails in your browser. Delete pages and files that the workspace no longer needs, and try again.
 
-Warning: Download the zip file before you close the workspace. Closing deletes the workspace's agents, with their folders, connections, keys and sign-ins, and then the workspace itself. Catervas keeps nothing of it.
+Warning: Download the zip file before you close the workspace. Closing deletes the workspace's agents, with their files, connections, keys and sign-ins, and then the workspace itself. Catervas keeps nothing of it.
 
 ## Deleting a workspace
 

@@ -13,6 +13,10 @@
 //   longtool <chars>      the same, with a tool whose name is that many characters long
 //   tool-long             ask permission for a long command, with a very long answer label
 //                         such as real harnesses give ("Yes, and don't ask again for ...")
+//   change <json>         change a file of the project as a harness does, after asking for permission: {"path", "new"} writes
+//                         the file, {"path", "old", "new"} changes one place in it, "ask": false does it without asking.
+//                         The reports have the form of Claude Code's bridge (0.116.0). With "form": "codex" they have the form of
+//                         Codex's (2.6.0), where "new": null deletes the file and "also" holds more files of the same call
 //   tool-left-running     start a tool, never finish it, and end the reply
 //   tool-until-stopped    start a command and keep it and the reply going until the reply is stopped, as an
 //                         agent's own script does while it calls Catervas's tools over HTTP
@@ -646,6 +650,74 @@ async function askForWorkspaceTool(sessionId, connector, tool, args) {
   return allowed;
 }
 
+/**
+ * Change files as Claude Code or Codex does, with what their bridges say about it. Both tell the change with the call,
+ * before they ask. Claude Code tells it again when the file is changed, with the lines around it; Codex says only that
+ * the call is finished.
+ */
+async function changeFiles(sessionId, asked) {
+  const toolCallId = `call-${Date.now()}-${++nextRequest}`;
+  const codex = asked.form === "codex";
+  const files = [asked, ...(asked.also ?? [])].map((each) => {
+    const file = path.resolve(process.cwd(), each.path);
+    const was = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    return { ...each, file, was, now: each.new === null ? null : each.old === undefined ? each.new : (was ?? "").replace(each.old, () => each.new) };
+  });
+  const [{ file, old, new: text }] = files;
+  const title = codex ? "Editing files" : `${old === undefined ? "Write" : "Edit"} ${asked.path}`;
+  const _meta = codex ? undefined : { claudeCode: { toolName: old === undefined ? "Write" : "Edit" } };
+  if (codex) {
+    const content = files.map((each) => ({
+      type: "diff",
+      path: each.file,
+      oldText: each.new === null ? each.was : (each.old ?? null),
+      newText: each.new ?? "",
+      _meta: { kind: each.new === null ? "delete" : each.old === undefined ? "add" : "update" },
+    }));
+    update(sessionId, { sessionUpdate: "tool_call", toolCallId, title, kind: "edit", status: "in_progress", content });
+  } else {
+    const rawInput = old === undefined ? { file_path: file, content: text } : { file_path: file, old_string: old, new_string: text };
+    update(sessionId, { _meta, toolCallId, sessionUpdate: "tool_call", rawInput: {}, status: "pending", title: "Preparing file…", kind: "edit", content: [] });
+    update(sessionId, { _meta, toolCallId, sessionUpdate: "tool_call_update", rawInput, title, kind: "edit", content: [{ type: "diff", path: file, oldText: old ?? null, newText: text }], locations: [{ path: file }] });
+  }
+  if (asked.ask !== false) {
+    const answer = await ask("session/request_permission", {
+      sessionId,
+      toolCall: { toolCallId, title: codex ? "Edit files" : title, kind: "edit", locations: files.map((each) => ({ path: each.file })), ...(_meta && { _meta }) },
+      options: [
+        { optionId: "allow-always", name: "Yes, and allow all edits during this session", kind: "allow_always" },
+        { optionId: "allow", name: "Yes", kind: "allow_once" },
+        { optionId: "reject", name: "No", kind: "reject_once" },
+      ],
+    });
+    if (answer?.outcome?.outcome !== "selected" || answer.outcome.optionId === "reject") {
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
+      say(sessionId, "the file is as it was");
+      return answer?.outcome?.outcome === "cancelled" ? "cancelled" : "end_turn";
+    }
+  }
+  for (const each of files) {
+    if (each.now === null) fs.rmSync(each.file);
+    else {
+      fs.mkdirSync(path.dirname(each.file), { recursive: true });
+      fs.writeFileSync(each.file, each.now);
+    }
+  }
+  if (!codex && files[0].was !== null) {
+    // Three lines around the changed ones, as the patch that Claude Code gives has them.
+    const [before, after] = [files[0].was.split("\n"), files[0].now.split("\n")];
+    let from = 0;
+    while (from < before.length && from < after.length && before[from] === after[from]) from += 1;
+    let end = 0;
+    while (end < before.length - from && end < after.length - from && before.at(-1 - end) === after.at(-1 - end)) end += 1;
+    const around = (lines) => lines.slice(Math.max(0, from - 3), lines.length - Math.max(0, end - 3)).join("\n");
+    update(sessionId, { _meta, toolCallId, sessionUpdate: "tool_call_update", content: [{ type: "diff", path: file, oldText: around(before) || null, newText: around(after) }], locations: [{ path: file, line: from + 1 }] });
+  }
+  update(sessionId, { ...(_meta && { _meta }), toolCallId, sessionUpdate: "tool_call_update", status: "completed", ...(!codex && { rawOutput: `The file ${file} has been updated.` }) });
+  say(sessionId, "changed");
+  return "end_turn";
+}
+
 /** Do one thing with the workspace connector's tools. */
 async function catervasAct(sessionId, action) {
   let [what, ...words] = action.trim().split(/\s+/);
@@ -1194,6 +1266,8 @@ async function runPrompt(sessionId, text) {
       say(sessionId, said);
       return "end_turn";
     }
+    case "change":
+      return changeFiles(sessionId, JSON.parse(text.trim().split("\n")[0].slice("change".length)));
     case "titled":
       // "titled <title>": the harness names the conversation itself, as Claude Code does a few seconds in.
       update(sessionId, { sessionUpdate: "session_info_update", title: rest.join(" ") });

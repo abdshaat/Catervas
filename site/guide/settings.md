@@ -10,6 +10,20 @@ Choose how Catervas looks: **Light**, **Dark**, or **Match my computer**. **Matc
 
 Catervas opens in Light until you choose. Catervas remembers your choice only in the browser where you made it. So another browser can look different. The menu of your own row, at the foot of the sidebar, changes the same setting.
 
+## Notices
+
+Your browser can tell you when work needs you or ends while no Catervas tab is in front. Notices are off until you switch on **Notices in this browser**. Your browser then asks you for permission one time. Three more switches choose the events:
+
+- **An agent asks you something**: a question or an approval.
+- **Work fails or stops**: a reply ends in an error or at a usage limit, or the agent's program stops.
+- **Work finishes**: the agent ends its reply.
+
+A notice names the workspace and the thread. It never shows a message or a command, because another person can see your screen. The name of a thread can come from your first message. Press a notice to open its thread. Threads that finish at almost the same moment in one workspace give one notice.
+
+Catervas sends notices from an open tab. So keep one Catervas tab open. Work that you stop yourself gives no notice. A browser that slows a tab in the background can bring a notice late.
+
+If your browser blocks notices, the section says so. To allow them, open the site settings beside the address, allow **Notifications**, then load the page again. The Catervas app for Windows and Mac does not show notices yet, so open Catervas in your browser for them. Each browser keeps its own choice.
+
 ## Accounts
 
 These Settings hold no AI model. Each agent keeps its keys and plans in its own Model center, in the workspace's **Settings**. See [Giving agents a model](/guide/signing-in).

@@ -45,7 +45,7 @@ const MOST_TEXT = 1024 * 1024;
 const MOST_PICTURE = 3 * 1024 * 1024;
 /** Downloads, records of a version program and marks of the system, which are no part of a skill. */
 const LEFT_OUT = new Set(["node_modules", ".git", "__pycache__", ".venv", ".DS_Store", "Thumbs.db"]);
-const PICTURES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+export const PICTURES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 
 const partOfSkill = (name: string) => !LEFT_OUT.has(name) && !name.startsWith(".catervas-");
 
@@ -148,7 +148,8 @@ export function skillInstructions(root: SkillFolder): string | null {
   return readInside(root, SKILL_TEXT, MOST_TEXT)?.bytes.toString("utf8") ?? null;
 }
 
-function textOf(bytes: Buffer): string | null {
+/** The words of a text file, or null for a file that is no text. */
+export function textOf(bytes: Buffer): string | null {
   if (bytes.includes(0)) return null;
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);

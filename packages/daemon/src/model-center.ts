@@ -111,6 +111,12 @@ export class ModelCenter {
    * Left without a kind, the start alone decides. A new source joins the end of the order.
    */
   addKey(centerId: string, input: { key: string; kind?: ModelSourceKind; label?: string }): ModelSource {
+    const { kind, key } = this.readKey(centerId, input);
+    return this.save(centerId, this.read(centerId), { kind, secret: key, end: key.length > 12 ? key.slice(-4) : null, label: input.label });
+  }
+
+  /** The kind and the clean text of a pasted key that `addKey` would save. Throws when it would not. */
+  readKey(centerId: string, input: { key: string; kind?: ModelSourceKind }): { kind: ModelSourceKind; key: string } {
     const key = input.key.trim();
     if (key === "") throw new CatervasError(400, "The key is empty.");
     if (/\s/.test(key)) throw new CatervasError(400, "A key has no spaces in it. Copy it again, whole.");
@@ -135,7 +141,7 @@ export class ModelCenter {
         throw new CatervasError(409, `This key is already saved, as "${source.label}".`);
       }
     }
-    return this.save(centerId, saved, { kind, secret: key, end: key.length > 12 ? key.slice(-4) : null, label: input.label });
+    return { kind, key };
   }
 
   /**
@@ -247,6 +253,18 @@ export class ModelCenter {
     const saved = this.read(centerId);
     this.find(saved, sourceId);
     this.write(centerId, { ...saved, sources: saved.sources.map((each) => (each.id === sourceId ? { ...each, capability } : each)) });
+  }
+
+  /** Keep what speaks against a source's key, or null when nothing does. `forgetTest` drops the last test's result. */
+  setKeyState(centerId: string, sourceId: string, state: ModelSource["keyState"] | null, forgetTest = false): void {
+    const saved = this.read(centerId);
+    this.find(saved, sourceId);
+    const sources = saved.sources.map((each) => {
+      if (each.id !== sourceId) return each;
+      const { keyState: _old, capability, ...rest } = each;
+      return { ...rest, ...(capability && !forgetTest && { capability }), ...(state && { keyState: state }) };
+    });
+    this.write(centerId, { ...saved, sources });
   }
 
   /** The secrets of the other Model centers' sources of this kind, for the isolation check only. They go nowhere else. */

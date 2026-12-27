@@ -30,6 +30,14 @@ To add a key:
 
 Catervas reads the start of the key to find its maker. If Catervas does not know the start, it refuses the key and sends it nowhere.
 
+When you save a key from Anthropic, OpenAI or OpenRouter, Catervas asks its maker whether the key signs in. This check uses no model tokens and takes a few seconds at most.
+
+- If the maker refuses the key, Catervas does not save it. It says so beside the field, so that you can correct the key.
+- If the maker cannot be reached, or answers with a limit or a fault of its own, Catervas saves the key and says that it could not check it.
+- If the maker later refuses a reply because of the key, the Model center says **Not signed in: check the key**.
+
+Catervas has no such check for Google, xAI and Claude subscription tokens. It saves them as they are.
+
 Before you add a second ChatGPT plan to an agent, read [Risks for your account](#risks-for-your-account).
 
 To add a Claude or ChatGPT plan, you copy nothing:
@@ -50,7 +58,7 @@ Each ChatGPT sign-in belongs to one agent. Catervas never copies a plan to a sec
 
 ### Test a key or a subscription
 
-Beside each key in the order is a **Test** button. It asks the key's maker for two things, separately: whether the key signs in, and whether the model then calls a tool the way an agent needs. A key can sign in and still fail the second, so Catervas shows both. The result stays with the key until you test it again. A kind of access that Catervas has no test for yet says so, and is never shown as working. A key is only ever sent to its own maker, and it never appears in the result.
+Beside each key in the order is a **Test** button. It asks the key's maker for two things, separately: whether the key signs in, and whether the model then calls a tool the way an agent needs. A key can sign in and still fail the second, so Catervas shows both. The result stays with the key until you test it again. A kind of access that Catervas has no test for yet says so, and is never shown as working. A key is only ever sent to its own maker, and it never appears in the result. If the maker cannot be asked, the key shows as **Not checked** and not as wrong.
 
 Add a key or plan in the Model center of the agent that needs it. Other agents do not inherit it.
 
@@ -195,7 +203,7 @@ To go on with its work:
 3. Connect the new agent to a model.
 4. If the old agent ran jobs, open **Schedule** and choose the new agent for each job. Until then, these jobs do not run, and each one says why.
 
-The new agent reads the same pages, guides and Context center, because these belong to the workspace. It does not get the conversations, the project folder or the keys of the old agent.
+The new agent reads the same pages, guides and Context center, because these belong to the workspace. It does not get the conversations, the project files or the keys of the old agent.
 
 ## Keys from before each agent had its own Model center
 

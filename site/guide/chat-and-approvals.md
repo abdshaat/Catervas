@@ -80,7 +80,7 @@ Catervas does not judge a file by its name only. It reads the first bytes of eac
 
 Each attached file shows above the message box as a small chip. The chip shows an icon for the file's kind, the file's name and its size. While the file goes to Catervas, the chip says "Sending…". You can send the message after every file arrives. To remove a file before you send, press the cross on its chip.
 
-When you send, Catervas saves each file inside that agent's own project folder. Catervas also adds a line to your message that tells the agent the file's name, its size and its place. As a result, the agent reads the file. Catervas also tells the agent never to change your file itself. The agent must save any changed version under a new name beside your file.
+When you send, Catervas saves each file with that agent's own project files. Catervas also adds a line to your message that tells the agent the file's name, its size and its place. As a result, the agent reads the file. Catervas also tells the agent never to change your file itself. The agent must save any changed version under a new name beside your file.
 
 Most AI models cannot play a video. For a video, Catervas tells the agent to save still pictures from it and to look at those. The agent does this with **ffmpeg**, a free program for video. If ffmpeg is not on your computer, the agent tells you, and it installs ffmpeg only if you agree. Still pictures have no sound, so the agent possibly does not know what people say in the video.
 
@@ -88,7 +88,7 @@ In the chat, your message shows the same chips under your words. You can send fi
 
 ### Getting a file back from an agent
 
-You can ask an agent in a workspace for a file, or send it a file and ask for a change. The agent then saves the result in its project folder and gives it to you. Under the agent's reply, a card shows the file's icon, its name, its size, a line from the agent about it, and a **Download** button. The agent gives a changed file a new name, such as `budget (edited).xlsx`. The file that you sent stays as it was.
+You can ask an agent in a workspace for a file, or send it a file and ask for a change. The agent then saves the result with its project files and gives it to you. Under the agent's reply, a card shows the file's icon, its name, its size, a line from the agent about it, and a **Download** button. The agent gives a changed file a new name, such as `budget (edited).xlsx`. The file that you sent stays as it was.
 
 When the file is a picture (PNG, JPEG, WebP or GIF), the card also shows the picture above its name. As a result, you see the picture without a download. Click the picture to open it at full size in a new browser tab.
 
@@ -96,7 +96,7 @@ Catervas keeps a copy of the file as it was at the moment that the agent gave it
 
 The card stays in the conversation, so it is still there when you open the conversation again. Anyone who can open the workspace can download the file. The button always saves the file to your computer, where you open it in your own program. Apart from pictures, Catervas never opens a file in the browser.
 
-The agent can give the same kinds of file that you can attach. Each file that it gives can be up to 20 MB, videos too. Catervas asks you nothing when an agent gives a file, because the file only moves from the agent's folder to you inside Catervas. An agent that is in no workspace cannot give files this way. Instead, it tells you in its reply where the file is in its project folder. An agent that started before your copy of Catervas had this feature needs a restart before it can give files.
+The agent can give the same kinds of file that you can attach. Each file that it gives can be up to 20 MB, videos too. Catervas asks you nothing when an agent gives a file, because the file only moves from the agent to you inside Catervas. An agent that is in no workspace cannot give files this way. Instead, it tells you in its reply where the file is in its project folder. An agent that started before your copy of Catervas had this feature needs a restart before it can give files.
 
 ### Opening what the agent made or changed
 
@@ -107,6 +107,23 @@ Catervas adds this card by itself, however the agent made the change. For exampl
 You can also ask the agent to show you a page, for example "show me the launch plan". The agent then puts a card for the page under its reply. That card says only what the page is, because the agent did not make or change it.
 
 When an agent makes or changes a page in Notion through its Notion connection, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
+
+### Reading what the agent changed in a file
+
+Click a step such as `Write index.html` in the chat. It opens and shows the lines that the agent changed in the file:
+
+- A line that the agent added has a green background and the sign `+`.
+- A line that the agent removed has a red background and the sign `-`.
+- A few lines around each change show without a sign, so that you see where the change is.
+
+A long change shows its start first. Press **Show all** below it to see the rest.
+
+Two buttons are beside the name of each file that the agent wrote:
+
+- **Open** shows the file as it is now. A Markdown file shows as formatted text and a picture shows as a picture. Any other text, such as the code of a web page, shows as it is written, and Catervas never runs it.
+- **Download** saves the file to your computer.
+
+Catervas opens only files inside the agent's project folder. The same lines show in an [approval](#approvals), before the agent changes the file. They also show when you click a step in the checkpoints card of [the panel beside the chat](#the-panel-beside-the-chat).
 
 ### Finding a conversation
 
@@ -236,7 +253,7 @@ A few commands belong to the window of a terminal. Catervas does their work in t
 | `/model`, `/effort` | Change the model or the effort of this thread. On Home, the change is for new threads |
 | `/permissions` | Choose what the agent can do without a question to you. The choice is for all threads of the agent |
 | `/plan` | Make the agent plan first and change nothing. The choice is for all threads of the agent. Words after the command go to the agent as your message |
-| `/status` | Show the model, the mode, the GitHub account and the folder |
+| `/status` | Show the model, the mode and the GitHub account |
 | `/copy` | Copy the last reply. `/copy 2` copies the reply before it |
 | `/export` | Save the thread as a text file |
 | `/help` | Show the keys and these commands |
@@ -279,7 +296,7 @@ When a conversation has content, a panel on the right of the chat shows the prog
 - **Used in this conversation** shows the files that you attached and the connectors that the agent used, with their logos. It also shows how many web searches the agent made, how many web pages it read, and the skills that it used.
 - **Checkpoints**, the card at the bottom, is the timeline of the agent's latest reply.
 
-In the checkpoints card, each row is a step, in plain words. A row shows the logo of the connector that the step used, or a mark for the kind of step. It also shows how many files the step changed, and how long after your message the step finished. Catervas tells a series of steps of the same kind as one step, such as "Read 3 files". A step that did not succeed has the mark **Failed**.
+In the checkpoints card, each row is a step, in plain words. A row shows the logo of the connector that the step used, or a mark for the kind of step. It also shows how many files the step changed, and how long after your message the step finished. Catervas tells a series of steps of the same kind as one step, such as "Read 3 files". A step that did not succeed has the mark **Failed**. Click a step that changed files to see the changed lines.
 
 While the agent works, the last row shows what it does now. When the agent program tells the cost of the reply, the card shows that cost too. Only the last eight steps show. To see all steps, click "earlier steps" above the card.
 
@@ -318,6 +335,8 @@ When an agent wants to do something that needs permission, it stops and asks. Th
 - under **Waiting on you** in the sidebar on the left
 
 **Waiting on you** has the answer buttons, so you do not need to open each agent to answer. While an approval waits, its thread is in the group **Needs you**. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
+
+When an agent asks to change a file, the request in the chat shows the file and [the lines that change](#reading-what-the-agent-changed-in-a-file). Read them before you press **Yes**. When the file exists already and the agent writes all of it again, Catervas compares the new text with the file, so you see only what is different.
 
 Each agent has one of three settings, in its Settings under **Safety**:
 
@@ -379,7 +398,7 @@ A new agent learns its modes when its first conversation opens. To choose a mode
 | Program | Its modes |
 | --- | --- |
 | Claude Code | **Manual** asks before it makes changes. **Accept edits** changes files and does not ask, but still asks before it runs commands. **Plan** writes a plan and asks you to approve it before it changes anything. **Auto** lets Claude decide what needs a question. **Bypass permissions** never asks. |
-| Codex | **Read-only** asks before it changes a file or uses the internet. **Workspace access** changes files in the project folder and asks for anything outside it. **Auto review** asks only about actions that it thinks are unsafe. **Full access** never asks. |
+| Codex | **Read-only** asks before it changes a file or uses the internet. **Workspace access** changes the project files and asks for anything outside them. **Auto review** asks only about actions that it thinks are unsafe. **Full access** never asks. |
 
 The approvals setting above still applies in addition to the mode. A mode that never asks sends you nothing to answer. As a result, Catervas shows a warning under the message box when you choose such a mode.
 
@@ -436,7 +455,7 @@ A new agent's instructions already ask it to write to you plainly. The agent put
 
 Each time an agent starts, Catervas also tells it that it works inside Catervas. The note tells the agent these items:
 
-- its name and its project folder
+- its name and where its project files are
 - the ports that it can use for a server
 - its workspace and GitHub account
 - that you read its work in the chat, not in a terminal
@@ -500,5 +519,5 @@ Under **Safety**, in **Approvals**, you choose when the agent must ask you befor
 When you stop or delete an agent, Catervas stops everything that the agent started. This includes programs that still run in the background. Catervas never touches another agent's programs. An agent that you stopped stays stopped, also after Catervas or your computer restarts. The exception is an agent that you set to start with Catervas.
 
 ::: danger Deleting an agent removes its files
-Warning: Push any work that you want to keep to its repository before you delete the agent. Delete removes the agent's whole folder: its settings, connections, skills, conversations and the files in its project folder. The dashboard reminds you before you confirm.
+Warning: Push any work that you want to keep to its repository before you delete the agent. Delete removes the agent's whole folder: its settings, connections, skills, conversations and project files. The dashboard reminds you before you confirm.
 :::

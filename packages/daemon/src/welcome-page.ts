@@ -14,8 +14,8 @@ export const WELCOME_PAGE_EMOJI = "👋";
 export function welcomePageMarkdown(workspaceName: string, agentName: string | null): string {
   const agent =
     agentName === null
-      ? "This workspace's agent is listed in the sidebar. It is an AI assistant that works for you, with its own name, its own folders and its own accounts, and it works only inside this workspace. If there is none yet, add one from the workspace's Home."
-      : `**${agentName}** is this workspace's agent. It is an AI assistant that works for you, with its own name, its own folders and its own accounts, and it works only inside this workspace.`;
+      ? "This workspace's agent is listed in the sidebar. It is an AI assistant that works for you, with its own name, its own files and its own accounts, and it works only inside this workspace. If there is none yet, add one from the workspace's Home."
+      : `**${agentName}** is this workspace's agent. It is an AI assistant that works for you, with its own name, its own files and its own accounts, and it works only inside this workspace.`;
   return `This is **${workspaceName}**, a workspace of its own. Everything you and its agent make here stays here: other workspaces never see it.
 
 ## Who works here

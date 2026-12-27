@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { refusalSentence } from "@catervas/core";
-import { CatervasError } from "./errors.js";
+import { CatervasError, TooManySignIns } from "./errors.js";
 
 /**
  * Catervas's web routes, each described once, apart from the web server that
@@ -173,7 +173,12 @@ const METHOD_NOT_ALLOWED: Route = {
 
 /** The answer to a call whose route failed: the same status and words on every host. */
 export function answerError(error: unknown, url: string, tooLarge: () => CatervasError): { status: number; body: unknown } {
-  if (error instanceof CatervasError) return { status: error.status, body: { error: error.message, ...(error.output !== undefined && { output: error.output }) } };
+  if (error instanceof CatervasError) {
+    return {
+      status: error.status,
+      body: { error: error.message, ...(error.output !== undefined && { output: error.output }), ...(error instanceof TooManySignIns && { retryAt: error.retryAt }) },
+    };
+  }
   if (error instanceof z.ZodError) {
     // The rule that was broken says why in its own sentence, where it has one.
     return { status: 400, body: { error: refusalSentence(error.issues), details: error.issues } };

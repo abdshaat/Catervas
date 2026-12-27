@@ -66,7 +66,7 @@ const KIND_HELP: Record<EditKind, string> = {
   check: "A yes-or-no check: the agent answers a question, and each answer leads somewhere.",
   ask: "A question for you: the run waits until you approve or reject.",
   note: "A note: guidance the agent reads on every run. It is not a step.",
-  code: "Run code: Catervas runs a piece of code in the agent's project folder by itself, with no AI model, so it works with no credit left.",
+  code: "Run code: Catervas runs a piece of code on the agent's project files by itself, with no AI model, so it works with no credit left.",
   health: "Check health: Catervas checks a delivered application by itself, with no AI model. Only a maintenance policy makes this step.",
 };
 
@@ -932,7 +932,7 @@ function StepCard({
                   : step.kind === "ask"
                     ? "What you are asked"
                     : step.kind === "code"
-                      ? "The code to run in the project folder, such as: python3 scripts/backup.py"
+                      ? "The code to run in the project, such as: python3 scripts/backup.py"
                       : "Guidance the agent reads on every run"
             }
             onChange={(event) => onChange(changeStep(draft, step.key, { instructions: event.target.value }))}
@@ -957,7 +957,7 @@ function StepCard({
               minutes
             </label>
             <p className="text-[12px] text-ink-3">
-              Catervas runs this code in the agent&apos;s project folder, with no AI model. Runs keeps the end of what it prints.
+              Catervas runs this code on the agent&apos;s project files, with no AI model. Runs keeps the end of what it prints.
             </p>
             </div>
           )}

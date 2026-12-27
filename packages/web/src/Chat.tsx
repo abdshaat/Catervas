@@ -7,13 +7,14 @@ import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, sameSource } from "@catervas/core";
+import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type NotedAttachment, type StoredEvent, MODEL_PICK_SETTING, MODEL_SOURCE_INFO, sameSource } from "@catervas/core";
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
 import { AttachedFiles, FileChip, GivenFileCard } from "./FileChip";
+import { FileChanges } from "./FileChanges";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
-import { subagentsOf, type Subagent } from "./subagents";
+import { outputText, subagentsOf, type Subagent } from "./subagents";
 import { threadOf as findThread } from "./threadsLogic";
 import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePanelChoice } from "./chatPanelChoice";
 import type { AgentView, SessionView } from "@catervas/daemon";
@@ -372,6 +373,7 @@ export function Chat({
               onClose={() => setClosed((count) => count + 1)}
             />
           )}
+          {!needsModel && <UncheckedKey agentId={agent.id} />}
           {agent.retired !== undefined && (
             <p role="status" className="panel flex items-start gap-2 px-4 py-3 text-[13px] text-pretty text-ink-2">
               <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
@@ -448,6 +450,22 @@ export function Chat({
         </div>
       )}
     </div>
+  );
+}
+
+/** Said under the chat while the maker of the key in use could not be asked about it. A reply that works ends it. */
+function UncheckedKey({ agentId }: { agentId: string }) {
+  const center = useCatervas().modelCenters[agentId];
+  const source = center?.sources.find((each) => each.id === center.agent.sourceId);
+  if (source?.keyState !== "unchecked") return null;
+  const { maker } = MODEL_SOURCE_INFO[source.kind];
+  return (
+    <p role="status" className="panel flex items-start gap-2 px-4 py-3 text-[13px] text-pretty text-ink-2">
+      <CircleAlert size={15} aria-hidden className="mt-0.5 shrink-0" />
+      <span className="min-w-0 flex-1">
+        Catervas saved your key, but could not check it with {maker}. A reply that works shows that the key is good.
+      </span>
+    </p>
   );
 }
 
@@ -639,11 +657,11 @@ function ItemRow({ item, agent, sessionId, shared = false, youId = null, asker }
         </details>
       );
     case "tool":
-      return <Tool item={item} />;
+      return <Tool item={item} agent={agent} sessionId={sessionId} />;
     case "permission":
       if (item.review === "drafts") return <MailDrafts item={item} agent={agent} sessionId={sessionId} />;
       if (item.review === "email") return <MailApproval item={item} agent={agent} sessionId={sessionId} />;
-      return <Permission item={item} agent={agent} shared={shared} youId={youId} asker={asker} />;
+      return <Permission item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} asker={asker} />;
     case "plan":
       return (
         <ol className="space-y-1 text-[13px]">
@@ -748,17 +766,27 @@ function show(value: unknown): string {
 }
 
 /** A tool the agent used, as one dense line. Opening it shows what went in and what came out. */
-function Tool({ item }: { item: Extract<ChatItem, { kind: "tool" }> }) {
+function Tool({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "tool" }>; agent: AgentView; sessionId: string | null }) {
   const status = TOOL_STATUS[item.status];
   const hasDetail = item.input !== undefined || item.output !== undefined;
+  // The lines of a changed file are compared only for a row that is open: a long thread has hundreds of rows.
+  const [open, setOpen] = useState(false);
+  const problem = item.changes && item.status === "failed" ? outputText(item.output) : null;
   return (
-    <details className="group -my-1 text-[13px]">
+    <details className="group -my-1 text-[13px]" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="flex h-8 cursor-pointer list-none items-center gap-2 rounded-md px-1 transition-colors select-none hover:bg-hover [&::-webkit-details-marker]:hidden">
         <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-3 transition-transform group-open:rotate-90" />
         <StatusPill status={status} />
         <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-2">{item.name}</span>
       </summary>
-      {hasDetail && (
+      {item.changes ? (
+        open && (
+          <div className="mt-1 mb-2 ml-6 space-y-2">
+            {problem && <p className="whitespace-pre-wrap text-fail-ink [overflow-wrap:anywhere]">{problem}</p>}
+            <FileChanges agent={agent} sessionId={sessionId} changes={item.changes} stage={item.status === "ok" ? "done" : "not-done"} />
+          </div>
+        )
+      ) : hasDetail && (
         <div className="mt-1 mb-2 ml-6 space-y-2 rounded-md bg-sunken px-3 py-2">
           {item.input !== undefined && (
             <pre className="overflow-x-auto font-mono text-[12px] text-ink-2">{show(item.input)}</pre>
@@ -775,12 +803,14 @@ function Tool({ item }: { item: Extract<ChatItem, { kind: "tool" }> }) {
 function Permission({
   item,
   agent,
+  sessionId,
   shared = false,
   youId = null,
   asker,
 }: {
   item: Extract<ChatItem, { kind: "permission" }>;
   agent: AgentView;
+  sessionId: string | null;
   shared?: boolean;
   youId?: string | null;
   /** The subagent that asks, when one asks. */
@@ -845,6 +875,11 @@ function Permission({
       {item.detail && (
         <div className="mt-2 max-h-80 overflow-auto rounded-md bg-sunken px-3 py-2 text-[13px]">
           <Markdown text={item.detail} />
+        </div>
+      )}
+      {item.changes && (
+        <div className="mt-2">
+          <FileChanges agent={agent} sessionId={sessionId} changes={item.changes} stage="asked" />
         </div>
       )}
       <div className="mt-2.5 flex flex-wrap gap-2">
