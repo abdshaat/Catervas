@@ -60,6 +60,7 @@ import { MAX_ATTACHMENTS } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { cleanEmoji, type ItemChange, type WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
+import { viewOfFile } from "./project-file.js";
 import { exportFormatOf, exportHeaders, exportPage } from "./page-export.js";
 import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
@@ -231,6 +232,7 @@ const Subscribe = z.object({
   /** Left out by a reader that wants only what happens from now on. */
   after: z.number().int().min(0).optional(),
 });
+const ProjectFileQuery = z.object({ path: z.string(), download: z.string().optional() });
 const HistoryQuery = z.object({ before: z.coerce.number().int().min(1).optional() });
 
 /** The cookies a browser sent, by name. */
@@ -1493,6 +1495,20 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/overview", async (request) =>
     manager.overview(request.params.id, request.params.session!),
   );
+
+  // A file that a thread tells of, as it is now in the agent's project: what to show of it, or with `download` the file.
+  routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/file", async (request, reply) => {
+    const query = ProjectFileQuery.parse(request.query);
+    const file = await manager.projectFile(request.params.id, request.params.session!, query.path);
+    reply.header("Cache-Control", "no-store");
+    if (query.download === undefined) return viewOfFile(file);
+    // Whatever the file is, the browser saves it and never opens it as a page of Catervas.
+    return reply
+      .type("application/octet-stream")
+      .header("Content-Disposition", downloadDisposition(file.name))
+      .header("X-Content-Type-Options", "nosniff")
+      .send(Buffer.from(file.bytes));
+  });
 
   // Live updates. A reader says which agent it wants. If it gives the last
   // event number it has seen, it gets everything after that, then new events as

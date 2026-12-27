@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import type { ChatItem } from "./chatLogic";
 import { mergedOverview, replyCheckpoints, type CheckpointStep, type Step } from "./chatSteps";
 import { Checkpoints, type Checkpoint } from "./Checkpoints";
+import { FileCard, FileChanges } from "./FileChanges";
 import { LOGOS } from "./logos";
 import { goneWords, itemCardLook, KIND_WORD, leftCatervas, useItemNow } from "./ChangedItemCard";
 import { ServiceLogo } from "./Catalog";
@@ -330,7 +331,7 @@ export function ChatPanel({
         </Section>
       )}
       </div>
-      {(reply.steps.length > 0 || reply.running) && <ReplyCard reply={reply} />}
+      {(reply.steps.length > 0 || reply.running) && <ReplyCard reply={reply} agent={agent} sessionId={sessionId} />}
     </aside>
   );
 }
@@ -517,7 +518,9 @@ const CHECKPOINTS_SHOWN = 8;
  * The checkpoints of the agent's latest reply, at the bottom of the panel (owner, 26 November 2026): each step with
  * the mark of what it used and when it finished, and while the agent works, what it is doing now.
  */
-function ReplyCard({ reply }: { reply: ReturnType<typeof replyCheckpoints> }) {
+function ReplyCard({ reply, agent, sessionId }: { reply: ReturnType<typeof replyCheckpoints>; agent: AgentView; sessionId: string }) {
+  /** The step whose changed files are open. */
+  const [opened, setOpened] = useState<CheckpointStep | null>(null);
   const [all, setAll] = useState(false);
   const hidden = all ? 0 : Math.max(0, reply.steps.length - CHECKPOINTS_SHOWN);
   // The newest step stays in sight as steps arrive, unless the reader has scrolled up in the card.
@@ -534,6 +537,7 @@ function ReplyCard({ reply }: { reply: ReturnType<typeof replyCheckpoints> }) {
     at: step.at,
     ...(step.files !== undefined && { files: step.files }),
     failed: step.failed,
+    opens: step.changes !== undefined,
   }));
   return (
     <div
@@ -555,7 +559,13 @@ function ReplyCard({ reply }: { reply: ReturnType<typeof replyCheckpoints> }) {
         cost={reply.cost ?? undefined}
         running={reply.running}
         activity={reply.activity ?? undefined}
+        onSelect={({ id }) => setOpened(reply.steps.find((step) => step.id === id) ?? null)}
       />
+      {opened?.changes && (
+        <FileCard title={opened.title} onClose={() => setOpened(null)}>
+          <FileChanges agent={agent} sessionId={sessionId} changes={opened.changes} stage={opened.failed ? "not-done" : "done"} tall />
+        </FileCard>
+      )}
     </div>
   );
 }

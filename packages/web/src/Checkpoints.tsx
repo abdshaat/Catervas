@@ -36,6 +36,8 @@ export interface Checkpoint {
   files?: number;
   /** Which attempt the step belongs to; 1 when left out. The first step of a later attempt is marked "Attempt n". */
   attempt?: number;
+  /** There is more to see of it, so its row is a button when `onSelect` is given. */
+  opens?: boolean;
   /** The step belongs to an attempt that was thrown away. */
   discarded?: boolean;
   /** The step itself failed, and is marked "Failed". */
@@ -52,7 +54,7 @@ export interface CheckpointsProps {
   running?: boolean;
   /** While running, what the agent is doing right now, such as "Writing the tests". Shown as a last, unsaved row. */
   activity?: string;
-  /** Makes each row a button. */
+  /** Makes each row that `opens` a button. */
   onSelect?: (checkpoint: Checkpoint) => void;
   className?: string;
 }
@@ -334,9 +336,10 @@ export function Checkpoints({ task, checkpoints, cost, running, activity, onSele
                 onMouseEnter={() => setHovered(c.id)}
                 onMouseLeave={() => setHovered((h) => (h === c.id ? null : h))}
               >
-                {onSelect ? (
+                {onSelect && c.opens ? (
                   <button
                     type="button"
+                    aria-haspopup="dialog"
                     onClick={() => onSelect(c)}
                     onFocus={() => setHovered(c.id)}
                     onBlur={() => setHovered((h) => (h === c.id ? null : h))}

@@ -61,6 +61,7 @@ import type {
   SessionView,
   SignInAttempt,
   SkillCatalogEntry,
+  ProjectFileView,
   SkillContents,
   SkillInfo,
   ChatKeyView,
@@ -264,6 +265,10 @@ export type SettingsSection = "details" | "general" | "instructions" | "access" 
 /** Where the daemon gives a page as a Word file or a PDF file. */
 export function pageExportAddress(itemId: string, format: "docx" | "pdf"): string {
   return `/api/items/${encodeURIComponent(itemId)}/export?format=${format}`;
+}
+
+function projectFileAddress(agentId: string, sessionId: string, path: string): string {
+  return `/api/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/file?path=${encodeURIComponent(path)}`;
 }
 
 /** The file name a download's header gives, in full with every letter where it says so, or `fallback`. */
@@ -3319,11 +3324,16 @@ class Store {
    * Download a page as a Word file or a PDF file, which the daemon makes from the page. The browser saves it under the
    * page's name. A page that cannot be exported says why in the notice at the top, rather than saving the refusal.
    */
-  async exportPage(itemId: string, format: "docx" | "pdf"): Promise<void> {
+  exportPage(itemId: string, format: "docx" | "pdf"): Promise<void> {
+    return this.saveAnswer(pageExportAddress(itemId, format), `Page.${format}`, "exportPage");
+  }
+
+  /** Ask for a file, and let the browser save it under the name that Catervas gives it. */
+  private async saveAnswer(address: string, otherName: string, from: string): Promise<void> {
     await this.attempt(async () => {
       let response: Response;
       try {
-        response = await request(pageExportAddress(itemId, format));
+        response = await request(address);
       } catch {
         throw new HttpError(0, NOT_ANSWERING);
       }
@@ -3331,16 +3341,16 @@ class Store {
         const data = await response.json().catch(() => undefined);
         throw new HttpError(response.status, data?.error ?? "Something went wrong.", data?.signedOut === true);
       }
-      const address = URL.createObjectURL(await response.blob());
+      const saved = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
-      link.href = address;
-      link.download = fileNameOf(response.headers.get("content-disposition"), `Page.${format}`);
+      link.href = saved;
+      link.download = fileNameOf(response.headers.get("content-disposition"), otherName);
       document.body.append(link);
       link.click();
       link.remove();
       // The browser has taken the file by the time the next task runs.
-      setTimeout(() => URL.revokeObjectURL(address), 1000);
-    }, "exportPage");
+      setTimeout(() => URL.revokeObjectURL(saved), 1000);
+    }, from);
   }
 
   private async patchItem(id: string, patch: { name: string } | { emoji: string | null }): Promise<void> {
@@ -3866,6 +3876,15 @@ class Store {
   readSkill(from: SkillSource, name: string, file?: string): Promise<SkillContents> {
     const root = from === "shelf" ? "/api/skills" : from === "catalog" ? "/api/skill-catalog" : `${base(from.id)}/skills`;
     return call<SkillContents>("GET", `${root}/${encodeURIComponent(name)}${file === undefined ? "" : `?file=${encodeURIComponent(file)}`}`);
+  }
+
+  /** A file of an agent's project as it is now, which a thread of it tells of. */
+  readProjectFile(agentId: string, sessionId: string, path: string): Promise<ProjectFileView> {
+    return call<ProjectFileView>("GET", projectFileAddress(agentId, sessionId, path));
+  }
+
+  downloadProjectFile(agentId: string, sessionId: string, path: string): Promise<void> {
+    return this.saveAnswer(`${projectFileAddress(agentId, sessionId, path)}&download`, "File", "downloadProjectFile");
   }
 
   /** Put a skill an agent made on the shelf. `replace` puts its newer one in place of its older one. */

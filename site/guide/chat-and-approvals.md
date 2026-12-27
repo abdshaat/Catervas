@@ -108,6 +108,23 @@ You can also ask the agent to show you a page, for example "show me the launch p
 
 When an agent makes or changes a page in Notion through its Notion connection, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
 
+### Reading what the agent changed in a file
+
+Click a step such as `Write index.html` in the chat. It opens and shows the lines that the agent changed in the file:
+
+- A line that the agent added has a green background and the sign `+`.
+- A line that the agent removed has a red background and the sign `-`.
+- A few lines around each change show without a sign, so that you see where the change is.
+
+A long change shows its start first. Press **Show all** below it to see the rest.
+
+Two buttons are beside the name of each file that the agent wrote:
+
+- **Open** shows the file as it is now. A Markdown file shows as formatted text and a picture shows as a picture. Any other text, such as the code of a web page, shows as it is written, and Catervas never runs it.
+- **Download** saves the file to your computer.
+
+Catervas opens only files inside the agent's project folder. The same lines show in an [approval](#approvals), before the agent changes the file. They also show when you click a step in the checkpoints card of [the panel beside the chat](#the-panel-beside-the-chat).
+
 ### Finding a conversation
 
 The agent's conversations are in a menu above the chat, so the chat has the whole width of the page. The button at the top left names the open conversation. When no conversation is open, the button says **New conversation**. Press the button to see the list.
@@ -279,7 +296,7 @@ When a conversation has content, a panel on the right of the chat shows the prog
 - **Used in this conversation** shows the files that you attached and the connectors that the agent used, with their logos. It also shows how many web searches the agent made, how many web pages it read, and the skills that it used.
 - **Checkpoints**, the card at the bottom, is the timeline of the agent's latest reply.
 
-In the checkpoints card, each row is a step, in plain words. A row shows the logo of the connector that the step used, or a mark for the kind of step. It also shows how many files the step changed, and how long after your message the step finished. Catervas tells a series of steps of the same kind as one step, such as "Read 3 files". A step that did not succeed has the mark **Failed**.
+In the checkpoints card, each row is a step, in plain words. A row shows the logo of the connector that the step used, or a mark for the kind of step. It also shows how many files the step changed, and how long after your message the step finished. Catervas tells a series of steps of the same kind as one step, such as "Read 3 files". A step that did not succeed has the mark **Failed**. Click a step that changed files to see the changed lines.
 
 While the agent works, the last row shows what it does now. When the agent program tells the cost of the reply, the card shows that cost too. Only the last eight steps show. To see all steps, click "earlier steps" above the card.
 
@@ -318,6 +335,8 @@ When an agent wants to do something that needs permission, it stops and asks. Th
 - under **Waiting on you** in the sidebar on the left
 
 **Waiting on you** has the answer buttons, so you do not need to open each agent to answer. While an approval waits, its thread is in the group **Needs you**. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
+
+When an agent asks to change a file, the request in the chat shows the file and [the lines that change](#reading-what-the-agent-changed-in-a-file). Read them before you press **Yes**. When the file exists already and the agent writes all of it again, Catervas compares the new text with the file, so you see only what is different.
 
 Each agent has one of three settings, in its Settings under **Safety**:
 
