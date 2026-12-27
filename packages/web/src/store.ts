@@ -1,5 +1,7 @@
 import { claudeOutcome, SIGN_IN_STOPPED } from "./quickStartLogic";
 import { moveNewPage, startNewPage } from "./newPage";
+import { hasSavedKey, isPanelClosed, needsModel } from "./connectModelLogic";
+import { firstMessageAgents, takeFirstMessage, withFirstMessage } from "./firstMessage";
 import { localThread, recoverLocal, recoverWaiting, rememberLocal, rememberWaiting } from "./localThreads";
 import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
@@ -399,6 +401,8 @@ class Store {
   constructor() {
     // Before the first chat box reads its draft.
     recoverWaiting();
+    // Each change can be the one that connects the model that a first message waits for.
+    this.subscribe(() => this.sendFirstMessages());
   }
 
   private state: State = {
@@ -1888,6 +1892,64 @@ class Store {
     for (const key of Object.keys(this.state.waiting)) {
       const [owner, sessionId] = key.split(" ");
       if (owner === agentId && sessionId) this.sendWaiting(agentId, sessionId);
+    }
+  }
+
+  /** Each such message that went and has no reply yet, so that the box takes it back when the program refuses it. */
+  readonly firstSent = new Map<string, string>();
+  /** Agents whose first message is being sent now. */
+  private firstSending = new Set<string>();
+  /** The state of each such agent when its model was last read. */
+  private firstRead = new Map<string, AgentView["state"]>();
+
+  /**
+   * Send the message that waits for an agent's model (firstMessage.ts), once that model is connected, in any of the
+   * ways there are. It waits while the start page is open, which sends it itself.
+   */
+  sendFirstMessages(): void {
+    if (this.state.phase !== "ready" || this.state.askingFirstUse) return;
+    for (const agentId of firstMessageAgents()) {
+      const agent = this.state.agents.find((each) => each.id === agentId);
+      if (!agent || agent.jobsOnly || agent.retired !== undefined || agent.group === null || this.firstSending.has(agentId)) continue;
+      // A start or a stop can change what the Model center says of the agent.
+      if (this.firstRead.get(agentId) !== agent.state) {
+        this.firstRead.set(agentId, agent.state);
+        void this.loadModelCenter(agentId).then(() => {
+          if (this.state.modelCenters[agentId]?.agent.claudeSignIn) return this.loadClaudeConnectors(agentId);
+          return null;
+        });
+        continue;
+      }
+      if (this.modelReady(agent)) void this.sendFirstMessage(agentId);
+    }
+  }
+
+  private modelReady(agent: AgentView): boolean {
+    const center = this.state.modelCenters[agent.id];
+    if (!center || center.agent.id !== agent.id) return false;
+    return !needsModel(agent, center, this.state.claudeConnectors[agent.id]?.account != null) || isPanelClosed(agent.id);
+  }
+
+  private async sendFirstMessage(agentId: string): Promise<void> {
+    this.firstSending.add(agentId);
+    try {
+      await withFirstMessage(agentId, async () => {
+        // Read again, because the panel of another tab can have connected and started the agent while this waited.
+        await this.loadModelCenter(agentId);
+        const agent = this.state.agents.find((each) => each.id === agentId);
+        if (!agent || !this.modelReady(agent)) return;
+        const text = takeFirstMessage(agentId);
+        if (text === null) return;
+        const center = this.state.modelCenters[agentId]!;
+        // A running agent that started without a key takes a saved one only at its next start.
+        if (agent.state === "running" && center.agent.sourceId === null && hasSavedKey(center)) await this.lifecycle(agentId, "restart");
+        this.firstSent.set(agentId, text.trim());
+        // Without leaving the screen that the person is on.
+        void this.newSession(agentId);
+        this.wait(agentId, this.state.selectedSession[agentId]!, text.trim());
+      });
+    } finally {
+      this.firstSending.delete(agentId);
     }
   }
 

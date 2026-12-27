@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./paths": {
+      "types": "./dist/paths.d.ts",
+      "default": "./dist/paths.js"
+    },
     "./tunnel": {
       "types": "./dist/tunnel.d.ts",
       "default": "./dist/tunnel.js"

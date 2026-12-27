@@ -15,7 +15,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
-import { dbFile } from "@catervas/core";
+import { dbFile } from "@catervas/core/paths";
 
 /** An update that nobody knows to work yet. */
 export interface UnprovenUpdate {

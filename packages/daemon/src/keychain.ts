@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { setting } from "@catervas/core";
+import { setting } from "@catervas/core/paths";
 
 /**
  * A place outside Catervas's folder that keeps the vault's key: the operating

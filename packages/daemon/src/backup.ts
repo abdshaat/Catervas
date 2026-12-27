@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { DB_NAME, daemonPaths, dbFile } from "@catervas/core";
+import { DB_NAME, daemonPaths, dbFile } from "@catervas/core/paths";
 import { UnsafePlace, listAgentFolder, openAgentFile } from "@catervas/core/agent-files";
 import { systemKeyStore } from "./keychain.js";
 
