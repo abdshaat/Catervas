@@ -161,7 +161,14 @@ export function phoneLive(message: Record<string, unknown> & { type?: unknown })
     case "removed":
       return { type: "removed", agentId: message.agentId };
     case "threads":
-      return { type: "threads", groupId: message.groupId, agentId: message.agentId, sessionId: message.sessionId };
+      return {
+        type: "threads",
+        groupId: message.groupId,
+        agentId: message.agentId,
+        sessionId: message.sessionId,
+        // The changed thread itself, or null when it is gone, so that the phone does not read the whole list for it.
+        ...(message.thread !== undefined && { thread: message.thread && phoneThread(message.thread as WorkspaceThread) }),
+      };
     // Only that something changed. The screen that shows it asks again.
     case "modelCenter":
     case "claudeConnectors":

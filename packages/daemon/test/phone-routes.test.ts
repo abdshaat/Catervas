@@ -164,6 +164,15 @@ describe("what a phone is shown", () => {
     expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [row] })).toEqual({ threads: [row] });
   });
 
+  it("gets the news of a changed thread with the thread as its lists show it", () => {
+    const thread = { agentId: "ag_1", sessionId: "ses_1", agentName: "Maya's agent", title: "Menu", lastActiveAt: 3, state: { settled: true }, settledByPersonAt: 4, requests: [{ id: "req_1", words: "Correct the menu", state: "settled", result: "Done.\nMore.", endedAt: 2 }], otherPullRequests: [{ url: "y" }] };
+    const news = { type: "threads", groupId: "grp_1", agentId: "ag_1", sessionId: "ses_1" };
+    const [listed] = (phoneAnswer("GET /api/groups/:id/threads", { threads: [thread] }) as { threads: unknown[] }).threads;
+    expect(phoneLive({ ...news, at: 7, thread, session: { id: "ses_1", options: ["private"] } })).toEqual({ ...news, thread: listed });
+    expect(phoneLive({ ...news, at: 8, thread: null, session: null })).toEqual({ ...news, thread: null });
+    expect(phoneLive(news)).toEqual(news);
+  });
+
   it("gets with an approval what the call was given, and is told when that is only the start", () => {
     const asked = (extra: object) => ({ harness: { id: "claude-code" }, pendingPermissions: [{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], askFirst: { kind: "person" }, ...extra }] }) as never;
     const short = askedInput({ input: { file_path: "notes.md", content: "Hello" } });

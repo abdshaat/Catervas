@@ -77,6 +77,15 @@ const NEW_CHAT: Chat = { events: [], more: false, loading: true, read: false };
 const KEPT_CHATS = 8;
 /** How long an agent may take to start. */
 const STARTS_MS = 30_000;
+/** The news of one thread: the thread as it is now, null when it is gone, or nothing from an older computer. */
+type ThreadNews = { agentId: string; sessionId: string; thread?: PhoneThread | null };
+const withNews = (list: PhoneThread[], { agentId, sessionId, thread }: ThreadNews): PhoneThread[] => [
+  ...list.filter((each) => each.sessionId !== sessionId || each.agentId !== agentId),
+  ...(thread ? [thread] : []),
+];
+/** How long after the news of a thread the whole list is read, one time for all news until then. */
+const WHOLE_LIST_MS = 60_000;
+
 /** The longest that the lists of threads wait for the thread on the screen. */
 const FIRST_MS = 5_000;
 const chatKey = (agentId: string, sessionId: string) => `${agentId}/${sessionId}`;
@@ -394,9 +403,15 @@ export class Phone {
   readonly readArtifacts = (group: string): Promise<void> => this.read("artifacts", group, `/api/groups/${group}/artifacts`);
   readonly readJobs = (group: string): Promise<void> => this.read("jobs", group, `/api/groups/${group}/jobs`);
 
+  /** The lists of threads on their way, each with the news that came meanwhile, which the list possibly does not hold. */
+  private readonly listReads = new Set<{ groupId: string; news: ThreadNews[] }>();
+
   private async readThreads(groupId: string): Promise<void> {
+    const reading = { groupId, news: [] as ThreadNews[] };
+    this.listReads.add(reading);
     const read = await this.link?.call<{ threads: PhoneThread[] }>("GET", `/api/groups/${groupId}/threads`).catch(() => null);
-    if (read) this.set({ threads: { ...this.state.threads, [groupId]: read.threads } });
+    this.listReads.delete(reading);
+    if (read) this.set({ threads: { ...this.state.threads, [groupId]: reading.news.reduce(withNews, read.threads) } });
   }
 
   private hear(message: LiveMessage): void {
@@ -449,9 +464,18 @@ export class Phone {
         for (const group of Object.keys(this.state.jobs)) this.soon(`jobs ${group}`, () => this.readJobs(group));
         return;
       case "threads": {
-        // A working agent changes its thread many times a second. The list is read at most once a second.
-        const groupId = message.groupId as string;
-        this.soon(groupId, () => this.readThreads(groupId), 1_000);
+        const news = message as unknown as ThreadNews & { groupId: string };
+        const { groupId } = news;
+        const list = this.state.threads[groupId];
+        if (news.thread === undefined || !list) {
+          // Without the thread in the news, as from an older computer, the list is read, at most once a second.
+          this.soon(groupId, () => this.readThreads(groupId), 1_000);
+          return;
+        }
+        for (const read of this.listReads) if (read.groupId === groupId) read.news.push(news);
+        this.set({ threads: { ...this.state.threads, [groupId]: withNews(list, news) } });
+        // A change that gave no news shows with the whole list, once a minute while there is news.
+        this.soon(`${groupId} whole`, () => this.readThreads(groupId), WHOLE_LIST_MS);
       }
     }
   }
