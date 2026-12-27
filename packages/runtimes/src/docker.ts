@@ -6,6 +6,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { readyPty } from "./pty.js";
 import { portsOf, usedBy, type Place, type SystemFiles } from "./container-files.js";
+import { removeFolder } from "./remove-folder.js";
 import { NODE_COMMAND, type LaunchSpec } from "@catervas/adapters";
 import {
   agentPaths,
@@ -650,7 +651,7 @@ export class DockerRuntime implements RuntimeDriver {
   /** Remove the agent's whole folder: its home, its skills, its logs and the files it worked on. */
   async destroy(agent: AgentSpec): Promise<void> {
     await this.stop(agent);
-    fs.rmSync(this.paths(agent).root, { recursive: true, force: true });
+    await removeFolder(this.paths(agent).root);
   }
 
   /**
