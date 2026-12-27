@@ -199,6 +199,19 @@ describe("the look every 30 seconds stays", () => {
     expect(jobs.looks()).toBe(120);
   });
 
+  it("still looks every 30 seconds when a job is made after the clock was set back", async () => {
+    const jobs = scheduler(at("2026-12-10T10:00:10"));
+    jobs.add("far", { time: "03:00" });
+    jobs.runner.boot();
+    await jobs.pass(at("2026-12-10T10:01:15"));
+    jobs.clock.at = at("2026-12-10T09:01:20");
+    jobs.add("a", { everyMinutes: 5 });
+    const before = jobs.looks();
+    await jobs.pass(at("2026-12-10T09:31:10"));
+    expect(jobs.runs("a").map((run) => [run.due.slice(11, 16), run.late])).toEqual(["08:05", "08:10", "08:15", "08:20", "08:25", "08:30"].map((due) => [due, 0]));
+    expect(jobs.looks() - before).toBeGreaterThanOrEqual(59);
+  });
+
   it("does not start a job twice when the clock is set back, and not at all after the end", async () => {
     const jobs = scheduler(at("2026-12-10T09:59:50"));
     jobs.add("a", { time: "10:00" });

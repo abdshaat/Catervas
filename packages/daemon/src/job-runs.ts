@@ -586,7 +586,8 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   private lookWhenDue(now = this.now(), jobs?: JobRow[]): void {
     if (this.closed || this.nextLook <= now) return;
     try {
-      let next = this.nextLook;
+      // The clock can be set back while the scheduler waits, and then the look it kept is too far away.
+      let next = Math.min(this.nextLook, now + this.limits.tickMs);
       for (const job of jobs ?? this.store.listJobs()) {
         const schedule = job.workflow.steps.find((step) => step.kind === "wake")?.schedule;
         if (!job.enabled || !schedule) continue;
