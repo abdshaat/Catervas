@@ -41,7 +41,12 @@ export function SignInCode({ code, address, target, onOpen }: {
 
 /** GitHub approves a person and grants repository access separately. Keep the tab
  * opened by their click so that the second step needs no new pop-up. */
-export function useGitHubSignIn(onReady: (account: GitHubAccount) => void, start = false, target?: string) {
+export function useGitHubSignIn(
+  onReady: (account: GitHubAccount) => void,
+  start = false,
+  /** Who gets the account: its id, and the words that name it on the card. Left out in Settings. */
+  target?: { id: string; words: string },
+) {
   const [attempt, setAttempt] = useState<SignInAttempt>();
   const [account, setAccount] = useState<GitHubAccount>();
   const [installUrl, setInstallUrl] = useState<string>();
@@ -78,7 +83,7 @@ export function useGitHubSignIn(onReady: (account: GitHubAccount) => void, start
     clear();
     const mine = round.current;
     setStarting(true);
-    const answer = await store.beginGitHubSignIn();
+    const answer = await store.beginGitHubSignIn(target?.id ?? null);
     if (mine !== round.current) {
       if (answer && "id" in answer) store.releaseGitHubSignIn(answer.id);
       return;
@@ -188,7 +193,7 @@ export function useGitHubSignIn(onReady: (account: GitHubAccount) => void, start
           <p role="status">GitHub has not confirmed access yet. Some organizations require an administrator’s approval.</p>
         </>
       ) : account ? <p role="status">Checking access for {account.login}…</p> : attempt && (
-        <SignInCode code={attempt.userCode} address={attempt.verificationUri} target={target}
+        <SignInCode code={attempt.userCode} address={attempt.verificationUri} target={target?.words}
           onOpen={event => {
             if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             // The desktop app hands the link to the browser and keeps no tab. A second try here opened the page twice.

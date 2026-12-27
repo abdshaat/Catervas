@@ -150,7 +150,7 @@ Catervas limits how often it calls each service, so that one agent cannot use al
 
 ### "Catervas started … GitHub sign-ins"
 
-GitHub allows Catervas's app only a few sign-ins an hour, for all users together. So each copy of Catervas asks for at most 10 new sign-in codes an hour and 20 a day. A code that you cancel is shown again and does not count. Wait until the time that the message gives, which is your local time. Or use an app of your own with GitHub under **Settings › Accounts › Your own app**.
+GitHub allows Catervas's app only a few sign-ins an hour, for all users together. So each copy of Catervas asks for at most 10 new sign-in codes an hour and 20 a day. If you cancel a code, the same workspace or agent shows it again, and it does not count. Wait until the time that the message gives, which is your local time. Or use an app of your own with GitHub under **Settings › Accounts › Your own app**.
 
 ### "That does not look like a … Client ID"
 

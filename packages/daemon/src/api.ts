@@ -204,6 +204,8 @@ const FirstUseBody = z.object({
   ticked: z.array(z.string().max(40)).max(20).optional(),
 });
 const HarnessFileBody = z.object({ content: z.string() });
+/** The workspace or agent that gets the account. Left out by the card in Settings, which gives it to none. */
+const GitHubSignInBody = z.object({ target: z.string().max(100).nullable().default(null) });
 const ModelKeyBody = z.object({ key: z.string().min(1).max(4000), kind: z.enum(MODEL_SOURCE_KINDS).optional(), label: z.string().max(60).optional() });
 const ModelPlanBody = z.object({
   label: z.string().max(60).optional(),
@@ -659,8 +661,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     ownApps().remove(appProvider(request.params.provider));
     return reply.code(204).send();
   });
-  routes.post("/api/github/sign-in", async (_request, reply) =>
-    reply.code(201).send(await github.begin()),
+  routes.post("/api/github/sign-in", async (request, reply) =>
+    reply.code(201).send(await github.begin(GitHubSignInBody.parse(request.body ?? {}).target)),
   );
   routes.get<{ Params: Params }>("/api/github/sign-in/:id", async (request) =>
     github.attempt(request.params.id),

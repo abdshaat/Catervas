@@ -3915,12 +3915,12 @@ class Store {
    * Begin a GitHub sign-in. The returned code is shown to the user. A refusal is returned too, for the sign-in card to
    * show: a notice of the page would be behind the window that holds the card.
    */
-  async beginGitHubSignIn(): Promise<SignInAttempt | { refused: string; retryAt: number | null } | undefined> {
+  async beginGitHubSignIn(target: string | null): Promise<SignInAttempt | { refused: string; retryAt: number | null } | undefined> {
     // Where the person must register an app with GitHub first, the steps are shown, and the sign-in begins once it is saved.
     if (this.state.offers.ownApps && (this.state.ownApps === null || this.needsApp("github"))) await this.ownAppsAgain();
     if (this.needsApp("github") && !(await this.setUpApp("github"))) return undefined;
     try {
-      return await call<SignInAttempt>("POST", "/api/github/sign-in");
+      return await call<SignInAttempt>("POST", "/api/github/sign-in", { target });
     } catch (error) {
       if (!isSignedOut(error)) return { refused: (error as Error).message, retryAt: error instanceof HttpError ? error.retryAt : null };
       this.set({ phase: "signed-out" });

@@ -122,6 +122,8 @@ export interface ListedRepository {
 /** A code that GitHub gave, which Catervas asks GitHub about until it is approved, refused or too old. */
 interface SignInCode {
   attempt: SignInAttempt;
+  /** The workspace or agent that the sign-in was begun for, or null for the card in Settings. */
+  target: string | null;
   clientId: string;
   endsAt: number;
   /** Told, after the next question to GitHub, whether the code is still not approved. */
@@ -326,8 +328,11 @@ export class GitHub {
     this.sharedStarts.push(now);
   }
 
-  /** Begin a sign-in. The returned code is shown to the user; Catervas waits for GitHub in the background. */
-  async begin(): Promise<SignInAttempt> {
+  /**
+   * Begin a sign-in for a workspace or an agent, or for none. The returned code is shown to the user; Catervas waits
+   * for GitHub in the background.
+   */
+  async begin(target: string | null = null): Promise<SignInAttempt> {
     await this.config.refresh?.();
     const clientId = this.clientId();
     if (clientId === null) {
@@ -336,7 +341,7 @@ export class GitHub {
         "GitHub sign-in needs an app of your own with GitHub first. Press Connect GitHub to see the steps.",
       );
     }
-    const again = await this.showAgain(clientId);
+    const again = await this.showAgain(clientId, target);
     if (again) return again;
     if (this.config.sharedApp?.()) this.countSharedStart();
     const response = await this.post(`${this.config.webUrl}/login/device/code`, {
@@ -363,21 +368,22 @@ export class GitHub {
       verificationUri: response.verification_uri,
       status: "waiting",
     };
-    const code: SignInCode = { attempt, clientId, endsAt: this.now() + (response.expires_in ?? 900) * 1000, asking: [] };
+    const code: SignInCode = { attempt, target, clientId, endsAt: this.now() + (response.expires_in ?? 900) * 1000, asking: [] };
     this.attempts.set(attempt.id, code);
     void this.wait(code, response.device_code, response.interval ?? 5, response.expires_in ?? 900);
     return attempt;
   }
 
   /**
-   * A code that a person cancelled, for the next dialog, so that no new one is needed. It gets a new name, so the
-   * dialog that cancelled it never learns whose account approves it. GitHub is asked first: an approval that was given
-   * before the cancel belongs to that dialog, and its code is not shown to another.
+   * A code that a person cancelled, for the next dialog of the same target, so that no new one is needed. Never for
+   * another target: the person can still approve the cancelled code on GitHub later, and that account must not reach a
+   * different workspace. It gets a new name, so the dialog that cancelled it can no longer ask about it. GitHub is asked
+   * first, and a code that is already approved is not shown again.
    */
-  private async showAgain(clientId: string): Promise<SignInAttempt | null> {
+  private async showAgain(clientId: string, target: string | null): Promise<SignInAttempt | null> {
     for (;;) {
       this.spare = this.spare.filter((code) => code.attempt.status === "waiting");
-      const at = this.spare.findIndex((code) => code.clientId === clientId && code.endsAt - this.now() >= CODE_TIME_LEFT_MS);
+      const at = this.spare.findIndex((code) => code.target === target && code.clientId === clientId && code.endsAt - this.now() >= CODE_TIME_LEFT_MS);
       if (at < 0) return null;
       // Taken before anything is waited for, so that two dialogs never get the same code.
       const [code] = this.spare.splice(at, 1);

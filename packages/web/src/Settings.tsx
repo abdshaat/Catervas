@@ -612,7 +612,7 @@ function GitHubAccountOf({ agent, github, autoStart = false }: { agent: Holder; 
   const { panel, begin, chooseAccount } = useGitHubSignIn(account => {
     if (account.id === accountId) setRenewed(count => count + 1);
     else void store.actAs(agent.id, account.id);
-  }, autoStart, `${agent.repositories === undefined ? "the workspace" : "the agent"} “${agent.name}”`);
+  }, autoStart, { id: agent.id, words: `${agent.repositories === undefined ? "the workspace" : "the agent"} “${agent.name}”` });
 
   useEffect(() => {
     setRepos(null);
