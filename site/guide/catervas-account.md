@@ -32,6 +32,14 @@ If the tab does not open, allow new tabs for Catervas and try again.
 
 If you see **Connect your main computer**, open Catervas on the computer that will run your agents. Sign in there with the email address on this page. The **Installation guide** opens in a new tab. The dashboard connects automatically.
 
+If you see **Choose your main computer**, your computer is linked to your account from an earlier version, but it is not your main computer yet:
+
+1. On that computer, open **Settings**, then **Accounts**.
+2. Under **Catervas account**, select **Use this as my main computer**.
+3. Enter the new email code.
+
+If you see **Your main computer is signed out**, open the same place on that computer and select **Sign in**. In both cases the dashboard then connects automatically.
+
 You do not need an installation on the device that you use for remote access. If you installed Catervas there, its sign-in opens the same dashboard in a browser. Your local projects on that device stay separate.
 
 The dashboard shows your main computer by name. You can open a thread, send messages and answer questions there. A change to a file affects the copy on your main computer. The browser can display private messages. Select **Sign out** when you finish on a shared device.
@@ -73,7 +81,7 @@ To return to email codes alone, select **Remove passkey** under **Manage passkey
 - If the main computer is offline, wake it and open Catervas. The dashboard will try again.
 - If the dashboard cannot confirm delivery, check the thread before you repeat a message. **Check delivery** asks the main computer for the result.
 - If the browser loses access, sign in again. To remove another browser, open **Devices** or your account page.
-- If an older installation lacks web access, update it and sign in again on the main computer.
+- If an older installation lacks web access, update it. Then select **Use this as my main computer** in its **Settings**, under **Accounts**.
 
 ## Replace a main computer
 
