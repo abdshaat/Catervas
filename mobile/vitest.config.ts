@@ -10,6 +10,7 @@ export default defineConfig({
       // Before the plain name, because an alias also takes what comes after its own name.
       "@catervas/core/agent-files": path.join(root, "packages/core/dist/agent-files.js"),
       "@catervas/core/event-journal": path.join(root, "packages/core/dist/event-journal.js"),
+      "@catervas/core/paths": path.join(root, "packages/core/dist/paths.js"),
       "@catervas/core": path.join(root, "packages/core/dist/index.js"),
     },
   },

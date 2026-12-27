@@ -8,8 +8,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { catervasHome, daemonPaths, setting } from "@catervas/core";
 import { readAgentTextIfSafe } from "@catervas/core/agent-files";
+import { catervasHome, daemonPaths, setting } from "@catervas/core/paths";
+import type { DaemonInfo, ExportManifest, Finding } from "@catervas/daemon";
 import {
   bootId,
   bringBack,
@@ -20,7 +21,6 @@ import {
   restoreBackup,
   roomForUpdate,
   unprovenUpdate,
-  unlockExport,
   fetchLatestRelease,
   ownCommand,
   ownInstall,
@@ -30,12 +30,9 @@ import {
   updateUnderWay,
   writeUpdateRun,
   type BackupInfo,
-  type ExportManifest,
-  type DaemonInfo,
-  type Finding,
   type UpdateNews,
   type UpdateRun,
-} from "@catervas/daemon";
+} from "@catervas/daemon/command-parts";
 import { commandLineOf, desktop, stillCatervas } from "./desktop.js";
 import { runsOldCode } from "./outdated.js";
 import { freeRoom, startProblem } from "./start-problem.js";
@@ -409,7 +406,7 @@ function restore(name: string | undefined): void {
  * its passphrase, read from the CATERVAS_EXPORT_PASSPHRASE setting so that it never shows in the list of commands.
  * The opened files are written beside it, in a folder of the same name ending in "-opened".
  */
-function unlock(folder: string | undefined): void {
+async function unlock(folder: string | undefined): Promise<void> {
   const passphrase = process.env.CATERVAS_EXPORT_PASSPHRASE;
   if (!folder || !passphrase) {
     console.log('Copy the export\'s folder from your storage, then run: CATERVAS_EXPORT_PASSPHRASE="your passphrase" catervas unlock-export <folder>');
@@ -419,6 +416,8 @@ function unlock(folder: string | undefined): void {
   try {
     const manifest = JSON.parse(fs.readFileSync(path.join(folder, "manifest.json"), "utf8")) as ExportManifest;
     const files = new Map<string, Uint8Array>();
+    // The one command that needs the service itself, and a rare one.
+    const { unlockExport } = await import("@catervas/daemon");
     for (const entry of manifest.files) files.set(entry.path, fs.readFileSync(path.join(folder, entry.path)));
     const opened = unlockExport(files, manifest, passphrase);
     const out = `${folder.replace(/(?<![\\/])[\\/]+$/, "")}-opened`;
@@ -527,7 +526,7 @@ switch (command) {
     restore(flags[0]);
     break;
   case "unlock-export":
-    unlock(flags[0]);
+    await unlock(flags[0]);
     break;
   case "update": {
     if (!(await updateOnce())) process.exitCode = 1;
