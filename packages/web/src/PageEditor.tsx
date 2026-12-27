@@ -7,6 +7,7 @@ import { FilePlus, Sigma } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
 import type { PageContent } from "@catervas/daemon";
 import { editorSafe } from "./editorSafe";
+import { useViewportForEditor } from "./editorViewport";
 import { typedFormula } from "./formula";
 import { FormulaView } from "./FormulaView";
 import { newPage, newPageShown, UNNAMED } from "./newPage";
@@ -141,6 +142,7 @@ export default function PageEditor({
   /** Filled with a way to put the cursor at the start of the text, for Enter in the title. */
   toStart?: MutableRefObject<(() => void) | null>;
 }) {
+  useViewportForEditor();
   const doc = content as PageContent;
   const savedBlocks = Array.isArray(doc.blocks) && doc.blocks.length > 0;
   // The editor refuses a whole page whose saved blocks it cannot hold, such as code inside bold text. Such blocks are
