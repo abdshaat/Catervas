@@ -1895,6 +1895,8 @@ class Store {
     }
   }
 
+  /** Each such message that went and has no reply yet, so that the box takes it back when the program refuses it. */
+  readonly firstSent = new Map<string, string>();
   /** Agents whose first message is being sent now. */
   private firstSending = new Set<string>();
   /** The state of each such agent when its model was last read. */
@@ -1941,6 +1943,7 @@ class Store {
         const center = this.state.modelCenters[agentId]!;
         // A running agent that started without a key takes a saved one only at its next start.
         if (agent.state === "running" && center.agent.sourceId === null && hasSavedKey(center)) await this.lifecycle(agentId, "restart");
+        this.firstSent.set(agentId, text.trim());
         // Without leaving the screen that the person is on.
         void this.newSession(agentId);
         this.wait(agentId, this.state.selectedSession[agentId]!, text.trim());

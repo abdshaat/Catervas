@@ -77,6 +77,8 @@ describe("the message that waits for a model", () => {
     await news(store);
     await news(store);
     expect(texts).toEqual(["hello"]);
+    // The message box watches it, and takes it back when the agent's program refuses it.
+    expect(store.firstSent.get("a")).toBe("hello");
   });
 
   it("goes one time with two tabs open", async () => {

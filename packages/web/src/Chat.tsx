@@ -1091,15 +1091,19 @@ function Composer({
   // A harness that is not signed in refuses a message after Catervas has accepted it.
   // The refused message goes back in the box, with its files, so it need not be written again.
   useEffect(() => {
+    // The message that waited for a model went without this box, and is watched in the same way.
+    pending.current ??= store.firstSent.get(agent.id) ?? null;
     if (pending.current === null) return;
     // Once the agent works on the message, it got through and is forgotten here.
     if (answeredMessage(items) === pending.current) {
+      store.firstSent.delete(agent.id);
       pending.current = null;
       pendingFiles.current = [];
       return;
     }
     const refused = refusedMessage(items);
     if (refused !== pending.current) return;
+    store.firstSent.delete(agent.id);
     pending.current = null;
     setText((current) => afterFailedSend(refused, current));
     if (pendingFiles.current.length > 0) onGiveBack(pendingFiles.current);
