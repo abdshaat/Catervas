@@ -29,7 +29,7 @@ Each workspace keeps these things for its own project:
 | Connections to services | Each agent has its own sign-ins to services such as Notion, Linear or Stripe. |
 | Skills | Each agent has its own copies of its written instructions. |
 | Memory and history | Each agent has its own home folder, and its agent program keeps its settings and history there. |
-| Files | Each agent has its own project folder. |
+| Files | Each agent has its own project files. |
 | Model keys and plans | Each agent keeps them in its own Model center. No other agent uses them, and no other workspace sees them. |
 | Other keys on your computer | Catervas does not pass them to agents. An agent gets only what you give it. |
 | Start and stop | Each agent starts and stops alone. A problem in one agent does not stop another. |
