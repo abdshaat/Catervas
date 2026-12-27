@@ -84,6 +84,10 @@ describe("many workspaces", () => {
     const before = fs.readFileSync(file);
     vault.removePrefix("agent/c/");
     expect(fs.readFileSync(file).equals(before)).toBe(true);
+    // Only the person can read it, also when something else gave it other rights since.
+    fs.chmodSync(file, 0o644);
+    vault.removePrefix("agent/c/");
+    if (process.platform !== "win32") expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     vault.removePrefix("agent/a/");
     const again = new Vault(file, path.join(at, "vault.key"));
     expect([again.get("agent/a/key"), again.get("agent/b/key")]).toEqual([undefined, "two"]);

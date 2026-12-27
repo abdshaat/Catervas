@@ -134,6 +134,7 @@ export class Vault implements Secrets {
     for (const key of found) delete this.values[key];
     // Each start asks this several times for each workspace, and most often there is nothing to remove.
     if (found.length > 0 || !fs.existsSync(this.file)) this.save();
+    else fs.chmodSync(this.file, 0o600);
   }
 
   private save(): void {
