@@ -126,7 +126,7 @@ Once a day, Catervas asks GitHub for the newest release. When a newer one exists
 
 To install the release, press **Update**. Catervas builds the release in a second folder first, and you can go on with your work. Then Catervas stops for some seconds and starts again, and the page loads the new version. The second folder is beside your `Catervas` folder. Catervas deletes it at the end. Agents that run at that time continue to run.
 
-Before a new version opens your data, Catervas copies it. The copy holds your workspaces, conversations, saved keys and sign-ins, and it needs free space on your disk. If there is not enough, the update says so, and you keep the version that you have.
+Before a new version changes how your data is kept, Catervas copies it. The copy holds your workspaces, conversations, saved keys and sign-ins. An update needs free space on your disk for this copy. If there is not enough, the update says so, and you keep the version that you have.
 
 If the new version cannot be built or does not work on your computer, Catervas goes back to the version that you had, with your data as it was. The dashboard then says why. What the update printed is in the file `logs/update.log` in the folder `.catervas` of your home folder. The copy stays on your computer until the next update replaces it.
 
