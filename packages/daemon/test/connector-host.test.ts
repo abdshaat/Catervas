@@ -489,6 +489,35 @@ describe("what the connectors offered before the agent started again", () => {
     expect(await one.call("note")).toBe(" call 1");
   });
 
+  it("lets an older thread call again after a sign-in, when an earlier call of it got the sign-in error", async () => {
+    await learned();
+    release((code) => code.replace('if (method === "initialize")', 'if (method === "initialize" && !fs.existsSync(process.env.STARTS + ".go")) return send({ id, error: { code: -32000, message: "Sign in first" } });\n  if (method === "initialize")'));
+    await again();
+    const one = await new Connection("one").open();
+    await one.hears("notifications/tools/list_changed");
+    expect(await one.call("note")).toMatch(/Sign in first/);
+    // The program that refused is of no use, so it does not stay.
+    expect(host.running()).toBe(0);
+    go();
+    const heard = one.hears("notifications/tools/list_changed");
+    expect(await (await new Connection("two").open()).tools()).toEqual(["note"]);
+    await heard;
+    expect(await one.tools()).toEqual(["note"]);
+    expect(await one.call("note")).toBe(" call 1");
+  });
+
+  it("tells an open thread of a list in several parts that the connector did not have before", async () => {
+    await learned();
+    const prompts = 'if (method === "prompts/list") return send({ id, result: { prompts: [{ name: "plan" }], nextCursor: "2" } });\n  if (method === "tools/list")';
+    release((code) => hold(code).replaceAll("capabilities: { tools: {} }", "capabilities: { tools: {}, prompts: {} }").replace('if (method === "tools/list")', prompts));
+    await again();
+    const one = await new Connection("one").open();
+    const heard = one.hears("notifications/prompts/list_changed");
+    go();
+    await heard;
+    expect((await one.ask("prompts/list")).result).toEqual({ prompts: [{ name: "plan" }], nextCursor: "2" });
+  }, 10_000);
+
   it("starts a connector that is broken now one time, however many threads are open, and tells them when it works again", async () => {
     await learned();
     release(() => 'require("node:fs").appendFileSync(process.env.STARTS, process.pid + "\\n"); setTimeout(() => process.exit(4), 200);');

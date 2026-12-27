@@ -501,7 +501,9 @@ export class ConnectorHost {
     connector.recalled = null;
     connector.broken = null;
     this.remember();
-    this.tell(connector, [...LISTS].filter((method) => before.some((each) => JSON.stringify(each.get(method)) !== JSON.stringify(lists.get(method)))));
+    // A list that it promises and that is not kept, such as one in several parts, is another one in any case.
+    const isOther = (method: string) => (offered(hello, method) && !lists.has(method)) || before.some((each) => JSON.stringify(each.get(method)) !== JSON.stringify(lists.get(method)));
+    this.tell(connector, [...LISTS].filter(isOther));
     return true;
   }
 
@@ -686,7 +688,10 @@ export class ConnectorHost {
       if (known !== undefined && !session.own && result?.capabilities?.tools) void this.compare(session, program);
       return result;
     })();
-    program.ready.catch(() => undefined);
+    // One that refused its greeting, such as before a sign-in, never works later. The next call starts another one.
+    program.ready.catch((error: Error) => {
+      if (program.session.program === program) this.stopProgram(program.session, error.message);
+    });
     program.unused = setTimeout(() => {
       const holder = program.session;
       if (holder.program !== program) return;
