@@ -104,7 +104,7 @@ export { FIRST_USES, type FirstUseChoice, type FirstUseView } from "./first-use.
 export { OLD_DAYS, type OldDays, type OldKind, type OldThings, type StoragePart, type StorageView } from "./storage.js";
 export { USAGE_DAYS, type UsageByKind, type UsageDays, type UsageThread, type UsageThreadView, type UsageTotals, type UsageView } from "./usage.js";
 export type { UsageKind } from "./usage-records.js";
-export { bringBack, roomForUpdate, unprovenUpdate, workedVersion, type UnprovenUpdate } from "./before-update.js";
+export { bringBack, copyBeforeUpdate, roomForUpdate, unprovenUpdate, workedVersion, type UnprovenUpdate } from "./before-update.js";
 export { createBackup, listBackups, restoreBackup, type BackupInfo, type BackupProgress, type BackupState } from "./backup.js";
 export { systemKeyStore, type KeyStore } from "./keychain.js";
 export type { Finding } from "./doctor.js";
