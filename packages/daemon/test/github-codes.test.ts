@@ -74,6 +74,36 @@ describe("a sign-in that the person cancelled", () => {
     expect((await finished(one, next.id)).account?.login).toBe("second-client");
   });
 
+  it("is never shown for another workspace, so a late approval of it reaches none", async () => {
+    const one = service();
+    const cancelled = await one.begin("workspace-a");
+    const oldCode = cancelled.userCode;
+    one.release(cancelled.id);
+
+    const other = await one.begin("workspace-b");
+    expect(other.userCode).not.toBe(oldCode);
+    // The person approves A's old code, which no dialog shows.
+    github.confirm(oldCode, "client-of-a");
+    await sleep(100);
+    expect(one.attempt(other.id).status).toBe("waiting");
+
+    github.confirm(other.userCode, "client-of-b");
+    expect((await finished(one, other.id)).account?.login).toBe("client-of-b");
+  });
+
+  it("is shown again only for the workspace, agent or settings card that cancelled it", async () => {
+    const one = service();
+    const workspace = await one.begin("workspace-a");
+    const settings = await one.begin(null);
+    const [workspaceCode, settingsCode] = [workspace.userCode, settings.userCode];
+    one.release(workspace.id);
+    one.release(settings.id);
+
+    expect((await one.begin("agent-a")).userCode).not.toBeOneOf([workspaceCode, settingsCode]);
+    expect((await one.begin(null)).userCode).toBe(settingsCode);
+    expect((await one.begin("workspace-a")).userCode).toBe(workspaceCode);
+  });
+
   it("is never shared by two dialogs that are open at the same time", async () => {
     const one = service();
     const first = await one.begin();
@@ -166,5 +196,13 @@ describe("the dashboard's cancel", () => {
     expect(next.userCode).toBe(cancelled.userCode);
     expect(standIn.codes).toBe(1);
     await expect(client.call("GET", `/api/github/sign-in/${cancelled.id}`)).rejects.toThrow("no longer in progress");
+  });
+
+  it("gives the code back only to the target that the sign-in was begun for", async () => {
+    const begin = (target: string) => client.call<SignInAttempt>("POST", "/api/github/sign-in", { target });
+    const cancelled = await begin("workspace-a");
+    await client.call("DELETE", `/api/github/sign-in/${cancelled.id}`);
+    expect((await begin("workspace-b")).userCode).not.toBe(cancelled.userCode);
+    expect((await begin("workspace-a")).userCode).toBe(cancelled.userCode);
   });
 });
