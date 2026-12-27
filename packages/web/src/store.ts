@@ -72,7 +72,7 @@ import type {
   UpdateNews,
 } from "@catervas/daemon";
 import type { GlobalSection } from "./globalSettingsLogic";
-import { ArrivedEvents, type ArrivedEvent } from "./arrivedEvents";
+import { ArrivedEvents, isHeldAway, withoutAway, type ArrivedEvent } from "./arrivedEvents";
 import { historyKey, mergeEvents, type HistoryPart, type HistoryState } from "./history";
 import type { Attached, UploadAnswer } from "./attach";
 import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
@@ -988,6 +988,43 @@ class Store {
     return this.state.events[agentId] ?? [];
   }
 
+  /** The last event that arrived of each agent, also when it was not kept. */
+  private readonly arrivedTo = new Map<string, number>();
+  private lastArrived(agentId: string): number {
+    return Math.max(this.arrivedTo.get(agentId) ?? 0, lastSeq(this.state.events[agentId] ?? []));
+  }
+
+  /** The threads on the screen, by historyKey, and how many places show each. */
+  private readonly onScreen = new Map<string, number>();
+
+  /** A thread came on the screen. It holds its events until the function given back is called. */
+  showThread(agentId: string, sessionId: string): () => void {
+    const key = historyKey(agentId, sessionId);
+    this.onScreen.set(key, (this.onScreen.get(key) ?? 0) + 1);
+    void this.loadHistory(agentId, sessionId);
+    return () => {
+      const others = (this.onScreen.get(key) ?? 1) - 1;
+      if (others > 0) this.onScreen.set(key, others);
+      else this.onScreen.delete(key);
+    };
+  }
+
+  /** Lets go of the threads that the person left, once they hold very many events. They are read again when opened. */
+  private letGo(agentId: string): void {
+    const gone = new Set<string>();
+    const left = withoutAway(this.state.events[agentId] ?? [], (sessionId) => {
+      const key = historyKey(agentId, sessionId);
+      if (this.onScreen.has(key) || this.state.history[key]?.loading) return false;
+      gone.add(key);
+      return true;
+    });
+    if (left === null) return;
+    this.set({
+      events: { ...this.state.events, [agentId]: left },
+      history: Object.fromEntries(Object.entries(this.state.history).filter(([key]) => !gone.has(key))),
+    });
+  }
+
   private showArrived(arrived: ArrivedEvent[]): void {
     const byAgent = new Map<string, StoredEvent[]>();
     for (const { agentId, stored } of arrived) {
@@ -999,18 +1036,20 @@ class Store {
     const news: { agentId: string; stored: StoredEvent[] }[] = [];
     for (const [agentId, all] of byAgent) {
       const known = this.state.events[agentId] ?? [];
-      let last = lastSeq(known);
+      let last = this.lastArrived(agentId);
       const stored = all.filter((each) => each.seq > last && (last = each.seq) > 0);
       if (stored.length === 0) continue;
+      this.arrivedTo.set(agentId, last);
       news.push({ agentId, stored });
       const listed = new Set(this.state.sessions[agentId]?.map((session) => session.id));
-      // The words of a thread that nobody opened are not kept: opening it reads its latest turns from Catervas.
+      // The words and steps of a thread that nobody opened are not kept: opening it reads its latest turns from Catervas.
       const unread = (sessionId: string | null) =>
         sessionId !== null && listed.has(sessionId) && this.state.selectedSession[agentId] !== sessionId && !this.state.history[historyKey(agentId, sessionId)];
-      const kept = stored.filter(({ event, sessionId }) => !((event.type === "message.delta" || event.type === "thought.delta") && unread(sessionId)));
+      const kept = stored.filter((each) => isHeldAway(each) || !unread(each.sessionId));
       if (kept.length > 0) events[agentId] = [...known, ...kept];
     }
     if (news.some(({ agentId }) => events[agentId] !== this.state.events[agentId])) this.set({ events });
+    for (const { agentId } of news) this.letGo(agentId);
     for (const { agentId, stored } of news) {
       for (const sessionId of new Set(stored.map((each) => each.sessionId))) if (sessionId !== null) this.sendWaiting(agentId, sessionId);
       // A conversation begun somewhere else, such as Slack or Discord, or one
@@ -1175,7 +1214,8 @@ class Store {
   private follow(agentId: string): void {
     if (this.socket?.readyState !== WebSocket.OPEN) return;
     const from = this.liveFrom.get(agentId);
-    const after = from === undefined ? undefined : Math.max(from, lastSeq(this.eventsOf(agentId)));
+    this.arrived.flush();
+    const after = from === undefined ? undefined : Math.max(from, this.lastArrived(agentId));
     this.socket.send(JSON.stringify({ type: "subscribe", agentId, ...(after !== undefined && { after }) }));
   }
 

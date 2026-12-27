@@ -57,3 +57,33 @@ export function threadEvents(events: StoredEvent[], sessionId: string | null, be
   const own = events.filter((stored) => stored.sessionId === sessionId);
   return own.length === before.length && own.every((stored, at) => stored === before[at]) ? before : own;
 }
+
+/** The most events held of an agent's threads that are not on the screen. A thread opens with at most about 1,500. */
+export const MOST_AWAY = 5_000;
+
+/**
+ * What is held of a thread that nobody has open: whether it works, and what went wrong. A waiting message and the
+ * agent's status go by these. The words and the steps, with all that they put out, come from Catervas when the thread
+ * is opened. A tab that stayed open for days held every one of them.
+ */
+export const isHeldAway = ({ event }: StoredEvent): boolean => event.type === "turn.start" || event.type === "turn.end" || event.type === "error";
+
+/**
+ * The events to go on with, once the threads that `isAway` names hold too many, or null when nothing is to go. The
+ * agent's last reply stays, because an error before it is over (needsSignIn).
+ */
+export function withoutAway(events: StoredEvent[], isAway: (sessionId: string) => boolean): StoredEvent[] | null {
+  if (events.length <= MOST_AWAY) return null;
+  const away = new Map<string | null, boolean>([[null, false]]);
+  const goes = (stored: StoredEvent) => {
+    if (isHeldAway(stored)) return false;
+    let is = away.get(stored.sessionId);
+    if (is === undefined) away.set(stored.sessionId, (is = isAway(stored.sessionId!)));
+    return is;
+  };
+  let many = 0;
+  for (const stored of events) if (goes(stored)) many += 1;
+  if (many <= MOST_AWAY) return null;
+  const lastReply = events.findLast(({ event }) => event.type === "message.delta" && event.role === "assistant");
+  return events.filter((stored) => stored === lastReply || !goes(stored));
+}
