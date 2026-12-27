@@ -603,7 +603,9 @@ export class GitHub {
       if (reason) return { fullName: name, ok: false, reason };
       return { fullName: name, ok: true, private: answer.body.private === true };
     }
-    if (answer.status === 404 || answer.status === 403) {
+    // GitHub also answers 403 when it was asked too often, which says nothing about the repository.
+    const tooOften = answer.status === 403 && /rate limit/i.test(String(answer.body?.message ?? ""));
+    if (answer.status === 404 || (answer.status === 403 && !tooOften)) {
       return {
         fullName,
         ok: false,

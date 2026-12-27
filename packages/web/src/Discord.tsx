@@ -58,7 +58,7 @@ export function Discord({
           ) : status.state === "confirming" ? (
             <ConfirmOwner status={status} />
           ) : (
-            <Setup connecting={status.state === "connecting"} />
+            <Setup connecting={status.state === "connecting" && status.problem === null} />
           )}
         </div>
       </div>

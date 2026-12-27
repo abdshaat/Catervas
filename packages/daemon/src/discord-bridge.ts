@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { catervasOpening, questionsInWords, readAttachmentNote, withoutWorkspaceNote, type PermissionOption, type StoredEvent } from "@catervas/core";
 import { givenFile, givenInstead, takeIncoming, type GivenEvent, type IncomingFile, type OutgoingFile } from "./bridge-files.js";
-import { updateLast } from "./bridge-retry.js";
+import { reachAgainAfter, updateLast } from "./bridge-retry.js";
 import { deliver, deliveryNote, WaitingMessages, type Delivery } from "./bridge-steer.js";
 import { OPEN_CATERVAS } from "./relay.js";
 import { MESSAGE_LIMIT, channelName, oneLine, quoteMessage, shorten, splitMessage } from "./discord-format.js";
@@ -272,11 +272,21 @@ export class DiscordLink {
   }
 
   /** Reconnect with the bot that was connected before the daemon stopped, if there was one. */
-  boot(): void {
+  boot(attempt = 0): void {
     const token = this.vault.get(TOKEN_KEY);
     if (token === undefined) return;
-    this.open(token).catch((error: Error) => {
-      this.current = { ...this.current, state: "off", problem: error.message };
+    this.open(token).catch((error: Error & { status?: number }) => {
+      if (error.status === 400) {
+        this.current = { ...this.current, state: "off", problem: error.message };
+        return;
+      }
+      // Catervas can start before the computer has a network. Once connected, the bot connects again by itself.
+      const tried = this.surface;
+      if (tried === null) return;
+      this.current = { ...this.current, state: "connecting", problem: `${error.message.replace(/\.$/, "")}. Catervas tries again by itself.` };
+      setTimeout(() => {
+        if (this.surface === tried) this.boot(attempt + 1);
+      }, reachAgainAfter(attempt)).unref();
     });
   }
 

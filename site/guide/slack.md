@@ -67,6 +67,10 @@ The Slack card in the agent's settings tells you about this problem and how to f
 
 The Slack app can see only the direct messages that people send to its bot, and the files attached to them. It cannot read channels or anything else in your Slack workspace.
 
+## When Slack cannot be reached
+
+If your computer has no network, or Slack has a problem, Catervas tries again by itself until Slack answers. It waits longer between the tries, and at most one minute. The Slack card says so during this time. You do not need the tokens again. If Slack refuses a token, for example because someone revoked it, Catervas stops and the card shows the reason.
+
 ## Disconnecting
 
 Press **Disconnect Slack…** on the card and confirm. Catervas closes the connection. It forgets both tokens and the person that the agent listened to. When you delete the agent, Catervas does the same.

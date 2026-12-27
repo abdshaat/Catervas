@@ -13,7 +13,7 @@ let client: Client;
 let slack: FakeSlack;
 
 const start = async () =>
-  new Client(await startDaemon({ home, port: 0, slack: slackSurface({ apiBase: `${slack.url}/api` }), loadTimeoutMs: 3000 }));
+  new Client(await startDaemon({ home, port: 0, slack: slackSurface({ apiBase: `${slack.url}/api`, waitMs: () => 30, pingMs: 300 }), loadTimeoutMs: 3000 }));
 
 async function until(done: () => boolean, what: string, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -242,6 +242,70 @@ describe("an agent's own Slack app", () => {
     await client.call("POST", `/api/agents/${agent.id}/start`);
     slack.dm(app, "owner", "after the restart");
     await shows(app, "owner", "echo: after the restart");
+  });
+
+  // After 33 seconds without a network, Slack stayed off until Catervas was started again (27 December 2026).
+  const state = async (agent: AgentView, wanted: SlackStatus["state"], problem: string | null) => {
+    await expect.poll(() => status(agent), { timeout: 4000 }).toMatchObject({ state: wanted, problem: problem === null ? null : expect.stringContaining(problem) });
+  };
+
+  it("connects again by itself however long Slack was away", async () => {
+    const agent = await client.createAgent({ name: "patient" });
+    const app = slack.addApp("patient");
+    await paired(agent, app);
+    slack.leave();
+    try {
+      await state(agent, "connecting", "tries again by itself");
+      // Far more tries than the five it once gave up after.
+      await sleep(1500);
+      expect((await status(agent)).state).toBe("connecting");
+    } finally {
+      slack.away = false;
+    }
+    await state(agent, "on", null);
+    slack.dm(app, "owner", "back again");
+    await shows(app, "owner", "echo: back again");
+  });
+
+  it("connects by itself when Slack was away while Catervas started", async () => {
+    const agent = await client.createAgent({ name: "early" });
+    const app = slack.addApp("early");
+    await paired(agent, app);
+    await client.daemon.close();
+    slack.leave();
+    try {
+      client = await start();
+      await state(agent, "connecting", "tries again by itself");
+    } finally {
+      slack.away = false;
+    }
+    await state(agent, "on", null);
+    expect((await status(agent)).ownerName).toBe("Person owner");
+    await client.call("POST", `/api/agents/${agent.id}/start`);
+    slack.dm(app, "owner", "after the start");
+    await shows(app, "owner", "echo: after the start");
+  });
+
+  it("stops trying once Slack refuses the token", async () => {
+    const agent = await client.createAgent({ name: "revoked" });
+    const app = slack.addApp("revoked");
+    await paired(agent, app);
+    const token = app.appToken;
+    app.appToken = "xapp-revoked";
+    slack.refresh({ ...app, appToken: token });
+    await state(agent, "off", "The connection to Slack was lost");
+  });
+
+  it("opens a new connection when nothing comes through the old one any more", async () => {
+    const agent = await client.createAgent({ name: "silent" });
+    const app = slack.addApp("silent");
+    await paired(agent, app);
+    const before = slack.opened;
+    slack.silence(app);
+    await until(() => slack.opened > before, "a new connection");
+    await sleep(100);
+    slack.dm(app, "owner", "heard again");
+    await shows(app, "owner", "echo: heard again");
   });
 
   it("forgets the app and its owner when disconnected, and when the agent is deleted", async () => {

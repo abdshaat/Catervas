@@ -2084,6 +2084,22 @@ function SlackSection({ agent }: { agent: AgentView }) {
     );
   }
 
+  // Slack is away, but the tokens are still there: the form would ask for them again for nothing.
+  if (status.state === "connecting" && status.problem) {
+    return (
+      <div className="space-y-3 text-[13px]">
+        <p role="status" className="notice px-3 py-2 [overflow-wrap:anywhere]">{status.problem}</p>
+        <ConfirmButton
+          confirmLabel="Disconnect Slack"
+          question="You will need both tokens again to reconnect."
+          onConfirm={() => void store.disconnectSlack(agent.id).then((next) => next && setStatus(next))}
+        >
+          Disconnect Slack…
+        </ConfirmButton>
+      </div>
+    );
+  }
+
   if (status.state === "pairing") {
     const newCode = () => void store.newSlackCode(agent.id).then((next) => next && setStatus(next));
     return (

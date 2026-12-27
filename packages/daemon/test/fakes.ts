@@ -6,6 +6,8 @@ import type { DiscordServer, SurfaceFactory, SurfaceHandlers } from "../src/inde
 
 /** A stand-in for GitHub: the code-confirmation sign-in and the few account details Catervas reads. */
 export class FakeGitHub {
+  /** GitHub answers no question about a repository, because it was asked too often. */
+  askedTooOften = false;
   origin = "";
   /** Who has confirmed which code on "GitHub's page". */
   private readonly confirmed = new Map<string, string>();
@@ -231,6 +233,7 @@ export class FakeGitHub {
     const repo = /^\/repos\/([^/]+\/[^/?]+)$/.exec(request.url?.split("?")[0] ?? "");
     if (repo) {
       if (!login) return json({ message: "Requires authentication" }, 401);
+      if (this.askedTooOften) return json({ message: "API rate limit exceeded for user ID 1." }, 403);
       const found = this.repositoriesOf(login).find((each) => each.fullName.toLowerCase() === repo[1]!.toLowerCase());
       if (!found) return json({ message: "Not Found" }, 404);
       return json({
@@ -368,7 +371,7 @@ export class FakeDiscord {
 
   readonly factory: SurfaceFactory = (_token, handlers) => ({
     start: async () => {
-      if (this.refusal !== null) throw new Error(this.refusal);
+      if (this.refusal !== null) throw Object.assign(new Error(this.refusal), !this.refusal.includes("could not be reached") && { status: 400 });
       this.signIns++;
       this.handlers = handlers;
       return { botName: "catervas-bot", inviteUrl: "https://discord.example/invite", servers: [...this.servers] };

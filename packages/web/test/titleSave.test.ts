@@ -1,6 +1,7 @@
 import { act, createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PageTitle } from "../src/PageHero.js";
+import { useTitleWaits } from "../src/titleSave.js";
 import { TinyDocument, TinyNode } from "./tinyPage.js";
 
 /*
@@ -13,6 +14,8 @@ const item = { id: "page_1", kind: "page" as const, name: "Old name", version: 1
 let win: TinyNode;
 let title: TinyNode;
 let close: () => Promise<void>;
+let refuses: boolean;
+let waits: boolean;
 let sent: { name: string; keepalive: boolean }[];
 
 /** What React would call for an event on the title. */
@@ -29,6 +32,7 @@ const wait = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
 beforeEach(async () => {
   vi.useFakeTimers();
   sent = [];
+  refuses = false;
   const doc = new TinyDocument();
   win = Object.assign(new TinyNode(null, 0, "window"), { document: doc, HTMLIFrameElement: class {} });
   doc.defaultView = win;
@@ -37,13 +41,14 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     if (init.method === "PATCH") sent.push({ name: JSON.parse(init.body as string).name, keepalive: init.keepalive === true });
-    return Response.json({});
+    return refuses ? Response.json({ error: "The request was not understood." }, { status: 400 }) : Response.json({});
   });
   const { createRoot } = await import("react-dom/client");
   const place = doc.createElement("div");
   doc.body.appendChild(place);
   const root = createRoot(place as never);
-  await act(async () => root.render(createElement(PageTitle, { page: item, readOnly: false })));
+  const Mark = () => ((waits = useTitleWaits(item.id)), null);
+  await act(async () => root.render([createElement(PageTitle, { key: 1, page: item, readOnly: false }), createElement(Mark, { key: 2 })]));
   close = () => act(async () => root.unmount());
   title = place.all((node) => node.nodeName === "H1")[0]!;
   Object.assign(title, { blur: () => {} });
@@ -83,6 +88,16 @@ describe("a typed title", () => {
     await wait(10);
     expect(title.textContent).toBe("Old name");
     expect(sent.at(-1)?.name).toBe("Old name");
+  });
+
+  it("does not wait for ever once Catervas refused it and the person left it", async () => {
+    refuses = true;
+    await type("News");
+    expect(waits).toBe(true);
+    await on("onBlur");
+    await wait(10);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(waits).toBe(false);
   });
 
   it("is sent with a request that outlives the page when the page is closed", async () => {

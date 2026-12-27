@@ -79,7 +79,9 @@ export function PageTitle({ page, readOnly, onEnter }: { page: WorkspaceItemSumm
     void (leaving ? store.renameItemOnLeaving(page.id, name) : store.renameItem(page.id, name)).then((saved) => {
       sending.current -= 1;
       // Words typed since then still wait for their own save.
-      if (saved && sending.current === 0 && pause.current === undefined) titleWaits(page.id, false);
+      if (sending.current > 0 || pause.current !== undefined) return;
+      // A refused title that the person left goes back to the old one, so nothing on the screen waits any more.
+      if (saved || (!leaving && before.current === null)) titleWaits(page.id, false);
     });
   };
 

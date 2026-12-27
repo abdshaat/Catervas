@@ -7575,6 +7575,8 @@ async function anyInUse(start: number, count: number): Promise<boolean> {
  * a path that names no repository.
  */
 export function repositoryFromPath(repoPath: string): string | null {
+  // git asks GitHub for the address without its "..", which is then another repository than the one read here.
+  if (/(^|\/)(\.|%2e){2}(\/|$)/i.test(repoPath.trim())) return null;
   const match = /^\/?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/.*)?$/.exec(repoPath.trim());
   return match ? `${match[1]}/${match[2]}` : null;
 }
