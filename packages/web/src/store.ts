@@ -988,11 +988,12 @@ class Store {
     return this.state.events[agentId] ?? [];
   }
 
-  /** The last event that arrived of each agent, also when it was not kept. */
+  /**
+   * The last event of each agent that the live connection brought, also when it was not kept. The events that came with
+   * a thread that was read do not count: they can be further than the live connection, which still brings those of
+   * other threads.
+   */
   private readonly arrivedTo = new Map<string, number>();
-  private lastArrived(agentId: string): number {
-    return Math.max(this.arrivedTo.get(agentId) ?? 0, lastSeq(this.state.events[agentId] ?? []));
-  }
 
   /** The threads on the screen, by historyKey, and how many places show each. */
   private readonly onScreen = new Map<string, number>();
@@ -1036,7 +1037,7 @@ class Store {
     const news: { agentId: string; stored: StoredEvent[] }[] = [];
     for (const [agentId, all] of byAgent) {
       const known = this.state.events[agentId] ?? [];
-      let last = this.lastArrived(agentId);
+      let last = this.arrivedTo.get(agentId) ?? 0;
       const stored = all.filter((each) => each.seq > last && (last = each.seq) > 0);
       if (stored.length === 0) continue;
       this.arrivedTo.set(agentId, last);
@@ -1045,8 +1046,10 @@ class Store {
       // The words and steps of a thread that nobody opened are not kept: opening it reads its latest turns from Catervas.
       const unread = (sessionId: string | null) =>
         sessionId !== null && listed.has(sessionId) && this.state.selectedSession[agentId] !== sessionId && !this.state.history[historyKey(agentId, sessionId)];
-      const kept = stored.filter((each) => isHeldAway(each) || !unread(each.sessionId));
-      if (kept.length > 0) events[agentId] = [...known, ...kept];
+      // The reader gets the turns before the part that was read whole when they go up.
+      const isBefore = ({ sessionId, seq }: StoredEvent) => sessionId !== null && seq < (this.state.history[historyKey(agentId, sessionId)]?.oldest ?? 0);
+      const kept = stored.filter((each) => (isHeldAway(each) || !unread(each.sessionId)) && !isBefore(each));
+      if (kept.length > 0) events[agentId] = mergeEvents(known, kept);
     }
     if (news.some(({ agentId }) => events[agentId] !== this.state.events[agentId])) this.set({ events });
     for (const { agentId } of news) this.letGo(agentId);
@@ -1215,7 +1218,7 @@ class Store {
     if (this.socket?.readyState !== WebSocket.OPEN) return;
     const from = this.liveFrom.get(agentId);
     this.arrived.flush();
-    const after = from === undefined ? undefined : Math.max(from, this.lastArrived(agentId));
+    const after = from === undefined ? undefined : Math.max(from, this.arrivedTo.get(agentId) ?? 0);
     this.socket.send(JSON.stringify({ type: "subscribe", agentId, ...(after !== undefined && { after }) }));
   }
 

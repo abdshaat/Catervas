@@ -68,9 +68,14 @@ export const MOST_AWAY = 5_000;
  */
 export const isHeldAway = ({ event }: StoredEvent): boolean => event.type === "turn.start" || event.type === "turn.end" || event.type === "error";
 
+/** That an agent replied, without its words. An error before it is over, and "Needs a model" goes by that (needsSignIn). */
+const isReply = ({ event }: StoredEvent): boolean => event.type === "message.delta" && event.role === "assistant";
+const withoutWords = (stored: StoredEvent): StoredEvent => ({ ...stored, event: { ...stored.event, text: "" } as StoredEvent["event"] });
+const hasNoWords = ({ event }: StoredEvent): boolean => event.type === "message.delta" && event.text === "";
+
 /**
- * The events to go on with, once the threads that `isAway` names hold too many, or null when nothing is to go. The
- * agent's last reply stays, because an error before it is over (needsSignIn).
+ * The events to go on with, once the threads that `isAway` names hold too many, or null when nothing is to go. Of the
+ * newest reply of each of these threads, it stays that there was one.
  */
 export function withoutAway(events: StoredEvent[], isAway: (sessionId: string) => boolean): StoredEvent[] | null {
   if (events.length <= MOST_AWAY) return null;
@@ -82,8 +87,16 @@ export function withoutAway(events: StoredEvent[], isAway: (sessionId: string) =
     return is;
   };
   let many = 0;
-  for (const stored of events) if (goes(stored)) many += 1;
+  for (const stored of events) if (goes(stored) && !hasNoWords(stored)) many += 1;
   if (many <= MOST_AWAY) return null;
-  const lastReply = events.findLast(({ event }) => event.type === "message.delta" && event.role === "assistant");
-  return events.filter((stored) => stored === lastReply || !goes(stored));
+  const replied = new Set<string | null>();
+  const left: StoredEvent[] = [];
+  for (const stored of [...events].reverse()) {
+    if (!goes(stored)) left.push(stored);
+    else if (isReply(stored) && !replied.has(stored.sessionId)) {
+      replied.add(stored.sessionId);
+      left.push(withoutWords(stored));
+    }
+  }
+  return left.reverse();
 }

@@ -116,6 +116,43 @@ describe("the dashboard with many threads", () => {
     expect(sent.find((each) => each.type === "subscribe")?.after).toBe(20);
   });
 
+  it("shows what arrives late of one thread, though the person opened another one that is further", async () => {
+    receive({ type: "subscribed", agentId: "a", from: 0 });
+    const stay = store.showThread("a", "one");
+    await vi.waitFor(() => expect(store.snapshot().history["a one"]?.loading).toBe(false));
+    send(1, "one", { type: "turn.start" });
+    await vi.waitFor(() => expect(kinds("one")).toEqual(["turn.start"]));
+    stay();
+    // The reading of thread two brings the events 2 to 4 and 7 before the live connection brings 5 and 6 of thread one.
+    part.push({ seq: 7, sessionId: "two", ts: 0, event: words("7") });
+    try {
+      store.showThread("a", "two");
+      await vi.waitFor(() => expect(kinds("two")).toHaveLength(4));
+    } finally {
+      part.pop();
+    }
+    for (const seq of [2, 3, 4]) send(seq, "two", words("again"));
+    send(5, "one", words("the end"));
+    send(6, "one", { type: "turn.end", reason: "done" });
+    send(7, "two", words("7"));
+    send(8, "two", words("8"));
+    await vi.waitFor(() => expect(store.snapshot().events.a?.map((each) => each.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]));
+    expect(kinds("one")).toEqual(["turn.start", "message.delta", "turn.end"]);
+    // A new connection sends again what comes after the last event of the live one, and nothing shows twice.
+    send(8, "two", words("8"));
+    send(9, "two", words("9"));
+    await vi.waitFor(() => expect(store.snapshot().events.a).toHaveLength(9));
+  });
+
+  it("leaves out what arrives late of the turns before the part that was read", async () => {
+    receive({ type: "subscribed", agentId: "a", from: 0 });
+    store.showThread("a", "two");
+    await vi.waitFor(() => expect(kinds("two")).toHaveLength(3));
+    send(1, "two", words("the end of an earlier turn"));
+    send(5, "two", words("5"));
+    await vi.waitFor(() => expect(store.snapshot().events.a?.map((each) => each.seq)).toEqual([2, 3, 4, 5]));
+  });
+
   describe("in a tab that stays open", () => {
     /** The person reads thread two, with a reply after an error, and then goes to thread one. */
     const readTwo = async () => {
@@ -169,6 +206,29 @@ describe("the dashboard with many threads", () => {
       await vi.waitFor(() => expect(kinds("one")).toEqual(["turn.start"]));
       expect(kinds("two")).toEqual(["turn.start", "error", "message.delta"]);
       expect(needsSignIn(store.snapshot().events.a!)).toBe(false);
+    });
+
+    it("knows that also after the thread with the newest reply was deleted, and shows no loose words", async () => {
+      const { needsSignIn, buildTranscript } = await import("../src/chatLogic");
+      receive({ type: "subscribed", agentId: "a", from: 0 });
+      const leave = store.showThread("a", "two");
+      await vi.waitFor(() => expect(kinds("two")).toHaveLength(3));
+      const stay = store.showThread("a", "one");
+      await vi.waitFor(() => expect(store.snapshot().history["a one"]?.loading).toBe(false));
+      send(5, "two", { type: "error", message: "Authentication required" });
+      send(6, "two", words("Here I am."));
+      send(7, "one", words("Me too."));
+      leave();
+      stay();
+      for (let round = 0; round < 2; round++) {
+        for (let seq = 10 + round * 10_000; seq < 10 + round * 10_000 + 2 * MOST_AWAY; seq += 2) step(seq, round ? "one" : "two");
+        // The threads were let go, and the person was not in them since.
+        await vi.waitFor(() => expect(kinds("two")).toEqual(["turn.start", "error", "message.delta"]));
+        expect(kinds("one")?.slice(0, 1)).toEqual(["message.delta"]);
+      }
+      const left = store.snapshot().events.a!.filter((each) => each.sessionId === "two");
+      expect(needsSignIn(left)).toBe(false);
+      expect(buildTranscript(left, "two").items.filter((item) => item.kind === "assistant")).toEqual([]);
     });
   });
 });
