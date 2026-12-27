@@ -204,15 +204,16 @@ At first, Home shows two cards:
 - **Waiting on you** shows the first three things that need you, and their number. Questions and approvals come first, each with its answers, so you can say yes or no without opening the agent. Threads that need you and notices from Catervas follow. **See all** opens **Waiting on you** in the sidebar, which lists every one.
 - **Recent** shows the five newest changes in the workspace, newest first: pages by their last change, and conversations by the last message. Each row shows when it changed. Press one to open it. **See all** opens the Artifacts place.
 
-The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. Five more cards are available there:
+The **Customise** button (the sliders symbol), above the cards, removes a card from Home or adds one. Press a card's name to remove it, and find it again under **Add a card**. You can add six cards.
 
+- **Brief** shows up to three changes in this workspace since midnight in your local time. The newest change appears first. For a thread that settled today, Brief shows the first line of the result if available. Choose **Threads**, **Artifacts** or **All** beside **Today**. This browser remembers the choice for this workspace. Press **Refresh** to read the latest changes. Press a line to open its thread or artifact.
 - **Artifacts** shows the five artifacts that changed most recently, newest change first. A new artifact counts as changed when someone makes it. An old one moves to the top when you or an agent edits it. Each row shows its kind and when it was made or changed. A page shows its own emoji when it has one. Press one to open it. **Open all** opens the Artifacts place, with every artifact of the workspace. [Artifacts](/guide/artifacts) describes this place.
 - **Coming up on the schedule** lists the workspace's jobs, soonest wake-up first, with how each last run went. Press one to open it in **Schedule**. The section "Schedule" below describes this place.
 - **Agents** lists every agent in the workspace with what it does now, and **See all** opens the full list of agents. A workspace can have more than four agents. Then a thin bar above the list shows how many agents are in each state: waiting for you, working, ready or stopped.
 - **Shared access** summarises the GitHub account and skills that the workspace shares. **Manage** opens the full controls.
 - **Pinned** keeps what you open often. To add an artifact, choose **Pin to Home** in its **⋯** menu, or ask an agent to pin it. To add a link to any website, press **Pin a link**. To remove a pin, point at it and press its pin mark. The workspace keeps the pinned artifacts, so every browser shows them. This browser keeps the links. If the **Pinned** card is off, Catervas puts it on Home when you or an agent pins an artifact.
 
-Your choice holds for every workspace and stays after Catervas restarts.
+This browser remembers which cards you chose for all workspaces after Catervas restarts.
 
 The **Home** page gives the same kind of overview for everything at once. Anything that needs you appears at the top, such as a question that an agent waits on. Beside the list of agents, Home shows a **Schedule** of every job across the workspaces, soonest first, with each workspace on one line. Home also shows the newest conversations. When you press a job there, it opens in its workspace's **Schedule**.
 

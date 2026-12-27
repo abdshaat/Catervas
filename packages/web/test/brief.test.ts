@@ -30,6 +30,19 @@ describe("Brief", () => {
     expect(todayBrief([], [settled], now)).toMatchObject([{ title: "Search", label: "Settled" }]);
   });
 
+  it("uses a result from today instead of repeating a thread title, and never quotes an older result", () => {
+    const work = thread("Search", now);
+    const request = {
+      id: "search", agentId: work.agentId, sessionId: work.sessionId, words: "Fix search", code: false,
+      state: "settled" as const, result: "Search now finds [pages](https://example.com).\nDetails", pullRequests: [],
+      createdAt: midnight - 2, endedAt: now,
+    };
+    const settled = { ...work, state: { settled: true as const }, requests: [request] };
+    expect(todayBrief([], [settled], now)).toMatchObject([{ title: "Search now finds pages.", label: "Settled" }]);
+    const old = { ...settled, requests: [{ ...request, endedAt: midnight - 1 }] };
+    expect(todayBrief([], [old], now)).toMatchObject([{ title: "Search", label: "Updated thread" }]);
+  });
+
   it("leaves out empty threads, guides and old changes", () => {
     expect(todayBrief([{ ...page("Private", now), guide: true }, page("Plan", midnight - 1)], [thread(null, now), thread("Old", midnight - 1)], now)).toEqual([]);
   });
