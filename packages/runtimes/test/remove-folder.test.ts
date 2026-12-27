@@ -74,9 +74,9 @@ describe("the removal of a folder", () => {
     await removeFolder(at("never"));
   });
 
-  /** Folders as Go makes them for its packages, one in the other: nobody can write into them, or even look into one. */
+  /** Folders as Go makes them for its packages, one in the other: nobody can write into them. On Linux, nobody can even look into one. */
   const lock = () => {
-    fs.chmodSync(at("agent", "workspace", "deep", "er"), 0o000);
+    fs.chmodSync(at("agent", "workspace", "deep", "er"), process.platform === "linux" ? 0o000 : 0o500);
     fs.chmodSync(at("agent", "workspace", "deep"), 0o555);
     fs.chmodSync(at("agent", "workspace"), 0o500);
   };
@@ -102,6 +102,62 @@ describe("the removal of a folder", () => {
       fs.chmodSync(at("other", "closed"), 0o755);
     }
   });
+
+  it("changes no permission outside when a link takes the place of a folder in the middle", async () => {
+    // What a program of the agent that still runs can do: it puts a link where Catervas just looked, or is about to look.
+    const closed = [at("other"), at("other", "er")];
+    fs.mkdirSync(at("other", "er"), { recursive: true });
+    fs.mkdirSync(at("agent", "workspace", "second", "er"), { recursive: true });
+    for (const folder of closed) fs.chmodSync(folder, 0o555);
+    fs.chmodSync(at("agent", "workspace", "deep", "er"), 0o555);
+    fs.chmodSync(at("agent", "workspace", "second", "er"), 0o555);
+    fs.writeFileSync(at("agent", "workspace", "second", "file"), "x");
+    fs.chmodSync(at("agent", "workspace", "second"), 0o500);
+    const swap = (name: string) => {
+      const folder = at("agent", "workspace", name);
+      if (fs.lstatSync(folder).isSymbolicLink()) return;
+      fs.renameSync(folder, `${folder}-before`);
+      fs.symlinkSync(at("other"), folder);
+    };
+    for (const name of ["lstat", "open"] as const) {
+      const real = fs.promises[name].bind(fs.promises) as (...all: unknown[]) => Promise<unknown>;
+      vi.spyOn(fs.promises, name).mockImplementation((async (...all: unknown[]) => {
+        if (all[0] === at("agent", "workspace", "deep", "er")) swap("deep");
+        const seen = await real(...all);
+        if (all[0] === at("agent", "workspace", "second")) swap("second");
+        return seen;
+      }) as never);
+    }
+    try {
+      // A folder that moved in the middle can be missed. Then the person deletes the agent again.
+      await removeFolder(at("agent")).catch(() => {});
+      expect(closed.map((folder) => fs.statSync(folder).mode & 0o777)).toEqual([0o555, 0o555]);
+      vi.restoreAllMocks();
+      await removeFolder(at("agent"));
+      expect(fs.existsSync(at("agent"))).toBe(false);
+      expect(fs.readdirSync(at("other"))).toEqual(["er"]);
+    } finally {
+      vi.restoreAllMocks();
+      for (const folder of closed) fs.chmodSync(folder, 0o755);
+    }
+  });
+
+  it("removes a locked folder beside more folders than one call can take", async () => {
+    lock();
+    const real = fs.promises.readdir.bind(fs.promises) as (...all: unknown[]) => Promise<fs.Dirent[]>;
+    vi.spyOn(fs.promises, "readdir").mockImplementation((async (...all: unknown[]) => {
+      const found = await real(...all);
+      const one = found.find((entry) => entry.name === "workspace");
+      // The same folder many times, because 150,000 real ones take too long to make.
+      return one ? [...found, ...Array.from({ length: 150_000 }, () => ({ name: "gone", isDirectory: () => true }))] : found;
+    }) as never);
+    try {
+      await removeFolder(at("agent"));
+      expect(fs.existsSync(at("agent"))).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 30_000);
 
   it("tells why a folder cannot be removed", async () => {
     if (process.getuid?.() === 0) return;
