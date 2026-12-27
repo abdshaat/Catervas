@@ -91,6 +91,16 @@ describe("the copy before an update", () => {
     expect(keepBeforeUpdate(home, "0.1.0", 5)).toBe(false);
   });
 
+  it("is made when an earlier version comes to a layout that it does not know", () => {
+    write("work of 0.2.0");
+    keepBeforeUpdate(home, "0.2.0", 6);
+    steps(6);
+    confirmUpdate(home, "0.2.0");
+    write("newer work of 0.2.0");
+    expect(keepBeforeUpdate(home, "0.1.0", 5)).toBe(true);
+    expect(read(copy())).toBe("newer work of 0.2.0");
+  });
+
   it("stays when a new version ended after it changed the layout, and starts again", () => {
     write("before");
     keepBeforeUpdate(home, "0.1.0", 1);

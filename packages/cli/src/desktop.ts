@@ -413,6 +413,7 @@ export async function desktop({ paths, daemonEntry }: DesktopOptions): Promise<v
     // Catervas was started by the person, and is replaced only when they ask. Its agents keep running either way.
     const older = info !== null && !didNotWork() && own?.kind === "ready" && info.kind === "ready" && info.version !== undefined && compareVersions(own.version, info.version) > 0;
     if (info && (replace || older)) {
+      if (leaving) return;
       ours = false;
       // No backup here: it holds the folders of all agents, which an update does not change, and it took many minutes.
       // The new version copies what it can change by itself, before it opens the data (before-update.ts).

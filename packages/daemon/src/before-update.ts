@@ -79,8 +79,8 @@ export function roomForUpdate(home: string, free: (dir: string) => number = free
 }
 
 /**
- * Copy the data before `version` opens it, when the layout of the data has steps to come. `layout` is the number of
- * steps this version knows. Without such steps only the update is written down, so that it still has to prove itself.
+ * Copy the data before `version` opens it, when its layout is another one than this version knows. `layout` is the
+ * number of steps it knows. With the same layout only the update is written down, so that it still has to prove itself.
  * Nothing else may have the database open. Answers whether a good copy is there. Without room for one it goes on all
  * the same, as a full disk must not lock a person out of their work.
  */
@@ -96,7 +96,8 @@ export function keepBeforeUpdate(home: string, version: string, layout: number, 
     const steps = open.pragma("user_version", { simple: true }) as number;
     if (!before && state.version === version && steps >= layout) return false;
     // A copy that is there belongs to an update that is not proven, and can be the only good one. So it is kept below.
-    if (steps >= layout && !(before && fs.existsSync(`${database}${COPY}`))) {
+    // Data with more steps than this version knows is copied too: an earlier version writes to it without knowing them.
+    if (steps === layout && !(before && fs.existsSync(`${database}${COPY}`))) {
       // An older copy goes first: brought back, it would replace the work since then.
       for (const { copy } of files(home)) for (const file of [copy, `${copy}.new`]) fs.rmSync(file, { force: true });
       const again = before?.to === version;
