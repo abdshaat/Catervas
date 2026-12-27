@@ -579,10 +579,6 @@ const DESIGNS_LEFT =
 const SHEETS_LEFT_TOOLS = ["create_spreadsheet", "read_table", "add_records", "update_records", "delete_records", "add_field", "change_field", "add_table"];
 const SHEETS_LEFT =
   "Spreadsheets left Catervas in their old form. Use create_artifact with kind sheet, read_artifact and edit_artifact. For a short example, use a table in a page with create_page and edit_page.";
-/** The tools of folders, which left Catervas with spreadsheets, the only things that went in them. */
-const FOLDERS_LEFT_TOOLS = ["list_folders", "create_folder", "rename_folder", "move_folder", "delete_folder", "move_item"];
-const FOLDERS_LEFT =
-  'Folders left Catervas, and their tools went with them. Pages sit inside other pages instead: make a page inside another with create_page and "inside", move one with move_page, and see them all with list_items.';
 /**
  * The tools of the whiteboard connection, which left Catervas with whiteboards. That connection is gone, so these
  * names are answered here, where an agent that still reaches for one looks next.
@@ -669,7 +665,6 @@ export const REMOVED_TOOLS: Readonly<Record<string, string>> = Object.fromEntrie
     .concat(VISIBILITY_LEFT_TOOLS.map((old): [string, string] => [old, VISIBILITY_LEFT]))
     .concat(DESIGNS_LEFT_TOOLS.map((old): [string, string] => [old, DESIGNS_LEFT]))
     .concat(SHEETS_LEFT_TOOLS.map((old): [string, string] => [old, SHEETS_LEFT]))
-    .concat(FOLDERS_LEFT_TOOLS.map((old): [string, string] => [old, FOLDERS_LEFT]))
     .concat(WHITEBOARDS_LEFT_TOOLS.map((old): [string, string] => [old, WHITEBOARDS_LEFT]))
     .concat([["read_page_connections", CONNECTIONS_LEFT], ["ask_to_sign_in", CONNECTORS_LEFT]])
 );
@@ -1030,9 +1025,6 @@ async function callTool(
       return listed;
     }
     case "create_page": {
-      if (args.folder !== undefined && args.folder !== null && args.folder !== "") {
-        throw new CatervasError(400, 'Catervas has no folders. Leave out "folder": make the page at the top level, or inside another page with "inside".');
-      }
       const inside = text(args, "inside", true);
       const parent = inside === undefined || inside.trim() === "" ? null : items.resolve(groupId, inside, "page");
       const created = items.createPage(groupId, text(args, "name")!, agentName, text(args, "markdown", true) ?? "", parent?.id ?? null, args.emoji ?? null);

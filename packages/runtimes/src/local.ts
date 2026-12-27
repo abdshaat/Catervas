@@ -18,6 +18,7 @@ import {
 import { runnerEntryPath } from "@catervas/runner";
 import { readyPty } from "./pty.js";
 import { detectToolchains, type Toolchain } from "./toolchains.js";
+import { removeFolder } from "./remove-folder.js";
 import { keepTail, type AgentTerminal, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
 
 const SSH_MARKER = "# Written by Catervas. It is replaced whenever the agent starts.";
@@ -676,7 +677,7 @@ export class LocalRuntime implements RuntimeDriver {
   /** Remove the agent's whole folder: its home, its skills, its logs and the files it worked on. */
   async destroy(agent: AgentSpec): Promise<void> {
     await this.stop(agent);
-    fs.rmSync(this.paths(agent).root, { recursive: true, force: true });
+    await removeFolder(this.paths(agent).root);
   }
 }
 

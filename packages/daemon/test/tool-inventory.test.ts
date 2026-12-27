@@ -55,7 +55,8 @@ describe("the inventory of Cato's system tools", () => {
     expect(retired.filter((entry) => offered.has(entry.name)).map((entry) => entry.name)).toEqual([]);
     expect(retired.find((entry) => entry.name === "create_document")?.replacement).toContain("create_page");
     expect(retired.find((entry) => entry.name === "create_spreadsheet")?.replacement).toContain("table in a page");
-    expect(retired.find((entry) => entry.name === "move_item")?.replacement).toContain("move_page");
+    // The tools of folders are no longer reserved: a call to one is answered as a call to any unknown tool.
+    expect(retired.find((entry) => entry.name === "move_item")).toBeUndefined();
     expect(retired.find((entry) => entry.name === "draw_diagram")?.replacement).toContain("plan in a page");
     // The board's and the software factory's tools left with threads: retired, each sent to the thread tools.
     for (const gone of ["create_board_card", "move_board_card", "read_task_board", "create_epic", "record_evidence", "deliver_run"]) {

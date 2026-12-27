@@ -166,16 +166,14 @@ export function placeToOpen(
       // The goal had its place on the tab "team" until workspaces held one agent (26 November 2026); an old address opens it.
       // The Email tab left on 13 December 2026, and email left Catervas on 16 December 2026: an old address to it opens
       // the overview.
-      // Spreadsheets, whiteboards and folders left Catervas in December 2026: the tabs "files" and "items" ("All files"),
-      // which listed pages and spreadsheets in their folders, open the Artifacts place, and the tab "whiteboards" opens
-      // the overview. Since 19 December 2026 the Artifacts place also replaces the Pages place (tab "pages") and the
+      // Whiteboards left Catervas in December 2026, so the tab "whiteboards" opens the overview. Since 19 December 2026 the Artifacts place also replaces the Pages place (tab "pages") and the
       // Design System's library (tab "design-system" without a design system), which opens on its chip.
       const tab =
         place.tab === "team"
           ? "goal"
           : place.tab === "email" || place.tab === "whiteboards"
             ? "overview"
-            : place.tab === "files" || place.tab === "items" || place.tab === "pages" || (place.tab === "design-system" && !place.designSystem)
+            : place.tab === "pages" || (place.tab === "design-system" && !place.designSystem)
               ? "artifacts"
               : place.tab;
       const offeredTab =

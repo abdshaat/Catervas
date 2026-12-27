@@ -170,6 +170,37 @@ describe("the checklist", () => {
   });
 });
 
+// A new customer of the quick start gets the kind "Something else" (owner, 27 December 2026: work starts from a
+// GitHub repository, so no screen offers a folder of the person).
+describe("the repository step of Something else", () => {
+  const code = (overrides: Partial<Seen>) => stepsFor("other", seen(overrides)).find((step) => step.id === "code");
+
+  it("opens the GitHub screen of the workspace, right after the workspace is made", () => {
+    const steps = stepsFor("other", seen({ groups: [group("g", [])] }));
+    expect(steps.map((step) => step.id).slice(0, 2)).toEqual(["workspace", "code"]);
+    expect(code({ groups: [group("g", [])] })).toMatchObject({
+      title: "Connect GitHub and choose a repository",
+      done: false,
+      button: { label: "Connect GitHub", action: { kind: "github", groupId: "g" } },
+    });
+  });
+
+  it("ticks when the workspace has a repository", () => {
+    const account = { id: "gh", login: "maya" };
+    expect(code({ groups: [group("g", [], { github: account, connectedRepositories: null })] })?.done).toBe(true);
+    expect(code({ groups: [group("g", [], { github: account, connectedRepositories: ["maya/shop"] })] })?.done).toBe(true);
+    expect(code({ groups: [group("g", [], { github: account, connectedRepositories: [] })] })?.done).toBe(false);
+    expect(code({ agents: [agent("a", "g", { repositories: ["shop"] })], groups: [group("g", ["a"])] })?.done).toBe(true);
+  });
+
+  it("does not come back to a checklist that was closed when all its other steps were done", () => {
+    const ticks = { workspace: 1, agent: 1, "sign-in": 1, "waiting-on-you": 1, hello: 1 };
+    expect(code({ firstUse: firstUse({ ticks, hidden: true }) })).toBeUndefined();
+    expect(code({ firstUse: firstUse({ ticks: { workspace: 1 }, hidden: true }) })).toBeDefined();
+    expect(code({ firstUse: firstUse({ ticks }) })).toBeDefined();
+  });
+});
+
 describe("a suggested request", () => {
   it("is taken once by the agent's message box", () => {
     offerSuggestion("a", "Hello!");

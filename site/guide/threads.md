@@ -82,7 +82,7 @@ Catervas sends "Continue" at most three times in a row while nothing moves forwa
 
 **Waiting on you**, in the sidebar, lists every unsettled thread of the workspace. Its pink count is the number of unsettled threads. The threads are in four groups, in this order:
 
-- **Needs you**: the agent waits for your answer, your approval or your decision. This group also holds a thread whose pull request was closed without a merge.
+- **Needs you**: the agent waits for your answer, your approval or your decision. This group also holds a thread whose pull request was closed without a merge, and a thread that a restart stopped.
 - **Idle**: nothing happens in the thread, and work is left. For example, a request is still open, a message has no request yet, or the agent stopped with a problem. The thread that waited longest is at the top.
 - **Waiting for merge**: the work is done, and it waits for the merge of its pull request.
 - **Working**: the agent works on the thread now.
@@ -90,6 +90,14 @@ Catervas sends "Continue" at most three times in a row while nothing moves forwa
 Each thread shows as a card with its title, the agent's name and the time of the last change. Under them are the requests with their marks. When Catervas knows more, a short sentence follows, such as "PR 344 was closed without a merge." Press the title to open the thread. Except in **Idle**, the thread with the newest change is at the top of its group.
 
 When the agent asks you a question, the question shows on the thread's card, with its answer buttons. You answer it there, and you do not need to open the thread. The same question also shows in the chat, and an answer in either place closes it in both. If Catervas cannot tell which thread a question came from, the question gets a new thread of its own. Approvals also wait on **Waiting on you**. [Chat, approvals and previews](/guide/chat-and-approvals#questions-and-decisions-for-you) tells how to answer each kind.
+
+## Work that a restart stopped
+
+`scripts/stop.sh` and **Quit Catervas** in the desktop app also stop the agents. If an agent works at that moment, or waits for your approval, its work breaks off. After the next start, the thread is in **Needs you** with the words "Stopped by a restart." It also shows on **Home**.
+
+Press **Go on** to let the agent continue in the same thread. Catervas starts the agent first if it is stopped. The agent checks what is already done, and asks again for an approval if it still needs one. You can also write in the thread, or press **Settle** if you no longer want the work.
+
+These words do not show on a thread that you stopped yourself. They also do not show where Catervas continues the work by itself, such as in a run of a job.
 
 ## Closing a request
 

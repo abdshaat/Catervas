@@ -711,7 +711,7 @@ export class WorkspaceItems extends EventEmitter<{
     const content = sheetContent(data);
     const id = newId("sheet");
     const item = this.store.inTransaction(() => {
-      const record = this.store.insertItem({ id, groupId, folderId: null, kind: "sheet", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
+      const record = this.store.insertItem({ id, groupId, kind: "sheet", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
       if (parentId === null) this.store.pages.placeAtEnd(id);
       else this.store.pages.place(id, parentId, by);
       return this.store.sheets.save(record, content);
@@ -785,7 +785,7 @@ export class WorkspaceItems extends EventEmitter<{
     const id = newId("page");
     const record = this.store.inTransaction(() => {
       // A new page goes after the pages beside it, at the top level or at the end of its parent.
-      const made = this.store.insertItem({ id, groupId, folderId: null, kind: "page", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
+      const made = this.store.insertItem({ id, groupId, kind: "page", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
       this.store.pages.create(id, markdownToBlocks(markdown), clean, by, mark);
       if (parent) this.store.pages.place(id, parent.id, by);
       else this.store.pages.placeAtEnd(id);

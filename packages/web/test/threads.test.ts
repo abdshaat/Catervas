@@ -19,6 +19,7 @@ import {
   requestOutcome,
   settledAt,
   settledByDay,
+  stoppedThreads,
   threadOf,
   threadTitle,
   unsettledCount,
@@ -255,5 +256,21 @@ describe("Settled cards", () => {
       expect(html).toContain(requests.length ? "Closed by you" : "No requests");
       expect(html).toMatch(/<button[^>]*disabled[^>]*>Show more<\/button>/);
     }
+  });
+});
+
+describe("threads that a restart cut short", () => {
+  const stopped: ThreadState = { settled: false, reason: "needs-you", detail: "Stopped by a restart.", goOn: true };
+
+  it("are the ones that the service marks, newest change first", () => {
+    const list = [thread("old", stopped, 1), thread("asks", unsettled("needs-you"), 5), thread("new", stopped, 3), thread("done", SETTLED, 4)];
+    expect(stoppedThreads(list).map((each) => each.sessionId)).toEqual(["new", "old"]);
+  });
+
+  it("have a Go on button on their card, and other threads have none", () => {
+    const card = (state: ThreadState) => renderToStaticMarkup(createElement(ThreadCard, { thread: thread("s", state, 1), onOpen: () => {}, settle: true }));
+    expect(card(stopped)).toContain("Stopped by a restart.");
+    expect(card(stopped)).toContain("Go on with the thread");
+    expect(card(unsettled("needs-you"))).not.toContain("Go on with the thread");
   });
 });

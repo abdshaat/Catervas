@@ -252,7 +252,6 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
           ["Effort", nameIn(choices.effort)],
           ["Mode", nameIn(choices.mode)],
           ["GitHub", agent.github?.login],
-          ["Folder", agent.workspacePath],
           ["Thread", session?.title?.trim() || "New thread"],
         ];
         return say({ kind: "status", rows: rows.filter((row): row is [string, string] => Boolean(row[1])) });

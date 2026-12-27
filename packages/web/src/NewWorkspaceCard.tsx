@@ -17,7 +17,7 @@ import { NO_AGENT, workspacePrograms } from "./workspaceProgramLogic";
  * The card that makes a new workspace (owner, 8 December 2026). It opens from "New workspace" in the workspace
  * switcher and on the Workspaces page, and asks four things in order: the workspace's name, its colour, what it is
  * for and the agent that works in it. Two workspaces may share a colour. What it is for is one of the kinds the
- * first-use question offers; the four with a ready-made space give the board its columns and the workspace its
+ * first-use question offers; the four with a ready-made space give the workspace its
  * starter pages, and the other two start empty.
  */
 export function NewWorkspaceCard({ onClose }: { onClose: () => void }) {
@@ -97,7 +97,7 @@ export function NewWorkspaceCard({ onClose }: { onClose: () => void }) {
             <h2 id={titleId} className="font-display text-[17px] font-semibold">
               New workspace
             </h2>
-            <p className="truncate text-[13px] text-ink-3">{name.trim() || "One project, with its own agent, pages and board."}</p>
+            <p className="truncate text-[13px] text-ink-3">{name.trim() || "One project, with its own agent and pages."}</p>
           </div>
           <Button variant="quiet" iconOnly aria-label="Close" title="Close" disabled={busy} onClick={onClose}>
             <X size={16} aria-hidden />

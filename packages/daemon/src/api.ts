@@ -60,6 +60,7 @@ import { MAX_ATTACHMENTS } from "@catervas/core";
 import { MODEL_SOURCE_KINDS, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { cleanEmoji, type ItemChange, type WorkspaceItemSummary } from "./items.js";
 import { downloadDisposition, isPicture, MAX_FILE_BYTES, tooLarge } from "./files.js";
+import { viewOfFile } from "./project-file.js";
 import { exportFormatOf, exportHeaders, exportPage } from "./page-export.js";
 import { registerModelProxy } from "./model-proxy.js";
 import { registerWorkspaceMcp } from "./workspace-mcp.js";
@@ -204,6 +205,8 @@ const FirstUseBody = z.object({
   ticked: z.array(z.string().max(40)).max(20).optional(),
 });
 const HarnessFileBody = z.object({ content: z.string() });
+/** The workspace or agent that gets the account. Left out by the card in Settings, which gives it to none. */
+const GitHubSignInBody = z.object({ target: z.string().max(100).nullable().default(null) });
 const ModelKeyBody = z.object({ key: z.string().min(1).max(4000), kind: z.enum(MODEL_SOURCE_KINDS).optional(), label: z.string().max(60).optional() });
 const ModelPlanBody = z.object({
   label: z.string().max(60).optional(),
@@ -231,6 +234,7 @@ const Subscribe = z.object({
   /** Left out by a reader that wants only what happens from now on. */
   after: z.number().int().min(0).optional(),
 });
+const ProjectFileQuery = z.object({ path: z.string(), download: z.string().optional() });
 const HistoryQuery = z.object({ before: z.coerce.number().int().min(1).optional() });
 
 /** The cookies a browser sent, by name. */
@@ -659,12 +663,16 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     ownApps().remove(appProvider(request.params.provider));
     return reply.code(204).send();
   });
-  routes.post("/api/github/sign-in", async (_request, reply) =>
-    reply.code(201).send(await github.begin()),
+  routes.post("/api/github/sign-in", async (request, reply) =>
+    reply.code(201).send(await github.begin(GitHubSignInBody.parse(request.body ?? {}).target)),
   );
   routes.get<{ Params: Params }>("/api/github/sign-in/:id", async (request) =>
     github.attempt(request.params.id),
   );
+  routes.delete<{ Params: Params }>("/api/github/sign-in/:id", async (request, reply) => {
+    github.release(request.params.id);
+    return reply.code(204).send();
+  });
   routes.delete<{ Params: Params }>("/api/github/accounts/:id", async (request, reply) => {
     manager.removeGitHubAccount(request.params.id);
     return reply.code(204).send();
@@ -1245,6 +1253,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
     return manager.settleThread(id, session);
   });
+  // The person lets the agent continue a thread whose work broke off when Catervas was closed.
+  routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/go-on", async (request) => {
+    const { id, session } = request.params as Required<Pick<Params, "id" | "session">>;
+    return manager.goOn(id, session);
+  });
 
   routes.get("/api/agents", async (request) => manager.list().filter((agent) => seesAgent(request, agent.id)));
 
@@ -1325,8 +1338,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.post<{ Params: Params }>("/api/agents/:id/start", async (request) =>
     manager.start(request.params.id),
   );
-  routes.post<{ Params: Params }>("/api/agents/:id/stop", async (request) =>
-    manager.stop(request.params.id),
+  // `closing`: Catervas itself is being closed (scripts/stop.sh, the desktop app), so work that breaks off waits for the person.
+  routes.post<{ Params: Params; Body: { closing?: boolean } | null }>("/api/agents/:id/stop", async (request) =>
+    manager.stop(request.params.id, request.body?.closing === true),
   );
   routes.post<{ Params: Params }>("/api/agents/:id/restart", async (request) =>
     manager.restart(request.params.id),
@@ -1487,6 +1501,20 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/overview", async (request) =>
     manager.overview(request.params.id, request.params.session!),
   );
+
+  // A file that a thread tells of, as it is now in the agent's project: what to show of it, or with `download` the file.
+  routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/file", async (request, reply) => {
+    const query = ProjectFileQuery.parse(request.query);
+    const file = await manager.projectFile(request.params.id, request.params.session!, query.path);
+    reply.header("Cache-Control", "no-store");
+    if (query.download === undefined) return viewOfFile(file);
+    // Whatever the file is, the browser saves it and never opens it as a page of Catervas.
+    return reply
+      .type("application/octet-stream")
+      .header("Content-Disposition", downloadDisposition(file.name))
+      .header("X-Content-Type-Options", "nosniff")
+      .send(Buffer.from(file.bytes));
+  });
 
   // Live updates. A reader says which agent it wants. If it gives the last
   // event number it has seen, it gets everything after that, then new events as

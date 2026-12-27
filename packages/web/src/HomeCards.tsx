@@ -9,8 +9,9 @@ import { artifactsOf, guidesOf } from "./workspaceItems";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { isJobQuestion } from "./jobAnswers";
 import { FloatingMenu, MENU_ITEM, MenuSeparator, anchorBelow } from "./Menu";
-import { store } from "./store";
-import { approvalsNewestFirst } from "./threadsLogic";
+import { store, useCatervas } from "./store";
+import { DetailPill, GoOnButton, openThread } from "./Threads";
+import { approvalsNewestFirst, stoppedThreads, threadTitle } from "./threadsLogic";
 import { Button, buttonClass, onSinglePress, orderedAnswers, Seal } from "./ui";
 
 /**
@@ -198,9 +199,12 @@ export function CustomiseCards({ offered, hidden, onChange }: { offered: HomeCar
 
 /**
  * The first card on a workspace's Home: the questions its agents are waiting on, each with its answers, so a
- * person can say yes without opening the agent. The full list is under Waiting on you on the rail.
+ * person can say yes without opening the agent, and the threads that a restart cut short, each with Go on. The full
+ * list is under Waiting on you on the rail.
  */
-export function WaitingCard({ members, limit = 3 }: { members: AgentView[]; limit?: number }) {
+export function WaitingCard({ members, groupId, limit = 3 }: { members: AgentView[]; groupId: string; limit?: number }) {
+  const { threads } = useCatervas();
+  const stopped = stoppedThreads(threads[groupId] ?? []);
   const all = approvalsNewestFirst(members.flatMap((agent) => agent.pendingPermissions.map((permission) => ({ agent, permission }))));
   // Questions an agent asked inside one of its chats, which Waiting on you lists too.
   const inChats = members
@@ -208,7 +212,8 @@ export function WaitingCard({ members, limit = 3 }: { members: AgentView[]; limi
     .sort((a, b) => b.question.askedAt - a.question.askedAt);
   const shown = all.slice(0, limit);
   const chatsShown = inChats.slice(0, Math.max(0, limit - shown.length));
-  const total = all.length + inChats.length;
+  const stoppedShown = stopped.slice(0, Math.max(0, limit - shown.length - chatsShown.length));
+  const total = all.length + inChats.length + stopped.length;
   return (
     <Panel
       title="Waiting on you"
@@ -281,7 +286,23 @@ export function WaitingCard({ members, limit = 3 }: { members: AgentView[]; limi
               </div>
             </li>
           ))}
-          {total > shown.length + chatsShown.length && (
+          {stoppedShown.map((thread) => (
+            <li key={`${thread.agentId}-${thread.sessionId}`} className="flex items-start gap-3 px-4 py-3">
+              {members.filter((agent) => agent.id === thread.agentId).map((agent) => (
+                <Seal key={agent.id} agent={agent} size={24} />
+              ))}
+              <div className="min-w-0 flex-1">
+                <button className="line-clamp-2 text-left text-[13px] font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline" onClick={() => openThread(thread, (id) => void store.selectAgent(id))}>
+                  {threadTitle(thread)}
+                </button>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {!thread.state.settled && thread.state.detail && <DetailPill detail={thread.state.detail} needsYou />}
+                  <GoOnButton thread={thread} />
+                </div>
+              </div>
+            </li>
+          ))}
+          {total > shown.length + chatsShown.length + stoppedShown.length && (
             <li className="px-4 py-2.5">
               <button className="text-[13px] font-medium text-focus underline-offset-2 hover:underline" onClick={() => store.showPage("waiting")}>
                 See all {total} under Waiting on you

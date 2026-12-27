@@ -108,6 +108,7 @@ import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
 import type { GitHub } from "./github.js";
 import { fewAtOnce } from "./asker.js";
 import { afterCommand, pullRequestsIn, pullsOf, RemoteCommands, samePull, type PullRequestMark } from "./remote.js";
+import { RepositoryFolders } from "./repository-folders.js";
 import { WorkspaceFiles } from "./files.js";
 import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
 import { KeptOverviews } from "./kept-overviews.js";
@@ -123,7 +124,8 @@ import { CodemapBuilder } from "./context/codemap/builder.js";
 import { githubSource } from "./context/codemap/github-source.js";
 import { CodemapCheck, githubTree } from "./context/codemap/check.js";
 import { timerWakeups } from "./wakeups.js";
-import { DiskProjectFolder } from "./project-folder.js";
+import { readProjectFile } from "./project-file.js";
+import { DiskProjectFolder, type ReadFile } from "./project-folder.js";
 import type { LoopBook } from "./loop-book.js";
 import { JOB_QUESTION, JOB_RUN_EFFORT, JOBS_CONNECTOR, JobRunner, type AfterLimit, type JobLimits, type SessionChoices } from "./job-runs.js";
 import { Notices, chatAgentOf, turnNews, type NoticeLimits } from "./notices.js";
@@ -257,6 +259,14 @@ export function carryOnWaitingMessage(cause: "asked" | "connect" | "unexpected",
     `${restarted} This conversation was waiting on a command you left running in the background, or on a wake-up ` +
     "you set, and the restart stopped it, so it will not report back. Check what it had done, run it again if it " +
     "is still needed, and then carry on with the task from where you stopped."
+  );
+}
+
+/** What an agent is told when it goes on in a conversation whose open question to the person a restart closed. */
+export function carryOnQuestionMessage(): string {
+  return (
+    "Catervas was restarted while a question for the person was open in this conversation, and that closed the question without an answer. " +
+    "Ask the person again if you still need the answer. Then carry on with the task from where you stopped."
   );
 }
 
@@ -574,6 +584,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly toStart: string[] = [];
   private readonly live = new Map<string, Live>();
   private readonly locks = new Map<string, Promise<unknown>>();
+  private readonly repositoryFolders = new RepositoryFolders();
   /** Conversations being picked up again right now, so that two messages do not both try. */
   private readonly resuming = new Map<string, Promise<SessionRecord>>();
   private readonly overviews: KeptOverviews;
@@ -1329,6 +1340,18 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   overview(agentId: string, sessionId: string): ConversationOverview {
     this.record(agentId);
     return this.overviews.read(agentId, sessionId);
+  }
+
+  /** A file of the agent's project as it is now, for a person who reads the thread that tells of it. */
+  async projectFile(agentId: string, sessionId: string, file: string): Promise<ReadFile> {
+    const { spec } = this.record(agentId);
+    if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
+    return readProjectFile(this.projectFolder(spec), file);
+  }
+
+  /** The agent's project folder, and where the agent itself sees it. */
+  private projectFolder(spec: AgentSpec): DiskProjectFolder {
+    return new DiskProjectFolder(agentPaths(spec.id, this.catervasHome).workspace, this.runtime(spec).view(spec).workspace);
   }
 
   /** The number of the agent's newest event, or 0 when it has none. */
@@ -4210,7 +4233,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       groupId,
       agentId,
       agentName: spec.name,
-      folder: new DiskProjectFolder(agentPaths(agentId, this.catervasHome).workspace, this.runtime(spec).view(spec).workspace),
+      folder: this.projectFolder(spec),
       handOver: this.handOver(agentId, conversation),
       handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
       personalMail: async ({ provider: name, ...input }) => {
@@ -5124,10 +5147,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Stop an agent because the person asked. It stays stopped, and no task of its is carried on. Threads that wait for
-   * the end of a usage limit still wait, and continue once the person starts the agent again.
+   * the end of a usage limit still wait, and continue once the person starts the agent again. With `closing`, the
+   * person closes Catervas and did not mean to end the work: each thread that was in the middle of something then
+   * waits under Needs you, and goes on when the person says so (`goOn`).
    */
-  stop(id: string): Promise<AgentView> {
-    return this.stopAgent(id, "person");
+  stop(id: string, closing = false): Promise<AgentView> {
+    return this.stopAgent(id, closing ? "closing" : "person");
   }
 
   /**
@@ -5140,15 +5165,28 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const record = this.record(id);
       if (by === "person") {
         this.store.setStoppedBy(id, "person");
-        this.store.clearInterrupted(id);
+        this.forgetInterrupted(id);
       }
       if (record.state === "stopped") return this.get(id);
-      if (by === "catervas") this.store.setStoppedBy(id, "catervas");
+      if (by !== "person") this.store.setStoppedBy(id, by);
+      const open = [...this.liveState(id).busy];
+      const waits = this.waitingAfterReply(id);
+      const asks = this.askingAfterReply(id);
+      const cancelled = new Set(this.store.interruptedTurns(id, "person").map((turn) => turn.sessionId));
+      const owed = this.store.interruptedTurns(id, "catervas").map((turn) => turn.sessionId);
       this.setState(id, "stopping");
       await this.runtime(record.spec).stop(record.spec);
       this.live.get(id)?.client?.close();
       this.collectLeftovers(this.record(id));
-      if (by === "person") this.store.clearInterrupted(id);
+      if (by !== "catervas") this.forgetInterrupted(id);
+      if (by === "closing") {
+        // A reply that still came to its end, and one that the person had stopped, did not break off.
+        const cut = open.filter((sessionId) => {
+          const last = this.store.lastTurnEnd(id, sessionId)?.event;
+          return !cancelled.has(sessionId) && last?.type === "turn.end" && last.reason !== "done";
+        });
+        this.leaveToPerson(id, [...cut, ...owed], waits, asks);
+      }
       this.setState(id, "stopped");
       if (record.spec.harness.id === "codex" && record.spec.runtime.type === "local") codexPlan(agentPaths(id, this.catervasHome).home, null);
       return this.get(id);
@@ -5190,6 +5228,46 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return waitingSessions(live, Date.now()).filter((sessionId) => !live.busy.has(sessionId));
   }
 
+  /** The conversations whose reply has ended while a question that Catervas asked for the agent is still open. */
+  private askingAfterReply(id: string): string[] {
+    const live = this.liveState(id);
+    return [...live.permissions.values()].flatMap(({ id: question, sessionId }) =>
+      question.startsWith(OWNER_QUESTION) && sessionId !== null && !live.busy.has(sessionId) ? [sessionId] : [],
+    );
+  }
+
+  /** Forget the turns that were cut short, except those that wait for the person since Catervas was closed. */
+  private forgetInterrupted(id: string): void {
+    this.store.clearInterrupted(id, { source: "person" });
+    this.store.clearInterrupted(id, { source: "catervas" });
+  }
+
+  /**
+   * Work that broke off and that Catervas does not take up by itself: each thread waits under Needs you until the
+   * person presses Go on, writes in it or settles it. A run of a job repeats its step by itself, and a thread at a
+   * usage limit goes on after the limit, so neither waits for the person.
+   */
+  private leaveToPerson(id: string, cutShort: string[], waits: string[], asks: string[] = []): void {
+    const running = new Set(this.store.activeRuns().flatMap((run) => (run.agentId === id ? run.progress.sessionIds : [])));
+    const note = (sessionId: string, message: string) => {
+      if (!running.has(sessionId) && !this.limitResumes.isPending(sessionId)) this.store.noteInterrupted(id, sessionId, "closing", message);
+    };
+    for (const sessionId of cutShort) note(sessionId, carryOnAfterStopMessage(true));
+    for (const sessionId of waits) note(sessionId, carryOnWaitingMessage("asked"));
+    for (const sessionId of asks) note(sessionId, carryOnQuestionMessage());
+  }
+
+  /** The person says to go on with a thread whose work broke off when Catervas was closed. A stopped agent starts first. */
+  async goOn(agentId: string, sessionId: string): Promise<ThreadView> {
+    if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
+    const cut = this.store.interruptedTurn(agentId, sessionId);
+    if (!cut || cut.source === "person") throw new CatervasError(409, "This thread goes on already, or nothing in it was cut short.");
+    if (this.record(agentId).state !== "running") await this.start(agentId);
+    // A start goes on by itself with what Catervas owes. The turn's beginning takes the note away.
+    if (cut.source === "closing") await this.promptBeside(agentId, sessionId, cut.message ?? carryOnAfterStopMessage(true));
+    return this.threads.view(agentId, sessionId);
+  }
+
   /** Write down that Catervas is cutting these turns short, and what it will tell the agent afterwards. */
   private interruptedByCatervas(id: string, sessionIds: string[], message: string): void {
     for (const sessionId of sessionIds) this.store.noteInterrupted(id, sessionId, "catervas", message);
@@ -5205,8 +5283,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const owed = this.store.interruptedTurns(id, "catervas");
     const epoch = this.store.getAgent(id)?.epoch;
     if (!this.liveState(id).canResume) {
-      // The harness would open an empty conversation and not know what task was meant.
+      // The harness would open an empty conversation and not know what task was meant. The person decides what to do.
       this.store.clearInterrupted(id, { source: "catervas" });
+      this.leaveToPerson(id, owed.map((turn) => turn.sessionId), []);
+      for (const { sessionId } of owed) this.tellThreads(id, sessionId);
       return;
     }
     for (const { sessionId, message } of owed) {
@@ -5223,10 +5303,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         this.store.clearInterrupted(id, { sessionId });
         // It goes on already, such as with the message that is sent again after a limit.
         if (!this.store.getSession(id, sessionId) || this.live.get(id)?.busy.has(sessionId)) return;
+        this.leaveToPerson(id, [sessionId], []);
         this.append(id, sessionId, {
           type: "error",
           message: `The task could not be carried on after the restart: ${error.message}`,
         });
+        this.tellThreads(id, sessionId);
       });
     }
   }
@@ -5469,6 +5551,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (record.state !== "stopped" && record.state !== "error") {
         this.setState(spec.id, "stopped");
       }
+      // The service ended while it was being closed: what broke off waits for the person, as after a whole close.
+      if (record.stoppedByClosing) this.leaveToPerson(spec.id, cutShort.filter((sessionId) => !stoppedByPerson.has(sessionId)), waiting);
       if (takenDown === "catervas" && record.state !== "error") {
         this.store.setStoppedBy(spec.id, "catervas");
         this.interruptedByCatervas(
@@ -6439,15 +6523,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** The folders in an agent's workspace that are git repositories. */
   private repositories(agentId: string): string[] {
-    const workspace = agentPaths(agentId, this.catervasHome).workspace;
-    try {
-      return fs
-        .readdirSync(workspace)
-        .filter((entry) => fs.existsSync(path.join(workspace, entry, ".git")))
-        .sort();
-    } catch {
-      return [];
-    }
+    return this.repositoryFolders.in(agentPaths(agentId, this.catervasHome).workspace);
   }
 
   /** What waits on the person while the agent is not running: the questions of a job's run, and the drafts of its chats. */
@@ -6491,8 +6567,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.chatQuestions(agentId).some((question) => question.sessionId === sessionId);
     const waiting = live !== null && live.waiting.has(sessionId) && waitsOnResult(live, sessionId, Date.now()) ? live.waiting.get(sessionId)! : [];
     const lastEnd = withEnd ? this.store.lastTurnEnd(agentId, sessionId) : null;
+    // Catervas goes on by itself with what it owes, unless the agent's program could not start.
+    const cut = this.store.interruptedTurn(agentId, sessionId)?.source;
     return {
       asking,
+      stoppedByRestart: cut === "closing" || (cut === "catervas" && record.state === "error" && !this.jobs.owns(agentId, sessionId)),
       busy: live !== null && live.busy.has(sessionId),
       waitsOnStarted: waiting.some((item) => item.kind !== "agent"),
       helpersWorking: waiting.some((item) => item.kind === "agent"),
@@ -6764,9 +6843,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   settleThread(agentId: string, sessionId: string): ThreadView {
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
-    const view = this.threads.settleByPerson(agentId, sessionId);
+    this.threads.settleByPerson(agentId, sessionId);
     this.limitResumes.clear(sessionId);
-    return view;
+    // Work that a restart cut short is no longer wanted.
+    this.store.clearInterrupted(agentId, { sessionId });
+    this.tellThreads(agentId, sessionId);
+    return this.threads.view(agentId, sessionId);
   }
 
   /**
@@ -6935,7 +7017,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (record && left) this.noteHarnessChoices(record, live, left);
     this.live.set(agentId, live);
     // A question Catervas asked before it last stopped can no longer be answered:
-    // whoever was waiting for the answer is gone. It is closed, unanswered.
+    // whoever was waiting for the answer is gone. It is closed, unanswered. An agent
+    // still in its reply sees that; for one that had ended its reply, the person says to go on.
+    this.leaveToPerson(agentId, [], [], this.askingAfterReply(agentId));
     for (const permission of [...live.permissions.values()]) {
       if (permission.id.startsWith(OWNER_QUESTION) && !this.ownerQuestions.has(permission.id)) {
         this.append(agentId, permission.sessionId, { type: "permission.resolved", id: permission.id, choice: null });

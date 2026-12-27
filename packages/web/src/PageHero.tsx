@@ -1,6 +1,8 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { PageEmoji } from "./EmojiChooser";
+import { cursorToEnd, newPage, UNNAMED } from "./newPage";
 import { store } from "./store";
+import { titleWaits } from "./titleSave";
 import type { WorkspaceItemSummary } from "./workspaceItems";
 
 /**
@@ -13,15 +15,18 @@ import type { WorkspaceItemSummary } from "./workspaceItems";
 export function PageHero({
   page,
   readOnly,
+  onEnter,
 }: {
   page: WorkspaceItemSummary;
   /** An earlier version, or a page in the Deleted list: the title and emoji cannot be changed. */
   readOnly: boolean;
+  /** Enter in the title: move to the start of the page's text. */
+  onEnter?: () => void;
 }) {
   return (
     <div className="group/hero catervas-page-hero">
       <div className="flex min-h-7 items-end">{readOnly ? <StillEmoji page={page} /> : <PageEmoji page={page} hero />}</div>
-      <PageTitle page={page} readOnly={readOnly} />
+      <PageTitle page={page} readOnly={readOnly} onEnter={onEnter} />
     </div>
   );
 }
@@ -38,27 +43,109 @@ function StillEmoji({ page }: { page: WorkspaceItemSummary }) {
 
 /**
  * The page's name as its title. Typing on it renames the page when the person presses Enter or leaves it, as in
- * Notion. An empty name is not allowed, so leaving it empty puts the old name back; Escape does too.
+ * Notion, and also when they stop typing for a moment or the page is hidden or closed, so that a reload loses nothing.
+ * An empty name is not allowed, so leaving it empty puts the old name back; Escape does too. A page with no
+ * name yet has an empty title, with "Untitled" as its placeholder.
  */
-export function PageTitle({ page, readOnly }: { page: WorkspaceItemSummary; readOnly: boolean }) {
+export function PageTitle({ page, readOnly, onEnter }: { page: WorkspaceItemSummary; readOnly: boolean; onEnter?: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
+  const show = (words: string) => {
+    const element = title.current;
+    if (!element) return;
+    element.textContent = words;
+    mark(element);
+  };
+  const shown = page.name === UNNAMED ? "" : page.name;
+  /** The name from before the person started typing, or null when they typed nothing since they last left. */
+  const before = useRef<string | null>(null);
+  /** The name last given to Catervas, known before the next drawing of the title. */
+  const latest = useRef(page.name);
+  latest.current = page.name;
+  const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const composing = useRef(false);
+  const sending = useRef(0);
+
+  const clean = () => (title.current?.textContent ?? "").replace(/\s+/g, " ").trim();
+  /** What to save: the typed words, and for an empty title the old name. */
+  const wanted = () => clean() || (before.current ?? latest.current);
+
+  const save = (name: string, leaving = false) => {
+    clearTimeout(pause.current);
+    pause.current = undefined;
+    // On leaving, send also a name that is on its way, because a closing page can cut that request off.
+    if (!leaving && name === latest.current && sending.current === 0) return titleWaits(page.id, false);
+    latest.current = name;
+    sending.current += 1;
+    void (leaving ? store.renameItemOnLeaving(page.id, name) : store.renameItem(page.id, name)).then((saved) => {
+      sending.current -= 1;
+      // Words typed since then still wait for their own save.
+      if (saved && sending.current === 0 && pause.current === undefined) titleWaits(page.id, false);
+    });
+  };
+
+  const wait = () => {
+    clearTimeout(pause.current);
+    pause.current = composing.current ? undefined : setTimeout(() => save(wanted()), PAUSE_MS);
+  };
+
+  const typed = () => {
+    if (!title.current) return;
+    mark(title.current);
+    before.current ??= latest.current;
+    titleWaits(page.id, true);
+    wait();
+  };
+
+  // The page is hidden or closed, or this title leaves the screen, with words that may not be saved.
+  const leave = useRef(() => {});
+  leave.current = () => {
+    if (before.current === null && sending.current === 0) return;
+    save(before.current === null ? latest.current : wanted(), true);
+  };
+  useEffect(() => {
+    const closed = () => leave.current();
+    // A hidden page stays, so a character still being composed can be finished first.
+    const hidden = () => {
+      if (document.visibilityState === "hidden" && !composing.current) leave.current();
+    };
+    window.addEventListener("pagehide", closed);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pagehide", closed);
+      document.removeEventListener("visibilitychange", hidden);
+      if (pause.current !== undefined) leave.current();
+    };
+  }, []);
   // The words are set here rather than drawn by React, because the person types into the same element. A new name
   // arriving from elsewhere, such as an agent, is shown unless the person is typing on the title.
   useLayoutEffect(() => {
     const element = title.current;
-    if (element && document.activeElement !== element && element.textContent !== page.name) element.textContent = page.name;
-  }, [page.name]);
+    if (element && document.activeElement !== element) show(shown);
+  }, [shown]);
+
+  // The person just made this page: show what they typed while it was made, and give the title the cursor.
+  useLayoutEffect(() => {
+    const element = title.current;
+    const start = readOnly ? undefined : newPage(page.id);
+    if (!element || !start) return;
+    show(start.title);
+    // What was typed while the page was made is saved like any other typing.
+    if (start.title !== shown) typed();
+    if (start.at === "title") cursorToEnd(element);
+    else finish();
+    // Once for each page: the editor takes the entry over when it shows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page.id]);
 
   const finish = () => {
-    const element = title.current;
-    if (!element) return;
-    const name = (element.textContent ?? "").replace(/\s+/g, " ").trim();
-    if (name === "" || name === page.name) {
-      element.textContent = page.name;
-      return;
-    }
-    element.textContent = name;
-    void store.renameItem(page.id, name);
+    if (!title.current) return;
+    composing.current = false;
+    const name = wanted();
+    // Nothing typed: show the name, which may be a newer one that arrived meanwhile.
+    if (before.current === null && name === latest.current) return show(shown);
+    before.current = null;
+    show(name === UNNAMED ? "" : name);
+    save(name);
   };
 
   return (
@@ -69,13 +156,29 @@ export function PageTitle({ page, readOnly }: { page: WorkspaceItemSummary; read
       contentEditable={readOnly ? false : "plaintext-only"}
       suppressContentEditableWarning
       spellCheck={false}
+      onInput={typed}
+      onCompositionStart={() => {
+        composing.current = true;
+        clearTimeout(pause.current);
+        pause.current = undefined;
+      }}
+      onCompositionEnd={() => {
+        composing.current = false;
+        wait();
+      }}
       onKeyDown={(event) => {
+        // Enter and Escape belong to the composing of a character while it lasts.
+        if (event.nativeEvent.isComposing) return;
         if (event.key === "Enter") {
           event.preventDefault();
           title.current?.blur();
+          onEnter?.();
         }
         if (event.key === "Escape") {
-          if (title.current) title.current.textContent = page.name;
+          const old = before.current ?? latest.current;
+          before.current = null;
+          show(old === UNNAMED ? "" : old);
+          save(old);
           title.current?.blur();
         }
       }}
@@ -85,4 +188,13 @@ export function PageTitle({ page, readOnly }: { page: WorkspaceItemSummary; read
         : "catervas-page-title mt-2 rounded-sm break-words outline-none focus-visible:bg-hover"}
     />
   );
+}
+
+/** How long after the last key a typed title is saved. */
+const PAUSE_MS = 1000;
+
+/** An empty title shows the placeholder "Untitled". */
+function mark(element: HTMLElement) {
+  if (element.textContent === "") element.setAttribute("data-empty", "");
+  else element.removeAttribute("data-empty");
 }

@@ -266,7 +266,7 @@ export function Welcome({
               </div>
               <div>
                 <dt className="inline font-semibold text-ink">A workspace</dt>{" "}
-                <dd className="inline">holds one project's pages, board, accounts and agent.</dd>
+                <dd className="inline">holds one project's pages, accounts and agent.</dd>
               </div>
               <div>
                 <dt className="inline font-semibold text-ink">An agent program</dt>{" "}
