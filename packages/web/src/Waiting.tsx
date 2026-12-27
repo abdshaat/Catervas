@@ -8,6 +8,7 @@ import { JobQuestion } from "./JobQuestion";
 import { waitingCount } from "./Rail";
 import { ChatQuestions } from "./ChatQuestions";
 import { ThreadCard } from "./Threads";
+import { NoticesOffer } from "./NoticesSettings";
 import { approvalsNewestFirst, drawnInThreads, questionsLeftOver, unsettledGroups, waitingOnYouCount, type ReasonGroup } from "./threadsLogic";
 const store = dashboard;
 import { Button, EmptyNote, onSinglePress, orderedAnswers, PageHeader, Seal } from "./ui";
@@ -86,6 +87,7 @@ export function WaitingOnYou({
         <p className="mb-4 text-[13px] text-ink-3">
           {count === 0 ? "Nothing is waiting for you." : `${count} ${count === 1 ? "thing is" : "things are"} waiting for you.`}
         </p>
+        <NoticesOffer />
         {kinds.length > 1 && (
           <nav aria-label="Kinds of things waiting" className="mb-5 flex flex-wrap gap-1.5">
             {kinds.map((kind) => (

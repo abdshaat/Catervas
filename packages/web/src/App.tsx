@@ -25,6 +25,7 @@ import { VoiceTyping } from "./VoiceTyping";
 import { Groups } from "./Groups";
 import { Home } from "./Home";
 import { WaitingOnYou } from "./Waiting";
+import { useNotices } from "./notices";
 import { agentsOn, spaceOn } from "./Shell";
 import { ShowSidebarButton, Sidebar } from "./Sidebar";
 import { ConversationSidebar } from "./ConversationSidebar";
@@ -147,6 +148,8 @@ export function App() {
   // Its threads too, for the count beside Waiting on you and the requests beside a chat (threads, 19 December 2026).
   // The quick start fills the window until the agent is connected, also once its workspace is made.
   const [starting, setStarting] = useState(false);
+  const openFromNotice = useRef<(agentId: string, sessionId: string | null) => void>(() => undefined);
+  useNotices(openFromNotice);
   const threadsHeld = spaceGroupId !== null && state.threads[spaceGroupId] !== undefined;
   useEffect(() => {
     if (spaceGroupId !== null && !threadsHeld && state.phase === "ready" && state.offers.agents) void store.loadThreads(spaceGroupId, true);
@@ -183,6 +186,10 @@ export function App() {
   const openAgent = (agentId: string) => {
     setNarrow("agent");
     void store.selectAgent(agentId);
+  };
+  openFromNotice.current = (agentId, sessionId) => {
+    if (sessionId) store.selectSession(agentId, sessionId);
+    openAgent(agentId);
   };
   const itemGroup = state.selectedItem ? state.groups.find((group) => group.id === state.selectedItem!.groupId) : undefined;
   const item = itemGroup ? itemsOf(itemGroup)?.find((each) => each.id === state.selectedItem!.itemId) : undefined;

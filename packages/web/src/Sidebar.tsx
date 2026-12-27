@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Bell,
   Check,
   ChevronDown,
   ExternalLink,
@@ -40,6 +41,8 @@ import { NewWorkspaceCard } from "./NewWorkspaceCard";
 import { PersonMark } from "./PersonMark";
 import { FirstStepsRow } from "./FirstUse";
 import { showsMembers } from "./people";
+import { useEndedMarks } from "./notices";
+import { endedElsewhere, endedWords } from "./noticesLogic";
 import { agentsOn, looseAgents, placeOf, type Place } from "./space";
 import { LOOSE_SPACE, store, useCatervas, type State, type WorkspaceTab } from "./store";
 import { openPlace } from "./Shell";
@@ -721,6 +724,8 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
   const loose = looseAgents(agents, groups);
   const group = groups.find((each) => each.id === space);
   const name = group ? group.name : space === LOOSE_SPACE ? "Agents in no workspace" : "Catervas";
+  const marks = useEndedMarks();
+  const ended = endedElsewhere(marks, groups.map((each) => each.id), space);
   // A question waiting in another workspace shows on the switcher, so nothing is missed while looking elsewhere.
   const elsewhere =
     groups.filter((each) => each.id !== space).reduce((total, each) => total + asking(agents.filter((agent) => each.members.includes(agent.id))), 0) +
@@ -760,6 +765,12 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
             <span className="sr-only">{elsewhere} waiting in other workspaces</span>
           </span>
         )}
+        {/* A ring, where a question is a filled dot, so that the two differ without colour. */}
+        {ended > 0 && (
+          <span className={`badge-in size-2.5 shrink-0 rounded-full border-2 border-ink-3 ${elsewhere > 0 ? "" : "ml-auto"}`} title={endedWords(ended)}>
+            <span className="sr-only">{endedWords(ended)}</span>
+          </span>
+        )}
       </button>
       {at && (
         <FloatingMenu at={at} label="Workspaces" width={300} onClose={close} opener={opener}>
@@ -784,6 +795,11 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
               >
                 <WorkspaceMark name={each.name} logo={each.logo} colour={each.colour} size={20} />
                 <span className="min-w-0 flex-1 truncate">{each.name}</span>
+                {marks.includes(each.id) && each.id !== space && (
+                  <span className="size-2.5 shrink-0 rounded-full border-2 border-ink-3" title="Work ended, not opened yet">
+                    <span className="sr-only">Work ended, not opened yet</span>
+                  </span>
+                )}
                 {waitingHere > 0 && <span className="side-count tabular">{waitingHere}</span>}
                 {each.id === space && <Check size={14} aria-hidden className="shrink-0" />}
               </button>
@@ -850,6 +866,7 @@ export function WorkspaceSwitcher({ space }: { space: string | null }) {
 
 const GLOBAL_PARTS: { id: GlobalSection; label: string; icon: ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden /> },
+  { id: "notices", label: "Notices", icon: <Bell size={15} aria-hidden /> },
   { id: "accounts", label: "Accounts", icon: <KeyRound size={15} aria-hidden /> },
   { id: "usage", label: "Usage", icon: <ChartNoAxesColumn size={15} aria-hidden /> },
   { id: "loops", label: "Loops", icon: <Repeat size={15} aria-hidden /> },

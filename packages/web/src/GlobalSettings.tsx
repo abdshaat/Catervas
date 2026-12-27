@@ -1,6 +1,7 @@
 import { useGitHubSignIn } from "./GitHubSignIn";
 import { GitHubMark } from "./WorkspaceGitHub";
 import {
+  Bell,
   Archive,
   ChartNoAxesColumn,
   Check,
@@ -36,6 +37,7 @@ import {
   whenWords,
   type GlobalSection,
 } from "./globalSettingsLogic";
+import { NoticesSettings } from "./NoticesSettings";
 import { Section } from "./Settings";
 import { StorageSection } from "./StorageSection";
 import { Usage } from "./Usage";
@@ -48,6 +50,7 @@ import { CopyButton } from "./CopyButton";
 
 const SECTIONS: { id: GlobalSection; label: string; icon: React.ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette size={15} aria-hidden className="max-sm:hidden" /> },
+  { id: "notices", label: "Notices", icon: <Bell size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "accounts", label: "Accounts", icon: <KeyRound size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "usage", label: "Usage", icon: <ChartNoAxesColumn size={15} aria-hidden className="max-sm:hidden" /> },
   { id: "loops", label: "Loops", icon: <Repeat size={15} aria-hidden className="max-sm:hidden" /> },
@@ -143,6 +146,7 @@ export function GlobalSettings({
                 <FirstSteps />
               </>
             )}
+            {section === "notices" && <NoticesSettings />}
             {section === "accounts" && (
               <Accounts agents={agents} groups={groups} github={github} />
             )}
