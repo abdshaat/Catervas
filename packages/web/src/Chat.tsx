@@ -33,6 +33,7 @@ import { useSlashMenu } from "./SlashMenu";
 import { useVoiceInput, type VoiceInput } from "./speech";
 import { threadEvents } from "./arrivedEvents";
 import { historyKey } from "./history";
+import { useLatestRows } from "./latestRows";
 import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { firstMessage, keepFirstMessage } from "./firstMessage";
@@ -174,8 +175,11 @@ export function Chat({
   useEffect(() => {
     if (sessionId) void store.loadHistory(agent.id, sessionId);
   }, [agent.id, sessionId]);
+  const pinned = useRef(true);
+  const { start, showEarlier } = useLatestRows(transcript.items, sessionId, () => pinned.current);
   const loadEarlier = () => {
-    if (sessionId && held?.more && !held.loading) void store.loadEarlier(agent.id, sessionId);
+    if (start > 0) showEarlier();
+    else if (sessionId && held?.more && !held.loading) void store.loadEarlier(agent.id, sessionId);
   };
 
   // In a workspace of several people every message carries its author's name; with one person nothing changes.
@@ -189,7 +193,6 @@ export function Chat({
   const [connecting, setConnecting] = useState<string | null>(null);
   const needsModel = useNeedsModel(agent) || connecting === agent.id;
   const scroller = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
   /** Whether the reader has scrolled up from the newest message, which shows the Newest button. */
   const [away, setAway] = useState(false);
   const toNewest = () => {
@@ -225,7 +228,7 @@ export function Chat({
     const element = scroller.current;
     if (!element) return;
     const before = drawn.current;
-    const first = transcript.items[0]?.key;
+    const first = transcript.items[start]?.key;
     // A conversation that has just been opened starts at its newest message, and so does
     // the person's own message: what they send is always shown, even if they had scrolled up.
     const last = transcript.items[transcript.items.length - 1];
@@ -248,7 +251,7 @@ export function Chat({
       top: element.scrollTop,
       lastUser: last?.kind === "user" ? last.key : drawn.current.lastUser,
     };
-  }, [transcript, sessionId, submitting]);
+  }, [transcript, sessionId, submitting, start]);
 
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -294,15 +297,17 @@ export function Chat({
             const element = event.currentTarget;
             pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
             if (away === pinned.current) setAway(!pinned.current);
+            // A step that the reader opened made its row higher since the last drawing.
+            drawn.current.height = element.scrollHeight;
             // Going up, near the top of what is held, brings in the turns before it.
             if (element.scrollTop < drawn.current.top && element.scrollTop < EARLIER_WITHIN_PX) loadEarlier();
             drawn.current.top = element.scrollTop;
           }}
         >
-          {held?.more && (
+          {(held?.more || start > 0) && (
             // One height for both, so the messages below do not move when one replaces the other.
             <div className="mx-auto flex h-10 max-w-3xl items-center justify-center">
-              {held.loading ? (
+              {held?.loading && start === 0 ? (
                 <p className="text-[13px] text-ink-2" role="status">
                   Loading earlier messages…
                 </p>
@@ -323,7 +328,7 @@ export function Chat({
               </div>
             ) : <p role="status" className="text-[13px] text-ink-2">New thread · You can type now.</p>)}
             {transcript.items.length === 0 && !firstPartComing && <Empty agent={agent} needsModel={needsModel} />}
-            {transcript.items.map((item) => {
+            {(start > 0 ? transcript.items.slice(start) : transcript.items).map((item) => {
               // Where the agent started a subagent, a card that opens its thread takes the place of the plain step.
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;

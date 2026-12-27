@@ -25,7 +25,7 @@ In a workspace, Catervas adds a short note for the agent to the first message of
 
 The agent can ask for the same note again later. The chat shows your message as you typed it, without the note. A run of a job or a loop gets a shorter note, with only the project description, the memory and a few lessons of the [Context center](/guide/context-center). The steps of the run stay as you wrote them.
 
-A long conversation opens at its latest messages. To read further back, scroll up. Catervas loads the earlier messages when you reach the top. A **Show earlier messages** button at the top does the same.
+A long conversation opens at its latest messages. To read further back, scroll up. Catervas loads the earlier messages when you reach the top. A **Show earlier messages** button at the top does the same. A very long answer also opens at its latest steps, and shows the steps before them as you scroll up.
 
 You can write your next message while the agent still works. Press Enter as usual. The message then waits above the box and does not go to the agent yet. When the agent finishes its reply, Catervas sends the first waiting message. When the agent finishes with that message, Catervas sends the next one. As a result, the messages arrive one at a time, in the order that you wrote them.
 
