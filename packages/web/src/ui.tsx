@@ -297,6 +297,9 @@ type ButtonProps = ComponentProps<"button"> & {
   iconOnly?: boolean;
 };
 
+/** The room of a button with only an icon, also for what keeps its place before it is drawn. */
+export const ICON_BUTTON_SIZE = "size-8 max-sm:size-11 pointer-coarse:size-11";
+
 const VARIANT: Record<NonNullable<ButtonProps["variant"]>, string> = {
   primary: "bg-primary text-primary-ink hover:bg-primary-hover active:brightness-90",
   plain: "border border-line-mid bg-active text-ink hover:bg-hover active:bg-line-mid",
@@ -313,7 +316,7 @@ export function buttonClass({
   // Buttons keep a hit area of at least 32px with a mouse, and 44px wherever the
   // pointer is a finger (a phone or a tablet), as the design rules promise.
   const size = iconOnly
-    ? "size-8 justify-center max-sm:size-11 pointer-coarse:size-11"
+    ? `${ICON_BUTTON_SIZE} justify-center`
     : `${dense ? "h-7" : "h-8"} px-3 pointer-coarse:h-11`;
   // "press" fades the colours and pushes the button in a little while it is held (styles.css).
   return `press inline-flex items-center gap-1.5 rounded-md text-[13px] font-medium whitespace-nowrap disabled:opacity-50 aria-busy:opacity-70 ${size} ${VARIANT[variant]}`;

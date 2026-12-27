@@ -1,11 +1,11 @@
 import type { GroupView, WorkspaceItemSummary } from "@catervas/daemon";
 import { ChevronDown, Clock, Layers, Pin as PinIcon, PinOff, Plus, Search, Sparkles, Trash2 } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { makeDesignSystem, useDesignLibrary } from "./DesignSystemLibrary";
 import type { DesignSystemSummary } from "./designSystemApi";
 import { chatAgentsIn } from "./goal";
-import { ItemMenu } from "./ItemMenu";
+import { ItemMenu, ROW_MENU_SIZE } from "./ItemMenu";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator, newChatWith } from "./Menu";
 import { ago } from "./overview";
 import { itemLabel } from "./workspaceItems";
@@ -17,7 +17,7 @@ import { deletedRoots } from "./pageVersions";
 import { pageExcerpt, setArtifactKind, useArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { DesignSystemSymbol, PagesSymbol } from "./placeSymbols";
 import { store, useCatervas } from "./store";
-import { Button, FIELD } from "./ui";
+import { Button, FIELD, ICON_BUTTON_SIZE } from "./ui";
 
 /*
  * The Artifacts place (owner's decision of 18 December 2026, plan "Artifacts"; the approved mockup "Proposal:
@@ -184,6 +184,9 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
     return back?.groupId === group.id && back.kind === kind ? back : undefined;
   });
   const [query, setQuery] = useState(previous?.query ?? "");
+  // The first rows show at once, and the others right after them. A return to a place far down needs them all at once.
+  const [every, setEvery] = useState(previous !== undefined);
+  useEffect(() => startTransition(() => setEvery(true)), []);
   useLayoutEffect(() => {
     store.sheetReturn = undefined;
     const main = search.current?.closest("main");
@@ -302,7 +305,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
               <p className="px-4 py-4 text-[13px] text-ink-2">{query.trim() !== "" ? "No artifact matches that." : `No ${emptyKind} yet.`}</p>
             ) : (
               <ul>
-                {view.all.map(({ page, changedBy }, at) => (
+                {(every || whole ? view.all : view.all.slice(0, FIRST_ROWS)).map(({ page, changedBy }, at) => (
                   <ArtifactRow
                     key={page.id}
                     page={page}
@@ -310,7 +313,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
                     when={ago(page.updatedAt, now)}
                     groupId={group.id}
                     pinned={isPinned(pins, page.id)}
-                    drawn={whole || at < FIRST_ROWS}
+                    drawn={whole || at < FIRST_ROWS || isPinned(pins, page.id)}
                     whenNear={whenNear}
                   />
                 ))}
@@ -449,13 +452,13 @@ function ArtifactCard({
   );
 }
 
-/** How many rows are drawn whole when the place opens: more than a tall screen holds. */
+/** How many rows have their buttons when the place opens: more than a tall screen holds. */
 export const FIRST_ROWS = 40;
 
 /**
  * An artifact as a row of the full list: its mark, name and path, its kind, who changed it last and when. A workspace
- * gathers hundreds of them, so a row far from the screen is only its name and where it is, in the same size, and is
- * drawn whole once the person comes near it. A row that was whole once stays whole, so that it keeps the focus.
+ * gathers hundreds of them, and the two buttons at the end cost more than the rest of a row. So a row far from the
+ * screen has them only once the person comes near it. A row that got them keeps them, so that it keeps the focus.
  */
 const ArtifactRow = memo(function ArtifactRow({
   page,
@@ -476,27 +479,17 @@ const ArtifactRow = memo(function ArtifactRow({
 }) {
   const [whole, setWhole] = useState(drawn);
   if (drawn && !whole) setWhole(true);
-  const frame = useRef<HTMLLIElement>(null);
-  useEffect(() => (whole || !frame.current ? undefined : whenNear(frame.current, () => setWhole(true))), [whole, whenNear]);
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => (whole || !row.current ? undefined : whenNear(row.current, () => setWhole(true))), [whole, whenNear]);
   const where = insideWords(page);
-  const words = (
-    <span className="min-w-0 flex-1">
-      <span className="block truncate text-[13px] font-medium text-ink">{page.name}</span>
-      {where && <span className="block truncate text-[12px] text-ink-3">In {where}</span>}
-    </span>
-  );
-  if (!whole) {
-    return (
-      <li ref={frame} className="flex min-h-[49px] items-center border-b border-line py-2 pr-4 pl-11 last:border-b-0 max-sm:min-h-[61px] pointer-coarse:min-h-[61px]">
-        {words}
-      </li>
-    );
-  }
   return (
-    <li className="group/row flex items-center gap-3 border-b border-line px-4 py-2 last:border-b-0 hover:bg-hover">
+    <li ref={row} className="group/row flex items-center gap-3 border-b border-line px-4 py-2 last:border-b-0 hover:bg-hover">
       <button onClick={() => store.showItem(groupId, page.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left pointer-coarse:min-h-11">
         <PageMark page={page} size={16} />
-        {words}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-medium text-ink">{page.name}</span>
+          {where && <span className="block truncate text-[12px] text-ink-3">In {where}</span>}
+        </span>
         <span className="w-28 shrink-0 truncate text-[12px] text-ink-3 max-md:hidden">{kindWord(page)}</span>
         <span className="flex w-28 shrink-0 items-center gap-1.5 truncate text-[12px] text-ink-3 max-sm:hidden">
           {page.changed && <span aria-hidden className="size-1.5 rounded-full bg-changed" />}
@@ -504,10 +497,11 @@ const ArtifactRow = memo(function ArtifactRow({
         </span>
         <span className="w-20 shrink-0 text-right text-[12px] text-ink-3 tabular">{when}</span>
       </button>
-      <span className={pinned ? "" : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100"}>
-        <PinToggle groupId={groupId} page={page} pinned={pinned} />
+      {/* A place of the same size waits for the two buttons, so that no row moves when they are drawn. */}
+      <span className={`flex ${pinned ? "" : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100"}`}>
+        {whole ? <PinToggle groupId={groupId} page={page} pinned={pinned} /> : <span className={ICON_BUTTON_SIZE} />}
       </span>
-      <ItemMenu groupId={groupId} item={page} />
+      {whole ? <ItemMenu groupId={groupId} item={page} /> : <span className={ROW_MENU_SIZE} />}
     </li>
   );
 });

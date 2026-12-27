@@ -80,6 +80,9 @@ export function NameForm({
 
 // ---- A page's menu ---------------------------------------
 
+/** The room of the "⋯" on a row, also for what keeps its place before it is drawn. */
+export const ROW_MENU_SIZE = "size-6 max-sm:size-9";
+
 /**
  * The "⋯" of an artifact, on its row and card in the Artifacts place and at the top of an open page: open it, rename
  * it, pin it, make a page inside it, move it among the artifacts, export a page as a Word or PDF file, or delete it. A
@@ -130,7 +133,7 @@ export function ItemMenu({
         aria-haspopup="menu"
         aria-expanded={where !== null}
         className={`flex items-center justify-center rounded-md text-ink-3 hover:bg-hover hover:text-ink ${
-          size === "header" ? "size-8 max-sm:size-11" : "size-6 max-sm:size-9"
+          size === "header" ? "size-8 max-sm:size-11" : ROW_MENU_SIZE
         }`}
         onClick={() => {
           if (where) return close(false);

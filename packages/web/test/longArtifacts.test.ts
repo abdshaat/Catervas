@@ -17,6 +17,7 @@ let page: TinyDocument;
 let win: TinyNode;
 let place: TinyNode;
 let show: (items: WorkspaceItemSummary[]) => Promise<void>;
+let showNow: (items: WorkspaceItemSummary[]) => void;
 let close: () => Promise<void>;
 let near: (row: TinyNode) => Promise<void>;
 /** Something changes in Catervas that is not an artifact, such as an agent that starts to work. */
@@ -52,11 +53,12 @@ beforeEach(async () => {
   place = page.createElement("div");
   page.body.appendChild(place);
   const root = createRoot(place as never);
-  show = (items) => {
+  showNow = (items) => {
     const group = { id: "g1", name: "Client", items } as never;
     state = { ...state, groups: [group] };
-    return act(async () => root.render(createElement(PagesDashboard, { group, items })));
+    root.render(createElement(PagesDashboard, { group, items }));
   };
+  show = (items) => act(async () => showNow(items));
   close = () => act(async () => root.unmount());
   near = (row) => act(async () => say([{ target: row, isIntersecting: true }]));
   changeElsewhere = () =>
@@ -79,11 +81,52 @@ const whole = () => rows().filter(isWhole).length;
 const row = (at: number) => rows().find((node) => node.textContent.includes(`Document ${at}.`))!;
 
 describe("the list of many artifacts", () => {
-  it("draws the first rows whole, and each other one as its name and where it is", async () => {
+  it("draws every row, and the two buttons at its end only in the first ones", async () => {
     await show(many);
     expect(rows().length).toBe(300);
     expect(whole()).toBe(FIRST_ROWS);
-    expect(row(299).textContent).toBe("Document 299.In Plan");
+    expect(row(299).textContent).toContain("Document 299.In PlanDocumentYou");
+  });
+
+  it("shows the first rows at once, and the others right after them", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    const { flushSync } = await import("react-dom");
+    flushSync(() => showNow(many));
+    expect(rows().length).toBe(FIRST_ROWS);
+    await vi.waitFor(() => expect(rows().length).toBe(300));
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  });
+
+  it("shows every row at once when the person comes back from a sheet to a place far down", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    store.sheetReturn = { groupId: "g1", itemId: "page_250", kind: "all", query: "", top: 9_000 };
+    const { flushSync } = await import("react-dom");
+    flushSync(() => showNow(many));
+    expect(rows().length).toBe(300);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  });
+
+  // A row that is higher or lower than before its buttons came would move the list under the person. The browser rounds
+  // sizes to the pixels of the screen, so only the same parts with the same classes have the same height everywhere.
+  it("keeps the parts and the sizes of a row when its buttons come", async () => {
+    await show(many);
+    const classesOf = (node: TinyNode) => (node.attributes.get("class") ?? "").split(" ");
+    const before = row(200);
+    const [button, pin, menu] = before.childNodes;
+    const [pinPlace, sizes] = [pin!.childNodes[0]!, [pin!.childNodes[0]!, menu!].map(classesOf)];
+    const name = button!.all((node) => node.nodeType === 3 && node.nodeValue === "Document 200.")[0]!;
+    const own = [before, button!, pin!].map(classesOf);
+    await near(before);
+    const [buttonNow, pinNow, menuNow] = row(200).childNodes;
+    expect(isWhole(row(200))).toBe(true);
+    // The very same elements and words, so that a word found in the page and the focus stay.
+    expect([row(200) === before, buttonNow === button, pinNow === pin]).toEqual([true, true, true]);
+    expect(button!.contains(name)).toBe(true);
+    expect([before, button!, pin!].map(classesOf)).toEqual(own);
+    // The places had the sizes of the buttons that took them.
+    expect(pinNow!.childNodes[0] === pinPlace).toBe(false);
+    expect(classesOf(pinNow!.childNodes[0]!)).toEqual(expect.arrayContaining(sizes[0]!));
+    expect(classesOf(menuNow!)).toEqual(expect.arrayContaining(sizes[1]!));
   });
 
   it("draws a short list whole", async () => {
@@ -126,6 +169,6 @@ describe("the list of many artifacts", () => {
     await show(many);
     await show(many.map((item, at) => (at === 3 || at === 250 ? { ...item, name: `New name ${at}.`, path: `New name ${at}.` } : item)));
     expect(rows()[3]!.textContent).toContain("New name 3.");
-    expect(rows()[250]!.textContent).toBe("New name 250.");
+    expect(rows()[250]!.textContent).toContain("New name 250.");
   });
 });
