@@ -1404,7 +1404,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     async (request, reply) => {
       const body = PromptBody.parse(request.body);
       manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
-      manager.notePersonMessage(request.params.id, request.params.session!);
+      manager.notePersonMessage(request.params.id, request.params.session!, body.text);
       await manager.prompt(request.params.id, request.params.session!, body.text, { personId: personOf(request).id }, body.uploads);
       return reply.code(202).send({ ok: true });
     },
@@ -1417,7 +1417,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     async (request, reply) => {
       const body = SteerBody.parse(request.body);
       manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
-      manager.notePersonMessage(request.params.id, request.params.session!);
+      manager.notePersonMessage(request.params.id, request.params.session!, body.text);
       const outcome = await manager.steer(request.params.id, request.params.session!, body.text, { personId: personOf(request).id });
       return reply.code(202).send({ ok: true, outcome });
     },
