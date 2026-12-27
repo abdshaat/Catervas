@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { catervasOpening, questionsInWords, readAttachmentNote, withoutWorkspaceNote, type PermissionOption, type StoredEvent } from "@catervas/core";
 import { givenFile, givenInstead, takeIncoming, type GivenEvent, type IncomingFile, type OutgoingFile } from "./bridge-files.js";
+import { updateLast } from "./bridge-retry.js";
 import { deliver, deliveryNote, WaitingMessages, type Delivery } from "./bridge-steer.js";
 import { CatervasError } from "./errors.js";
 import type { AgentManager, AgentView } from "./manager.js";
@@ -98,8 +99,12 @@ interface Draft {
   text: string;
   /** What the chat currently shows for it. */
   shown: string;
+  /** An update of it waits for its turn, and will show everything written until then. */
+  waits: boolean;
+  /** How many full messages of `text` are there already, when an update failed after them. They are not sent again. */
+  done: number;
 }
-const emptyDraft = (): Draft => ({ messageId: null, text: "", shown: "" });
+const emptyDraft = (): Draft => ({ messageId: null, text: "", shown: "", waits: false, done: 0 });
 
 export class Relay {
   /** The conversation this thread is following. */
@@ -118,6 +123,8 @@ export class Relay {
   /** Messages typed while the agent worked, which its program could not take then: they go when the reply ends. */
   private readonly waiting = new WaitingMessages();
   private closed = false;
+  /** Ends the new tries of an update for good, once Catervas leaves the chat. */
+  private readonly left = new AbortController();
 
   constructor(
     private readonly manager: AgentManager,
@@ -137,6 +144,7 @@ export class Relay {
 
   close(): void {
     this.closed = true;
+    this.left.abort();
     if (this.timer) clearTimeout(this.timer);
     for (const timer of this.approvalTimers.values()) clearTimeout(timer);
     for (const tool of this.tools.values()) if (tool.timer) clearTimeout(tool.timer);
@@ -257,8 +265,7 @@ export class Relay {
         break;
       case "file.given":
         // The file goes after what the reply has said so far, as in the chat.
-        this.flush();
-        this.draft = emptyDraft();
+        this.finishDraft();
         this.giveFile(event);
         break;
       case "turn.end":
@@ -314,34 +321,55 @@ export class Relay {
     this.write(`${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`);
   }
 
-  private flush(): void {
+  /**
+   * Bring the chat up to date with what has been written so far. One update that waits is enough, because it shows
+   * what is there when its turn comes. With one for each word, a long reply was still being updated long after its end.
+   */
+  private flush(last = false): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     const draft = this.draft;
-    this.enqueue(() => this.show(draft));
+    if (draft.waits && !last) return;
+    draft.waits = true;
+    this.queue = this.queue.then(() => void (draft.waits = false));
+    this.enqueue(() => this.show(draft, last));
   }
 
+  /**
+   * The last update of a message always goes, and is tried again when it fails, because no update after it would make
+   * it good. What is written later waits meanwhile, so the order stays.
+   */
   private finishDraft(): void {
-    this.flush();
+    this.flush(true);
     this.draft = emptyDraft();
   }
 
-  private async show(draft: Draft): Promise<void> {
+  private async show(draft: Draft, final: boolean): Promise<void> {
     const text = draft.text;
     const pieces = this.style.split(text, this.style.limit);
     for (const [index, piece] of pieces.entries()) {
+      if (index < draft.done) continue;
+      // Catervas can leave the chat while the piece before is on its way.
+      if (this.closed) return;
       const last = index === pieces.length - 1;
       const content = piece.trimEnd();
       if (content !== "" && content !== draft.shown) {
-        if (draft.messageId === null) draft.messageId = await this.send({ content });
-        else await this.edit(draft.messageId, { content });
+        const id = draft.messageId;
+        const update = async () => {
+          if (id === null) draft.messageId = await this.send({ content });
+          else await this.edit(id, { content });
+        };
+        // A new message can be there although the service answered with an error, so it is never sent again.
+        await (final && id !== null ? updateLast(update, this.left.signal) : update());
         draft.shown = content;
       }
       if (!last) {
         draft.messageId = null;
         draft.shown = "";
+        draft.done = index + 1;
       }
     }
+    draft.done = 0;
     draft.text = pieces[pieces.length - 1]! + draft.text.slice(text.length);
   }
 

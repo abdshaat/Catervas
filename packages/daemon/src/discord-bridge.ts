@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { catervasOpening, questionsInWords, readAttachmentNote, withoutWorkspaceNote, type PermissionOption, type StoredEvent } from "@catervas/core";
 import { givenFile, givenInstead, takeIncoming, type GivenEvent, type IncomingFile, type OutgoingFile } from "./bridge-files.js";
+import { updateLast } from "./bridge-retry.js";
 import { deliver, deliveryNote, WaitingMessages, type Delivery } from "./bridge-steer.js";
 import { OPEN_CATERVAS } from "./relay.js";
 import { MESSAGE_LIMIT, channelName, oneLine, quoteMessage, shorten, splitMessage } from "./discord-format.js";
@@ -127,6 +128,10 @@ interface Draft {
   text: string;
   /** What Discord currently shows for it. */
   shown: string;
+  /** An update of it waits for its turn, and will show everything written until then. */
+  waits: boolean;
+  /** How many full messages of `text` are there already, when an update failed after them. They are not sent again. */
+  done: number;
 }
 
 /**
@@ -148,6 +153,8 @@ interface Channel {
   /** The conversation this place is following. */
   sessionId: string | null;
   draft: Draft;
+  /** Ends the new tries of an update for good, once Catervas leaves the channel. */
+  left: AbortController;
   timer: NodeJS.Timeout | null;
   /** Writes to the channel happen one after another, in the order they were asked for. */
   queue: Promise<void>;
@@ -173,13 +180,14 @@ function fitReply<T extends string | null>(text: T): T {
 
 const OFF: DiscordStatus = { state: "off", botName: null, serverName: null, ownerId: null, ownerName: null, inviteUrl: null, problem: null };
 
-const emptyDraft = (): Draft => ({ messageId: null, text: "", shown: "" });
+const emptyDraft = (): Draft => ({ messageId: null, text: "", shown: "", waits: false, done: 0 });
 
 function newChannel(kind: Channel["kind"], fields: { agentId: string | null; groupId: string | null; name: string; channelId: string; sessionId: string | null }): Channel {
   return {
     kind,
     ...fields,
     draft: emptyDraft(),
+    left: new AbortController(),
     timer: null,
     queue: Promise.resolve(),
     tools: new Map(),
@@ -431,6 +439,7 @@ export class DiscordLink {
   }
 
   private stopTimers(channel: Channel): void {
+    channel.left.abort();
     if (channel.timer) clearTimeout(channel.timer);
     for (const timer of channel.approvalTimers.values()) clearTimeout(timer);
     for (const tool of channel.tools.values()) if (tool.timer) clearTimeout(tool.timer);
@@ -812,40 +821,50 @@ export class DiscordLink {
     this.write(channel, `${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`);
   }
 
-  /** Bring Discord up to date with what has been written so far. */
-  private flush(channel: Channel): void {
+  /** Bring Discord up to date with what has been written so far. One update that waits is enough (see relay.ts). */
+  private flush(channel: Channel, last = false): void {
     if (channel.timer) clearTimeout(channel.timer);
     channel.timer = null;
     const draft = channel.draft;
-    this.enqueue(channel, (surface) => this.show(surface, channel, draft));
+    if (draft.waits && !last) return;
+    draft.waits = true;
+    channel.queue = channel.queue.then(() => void (draft.waits = false));
+    this.enqueue(channel, (surface) => this.show(surface, channel, draft, last));
   }
 
   /** Bring Discord up to date, and begin a new message for whatever is written next. */
   private finishDraft(channel: Channel): void {
-    this.flush(channel);
+    this.flush(channel, true);
     channel.draft = emptyDraft();
   }
 
-  private async show(surface: Surface, channel: Channel, draft: Draft): Promise<void> {
+  private async show(surface: Surface, channel: Channel, draft: Draft, final: boolean): Promise<void> {
     const text = draft.text;
     const pieces = splitMessage(text);
     for (const [index, piece] of pieces.entries()) {
+      if (index < draft.done) continue;
+      // Catervas can leave the server while the piece before is on its way.
+      if (this.surface !== surface || !this.server) return;
       const last = index === pieces.length - 1;
       const content = piece.trimEnd();
       if (content !== "" && content !== draft.shown) {
-        if (draft.messageId === null) {
-          draft.messageId = await surface.send(channel.channelId, { content });
-        } else {
-          await surface.edit(channel.channelId, draft.messageId, { content });
-        }
+        const id = draft.messageId;
+        const update = async () => {
+          if (id === null) draft.messageId = await surface.send(channel.channelId, { content });
+          else await surface.edit(channel.channelId, id, { content });
+        };
+        // A new message can be there although the service answered with an error, so it is never sent again.
+        await (final && id !== null ? updateLast(update, channel.left.signal) : update());
         draft.shown = content;
       }
       // A piece that is full is finished. The next piece starts a new message.
       if (!last) {
         draft.messageId = null;
         draft.shown = "";
+        draft.done = index + 1;
       }
     }
+    draft.done = 0;
     // Keep only the piece still being written, with anything added meanwhile.
     draft.text = pieces[pieces.length - 1]! + draft.text.slice(text.length);
   }
