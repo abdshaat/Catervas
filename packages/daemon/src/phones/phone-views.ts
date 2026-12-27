@@ -1,4 +1,4 @@
-import { withoutWorkspaceNote, type StoredEvent } from "@catervas/core";
+import { connectorTool, withoutWorkspaceNote, writesNotion, type StoredEvent } from "@catervas/core";
 import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneJob, PhonePage, PhoneProgram, PhoneSheet } from "@catervas/remote";
 import type { WorkspaceItem, WorkspaceItemSummary } from "../items.js";
 import type { JobDetail, JobSummary } from "../job-book.js";
@@ -106,6 +106,31 @@ export function phoneEvent(stored: StoredEvent): StoredEvent {
   return stored;
 }
 
+/** Whether a screen of a phone uses what went into a step or came out of it. An unknown kind can be a plan. */
+const usesText = (name: string, kind: string): boolean => kind === "switch_mode" || (kind === "other" && connectorTool(name) === null) || writesNotion(name);
+
+/**
+ * The events of a phone's threads, one after the other. Of a step, the phone shows its name and how it ended, and never
+ * its input or output, which were nine tenths of a thread that a phone opens on a slow line. A plan that waits for a
+ * yes and a Notion page that a step made come from them, so there they go, and also for a step whose call came before
+ * this phone. Browsers get phoneEvent.
+ */
+export function phoneEvents(): (stored: StoredEvent) => StoredEvent {
+  /** By thread, the calls of the turn whose texts stay on the computer. */
+  const known = new Map<string | null, Set<string>>();
+  return (stored) => {
+    const { event, sessionId } = stored;
+    if (event.type === "turn.end") known.delete(sessionId);
+    if (event.type !== "tool.call" && event.type !== "tool.update") return phoneEvent(stored);
+    const calls = known.get(sessionId) ?? new Set();
+    if (event.type === "tool.call" && !usesText(event.name, event.kind)) known.set(sessionId, calls.add(event.id));
+    if (event.type === "tool.update" && event.name !== undefined && writesNotion(event.name)) calls.delete(event.id);
+    if (!calls.has(event.id)) return phoneEvent(stored);
+    const { input: _input, output: _output, ...shown } = event as typeof event & { output?: unknown };
+    return { ...stored, event: shown as StoredEvent["event"] };
+  };
+}
+
 /** The answer of a route, as a phone is given it. */
 export function phoneAnswer(route: string, body: unknown): unknown {
   switch (route) {
@@ -125,7 +150,7 @@ export function phoneAnswer(route: string, body: unknown): unknown {
       return { id: (body as SessionView).id };
     case "GET /api/agents/:id/sessions/:session/history": {
       const history = body as { events: StoredEvent[]; more: boolean };
-      return { events: history.events.map(phoneEvent), more: history.more };
+      return { events: history.events.map(phoneEvents()), more: history.more };
     }
     case "POST /api/new-workspace":
       return phoneGroup(body as GroupView);
@@ -150,10 +175,10 @@ export function phoneAnswer(route: string, body: unknown): unknown {
 }
 
 /** One message of the dashboard's live stream as a phone is given it, or null for a kind no phone screen uses. */
-export function phoneLive(message: Record<string, unknown> & { type?: unknown }): ({ type: string } & Record<string, unknown>) | null {
+export function phoneLive(message: Record<string, unknown> & { type?: unknown }, eventOf = phoneEvent): ({ type: string } & Record<string, unknown>) | null {
   switch (message.type) {
     case "event":
-      return { ...phoneEvent(message as unknown as StoredEvent), type: "event", agentId: message.agentId };
+      return { ...eventOf(message as unknown as StoredEvent), type: "event", agentId: message.agentId };
     case "agent":
       return { type: "agent", agent: phoneAgent(message.agent as AgentView) };
     case "groups":

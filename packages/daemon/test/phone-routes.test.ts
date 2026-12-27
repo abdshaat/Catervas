@@ -5,7 +5,9 @@ import { PHONE_ROUTES, phoneRoute } from "../src/phones/phone-routes.js";
 import { boot, tempHome } from "./helpers.js";
 import { phoneCommands } from "../src/phones/phone-commands.js";
 import { askedInput } from "../src/manager-shared.js";
-import { TOOL_TEXT_LIMIT, phoneAgent, phoneAnswer, phoneEvent, phoneLive } from "../src/phones/phone-views.js";
+import type { AgentEvent, StoredEvent } from "@catervas/core";
+import { buildTranscript } from "../../web/src/chatLogic.js";
+import { TOOL_TEXT_LIMIT, phoneAgent, phoneAnswer, phoneEvent, phoneEvents, phoneLive } from "../src/phones/phone-views.js";
 
 /* A phone controls agents from far away, so what it may ask is a short list, and everything else is refused. */
 describe("what a phone may ask", () => {
@@ -130,6 +132,54 @@ describe("what a phone is shown", () => {
     expect(event.output).toContain("The rest is on your computer");
     const short = stored({ type: "tool.update", id: "t", status: "ok", output: { lines: 3 } });
     expect(phoneEvent(short)).toEqual(short);
+  });
+
+  describe("of the steps of an agent", () => {
+    const history = "GET /api/agents/:id/sessions/:session/history";
+    const events = (...all: AgentEvent[]): StoredEvent[] => all.map((event, at) => ({ seq: at + 1, sessionId: "ses_1", ts: 1, event }));
+    const sent = (all: StoredEvent[]) => (phoneAnswer(history, { events: all, more: false }) as { events: StoredEvent[] }).events;
+    /** All that a phone's screen reads: a thread's items without what goes into a step and what comes out of it. */
+    const onScreen = (all: StoredEvent[]) => buildTranscript(all, "ses_1").items.map((item) => (item.kind === "tool" ? { ...item, input: 0, output: 0, changes: 0 } : item));
+    const text = (words: string) => ({ content: [{ type: "content", content: { type: "text", text: words } }] });
+    const step = (id: string, name: string, kind: "execute" | "other" | "switch_mode", output: string, status: "ok" | "failed" = "ok"): AgentEvent[] => [
+      { type: "tool.call", id, name, kind, input: {} },
+      { type: "tool.update", id, status: "running", ...(kind === "execute" && { name: `cat ${id}` }), input: { command: "cat " + "a".repeat(500) } },
+      { type: "tool.update", id, status, output: text(output) },
+    ];
+
+    it("gets their names and how they ended, and not what they put out, which no screen of a phone shows", () => {
+      const all = events({ type: "turn.start" }, ...step("t1", "Terminal", "execute", "y".repeat(3_000)), ...step("t2", "Terminal", "execute", "no", "failed"), ...step("t3", "mcp__catervas-workspace__read_page", "other", "z".repeat(3_000)), { type: "message.delta", role: "assistant", text: "Done." }, { type: "turn.end", reason: "done" });
+      expect(sent(all).map((each) => each.seq)).toEqual(all.map((each) => each.seq));
+      expect(onScreen(sent(all))).toEqual(onScreen(all));
+      expect(sent(all).filter(({ event }) => "input" in event || "output" in event)).toEqual([]);
+      expect(JSON.stringify(sent(all)).length).toBeLessThan(2_500);
+    });
+
+    it("gets a plan that waits for the person's yes, in what came out of the step too", () => {
+      const all = events(...step("t1", "Approve Plan", "switch_mode", "1. Write hello.txt"), { type: "permission.request", id: "p1", tool: "Approve Plan", toolKind: "switch_mode", toolCallId: "t1", options: [] });
+      expect(onScreen(sent(all)).find((item) => item.kind === "permission")).toMatchObject({ detail: "1. Write hello.txt" });
+    });
+
+    it("gets the card of a Notion page that a step made", () => {
+      const all = events({ type: "turn.start" }, ...step("t1", "mcp__notion__notion-create-pages", "other", '{"title": "Plan", "url": "https://www.notion.so/Plan-0123456789abcdef0123456789abcdef"}'), { type: "turn.end", reason: "done" });
+      expect(onScreen(sent(all)).filter((item) => item.kind === "outside")).toHaveLength(1);
+      expect(onScreen(sent(all))).toEqual(onScreen(all));
+    });
+
+    it("gets the same while the agent works, and what came out of a step whose call it does not know", () => {
+      const live = phoneEvents();
+      const all = events({ type: "turn.start" }, ...step("t1", "Terminal", "execute", "y".repeat(3_000)));
+      expect(all.map(live)).toEqual(sent(all));
+      const unknown = events({ type: "tool.update", id: "t9", status: "ok", output: text("late") })[0]!;
+      expect(live(unknown)).toEqual(unknown);
+    });
+
+    it("gets a step of no known kind as before, because it can be a plan", () => {
+      const [call, , end] = events({ type: "tool.call", id: "t1", name: "Plan", kind: "other" }, { type: "tool.update", id: "t1", status: "running" }, { type: "tool.update", id: "t1", status: "ok", output: text("1. Look") });
+      const live = phoneEvents();
+      live(call!);
+      expect(live(end!)).toEqual(end);
+    });
   });
 
   it("gets no raw report of the agent's program, and still its number", () => {
