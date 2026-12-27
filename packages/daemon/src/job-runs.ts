@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
   checkWorkflow,
+  grouped,
   previousWake,
   isCodeOnly,
   isLimitRefusal,
@@ -29,6 +30,7 @@ import {
   type JobRunCard,
   type JobRunPullRequestComment,
   type JobStepReport,
+  type ShortRun,
   type Store,
 } from "./store.js";
 
@@ -239,6 +241,7 @@ export interface JobRunView {
   step: { id: string; label: string } | null;
   /** The conversations it opened, one for each pass, oldest first. */
   sessionIds: string[];
+  /** What its steps reported. Left empty in what open dashboards are told at each change; see `JobRunner.news`. */
   reports: JobStepReport[];
 }
 
@@ -377,6 +380,8 @@ function clip(text: string, limit: number): string {
 const CLOCK_CORRECTION_MS = 2 * 60 * 60_000;
 /** How long an agent that is going down takes to be seen as down. */
 const SETTLE_MS = 100;
+/** Changes of the jobs this close together are told to open dashboards once, after the first, which is told at once. */
+const NEWS_TOGETHER_MS = 25;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -490,6 +495,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
 
   close(): void {
     this.closed = true;
+    this.changed.cancel();
     this.queue.close();
     this.wakeups.close();
     // Code that a run started stops with Catervas, so that it does not run on unwatched, without its time limit. The
@@ -930,11 +936,23 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
 
   /** How every job stands. */
   statuses(): JobStatus[] {
+    return this.stand((job) => this.store.runsOfJob(job.id, 8).find((run) => !ACTIVE.has(run.state)));
+  }
+
+  /**
+   * How every job stands, as open dashboards are told at each change of a run: `statuses` without what the steps
+   * reported, which no dashboard shows from there and which has to be read and sent again for every job each time.
+   */
+  private news(): JobStatus[] {
+    const last = this.store.lastRuns();
+    return this.stand((job) => last.get(job.id)).map((job) => (job.run ? { ...job, run: { ...job.run, reports: [] } } : job));
+  }
+
+  private stand(lastOf: (job: JobRow) => ShortRun | undefined): JobStatus[] {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return this.store.listJobs().map((job) => {
-      const recent = this.store.runsOfJob(job.id, 8);
       const going = [...this.runs.values()].find((run) => run.jobId === job.id);
-      const last = recent.find((run) => !ACTIVE.has(run.state));
+      const last = lastOf(job);
       return {
         jobId: job.id,
         groupId: job.groupId,
@@ -951,13 +969,13 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   }
 
   /** The conversations of a run that still exist. The person can delete one, and then nothing leads to it any more. */
-  chatsOf(run: JobRunRecord): string[] {
+  chatsOf(run: ShortRun): string[] {
     const { agentId } = run;
     return agentId === null ? [] : run.progress.sessionIds.filter((id) => this.store.getSession(agentId, id) !== null);
   }
 
   /** A run as the dashboard shows it. */
-  view(run: JobRunRecord): JobRunView {
+  view(run: ShortRun): JobRunView {
     const chats = this.chatsOf(run);
     const step = ACTIVE.has(run.state) ? run.workflow.steps.find((each) => each.id === run.progress.stepId) : undefined;
     return {
@@ -981,15 +999,23 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     };
   }
 
-  private changed(): void {
-    if (!this.closed && this.listenerCount("jobs") > 0) this.emit("jobs", this.statuses());
-  }
+  /** A run or a job's switch changed. Many runs change close together, so open dashboards are told once for them. */
+  private readonly changed = grouped(() => {
+    if (this.closed || this.listenerCount("jobs") === 0) return;
+    try {
+      this.emit("jobs", this.news());
+    } catch (error) {
+      // Told a moment after the change, so nothing else is there to catch it. The next change is told again.
+      console.error(`Open dashboards could not be told how the jobs stand: ${(error as Error).message}`);
+    }
+  }, NEWS_TOGETHER_MS);
 
   /** Tell open dashboards how the jobs stand, after something outside a run changed them. */
   refresh(): void {
     // A job can be new, or due at another time.
     this.lookWhenDue();
     this.changed();
+    this.changed.flush();
   }
 
   /**

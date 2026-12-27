@@ -28,6 +28,7 @@ import type {
   JobRow,
   JobRunProgress,
   JobRunRecord,
+  ShortRun,
   JobRunRow,
   JobRunState,
   JobRunTrigger,
@@ -992,6 +993,41 @@ export class WorkspaceData {
         .prepare(`SELECT * FROM job_runs WHERE workflow_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`)
         .all(jobId, limit) as JobRunRow[]
     ).map(toRun);
+  }
+
+  /**
+   * The newest run of each job that has ended, by the job's id, without its long parts: its steps and its reports stay in
+   * the database. Every dashboard is told how the jobs stand at each change of a run, and shows neither there.
+   */
+  lastRuns(): Map<string, ShortRun> {
+    const rows = this.db
+      .prepare(
+        `SELECT id, workflow_id, agent_id, state, reason, trigger, due_at, created_at, started_at, ended_at,
+           json_extract(progress, '$.pass') AS pass, json_extract(progress, '$.sessionIds') AS session_ids
+         FROM job_runs WHERE rowid IN (
+           SELECT (SELECT each.rowid FROM job_runs AS each WHERE each.workflow_id = jobs.id AND each.state NOT IN ('waiting', 'running', 'asking')
+             ORDER BY each.created_at DESC, each.rowid DESC LIMIT 1)
+           FROM jobs WHERE jobs.id NOT IN (SELECT job_id FROM job_loops))`,
+      )
+      .all() as (Omit<JobRunRow, "workflow" | "progress"> & { pass: number; session_ids: string })[];
+    return new Map(
+      rows.map((row) => [
+        row.workflow_id,
+        {
+          id: row.id,
+          agentId: row.agent_id,
+          state: row.state as JobRunState,
+          reason: row.reason,
+          trigger: row.trigger as JobRunTrigger,
+          dueAt: row.due_at,
+          createdAt: row.created_at,
+          startedAt: row.started_at,
+          endedAt: row.ended_at,
+          workflow: { steps: [] },
+          progress: { stepId: null, pass: row.pass, sessionIds: JSON.parse(row.session_ids) as string[], reports: [] },
+        },
+      ]),
+    );
   }
 
   /** Keep only the newest runs of one job, so that the history of a daily job does not grow for ever. */
