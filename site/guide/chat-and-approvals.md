@@ -416,7 +416,7 @@ Agents do not need Catervas to stay up. A task in progress continues while Cater
 
 ## If your computer restarts, or you restart an agent
 
-A reboot of your computer does stop the agents. When Catervas starts again, it starts every agent that was on before. It also writes in each conversation that was in the middle of a task, to tell the agent to continue. You do not need to write to each agent yourself. The same happens when you press **Restart** on an agent in the middle of a task. When the agent is back, Catervas tells it to continue.
+A reboot of your computer does stop the agents. Catervas does not start by itself after a reboot, unless you switch on [Start with this computer](/guide/settings#start-with-this-computer). When Catervas starts again, it starts every agent that was on before. It also writes in each conversation that was in the middle of a task, to tell the agent to continue. You do not need to write to each agent yourself. The same happens when you press **Restart** on an agent in the middle of a task. When the agent is back, Catervas tells it to continue.
 
 This rule also covers a conversation whose reply ended while the agent still waited for something that it started. Examples are a command that still ran in the background, or a time that the agent set to look again. A restart stops that command or that wait, so Catervas tells the agent what stopped. Then the agent checks what is already done. It does the work again if it is still necessary, and then it continues.
 
