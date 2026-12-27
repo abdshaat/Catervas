@@ -51,7 +51,12 @@ const domain = `gui/${process.getuid()}`;
 if (mac) run("launchctl", "bootstrap", domain, file);
 else {
   run("systemd-analyze", "--user", "verify", file);
-  run("systemctl", "--user", "start", "catervas.service");
+  try {
+    run("systemctl", "--user", "start", "catervas.service");
+  } catch {
+    console.log(run("journalctl", "--user-unit", "catervas.service", "--no-pager"));
+    check(false, "systemd ran the file that Catervas made");
+  }
 }
 check(await soon(answers), "the system started Catervas from the file");
 const printed = mac ? fs.readFileSync(path.join(home, "logs", "autostart.log"), "utf8") : run("journalctl", "--user-unit", "catervas.service", "--no-pager");

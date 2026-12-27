@@ -89,6 +89,9 @@ jobs:
           sudo loginctl enable-linger "$USER"
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           for attempt in $(seq 1 50); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 0.2; done
+          # First the start of the guide, as a person does it. Without it, the start at sign-in would ask to install.
+          printf "y\n" | scripts/start.sh --no-open
+          scripts/stop.sh
           node scripts/check-autostart.mjs
   # Updates as a person does them: from the newest release to this code, to a good next one, and to a broken one, after
   # which Catervas must go back by itself with all of the person's work.
