@@ -6,7 +6,7 @@ import { answeredWords, saidWords, stepsWords, stepWords, withSteps, type Shown 
 import { Approval, AskCard, Questions } from "./asked";
 import { useAway, useDeskOf, useShared } from "./context";
 import { chatKey, useDesk } from "./desk";
-import { Away, AwayNote, Bar, Connection, MessageBox, Problem, useDraft } from "./frame";
+import { Away, AwayNote, Bar, Connection, giveBack, MessageBox, Problem, useDraft } from "./frame";
 import { useMenu, type MenuItem } from "./menu";
 import { AgentCato, Calm, Done, Dot, Icon, IconButton, Spinner } from "./parts";
 import { open, push } from "./route";
@@ -63,9 +63,9 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
     setText("");
     toEnd(true);
     // The words are in the thread at once. When the computer did not take them, they come back to the box.
-    if (!(await desk.send(agentId, session, words, busy)) && !desk.drafts.get(key)) {
-      desk.drafts.set(key, words);
-      if (here.current) setText(words);
+    if (!(await desk.send(agentId, session, words, busy))) {
+      const back = giveBack(desk, key, words);
+      if (here.current) setText(back);
     }
     if (here.current) setSending(false);
   };
@@ -165,7 +165,11 @@ function useReading(key: string, first: number | undefined, earlier: () => void)
 
   const toEnd = (smooth = false) => {
     atEnd.current = true;
-    field?.scrollTo({ top: field.scrollHeight, behavior: smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" });
+    if (!field) return;
+    const glides = smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // From far up it glides only the last part of the way.
+    if (glides) field.scrollTop = Math.max(field.scrollTop, field.scrollHeight - 2.5 * field.clientHeight);
+    field.scrollTo({ top: field.scrollHeight, behavior: glides ? "smooth" : "auto" });
   };
   useLayoutEffect(() => {
     if (!field) return;

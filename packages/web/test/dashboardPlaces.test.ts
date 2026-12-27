@@ -74,6 +74,16 @@ describe("the steps of the browser's Back", () => {
     expect(steps.map((step) => step.hash)).toEqual(["#/waiting", "#/settled"]);
   });
 
+  it("closes the sidebar when the person presses the place under it, whose Back stays", async () => {
+    const { steps, at } = page("#/waiting");
+    const { open, push, showSide } = await import("../src/dashboard/route");
+    push({ at: "agent", agent: "ag_1" });
+    showSide();
+    open({ at: "agent", agent: "ag_1" });
+    expect(at()).toEqual({ state: { back: true }, hash: "#/agent/ag_1" });
+    expect(steps.slice(0, 2).map((step) => step.hash)).toEqual(["#/waiting", "#/agent/ag_1"]);
+  });
+
   it("adds no step for the place that is on the screen already", async () => {
     const { steps } = page();
     const { open } = await import("../src/dashboard/route");

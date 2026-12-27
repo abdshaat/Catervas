@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Cato } from "../ui";
 import { useAway, useDeskOf, useShared, useSpaces } from "./context";
-import { useDesk } from "./desk";
+import { useDesk, type Desk } from "./desk";
 import { Button, Calm, Dot, Icon, IconButton, Note } from "./parts";
 import { goBack, showSide, usePlace } from "./route";
 
@@ -158,6 +158,14 @@ export function MessageBox({ label, placeholder, text, onText, onSend, sending, 
       {below}
     </div>
   );
+}
+
+/** Words that were not sent go back to their box, before those that the person began to write meanwhile. */
+export function giveBack(desk: Desk, key: string, words: string): string {
+  const newer = desk.drafts.get(key);
+  const text = newer ? `${words}\n\n${newer}` : words;
+  desk.drafts.set(key, text);
+  return text;
 }
 
 /** What the person writes in one box. It stays while they look at another place, and never leaves this page's memory. */

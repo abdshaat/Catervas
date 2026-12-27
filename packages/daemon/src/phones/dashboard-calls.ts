@@ -3,7 +3,7 @@ import type { StoredEvent } from "@catervas/core";
 import type { AgentView, GroupView } from "../manager.js";
 import type { PhonesOptions } from "./phones.js";
 import type { SessionHost } from "./phone-session.js";
-import { phoneAgent, phoneEvents, phoneGroup } from "./phone-views.js";
+import { browserEvents, phoneAgent, phoneGroup } from "./phone-views.js";
 
 type Access = NonNullable<PhonesOptions["browserAccess"]>;
 type Call = SessionHost["answer"];
@@ -79,14 +79,14 @@ export function dashboardCalls(scope: Access, device: string, local: Call) {
     }
     if (path === "/api/groups")
       return { ...result, body: (result.body as GroupView[]).filter((g) => scope.group(g.id)).map((g) => ({ ...g, members: [] })) };
-    if (path === "/api/agents") return { ...result, body: (result.body as AgentView[]).filter((a) => scope.agent(a.id) && !a.jobsOnly) };
+    if (path === "/api/agents") return { ...result, body: (result.body as AgentView[]).filter((a) => scope.agent(a.id)) };
     if (path.endsWith("/threads")) {
       // `phoneAnswer` makes each thread as short as a phone's.
       return { ...result, body: { threads: (result.body as { threads: Thread[] }).threads.filter((t) => scope.agent(t.agentId)) } };
     }
     if (method === "GET" && path.includes("/history")) {
       const { events, more } = result.body as { events: StoredEvent[]; more: boolean };
-      return { ...result, body: { events: events.filter(visibleEvent).map(phoneEvents()), more, before: events[0]?.seq } };
+      return { ...result, body: { events: events.filter(visibleEvent).map(browserEvents()), more, before: events[0]?.seq } };
     }
     if (method === "POST" && path.endsWith("/sessions")) return { ...result, body: { id: (result.body as { id: string }).id } };
     return result;
@@ -99,7 +99,7 @@ export function dashboardCalls(scope: Access, device: string, local: Call) {
     const fingerprint = createHash("sha256").update(work).digest("hex");
     if (!store.claimBrowserAction(device, once, fingerprint, work)) {
       const receipt = store.browserReceipt(device, once);
-      if (!receipt?.status || receipt.fingerprint !== fingerprint || receipt.status >= 300 || path.endsWith("/start")) return conflict;
+      if (!receipt?.status || receipt.fingerprint !== fingerprint || receipt.status >= 300 || /\/(start|stop)$/.test(path)) return conflict;
       return { status: receipt.status, body: receipt.thread ? { id: receipt.thread } : { ok: true } };
     }
     if (store.takeBrowserAction(device, once) !== work) return conflict;

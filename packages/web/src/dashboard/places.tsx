@@ -7,7 +7,7 @@ import { LogoMark } from "../ui";
 import { Approval, AskCard, Questions } from "./asked";
 import { useAgentsOf, useAway, useDeskOf, useShared, useSpaces } from "./context";
 import { useDesk } from "./desk";
-import { Away, Bar, Connection, MessageBox, PlaceOf, Problem, useDraft } from "./frame";
+import { Away, Bar, Connection, giveBack, MessageBox, PlaceOf, Problem, useDraft } from "./frame";
 import { useMenu } from "./menu";
 import { AgentCato, Button, Calm, Count, Done, Dot, Heading, Icon, IconButton, keepsKeyboard, Row, Spinner, StateMark, Switch, Tile } from "./parts";
 import { open, push } from "./route";
@@ -45,10 +45,9 @@ function useNewThread(agent: PhoneAgent | null, place: string) {
       if (here.current) open({ at: "thread", agent: agent.id, session });
       return;
     }
-    // What the person wrote meanwhile is newer than what comes back.
-    if (!desk.drafts.get(place)) desk.drafts.set(place, words);
+    const back = giveBack(desk, place, words);
     if (here.current) {
-      setText(desk.drafts.get(place) ?? words);
+      setText(back);
       setSent(null);
     }
   };

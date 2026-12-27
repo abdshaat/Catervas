@@ -93,10 +93,19 @@ export function Shell({ sidebar, children }: { sidebar: ReactNode; children: Rea
   useEffect(() => {
     const field = root.current!;
     let finger: { id: number; x: number; y: number; from: number | null; at: number; time: number; speed: number } | null = null;
+    /** The page goes the rest of its way, to one side or the other. */
+    const finish = (open: boolean) => {
+      put(open ? aside.current!.offsetWidth : 0, true);
+      if (open) showSide();
+      else hideSide();
+    };
     const down = (event: PointerEvent) => {
       if (event.pointerType === "mouse" || wide()) return;
       // A second finger makes the page larger, which is not this movement.
-      if (!event.isPrimary) return void (finger = null);
+      if (!event.isPrimary) {
+        if (finger && finger.from !== null) finish(x.current > aside.current!.offsetWidth / 2);
+        return void (finger = null);
+      }
       if (document.querySelector(".d-menu-layer") || (x.current === 0 && event.clientX < EDGE) || movesSideways(event.target, field)) return;
       finger = { id: event.pointerId, x: event.clientX, y: event.clientY, from: null, at: event.clientX, time: event.timeStamp, speed: 0 };
     };
@@ -124,13 +133,9 @@ export function Shell({ sidebar, children }: { sidebar: ReactNode; children: Rea
       const { from, speed, time } = finger;
       finger = null;
       if (from === null) return;
-      const width = aside.current!.offsetWidth;
       // A finger that rested before it left the screen is not fast any more.
       const fast = event.type === "pointerup" && Math.abs(speed) > FLICK && event.timeStamp - time < 80;
-      const open = fast ? speed > 0 : x.current > width / 2;
-      put(open ? width : 0, true);
-      if (open) showSide();
-      else hideSide();
+      finish(fast ? speed > 0 : x.current > aside.current!.offsetWidth / 2);
       // The press that ends the movement opens nothing under it.
       const swallow = (click: Event) => (click.stopPropagation(), click.preventDefault());
       addEventListener("click", swallow, { capture: true, once: true });

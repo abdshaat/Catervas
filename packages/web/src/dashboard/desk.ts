@@ -57,6 +57,9 @@ const KEPT_CHATS = 8;
 const STARTS_MS = 30_000;
 /** How long after the news of a thread the whole list is read, one time for all news until then. */
 const WHOLE_LIST_MS = 60_000;
+/** How many lists of threads are read at the same time, and when one that did not come is asked for again. */
+const LISTS_AT_ONCE = 5;
+const AGAIN_MS = 5_000;
 /** The longest that the lists of threads wait for the thread on the screen. */
 const FIRST_MS = 5_000;
 /** How often, and with which pause, the computer is asked again what became of an action. */
@@ -91,6 +94,8 @@ export class Desk {
   private readonly reading = new Set<string>();
   /** Counts the openings of a thread. An answer to a question from an earlier one would leave a hole. */
   private opening = 0;
+  /** From when older turns can be asked for again. */
+  private earlierFrom = 0;
   /** The events of the threads that were open last, the newest last. */
   private readonly kept = new Map<string, StoredEvent[]>();
   /** The lists of threads on their way, each with the news that came meanwhile, which the list possibly does not hold. */
@@ -214,12 +219,14 @@ export class Desk {
     const chat = key && this.state.chats[key];
     if (key && chat && !chat.read) this.setChat(key, { loading: true });
     try {
+      // The computer was possibly updated since the last connection.
+      if (this.state.older) this.set({ older: false });
       await this.readLists(link);
       await this.openIsRead();
       if (this.link !== link) return;
       for (const group of Object.keys(this.state.artifacts)) void this.readArtifacts(group);
       for (const group of Object.keys(this.state.jobs)) void this.readJobs(group);
-      await Promise.all(this.state.groups.map((group) => this.readThreads(group.id)));
+      await this.readAllThreads();
       // A thread that was opened while the computer was away.
       await this.readOpen();
     } catch {
@@ -231,7 +238,20 @@ export class Desk {
   private async readLists(link = this.link): Promise<void> {
     if (!link) return;
     const [groups, agents] = await Promise.all([link.call<PhoneGroup[]>("GET", "/api/groups"), link.call<PhoneAgent[]>("GET", "/api/agents")]);
-    if (this.link === link) this.set({ groups, agents, loaded: true });
+    if (this.link !== link) return;
+    // Of a workspace that is gone nothing stays, so that nobody asks for it again.
+    const here = <T>(lists: Record<string, T>) => Object.fromEntries(Object.entries(lists).filter(([id]) => groups.some((group) => group.id === id)));
+    const { threads, artifacts, jobs } = this.state;
+    this.set({ groups, agents, loaded: true, threads: here(threads), artifacts: here(artifacts), jobs: here(jobs) });
+  }
+
+  /** A few at a time, because the computer refuses many questions at once. */
+  private async readAllThreads(): Promise<void> {
+    const left = this.state.groups.map((group) => group.id);
+    const next = async (): Promise<void> => {
+      for (let id = left.shift(); id !== undefined; id = left.shift()) await this.readThreads(id);
+    };
+    await Promise.all(Array.from({ length: LISTS_AT_ONCE }, next));
   }
 
   /** Until the thread on the screen is read, or cannot be: on a slow line the long lists would stand before it. */
@@ -261,7 +281,7 @@ export class Desk {
       if (answer && this.link === link) this.set({ [what]: { ...this.state[what], [group]: answer } } as Partial<DeskState>);
     } catch (error) {
       // A computer that does not know the question answers as it does to every call that a browser may not make.
-      if (this.link === link && error instanceof RemoteError && error.status === 403) this.set({ older: true });
+      if (this.link === link && error instanceof RemoteError && error.status === 403 && this.state.groups.some((each) => each.id === group)) this.set({ older: true });
     }
   }
   readonly readArtifacts = (group: string): Promise<void> => this.read("artifacts", group);
@@ -282,7 +302,11 @@ export class Desk {
     this.listReads.add(reading);
     const read = await link?.call<{ threads: PhoneThread[] }>("GET", `/api/groups/${groupId}/threads`).catch(() => null);
     this.listReads.delete(reading);
-    if (!read || this.link !== link) return;
+    if (this.link !== link) return;
+    if (!read) {
+      if (this.state.link === "online" && this.state.groups.some((each) => each.id === groupId)) this.soon(groupId, () => this.readThreads(groupId), AGAIN_MS);
+      return;
+    }
     // An older computer lists the threads without their state.
     const older = read.threads.some((each) => each.state === undefined);
     const threads = older ? read.threads.map((each) => ({ ...each, agentName: this.state.agents.find((agent) => agent.id === each.agentId)?.name ?? "", state: { settled: false as const, reason: "idle" as const, detail: null }, requests: [] })) : read.threads;
@@ -346,7 +370,7 @@ export class Desk {
         const news = message as unknown as ThreadNews & { groupId?: string };
         const { groupId } = news;
         // An older computer says only that some thread changed.
-        if (!groupId) return void this.soon("threads", async () => void (await Promise.all(this.state.groups.map((group) => this.readThreads(group.id)))), 1_000);
+        if (!groupId) return void this.soon("threads", () => this.readAllThreads(), 1_000);
         const list = this.state.threads[groupId];
         if (news.thread === undefined || !list) return this.readThreadsSoon(groupId);
         for (const read of this.listReads) if (read.groupId === groupId) read.news.push(news);
@@ -359,7 +383,7 @@ export class Desk {
 
   private async readChanged(): Promise<void> {
     await this.readLists().catch(() => undefined);
-    await Promise.all(this.state.groups.map((group) => this.readThreads(group.id)));
+    await this.readAllThreads();
   }
 
   /** Read something again after a change, one time for all changes that come close together. */
@@ -428,7 +452,9 @@ export class Desk {
     this.set({ chats: {} });
   }
 
+  /** Read older turns. After a failure it waits, because the screen asks again each time that it changes. */
   earlier(agentId: string, sessionId: string): void {
+    if (this.state.link !== "online" || Date.now() < this.earlierFrom) return;
     const chat = this.state.chats[chatKey(agentId, sessionId)];
     const before = chat?.before ?? chat?.events[0]?.seq;
     if (chat?.read && chat.more && !chat.loading && before !== undefined) void this.readHistory(agentId, sessionId, before);
@@ -444,7 +470,10 @@ export class Desk {
     const read = await this.attempt((link) => link.call<{ events: StoredEvent[]; more: boolean; before?: number }>("GET", `/api/agents/${agentId}/sessions/${sessionId}/history${before === null ? "" : `?before=${before}`}`));
     this.reading.delete(mark);
     if (opening !== this.opening) return;
-    if (!read) return this.setChat(key, { loading: false });
+    if (!read) {
+      if (before !== null) this.earlierFrom = Date.now() + AGAIN_MS;
+      return this.setChat(key, { loading: false });
+    }
     const have = this.state.chats[key]?.events ?? [];
     // The latest turns take the place of what was kept from before: events between the two would be missing unseen.
     const first = read.events[0]?.seq;

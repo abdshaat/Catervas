@@ -348,6 +348,10 @@ describe("the calls of a browser", () => {
       { seq: 4, ts: 1, sessionId: "ses_1", event: { type: "thought.delta", text: "Hm" } },
       { seq: 5, ts: 1, sessionId: "ses_1", event: { type: "tool.call", id: "t", name: "Terminal", kind: "execute", input: { command: "cat .env" } } },
       { seq: 6, ts: 1, sessionId: "ses_1", event: { type: "tool.update", id: "t", status: "ok", output: "KEY=secret" } },
+      // Its call came before what is read here.
+      { seq: 7, ts: 1, sessionId: "ses_1", event: { type: "tool.update", id: "earlier", status: "ok", output: "KEY=secret" } },
+      { seq: 8, ts: 1, sessionId: "ses_1", event: { type: "tool.call", id: "o", name: "Look", kind: "other", input: { path: ".env" } } },
+      { seq: 9, ts: 1, sessionId: "ses_1", event: { type: "tool.call", id: "p", name: "Plan", kind: "switch_mode", input: { plan: "Read, then write" } } },
     ];
     const local = async (method: string, path: string) => {
       asked.push(`${method} ${path}`);
@@ -381,6 +385,10 @@ describe("the calls of a browser", () => {
     expect(body.events.map((each) => each.event)).toEqual([
       { type: "tool.call", id: "t", name: "Terminal", kind: "execute" },
       { type: "tool.update", id: "t", status: "ok" },
+      { type: "tool.update", id: "earlier", status: "ok" },
+      { type: "tool.call", id: "o", name: "Look", kind: "other" },
+      // The person reads a plan before they say yes to it.
+      { type: "tool.call", id: "p", name: "Plan", kind: "switch_mode", input: { plan: "Read, then write" } },
     ]);
     // Earlier turns are read from before the first event, also when the browser is not shown that one.
     expect(body.before).toBe(4);

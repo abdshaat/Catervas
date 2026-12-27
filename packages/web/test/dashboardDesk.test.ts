@@ -110,6 +110,80 @@ describe("what a browser reads of the main computer", () => {
     expect(desk.get().older).toBe(true);
   });
 
+  it("forgets a deleted workspace, and does not take its refusal for an older Catervas", async () => {
+    let groups = [GROUP, { ...GROUP, id: "grp_2" }];
+    let there = true;
+    const { desk, online, live } = computer({
+      "GET /api/groups": () => groups,
+      "GET /api/groups/grp_2/threads": () => ({ threads: [] }),
+      "GET /api/groups/grp_2/jobs": () => { if (!there) throw new RemoteError(403, "A browser cannot do this."); return []; },
+    });
+    desk.start();
+    online();
+    await settled();
+    await desk.readJobs("grp_2");
+    expect(desk.get().jobs).toEqual({ grp_2: [] });
+    groups = [GROUP];
+    there = false;
+    live({ type: "groups", groups: [] });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await desk.readJobs("grp_2");
+    expect(desk.get()).toMatchObject({ older: false, jobs: {} });
+    expect(Object.keys(desk.get().threads)).toEqual(["grp_1"]);
+  });
+
+  it("asks for a few lists of threads at a time, and again for one that did not come", async () => {
+    const groups = Array.from({ length: 24 }, (_, at) => ({ ...GROUP, id: `grp_${at}` }));
+    let open = 0;
+    let most = 0;
+    let fails = true;
+    const lists = Object.fromEntries(groups.map(({ id }) => [`GET /api/groups/${id}/threads`, async () => {
+      most = Math.max(most, (open += 1));
+      await Promise.resolve();
+      open -= 1;
+      if (id === "grp_7" && fails) { fails = false; throw new RemoteError(500, "Something went wrong."); }
+      return { threads: [] };
+    }]));
+    const { desk, online } = computer({ "GET /api/groups": () => groups, ...lists });
+    desk.start();
+    online();
+    await settled();
+    expect(most).toBeLessThanOrEqual(5);
+    expect(Object.keys(desk.get().threads)).toHaveLength(23);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(Object.keys(desk.get().threads)).toHaveLength(24);
+  });
+
+  it("does not ask for older turns again at once after a failure, nor without a connection", async () => {
+    const history = "GET /api/agents/ag_1/sessions/ses_1/history";
+    let asked = 0;
+    const { desk, online, state } = computer({
+      [history]: () => ({ events: [said(90, "user", "New")], more: true, before: 80 }),
+      [`${history}?before=80`]: () => { asked += 1; throw new RemoteError(500, "Something went wrong."); },
+    });
+    desk.start();
+    online();
+    await settled();
+    void desk.openChat("ag_1", "ses_1");
+    await settled();
+    for (let times = 0; times < 3; times++) {
+      desk.earlier("ag_1", "ses_1");
+      await settled();
+    }
+    expect(asked).toBe(1);
+    await vi.advanceTimersByTimeAsync(6_000);
+    desk.earlier("ag_1", "ses_1");
+    await settled();
+    expect(asked).toBe(2);
+    desk.closeProblem();
+    state("computer-away");
+    await vi.advanceTimersByTimeAsync(6_000);
+    desk.earlier("ag_1", "ses_1");
+    await settled();
+    expect(asked).toBe(2);
+    expect(desk.get().problem).toBeNull();
+  });
+
   it("reads older turns from where the computer says, also when a browser is shown none of them", async () => {
     const history = "GET /api/agents/ag_1/sessions/ses_1/history";
     const { desk, online } = computer({

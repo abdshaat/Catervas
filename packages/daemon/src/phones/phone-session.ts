@@ -17,7 +17,7 @@ import {
 } from "@catervas/remote";
 import type { PairedPhone } from "./phone-book.js";
 import { dashboardBody, dashboardRoute, phoneRoute } from "./phone-routes.js";
-import { phoneAnswer, phoneEvents, phoneLive } from "./phone-views.js";
+import { browserEvents, phoneAnswer, phoneEvents, phoneLive } from "./phone-views.js";
 
 /** The live stream of this computer, as the dashboard hears it. */
 export interface LiveStream {
@@ -77,7 +77,7 @@ export class PhoneSession {
   private stream: LiveStream | null = null;
   private readonly followed = new Set<string>();
   private running = 0;
-  private readonly eventOf = phoneEvents();
+  private readonly eventOf: ReturnType<typeof phoneEvents>;
   private gathered: LiveMessage[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private silence: ReturnType<typeof setTimeout> | null = null;
@@ -90,7 +90,9 @@ export class PhoneSession {
     private readonly out: (frame: Uint8Array) => void,
     /** End the connection at the relay, with a code for the phone. */
     private readonly end: (code: number) => void,
-  ) {}
+  ) {
+    this.eventOf = host.browser ? browserEvents() : phoneEvents();
+  }
 
   receive(frame: Uint8Array): void {
     if (this.ended) return;

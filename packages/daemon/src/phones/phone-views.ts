@@ -134,6 +134,23 @@ export function phoneEvents(): (stored: StoredEvent) => StoredEvent {
   };
 }
 
+/**
+ * The same for a browser of the account, which is given less: never what went into a step or came out of it, also when
+ * the step began before the browser came. Only a plan that waits for a yes keeps its text, because its card shows it.
+ */
+export function browserEvents(): (stored: StoredEvent) => StoredEvent {
+  const short = phoneEvents();
+  const plans = new Set<string>();
+  return (stored) => {
+    const { event } = short(stored);
+    if (event.type !== "tool.call" && event.type !== "tool.update") return { ...stored, event };
+    if (event.type === "tool.call" && event.kind === "switch_mode") plans.add(event.id);
+    if (plans.has(event.id)) return { ...stored, event };
+    const { input: _input, output: _output, ...shown } = event as typeof event & { output?: unknown };
+    return { ...stored, event: shown as StoredEvent["event"] };
+  };
+}
+
 /** The answer of a route, as a phone is given it. */
 export function phoneAnswer(route: string, body: unknown): unknown {
   switch (route) {

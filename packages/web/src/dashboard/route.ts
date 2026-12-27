@@ -87,6 +87,8 @@ export const usePlace = (): Place => useSyncExternalStore(listen, now, now);
 /** Go to a place of the sidebar. The same place again adds no step to the browser's Back. */
 export function open(route: Route): void {
   const address = addressOf(route);
+  // It is on the screen already, under the sidebar.
+  if (step()?.side && address === (location.hash || "#/")) return hideSide();
   // The step that the open sidebar has becomes the step of the place.
   if (step()?.side || address === (location.hash || "#/")) history.replaceState({}, "", address);
   else history.pushState({}, "", address);
