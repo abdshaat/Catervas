@@ -34,6 +34,7 @@ import { useVoiceInput, type VoiceInput } from "./speech";
 import { threadEvents } from "./arrivedEvents";
 import { historyKey } from "./history";
 import { useLatestRows } from "./latestRows";
+import { messageRow, MessageTree, roomAtTop } from "./MessageTree";
 import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { firstMessage, keepFirstMessage } from "./firstMessage";
@@ -179,7 +180,7 @@ export function Chat({
   // A question that waits for the person is always on the page, because Waiting on you leads to it.
   const waitsForPerson = (item: ChatItem) =>
     (item.kind === "permission" && agent.pendingPermissions.some((each) => each.id === item.id)) || (item.kind === "questions" && (agent.chatQuestions ?? []).some((each) => each.id === item.id));
-  const { start, showEarlier } = useLatestRows(transcript.items, sessionId, () => pinned.current, waitsForPerson);
+  const { start, showEarlier, showFrom } = useLatestRows(transcript.items, sessionId, () => pinned.current, waitsForPerson);
   const loadEarlier = () => {
     if (start > 0) showEarlier();
     else if (sessionId && held?.more && !held.loading) void store.loadEarlier(agent.id, sessionId);
@@ -259,6 +260,41 @@ export function Chat({
     };
   }, [transcript, sessionId, submitting, start]);
 
+  // A press in the message tree: draw the message, fetching it first where it is not held, and put it at the top.
+  const [jump, setJump] = useState<{ sessionId: string; key: number } | null>(null);
+  const jumpAsked = useRef<number | null>(null);
+  const goTo = (key: number) => {
+    if (!sessionId) return;
+    jumpAsked.current = null;
+    pinned.current = false;
+    setAway(true);
+    setJump({ sessionId, key });
+  };
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element || !jump) return;
+    if (jump.sessionId !== sessionId) return setJump(null);
+    const index = transcript.items.findIndex((item) => item.key === jump.key);
+    if (index === -1) {
+      // Each part is asked for once, so that one that does not come ends the jump.
+      if (!held || held.loading) return;
+      if (!held.more || held.oldest === null || jumpAsked.current === held.oldest) return setJump(null);
+      jumpAsked.current = held.oldest;
+      void store.loadBack(agent.id, sessionId, jump.key);
+      return;
+    }
+    if (index < start) return showFrom(index);
+    const row = messageRow(element, jump.key);
+    if (row) {
+      element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - roomAtTop(element) - 8;
+      // This move is not the reader going up, so it must not fetch earlier turns.
+      drawn.current.top = element.scrollTop;
+      pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+      setAway(!pinned.current);
+    }
+    setJump(null);
+  }, [jump, transcript, start, held, sessionId]);
+
   return (
     <div className="relative flex min-h-0 flex-1">
     <div
@@ -293,6 +329,9 @@ export function Chat({
         >
           Drop files here to attach them: {acceptedKinds()}
         </div>
+      )}
+      {!embedded && sessionId !== null && !firstPartComing && (
+        <MessageTree key={`${agent.id}:${sessionId}`} agentId={agent.id} agentName={agent.name} sessionId={sessionId} items={transcript.items} more={held?.more ?? false} scroller={scroller} onGo={goTo} />
       )}
       <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div
@@ -337,7 +376,14 @@ export function Chat({
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
               const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
-              return <Item key={item.key} item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} asker={asker} />;
+              const drawnItem = <Item key={item.key} item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} asker={asker} />;
+              // A message has a box of its own, which the message tree goes to. It changes nothing in the layout.
+              if (item.kind !== "assistant" && (item.kind !== "user" || item.automatic)) return drawnItem;
+              return (
+                <div key={item.key} data-message={item.key} className="flex flex-col">
+                  {drawnItem}
+                </div>
+              );
             })}
             {submitting && !transcript.items.some(item => item.kind === "user" && item.key > submitting.after && item.text === submitting.text) && (
               <div role="status" className="ml-auto max-w-[85%] rounded-lg bg-active px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">

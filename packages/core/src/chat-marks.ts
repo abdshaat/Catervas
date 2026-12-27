@@ -1,0 +1,130 @@
+/*
+ * The messages of a chat for the message tree beside it: the person's messages and the agent's texts, one for each
+ * message that the chat draws. The dashboard holds only the latest turns of a long chat, so the service reads the
+ * earlier ones with this, and it must split them as `buildTranscript` in the dashboard does (messageTree.test.ts).
+ */
+import { readAttachmentNote } from "./attachments.js";
+import type { StoredEvent } from "./events.js";
+import { catervasOpening } from "./goal.js";
+import { readNewJobMessage } from "./new-job-message.js";
+import { personOpening } from "./people.js";
+import { withoutWorkspaceNote } from "./workspace-note.js";
+
+export type ChatWriter = "person" | "agent" | "catervas";
+
+export interface ChatMessage {
+  /** The number of the message's first event, which is also the key of the message in the chat. */
+  key: number;
+  who: ChatWriter;
+  text: string;
+  /** The person who wrote it, when Catervas knows. */
+  name?: string;
+}
+
+/** One message as the service gives it: its place, who wrote it and its first words. */
+export interface ChatMark {
+  key: number;
+  who: ChatWriter;
+  words: string;
+  name?: string;
+}
+
+/** What a person reads of a message of the person's side: without the notes that Catervas wrote for the agent. */
+export function shownMessage(sent: string): { who: "person" | "catervas"; text: string } {
+  const body = withoutWorkspaceNote(sent).body;
+  const fromCatervas = catervasOpening(body);
+  if (fromCatervas) return { who: "catervas", text: fromCatervas.body };
+  const own = personOpening(body)?.body ?? body;
+  const newJob = readNewJobMessage(own);
+  const noted = readAttachmentNote(newJob ? newJob.words : own);
+  return { who: "person", text: noted.body || noted.files.map((file) => file.name).join(", ") };
+}
+
+/** A text without the marks of Markdown that the chat does not show. */
+export function plainWords(text: string): string {
+  return text
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
+    .replace(/^[ \t]*(#{1,6}|>|[-*+])[ \t]+/gm, "")
+    .replace(/\*+|`+|~~/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const FIRST_WORDS = 60;
+
+export function firstWords(text: string): string {
+  // Only the start is read, because a reply can be very long.
+  const plain = plainWords(text.slice(0, FIRST_WORDS * 8));
+  return plain.length > FIRST_WORDS ? `${plain.slice(0, FIRST_WORDS).trimEnd()}…` : plain;
+}
+
+/** Whether a message holds the words that the person typed. Capital letters do not count. */
+export function holdsWords(text: string, words: string): boolean {
+  const wanted = plainWords(words).toLowerCase();
+  return wanted !== "" && plainWords(text).toLowerCase().includes(wanted);
+}
+
+/** Reads the events of one conversation, in order, into its messages. */
+export class ChatMessageReader {
+  private readonly all: (ChatMessage & { sent: string })[] = [];
+  /** What the chat drew last: a message of one side, or something else, which ends a message. */
+  private last: "user" | "assistant" | "other" = "other";
+  private newBubble = false;
+  private author: string | null = null;
+  private planned = false;
+
+  add({ seq, event }: StoredEvent): void {
+    if ("parent" in event && event.parent !== undefined) return;
+    switch (event.type) {
+      case "message.delta": {
+        if (event.role === "user" && event.automatic) {
+          // The chat draws a line of Catervas in its place, which is not a message of the tree.
+          this.last = "user";
+          this.newBubble = true;
+          this.author = null;
+          return;
+        }
+        const steered = event.role === "user" && event.steer === true;
+        const latest = this.all[this.all.length - 1];
+        if (!steered && latest && this.last === event.role && !this.newBubble) latest.sent += event.text;
+        else {
+          const name = event.role === "user" ? this.author : null;
+          if (event.role === "user") this.author = null;
+          this.all.push({ key: seq, who: event.role === "user" ? "person" : "agent", sent: event.text, text: "", ...(name !== null && { name }) });
+        }
+        this.last = event.role;
+        this.newBubble = steered;
+        return;
+      }
+      case "message.author":
+        this.author = event.name;
+        this.newBubble = true;
+        return;
+      case "turn.start":
+      case "turn.end":
+        this.newBubble = true;
+        if (event.type === "turn.end" && (event.reason === "cancelled" || event.reason === "limit")) this.last = "other";
+        return;
+      case "plan.update":
+        // The chat has one plan for a conversation, so only the first of them stands between two messages.
+        if (!this.planned) this.last = "other";
+        this.planned = true;
+        return;
+      case "permission.request":
+        if (!event.auto) this.last = "other";
+        return;
+      case "thought.delta":
+      case "tool.call":
+      case "error":
+        this.last = "other";
+        return;
+    }
+  }
+
+  get messages(): ChatMessage[] {
+    return this.all.map(({ sent, key, who, name }) => {
+      const shown = who === "agent" ? { who, text: sent } : shownMessage(sent);
+      return { key, who: shown.who, text: shown.text, ...(name !== undefined && shown.who === "person" && { name }) };
+    });
+  }
+}

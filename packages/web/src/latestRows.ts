@@ -20,7 +20,7 @@ const above = (at: number): number => (at - ROWS_AT_ONCE > TOO_FEW ? at - ROWS_A
  * Which rows of `items` to draw: those from `start` on, and always the ones that `waits` names. `following` says whether the reader is at the newest row, where
  * the oldest rows can go without a sign of it. A reader who went up keeps every row that they have.
  */
-export function useLatestRows<Row extends { key: number }>(items: readonly Row[], threadId: string | null, following: () => boolean, waits: (row: Row) => boolean): { start: number; showEarlier: () => void } {
+export function useLatestRows<Row extends { key: number }>(items: readonly Row[], threadId: string | null, following: () => boolean, waits: (row: Row) => boolean): { start: number; showEarlier: () => void; showFrom: (index: number) => void } {
   const whole = useWholePage(threadId);
   const [, drawAgain] = useState(0);
   /** The first row drawn and the first row held at the last drawing, by key, because rows come above them too. */
@@ -48,6 +48,13 @@ export function useLatestRows<Row extends { key: number }>(items: readonly Row[]
     start: whole ? 0 : start,
     showEarlier: () => {
       last.current = { ...last.current, from: items[above(start)]?.key };
+      drawAgain((times) => times + 1);
+    },
+    // Draw the rows from the one at `index` on, with a few above it.
+    showFrom: (index: number) => {
+      const from = Math.max(0, index - 10);
+      if (from >= start) return;
+      last.current = { ...last.current, from: items[from > TOO_FEW ? from : 0]?.key };
       drawAgain((times) => times + 1);
     },
   };
