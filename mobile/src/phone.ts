@@ -414,6 +414,15 @@ export class Phone {
     if (read) this.set({ threads: { ...this.state.threads, [groupId]: reading.news.reduce(withNews, read.threads) } });
   }
 
+  private readThreadsSoon(groupId: string): void {
+    this.soon(groupId, () => this.readThreads(groupId), 1_000);
+  }
+
+  /** An agent came, went or changed: the lists of its workspaces are read again, where there is one. */
+  private readThreadsOf(...groupIds: (string | null | undefined)[]): void {
+    for (const id of new Set(groupIds)) if (id && this.state.threads[id]) this.readThreadsSoon(id);
+  }
+
   private hear(message: LiveMessage): void {
     switch (message.type) {
       case "event": {
@@ -440,11 +449,14 @@ export class Phone {
       }
       case "agent": {
         const agent = message.agent as PhoneAgent;
-        const known = this.state.agents.some((each) => each.id === agent.id);
+        const known = this.state.agents.find((each) => each.id === agent.id);
+        // Its name shows with each of its threads, which gives no news of the threads. Nor does a move.
+        if (known?.name !== agent.name || known.groupId !== agent.groupId) this.readThreadsOf(known?.groupId, agent.groupId);
         this.set({ agents: known ? this.state.agents.map((each) => (each.id === agent.id ? agent : each)) : [...this.state.agents, agent] });
         return;
       }
       case "removed":
+        this.readThreadsOf(this.state.agents.find((each) => each.id === message.agentId)?.groupId);
         this.set({ agents: this.state.agents.filter((each) => each.id !== message.agentId) });
         return;
       case "groups":
@@ -469,7 +481,7 @@ export class Phone {
         const list = this.state.threads[groupId];
         if (news.thread === undefined || !list) {
           // Without the thread in the news, as from an older computer, the list is read, at most once a second.
-          this.soon(groupId, () => this.readThreads(groupId), 1_000);
+          this.readThreadsSoon(groupId);
           return;
         }
         for (const read of this.listReads) if (read.groupId === groupId) read.news.push(news);

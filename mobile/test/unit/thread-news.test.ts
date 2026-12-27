@@ -100,3 +100,26 @@ it("reads the list for news of a workspace whose list it does not have yet", asy
   expect(ComputerLink.asked).toContain("/api/groups/grp_2/threads");
   expect(phone.get().threads.grp_2).toHaveLength(2);
 });
+
+it("reads the lists soon after an agent goes, comes, gets a new name or moves, and not for each of its other changes", async () => {
+  const agent = (more: object) => hear({ type: "agent", agent: { id: "ag_1", name: "Agent", groupId: "grp_1", state: "running", ...more } });
+  agent({});
+  await vi.advanceTimersByTimeAsync(1_100);
+  expect(reads()).toBe(1);
+  agent({ state: "stopped" });
+  agent({ state: "running" });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(reads()).toBe(1);
+  // The list still waits for its minute after the news of a thread.
+  hear({ sessionId: "two", thread: row("two", "Two, changed") });
+  ComputerLink.threads = [row("one", "One")];
+  agent({ name: "New name" });
+  await vi.advanceTimersByTimeAsync(1_100);
+  expect(reads()).toBe(2);
+  expect(titles()).toEqual(["One"]);
+  ComputerLink.threads = [];
+  hear({ type: "removed" });
+  await vi.advanceTimersByTimeAsync(1_100);
+  expect(reads()).toBe(3);
+  expect(titles()).toEqual([]);
+});
