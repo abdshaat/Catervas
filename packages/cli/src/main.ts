@@ -12,6 +12,7 @@ import { readAgentTextIfSafe } from "@catervas/core/agent-files";
 import { catervasHome, daemonPaths, setting } from "@catervas/core/paths";
 import type { DaemonInfo, ExportManifest, Finding } from "@catervas/daemon";
 import {
+  Autostart,
   bootId,
   bringBack,
   codeMark,
@@ -123,8 +124,11 @@ async function sayUpdate(port: number): Promise<void> {
   }
 }
 
-/** Start Catervas. `orStop` ends one that does not answer in time, so that an update can go back to the version before. */
-async function start(foreground: boolean, open: boolean, orStop = false): Promise<void> {
+/**
+ * Start Catervas. `orStop` ends one that does not answer in time, so that an update can go back to the version before.
+ * `atSignIn` is the start with the computer: nobody reads it, so it prints no link into the system's log.
+ */
+async function start(foreground: boolean, open: boolean, orStop = false, atSignIn = false): Promise<void> {
   let running = readInfo();
   if (running && runsOldCode(running, commandLineOf(running.pid), daemonEntry, codeMark()) && (await healthy(running.port))) {
     // scripts/start.sh built this folder again. The dashboard is new from that moment, so the service must be too.
@@ -135,7 +139,7 @@ async function start(foreground: boolean, open: boolean, orStop = false): Promis
   if (running) {
     if (await healthy(running.port)) {
       console.log("Catervas is already running.");
-      await announce(running.port, open);
+      if (!atSignIn) await announce(running.port, open);
       await sayUpdate(running.port);
       return;
     }
@@ -183,7 +187,7 @@ async function start(foreground: boolean, open: boolean, orStop = false): Promis
     const info = readInfo();
     if (info && (await healthy(info.port))) {
       console.log("Catervas is running.");
-      await announce(info.port, open);
+      if (!atSignIn) await announce(info.port, open);
       await sayUpdate(info.port);
       return;
     }
@@ -453,6 +457,24 @@ async function unlock(folder: string | undefined): Promise<void> {
   }
 }
 
+/** Say or change whether Catervas starts when the person signs in to this computer. */
+async function autostart(word: string | undefined): Promise<void> {
+  if (word !== "on" && word !== "off" && word !== "status") {
+    console.log(`Use: ${own("autostart on|off|status")}`);
+    process.exitCode = 1;
+    return;
+  }
+  const here = new Autostart({ home: paths.home, port: readInfo()?.port });
+  try {
+    const view = word === "status" ? await here.view() : await here.set(word === "on");
+    console.log(view.on ? "Catervas starts when you sign in to this computer." : "Catervas does not start with this computer.");
+    if (view.why ?? view.note) console.log(view.why ?? view.note);
+  } catch (error) {
+    console.log((error as Error).message);
+    process.exitCode = 1;
+  }
+}
+
 /** Install the newest release, one update at a time, and keep how far it is for the dashboard. */
 async function updateOnce(): Promise<boolean> {
   const other = updateUnderWay(paths.home);
@@ -511,6 +533,7 @@ function commandList(): string {
     [typed("start"), "Start Catervas and open the dashboard"],
     [typed("open"), "Open the dashboard again"],
     [typed("status"), "Say whether Catervas is running, and list the agents"],
+    [typed("autostart on|off|status"), "Start Catervas when you sign in to this computer"],
     ...(clone ? [["scripts/stop.sh", "Stop Catervas and every agent"] as [string, string]] : []),
     [typed("stop"), "Stop Catervas. Agents that are running keep running"],
     [typed("doctor"), "Check the setup and say what needs fixing"],
@@ -527,7 +550,7 @@ function commandList(): string {
 const [command, ...flags] = process.argv.slice(2);
 switch (command) {
   case "start":
-    await start(flags.includes("--foreground"), !flags.includes("--no-open"), flags.includes("--or-stop"));
+    await start(flags.includes("--foreground"), !flags.includes("--no-open"), flags.includes("--or-stop"), flags.includes("--at-sign-in"));
     break;
   case "open": {
     const info = readInfo();
@@ -537,6 +560,9 @@ switch (command) {
   }
   case "stop":
     await stop();
+    break;
+  case "autostart":
+    await autostart(flags[0]);
     break;
   case "status":
     await status();

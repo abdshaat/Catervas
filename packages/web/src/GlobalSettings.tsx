@@ -23,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { CatervasAccountSection } from "./CatervasAccount";
 import { PhonesSection } from "./Phones";
 import { OwnAppsList } from "./OwnAppSetup";
+import { StartWithComputer } from "./Autostart";
 import type { AgentView, BackupInfo, BackupState, Finding, GroupView } from "@catervas/daemon";
 import {
   backupEndWords,
@@ -144,6 +145,7 @@ export function GlobalSettings({
             {section === "appearance" && (
               <>
                 <Appearance />
+                <StartWithComputer />
                 <FirstSteps />
               </>
             )}

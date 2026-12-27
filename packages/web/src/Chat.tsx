@@ -174,7 +174,7 @@ export function Chat({
   const held = useCatervas().history[sessionId ? historyKey(agent.id, sessionId) : ""];
   const firstPartComing = sessionId !== null && (!held || (held.loading && held.oldest === null));
   useEffect(() => {
-    if (sessionId) void store.loadHistory(agent.id, sessionId);
+    if (sessionId) return store.showThread(agent.id, sessionId);
   }, [agent.id, sessionId]);
   const pinned = useRef(true);
   // A question that waits for the person is always on the page, because Waiting on you leads to it.
