@@ -1,4 +1,5 @@
 import { claudeOutcome, SIGN_IN_STOPPED } from "./quickStartLogic";
+import { moveNewPage, startNewPage } from "./newPage";
 import { localThread, recoverLocal, recoverWaiting, rememberLocal, rememberWaiting } from "./localThreads";
 import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
@@ -3281,6 +3282,8 @@ class Store {
   /** Open the new item immediately. Only the service can supply its saved id. */
   async createItem(groupId: string, kind: Makeable, name: string, parentId?: string): Promise<boolean> {
     const opening = "opening-" + kind + "-" + crypto.randomUUID();
+    // Before the page is shown, so that its first screen has the cursor to give.
+    if (kind === "page") startNewPage(opening, name);
     this.showItem(groupId, opening);
     const item = await this.attempt(async (): Promise<WorkspaceItemSummary> => {
       if (kind === "page") return call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name, parentId });
@@ -3290,6 +3293,7 @@ class Store {
       return { id: sheet.id, kind, name: sheet.name, parentId, version: sheet.version, createdAt: now, updatedAt: now, updatedBy: null };
     });
     const stillHere = this.state.page === "item" && this.state.selectedItem?.itemId === opening;
+    moveNewPage(opening, item?.id ?? null);
     if (!item) {
       if (stillHere) this.byItselfDo(() => this.showArtifacts(groupId));
       return false;

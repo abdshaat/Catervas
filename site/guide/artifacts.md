@@ -32,12 +32,12 @@ The Artifacts place is the only way to open an artifact. The sidebar does not li
 
 Press **New artifact** at the top right of the Artifacts place. A menu opens with these choices:
 
-- **Document** makes a page named "Untitled" at the end of the top level, and opens it.
+- **Document** makes a page at the end of the top level, and opens it. The cursor is in the empty title.
 - **Sheet** opens an empty grid named "Untitled".
 - **Design system** makes an empty design system, and opens it.
 - **Ask an agent to make one** opens a new chat with the workspace's agent. Tell the agent what you need.
 
-You can also point at **Artifacts** in the sidebar and press its **+**. This makes a new page named "Untitled".
+You can also point at **Artifacts** in the sidebar and press its **+**. This makes a new page, with the cursor in the empty title.
 
 ### The Deleted list
 
@@ -78,11 +78,13 @@ This is the default behaviour. An agent makes the page here, not as a file in it
 
 ### Making a page
 
-To make a page, press **New artifact** and choose **Document**. You can also point at **Artifacts** in the sidebar and press its **+**. Catervas makes a page named "Untitled" at the end of the top level, and opens it. To put it in a different place, choose **Move to…** in its **⋯** menu.
+To make a page, press **New artifact** and choose **Document**. You can also point at **Artifacts** in the sidebar and press its **+**. Catervas makes a page at the end of the top level, and opens it. To put it in a different place, choose **Move to…** in its **⋯** menu.
 
 Catervas saves everything a moment after you stop typing. The thin bar at the top of a page says who changed it last and whether Catervas saved your latest change.
 
-A page opens with its emoji, large, above its title, and the text below. To rename a page, click its title, type the new name and press Enter. Escape keeps the old name.
+A page opens with its emoji, large, above its title, and the text below. To rename a page, click its title, type the new name and press Enter. Enter saves the name and moves the cursor to the start of the text. Escape keeps the old name.
+
+After you make a page, the cursor is in its empty title, so you can type at once. Type the name, press Enter, and type the text. A page without a name shows "Untitled" in gray.
 
 If the page cannot reach Catervas, the page says **Not saved** and tries again every few seconds by itself. Catervas can also refuse what is on the page, for example because the page is too large. Then a red line across the top says why. Catervas saves nothing that you change until you correct or undo the problem. Your browser asks you before you close the tab.
 
@@ -108,8 +110,8 @@ To find a page, open the Artifacts place, choose the chip **Documents** and type
 
 An artifact can hold other artifacts, and those can hold more, up to 20 deep. A page can hold pages, sheets and design systems. A design system can also hold pages and other design systems. In the Artifacts place, a card says how many artifacts are inside it, and each row says which artifacts it sits inside.
 
-- **To make a page inside another artifact**, open that artifact's **⋯** menu, in the Artifacts place or at the top right of a page. Then choose **New page inside**. Catervas makes a page named "New page" at the end of the pages inside it. The new page opens, ready for a new name.
-- **To make a page inside the one you are on**, type **/** and choose **Page inside**. Catervas makes a page named "New page" at the end of the pages inside, and opens it.
+- **To make a page inside another artifact**, open that artifact's **⋯** menu, in the Artifacts place or at the top right of a page. Then choose **New page inside**. Catervas makes a page at the end of the pages inside it. The new page opens, ready for a name.
+- **To make a page inside the one you are on**, type **/** and choose **Page inside**. Catervas makes a page at the end of the pages inside, and opens it.
 - **To move a page, sheet or design system**, choose **Move to…** in its **⋯** menu and pick an artifact or the top level. An artifact moves with everything inside it. A notice says where it went, with **Undo**.
 - At the top left of a page, in the thin bar, is the path through the artifacts that it sits in. A design system inside another artifact shows the same path above its name. Each part of the path is a link.
 

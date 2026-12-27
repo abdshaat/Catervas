@@ -10,6 +10,8 @@ import { Button } from "./ui";
 import { ChangedBand, EarlierVersionBand, VersionButton } from "./Versions";
 import { PageMark } from "./PageMark";
 import { PageHero, PageTitle } from "./PageHero";
+import { newPage } from "./newPage";
+import { NewPageStart } from "./NewPageStart";
 import { itemWord, type WorkspaceItemSummary } from "./workspaceItems";
 
 // The editor is large, so it is fetched only the first time a page is opened.
@@ -323,6 +325,11 @@ function ItemBody({
   pageMenu?: ReactNode;
 }) {
   const sync = useItemSync(item.id);
+  /** Puts the cursor at the start of the page's text, once the editor shows. */
+  const toText = useRef<(() => void) | null>(null);
+  // A page the person just made takes their typing while it loads. Read once, so that the title stays where it is in
+  // the screen, and keeps the cursor, after the page takes that typing over.
+  const [starting] = useState(() => newPage(item.id) !== undefined);
   const what = "page";
   const since = useSinceLastLooked(item);
   const [bandShown, setBandShown] = useState(true);
@@ -340,7 +347,7 @@ function ItemBody({
   }
   // Going straight from one item to another keeps this view, so what is
   // loaded may still be the previous item's for a moment.
-  if (!sync.item || !sync.shown || sync.item.id !== item.id) return <Loading what={what} />;
+  if (!sync.item || !sync.shown || sync.item.id !== item.id) return starting ? <NewPageStart id={item.id} /> : <Loading what={what} />;
 
   const last = sync.item;
   const notSaved = sync.status === "failed" || sync.status === "refused";
@@ -357,6 +364,12 @@ function ItemBody({
         {sync.status === "failed" && sync.saveError ? `: ${sync.saveError}` : ""}
       </span>
     </>
+  );
+  // An earlier version shows the name and emoji it had then.
+  const hero = (
+    <div className="catervas-doc-page mx-auto w-full px-2 md:px-6">
+      <PageHero page={earlier ? { ...item, name: earlier.name, emoji: earlier.emoji } : item} readOnly={earlier !== null} onEnter={() => toText.current?.()} />
+    </div>
   );
   const bands = (
     <>
@@ -427,11 +440,10 @@ function ItemBody({
       </div>
       {bands}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div className="catervas-doc-page mx-auto w-full px-2 md:px-6">
-          {/* An earlier version shows the name and emoji it had then. */}
-          <PageHero page={earlier ? { ...item, name: earlier.name, emoji: earlier.emoji } : item} readOnly={earlier !== null} />
-        </div>
-        <Suspense fallback={<Loading what={what} />}>
+        {/* The title of a new page waits with the editor, so that both take the typing over in one step. */}
+        {!starting && hero}
+        <Suspense fallback={starting ? <NewPageStart id={item.id} /> : <Loading what={what} />}>
+          {starting && hero}
           {earlier ? (
             // An earlier version, read-only; a new editor each time, so nothing typed can reach it.
             <PageEditor
@@ -452,6 +464,7 @@ function ItemBody({
               groupId={groupId}
               pageId={item.id}
               marked={since?.changedBlocks}
+              toStart={toText}
             />
           )}
         </Suspense>
