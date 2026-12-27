@@ -181,6 +181,8 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (event.role === "assistant") {
           for (const error of unresolved) error.resolved = true;
           unresolved = [];
+          // All that is held of a reply in a thread that was let go (withoutAway).
+          if (event.text === "" && !event.replyModel) break;
         }
         // A message from the person begins after the files the agent gave before it.
         if (event.role === "user" && given.length > 0) showGiven();

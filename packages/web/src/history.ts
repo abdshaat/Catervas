@@ -29,6 +29,7 @@ export const historyKey = (agentId: string, sessionId: string): string => `${age
  */
 export function mergeEvents(known: StoredEvent[], part: StoredEvent[]): StoredEvent[] {
   if (part.length === 0) return known;
+  if ((known.at(-1)?.seq ?? 0) < part[0]!.seq) return [...known, ...part];
   const merged: StoredEvent[] = [];
   let a = 0;
   let b = 0;
