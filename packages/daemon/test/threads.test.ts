@@ -169,6 +169,21 @@ describe("threads", () => {
     await expect(client.call("POST", `/api/agents/${agent.id}/sessions/nope/settle`)).rejects.toMatchObject({ status: 404 });
   });
 
+  it("settles only a quiet thread when asked for one, as Settle all does", async () => {
+    const session = await client.newSession(agent.id);
+    await client.ask(agent.id, session.id, "hello");
+    const id = idOf(await tool(session.id, "add_request", { words: "Fix the menu" }));
+    await tool(session.id, "link_pull_request", { request: id, pull_request: "https://github.com/catervas/site/pull/16" });
+    const settle = () => client.call("POST", `/api/agents/${agent.id}/sessions/${session.id}/settle`, { quiet: true });
+    await expect(settle()).rejects.toMatchObject({ status: 409 });
+    expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "merge" });
+
+    const quiet = await client.newSession(agent.id);
+    await client.ask(agent.id, quiet.id, "hello");
+    await client.call("POST", `/api/agents/${agent.id}/sessions/${quiet.id}/settle`, { quiet: true });
+    expect((await thread(quiet.id)).state).toEqual({ settled: true });
+  });
+
   it("refuses a request of another thread", async () => {
     const one = await client.newSession(agent.id);
     const two = await client.newSession(agent.id);
