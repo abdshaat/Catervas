@@ -101,7 +101,6 @@ Press **Settings** at the foot of the sidebar, or **Workspace settings** in the 
 - **General**: the Model center, the options of the agent programs, and the workspace's name, colour and logo
 - **Goal**: the workspace's goal, which the section "Give the workspace's agent a goal" below describes
 - **Context**: the [Context center](/guide/context-center)
-- **Members**: the people of the workspace, only where several people share it
 - **Shared access**: the GitHub account and skills of the whole workspace, where this Catervas offers it
 - **Activity**: what the workspace's agents did.
 
@@ -471,7 +470,7 @@ When an agent only reads, the record notes nothing. You can show the record to a
 
 ## Handing a workspace over to the client
 
-When the work for a client ends, you can give the client everything in the workspace and then close the workspace. Only an Owner of the workspace can do this. The steps are under **Hand over to the client**, in **Shared access**, in the workspace's **Settings**.
+When the work for a client ends, you can give the client everything in the workspace and then close the workspace. The steps are under **Hand over to the client**, in **Shared access**, in the workspace's **Settings**.
 
 1. Press **Download for the client**. Catervas makes one zip file of the whole workspace: its pages as Markdown files, its threads with their requests and results, and its jobs and files. The zip file holds no key, password or sign-in.
 2. Give the zip file to the client.

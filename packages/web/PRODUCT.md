@@ -10,7 +10,7 @@ web
 
 One person, self-hosting Catervas on their own computer, who keeps the work for each of their projects in a workspace of its own. Confirmed by the owner on 2026-11-12: this person is often **not a programmer**. They are a capable reader who may never have used git, a terminal or a config file. Developers use Catervas too, but the screens are written for the non-programmer first.
 
-Their job: keep each product's work moving in its own workspace, with its own accounts, and step in only when the workspace's agent needs an answer, a sign-in or a decision. Several people sharing one Catervas may come later and must not need a rewrite (the page "Plan" in the Catervas workspace, section 1).
+Their job: keep each product's work moving in its own workspace, with its own accounts, and step in only when the workspace's agent needs an answer, a sign-in or a decision. One Catervas is for one person: the parts for several people in one workspace left on 27 December 2026 (owner).
 
 ## Product Purpose
 
