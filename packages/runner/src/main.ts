@@ -351,7 +351,6 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
         frame.params.cwd ?? launch.cwd,
         frame.params.settings ?? {},
         frame.params.conversation,
-        Array.isArray(frame.params.force) ? frame.params.force : [],
         frame.params.titled === true,
       );
     }
@@ -391,7 +390,7 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
       };
     case "harness.signIn":
       await requireReady();
-      await connection.signIn(frame.params.methodId, frame.params.request);
+      await connection.signIn(frame.params.methodId);
       return {};
     case "status": {
       const status: RunnerStatus = {

@@ -84,13 +84,6 @@ export function keepTail(text: string, limit: number | undefined): string {
   return limit !== undefined && text.length > limit ? text.slice(text.length - limit) : text;
 }
 
-/** The environment with these folders first on PATH, each only once. */
-export function pathFirst(env: Record<string, string>, dirs: string[] | undefined): Record<string, string> {
-  if (!dirs || dirs.length === 0) return env;
-  const rest = (env.PATH ?? "").split(":").filter((dir) => dir !== "" && !dirs.includes(dir));
-  return { ...env, PATH: [...dirs, ...rest].join(":") };
-}
-
 /** Where an agent's processes run. The daemon only ever talks to this interface. */
 export interface RuntimeDriver {
   /** Create whatever the agent needs before it can start. Safe to call again. */

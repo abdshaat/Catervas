@@ -20,15 +20,6 @@ describe("the mode, the model and the effort of a thread", () => {
     expect(threadChoices(agent(), null).model!.route).toEqual({ kind: "agent", option: "model" });
   });
 
-  it("takes the models of the Model center for an agent that signs in with its keys and plans", () => {
-    const picks = { value: "key1 opus", choices: [{ value: "key1 opus", name: "Opus" }, { value: "key1 haiku", name: "Haiku" }] };
-    const found = threadChoices(agent({ options: [mode, effort], modelPicks: picks }), session());
-    expect(found.model!.route).toEqual({ kind: "pick" });
-    expect(found.model!.choices.map((each) => each.name)).toEqual(["Opus", "Haiku"]);
-    // A thread's own pick of the key in use is the one shown.
-    expect(threadChoices(agent({ options: [mode], modelPicks: picks }), session({ choices: { "catervas.model": "key1 haiku" } })).model!.value).toBe("key1 haiku");
-  });
-
   it("offers nothing that the program does not", () => {
     expect(threadChoices(agent({ options: [] }), session())).toEqual({ mode: null, model: null, effort: null });
   });

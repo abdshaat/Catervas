@@ -19,7 +19,7 @@ import { runnerEntryPath } from "@catervas/runner";
 import { readyPty } from "./pty.js";
 import { detectToolchains, type Toolchain } from "./toolchains.js";
 import { removeFolder } from "./remove-folder.js";
-import { keepTail, pathFirst, type AgentTerminal, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
+import { keepTail, type AgentTerminal, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
 
 const SSH_MARKER = "# Written by Catervas. It is replaced whenever the agent starts.";
 
@@ -339,7 +339,7 @@ export class LocalRuntime implements RuntimeDriver {
       protocol: options.protocol,
       command: launch.command === NODE_COMMAND ? process.execPath : launch.command,
       args: launch.args,
-      env: pathFirst({ ...this.buildEnv(agent), ...launch.env }, launch.pathFirst),
+      env: { ...this.buildEnv(agent), ...launch.env },
       cwd: launch.cwd,
       listen: { kind: "unix", path: paths.socket, token },
       journal: paths.journal,

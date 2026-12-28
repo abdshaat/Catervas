@@ -18,7 +18,7 @@ import {
 } from "@catervas/core";
 import { readAgentText, removeAgentPlace, writeAgentFile } from "@catervas/core/agent-files";
 import { runnerBundlePath } from "@catervas/runner";
-import { keepTail, pathFirst, type AgentTerminal, type AgentUsage, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
+import { keepTail, type AgentTerminal, type AgentUsage, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
 
 /** Where things are inside an agent's container. The same for every agent. */
 const HOME = "/home/agent";
@@ -568,7 +568,7 @@ export class DockerRuntime implements RuntimeDriver {
       protocol: options.protocol,
       command: launch.command === NODE_COMMAND ? "node" : launch.command,
       args: launch.args,
-      env: pathFirst({ ...this.containerEnv(agent), ...launch.env }, launch.pathFirst),
+      env: { ...this.containerEnv(agent), ...launch.env },
       cwd: WORKSPACE,
       listen: { kind: "tcp", host: "0.0.0.0", port: RUNNER_PORT, token },
       journal: `${RUN}/journal.jsonl`,

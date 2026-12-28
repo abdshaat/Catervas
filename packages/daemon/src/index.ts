@@ -118,8 +118,6 @@ export interface DaemonOptions {
   /** How the Model center's connection tests reach the makers. Tests give a fixture. */
   modelHttp?: import("@catervas/core").HttpFetch;
   home?: string;
-  /** A stand-in for the install of a program a kind of key needs, for tests. */
-  ensureHelper?: import("./manager.js").ManagerOptions["ensureHelper"];
   /** 0 picks any free port. */
   port?: number;
   /**
@@ -374,7 +372,6 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
   forgetLeftExportKeys(vault, (groupId) => store.getGroup(groupId) !== null);
   const manager = new AgentManager({
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
-    ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),
     ...(options.threadRest && { threadRest: options.threadRest }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
     catervasHome: home,

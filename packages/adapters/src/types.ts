@@ -20,8 +20,6 @@ export interface LaunchSpec {
    * is given each of them, read-only, at the same path.
    */
   mounts?: string[];
-  /** Folders to put first on the harness's PATH, before the folders the runtime gives it, such as a helper's programs. */
-  pathFirst?: string[];
 }
 
 /** The real user's environment and home folder, where installed harnesses are looked for. */
@@ -87,35 +85,21 @@ export interface FormField {
 }
 
 /**
- * How one kind of key or subscription of an agent's Model center reaches this harness at the agent's start. A key
- * goes in `env`, with the variables of `extraEnv` beside it, such as one that names the service the key belongs to.
- * `helpers` are programs the kind needs beside the harness, which Catervas installs in its own folder with
- * `ensureBridge` at the agent's start. The folder of each one's programs goes first on PATH, and a helper's `env`,
- * when given, names a variable that is set to the path of its program. A sign-in that the harness keeps in a file of
- * its own, such as a ChatGPT plan, names that sign-in in `signIn`: Catervas writes the saved file into the agent's
- * profile and sets the sign-in's own variables.
+ * How one kind of key or subscription of an agent's Model center reaches this harness at the agent's start: a key goes
+ * in the variable `env`. `signIn` stands for the ChatGPT plan of Codex, which Catervas writes into Codex's own file
+ * (codex-plan.ts).
  */
-export type ModelKindLaunch = (
-  | { env: string; extraEnv?: Record<string, string>; helpers?: { package: string; version: string; optional?: boolean; setup?: string; env?: string }[] }
-  | { signIn: string }
-) & {
-  /**
-   * The models a person can choose for this kind in the chat's model list, the first being the one it starts on
-   * when none is chosen. Left out, the kind is listed as one entry, on the harness's own model.
-   */
-  models?: ModelChoice[];
-  /**
-   * Kinds whose keys must not be at hand while this kind is in use, because the program would read them in place of
-   * this kind's own. Claude Code takes ANTHROPIC_API_KEY before CLAUDE_CODE_OAUTH_TOKEN.
-   */
-  notWith?: ModelSourceKind[];
-  /**
-   * How calls of this kind reach the maker through Catervas, so that the agent never holds the real key (owner,
-   * 13 December 2026). The agent gets a stand-in key in `env` and Catervas's address in `hostEnv`. Catervas checks
-   * the stand-in, puts the real key in the request and passes it on to `upstream`. Left out, the real key goes in `env`.
-   */
-  proxy?: ModelProxyWay;
-};
+export type ModelKindLaunch =
+  | {
+      env: string;
+      /**
+       * How calls of this kind reach the maker through Catervas, so that the agent never holds the real key (owner,
+       * 13 December 2026). The agent gets a stand-in key in `env` and Catervas's address in `hostEnv`. Catervas checks
+       * the stand-in, puts the real key in the request and passes it on to `upstream`. Left out, the real key goes in `env`.
+       */
+      proxy?: ModelProxyWay;
+    }
+  | { signIn: string };
 
 /** See ModelKindLaunch.proxy. */
 export interface ModelProxyWay {
@@ -127,14 +111,6 @@ export interface ModelProxyWay {
   auth: "x-api-key" | "bearer" | "x-goog-api-key";
   /** How the stand-in key begins, so that it looks like a key of the kind to the program, such as sk-ant-api03-. */
   keyStart: string;
-}
-
-/** One model of a kind of model access, as the chat's model list shows it. */
-export interface ModelChoice {
-  /** The model's name as the harness takes it, such as claude-sonnet-5-5. */
-  value: string;
-  /** Its name for people, such as Claude Sonnet 5.5. */
-  name: string;
 }
 
 /** Everything Catervas knows about one harness. */
@@ -189,29 +165,6 @@ export interface HarnessAdapter {
    */
   modelKinds?: Partial<Record<ModelSourceKind, ModelKindLaunch>>;
   /**
-   * The variable that names the model the harness starts on. With it, a model chosen in
-   * the chat's model list from the Model center is put there at the start; a choice on another kind of access starts
-   * the harness again on that access.
-   */
-  modelEnv?: string;
-  /**
-   * The harness's own options that a conversation started on another kind of model access is moved with when it is
-   * picked up again, each with the start variable that holds its new value. It is for a harness that keeps the
-   * service and the model in each conversation, such as { provider: "SAMPLE_SERVICE", model: "SAMPLE_MODEL" }.
-   */
-  reopenOptions?: Record<string, string>;
-  /**
-   * Start variables for an agent whose Model center has another key or subscription to move to at a limit. A
-   * harness can wait as long as a refusal's retry-after says before it reports the limit, so that the move would wait
-   * as long; such a variable makes it report the refusal at once.
-   */
-  fallbackEnv?: Record<string, string>;
-  /**
-   * The ways to sign in that Catervas offers for this harness, in place of the ones the harness lists itself, such as when
-   * the harness lists only a setup in a terminal.
-   */
-  signIns?: HarnessSignIn[];
-  /**
    * Whether this harness is Claude Code, which can sign in to a person's Claude account and use the connectors of
    * that account (`claude auth`). Its agents then have the tab Claude Connectors.
    */
@@ -222,11 +175,6 @@ export interface HarnessAdapter {
    * Catervas can start it with what the person switched on.
    */
   chatgptAccount?: { program: string };
-  /**
-   * The harness's own options that the dashboard does not show, such as a choice of service that follows
-   * the sign-in instead.
-   */
-  hideOptions?: string[];
   /**
    * The harness's own option that decides whether it asks before acting, and
    * the choice that makes it ask. Some harnesses decide by themselves unless
@@ -300,8 +248,6 @@ export interface HarnessConnection {
     cwd: string,
     settings: Record<string, string>,
     conversation?: string,
-    /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */
-    force?: readonly string[],
     /** Whether Catervas saved a title of the harness's own making for it, a `title.update` with `own`. */
     titled?: boolean,
   ): Promise<{ sessionId: string; options: HarnessOption[]; /** Whether it has such a title, and Catervas did not say so. */ ownTitle?: true }>;
@@ -328,36 +274,7 @@ export interface HarnessConnection {
   resolvePermission(id: string, optionId: string | null): boolean;
   /** The ways the harness offers to sign in to the account behind it. */
   signInMethods(): SignInMethod[];
-  /**
-   * Sign in by one of the harness's ways, or, with `request`, by sending the harness that request of its own. Resolves
-   * once the harness says it is done.
-   */
-  signIn(methodId: string, request?: { method: string; params: Record<string, unknown> }): Promise<void>;
+  /** Sign in by one of the harness's ways. Resolves once the harness says it is done. */
+  signIn(methodId: string): Promise<void>;
   close(reason: string): void;
 }
-
-/**
- * A way to sign a harness in that Catervas offers itself. "harness": Catervas sends the harness one request and the
- * harness runs the sign-in, opening a browser through the program in the BROWSER variable, which Catervas sets so
- * that the sign-in page reaches the dashboard. "openrouter" does nothing any more. It stays because a person's own
- * manifest can still have it, and that manifest must load.
- */
-export type HarnessSignIn =
-  | {
-      id: string;
-      name: string;
-      description: string;
-      via: "harness";
-      /** The request, and its parameters, that make the harness run the sign-in. */
-      request: { method: string; params: Record<string, unknown> };
-      /** The only address the sign-in page may have, so that nothing else is shown to the person as a sign-in. */
-      pageOrigin: string;
-      /** A file inside the agent's profile ({{profile}}) that exists while the harness is signed in this way. */
-      signedInFile: string;
-      /** Variables set at start while that file exists and no key is given, such as the service to use. */
-      env: Record<string, string>;
-      /** A fixed port on the agent's own computer that the sign-in waits on, so that only one runs at a time. */
-      port?: number;
-    }
-  | { id: string; name: string; description: string; via: "openrouter" };
-
