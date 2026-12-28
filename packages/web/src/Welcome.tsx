@@ -165,7 +165,7 @@ export function Welcome({
 
   const { groups, firstUse, offers } = useCatervas();
   // The first agent always goes into a workspace, because an agent made outside one can never be
-  // moved into one, and so could never use pages, the board or jobs (owner's decision, 2026-11-19).
+  // moved into one, and so could never use pages or jobs (owner's decision, 2026-11-19).
   const firstWorkspace = groups[0] ?? null;
   const workspaceName = firstUse?.use ? choiceOf(firstUse.use).workspace : "My first workspace";
 

@@ -142,8 +142,7 @@ export function App() {
     `${state.page}:${opened ?? ""}:${state.page === "agents" ? state.selectedAgentId : ""}`,
   );
 
-  // The workspace on screen, when it is one: its board's cards given to the reader wait on them too, so its board
-  // is read even before the board is opened. Kept above the early returns, as every hook must be.
+  // The workspace on screen, when it is one. Kept above the early returns, as every hook must be.
   const screenSpace = spaceOn(state);
   const spaceGroupId = screenSpace !== null && screenSpace !== LOOSE_SPACE ? screenSpace : null;
   // The threads of every workspace, for what needs the person there and the requests beside a chat.

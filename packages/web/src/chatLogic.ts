@@ -76,7 +76,8 @@ export type ChatItem =
   | { kind: "file"; key: number; groupId: string; fileId: string; name: string; bytes: number; note: string | null; picture: boolean }
   /**
    * A question the agent put on Waiting on you with ask_the_person from this conversation, shown here too under
-   * its reply. The board's card holds the question and its answer, so the chat reads the card as it is now.
+   * its reply. The board's card held the question and its answer; the board left, so an old conversation only says
+   * that a question was asked.
    */
   | { kind: "asked-card"; key: number; groupId: string; cardId: string }
   /**

@@ -16,7 +16,7 @@ import type { GlobalSection } from "./globalSettingsLogic";
  * | Settings and one of its sections   | `/settings`, `/settings/backups`                |
  * | Every agent                        | `/agents`                                       |
  * | An agent, on a tab, in a chat      | `/agents/ag_1`, `/agents/ag_1/skills`, `?conversation=ses_1` |
- * | A workspace, on a tab              | `/workspaces/grp_1`, `/workspaces/grp_1/board`  |
+ * | A workspace, on a tab              | `/workspaces/grp_1`, `/workspaces/grp_1/jobs`   |
  * | The Artifacts place                | `/workspaces/grp_1/artifacts`                   |
  * | A design system                    | `/workspaces/grp_1/design-system/dsy_1`         |
  * | A page                             | `/workspaces/grp_1/items/page_1`                |

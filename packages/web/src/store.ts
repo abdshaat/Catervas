@@ -214,13 +214,14 @@ export interface State {
   /** The page open on the "item" screen, and the workspace it is in. */
   selectedItem: { groupId: string; itemId: string } | null;
   /**
-   * The place on the rail the open item was opened from, such as an agent, Home or the board. The item stays in that
-   * place, with its sidebar, instead of moving the person to Pages (owner, 9 December 2026). Null counts the item as
-   * Pages.
+   * The place of the sidebar the open item was opened from, such as an agent, Home or Artifacts. The item stays in
+   * that place instead of moving the person to Artifacts (owner, 9 December 2026). Null counts the item as Home's.
    */
   itemPlace: RailPlace | null;
-  /** An agent's settings, open in a panel over the page, and the section they open on. */
-  /** The Settings panel that is open. `confirmDelete` opens it with the delete question already showing. */
+  /**
+   * An agent's settings, open in a panel over the page, and the section they open on. `confirmDelete` opens them with
+   * the delete question already showing.
+   */
   settingsPanel: { agentId: string; section: SettingsSection; confirmDelete?: boolean } | null;
   sessions: Record<string, SessionView[]>;
   selectedSession: Record<string, string | null>;
@@ -2984,7 +2985,7 @@ class Store {
     if (removed !== undefined) await this.loadOwnApps();
   }
 
-  /* ---------- A workspace's board of cards ("Board"; "kanban" in the code) ---------- */
+  /* ---------- The people of a workspace ---------- */
 
   /** Read who is using this dashboard and the people of these workspaces. A part that cannot be read stays as it was. */
   async loadPeople(groupIds: string[]): Promise<void> {

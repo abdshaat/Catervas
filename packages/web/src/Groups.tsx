@@ -503,10 +503,6 @@ function Workspace({
   );
 }
 
-/**
- * The newest pages and files of a workspace, each with the folder
- * it is in and when it was made. A row opens it.
- */
 /** Home's Recent list: each page or conversation on one line, with when it last changed at the right. */
 function RecentActivityList({ group, entries }: { group: GroupView; entries: RecentEntry[] }) {
   return (
