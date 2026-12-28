@@ -6372,9 +6372,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   private emptyJournalSoon(after = JOURNAL_AFTER_MS): void {
     clearTimeout(this.journalTimer);
+    // A deletion can end while Catervas closes.
+    if (this.detaching) return;
     this.journalTimer = setTimeout(() => {
-      // Another program reads the database now, so it is tried again later.
-      if (!this.store.emptyJournalNow()) this.emptyJournalSoon(JOURNAL_AGAIN_MS);
+      let done = false;
+      try {
+        done = this.store.emptyJournalNow();
+      } catch {
+        // The disk is full, for example. An error in a timer would end Catervas.
+      }
+      // Another program can read the database now, too. So it is tried again later.
+      if (!done) this.emptyJournalSoon(JOURNAL_AGAIN_MS);
     }, after);
     this.journalTimer.unref();
   }

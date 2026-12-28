@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { agentPaths, dbFile } from "@catervas/core";
 import { Client, boot, tempHome } from "./helpers.js";
@@ -54,6 +54,28 @@ describe("the deletion of an agent", () => {
     expect(holds()).toBe(true);
     await client.daemon.manager.destroy(agent.id);
     await expect.poll(holds, { timeout: 10_000, interval: 200 }).toBe(false);
+  });
+
+  it("tries again later when the disk has no room for the journal, and Catervas goes on", async () => {
+    const agent = await client.createAgent({ start: false });
+    const { manager } = client.daemon;
+    const store = (manager as unknown as { store: { emptyJournalNow(): boolean } }).store;
+    const full = vi.spyOn(store, "emptyJournalNow").mockImplementation(() => {
+      throw new Error("database or disk is full");
+    });
+    // An error in a timer reaches nobody who asked, so the test looks for it here.
+    const unhandled = vi.fn();
+    process.on("uncaughtException", unhandled);
+    try {
+      await manager.destroy(agent.id);
+      await expect.poll(() => full.mock.calls.length, { timeout: 10_000 }).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(manager.list()).toEqual([]);
+    } finally {
+      process.off("uncaughtException", unhandled);
+      full.mockRestore();
+    }
   });
 
   /** Start the deletion of an agent with a history so long that others work between its parts. */
