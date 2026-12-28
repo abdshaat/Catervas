@@ -21,8 +21,8 @@ const OWNERS: readonly [RegExp, string][] = [
   [/_request(s)?$|^hand_to_agent$/, "Threads"],
   // Documents and design systems, through one set of tools (plan "Artifacts", 19 December 2026).
   [/artifact/, "Artifacts"],
-  // Pages for agents, in the Context center (owner, 20 December 2026).
-  [/guide/, "Context center"],
+  // Pages and lessons for agents, in the Context center (owner, 20 December 2026).
+  [/guide|context_change/, "Context center"],
   [/design_system/, "Design System"],
   // What an agent made for other agents, on the shelf of the machine (owner, 23 December 2026).
   [/skill/, "Skills"],
