@@ -1022,53 +1022,6 @@ h1[data-empty]::before {
   50% { transform: rotate(-6deg); }
 }
 
-/*
- * A workspace's board of cards ("Board"), drawn by Kanban.tsx. It follows
- * A board of cards in the brand kit's colours: columns are a
- * faint tint of the page with neutral headings, cards are panels, and labels
- * are quiet chips. Colour on the board means what it means everywhere else:
- * a state, a Cato, or an overdue day.
- */
-.kanban-column {
-  background: color-mix(in oklab, var(--color-ink) 4%, var(--color-canvas));
-}
-.kanban-card {
-  cursor: grab;
-}
-.kanban-card:active {
-  cursor: grabbing;
-}
-/* Where a dragged card would land. */
-.kanban-drop {
-  height: 3px;
-  margin: 2px 4px;
-  border-radius: 999px;
-  background: var(--color-focus);
-  list-style: none;
-}
-.kanban-label {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 5px;
-  background: var(--color-active);
-  color: var(--color-ink-2);
-  font-size: 11px;
-  font-weight: 500;
-}
-/* The owner on a card or a comment: "You" on a small neutral tile. */
-.kanban-you {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 5px;
-  border: 1px solid var(--color-line-mid);
-  color: var(--color-ink-2);
-  font-size: 11px;
-  font-weight: 600;
-}
 @media (prefers-reduced-motion: no-preference) {
   .sheet-in {
     animation: sheet-in 220ms var(--ease-out);
@@ -1336,11 +1289,6 @@ body.resizing-panel,
 body.resizing-panel * {
   cursor: col-resize !important;
   user-select: none !important;
-}
-
-/* A card on the board that waits on the person reading: a pink edge on its left (redesign of 16 December 2026). */
-.kanban-card-wait {
-  box-shadow: inset 3px 0 0 var(--color-wait), 0 1px 2px rgb(20 22 26 / 0.04);
 }
 
 /* The Schedule place (20 December 2026): the hatched past part of the Today strip, and the beat of a running job's

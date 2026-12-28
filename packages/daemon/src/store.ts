@@ -11,10 +11,8 @@ import { CONTEXT_TABLES_STEP_SQL, CONTEXT_TABLE_KINDS } from "./context/schema.j
 export { DEFAULT_JOB_EFFORT, newJobId } from "./store-workspace.js";
 import {
   AgentSpec,
-  BoardDoc,
   Workflow,
   type AgentState,
-  type BoardScope,
   type HarnessOption,
   type GoalState,
 } from "@catervas/core";
@@ -2053,25 +2051,6 @@ export const THREADS_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE
 /** The number of the step of the database's layout that made the people tables, for the tests of a home from before it. */
 export const PEOPLE_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS people ("));
 
-/** A whiteboard as it is kept. */
-export interface BoardRecord {
-  scope: BoardScope;
-  doc: BoardDoc;
-  /** Goes up by one with every save. */
-  version: number;
-  updatedAt: number;
-}
-
-/** A workspace's whiteboard, as listed under the workspace. */
-export interface BoardEntry {
-  id: string;
-  groupId: string;
-  name: string;
-  /** How many jobs are drawn on it. */
-  workflows: number;
-  createdAt: number;
-}
-
 export interface AgentRow {
   options: string | null;
   mode_chosen_at: number | null;
@@ -2358,16 +2337,7 @@ export type ShortRun = Omit<JobRunRecord, "ownerId" | "jobId" | "name" | "workfl
   progress: Pick<JobRunProgress, "stepId" | "pass" | "sessionIds" | "reports">;
 };
 
-/** Where a job is drawn: on one whiteboard, as the frame its steps are in. */
-export interface JobDrawing {
-  scope: BoardScope;
-  /** The row of the whiteboard. */
-  boardId: string;
-  /** The whiteboard's name. An agent's own whiteboard is called "Whiteboard". */
-  boardName: string;
-}
-
-/** A job, as it is kept. It needs no whiteboard: it may be drawn on one, or not. */
+/** A job, as it is kept. */
 export interface JobRow {
   id: string;
   ownerId: string;
@@ -2375,7 +2345,7 @@ export interface JobRow {
   groupId: string | null;
   /** The agent in no workspace it belongs to, which runs it, or null for a workspace's job. */
   agentId: string | null;
-  /** Its name, agent, schedule and steps. The frame and step places are where it is drawn, when it is. */
+  /** Its name, agent, schedule and steps. */
   workflow: Workflow;
   /** How hard the agent thinks in its runs, where the agent's harness offers that choice. */
   effort: string;
@@ -2386,7 +2356,6 @@ export interface JobRow {
   version: number;
   createdAt: number;
   updatedAt: number;
-  drawing: JobDrawing | null;
   /** The job's own model and skills, used in its runs alone. */
   extras: JobExtras;
   /** When the job is a loop, the agent it belongs to and its own limits; null for an ordinary job. */
@@ -2469,9 +2438,6 @@ export interface JobSqlRow {
   version: number;
   created_at: number;
   updated_at: number;
-  board_id: string | null;
-  board_name: string | null;
-  board_agent: string | null;
   extra_model: string | null;
   extra_skills: string | null;
   loop_agent: string | null;

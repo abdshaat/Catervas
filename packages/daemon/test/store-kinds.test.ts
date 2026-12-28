@@ -77,7 +77,6 @@ describe("the store's three kinds of data", () => {
     expect(store.listGroups()).toEqual(store.account.listGroups());
     expect(store.ownerIdOf({ groupId: "grp_ops" })).toBe("local");
     expect(() => store.ownerIdOf({ agentId: "ag_gone" })).toThrow("It has been deleted.");
-    expect(store.listBoards("grp_ops")).toEqual(store.workspaces.listBoards("grp_ops"));
     expect(store.listAgents()).toEqual([]);
     store.close();
   });

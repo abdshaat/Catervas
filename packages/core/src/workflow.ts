@@ -1,11 +1,9 @@
 import { z } from "zod";
 
 /**
- * A workflow: a loop drawn on a whiteboard that wakes up on a schedule and
- * goes through its steps. This file holds what a workflow is made of and the
- * checks a drawing must pass before it can run. Both the daemon and the
- * dashboard use them, so they always agree. The daemon runs them: see its job-runs.ts.
- *
+ * A workflow: the steps of a job and the arrows between them, with when it wakes up. This file holds what a workflow
+ * is made of and the checks it must pass before it can run. Both the daemon and the dashboard use them, so they always
+ * agree. The daemon runs them: see its job-runs.ts.
  */
 
 export const WORKFLOW_LIMITS = { workflows: 50, steps: 100, links: 200, text: 10_000, name: 80 } as const;
@@ -78,7 +76,7 @@ export type PullRequestCommentWake = z.infer<typeof PullRequestCommentWake>;
 export const WorkflowStep = z.object({
   id: Id,
   kind: StepKind,
-  /** The position inside the workflow's frame, from its top left corner. */
+  /** Where it once stood on a whiteboard. Nothing reads it now (see NO_PLACE in job.ts). */
   x: Coordinate,
   y: Coordinate,
   width: Size,
@@ -116,15 +114,13 @@ export const WorkflowLink = z.object({
   exit: LinkExit,
   /** A Repeat arrow: it ends this pass and starts the next one at the step it points to. */
   repeat: z.boolean().default(false),
-  fromSide: z.enum(["top", "right", "bottom", "left"]).optional(),
-  toSide: z.enum(["top", "right", "bottom", "left"]).optional(),
 });
 export type WorkflowLink = z.infer<typeof WorkflowLink>;
 
 export const Workflow = z.object({
   id: Id,
   name: z.string().max(WORKFLOW_LIMITS.name).default(""),
-  /** The frame on the board that holds the steps. */
+  /** Where it once stood on a whiteboard. Nothing reads it now (see NO_PLACE in job.ts). */
   x: Coordinate,
   y: Coordinate,
   width: Size,
@@ -259,8 +255,7 @@ export function checkWorkflow(workflow: Workflow, context: CheckContext): Workfl
     if (step.kind === "health") say(step.id, `"${stepLabel(step)}" names no application to check.`);
   }
 
-  // Arrows the drawing should not hold. The canvas does not draw them, but a
-  // board saved some other way could still contain them.
+  // Arrows that a workflow must not hold. A saved job from an older Catervas can still contain them.
   const links = workflow.links.filter((link) => byId.has(link.from) && byId.has(link.to));
   for (const link of workflow.links) {
     if (!byId.has(link.from) || !byId.has(link.to)) say(link.id, "This arrow joins a note, or something outside the job.");

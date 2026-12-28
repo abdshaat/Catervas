@@ -5,7 +5,7 @@ const basic = { name: "Review", steps: [{ key: "read", kind: "task", instruction
 
 function build(steps: JobInput["steps"], wake: Partial<JobInput> = { schedule: { days: [1], time: "09:00" } }) {
   let n = 0;
-  return buildWorkflow(JobInput.parse({ name: "Review", steps, ...wake }), { id: "job", x: 0, y: 0, runnerId: null }, (prefix) => prefix + ++n);
+  return buildWorkflow(JobInput.parse({ name: "Review", steps, ...wake }), { id: "job", runnerId: null }, (prefix) => prefix + ++n);
 }
 
 describe("job schedules", () => {

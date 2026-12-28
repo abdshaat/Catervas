@@ -1,4 +1,4 @@
-import { sheetGrid, TABLE_LIMITS, type SheetChanges, type SheetColumn, type SheetData } from "@catervas/core";
+import { SHEET_LIMITS, sheetGrid, type SheetChanges, type SheetColumn, type SheetData } from "@catervas/core";
 
 export type Row = SheetData["rows"][number];
 export type Sort = { id: string; descending: boolean };
@@ -66,7 +66,7 @@ export function valueFor(column: SheetColumn, input: string) {
 export function columnNameError(name: string): string {
   const length = name.trim().length;
   if (!length) return "Enter a column name.";
-  return length > TABLE_LIMITS.name ? `A column name can have at most ${TABLE_LIMITS.name} characters.` : "";
+  return length > SHEET_LIMITS.name ? `A column name can have at most ${SHEET_LIMITS.name} characters.` : "";
 }
 
 /** Do not lose existing values when a column changes type or loses a choice. */

@@ -19,7 +19,7 @@ function workflow(id: string): Workflow {
   let made = 0;
   return buildWorkflow(
     { name: `Job ${id}`, schedule: { days: [1], time: "07:00" }, steps: [{ key: "a", kind: "code", title: "Check", instructions: "true" }] } as never,
-    { id, x: 0, y: 0, runnerId: null },
+    { id, runnerId: null },
     (prefix: string) => `${prefix}_${++made}`,
   );
 }

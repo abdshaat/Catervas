@@ -3,9 +3,7 @@ import type { ActivityKind, ActivityPage, WorkspaceActivity } from "@catervas/co
 import { DEFAULT_OWNER } from "@catervas/core";
 import fs from "node:fs";
 import {
-  BoardDoc,
   Workflow,
-  type BoardScope,
   type GoalState,
 } from "@catervas/core";
 import { CatervasError } from "./errors.js";
@@ -14,8 +12,6 @@ import type { ExportRecord, ExportSettings } from "./workspace-exports.js";
 import type { DesignCommentRow, DesignEntryRow, DesignSectionRow, DesignSystemRow } from "./design-system.js";
 import type { DesignVersionRow } from "./design-system-versions.js";
 import type {
-  BoardEntry,
-  BoardRecord,
   FileRecord,
   FileRow,
   ItemRecord,
@@ -66,14 +62,6 @@ function toWorkspaceExport(row: WorkspaceExportRow): ExportRecord {
     noticeCard: row.notice_card,
     createdAt: row.created_at,
   };
-}
-
-/**
- * The row a board is kept in. A workspace's board is named by its row id
- * itself; an agent's own board by "agent:" and the agent's id.
- */
-function boardId(scope: BoardScope): string {
-  return scope.kind === "board" ? scope.id : `agent:${scope.id}`;
 }
 
 function toFile(row: FileRow): FileRecord {
@@ -128,12 +116,9 @@ function toRun(row: JobRunRow): JobRunRecord {
 
 const JOB_COLUMNS = `SELECT jobs.id, jobs.owner_id, jobs.group_id, jobs.agent_id, jobs.spec, jobs.effort, jobs.enabled,
           jobs.checked_at, jobs.version, jobs.created_at, jobs.updated_at,
-          job_drawings.board_id AS board_id, boards.name AS board_name, boards.agent_id AS board_agent,
           job_extras.model AS extra_model, job_extras.skills AS extra_skills,
           job_loops.agent_id AS loop_agent, job_loops.rounds AS loop_rounds, job_loops.minutes AS loop_minutes, job_loop_choices.conversations AS loop_conversations
-   FROM jobs LEFT JOIN job_drawings ON job_drawings.job_id = jobs.id
-   LEFT JOIN boards ON boards.id = job_drawings.board_id
-   LEFT JOIN job_extras ON job_extras.job_id = jobs.id
+   FROM jobs LEFT JOIN job_extras ON job_extras.job_id = jobs.id
    LEFT JOIN job_loops ON job_loops.job_id = jobs.id
    LEFT JOIN job_loop_choices ON job_loop_choices.job_id = jobs.id`;
 
@@ -150,14 +135,6 @@ function toJob(row: JobSqlRow): JobRow {
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    drawing:
-      row.board_id === null
-        ? null
-        : {
-            scope: row.board_agent !== null ? { kind: "agent", id: row.board_agent } : { kind: "board", id: row.board_id },
-            boardId: row.board_id,
-            boardName: row.board_agent !== null ? "Whiteboard" : (row.board_name ?? "Whiteboard"),
-          },
     extras: {
       model: row.extra_model ?? null,
       skills: row.extra_skills ? (JSON.parse(row.extra_skills) as string[]) : [],
@@ -707,7 +684,7 @@ export class WorkspaceData {
     return this.db.prepare(`SELECT 1 FROM jobs WHERE id = ?`).get(id) !== undefined;
   }
 
-  /** Keep a new job. It is drawn nowhere until drawJob says where. */
+  /** Keep a new job. */
   insertJob(job: {
     id: string;
     ownerId: string;
@@ -740,10 +717,7 @@ export class WorkspaceData {
     if (job.extras) this.writeJobExtras(job.id, job.extras);
   }
 
-  /**
-   * Change a job's steps, name and agent, or its effort. A job that is drawn changes on its whiteboard with
-   * it, so the whiteboard's version goes up too, and a tab holding the older drawing cannot save over it.
-   */
+  /** Change a job's steps, name and agent, or its effort. */
   updateJob(id: string, change: { workflow?: Workflow; effort?: string; extras?: JobExtras }, now: number): void {
     this.db.transaction(() => {
       const row = this.db.prepare(`SELECT spec, effort FROM jobs WHERE id = ?`).get(id) as { spec: string; effort: string } | undefined;
@@ -753,7 +727,6 @@ export class WorkspaceData {
       const extrasChanged = change.extras !== undefined && this.writeJobExtras(id, change.extras);
       if (spec === row.spec && effort === row.effort && !extrasChanged) return;
       this.db.prepare(`UPDATE jobs SET spec = ?, effort = ?, version = version + 1, updated_at = ? WHERE id = ?`).run(spec, effort, now, id);
-      if (spec !== row.spec) this.touchBoardOf(id, now);
     });
   }
 
@@ -775,54 +748,9 @@ export class WorkspaceData {
     return true;
   }
 
-  /** Delete a job for good, and its drawing with it. Its past runs are kept, as they were for a deleted workflow. */
-  deleteJob(id: string, now: number): void {
-    this.db.transaction(() => {
-      this.touchBoardOf(id, now);
-      this.db.prepare(`DELETE FROM jobs WHERE id = ?`).run(id);
-    });
-  }
-
-  /**
-   * Draw a job on a whiteboard, after what is drawn there already, with its frame where `workflow` puts it.
-   * A job is drawn on one whiteboard at most, so one drawn elsewhere moves. An agent's own whiteboard gets its
-   * row here when it has none yet.
-   */
-  drawJob(id: string, scope: BoardScope, workflow: Workflow, now: number): void {
-    const board = boardId(scope);
-    this.db.transaction(() => {
-      const job = this.db.prepare(`SELECT owner_id FROM jobs WHERE id = ?`).get(id) as { owner_id: string } | undefined;
-      if (!job) return;
-      if (scope.kind === "agent") this.ensureAgentBoard(scope.id, job.owner_id, now);
-      this.touchBoardOf(id, now);
-      this.db.prepare(`UPDATE jobs SET spec = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify({ ...workflow, id }), now, id);
-      const drawn = this.db.prepare(`SELECT board_id FROM job_drawings WHERE job_id = ?`).get(id) as { board_id: string } | undefined;
-      if (drawn?.board_id === board) return;
-      const last = this.db.prepare(`SELECT MAX(position) AS position FROM job_drawings WHERE board_id = ?`).get(board) as { position: number | null };
-      this.db
-        .prepare(
-          `INSERT INTO job_drawings (job_id, board_id, position) VALUES (?, ?, ?)
-           ON CONFLICT(job_id) DO UPDATE SET board_id = excluded.board_id, position = excluded.position`,
-        )
-        .run(id, board, (last.position ?? -1) + 1);
-      this.touchBoardOf(id, now);
-    });
-  }
-
-  /** Move up the version of the whiteboard a job is drawn on, because what it shows has changed. */
-  private touchBoardOf(jobId: string, now: number): void {
-    this.db
-      .prepare(`UPDATE boards SET version = version + 1, updated_at = ? WHERE id = (SELECT board_id FROM job_drawings WHERE job_id = ?)`)
-      .run(now, jobId);
-  }
-
-  private ensureAgentBoard(agentId: string, ownerId: string, now: number): void {
-    this.db
-      .prepare(
-        `INSERT INTO boards (id, owner_id, group_id, agent_id, doc, version, updated_at, name, created_at)
-         VALUES (?, ?, NULL, ?, '{"items":[],"arrows":[]}', 0, ?, 'Whiteboard', ?) ON CONFLICT(id) DO NOTHING`,
-      )
-      .run(boardId({ kind: "agent", id: agentId }), ownerId, agentId, now, now);
+  /** Delete a job for good. Its past runs are kept, as they were for a deleted workflow. */
+  deleteJob(id: string): void {
+    this.db.prepare(`DELETE FROM jobs WHERE id = ?`).run(id);
   }
 
   /** Switch a job on or off. Switching it on starts its schedule from `now`, so nothing from before is caught up on. */
@@ -1078,70 +1006,6 @@ export class WorkspaceData {
       .prepare(`${RUN_OF_SESSION} WHERE id = (SELECT run_id FROM job_run_sessions WHERE agent_id = ? AND session_id = ?)`)
       .get(agentId, sessionId) as RunOfSessionRow | undefined;
     return row ? toRunOfSession(row) : null;
-  }
-
-  /** A workspace's whiteboards, oldest first. */
-  listBoards(groupId?: string): BoardEntry[] {
-    const rows = this.db
-      .prepare(
-        `SELECT boards.id, boards.group_id, boards.name, boards.created_at,
-           (SELECT COUNT(*) FROM job_drawings WHERE job_drawings.board_id = boards.id) AS workflows
-         FROM boards WHERE boards.group_id IS NOT NULL ${groupId === undefined ? "" : "AND boards.group_id = ?"}
-         ORDER BY boards.created_at, boards.id`,
-      )
-      .all(...(groupId === undefined ? [] : [groupId])) as {
-      id: string;
-      group_id: string;
-      name: string;
-      created_at: number;
-      workflows: number;
-    }[];
-    return rows.map((row) => ({
-      id: row.id,
-      groupId: row.group_id,
-      name: row.name,
-      workflows: row.workflows,
-      createdAt: row.created_at,
-    }));
-  }
-
-  /** One of a workspace's whiteboards, or null if there is none with that id. */
-  boardEntry(id: string): BoardEntry | null {
-    return this.listBoards().find((entry) => entry.id === id) ?? null;
-  }
-
-  /** Make a new, empty whiteboard in a workspace. */
-  createBoard(id: string, groupId: string, ownerId: string, name: string): void {
-    const now = Date.now();
-    this.db
-      .prepare(
-        `INSERT INTO boards (id, owner_id, group_id, agent_id, doc, version, updated_at, name, created_at)
-         VALUES (?, ?, ?, NULL, '{"items":[],"arrows":[]}', 0, ?, ?, ?)`,
-      )
-      .run(id, ownerId, groupId, now, name, now);
-  }
-
-  /** A whiteboard, with its workflows, or null if there is no row for it. */
-  getBoard(scope: BoardScope): BoardRecord | null {
-    const id = boardId(scope);
-    const row = this.db
-      .prepare(`SELECT doc, version, updated_at FROM boards WHERE id = ?`)
-      .get(id) as { doc: string; version: number; updated_at: number } | undefined;
-    if (!row) return null;
-    const workflows = (
-      this.db
-        .prepare(
-          `SELECT jobs.id, jobs.spec FROM job_drawings JOIN jobs ON jobs.id = job_drawings.job_id
-           WHERE job_drawings.board_id = ? ORDER BY job_drawings.position, jobs.rowid`,
-        )
-        .all(id) as { id: string; spec: string }[]
-    ).map((each) => ({ ...(JSON.parse(each.spec) as object), id: each.id }));
-    return {
-      scope,
-      doc: BoardDoc.parse({ ...JSON.parse(row.doc), workflows }),
-      version: row.version,
-      updatedAt: row.updated_at,
-    };
   }
 
   /** A workspace's pictures, oldest first. */
