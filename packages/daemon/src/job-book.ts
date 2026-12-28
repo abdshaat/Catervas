@@ -295,16 +295,6 @@ export class JobBook {
     return job;
   }
 
-  /**
-   * Refuse a change to a job that Catervas keeps for a maintenance policy: its steps and schedule follow the policy,
-   * and a person stops its checks with Stop, in the workspace's Settings, under Maintenance.
-   */
-  private refuseKept(job: JobRow): void {
-    if (job.workflow.steps.some((step) => step.kind === "health")) {
-      throw new CatervasError(409, "Catervas keeps this job from the application's maintenance policy. Change the policy, or stop its checks, in the workspace's Settings, under Maintenance.");
-    }
-  }
-
   private owns(owner: JobOwner, job: JobRow): boolean {
     return "groupId" in owner ? job.groupId === owner.groupId : job.agentId === owner.agentId;
   }
@@ -444,7 +434,6 @@ export class JobBook {
    */
   save(jobId: string, input: z.output<typeof JobSave>, owner?: JobOwner, options: { unready?: boolean } = {}): JobRow {
     const job = this.job(jobId, owner);
-    this.refuseKept(job);
     if (input.version !== undefined && input.version !== job.version) {
       throw new CatervasError(409, "This job was changed somewhere else since you opened it, so your change was not saved. The newest version is shown now.");
     }
@@ -468,7 +457,6 @@ export class JobBook {
   /** Change only a job's own model or skills. What is left out stays as it was. */
   setExtras(jobId: string, input: Pick<z.output<typeof JobSave>, "model" | "skills">, owner?: JobOwner): JobRow {
     const job = this.job(jobId, owner);
-    this.refuseKept(job);
     const extras = this.chooseExtras(this.runnerOf(job), input as z.output<typeof JobSave>, job.extras);
     this.store.updateJob(job.id, { extras }, this.now());
     this.runner.refresh();
@@ -478,7 +466,6 @@ export class JobBook {
   /** Change only how hard a job's runs think. */
   setEffort(jobId: string, effort: string, owner?: JobOwner): JobRow {
     const job = this.job(jobId, owner);
-    this.refuseKept(job);
     this.store.updateJob(job.id, { effort: this.chooseEffort(this.runnerOf(job), effort, job.effort) }, this.now());
     this.runner.refresh();
     return this.store.getJob(job.id)!;
@@ -510,7 +497,6 @@ export class JobBook {
   /** Delete a job for good. A run that is going finishes with the steps it began with. */
   delete(jobId: string, owner?: JobOwner): void {
     const job = this.job(jobId, owner);
-    this.refuseKept(job);
     this.store.deleteJob(job.id);
     this.host.forgetKeys(job.id);
     this.runner.refresh();
@@ -666,7 +652,7 @@ export class JobBook {
       }
     }
     if (input.steps.some((step) => step.kind === "health")) {
-      throw new CatervasError(400, "Only Catervas makes a Check health step, from a maintenance policy a person approves in the workspace's Settings, under Maintenance.");
+      throw new CatervasError(400, "Check health steps left Catervas. Use a step that gives the agent work instead.");
     }
     let workflow: Workflow;
     try {
