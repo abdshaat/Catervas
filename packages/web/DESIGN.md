@@ -244,7 +244,7 @@ components:
     textColor: "{colors.wait-ink}"
     rounded: "{rounded.lg}"
   seal:
-    description: "Cato: body in the program's colour, tuft in the agent's own colour"
+    description: "Cato: body in the program's colour, tuft in the workspace's colour"
     backgroundColor: "{colors.cato-claude}"
     rounded: "{rounded.md}"
     size: "28px"
@@ -277,7 +277,7 @@ Each agent is shown by Cato, the Catervas character: the small square of the log
 - One shadow token, used only for things floating over the page.
 - Schibsted Grotesk for page headings and the wordmark, Geist for everything people read, Geist Mono for machine things.
 - 8px controls, 12px panels, 5px chips.
-- Attention travels upward: a waiting mark climbs from the agent to its folded workspace, the count on **Waiting on you** in the sidebar, a count on the agent's row, a dot on the workspace switcher when another workspace is waiting, and the browser tab.
+- Attention travels upward: a dot on the conversation that waits, a count on the agent's row, the count on **Waiting on you** in the sidebar, a dot on the workspace switcher when another workspace is waiting, and the browser tab.
 
 ## Colors
 
@@ -429,13 +429,13 @@ Show the number of jobs beside **Schedule**. The **Today** strip marks the curre
 Open one thread for each task. Use **Waiting on you** for open requests and **Settled** for completed work. A request for a code change stays open until someone merges its pull request. See [Threads](../../site/guide/threads.md).
 
 ### Agent seal (signature)
-Cato, drawn by `Seal` and `Cato` in `src/ui.tsx`: a rounded square body in the agent program's colour, two upright Ink eyes, and the logo's slanted fragment as a tuft in the agent's own colour. It appears at 16 to 30px beside the agent's name in the tree, on Home, in headers and in chat, and still. At the start of an empty conversation it is 64px and alive: it breathes slowly, blinks now and then and its tuft sways, all of which stops for people who ask for less motion. The first-run screen shows one Cato for each program, so the colours mean something from the start.
+Cato, drawn by `Seal` and `Cato` in `src/ui.tsx`: a rounded square body in the agent program's colour, two upright Ink eyes, and the logo's slanted fragment as a tuft in the colour of the agent's workspace, or in a colour of its own for an agent in no workspace. It appears at 16 to 30px beside the agent's name in the tree, on Home, in headers and in chat, and still. At the start of an empty conversation it is 64px and alive: it breathes slowly, blinks now and then and its tuft sways, all of which stops for people who ask for less motion. The first-run screen shows one Cato for each program, so the colours mean something from the start.
 
 ### Workspace tile
 The workspace's first letter, semibold sans at half the tile's size, in white on the workspace's own colour (see Workspace colours), with 5px corners: 18 to 22px in rows, 32px on the workspace page. It differs from a seal by its smaller corner and its single sans letter, and it always sits beside the workspace's name.
 
 ### Waiting dot (signature)
-An 8px pink circle on the corner of a folded workspace or a tile in the hidden sidebar's strip, ringed in the panel colour so it reads on any tile. With the Waiting on you count, it is how waiting travels up.
+An 8px pink circle on the row of a conversation that waits, and on the workspace switcher when another workspace is waiting. With the Waiting on you count, it is how waiting travels up.
 
 ## Do's and Don'ts
 
@@ -446,7 +446,7 @@ An 8px pink circle on the corner of a folded workspace or a tile in the hidden s
 - **Do** keep motion short and functional, using the three speeds (120, 180 and 280ms) and two curves (`--ease-out` for arriving and answering a press, `--ease-move` for sliding from one place to another) set in `@theme`. Menus, questions and the command bar arrive in 140ms with a 4px lift, and the command bar fades out the same way. The settings sheet slides 24px in from the right and back out before it closes. Pages and tabs fade in over 200ms. The pill behind the chosen tab or choice slides to the new one. Dashboard panels rise 6px into place one after another, 40ms apart. Chat messages rise into place as they arrive, and folded lists and details unroll downwards. Waiting marks grow in, the parts of the state bar change size smoothly, buttons sink to 97% while held, and the theme cross-fades. The logo's two fragments arrive one after the other on the first screen. Cato breathes and blinks only where it is shown large on its own, over 3.6 and 5 seconds, which is the brand's slow, soft movement rather than the short functional one. All of it switches off for people who ask for less motion, except colour fades on hover.
 - **Do** fade pages and tabs, never slide them. Use `backwards` for the first frame. A transform on the last frame can anchor fixed menus to the panel instead of the window.
 - **Do** give every icon-only control a name and a hit area of 32px, 44px on a phone.
-- **Do** show every agent with its Cato beside its name; the body says which program it runs on and the tuft which agent it is.
+- **Do** show every agent with its Cato beside its name; the body says which program it runs on and the tuft which workspace it belongs to.
 
 ### Don't:
 - **Don't** give a colour to tabs, headings or the open row, and don't use a state colour for anything but a state or a destructive action.
