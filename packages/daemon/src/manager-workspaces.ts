@@ -519,6 +519,7 @@ export class WorkspaceManager {
       );
     }
     this.vault.removePrefix(`agent/${id}/`);
+    this.exports.remove(id);
     fs.rmSync(path.join(this.catervasHome, "groups", path.basename(id)), { recursive: true, force: true });
     // The workspace's pictures are no longer listed once it is gone, so bytes left behind by a fault are never shown.
     this.files.removeGroup(id).catch((error: unknown) => console.error(`The pictures of workspace "${id}" could not be deleted: ${(error as Error).message}`));

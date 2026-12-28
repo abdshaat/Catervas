@@ -285,6 +285,13 @@ export class GitHub {
     const body = (await answer.json().catch(() => null)) as Record<string, unknown> | null;
     if (typeof body?.access_token === "string" && body.access_token.length > 0) {
       this.held.delete(accountId);
+      // The person removed the account, or signed in to it again, while GitHub answered. What they did last holds, and
+      // the sign-in that nobody asked for any more ends at GitHub.
+      const current = this.vault.get(`account/${accountId}/token`);
+      if (current !== token) {
+        void this.end([body.access_token, body.refresh_token].filter((value): value is string => typeof value === "string" && value !== ""));
+        return current ?? token;
+      }
       this.keep(accountId, body, app);
       return body.access_token;
     }

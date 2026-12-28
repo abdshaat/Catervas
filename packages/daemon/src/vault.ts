@@ -128,9 +128,14 @@ export class Vault implements Secrets {
     this.save();
   }
 
+  /** The names of the values that start with the prefix. */
+  names(prefix: string): string[] {
+    return Object.keys(this.values).filter((key) => key.startsWith(prefix));
+  }
+
   /** Remove every value whose key starts with the prefix. */
   removePrefix(prefix: string): void {
-    const found = Object.keys(this.values).filter((key) => key.startsWith(prefix));
+    const found = this.names(prefix);
     for (const key of found) delete this.values[key];
     // Each start asks this several times for each workspace, and most often there is nothing to remove.
     if (found.length > 0 || !fs.existsSync(this.file)) this.save();
