@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from "react";
 import { listNumbers, pageMarkdown, parseBlocks, type Block, type Inline } from "../markdownLogic";
-import { Icon } from "./parts";
+import { Copy, Icon } from "./parts";
 
 /** What an agent wrote, in the sizes of the phone app (mobile/src/MarkdownText.tsx). It makes no HTML from the text. */
 
@@ -67,9 +67,12 @@ function Part({ block }: { block: Block }) {
     }
     case "code":
       return (
-        <pre data-sideways tabIndex={0}>
-          <code>{block.text}</code>
-        </pre>
+        <div className="d-code">
+          <pre data-sideways tabIndex={0}>
+            <code>{block.text}</code>
+          </pre>
+          <Copy text={block.text} label="Copy the code" size={17} />
+        </div>
       );
     case "table":
       return (

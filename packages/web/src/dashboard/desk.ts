@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
-import type { ChatAnswer, StoredEvent } from "@catervas/core";
-import { RemoteError, type ComputerLink, type LinkState, type LiveMessage, type PhoneAgent, type PhoneArtifact, type PhoneGroup, type PhoneJob, type PhoneReading } from "@catervas/remote";
+import type { ChatAnswer, MessageHit, StoredEvent } from "@catervas/core";
+import { RemoteError, type ComputerLink, type LinkState, type LiveMessage, type PhoneAbout, type PhoneAgent, type PhoneArtifact, type PhoneCommands, type PhoneGroup, type PhoneJob, type PhonePiece, type PhoneReading, type PhoneStep } from "@catervas/remote";
 import { mergeEvents, type PhoneThread } from "../phoneWords";
+import { Sending, type BoxFile } from "./sending";
 
 /** What the person chose last: ids only, because nothing of a workspace may stay in the browser. */
 export interface Choices {
@@ -34,25 +35,50 @@ export interface DeskState {
   jobs: Record<string, PhoneJob[]>;
   /** The Catervas on the computer is from before browsers could do more than talk to agents. */
   older: boolean;
-  /** The person's words on their way to a thread, shown there at once. */
-  sending: { key: string; text: string; after: number } | null;
+  /** What the computer can do beyond the first version, by name, such as "files". */
+  can: readonly string[];
+  /** The commands of an agent or a thread, with its model and effort, by `chatKey`. A new thread has no session. */
+  commands: Record<string, PhoneCommands>;
+  /** The model and the effort that the person chose for the next new thread of an agent. */
+  wanted: Record<string, Wanted>;
+  /** The files in each message box, by its place. */
+  files: Record<string, BoxFile[]>;
+  /** The newest change of each thread that the person saw, by the thread's id. */
+  seen: Record<string, number>;
+  /** The person's words and files on their way to a thread, shown there at once. */
+  sending: { key: string; text: string; files: BoxFile[]; after: number } | null;
   choices: Choices;
   /** What did not work, for the person, until they close it. */
   problem: string | null;
 }
 
+/** What can be chosen for one thread. */
+export type Choice = "model" | "effort";
+export type Wanted = Partial<Record<Choice, string>>;
+
+/** A file of a thread, whole. */
+export interface OpenedFile {
+  name: string;
+  /** The kind of a picture that every browser shows, or null. */
+  picture: string | null;
+  bytes: Blob;
+}
+
 /** The part of the browser's storage that is used here. */
 export type Keep = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-type Link = Pick<ComputerLink, "call" | "follow" | "leave" | "wake" | "start" | "stop">;
+type Link = Pick<ComputerLink, "call" | "follow" | "leave" | "wake" | "start" | "stop"> & Partial<Pick<ComputerLink, "hello">>;
 type Receipt = { found: boolean; status?: number | null; thread?: string | null };
 /** The news of one thread: the thread as it is now, null when it is gone, or nothing from an older computer. */
 type ThreadNews = { agentId: string; sessionId: string; thread?: PhoneThread | null };
 
 const NO_CHOICES: Choices = { space: null, agents: {} };
-const EMPTY = { loaded: false, groups: [], agents: [], threads: {}, chats: {}, artifacts: {}, jobs: {}, older: false, sending: null, problem: null };
+const EMPTY = { loaded: false, groups: [], agents: [], threads: {}, chats: {}, artifacts: {}, jobs: {}, older: false, can: [], commands: {}, wanted: {}, files: {}, seen: {}, sending: null, problem: null };
 const NEW_CHAT: Chat = { events: [], more: false, before: null, loading: true, read: false };
 /** How many threads stay ready in memory, so that going back to one shows it at once. */
 const KEPT_CHATS = 8;
+const KEPT_FILES = 24;
+/** Under this name the browser keeps from when on a change of a thread is news. */
+const FIRST = "since";
 /** How long an agent may take to start. */
 const STARTS_MS = 30_000;
 /** How long after the news of a thread the whole list is read, one time for all news until then. */
@@ -62,6 +88,10 @@ const LISTS_AT_ONCE = 5;
 const AGAIN_MS = 5_000;
 /** The longest that the lists of threads wait for the thread on the screen. */
 const FIRST_MS = 5_000;
+/** Of how many threads the browser keeps when the person saw them. */
+const KEPT_SEEN = 300;
+/** The largest file that this page opens. */
+export const MOST_OPENED = 40 * 1024 * 1024;
 /** How often, and with which pause, the computer is asked again what became of an action. */
 const ASKS = 8;
 const ASK_AGAIN_MS = 1_500;
@@ -104,6 +134,10 @@ export class Desk {
   readonly drafts = new Map<string, string>();
   /** What the person began to answer, by the id of the questions. */
   readonly answers = new Map<string, ChatAnswer[]>();
+  /** The files of the message boxes. */
+  readonly files: Sending;
+  /** Files of threads that were opened, the newest last, so that a picture is read one time. */
+  private readonly openedFiles = new Map<string, Promise<OpenedFile>>();
   private closed = false;
   private resumed = false;
 
@@ -121,7 +155,15 @@ export class Desk {
       receipts: Keep;
     },
   ) {
-    this.state = { link: "connecting", ...EMPTY, choices: this.readChoices() };
+    this.state = { link: "connecting", ...EMPTY, choices: this.readChoices(), seen: this.readSeen() };
+    this.files = new Sending({
+      connected: () => this.connected(),
+      changed: (place, files) => {
+        const { [place]: _, ...others } = this.state.files;
+        this.set({ files: files.length > 0 ? { ...others, [place]: files } : others });
+      },
+      tell: (problem) => this.tell(problem),
+    });
   }
 
   readonly get = (): DeskState => this.state;
@@ -141,7 +183,7 @@ export class Desk {
       (state) => {
         if (this.link !== link) return;
         if (state === "removed") return this.forget();
-        this.set({ link: state });
+        this.set({ link: state, ...(state === "online" && { can: link?.hello?.can ?? [] }) });
         if (state === "online") void this.load();
       },
       (message) => {
@@ -170,6 +212,8 @@ export class Desk {
     this.kept.clear();
     this.drafts.clear();
     this.answers.clear();
+    this.files.clear();
+    this.openedFiles.clear();
     this.open = null;
     this.set({ link: "removed", ...EMPTY });
   }
@@ -211,6 +255,31 @@ export class Desk {
     this.choose({ space, agents: { ...this.state.choices.agents, [space]: agentId } });
   }
 
+  /** The first number is the newest change when this browser came first: what is older was never news to it. */
+  private readSeen(): Record<string, number> {
+    try {
+      const saved = JSON.parse(this.options.choices.getItem(`${this.choicesKey}/seen`) ?? "{}") as Record<string, unknown>;
+      return Object.fromEntries(Object.entries(saved ?? {}).filter((entry): entry is [string, number] => typeof entry[1] === "number"));
+    } catch {
+      return {};
+    }
+  }
+  private keepSeen(seen: Record<string, number>): void {
+    // The first entry is no thread, and it stays.
+    const { [FIRST]: first = 0, ...threads } = seen;
+    const kept = Object.entries(threads).sort((a, b) => b[1] - a[1]).slice(0, KEPT_SEEN);
+    this.set({ seen: { [FIRST]: first, ...Object.fromEntries(kept) } });
+    try {
+      this.options.choices.setItem(`${this.choicesKey}/seen`, JSON.stringify(this.state.seen));
+    } catch {
+      // As for the choices.
+    }
+  }
+  /** The person has this thread on the screen. */
+  see(sessionId: string, at: number): void {
+    if ((this.state.seen[sessionId] ?? 0) < at) this.keepSeen({ ...this.state.seen, [sessionId]: at });
+  }
+
   // What the computer has.
 
   private async load(): Promise<void> {
@@ -230,6 +299,7 @@ export class Desk {
       for (const group of Object.keys(this.state.artifacts)) void this.readArtifacts(group);
       for (const group of Object.keys(this.state.jobs)) void this.readJobs(group);
       await this.readAllThreads();
+      if (this.state.seen[FIRST] === undefined) this.keepSeen({ ...this.state.seen, [FIRST]: Math.max(0, ...Object.values(this.state.threads).flatMap((list) => list.map((each) => each.lastActiveAt))) });
       // A thread that was opened while the computer was away.
       await this.readOpen();
     } catch {
@@ -297,6 +367,82 @@ export class Desk {
     } catch (error) {
       return error instanceof RemoteError && error.status < 500 ? null : undefined;
     }
+  }
+
+  // What a thread holds, read when the person opens it.
+
+  private ask<T>(path: string): Promise<T> {
+    const { link } = this;
+    if (!link || this.state.link !== "online") return Promise.reject(new RemoteError(503, `${this.options.name()} is not connected now. Try again in a moment.`));
+    return link.call<T>("GET", path);
+  }
+  step(agentId: string, sessionId: string, seq: number): Promise<PhoneStep> {
+    return this.ask(`/api/agents/${agentId}/sessions/${sessionId}/steps/${seq}`);
+  }
+  about(agentId: string, sessionId: string): Promise<PhoneAbout> {
+    return this.ask(`/api/agents/${agentId}/sessions/${sessionId}/about`);
+  }
+  async search(groupId: string, words: string): Promise<MessageHit[]> {
+    return (await this.ask<{ found: MessageHit[] }>(`/api/groups/${groupId}/messages/search?words=${encodeURIComponent(words.slice(0, 200))}`)).found;
+  }
+
+  /** Read a whole file in its pieces. `path` is its address without the number of the piece. */
+  file(path: string, onPart?: (done: number) => void): Promise<OpenedFile> {
+    const known = this.openedFiles.get(path);
+    if (known) return known;
+    const reading = this.readFile(path, onPart);
+    this.openedFiles.set(path, reading);
+    for (const oldest of [...this.openedFiles.keys()].slice(0, Math.max(0, this.openedFiles.size - KEPT_FILES))) this.openedFiles.delete(oldest);
+    reading.catch(() => this.openedFiles.delete(path));
+    return reading;
+  }
+  private async readFile(path: string, onPart?: (done: number) => void): Promise<OpenedFile> {
+    const pieces: Uint8Array<ArrayBuffer>[] = [];
+    let have = 0;
+    for (;;) {
+      const piece = await this.ask<PhonePiece>(`${path}/${pieces.length}`);
+      if (piece.bytes > MOST_OPENED) throw new RemoteError(413, `This file is too large for this page. Open it on ${this.options.name()}.`);
+      const bytes = Uint8Array.from(atob(piece.data), (letter) => letter.charCodeAt(0));
+      pieces.push(bytes);
+      have += bytes.length;
+      onPart?.(piece.bytes === 0 ? 1 : have / piece.bytes);
+      if (have >= piece.bytes || bytes.length === 0) return { name: piece.name, picture: piece.picture, bytes: new Blob(pieces, { type: piece.picture ?? "application/octet-stream" }) };
+    }
+  }
+
+  // The commands, the model and the effort.
+
+  /** Read them again. A computer without them answers nothing, and the box then has no choice of a model. */
+  async readCommands(agentId: string, sessionId: string | null): Promise<PhoneCommands | null> {
+    if (!this.state.can.includes("choices")) return null;
+    const read = await this.ask<PhoneCommands>(`/api/agents/${agentId}/${sessionId ? `sessions/${sessionId}/` : ""}commands`).catch(() => null);
+    if (read) this.set({ commands: { ...this.state.commands, [chatKey(agentId, sessionId ?? "")]: read } });
+    return read ?? this.state.commands[chatKey(agentId, sessionId ?? "")] ?? null;
+  }
+  /** Choose for a thread, or with no session for the next new thread of the agent. True when it holds. */
+  async chooseOption(agentId: string, sessionId: string | null, what: Choice, value: string): Promise<boolean> {
+    if (sessionId === null) {
+      this.set({ wanted: { ...this.state.wanted, [agentId]: { ...this.state.wanted[agentId], [what]: value } } });
+      return true;
+    }
+    const now = await this.attempt((link) => link.call<PhoneCommands>("PUT", `/api/agents/${agentId}/sessions/${sessionId}/choice`, { what, value }));
+    if (now) this.set({ commands: { ...this.state.commands, [chatKey(agentId, sessionId)]: now } });
+    return now !== null;
+  }
+  /** Give a thread that was just made what the person chose for it. */
+  async applyWanted(agentId: string, sessionId: string): Promise<boolean> {
+    const wanted = this.state.wanted[agentId] ?? {};
+    // The model first, because each has efforts of its own.
+    for (const what of ["model", "effort"] as const) {
+      const value = wanted[what];
+      // Another model can have other efforts, and then the thread keeps the one that its model begins with.
+      const offered = this.state.commands[chatKey(agentId, sessionId)] ?? (value === undefined ? null : await this.readCommands(agentId, sessionId));
+      if (what === "effort" && !offered?.effort?.choices.some((each) => each.value === value)) continue;
+      if (value !== undefined && !(await this.chooseOption(agentId, sessionId, what, value))) return false;
+    }
+    const { [agentId]: _, ...others } = this.state.wanted;
+    this.set({ wanted: others });
+    return true;
   }
 
   private async readThreads(groupId: string): Promise<void> {
@@ -590,24 +736,36 @@ export class Desk {
   }
 
   /** The same words sent again after they did not arrive are the same message, which the computer takes once. */
-  private unsent: { key: string; text: string; once: string } | null = null;
+  private unsent: { key: string; words: string; once: string } | null = null;
 
-  /** Send a message. True when the computer took it, so that the words stay in the box otherwise. */
-  async send(agentId: string, sessionId: string, text: string, steer = false): Promise<boolean> {
+  /**
+   * Send a message with the files of a message box. True when the computer took it. Otherwise the files go back to their
+   * box, and the caller puts the words back.
+   */
+  async send(agentId: string, sessionId: string, text: string, steer = false, place?: string): Promise<boolean> {
     const key = chatKey(agentId, sessionId);
-    const once = this.unsent?.key === key && this.unsent.text === text ? this.unsent.once : crypto.randomUUID();
+    const files = place === undefined ? null : this.files.take(place);
+    const body = { text, ...(files && files.ids.length > 0 && { uploads: files.ids }) };
+    const words = JSON.stringify(body);
+    const once = this.unsent?.key === key && this.unsent.words === words ? this.unsent.once : crypto.randomUUID();
     this.unsent = null;
-    this.set({ sending: { key, text, after: this.state.chats[key]?.events.at(-1)?.seq ?? 0 } });
+    let missing = false;
+    this.set({ sending: { key, text, files: files?.files ?? [], after: this.state.chats[key]?.events.at(-1)?.seq ?? 0 } });
     const sent = await this.attempt(async (link) => {
       try {
-        return await this.post(link, `/api/agents/${agentId}/sessions/${sessionId}/${steer ? "steer" : "prompt"}`, { text }, once);
+        return await this.post(link, `/api/agents/${agentId}/sessions/${sessionId}/${steer ? "steer" : "prompt"}`, body, once);
       } catch (error) {
-        if (error instanceof NotArrived) this.unsent = { key, text, once };
+        if (error instanceof NotArrived) this.unsent = { key, words, once };
+        // The computer let go of the files, as it does after a day.
+        missing = error instanceof RemoteError && error.status === 400;
         throw error;
       }
     });
     if (sent !== null) this.arrived(key);
-    else if (this.state.sending?.key === key) this.set({ sending: null });
+    else {
+      if (this.state.sending?.key === key) this.set({ sending: null });
+      files?.back(missing);
+    }
     return sent !== null;
   }
 
@@ -655,6 +813,12 @@ export class Desk {
     await this.attempt((link) => link.call("PUT", `/api/jobs/${id}/switch`, { on }));
     await this.readJobs(group);
   }
+}
+
+/** Whether something happened in a thread since the person saw it. A thread that works tells that by itself. */
+export function isNews(thread: PhoneThread, seen: Record<string, number>): boolean {
+  if (thread.state.settled || thread.state.reason === "working" || seen[FIRST] === undefined) return false;
+  return thread.lastActiveAt > Math.max(seen[FIRST], seen[thread.sessionId] ?? 0);
 }
 
 /** Remove what a browser kept of the choices: of every session, or of all but the one that is signed in now. */

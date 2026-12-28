@@ -4,7 +4,7 @@ import { RECENT, recentThreads, threadsOfAgent, type Space } from "../phonePlace
 import type { SymbolName } from "../phoneSymbols";
 import { agentState, threadState, type PhoneThread, type Tone } from "../phoneWords";
 import { useAgentsOf, useDeskOf, useShared, useSpaces } from "./context";
-import { useDesk } from "./desk";
+import { isNews, useDesk } from "./desk";
 import { useMenu } from "./menu";
 import { AgentCato, Count, Dot, Icon, IconButton, Spinner, Tile } from "./parts";
 import { hideSide, open, usePlace, type Route } from "./route";
@@ -22,7 +22,7 @@ export const Sidebar = memo(function Sidebar() {
   const link = useDesk(desk, (state) => state.link);
   const threads = useDesk(desk, (state) => state.threads[space?.id ?? ""]) ?? NONE;
   const count = waiting[space?.id ?? ""] ?? 0;
-  const line = (icon: SymbolName, words: string, at: "waiting" | "settled" | "artifacts" | "schedule", end?: ReactNode) => (
+  const line = (icon: SymbolName, words: string, at: "search" | "waiting" | "settled" | "artifacts" | "schedule", end?: ReactNode) => (
     <button type="button" className="d-line" aria-current={route.at === at ? "page" : undefined} onClick={() => open({ at })}>
       <Icon name={icon} />
       <span>{words}</span>
@@ -38,6 +38,7 @@ export const Sidebar = memo(function Sidebar() {
       <nav className="d-side-list" aria-label={space?.name ?? "Workspace"}>
         {space && (
           <>
+            {line("search", "Search", "search")}
             {line("clock", "Waiting on you", "waiting", count > 0 && <Count>{count}</Count>)}
             {line("ok", "Settled", "settled")}
             {line("copies", "Artifacts", "artifacts")}
@@ -106,6 +107,7 @@ const LOUD: Tone[] = ["waiting", "working", "merge"];
 function Agent({ agent, threads, route }: { agent: PhoneAgent; threads: PhoneThread[]; route: Route }) {
   const desk = useDeskOf();
   const online = useDesk(desk, (state) => state.link === "online");
+  const seen = useDesk(desk, (each) => each.seen);
   const state = agentState(agent);
   const all = () => open({ at: "agent", agent: agent.id });
   return (
@@ -122,7 +124,7 @@ function Agent({ agent, threads, route }: { agent: PhoneAgent; threads: PhoneThr
         return (
           <button key={thread.sessionId} type="button" className="d-line d-thread-line" aria-label={loud ? `${title}, ${words}` : title} aria-current={route.at === "thread" && route.session === thread.sessionId ? "page" : undefined} onClick={() => open({ at: "thread", agent: thread.agentId, session: thread.sessionId })}>
             <span>{title}</span>
-            {loud && <Dot tone={tone} />}
+            {loud ? <Dot tone={tone} /> : isNews(thread, seen) && <span className="d-news" role="img" aria-label="Something new" />}
           </button>
         );
       })}

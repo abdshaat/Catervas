@@ -230,6 +230,12 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/agents/:id/commands": at("agent", "converse"),
   "GET /api/agents/:id/sessions/:session/commands": at("agent", "converse"),
   "PUT /api/agents/:id/sessions/:session/choice": at("agent", "manage-agents"),
+  // Files, steps and what a thread came to, in the pieces that a phone can take (phones/phone-reading.ts).
+  "PUT /api/agents/:id/uploads/:upload": at("agent", "converse"),
+  "GET /api/agents/:id/sessions/:session/sent/:event/:index/:piece": at("agent", "converse"),
+  "GET /api/groups/:id/given/:file/:piece": at("group", "write"),
+  "GET /api/agents/:id/sessions/:session/steps/:event": at("agent", "converse"),
+  "GET /api/agents/:id/sessions/:session/about": at("agent", "converse"),
   // The same sign-ins in the few steps that a phone may take (phones/phone-setup.ts).
   "GET /api/agents/:id/plan": at("agent", "manage-agents"),
   "POST /api/agents/:id/plan/sign-in": at("agent", "manage-agents"),

@@ -2,7 +2,8 @@
  * What a paired phone may ask of this computer. Everything that is not named here is refused, so a new route of
  * Catervas is closed to phones until somebody adds it on purpose. A phone makes a workspace and signs an agent in to its
  * plan (owner, 22 December 2026). It reads the names of an agent's commands and
- * chooses the model and the effort of one thread (24 December 2026), never the agent's mode. Nothing here gives out or takes a key,
+ * chooses the model and the effort of one thread (24 December 2026), never the agent's mode. It sends files with a message
+ * and reads what a thread holds: its files, and one step at a time (27 December 2026). Nothing here gives out or takes a key,
  * or reaches a setting, an export, a deletion or a command line. phone-routes.test.ts pins the list.
  */
 export const PHONE_ROUTES: readonly string[] = [
@@ -25,6 +26,13 @@ export const PHONE_ROUTES: readonly string[] = [
   "GET /api/agents/:id/commands",
   "GET /api/agents/:id/sessions/:session/commands",
   "PUT /api/agents/:id/sessions/:session/choice",
+  // Files, steps and what a thread came to, in the pieces of phone-reading.ts.
+  "PUT /api/agents/:id/uploads/:upload",
+  "GET /api/agents/:id/sessions/:session/sent/:event/:index/:piece",
+  "GET /api/groups/:id/given/:file/:piece",
+  "GET /api/agents/:id/sessions/:session/steps/:event",
+  "GET /api/agents/:id/sessions/:session/about",
+  "GET /api/groups/:id/messages/search",
   // A new workspace with its agent, and the programs that an agent can run on.
   "GET /api/harnesses",
   "POST /api/new-workspace",
@@ -46,8 +54,8 @@ const ID = "[A-Za-z0-9][A-Za-z0-9_-]{0,99}";
 
 const PATTERNS = PHONE_ROUTES.map((route) => {
   const [method, path] = route.split(" ") as [string, string];
-  // Only the history takes something after the path: the number of the event to read back from.
-  const query = path.endsWith("/history") ? "(?:\\?before=\\d{1,15})?" : "";
+  // Only two take something after the path: the number of the event to read back from, and the words to look for.
+  const query = path.endsWith("/history") ? "(?:\\?before=\\d{1,15})?" : path.endsWith("/messages/search") ? "\\?words=[A-Za-z0-9_.!~*'()%-]{1,1200}" : "";
   return { route, method, pattern: new RegExp(`^${path.replace(/:[a-z]+/g, ID)}${query}$`) };
 });
 
@@ -59,8 +67,10 @@ export function phoneRoute(method: string, path: string): string | null {
 /**
  * What a signed-in browser may ask of this computer. This list is apart from the one of phones, so that a new route for
  * phones grants no browser anything. A browser talks to agents, so it also settles their threads, reads what the
- * workspace made, and switches and starts its jobs. An agent that a browser writes to can do all of that. A browser
- * never reaches a sign-in, the model or the effort of a thread, a new workspace, a setting or a key.
+ * workspace made, and switches and starts its jobs. An agent that a browser writes to can do all of that. Since 27
+ * December 2026 it also sends files, chooses the model and the effort of one thread, and reads the files and single
+ * steps of a thread when the person opens them. A browser never reaches a sign-in, the mode of an agent, a new
+ * workspace, a setting or a key.
  */
 const BROWSER = new Set([
   "GET /api/groups",
@@ -81,6 +91,15 @@ const BROWSER = new Set([
   "GET /api/groups/:id/jobs",
   "PUT /api/jobs/:id/switch",
   "POST /api/jobs/:id/run",
+  "GET /api/agents/:id/commands",
+  "GET /api/agents/:id/sessions/:session/commands",
+  "PUT /api/agents/:id/sessions/:session/choice",
+  "PUT /api/agents/:id/uploads/:upload",
+  "GET /api/agents/:id/sessions/:session/sent/:event/:index/:piece",
+  "GET /api/groups/:id/given/:file/:piece",
+  "GET /api/agents/:id/sessions/:session/steps/:event",
+  "GET /api/agents/:id/sessions/:session/about",
+  "GET /api/groups/:id/messages/search",
 ]);
 
 export function dashboardRoute(method: string, path: string): string | null {
@@ -89,13 +108,19 @@ export function dashboardRoute(method: string, path: string): string | null {
   return route && BROWSER.has(route) ? route : null;
 }
 
-/** A browser never gets local attachment, model or session overrides. */
+/** Only what each call of the dashboard holds. The routes check the values. */
 export function dashboardBody(route: string, body: unknown): boolean {
   if (route.startsWith("GET ")) return body === undefined;
   const only = (field: string, value: unknown): value is Record<string, unknown> =>
     !!value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 1 && Object.hasOwn(value, field);
-  if (route.endsWith("/prompt") || route.endsWith("/steer"))
-    return only("text", body) && typeof body.text === "string" && body.text.trim().length > 0;
+  const fields = (...names: string[]) => !!body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).every((field) => names.includes(field));
+  if (route.endsWith("/prompt") || route.endsWith("/steer")) {
+    if (!fields("text", "uploads")) return false;
+    const { text, uploads = [] } = body as { text?: unknown; uploads?: unknown };
+    return typeof text === "string" && Array.isArray(uploads) && uploads.every((id) => typeof id === "string") && (text.trim() !== "" || uploads.length > 0);
+  }
+  if (route.endsWith("/:upload")) return fields("name", "size", "at", "data");
+  if (route.endsWith("/choice")) return fields("what", "value");
   if (route.endsWith("/switch")) return only("on", body) && typeof body.on === "boolean";
   if (route.endsWith("/:permission")) return only("optionId", body) && typeof body.optionId === "string";
   if (route.endsWith("/:question")) {

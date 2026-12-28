@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { StoredEvent } from "@catervas/core";
+import type { MessageHit, StoredEvent } from "@catervas/core";
 import type { AgentView, GroupView } from "../manager.js";
 import type { PhonesOptions } from "./phones.js";
 import type { SessionHost } from "./phone-session.js";
@@ -67,8 +67,12 @@ export function dashboardCalls(scope: Access, device: string, local: Call) {
     if (id && !reaches(kind!, id)) return refused;
     const result = await local(method, path, body);
     if (result.status >= 300) {
+      const said = (result.body as { error?: unknown } | null)?.error;
       const error =
-        result.status === 404
+        // About the person's own file, choice or message, such as that a file is too large. These name nothing of this computer.
+        typeof said === "string" && ((result.status < 500 && /\/(uploads\/[^/]+|choice)$/.test(path)) || (result.status === 400 && /\/(prompt|steer)$/.test(path)))
+          ? said
+          : result.status === 404
           ? "This thread or action no longer exists. Open the thread again."
           : result.status === 409
             ? "The agent changed state. Check the latest reply before you try again."
@@ -83,6 +87,9 @@ export function dashboardCalls(scope: Access, device: string, local: Call) {
     if (path.endsWith("/threads")) {
       // `phoneAnswer` makes each thread as short as a phone's.
       return { ...result, body: { threads: (result.body as { threads: Thread[] }).threads.filter((t) => scope.agent(t.agentId)) } };
+    }
+    if (path.includes("/messages/search")) {
+      return { ...result, body: { found: (result.body as { found: MessageHit[] }).found.filter((hit) => scope.agent(hit.agentId)) } };
     }
     if (method === "GET" && path.includes("/history")) {
       const { events, more } = result.body as { events: StoredEvent[]; more: boolean };

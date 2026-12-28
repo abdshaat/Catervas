@@ -1,7 +1,7 @@
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
-import { listMark, requestIsOpen } from "@catervas/core";
+import { listMark, readAttachmentNote, requestIsOpen, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
 import { ChatMessageReader, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -101,7 +101,7 @@ import {
 import type { AgentTerminal, AgentUsage, RunResult, RuntimeDriver } from "@catervas/runtimes";
 import { CatervasError, TooLittleMemory } from "./errors.js";
 import { ActivityNotes } from "./activity-notes.js";
-import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop } from "./attachments.js";
+import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop, type AttachmentFile } from "./attachments.js";
 import { People } from "./people.js";
 import { Rights } from "./access.js";
 import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
@@ -1352,6 +1352,32 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const { spec } = this.record(agentId);
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
     return readProjectFile(this.projectFolder(spec), file);
+  }
+
+  /** A file that the person sent with one message of a thread, by the number of the message and its place in it. */
+  async sentFile(agentId: string, sessionId: string, seq: number, index: number): Promise<ReadFile> {
+    const event = this.store.messageEvents(agentId, sessionId, seq - 1, seq + 1, 1)[0]?.event;
+    const file = event?.type === "message.delta" && event.role === "user" ? readAttachmentNote(withoutWorkspaceNote(event.text).body).files[index] : undefined;
+    if (!file) throw new CatervasError(404, "There is no such file in this thread.");
+    return this.projectFile(agentId, sessionId, file.path);
+  }
+
+  /** What the person asked for in one thread, in the order of asking. */
+  requestsOf(agentId: string, sessionId: string): ThreadRequest[] {
+    return this.store.threadRequests(agentId, sessionId);
+  }
+
+  /** What went into one step of a thread and what came out of it, as the step is now. */
+  step(agentId: string, sessionId: string, seq: number): { input?: unknown; output?: unknown } {
+    const call = this.store.messageEvents(agentId, sessionId, seq - 1, seq + 1, 1)[0]?.event;
+    if (call?.type !== "tool.call") throw new CatervasError(404, "There is no such step in this thread.");
+    const step: { input?: unknown; output?: unknown } = { input: call.input };
+    for (const { event } of this.store.stepUpdates(agentId, sessionId, seq, call.id)) {
+      if (event.type !== "tool.update") continue;
+      if (event.input !== undefined) step.input = event.input;
+      if (event.output !== undefined) step.output = event.output;
+    }
+    return step;
   }
 
   /** The agent's project folder, and where the agent itself sees it. */
@@ -6045,6 +6071,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return work;
   }
 
+  /** The message with its files, which are saved in the agent's project folder. It says where they are. */
+  private async withFiles(spec: AgentSpec, text: string, files: AttachmentFile[]): Promise<string> {
+    if (files.length === 0) return text;
+    const saved = await this.attachments.save(spec.id, files);
+    const seen = this.runtime(spec).view(spec).workspace;
+    // An agent in a workspace gives a changed file back with give_file; one in none has no such tool.
+    return `${text.trim()}${text.trim() === "" ? "" : "\n\n"}${attachmentNote(saved, seen, Boolean(spec.group))}`;
+  }
+
   private async deliverNow(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = [], automatic?: AutomaticMessage, keepsQuestions = false): Promise<void> {
     await this.takeBetterModelSource(agentId);
     await this.goingToRest.get(`${agentId}/${sessionId}`);
@@ -6056,16 +6091,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.live.get(agentId)?.busy.has(sessionId)) {
       throw new CatervasError(STILL_WORKING_STATUS, `${record.spec.name} still works on the last message of this thread.`);
     }
-    let sent = text;
-    // Files the person attached are saved in the agent's project folder, and the message says where they are.
     const files = this.uploads.claim(agentId, uploads);
-    if (files.length > 0) {
-      const saved = await this.attachments.save(agentId, files);
-      const seen = this.runtime(record.spec).view(record.spec).workspace;
-      // An agent in a workspace gives a changed file back with give_file; one in none has no such tool.
-      sent = `${text.trim()}${text.trim() === "" ? "" : "\n\n"}${attachmentNote(saved, seen, Boolean(record.spec.group))}`;
-    }
-    const typed = sent;
+    const typed = await this.withFiles(record.spec, text, files);
+    let sent = typed;
     // A command to the agent's program goes as it was typed: with a line above it, the program reads it as words.
     const command = isCommandText(text);
     const first = !this.store.hasUserMessage(agentId, sessionId);
@@ -6130,24 +6158,25 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * still waits for its end. When the turn ended on the way, the message is sent as an ordinary one, and the answer
    * says "sent". A harness that cannot steer is refused, and the dashboard keeps the message waiting instead.
    */
-  async steer(agentId: string, sessionId: string, text: string, author?: { personId: string }): Promise<"steered" | "sent"> {
+  async steer(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = []): Promise<"steered" | "sent"> {
     const record = this.record(agentId);
     const stored = this.store.getSession(agentId, sessionId);
     if (!stored) throw new CatervasError(404, "There is no conversation with that id.");
     const live = this.liveState(agentId);
     if (record.state !== "running" || stored.epoch !== record.epoch || !live.busy.has(sessionId)) {
       // Nothing is going in it, so the message starts the next reply as any message does.
-      await this.prompt(agentId, sessionId, text, author);
+      await this.prompt(agentId, sessionId, text, author, uploads);
       return "sent";
     }
     if (!live.canSteer) {
       throw new CatervasError(409, `${record.spec.name}'s agent program cannot read a message in the middle of its work. The message waits until it has finished.`);
     }
-    if (text.trim() === "") throw new CatervasError(400, "Write a message to send.");
-    let sent = text;
+    if (text.trim() === "" && uploads.length === 0) throw new CatervasError(400, "Write a message to send.");
+    const typed = await this.withFiles(record.spec, text, this.uploads.claim(agentId, uploads));
+    let sent = typed;
     const shared = author ? this.sharedWith(record, author.personId) : null;
     if (author && shared) {
-      if (!isCommandText(text)) sent = personLine(shared.name, shared.role) + text;
+      if (!isCommandText(text)) sent = personLine(shared.name, shared.role) + typed;
       this.append(agentId, sessionId, { type: "message.author", personId: author.personId, name: shared.name });
     }
     await this.checkModel(record, stored);
@@ -6161,11 +6190,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     if (answer?.outcome === "injected") {
       this.limitResumes.clear(sessionId);
+      this.uploads.forget(uploads);
       return "steered";
     }
     if (answer?.outcome === "idle") {
       // The turn ended while the message was on its way, so nothing was sent: it starts the next reply instead.
-      await this.prompt(agentId, sessionId, text, author);
+      await this.prompt(agentId, sessionId, text, author, uploads);
       return "sent";
     }
     // "unsupported", or a runner from before steering, which answers nothing for a request it does not know.

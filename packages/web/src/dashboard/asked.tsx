@@ -1,11 +1,14 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { plainPageNames } from "../markdownLogic";
 import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords } from "../phoneWords";
 import { useDeskOf, useShared } from "./context";
 import { useDesk } from "./desk";
+import type { FileChange } from "../fileChangesLogic";
+import { Changes, GivenParts } from "./look";
 import { Button, Dot } from "./parts";
+import { askedGiven, readStep } from "./reading";
 import { Text } from "./text";
 
 /** The card of something that waits on the person, with the thread it belongs to at its top where that is not on the screen. */
@@ -25,14 +28,39 @@ const Asks = ({ children }: { children: string }) => (
   </p>
 );
 
+/** How long a card is there before it takes an answer. */
+const RESTS_MS = 500;
+
 type OnSaid = (words: string, no: boolean) => void;
 
 /** An action that waits for the person's yes. The agent's program gives the answers and their words. */
-export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentId: string; permission: PhonePermission; /** The agent's plan, where this approval is about one and its thread is on the screen. */ plan?: string | null; onOpen?: () => void; onSaid?: OnSaid }) {
+export function Approval({ agentId, permission, plan, step, onOpen, onSaid }: { agentId: string; permission: PhonePermission; /** The number of the step that it is about, in the thread on the screen. */ step?: number | null; /** The agent's plan, where this approval is about one and its thread is on the screen. */ plan?: string | null; onOpen?: () => void; onSaid?: OnSaid }) {
   const { desk, computer } = useShared();
   const online = useDesk(desk, (state) => state.link === "online");
+  const can = useDesk(desk, (state) => state.can.includes("steps"));
   const [busy, setBusy] = useState<string | null>(null);
+  const given = useMemo(() => askedGiven(permission), [permission.input, permission.inputCut]);
+  const told = given !== null && (given.command !== null || given.changes.length > 0);
+  // The program tells some changes with the step only, and not with its question.
+  const [changes, setChanges] = useState<FileChange[]>([]);
+  const session = permission.sessionId;
+  useEffect(() => {
+    if (told || !can || !online || !session || step === undefined || step === null) return;
+    let here = true;
+    desk.step(agentId, session, step).then(
+      (read) => here && setChanges(readStep(read).changes),
+      () => undefined,
+    );
+    return () => void (here = false);
+  }, [desk, told, can, online, agentId, session, step]);
+  // A card can come up under a finger that goes to something else, so its answers wait for a moment.
+  const [rests, setRests] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setRests(true), RESTS_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const choose = async (option: PhonePermission["options"][number]) => {
+    if (!rests) return;
     setBusy(option.id);
     if (await desk.approve(agentId, permission.id, option.id)) onSaid?.(`${saidWords(option.kind)}: ${permission.tool}`, option.kind.startsWith("reject"));
     setBusy(null);
@@ -61,10 +89,27 @@ export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentI
     <>
       <Asks>Asks for your approval</Asks>
       {/* Never shortened: the person must see all of what they allow. */}
-      <div className="d-command">
-        <p>{permission.tool}</p>
-        {permission.input !== undefined && <pre>{permission.input}</pre>}
-      </div>
+      {given && told ? (
+        <div className="d-asked">
+          {given.command !== permission.tool && given.changes.length === 0 && <p>{permission.tool}</p>}
+          <GivenParts given={given} />
+        </div>
+      ) : changes.length === 1 && permission.input === undefined && permission.tool.endsWith(changes[0]!.path) ? null : (
+        <div className="d-command">
+          <p>{permission.tool}</p>
+          {permission.input !== undefined && <pre>{permission.input}</pre>}
+        </div>
+      )}
+      {changes.length > 0 && (
+        <div className="d-asked">
+          <Changes changes={changes} />
+        </div>
+      )}
+      {!told && permission.toolKind === "edit" && onOpen && (
+        <Button kind="quiet" className="d-see" onClick={onOpen}>
+          See the change in the thread
+        </Button>
+      )}
       {permission.inputCut && <p className="d-ask-words">This is only the start. Read the rest on {computer} to say yes there. You can say no here.</p>}
       {plan ? <Text text={plan} /> : null}
       {options.length === 0 && <p className="d-ask-words">Answer this on {computer}.</p>}

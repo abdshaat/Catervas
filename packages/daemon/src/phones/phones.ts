@@ -6,6 +6,7 @@ import type { AccountPhone, AccountView, CatervasAccount } from "../catervas-acc
 import { CatervasError } from "../errors.js";
 import type { Secrets } from "../vault.js";
 import { PhoneBook, type PairedPhone } from "./phone-book.js";
+import { PHONE_CAN } from "./phone-reading.js";
 import { PhoneSession, type LiveStream } from "./phone-session.js";
 import { RelayLink, type LinkTimes } from "./relay-link.js";
 
@@ -459,7 +460,7 @@ export class Phones extends EventEmitter<{ device: [DeviceNews] }> {
       kind,
       {
         identity: this.book.identity(computer),
-        about: () => ({ computer: this.options.computerName(), version: this.options.version() }),
+        about: () => ({ computer: this.options.computerName(), version: this.options.version(), can: [...PHONE_CAN] }),
         pairingSecret: () => (this.pairing && this.pairing.until > this.now() ? pairingKeyOf(this.pairing.secret) : null),
         pair: (ask, key) => this.pair(computer, ask, key),
         findPhone: (key) => this.findPhone(computer, key),

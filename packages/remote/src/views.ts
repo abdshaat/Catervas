@@ -53,6 +53,29 @@ export interface PhoneCommands {
   effort: PhoneChoice | null;
 }
 
+/** One piece of a file that a phone reads. The phone asks for the next one until it has `bytes`. */
+export interface PhonePiece {
+  name: string;
+  /** The kind of a picture that every browser shows, such as "image/png", or null for any other file. */
+  picture: string | null;
+  /** The size of the whole file. */
+  bytes: number;
+  /** The bytes of this piece as base64. */
+  data: string;
+}
+
+/** What went into a step of an agent and what came out of it, as its program gave them. */
+export interface PhoneStep {
+  input?: unknown;
+  output?: unknown;
+}
+
+/** What a thread came to: what the person asked for in it, and what the agent made. */
+export interface PhoneAbout {
+  requests: { id: string; words: string; state: "open" | "merge" | "settled" | "closed"; result: string | null; pullRequests: { url: string; repo: string; number: number; state: string; title: string | null }[] }[];
+  made: ({ kind: "item"; id: string; name: string } | { kind: "file"; groupId: string; id: string; name: string; bytes: number } | { kind: "outside"; name: string; url: string })[];
+}
+
 /** An agent's sign-in to its Claude or ChatGPT plan, as a phone shows it (`phones/phone-setup.ts` of the daemon). */
 export interface PhonePlan {
   /** The plan that the agent's program uses, or null when it signs in on the computer only. */

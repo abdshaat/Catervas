@@ -1,156 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { PhoneAgent, PhoneJob, PhonePage, PhoneSheet } from "@catervas/remote";
-import { artifactTree, byDay, greeting, settledAt, threadsOfAgent } from "../phonePlaces";
-import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, threadState, waitingOf, whenWords, type PhoneThread, type Tone } from "../phoneWords";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { PhoneJob, PhonePage, PhoneSheet } from "@catervas/remote";
+import { artifactTree, byDay, settledAt, threadsOfAgent } from "../phonePlaces";
+import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, waitingOf, whenWords, type PhoneThread, type Tone } from "../phoneWords";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "../theme";
-import { LogoMark } from "../ui";
 import { Approval, AskCard, Questions } from "./asked";
-import { useAgentsOf, useAway, useDeskOf, useShared, useSpaces } from "./context";
+import { useAway, useDeskOf, useShared, useSpaces } from "./context";
 import { useDesk } from "./desk";
-import { Away, Bar, Connection, fits, giveBack, MessageBox, PlaceOf, Problem, useDraft } from "./frame";
+import { fits, MessageBox } from "./composer";
+import { Away, Bar, Connection, PlaceOf, Problem } from "./frame";
+import { useNewThread } from "./home";
 import { useMenu } from "./menu";
-import { AgentCato, Button, Calm, Count, Done, Dot, Heading, Icon, IconButton, keepsKeyboard, Row, Spinner, StateMark, Switch, Tile } from "./parts";
-import { open, push } from "./route";
+import { AgentCato, Button, Calm, Count, Done, Dot, Heading, Icon, IconButton, Row, Spinner, StateMark, Switch, Tile } from "./parts";
+import { push } from "./route";
 import { momentWords } from "./say";
-import { Mine } from "./thread";
+import { Leaving } from "./thread";
+import { Search, ThreadRow } from "./rows";
 import { pageText, Text } from "./text";
-
-/**
- * A new thread from its first message. The words stand on the page while the thread is made. When something on the way
- * does not work, they come back to the box, and the next try uses the thread that is there, so that none stays empty.
- */
-function useNewThread(agent: PhoneAgent | null, place: string) {
-  const desk = useDeskOf();
-  const [text, setText] = useDraft(place);
-  const [sent, setSent] = useState<string | null>(null);
-  const made = useRef<{ agent: string; session: string } | null>(null);
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => void (here.current = false);
-  }, []);
-  const send = async () => {
-    const words = text.trim();
-    if (sent !== null || !agent || words === "") return;
-    setSent(words);
-    setText("");
-    if (made.current?.agent !== agent.id) {
-      const session = await desk.newThread(agent.id);
-      made.current = session ? { agent: agent.id, session } : null;
-    }
-    const session = made.current?.session;
-    if (session && (await desk.send(agent.id, session, words))) {
-      made.current = null;
-      // A person who went to another place meanwhile stays there.
-      if (here.current) open({ at: "thread", agent: agent.id, session });
-      return;
-    }
-    const back = giveBack(desk, place, words);
-    if (here.current) {
-      setText(back);
-      setSent(null);
-    }
-  };
-  return { text, setText, sent, send: () => void send() };
-}
-
-/** The first screen: a new thread in the workspace on the screen (mobile/app/index.tsx). */
-export function NewThread() {
-  const { desk, computer } = useShared();
-  const away = useAway();
-  const online = useDesk(desk, (state) => state.link === "online");
-  const loaded = useDesk(desk, (state) => state.loaded);
-  const { space, waiting } = useSpaces();
-  const { chosen } = useAgentsOf(space);
-  const { text, setText, sent, send } = useNewThread(chosen, "new");
-  const count = waiting[space?.id ?? ""] ?? 0;
-  return (
-    <>
-      <Bar bare below={away ? undefined : <Connection />} />
-      <Problem />
-      {sent !== null ? (
-        <div className="d-leaving">
-          <Mine text={sent} />
-          <p role="status" className="d-works">
-            <Dot tone="working" />
-            {!online ? `Waiting for ${computer}` : chosen && agentState(chosen).tone === "ready" ? `${chosen.name} reads this` : `${chosen?.name ?? "The agent"} starts`}
-          </p>
-        </div>
-      ) : (
-        <div className="d-scroll d-first">
-          {away ? (
-            <Away />
-          ) : (
-            <div key={space?.id ?? "none"} className="d-hello">
-              <LogoMark size={52} />
-              <h1>{greeting(space?.name ?? null)}</h1>
-              {count > 0 && (
-                <button type="button" className="d-waits" onClick={() => open({ at: "waiting" })}>
-                  <Dot tone="waiting" />
-                  {count === 1 ? "1 thing waits on you" : `${count} things wait on you`}
-                  <Icon name="next" size={16} />
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-      {chosen ? (
-        <MessageBox tall label="Message for a new thread" placeholder={fits(chosen.name) ? `Ask ${chosen.name}…` : "Write a message…"} text={text} onText={setText} onSend={send} sending={sent !== null} disabled={!online} below={<AgentChoice />} />
-      ) : (
-        loaded && <p className="d-no-agent">{space ? `${space.name} has no agent yet. Make one in Catervas on ${computer}.` : `${computer} has no workspace yet. Make one in Catervas there.`}</p>
-      )}
-    </>
-  );
-}
-
-/** Under the message box: the agent it writes to, from the agents of this workspace only. */
-function AgentChoice() {
-  const desk = useDeskOf();
-  const { space } = useSpaces();
-  const { members, chosen } = useAgentsOf(space);
-  const { menu, opened, openMenu } = useMenu();
-  if (!space || !chosen) return null;
-  const only = members.length === 1;
-  return (
-    <div className="d-choice-of-agent">
-      <button
-        type="button"
-        aria-label={only ? `Agent: ${chosen.name}` : `Agent: ${chosen.name}. Change it`}
-        aria-haspopup={only ? undefined : "menu"}
-        aria-expanded={only ? undefined : opened}
-        disabled={only}
-        {...keepsKeyboard}
-        onClick={(event) =>
-          openMenu(
-            event.currentTarget,
-            `Agents of ${space.name}`,
-            members.map((agent) => ({ key: agent.id, title: agent.name, detail: agentState(agent).words, mark: <AgentCato id={agent.id} size={28} />, chosen: agent.id === chosen.id, onPress: () => desk.chooseAgent(space.id, agent.id) })),
-          )
-        }
-      >
-        <AgentCato id={chosen.id} size={24} />
-        <span>{chosen.name}</span>
-        {!only && <Icon name="down" size={17} />}
-      </button>
-      {menu}
-    </div>
-  );
-}
-
-/** A thread in a list. It opens the thread, whose Back leads to the list again. */
-function ThreadRow({ thread, agent, detail, quiet, at = thread.lastActiveAt }: { thread: PhoneThread; /** Whether the row names the agent, where the list holds more than one. */ agent?: boolean; detail?: ReactNode; /** Leaves out the state, where the heading says it. */ quiet?: boolean; /** The time to show, where it is not the one of the last change. */ at?: number }) {
-  const state = threadState(thread.state);
-  return (
-    <Row
-      title={thread.title?.trim() || "New thread"}
-      before={agent && <AgentCato id={thread.agentId} />}
-      detail={detail ?? (quiet || (state.tone === "quiet" && !thread.state.settled) ? undefined : <StateMark {...state} dot={!thread.state.settled} />)}
-      after={ago(at, Date.now())}
-      onPress={() => push({ at: "thread", agent: thread.agentId, session: thread.sessionId })}
-    />
-  );
-}
 
 /** All threads of one agent, newest first, and a box whose first message starts a new one. */
 export function AgentPage({ agent: id }: { agent: string }) {
@@ -187,7 +52,7 @@ export function AgentPage({ agent: id }: { agent: string }) {
           )}
           {sent !== null && (
             <div className="d-sent">
-              <Mine text={sent} />
+              <Leaving {...sent} />
               <p role="status" className="d-works">
                 <Dot tone="working" />
                 {online ? "Starts a new thread" : `Waiting for ${computer}`}
@@ -211,7 +76,7 @@ export function AgentPage({ agent: id }: { agent: string }) {
           ))}
         </div>
       </div>
-      {agent.retired === null && <MessageBox label="Message for a new thread" placeholder={fits(agent.name) ? `Ask ${agent.name}…` : "Write a message…"} text={text} onText={setText} onSend={send} sending={sent !== null} disabled={!online} />}
+      {agent.retired === null && <MessageBox place={`agent ${id}`} agent={agent} session={null} label="Message for a new thread" placeholder={fits(agent.name) ? `Ask ${agent.name}…` : "Write a message…"} text={text} onText={setText} onSend={send} sending={sent !== null} />}
     </>
   );
 }
@@ -313,15 +178,6 @@ function Older() {
 /** From this many rows on, a field finds one by its name. */
 const SEARCH_FROM = 9;
 const holds = (text: string, words: string) => text.toLowerCase().includes(words.trim().toLowerCase());
-
-function Search({ label, words, onWords }: { label: string; words: string; onWords: (words: string) => void }) {
-  return (
-    <label className="d-search">
-      <Icon name="search" size={19} />
-      <input type="search" aria-label={label} placeholder="Search" autoComplete="off" autoCorrect="off" enterKeyHint="search" value={words} onChange={(event) => onWords(event.target.value)} />
-    </label>
-  );
-}
 
 /** The most settled threads that show. The older ones are on the page of their agent. */
 const SETTLED_SHOWN = 100;

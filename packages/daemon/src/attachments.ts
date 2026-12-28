@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   MAX_ATTACHMENTS,
+  MAX_ATTACHMENT_BYTES,
   VIDEO_OPENING_BYTES,
   attachmentBytesProblem,
   attachmentKind,
@@ -127,6 +128,15 @@ export interface UploadView {
   group: AttachmentGroup;
 }
 
+/** One piece of a file that comes in several calls, as from a phone, whose calls are too small for a whole file. */
+export interface UploadPart {
+  name: string;
+  /** The size of the whole file. */
+  size: number;
+  /** Where in the file this piece begins. */
+  at: number;
+}
+
 interface UploadRecord {
   agentId: string;
   name: string;
@@ -139,6 +149,9 @@ export const UPLOAD_LIFETIME_MS = 24 * 60 * 60 * 1000;
 /** How often the uploads are looked through for ones nobody used. */
 const SWEEP_EVERY_MS = 60 * 60 * 1000;
 const UPLOAD_ID = /^[0-9a-f]{24}$/;
+/** How many files may come in pieces at the same time. */
+const MOST_PARTED = 40;
+const BEGIN_AGAIN = "The file did not arrive whole, so it was not attached. Attach it again.";
 
 /**
  * Write a body to a new file as it comes, and give its size. When the disk takes no more, the rest is still read
@@ -183,6 +196,8 @@ async function openingOf(file: string, name: string, bytes: number): Promise<Uin
  */
 export class Uploads {
   private timer: NodeJS.Timeout | null = null;
+  /** The files that come in pieces, by the id that their sender gave, each with what is here. */
+  private readonly parted = new Map<string, { agentId: string; name: string; size: number; have: number }>();
 
   constructor(
     private readonly folder: string,
@@ -227,6 +242,50 @@ export class Uploads {
     return this.keep(agentId, id, name, bytes.byteLength);
   }
 
+  /**
+   * Take one piece of a file. The sender names the file with an id of its own, so that a piece whose answer was lost
+   * can be sent again: the answer says how much is here, and the sender goes on from there. The last piece gives the
+   * file as `receive` does. Everything here happens in one go, so two calls never write the same file at once.
+   */
+  part(agentId: string, id: string, { name, size, at }: UploadPart, piece: Uint8Array): { have: number } | UploadView {
+    if (!UPLOAD_ID.test(id)) throw new CatervasError(400, BEGIN_AGAIN);
+    const whole = this.record(id);
+    if (whole) {
+      if (whole.agentId !== agentId || whole.name !== name || whole.bytes !== size) throw new CatervasError(409, BEGIN_AGAIN);
+      return { id, name, bytes: size, group: attachmentKind(name)!.group };
+    }
+    let part = this.parted.get(id);
+    const file = path.join(this.folder, id);
+    if (!part) {
+      // Also after a restart of Catervas, which forgets what came before it.
+      if (at !== 0) return { have: 0 };
+      const problem = attachmentProblem(name, size, MAX_ATTACHMENT_BYTES);
+      if (problem) throw new CatervasError(size > MAX_ATTACHMENT_BYTES ? 413 : 400, problem);
+      this.sweep();
+      if (this.parted.size >= MOST_PARTED) throw new CatervasError(429, "Too many files are on their way at once. Try again in a moment.");
+      fs.mkdirSync(this.folder, { recursive: true, mode: 0o700 });
+      fs.rmSync(file, { force: true });
+      part = { agentId, name, size, have: 0 };
+      this.parted.set(id, part);
+    }
+    if (part.agentId !== agentId || part.name !== name || part.size !== size) throw new CatervasError(409, BEGIN_AGAIN);
+    if (at !== part.have) return { have: part.have };
+    if (at + piece.byteLength > size || (piece.byteLength === 0 && size > 0)) throw new CatervasError(400, BEGIN_AGAIN);
+    try {
+      fs.writeFileSync(file, piece, { flag: at === 0 ? "wx" : "a", mode: 0o600 });
+      part.have += piece.byteLength;
+      if (part.have < size) return { have: part.have };
+      this.parted.delete(id);
+      const problem = attachmentBytesProblem(name, fs.readFileSync(file), size);
+      if (problem) throw new CatervasError(400, problem);
+      return this.keep(agentId, id, name, size);
+    } catch (error) {
+      this.parted.delete(id);
+      this.remove(id);
+      return diskFull(error);
+    }
+  }
+
   /** List a file whose bytes are here, which makes it one that a message can name. */
   private keep(agentId: string, id: string, name: string, bytes: number): UploadView {
     const record: UploadRecord = { agentId, name, bytes, createdAt: this.now() };
@@ -267,7 +326,10 @@ export class Uploads {
       const id = name.replace(/\.json$/, "");
       if (!UPLOAD_ID.test(id)) continue;
       const record = this.record(id);
-      if (record ? record.createdAt < oldest : this.modifiedBefore(path.join(this.folder, name), oldest)) this.remove(id);
+      if (record ? record.createdAt < oldest : this.modifiedBefore(path.join(this.folder, name), oldest)) {
+        this.parted.delete(id);
+        this.remove(id);
+      }
     }
   }
 

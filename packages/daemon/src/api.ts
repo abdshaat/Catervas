@@ -45,6 +45,7 @@ import { accessOf } from "./access.js";
 import { fileSafe } from "./workspace-export.js";
 import { Presence } from "./presence.js";
 import { registerPhoneCommands } from "./phones/phone-commands.js";
+import { registerPhoneReading } from "./phones/phone-reading.js";
 import { registerPhoneSetup } from "./phones/phone-setup.js";
 import { serveOnFastify } from "./routes-fastify.js";
 import { DEFAULT_BODY_LIMIT, answerFetch } from "./routes-fetch.js";
@@ -127,8 +128,6 @@ const PromptBody = z
   })
   .refine((body) => body.text.trim() !== "" || (body.uploads?.length ?? 0) > 0, { message: "Write a message first." });
 
-/** A message for a turn that is going. It carries no files: a message with files waits for the turn to end. */
-const SteerBody = z.object({ text: z.string().refine((text) => text.trim() !== "", { message: "Write a message first." }) });
 /** The name of a file being uploaded, given in the address because the body is the file itself. */
 const UploadQuery = z.object({ name: z.string().min(1).max(300) });
 const OptionBody = z.object({ value: z.string().min(1) });
@@ -1415,10 +1414,10 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.post<{ Params: Params }>(
     "/api/agents/:id/sessions/:session/steer",
     async (request, reply) => {
-      const body = SteerBody.parse(request.body);
+      const body = PromptBody.parse(request.body);
       manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
       manager.notePersonMessage(request.params.id, request.params.session!, body.text);
-      const outcome = await manager.steer(request.params.id, request.params.session!, body.text, { personId: personOf(request).id });
+      const outcome = await manager.steer(request.params.id, request.params.session!, body.text, { personId: personOf(request).id }, body.uploads);
       return reply.code(202).send({ ok: true, outcome });
     },
   );
@@ -1754,6 +1753,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
   registerPhoneSetup(routes, manager, personOf);
   registerPhoneCommands(routes, manager);
+  registerPhoneReading(routes, manager);
   // What a person saves in a page or spreadsheet keeps their name, as an agent's change keeps the
   // agent's. These routes save at once, before anything is waited for, which is all `asPerson` covers.
   for (const route of routes.routes) {
