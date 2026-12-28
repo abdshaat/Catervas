@@ -7,7 +7,7 @@ import { useDeskOf, useShared } from "./context";
 import { useDesk } from "./desk";
 import type { FileChange } from "../fileChangesLogic";
 import { Changes, GivenParts } from "./look";
-import { Button, Dot } from "./parts";
+import { Button, Dot, Spinner } from "./parts";
 import { askedGiven, readStep } from "./reading";
 import { Text } from "./text";
 
@@ -39,20 +39,23 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid }: { 
   const online = useDesk(desk, (state) => state.link === "online");
   const can = useDesk(desk, (state) => state.can.includes("steps"));
   const [busy, setBusy] = useState<string | null>(null);
-  const given = useMemo(() => askedGiven(permission), [permission.input, permission.inputCut]);
+  const given = useMemo(() => askedGiven(permission, agentId), [permission.input, permission.inputCut, agentId]);
   const told = given !== null && (given.command !== null || given.changes.length > 0);
   // The program tells some changes with the step only, and not with its question.
-  const [changes, setChanges] = useState<FileChange[]>([]);
+  const [changes, setChanges] = useState<FileChange[] | null>(null);
   const session = permission.sessionId;
+  const asksStep = !told && can && Boolean(session) && step !== undefined && step !== null;
+  // The person sees the change before they can say yes to it.
+  const comes = asksStep && permission.toolKind === "edit" && changes === null;
   useEffect(() => {
-    if (told || !can || !online || !session || step === undefined || step === null) return;
+    if (!asksStep || !online) return;
     let here = true;
-    desk.step(agentId, session, step).then(
-      (read) => here && setChanges(readStep(read).changes),
-      () => undefined,
+    desk.step(agentId, session!, step!).then(
+      (read) => here && setChanges(readStep(read, agentId).changes),
+      () => here && setChanges([]),
     );
     return () => void (here = false);
-  }, [desk, told, can, online, agentId, session, step]);
+  }, [desk, asksStep, online, agentId, session, step]);
   // A card can come up under a finger that goes to something else, so its answers wait for a moment.
   const [rests, setRests] = useState(false);
   useEffect(() => {
@@ -81,7 +84,7 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid }: { 
   }
   const options = orderedOptions(permission);
   const button = (option: PhonePermission["options"][number]) => (
-    <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} data-long={option.label.length > 16 || undefined} data-lasting={option.kind.endsWith("always") || undefined} busy={busy === option.id} disabled={!online || busy !== null || !mayChoose(permission, option.kind)} onClick={() => void choose(option)}>
+    <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} data-long={option.label.length > 16 || undefined} data-lasting={option.kind.endsWith("always") || undefined} busy={busy === option.id} disabled={!online || busy !== null || !mayChoose(permission, option.kind) || (comes && !option.kind.startsWith("reject"))} onClick={() => void choose(option)}>
       {option.label}
     </Button>
   );
@@ -91,20 +94,22 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid }: { 
       {/* Never shortened: the person must see all of what they allow. */}
       {given && told ? (
         <div className="d-asked">
-          {given.command !== permission.tool && given.changes.length === 0 && <p>{permission.tool}</p>}
-          <GivenParts given={given} />
+          {given.command !== permission.tool && <p>{permission.tool}</p>}
+          <GivenParts given={given} all />
         </div>
-      ) : changes.length === 1 && permission.input === undefined && permission.tool.endsWith(changes[0]!.path) ? null : (
+      ) : (
         <div className="d-command">
           <p>{permission.tool}</p>
           {permission.input !== undefined && <pre>{permission.input}</pre>}
         </div>
       )}
-      {changes.length > 0 && (
+      {comes && <Spinner small />}
+      {changes !== null && changes.length > 0 && (
         <div className="d-asked">
-          <Changes changes={changes} />
+          <Changes changes={changes} all />
         </div>
       )}
+      {permission.toolKind === "edit" && permission.input === undefined && !onOpen && !comes && !changes?.length && <p className="d-ask-words">This page cannot show the change. Read it on {computer} before you say yes.</p>}
       {!told && permission.toolKind === "edit" && onOpen && (
         <Button kind="quiet" className="d-see" onClick={onOpen}>
           See the change in the thread

@@ -39,9 +39,10 @@ function Printed({ title, text }: { title: string; text: string }) {
 const LINES_SHOWN = 400;
 
 /** The changed files, each with its old and new lines. */
-export function Changes({ changes }: { changes: FileChange[] }) {
+export function Changes({ changes, all }: { changes: FileChange[]; /** Shows each line at once, for a change that waits for a yes. */ all?: boolean }) {
   const files = useMemo(() => changes.map((change) => ({ ...change, compared: change.parts.map((part) => compareLines(part.before, part.after)) })), [changes]);
-  const [whole, setWhole] = useState(false);
+  const [opened, setWhole] = useState(false);
+  const whole = opened || all === true;
   return (
     <>
       {files.map(({ path, deleted, compared }) => {
@@ -91,11 +92,11 @@ export function Lines({ added, removed, deleted }: { added: number; removed: num
 }
 
 /** What went into a step, with every field that it was given. */
-export function GivenParts({ given }: { given: Given }) {
+export function GivenParts({ given, all }: { given: Given; all?: boolean }) {
   return (
     <>
       {given.command !== null && <Printed title="Command" text={given.command} />}
-      <Changes changes={given.changes} />
+      <Changes changes={given.changes} {...(all && { all })} />
       {given.others.map(([name, value]) =>
         value.length <= 200 && !value.includes("\n") ? (
           <p key={name} className="d-field">
@@ -119,7 +120,7 @@ export const fieldWords = (name: string): string => {
 export function StepSheet({ agentId, session, tool, onGone }: { agentId: string; session: string; tool: ToolItem; onGone: () => void }) {
   const desk = useDeskOf();
   const { value, problem, again } = useRead(() => desk.step(agentId, session, tool.key), [tool.key, tool.status]);
-  const step = useMemo(() => value && readStep(value), [value]);
+  const step = useMemo(() => value && readStep(value, agentId), [value, agentId]);
   const state = tool.asked === "waits" ? { words: "Waits for your answer", tone: "waiting" as const } : tool.asked ? { words: "Not run", tone: "quiet" as const } : { ok: { words: "Done", tone: "ready" as const }, failed: { words: "Did not work", tone: "problem" as const }, unfinished: { words: "Not finished", tone: "quiet" as const }, waiting: { words: "Waits", tone: "quiet" as const }, running: { words: "Runs now", tone: "working" as const } }[tool.status];
   const nothing = step && step.command === null && step.changes.length === 0 && step.others.length === 0 && step.output === null;
   return (
@@ -150,7 +151,7 @@ export function ChangesSheet({ agentId, session, steps, onGone }: { agentId: str
       for (let at = left.shift(); at !== undefined; at = left.shift()) read[at] = await desk.step(agentId, session, steps[at]!.seq);
     };
     await Promise.all(Array.from({ length: AT_ONCE }, next));
-    return changesOf(read);
+    return changesOf(read, agentId);
   }, []);
   const lines = useMemo(() => value && countLines(value), [value]);
   return (

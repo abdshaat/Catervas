@@ -31,8 +31,8 @@ export interface BoxProps {
   placeholder: string;
   text: string;
   onText: (text: string) => void;
-  /** Sends these words with the files of the box. */
-  onSend: (words: string) => void;
+  /** Sends these words, with the files of the box or without them. */
+  onSend: (words: string, withFiles: boolean) => void;
   sending: boolean;
   onStop?: (() => void) | undefined;
   /** The thread, for /copy and /status. */
@@ -53,9 +53,10 @@ export function MessageBox({ place, agent, session, label, placeholder, text, on
   const files = useDesk(desk, (state) => state.files[place]) ?? NO_FILES;
   const takesFiles = useDesk(desk, (state) => state.can.includes("files"));
   const chooses = useDesk(desk, (state) => state.can.includes("choices"));
-  const slash = useSlash({ agent, session, text, onText, items, title, onSend });
   const arrives = files.some((each) => each.state !== "ready");
-  const off = !online || sending || arrives || (text.trim() === "" && files.length === 0);
+  const slash = useSlash({ agent, session, text, onText, items, title, files: files.length, free: online && !sending && !arrives, onSend });
+  const busy = sending || slash.waits;
+  const off = !online || busy || arrives || (text.trim() === "" && files.length === 0);
 
   useLayoutEffect(() => {
     const field = box.current!;
@@ -65,8 +66,8 @@ export function MessageBox({ place, agent, session, label, placeholder, text, on
   useEffect(() => {
     if (online && chooses) void desk.readCommands(agent.id, session);
   }, [desk, online, chooses, agent.id, session]);
-  // The computer keeps a file for the agent that it came for.
-  useEffect(() => desk.files.give(place, agent.id), [desk, place, agent.id]);
+  // The computer keeps a file for the agent that it came for. Files of a refused message can come back for another one.
+  useEffect(() => desk.files.give(place, agent.id), [desk, place, agent.id, files]);
   const attach = (chosen: File[]) => {
     if (chosen.length > 0) desk.files.add(place, agent.id, chosen);
   };
@@ -120,7 +121,7 @@ export function MessageBox({ place, agent, session, label, placeholder, text, on
               <span className="d-stop" />
             </button>
           )}
-          <button type="button" className="d-send" aria-label={arrives ? "Send. The files are still on their way" : "Send"} aria-busy={sending || undefined} disabled={off} {...keepsKeyboard} onClick={() => slash.submit()}>
+          <button type="button" className="d-send" aria-label={arrives ? "Send. The files are still on their way" : "Send"} aria-busy={busy || undefined} disabled={off} {...keepsKeyboard} onClick={() => slash.submit()}>
             <Icon name="up" size={20} heavy />
           </button>
         </div>
@@ -297,23 +298,15 @@ function ModelSheet({ agent, session, onGone }: { agent: PhoneAgent; session: st
 }
 
 /** Words that were not sent go back to their box, before those that the person began to write meanwhile. */
-export function giveBack(desk: Desk, key: string, words: string): string {
-  const newer = desk.drafts.get(key);
+export function giveBack(desk: Desk, key: string, words: string): void {
+  const newer = desk.get().drafts[key];
   const text = newer && words ? `${words}\n\n${newer}` : words || newer || "";
-  desk.drafts.set(key, text);
-  return text;
+  desk.write(key, text);
 }
 
 /** What the person writes in one box. It stays while they look at another place, and never leaves this page's memory. */
 export function useDraft(key: string): [string, (text: string) => void] {
   const desk = useDeskOf();
-  const [text, setText] = useState(() => desk.drafts.get(key) ?? "");
-  return [
-    text,
-    (next) => {
-      if (next === "") desk.drafts.delete(key);
-      else desk.drafts.set(key, next);
-      setText(next);
-    },
-  ];
+  const text = useDesk(desk, (state) => state.drafts[key]) ?? "";
+  return [text, (next) => desk.write(key, next)];
 }

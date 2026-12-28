@@ -49,21 +49,26 @@ describe("what a person sees of a step before they allow it", () => {
   });
 
   it("is nothing for an approval whose input is cut or has no fields, so that its text shows as it came", () => {
-    expect(askedGiven({ input: '{"command":"ls"}', inputCut: true })).toBeNull();
-    expect(askedGiven({ input: '{"command":"l' })).toBeNull();
-    expect(askedGiven({ input: "{}" })).toBeNull();
-    expect(askedGiven({})).toBeNull();
-    expect(askedGiven({ input: '{"command":"ls"}' })?.command).toBe("ls");
+    expect(askedGiven({ input: '{"command":"ls"}', inputCut: true }, "ag_1")).toBeNull();
+    expect(askedGiven({ input: '{"command":"l' }, "ag_1")).toBeNull();
+    expect(askedGiven({ input: "{}" }, "ag_1")).toBeNull();
+    expect(askedGiven({}, "ag_1")).toBeNull();
+    expect(askedGiven({ input: '{"command":"ls"}' }, "ag_1")?.command).toBe("ls");
   });
 
   it("names a changed file by its place in the project", () => {
     const step = { input: { file_path: "/home/sam/.catervas/agents/ag_1/workspace/src/a.ts", old_string: "one\ntwo\n", new_string: "one\nthree\nfour\n" } };
-    expect(readStep(step).changes[0]!.path).toBe("src/a.ts");
-    expect(countLines(changesOf([step]))).toEqual({ added: 2, removed: 1 });
+    expect(readStep(step, "ag_1").changes[0]!.path).toBe("src/a.ts");
+    // The project of another agent is outside, and so is a path that leaves its own.
+    const outside = "/home/sam/.catervas/agents/ag_2/workspace/.claude/settings.json";
+    expect(askedGiven({ input: JSON.stringify({ file_path: outside, content: "{}" }) }, "ag_1")!.changes[0]!.path).toBe(outside);
+    const up = "/home/sam/.catervas/agents/ag_1/workspace/../home/.bashrc";
+    expect(askedGiven({ input: JSON.stringify({ file_path: up, content: "" }) }, "ag_1")!.changes[0]!.path).toBe(up);
+    expect(countLines(changesOf([step], "ag_1"))).toEqual({ added: 2, removed: 1 });
   });
 
   it("shows what a command printed without the marks around it", () => {
-    expect(readStep({ input: { command: "ls" }, output: "```console\na.md\nb.md\n```" }).output).toBe("a.md\nb.md");
-    expect(readStep({ input: { command: "true" } }).output).toBeNull();
+    expect(readStep({ input: { command: "ls" }, output: "```console\na.md\nb.md\n```" }, "ag_1").output).toBe("a.md\nb.md");
+    expect(readStep({ input: { command: "true" } }, "ag_1").output).toBeNull();
   });
 });

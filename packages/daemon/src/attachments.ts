@@ -262,7 +262,12 @@ export class Uploads {
       const problem = attachmentProblem(name, size, MAX_ATTACHMENT_BYTES);
       if (problem) throw new CatervasError(size > MAX_ATTACHMENT_BYTES ? 413 : 400, problem);
       this.sweep();
-      if (this.parted.size >= MOST_PARTED) throw new CatervasError(429, "Too many files are on their way at once. Try again in a moment.");
+      // The one that waits longest for its next piece makes room. Its sender, if there is one, begins it again.
+      const [oldest] = this.parted.keys();
+      if (this.parted.size >= MOST_PARTED && oldest !== undefined) {
+        this.parted.delete(oldest);
+        this.remove(oldest);
+      }
       fs.mkdirSync(this.folder, { recursive: true, mode: 0o700 });
       fs.rmSync(file, { force: true });
       part = { agentId, name, size, have: 0 };
@@ -274,8 +279,12 @@ export class Uploads {
     try {
       fs.writeFileSync(file, piece, { flag: at === 0 ? "wx" : "a", mode: 0o600 });
       part.have += piece.byteLength;
-      if (part.have < size) return { have: part.have };
+      // The last to get a piece stands last.
       this.parted.delete(id);
+      if (part.have < size) {
+        this.parted.set(id, part);
+        return { have: part.have };
+      }
       const problem = attachmentBytesProblem(name, fs.readFileSync(file), size);
       if (problem) throw new CatervasError(400, problem);
       return this.keep(agentId, id, name, size);

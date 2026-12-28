@@ -35,7 +35,8 @@ export type Act =
   | { do: "write"; text: string }
   | { do: "say"; text: string }
   | { do: "unknown"; name: string; text: string }
-  | { do: "new" }
+  /** `words` are what the person wrote after the command. They become the beginning of the new message. */
+  | { do: "new"; words?: string }
   | { do: "open"; session: string }
   | { do: "choose"; what: "model" | "effort"; value: string; name: string }
   | { do: "copy"; words: string }
@@ -93,7 +94,7 @@ function runs(command: MenuCommand, words: string, menu: PhoneMenu): Act {
   switch (command.own) {
     case "new":
     case "clear":
-      return { do: "new" };
+      return words === "" ? { do: "new" } : { do: "new", words };
     case "status":
     case "help":
       return { do: command.own };

@@ -24,6 +24,12 @@ interface Held extends BoxFile {
   upload: string;
   gone: boolean;
 }
+/** The files of a message that goes now. `back` puts them in the box again, and with `anew` they go to the computer again. */
+export interface Taken {
+  ids: string[];
+  files: BoxFile[];
+  back: (anew?: boolean) => void;
+}
 type Link = Pick<ComputerLink, "call">;
 
 /** The bytes of one piece. As text it is a third larger, and one call to the computer holds at most a megabyte. */
@@ -133,7 +139,7 @@ export class Sending {
    * Take the files out of a box for the message that goes now, with the function that puts them back. `anew` sends them
    * to the computer again, for when it does not have them any more.
    */
-  take(place: string): { ids: string[]; files: BoxFile[]; back: (anew?: boolean) => void } {
+  take(place: string): Taken {
     const files = this.boxes.get(place) ?? [];
     this.boxes.delete(place);
     this.show(place);

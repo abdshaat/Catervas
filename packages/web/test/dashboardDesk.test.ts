@@ -211,11 +211,11 @@ describe("what a browser reads of the main computer", () => {
     await settled();
     void desk.openChat("ag_1", "ses_1");
     await settled();
-    desk.drafts.set("ag_1", "half a message");
+    desk.write("ag_1", "half a message");
     desk.answers.set("ask_1", [{ picked: [], own: "half an answer" }]);
     state("removed");
     expect(desk.get()).toMatchObject({ link: "removed", loaded: false, groups: [], agents: [], threads: {}, chats: {} });
-    expect(desk.drafts.size).toBe(0);
+    expect(Object.keys(desk.get().drafts).length).toBe(0);
     expect(desk.answers.size).toBe(0);
   });
 });
@@ -320,10 +320,30 @@ describe("what a browser does with files, models and news", () => {
     link.call = async (method, path, body, once) => (method === "PUT" ? answer({ method, path, body }) : usual(method, path, body, once));
     desk.files.add("box", "ag_1", [new File(["day,hours"], "hours.csv")]);
     await vi.waitFor(() => expect(desk.get().files.box?.[0]?.state).toBe("ready"));
-    expect(await desk.send("ag_1", "ses_1", "Use these", false, "box")).toBe(true);
+    expect(await desk.send("ag_1", "ses_1", "Use these", false, desk.files.take("box"))).toBe(true);
     const id = uploads[0]!.path.split("/").at(-1);
     expect(posts().at(-1)!.body).toEqual({ text: "Use these", uploads: [id] });
     expect(desk.get().files.box ?? []).toEqual([]);
+  });
+
+  it("keeps what the person writes in each box, and nothing of an empty one", () => {
+    const { desk } = computer();
+    desk.write("box", "half a sentence");
+    desk.write("other", "more");
+    desk.write("other", "");
+    expect(desk.get().drafts).toEqual({ box: "half a sentence" });
+  });
+
+  it("keeps the choice for a new thread when the computer does not say what it offers", async () => {
+    const { desk, online, posts } = computer({ "GET /api/agents/ag_1/sessions/ses_1/commands": () => { throw new RemoteError(504, "No reply."); } }, storage(), storage(), all);
+    desk.start();
+    online();
+    await settled();
+    await desk.chooseOption("ag_1", null, "effort", "high");
+    expect(await desk.applyWanted("ag_1", "ses_1")).toBe(false);
+    expect(desk.get().wanted.ag_1).toEqual({ effort: "high" });
+    expect(desk.get().problem).toContain("Send the message again");
+    expect(posts()).toEqual([]);
   });
 
   it("offers nothing that an older Catervas cannot do, and asks it for nothing", async () => {

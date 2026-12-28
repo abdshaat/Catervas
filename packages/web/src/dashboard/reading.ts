@@ -105,13 +105,13 @@ export function readGiven(input: unknown): Given {
 }
 
 /** The same of an approval, whose input comes as text. Null when that text is cut or has no fields. */
-export function askedGiven(permission: Pick<PhonePermission, "input" | "inputCut">): Given | null {
+export function askedGiven(permission: Pick<PhonePermission, "input" | "inputCut">, agentId: string): Given | null {
   if (permission.input === undefined || permission.inputCut) return null;
   try {
     const input: unknown = JSON.parse(permission.input);
     if (Object.keys(record(input)).length === 0) return null;
     const given = readGiven(input);
-    return { ...given, changes: inProject(given.changes) };
+    return { ...given, changes: inProject(given.changes, agentId) };
   } catch {
     return null;
   }
@@ -121,7 +121,7 @@ export function askedGiven(permission: Pick<PhonePermission, "input" | "inputCut
 export interface StepRead extends Given {
   output: string | null;
 }
-export function readStep(step: PhoneStep): StepRead {
+export function readStep(step: PhoneStep, agentId: string): StepRead {
   const given = readGiven(step.input);
   // The program tells the change better than what it was given, with the lines around it.
   const told = changesIn(step.output);
@@ -129,15 +129,24 @@ export function readStep(step: PhoneStep): StepRead {
   // Claude Code puts what a command printed in a block of code.
   const fenced = said === null ? null : /^```\w*\n([^]*?)\n?```$/.exec(said.trim());
   const output = (fenced ? fenced[1]! : (said ?? "")).trimEnd();
-  return { ...given, changes: inProject(told ?? given.changes), output: output.trim() === "" || output === "{}" ? null : output };
+  return { ...given, changes: inProject(told ?? given.changes, agentId), output: output.trim() === "" || output === "{}" ? null : output };
 }
 
-/** The folder of an agent's project on the computer. In a change only the place in the project is told. */
-const PROJECT = /^.*\/agents\/[^/]+\/workspace\/|^\/workspace\//;
-const inProject = (changes: readonly FileChange[]): FileChange[] => changes.map((change) => ({ ...change, path: change.path.replace(PROJECT, "") }));
+/**
+ * A file of the agent's own project is told by its place in it. Any other file keeps its whole path, so that a person
+ * who allows a change sees that it is outside.
+ */
+function inProject(changes: readonly FileChange[], agentId: string): FileChange[] {
+  const own = `/agents/${agentId}/workspace/`;
+  return changes.map((change) => {
+    const at = change.path.indexOf(own);
+    const path = at >= 0 ? change.path.slice(at + own.length) : change.path.replace(/^\/workspace\//, "");
+    return { ...change, path: path.split("/").includes("..") ? change.path : path };
+  });
+}
 
 /** The changes of several steps, one entry for each file. */
-export const changesOf = (steps: readonly PhoneStep[]): FileChange[] => joined(steps.flatMap((step) => readStep(step).changes));
+export const changesOf = (steps: readonly PhoneStep[], agentId: string): FileChange[] => joined(steps.flatMap((step) => readStep(step, agentId).changes));
 
 /** How many lines all changes add and remove. */
 export function countLines(changes: readonly FileChange[]): { added: number; removed: number } {

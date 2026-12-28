@@ -85,17 +85,14 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
 
   const { scroller, content, below, toEnd, toAsk } = useReading(key, chat?.events[0]?.seq, [...permissions, ...questions].map((each) => each.id).join(" "), () => desk.earlier(agentId, session));
 
-  const send = async (words: string) => {
+  const send = async (words: string, withFiles: boolean) => {
     if (sending) return;
     if (busy && !agent?.canSteer) return desk.tell(`${agent?.name ?? "The agent"} still works. Send this when it finishes, or stop it first.`);
     setSending(true);
     setText("");
     toEnd();
     // The words are in the thread at once. When the computer did not take them, they come back to the box.
-    if (!(await desk.send(agentId, session, words, busy, key))) {
-      const back = giveBack(desk, key, words);
-      if (here.current) setText(back);
-    }
+    if (!(await desk.send(agentId, session, words, busy, withFiles ? desk.files.take(key) : null))) giveBack(desk, key, words);
     if (here.current) setSending(false);
   };
   const more = (): MenuItem[] => [
@@ -184,7 +181,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
         )}
       </div>
       {agent.retired === null && (
-        <MessageBox place={key} agent={agent} session={session} label="Message" placeholder={busy && agent.canSteer ? "Add to this work…" : fits(agent.name) ? `Reply to ${agent.name}…` : "Reply…"} text={text} onText={setText} onSend={(words) => void send(words)} sending={sending} items={items} title={thread?.title?.trim() || undefined} onStop={busy ? () => void desk.stopReply(agentId, session) : undefined} />
+        <MessageBox place={key} agent={agent} session={session} label="Message" placeholder={busy && agent.canSteer ? "Add to this work…" : fits(agent.name) ? `Reply to ${agent.name}…` : "Reply…"} text={text} onText={setText} onSend={(words, withFiles) => void send(words, withFiles)} sending={sending} items={items} title={thread?.title?.trim() || undefined} onStop={busy ? () => void desk.stopReply(agentId, session) : undefined} />
       )}
     </>
   );

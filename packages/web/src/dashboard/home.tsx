@@ -29,28 +29,30 @@ export function useNewThread(agent: PhoneAgent | null, place: string) {
     here.current = true;
     return () => void (here.current = false);
   }, []);
-  const send = async (words: string) => {
+  const send = async (words: string, withFiles: boolean) => {
     if (sent !== null || !agent) return;
-    setSent({ text: words, files: desk.get().files[place] ?? [] });
+    // They go with these words, whatever the person changes in the box while the thread is made.
+    const files = withFiles ? desk.files.take(place) : null;
+    setSent({ text: words, files: files?.files ?? [] });
     setText("");
     if (made.current?.agent !== agent.id) {
       const session = await desk.newThread(agent.id);
       made.current = session ? { agent: agent.id, session } : null;
     }
     const session = made.current?.session;
-    if (session && (await desk.applyWanted(agent.id, session)) && (await desk.send(agent.id, session, words, false, place))) {
+    const ready = session !== undefined && (await desk.applyWanted(agent.id, session));
+    if (session && ready && (await desk.send(agent.id, session, words, false, files))) {
       made.current = null;
       // A person who went to another place meanwhile stays there.
       if (here.current) open({ at: "thread", agent: agent.id, session });
       return;
     }
-    const back = giveBack(desk, place, words);
-    if (here.current) {
-      setText(back);
-      setSent(null);
-    }
+    // A message that was refused brought its files back already.
+    if (!ready) files?.back();
+    giveBack(desk, place, words);
+    if (here.current) setSent(null);
   };
-  return { text, setText, sent, send: (words: string) => void send(words) };
+  return { text, setText, sent, send: (words: string, withFiles: boolean) => void send(words, withFiles) };
 }
 
 /** How many threads the first screen shows of what works now, and of the rest. */

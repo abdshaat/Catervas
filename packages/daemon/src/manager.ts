@@ -1358,7 +1358,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   async sentFile(agentId: string, sessionId: string, seq: number, index: number): Promise<ReadFile> {
     const event = this.store.messageEvents(agentId, sessionId, seq - 1, seq + 1, 1)[0]?.event;
     const file = event?.type === "message.delta" && event.role === "user" ? readAttachmentNote(withoutWorkspaceNote(event.text).body).files[index] : undefined;
-    if (!file) throw new CatervasError(404, "There is no such file in this thread.");
+    // The words of a message can name any place. Only what Catervas saved for a message is a file that was sent.
+    const { spec } = this.record(agentId);
+    const place = file && path.posix.relative(this.runtime(spec).view(spec).workspace, file.path);
+    if (!place || !/^attachments\/[0-9a-f]{8}\/[^/]+$/.test(place)) throw new CatervasError(404, "There is no such file in this thread.");
     return this.projectFile(agentId, sessionId, file.path);
   }
 
@@ -1370,7 +1373,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** What went into one step of a thread and what came out of it, as the step is now. */
   step(agentId: string, sessionId: string, seq: number): { input?: unknown; output?: unknown } {
     const call = this.store.messageEvents(agentId, sessionId, seq - 1, seq + 1, 1)[0]?.event;
-    if (call?.type !== "tool.call") throw new CatervasError(404, "There is no such step in this thread.");
+    // What a subagent does stays on the computer.
+    if (call?.type !== "tool.call" || call.parent) throw new CatervasError(404, "There is no such step in this thread.");
     const step: { input?: unknown; output?: unknown } = { input: call.input };
     for (const { event } of this.store.stepUpdates(agentId, sessionId, seq, call.id)) {
       if (event.type !== "tool.update") continue;

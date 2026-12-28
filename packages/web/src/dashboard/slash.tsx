@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { PhoneAgent } from "@catervas/remote";
 import type { ChatItem } from "../chatLogic";
 import { actOf, actOfRow, phoneMenu, rowsFor, type Act, type PhoneMenu } from "../phoneCommands";
 import { agentState } from "../phoneWords";
+import { takesFiles } from "../slashCommands";
 import { replyToCopy } from "../threadExport";
 import { useDeskOf } from "./context";
 import { chatKey, useDesk } from "./desk";
@@ -17,7 +18,7 @@ type Answer = { kind: "lines"; lines: string[] } | { kind: "unknown"; name: stri
  * The "/" menu of the message box, with the commands that Catervas runs itself. The rules are in phoneCommands.ts, which
  * the phone app shares (mobile/src/Slash.tsx). `onSend` gives a message to the agent as it is.
  */
-export function useSlash({ agent, session, text, onText, items, title, onSend }: { agent: PhoneAgent; session: string | null; text: string; onText: (text: string) => void; items: readonly ChatItem[]; title: string | undefined; onSend: (words: string) => void }): { submit: () => void; above: ReactNode } {
+export function useSlash({ agent, session, text, onText, items, title, files, free, onSend }: { agent: PhoneAgent; session: string | null; text: string; onText: (text: string) => void; items: readonly ChatItem[]; title: string | undefined; /** How many files are in the box. */ files: number; /** Whether a message can go now. */ free: boolean; onSend: (words: string, withFiles: boolean) => void }): { submit: () => void; /** Whether it reads the commands first. */ waits: boolean; above: ReactNode } {
   const desk = useDeskOf();
   const place = chatKey(agent.id, session ?? "");
   const read = useDesk(desk, (state) => state.commands[place]) ?? null;
@@ -31,6 +32,16 @@ export function useSlash({ agent, session, text, onText, items, title, onSend }:
   const menuOf = (commands: PhoneMenu["read"]) => phoneMenu({ read: commands, program: agent.program, session, threads: (threads ?? []).filter((each) => each.agentId === agent.id) });
   // What was chosen for the thread that is not made yet shows as the choice of the menu.
   const menu = menuOf(read && { ...read, model: read.model && { ...read.model, value: wanted?.model ?? read.model.value }, effort: read.effort && { ...read.effort, value: wanted?.effort ?? read.effort.value } });
+  const box = useRef(text);
+  box.current = text;
+  const [waits, setWaits] = useState(false);
+  const goes = (words: string) => {
+    // A file still arrives, or the connection is lost. The words stay in the box until the person can send them.
+    if (!free) return onText(words);
+    const withFiles = takesFiles(words, menu.commands);
+    onSend(words, withFiles);
+    if (files > 0 && !withFiles) say("Your files stay in the box, because this command takes none.");
+  };
   const typing = /^[/$]/.test(text);
   useEffect(() => {
     if (typing) void desk.readCommands(agent.id, session);
@@ -40,13 +51,15 @@ export function useSlash({ agent, session, text, onText, items, title, onSend }:
     if (act.do === "unknown") return setSaid({ place, answer: { kind: "unknown", name: act.name, text: act.text } });
     setSaid(null);
     if (act.do === "write") return onText(act.text);
-    if (act.do === "send") return onSend(act.text);
-    onText("");
+    if (act.do === "send") return goes(act.text);
+    // What the person wrote after a command that cannot run stays, so that no words are lost.
+    if (act.do !== "say" || !/\s\S/.test(text.trim())) onText("");
     switch (act.do) {
       case "say":
         return say(act.text);
       case "new":
         if (agent.groupId) desk.chooseAgent(agent.groupId, agent.id);
+        if (act.words !== undefined) desk.write("new", act.words);
         return open({ at: "home" });
       case "open":
         return open({ at: "thread", agent: agent.id, session: act.session });
@@ -81,9 +94,18 @@ export function useSlash({ agent, session, text, onText, items, title, onSend }:
 
   const { rows, line } = rowsFor(text, menu);
   return {
+    waits,
     submit: () => {
       // Sent before the list came, a command would go to the model as ordinary words.
-      if (typing && read === null) return void desk.readCommands(agent.id, session).then((now) => run(actOf(text, menuOf(now))));
+      if (typing && read === null) {
+        if (waits) return;
+        setWaits(true);
+        // The person can go on to write meanwhile, so the words are those that stand there after it.
+        return void desk.readCommands(agent.id, session).then((now) => {
+          setWaits(false);
+          if (box.current.trim() !== "") void run(actOf(box.current, menuOf(now)));
+        });
+      }
       void run(actOf(text, menu));
     },
     above: (
@@ -95,7 +117,7 @@ export function useSlash({ agent, session, text, onText, items, title, onSend }:
                 <p key={each}>{each}</p>
               ))}
               {answer.kind === "unknown" && (
-                <Button kind="quiet" onClick={() => (setSaid(null), onSend(answer.text))}>
+                <Button kind="quiet" onClick={() => (setSaid(null), goes(answer.text))}>
                   Send it as a message
                 </Button>
               )}

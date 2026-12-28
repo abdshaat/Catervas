@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { ChatAnswer, MessageHit, StoredEvent } from "@catervas/core";
 import { RemoteError, type ComputerLink, type LinkState, type LiveMessage, type PhoneAbout, type PhoneAgent, type PhoneArtifact, type PhoneCommands, type PhoneGroup, type PhoneJob, type PhonePiece, type PhoneReading, type PhoneStep } from "@catervas/remote";
 import { mergeEvents, type PhoneThread } from "../phoneWords";
-import { Sending, type BoxFile } from "./sending";
+import { Sending, type BoxFile, type Taken } from "./sending";
 
 /** What the person chose last: ids only, because nothing of a workspace may stay in the browser. */
 export interface Choices {
@@ -44,6 +44,8 @@ export interface DeskState {
   /** The files in each message box, by its place. */
   files: Record<string, BoxFile[]>;
   /** The newest change of each thread that the person saw, by the thread's id. */
+  /** What the person began to write, by the name of the box. It never leaves the memory of this page. */
+  drafts: Record<string, string>;
   seen: Record<string, number>;
   /** The person's words and files on their way to a thread, shown there at once. */
   sending: { key: string; text: string; files: BoxFile[]; after: number } | null;
@@ -72,7 +74,7 @@ type Receipt = { found: boolean; status?: number | null; thread?: string | null 
 type ThreadNews = { agentId: string; sessionId: string; thread?: PhoneThread | null };
 
 const NO_CHOICES: Choices = { space: null, agents: {} };
-const EMPTY = { loaded: false, groups: [], agents: [], threads: {}, chats: {}, artifacts: {}, jobs: {}, older: false, can: [], commands: {}, wanted: {}, files: {}, seen: {}, sending: null, problem: null };
+const EMPTY = { loaded: false, groups: [], agents: [], threads: {}, chats: {}, artifacts: {}, jobs: {}, older: false, can: [], commands: {}, wanted: {}, files: {}, drafts: {}, seen: {}, sending: null, problem: null };
 const NEW_CHAT: Chat = { events: [], more: false, before: null, loading: true, read: false };
 /** How many threads stay ready in memory, so that going back to one shows it at once. */
 const KEPT_CHATS = 8;
@@ -130,8 +132,6 @@ export class Desk {
   private readonly kept = new Map<string, StoredEvent[]>();
   /** The lists of threads on their way, each with the news that came meanwhile, which the list possibly does not hold. */
   private readonly listReads = new Set<{ groupId: string; news: ThreadNews[] }>();
-  /** What the person began to write, by thread, or by agent for a new thread. */
-  readonly drafts = new Map<string, string>();
   /** What the person began to answer, by the id of the questions. */
   readonly answers = new Map<string, ChatAnswer[]>();
   /** The files of the message boxes. */
@@ -210,7 +210,6 @@ export class Desk {
   /** This browser may not come any more: nothing of the computer stays on the screen or in memory. */
   private forget(): void {
     this.kept.clear();
-    this.drafts.clear();
     this.answers.clear();
     this.files.clear();
     this.openedFiles.clear();
@@ -223,6 +222,10 @@ export class Desk {
   }
   tell(problem: string): void {
     this.set({ problem });
+  }
+  write(box: string, text: string): void {
+    const { [box]: _, ...others } = this.state.drafts;
+    this.set({ drafts: text === "" ? others : { ...others, [box]: text } });
   }
 
   // The choices of the person.
@@ -437,6 +440,7 @@ export class Desk {
       const value = wanted[what];
       // Another model can have other efforts, and then the thread keeps the one that its model begins with.
       const offered = this.state.commands[chatKey(agentId, sessionId)] ?? (value === undefined ? null : await this.readCommands(agentId, sessionId));
+      if (value !== undefined && !offered) return this.tell(`Your choice of the ${what} did not reach ${this.options.name()}. Send the message again.`), false;
       if (what === "effort" && !offered?.effort?.choices.some((each) => each.value === value)) continue;
       if (value !== undefined && !(await this.chooseOption(agentId, sessionId, what, value))) return false;
     }
@@ -742,9 +746,8 @@ export class Desk {
    * Send a message with the files of a message box. True when the computer took it. Otherwise the files go back to their
    * box, and the caller puts the words back.
    */
-  async send(agentId: string, sessionId: string, text: string, steer = false, place?: string): Promise<boolean> {
+  async send(agentId: string, sessionId: string, text: string, steer = false, files?: Taken | null): Promise<boolean> {
     const key = chatKey(agentId, sessionId);
-    const files = place === undefined ? null : this.files.take(place);
     const body = { text, ...(files && files.ids.length > 0 && { uploads: files.ids }) };
     const words = JSON.stringify(body);
     const once = this.unsent?.key === key && this.unsent.words === words ? this.unsent.once : crypto.randomUUID();
@@ -757,7 +760,8 @@ export class Desk {
       } catch (error) {
         if (error instanceof NotArrived) this.unsent = { key, words, once };
         // The computer let go of the files, as it does after a day.
-        missing = error instanceof RemoteError && error.status === 400;
+        missing = error instanceof RemoteError && error.status === 400 && (files?.ids.length ?? 0) > 0;
+        if (missing && (error as RemoteError).message.includes("no longer waiting")) throw new RemoteError(400, `${this.options.name()} no longer had your files, so they go there again. Send the message when they are ready.`);
         throw error;
       }
     });
