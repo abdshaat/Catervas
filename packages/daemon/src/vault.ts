@@ -81,8 +81,7 @@ export function loadVaultKey(vaultFile: string, keyFile: string, store: KeyStore
 /**
  * Where secret values are kept: keys, sign-ins and tokens, each under a name
  * such as `agent/<id>/github`. Catervas reads and writes secrets only through
- * this, so that a host can keep them in a place of its own. Every method
- * answers at once, as a SQLite database on the same machine does.
+ * this. Every method answers at once.
  */
 export interface Secrets {
   /** The value kept under this name, or undefined when there is none. */

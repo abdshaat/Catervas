@@ -6,7 +6,7 @@ import { AccountData } from "./store-account.js";
 import { AgentData } from "./store-agent.js";
 import { WorkspaceData } from "./store-workspace.js";
 import { ContextData } from "./context/context-data.js";
-import { CONTEXT_TABLES_STEP_SQL, CONTEXT_TABLE_KINDS } from "./context/schema.js";
+import { CONTEXT_TABLES_STEP_SQL } from "./context/schema.js";
 
 export { DEFAULT_JOB_EFFORT, newJobId } from "./store-workspace.js";
 import {
@@ -2045,9 +2045,6 @@ export const STANDALONE_PAGES_STEP = MIGRATIONS.findIndex((step) => step.include
 
 /** The number of the step that gave each design system its row among the workspace's artifacts, for its test. */
 export const DESIGN_SYSTEM_ITEMS_STEP = MIGRATIONS.findIndex((step) => step.includes("-- Design systems are artifacts."));
-/** The number of the step that made the tables of threads' requests, for its test. */
-export const THREADS_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS thread_requests ("));
-
 /** The number of the step of the database's layout that made the people tables, for the tests of a home from before it. */
 export const PEOPLE_STEP = MIGRATIONS.findIndex((step) => step.includes("CREATE TABLE IF NOT EXISTS people ("));
 
@@ -2087,7 +2084,6 @@ export interface EventRow {
 export interface ItemRecord {
   id: string;
   groupId: string;
-  /** The folder it is in, or null at the top of the workspace. */
   /**
    * Slides and creatives ("design") left on 13 December 2026, and a step of the database's layout deleted them. A
    * design system has a row of the kind "design_system" since 19 December 2026, with no content: its sections stay in
@@ -2147,7 +2143,6 @@ export interface FileRow {
   created_at: number;
 }
 
-/** Everything the daemon remembers, in one SQLite file. */
 /**
  * How a run of a job stands. "waiting" has not begun: its agent is busy, or
  * another job of the same agent is running. "running" is the agent at work on
@@ -2158,10 +2153,6 @@ export interface FileRow {
  */
 export type JobRunState = "waiting" | "running" | "asking" | "done" | "failed" | "stopped" | "skipped" | "missed";
 
-/**
- * What started a run: its schedule, a wake-up caught up on after Catervas was off, a person pressing Run now, an
- * email that arrived, a card that landed in a column or a pull request comment.
- */
 /** How a run began. "email" is only in the history of runs from before email left Catervas (16 December 2026). */
 export type JobRunTrigger = "schedule" | "catch-up" | "manual" | "email" | "card" | "pull-request-comment";
 
@@ -2237,11 +2228,6 @@ export interface JobRunProgress {
   questionId: string | null;
   /** The person's answer to it, from the moment it is given until the run has gone on from it. */
   answered?: { exit: "approve" | "reject" | "changes"; note: string } | null;
-  /**
-   * True while the agent sleeps with a question in the step's conversation waiting for a person, on a host that
-   * keeps such a question across sleep. The run waits for the answer rather than send the step again.
-   */
-  waitingForPerson?: boolean;
   /** True when the run found its agent stopped and started it, so it stops it again afterwards. */
   startedAgent: boolean;
   /** True once the person has used the agent in another conversation during the run. */
@@ -2250,14 +2236,11 @@ export interface JobRunProgress {
   workMs: number;
   /** When the run began to wait for its agent to be free. */
   waitingSince: number | null;
-  /**
-   * When the run began to wait for its agent to find a place to wake, because as many agents were awake as a cap
-   * allows, in the cloud. Left out while it does not wait for that.
-   */
+  /** When the run began to wait for free memory on this computer. Left out while it does not wait for that. */
   placeWaitSince?: number;
   /**
-   * True while the run's conversation was opened but its first message waits for a place to wake, in the cloud with a
-   * container for each conversation. That message is then sent with the run's opening words, as a new one is.
+   * True while the first message of the run's conversation waits for free memory. That message is then sent with the
+   * run's opening words, as a new one is.
    */
   firstWaits?: boolean;
   /** True when the run ended because the agent ended its reply twice without reporting the step. */
@@ -2362,10 +2345,6 @@ export interface JobRow {
   loop: JobLoop | null;
 }
 
-/**
- * What makes a job a loop: the agent whose Loops tab it is on, which also runs it, and how many rounds and minutes
- * of work it may do before it asks the person whether to go on. A limit that is null follows the default in Settings.
- */
 /** A loop saved as a template, as it is kept. */
 export interface LoopTemplateRow {
   id: string;
@@ -2386,6 +2365,10 @@ export interface LoopTemplateRow {
   updatedAt: number;
 }
 
+/**
+ * What makes a job a loop: the agent whose Loops tab it is on, which also runs it, and how many rounds and minutes
+ * of work it may do before it asks the person whether to go on. A limit that is null follows the default in Settings.
+ */
 export interface JobLoop {
   agentId: string;
   rounds: number | null;
@@ -2446,10 +2429,10 @@ export interface JobSqlRow {
   loop_conversations: string | null;
 }
 
-/** A message between teammates, or one Catervas itself sent an agent about its team. */
 /** What a saved message is. Only "notice" is still written; the others were sent between the agents of a team. */
 export type StoredMessageKind = "message" | "task" | "report" | "notice";
 
+/** A message between teammates, or one Catervas itself sent an agent about its team. */
 export interface TeamMessageRecord {
   /** Numbered in the order they were sent, across every workspace. */
   id: number;
@@ -2491,24 +2474,14 @@ export interface TeamMessageRecord {
   deliveredAt: number | null;
 }
 
-/** What changes by itself while a team works. */
+/** How a workspace's goal stands. */
 export interface TeamStateRecord {
   groupId: string;
-  paused: boolean;
-  /** Why Catervas paused it; null when the person did. */
-  pausedReason: string | null;
   goalState: GoalState;
-  /** What the manager last said about the goal. */
+  /** What the agent last said about the goal. */
   goalSummary: string;
   goalReportedAt: number | null;
   goalStartedAt: number | null;
-  /** True while the team has gone quiet with the goal unfinished: nobody is working and nothing is waiting. */
-  quiet: boolean;
-  /** How many times the manager has been told so since the goal was handed over. */
-  quietNotices: number;
-  /** Messages sent before this moment do not count towards the hourly limit: the person resumed the team then. */
-  countedFrom: number;
-  taskCounter: number;
 }
 
 export interface TeamMessageRow {
@@ -2533,154 +2506,13 @@ export interface TeamMessageRow {
   delivered_at: number | null;
 }
 
-/** Where a table's rows will live once Catervas also runs in the cloud. */
-export type TableKind = "account" | "workspace" | "agent";
-
-/**
- * Each table of `catervas.db` and the part of the store that keeps it. On one machine all of them are in one file.
- * In the cloud, account data is in one database shared by every workspace, and each workspace and each agent keeps
- * its own in its own object, so that no statement can read two kinds at once. A test holds the store to this.
- *
- * Some foreign keys still cross two kinds, so that on one machine deleting a row deletes what hangs on it:
- * a workspace's rows go with the workspace, an agent's own whiteboard and jobs go with the agent, and the
- * conversation an agent keeps for a design goes with the design. The cloud host has to do those deletions itself.
- */
-export const TABLE_KINDS: Readonly<Record<string, TableKind>> = {
-  // Account data.
-  accounts: "account",
-  connection_changes: "account",
-  connectors: "account",
-  groups: "account",
-  invitations: "account",
-  item_people: "workspace",
-  page_version_people: "workspace",
-  membership_inviters: "account",
-  memberships: "account",
-  people: "account",
-  // Agent data.
-  agents: "agent",
-  agent_counters: "agent",
-  agent_stops: "agent",
-  agent_team: "agent",
-  discord_channels: "agent",
-  discord_threads: "agent",
-  events: "agent",
-  interrupted_turns: "agent",
-  session_activity: "agent",
-  session_choices: "agent",
-  session_guides: "agent",
-  sessions: "agent",
-  team_accepted: "agent",
-  thread_marks: "agent",
-  thread_settles: "agent",
-  usage_costs: "agent",
-  usage_days: "agent",
-  usage_files: "agent",
-  usage_requests: "agent",
-  usage_subagents: "agent",
-  workspace_notices: "workspace",
-  context_guides: "workspace",
-  thread_requests: "agent",
-  request_reviews: "agent",
-  team_conversations: "agent",
-  // Workspace data.
-  artifact_order: "workspace",
-  artifact_pins: "workspace",
-  browser_actions: "account",
-  browser_work: "account",
-  boards: "workspace",
-  discord_workspace_channels: "workspace",
-  deleted_seen: "workspace",
-  job_drawings: "workspace",
-  job_ids: "workspace",
-  job_run_sessions: "workspace",
-  job_runs: "workspace",
-  job_switches: "workspace",
-  jobs: "workspace",
-  job_extras: "workspace",
-  job_loops: "workspace",
-  job_loop_choices: "workspace",
-  job_access_asks: "workspace",
-  jobs_from_visibility: "workspace",
-  jobs_from_email: "workspace",
-  loop_templates: "workspace",
-  // Catervas's own choices by name, such as the loop limits. Kept with the workspace data, as on one computer it
-  // is one database; the cloud host does not offer loops, so its workspaces never read them.
-  host_settings: "workspace",
-  kanban_card_asks: "workspace",
-  kanban_card_extras: "workspace",
-  kanban_card_files: "workspace",
-  kanban_card_history: "workspace",
-  kanban_card_people: "workspace",
-  kanban_cards: "workspace",
-  kanban_comment_people: "workspace",
-  kanban_columns: "workspace",
-  kanban_comments: "workspace",
-  kanban_moves: "workspace",
-  workspace_exports: "workspace",
-  workspace_spending: "workspace",
-  session_costs: "agent",
-  session_trims: "agent",
-  workspace_activity: "workspace",
-  workspace_activity_versions: "workspace",
-  design_system_sections: "workspace",
-  design_system_entries: "workspace",
-  design_system_comments: "workspace",
-  design_systems: "workspace",
-  factory_plans: "workspace",
-  factory_policies: "workspace",
-  factory_runs: "workspace",
-  factory_health: "workspace",
-  factory_observations: "workspace",
-  factory_incidents: "workspace",
-  factory_repairs: "workspace",
-  factory_improvements: "workspace",
-  factory_deployments: "workspace",
-  design_systems_sections: "workspace",
-  design_systems_entries: "workspace",
-  design_systems_comments: "workspace",
-  design_systems_versions: "workspace",
-  kanban_sub_cards: "workspace",
-  kanban_card_waits: "workspace",
-  kanban_epics: "workspace",
-  kanban_card_areas: "workspace",
-  kanban_card_handovers: "workspace",
-  page_blocks: "workspace",
-  page_deleted: "workspace",
-  page_filed: "workspace",
-  page_links: "workspace",
-  page_objects: "workspace",
-  page_parents: "workspace",
-  page_seen: "workspace",
-  page_top_order: "workspace",
-  page_versions: "workspace",
-  sheet_versions: "workspace",
-  pages: "workspace",
-  team_message_threads: "workspace",
-  team_messages: "workspace",
-  team_state: "workspace",
-  team_handovers: "workspace",
-  team_stirs: "workspace",
-  team_tasks: "workspace",
-  team_turns: "workspace",
-  wakeups: "workspace",
-  workflows: "workspace",
-  workspace_files: "workspace",
-  workspace_folders: "workspace",
-  workspace_items: "workspace",
-  // The Context center (context/schema.ts).
-  ...CONTEXT_TABLE_KINDS,
-};
-
 /** The methods of one part that the store answers too, so that callers need not know which part keeps what. */
 type Methods<T> = { [K in keyof T]: T[K] };
 
 /**
- * Everything Catervas keeps in its database, in three parts by where each will live once Catervas also runs in
- * the cloud: account data ({@link AccountData}), workspace data ({@link WorkspaceData} and the pages) and agent
- * data ({@link AgentData}). `TABLE_KINDS` says which part each table belongs to, and no statement reads two
- * parts at once. On one machine the three share one file, and the store answers every method of every part
- * itself, so that callers can go on asking the store.
+ * Everything Catervas keeps in its database, in three parts: account data ({@link AccountData}), workspace data
+ * ({@link WorkspaceData} and the pages) and agent data ({@link AgentData}). The three share one file, and the store
+ * answers every method of every part itself, so that callers can go on asking the store.
  */
 export interface Store extends Methods<AccountData>, Methods<WorkspaceData>, Methods<AgentData> {}
 

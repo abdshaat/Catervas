@@ -3,8 +3,8 @@ import { EventEmitter } from "node:events";
 import { GOAL_REPORT_LIMIT, catervasOpenings, peopleList, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
 import { retiredProgram } from "@catervas/adapters";
 import { AgentQueue } from "./agent-queue.js";
-import { CatervasError, TooLittleMemory, waitsToWake } from "./errors.js";
-import { timerWakeups, type Wakeups, type WakeupsFor } from "./wakeups.js";
+import { CatervasError, TooLittleMemory } from "./errors.js";
+import { timerWakeups, type Wakeups } from "./wakeups.js";
 import type { AgentRecord, Store, TeamMessageRecord } from "./store.js";
 
 /**
@@ -35,9 +35,6 @@ export interface NoticeLimits {
   /** How many notices of one workspace are kept. */
   keep: number;
 }
-
-/** How long notices for an agent that waits for a place go untried, when nobody says that it woke. */
-export const PLACE_RECHECK_MS = 5 * 60_000;
 
 export const NOTICE_LIMITS: NoticeLimits = { batch: 10, attempts: 4, tickMs: 20_000, keep: 2000 };
 
@@ -72,8 +69,8 @@ export interface NoticeHost {
 
 /**
  * All the notices are told of what an agent does: that a reply began or ended in one of its conversations, or
- * that the agent waits for a person to allow something. In the cloud this is what an agent's object tells its
- * workspace's object, so it is kept this small; every other event stays with the agent.
+ * that the agent waits for a person to allow something. It is kept this
+ * small; every other event stays with the agent.
  */
 export type TurnNews =
   | { kind: "began"; sessionId: string }
@@ -159,18 +156,11 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
   private readonly limits: NoticeLimits;
   private readonly now: () => number;
   private readonly queue: AgentQueue;
-  /**
-   * The agents that wait for a place to wake, as their host said when asked to start them, and when it said so.
-   * Their notices are not tried on every look at the clock: the agent wakes by itself when a place frees, and the
-   * host then calls `onStarted`. They are tried again after `PLACE_RECHECK_MS` all the same.
-   */
-  private readonly waitingForPlace = new Map<string, number>();
   /** Notices that are being handed over at this moment, so that none is handed over twice. */
   private readonly sending: Sending;
   /** When waiting notices are next looked at, under the key "tick". */
   private readonly wakeups: Wakeups;
   private closed = false;
-  private readonly keepAlive: (work: Promise<unknown>) => void;
 
   constructor(
     private readonly store: Store,
@@ -178,21 +168,14 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
     options: {
       limits?: Partial<NoticeLimits>;
       now?: () => number;
-      wakeups?: WakeupsFor;
-      /**
-       * Told of each piece of work the engine starts and does not wait for, such as handing a notice over. A host
-       * that may stop a program once its call has been answered, as Cloudflare does, keeps it running until then.
-       */
-      keepAlive?: (work: Promise<unknown>) => void;
     } = {},
   ) {
     super();
-    this.keepAlive = options.keepAlive ?? (() => undefined);
-    this.queue = new AgentQueue("A notice", this.keepAlive);
+    this.queue = new AgentQueue("A notice");
     this.limits = { ...NOTICE_LIMITS, ...options.limits };
     this.now = options.now ?? Date.now;
     this.sending = new Sending(store, this.now);
-    this.wakeups = (options.wakeups ?? timerWakeups(store))("notices", (key) => {
+    this.wakeups = timerWakeups(store)("notices", (key) => {
       if (key === "tick") this.tick();
     }, this.now);
   }
@@ -205,13 +188,6 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
    */
   boot(): void {
     try {
-      // A team the person paused, or one paused because its agents wrote to each other too much, from before
-      // workspaces held one agent, is let go. A hold for another reason, such as the cloud's spending limit, stays.
-      for (const group of this.host.groups()) {
-        const state = this.store.teamState(group.id);
-        const fromTeams = state.pausedReason === null || /^Its agents sent each other \d+ messages/.test(state.pausedReason);
-        if (state.paused && fromTeams) this.store.saveTeamState({ ...state, paused: false, pausedReason: null });
-      }
       for (const agentId of this.store.agentsWithWaitingTeamMessages()) {
         for (const message of this.store.waitingTeamMessages(agentId)) {
           if (message.kind !== "notice") this.store.setTeamMessageFailed(message.id, "Agents of a workspace no longer write to each other.");
@@ -242,8 +218,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       console.error(`The waiting notices could not be read: ${(error as Error).message}`);
       waiting = true;
     }
-    // Nothing is looked at while nothing waits, so that a host whose clock costs something to wake, as an
-    // object's alarm in the cloud, is not woken for nothing.
+    // Nothing is looked at while nothing waits.
     if (waiting) this.wakeups.set("tick", this.now() + this.limits.tickMs);
     else this.wakeups.clear("tick");
   }
@@ -359,31 +334,6 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
     return `Recorded. The person sees it on the workspace's page.${reported === "working" ? "" : " Say the same in your reply, and end it."}`;
   }
 
-  // ---- holding notices back ------------------------------------------------
-
-  /**
-   * Hold a workspace's notices back, as the cloud does when the workspace has used all of its spending limit, so
-   * that a notice does not wake an agent whose every call to the model would be refused. What arrives meanwhile
-   * waits. `reason` says why, so that only the same reason lets them go again.
-   */
-  hold(groupId: string, reason: string): void {
-    const state = this.store.teamState(groupId);
-    if (!state.paused) this.store.saveTeamState({ ...state, paused: true, pausedReason: reason });
-  }
-
-  /** Let a workspace's held notices go, if they were held for this reason. */
-  release(groupId: string, reason: string): void {
-    const state = this.store.teamState(groupId);
-    if (!state.paused || state.pausedReason !== reason) return;
-    this.store.saveTeamState({ ...state, paused: false, pausedReason: null });
-    for (const member of this.host.members(groupId)) this.pump(member.id);
-  }
-
-  /** Whether a workspace's notices are held back. */
-  held(groupId: string): boolean {
-    return this.store.teamState(groupId).paused;
-  }
-
   // ---- handing notices over in the middle of a reply ---------------------
 
   /**
@@ -394,8 +344,8 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
    */
   arrived(caller: NoticeCaller): string {
     const sessionId = this.callingSession(caller);
-    // Not in a conversation a job's run opened, and not while the workspace's notices are held.
-    if (sessionId === null || !this.host.usable(caller.agentId, sessionId) || this.held(caller.groupId)) return "";
+    // Not in a conversation a job's run opened.
+    if (sessionId === null || !this.host.usable(caller.agentId, sessionId)) return "";
     // Only what belongs in this very conversation, such as a comment on the card being worked on here. A new card
     // or a new goal opens a conversation of its own once this reply ends, rather than landing in this one.
     const waiting = this.store
@@ -445,7 +395,6 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
 
   /** The agent has just started: what was waiting for it can be handed over. */
   onStarted(agentId: string): void {
-    this.waitingForPlace.delete(agentId);
     this.pump(agentId);
   }
 
@@ -456,7 +405,6 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
 
   /** An agent was deleted. What was waiting for it has nowhere to go. */
   onRemoved(agent: AgentSpec): void {
-    this.store.dropTeamTurnsOf(agent.id);
     for (const message of this.store.waitingTeamMessages(agent.id)) {
       this.store.setTeamMessageFailed(message.id, `${agent.name} was deleted before it could be handed over.`);
     }
@@ -531,24 +479,15 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       for (const message of waiting) this.store.setTeamMessageFailed(message.id, `${message.toName} is no longer in the workspace.`);
       return;
     }
-    if (this.held(groupId)) return;
     const name = record.spec.name;
     // Whatever is starting or stopping the agent finishes first, so that the agent is seen as it really is.
     await this.host.settled(agentId);
     let agent = this.host.agent(agentId);
     if (!agent) return;
     if (agent.state !== "running") {
-      const since = this.waitingForPlace.get(agentId);
-      if (since !== undefined && this.now() - since < PLACE_RECHECK_MS) return;
       try {
         await this.host.start(agentId);
-        this.waitingForPlace.delete(agentId);
       } catch (error) {
-        // Too many agents are awake for a cap. That is no failed try: the notices wait for the agent's place.
-        if (waitsToWake(error)) {
-          this.waitingForPlace.set(agentId, this.now());
-          return;
-        }
         for (const message of waiting) {
           if (this.store.bumpTeamMessageAttempts(message.id) >= this.limits.attempts) {
             this.store.setTeamMessageFailed(message.id, `${name} was not running and could not be started: ${(error as Error).message}`);
@@ -560,7 +499,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       if (!agent || agent.state !== "running") return;
     }
     // Catervas is about to start the agent again for another reason. The notices go once it is back.
-    if (this.host.unsettled(agentId) || this.held(groupId)) return;
+    if (this.host.unsettled(agentId)) return;
     waiting = this.store.waitingTeamMessages(agentId).filter((message) => message.kind === "notice");
     // Each conversation's notices are handed over together. Those that belong in no conversation yet are put
     // together by the new conversation each would open, so that two unrelated cards never share one.
@@ -625,18 +564,15 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
           }
         }
       } catch (error) {
-        const noMemory = error instanceof TooLittleMemory;
-        if (waitsToWake(error) || noMemory) {
-          // The agent fell asleep meanwhile and waits for a place to wake: no failed try, as above. The same when its
-          // thread cannot open yet, because other threads use the memory: the next look tries again.
+        if (error instanceof TooLittleMemory) {
+          // The thread cannot open yet, because other threads use the memory. That is no failed try: the next look
+          // tries again.
           for (const message of messages) this.sending.delete(message.id);
-          // An agent that is still running waits only for the place of the conversation just opened, as in the cloud
-          // with a container for each conversation. That conversation keeps the card's notices, so that the next try
-          // goes into it and does not open another one beside it.
+          // A conversation just opened keeps the notices of its piece of work, so that the next try goes into it and
+          // does not open another one beside it.
           if (sessionId !== null && sessionId !== target && opens !== "" && this.host.agent(agentId)?.state === "running") {
             this.store.setTeamConversation(agentId, opens, sessionId);
           }
-          if (!noMemory) this.waitingForPlace.set(agentId, this.now());
           return;
         }
         for (const message of messages) {

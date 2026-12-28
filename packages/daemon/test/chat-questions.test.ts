@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StoredEvent } from "@catervas/core";
 import { startDaemon, type AgentView, type GroupView } from "../src/index.js";
-import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { isAskInChatToolName } from "../src/manager.js";
 import { Client, tempHome } from "./helpers.js";
 
@@ -54,9 +54,9 @@ afterAll(async () => {
 
 describe("ask_in_chat", () => {
   it("is offered and explained to an agent in a workspace, beside ask_the_person", () => {
-    expect(WORKSPACE_TEXT.tools().some((tool) => tool.name === "ask_in_chat")).toBe(true);
-    expect(WORKSPACE_TEXT.instructions()).toMatch(/ask_in_chat/);
-    expect(WORKSPACE_TEXT.instructions()).toMatch(/ask_the_person/);
+    expect(workspaceTools().some((tool) => tool.name === "ask_in_chat")).toBe(true);
+    expect(workspaceInstructions()).toMatch(/ask_in_chat/);
+    expect(workspaceInstructions()).toMatch(/ask_the_person/);
   });
 
   it("asks nobody first, so that no approval for it is put on Waiting on you", () => {

@@ -4,17 +4,13 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { DEFAULT_OWNER } from "@catervas/core";
 
 /**
- * The three sockets: places where a host plugs in a piece of its own. Each has
- * a built-in piece here, so that Catervas builds, passes its tests and runs on
- * one machine with nothing else present. What differs between hosts comes from
- * the pieces plugged in, never from a question in the code about where it runs.
+ * The two sockets: places where another piece can be plugged in, as the tests do.
+ * Each has a built-in piece here.
  *
- * Identity says who is making a call. Limits says whether a workspace may do
- * something. Usage hears what happened that costs money.
+ * Identity says who is making a call. Usage hears what happened that costs money.
  */
 export interface Sockets {
   identity: Identity;
-  limits: Limits;
   usage: Usage;
 }
 
@@ -35,25 +31,6 @@ export interface Person {
 export interface Identity {
   /** The person making the call, or null when the call shows no one Catervas knows. */
   who(call: Call): Promise<Person | null>;
-}
-
-/** Something a workspace or an agent is about to do that a host may want to hold back. */
-export type Action =
-  /** An agent is about to be started. */
-  | { kind: "agent.start"; agentId: string; groupId: string | null }
-  /** A picture of this many bytes is about to be kept for a workspace. */
-  | { kind: "file.add"; groupId: string; bytes: number };
-
-/**
- * The answer of Limits: yes, or no with a sentence for the person saying why. `full` marks a no given only because
- * as many agents are awake as a cap allows: in the workspace, its organisation or the whole deployment. Such an
- * agent waits for a place and wakes by itself when one frees, where the host can tell it.
- */
-export type Verdict = { allowed: true } | { allowed: false; reason: string; full?: "workspace" | "organisation" | "deployment" };
-
-/** May this workspace do this? */
-export interface Limits {
-  check(action: Action): Promise<Verdict>;
 }
 
 /** Something that happened that may cost money. */
@@ -148,13 +125,6 @@ export class StandInPeople implements Identity {
     return this.behind ? this.behind.who(call) : null;
   }
 }
-
-/** The built-in Limits: everything is allowed. */
-export const noLimits: Limits = {
-  async check() {
-    return { allowed: true };
-  },
-};
 
 /** The built-in Usage: each record is written as one line of the file `usage.log` in Catervas's folder of logs. */
 export class LoggedUsage implements Usage {

@@ -1,14 +1,11 @@
-import type { TableKind } from "../store.js";
-
 /*
  * The tables of the Context center (packages/core/src/context.ts). All are workspace data; context_settings holds
  * the workspace's one setting, "Accept lessons by themselves", as a row that is off until a person switches it on.
  * context_jobs names the jobs Catervas made itself, such as context-cleanup, with the run it started last, which is
  * the proof that a run's proposals come from that job (an agent can make a job of any name). context_faults records
  * each fault once for each conversation that hit it, for the count of faults that repeat. context_learn_runs keeps the
- * conversations each run of context-learn was started with, which its proposals must name as evidence. On the installed
- * version each row names its workspace and goes with it when the workspace is deleted. The cloud keeps the same
- * tables in each workspace's own storage, where there is no table of workspaces, so it asks for them without that tie.
+ * conversations each run of context-learn was started with, which its proposals must name as evidence. Each row
+ * names its workspace and goes with it when the workspace is deleted.
  *
  * acceptance_checks and card_handovers (core acceptance.ts) belong to a board card, not to the workspace: they are
  * kept by the card's id, go with the card when it is deleted, and are packed with it when it moves to another
@@ -20,9 +17,9 @@ import type { TableKind } from "../store.js";
  */
 
 /** The statements that make the Context center's tables. Each may run twice. */
-export function contextTables(options: { tiedToWorkspaces: boolean }): string {
-  const card = options.tiedToWorkspaces ? "card_id TEXT NOT NULL REFERENCES kanban_cards(id) ON DELETE CASCADE" : "card_id TEXT NOT NULL";
-  const group = options.tiedToWorkspaces ? "group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE" : "group_id TEXT NOT NULL";
+function contextTables(): string {
+  const card = "card_id TEXT NOT NULL REFERENCES kanban_cards(id) ON DELETE CASCADE";
+  const group = "group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE";
   return `CREATE TABLE IF NOT EXISTS context_files (
      id TEXT PRIMARY KEY,
      ${group},
@@ -82,7 +79,7 @@ export function contextTables(options: { tiedToWorkspaces: boolean }): string {
    );
    CREATE INDEX IF NOT EXISTS context_proposals_group ON context_proposals(group_id, state, created_at);
    CREATE TABLE IF NOT EXISTS context_settings (
-     group_id TEXT PRIMARY KEY${options.tiedToWorkspaces ? " REFERENCES groups(id) ON DELETE CASCADE" : ""},
+     group_id TEXT PRIMARY KEY REFERENCES groups(id) ON DELETE CASCADE,
      accept_lessons INTEGER NOT NULL DEFAULT 0,
      changed_at INTEGER NOT NULL,
      changed_by TEXT NOT NULL
@@ -152,19 +149,4 @@ export function contextTables(options: { tiedToWorkspaces: boolean }): string {
 
 /** The step of the daemon's database layout that makes the tables. */
 export const CONTEXT_TABLES_STEP_SQL = `-- The Context center's tables (epic kcard_00f632befa).
-   ${contextTables({ tiedToWorkspaces: true })}`;
-
-/** The part of the store each table belongs to. */
-export const CONTEXT_TABLE_KINDS: Readonly<Record<string, TableKind>> = {
-  context_files: "workspace",
-  context_items: "workspace",
-  context_versions: "workspace",
-  context_proposals: "workspace",
-  context_settings: "workspace",
-  context_jobs: "workspace",
-  context_faults: "workspace",
-  context_learn_runs: "workspace",
-  acceptance_checks: "workspace",
-  card_handovers: "workspace",
-  card_fixed_steps: "workspace",
-};
+   ${contextTables()}`;

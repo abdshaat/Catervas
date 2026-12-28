@@ -26,7 +26,6 @@ export interface ViewsHost {
   /** The questions an agent asked inside its chats that wait for the person. */
   chatQuestions(agentId: string): OpenChatQuestion[];
   readonly workspaces: WorkspaceManager;
-  /** The sign-ins of Catervas's own for an agent's harness (null when it has none), one under way and one it has. */
   /** The chat's model list from the workspace's Model center, for an agent that thinks with it. */
   modelPicks(spec: AgentRecord["spec"]): AgentView["modelPicks"];
   /** Whether the agent has the tab Claude Connectors. */

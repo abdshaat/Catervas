@@ -104,18 +104,14 @@ function fitStep(text: string, limit = 9_800): string {
 
 export class ContextCleanup {
   private readonly now: () => number;
-  private readonly gapMs: number;
-  private readonly retryMs: number;
   private readonly wakeups: Wakeups | null;
 
   constructor(
     private readonly center: ContextCenter,
     private readonly host: CleanupHost,
-    options: { now?: () => number; gapMs?: number; retryMs?: number } = {},
+    options: { now?: () => number } = {},
   ) {
     this.now = options.now ?? Date.now;
-    this.gapMs = options.gapMs ?? CLEANUP_GAP_MS;
-    this.retryMs = options.retryMs ?? CLEANUP_RETRY_MS;
     this.wakeups = host.wakeupsFor?.(CLEANUP_JOB, (groupId) => this.woken(groupId), this.now) ?? null;
     center.onChanged((groupId) => void this.check(groupId));
     center.onNoRoom((groupId) => void this.check(groupId));
@@ -135,7 +131,7 @@ export class ContextCleanup {
     try {
       if ("runId" in this.check(groupId) || this.needs(groupId).length === 0) return;
       const started = this.center.contextJob(groupId, CLEANUP_JOB)?.startedAt;
-      if (started != null && this.now() - started < this.gapMs) this.wakeups?.set(groupId, started + this.gapMs);
+      if (started != null && this.now() - started < CLEANUP_GAP_MS) this.wakeups?.set(groupId, started + CLEANUP_GAP_MS);
     } catch (error) {
       // The workspace can be gone by now. A timer has nobody to tell.
       console.error(`The clean-up could not look at ${groupId}: ${(error as Error).message}`);
@@ -176,14 +172,14 @@ export class ContextCleanup {
       return { skipped: "Proposals of the last clean-up still wait for the person." };
     }
     const kept = this.center.contextJob(groupId, CLEANUP_JOB);
-    if (kept?.startedAt != null && this.now() - kept.startedAt < (this.lastRunFailed(groupId) ? this.retryMs : this.gapMs)) return { skipped: "A clean-up started less than a day ago." };
+    if (kept?.startedAt != null && this.now() - kept.startedAt < (this.lastRunFailed(groupId) ? CLEANUP_RETRY_MS : CLEANUP_GAP_MS)) return { skipped: "A clean-up started less than a day ago." };
     const runner = this.host.runner(groupId);
     if (runner === null) return { skipped: "The workspace has no agent to run the clean-up." };
     try {
       const jobId = this.writeJob(groupId, runner, needs, kept?.jobId ?? null);
       const run = this.host.book.runNow(jobId, { groupId });
       this.center.contextJobStarted(groupId, CLEANUP_JOB, run.id, Object.fromEntries(needs.map((need) => [need.id, need.characters])));
-      this.wakeups?.set(groupId, this.now() + this.retryMs);
+      this.wakeups?.set(groupId, this.now() + CLEANUP_RETRY_MS);
       return { runId: run.id };
     } catch (error) {
       if (error instanceof CatervasError) return { skipped: error.message };

@@ -4,7 +4,7 @@ import { withoutWorkspaceNote, type ThreadState } from "@catervas/core";
 import { startDaemon, type AgentView, type GroupView } from "../src/index.js";
 import { ThreadPullRequests } from "../src/thread-pull-requests.js";
 import type { Store } from "../src/store.js";
-import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { isThreadToolName } from "../src/thread-tools.js";
 import { ownerOf } from "./tool-inventory.js";
 import { Client, tempHome } from "./helpers.js";
@@ -54,15 +54,15 @@ afterAll(async () => {
 
 describe("threads", () => {
   it("offers the thread tools, explains them and lets them ask nobody first", () => {
-    const names = WORKSPACE_TEXT.tools().map((each) => each.name);
+    const names = workspaceTools().map((each) => each.name);
     for (const name of ["add_request", "settle_request", "reopen_request", "close_request", "no_new_request", "read_requests", "link_pull_request"]) {
       expect(names).toContain(name);
       expect(ownerOf(name)).toBe("Threads");
       expect(isThreadToolName(`mcp__catervas-workspace__${name}`)).toBe(true);
     }
     expect(isThreadToolName("mcp__other__add_request")).toBe(false);
-    expect(WORKSPACE_TEXT.instructions()).toMatch(/add_request/);
-    expect(WORKSPACE_TEXT.instructions().length).toBeLessThanOrEqual(4096);
+    expect(workspaceInstructions()).toMatch(/add_request/);
+    expect(workspaceInstructions().length).toBeLessThanOrEqual(4096);
   });
 
   it("keeps a new thread unsettled until a request is recorded", async () => {

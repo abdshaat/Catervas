@@ -38,26 +38,19 @@ export interface JobBookHost {
   efforts(agentId: string): EffortLevels;
   /**
    * The models the agent's program offers, once a conversation has told Catervas, or null while they are not known.
-   * A host whose agents cannot be given a model per job leaves this out.
    */
-  models?(agentId: string): ModelChoices;
-  /** The skills on the shelf, which a job can be given. A host without a shelf leaves this out. */
-  shelf?(): JobShelf;
-  /** The names of those that the agents of a workspace are shown. A host that leaves this out shows them all. */
-  shelfFor?(groupId: string): string[];
+  models(agentId: string): ModelChoices;
+  /** The skills on the shelf, which a job can be given. */
+  shelf(): JobShelf;
+  /** The names of those that the agents of a workspace are shown. */
+  shelfFor(groupId: string): string[];
   /** Forget the keys a deleted job still holds, from when jobs had connectors of their own. */
-  forgetKeys?(jobId: string): void;
+  forgetKeys(jobId: string): void;
   /**
-   * For a host that watches GitHub for pull request comments, so that a job can wake for them:
-   * the repositories the person chose for a workspace, or null when it has no GitHub account or no choice yet. A host
-   * that does not watch, such as the cloud for now, leaves this out, and such jobs are refused.
+   * The repositories the person chose for a workspace, which Catervas watches for pull request comments that wake a
+   * job, or null when it has no GitHub account or no choice yet.
    */
-  pullRequestRepositories?(groupId: string): string[] | null;
-  /**
-   * True where Catervas can run a job's Run code steps. A host that cannot yet, such as the
-   * cloud, leaves this out, and a job with such a step is refused.
-   */
-  runsCode?: boolean;
+  pullRequestRepositories(groupId: string): string[] | null;
 }
 
 /** The models an agent's program offers, or null while they are not known. */
@@ -302,16 +295,6 @@ export class JobBook {
     return job;
   }
 
-  /**
-   * Refuse a change to a job that Catervas keeps for a maintenance policy: its steps and schedule follow the policy,
-   * and a person stops its checks with Stop, in the workspace's Settings, under Maintenance.
-   */
-  private refuseKept(job: JobRow): void {
-    if (job.workflow.steps.some((step) => step.kind === "health")) {
-      throw new CatervasError(409, "Catervas keeps this job from the application's maintenance policy. Change the policy, or stop its checks, in the workspace's Settings, under Maintenance.");
-    }
-  }
-
   private owns(owner: JobOwner, job: JobRow): boolean {
     return "groupId" in owner ? job.groupId === owner.groupId : job.agentId === owner.agentId;
   }
@@ -391,8 +374,8 @@ export class JobBook {
       steps: describeWorkflow(job.workflow).steps,
       problems: this.runner.problemsOf(job),
       efforts: runnerId === null ? null : this.host.efforts(runnerId),
-      models: runnerId === null ? null : (this.host.models?.(runnerId) ?? null),
-      shelf: this.host.shelf?.() ?? null,
+      models: runnerId === null ? null : this.host.models(runnerId),
+      shelf: this.host.shelf(),
       agents: job.groupId === null ? null : this.host.members(job.groupId),
       run: this.runner.goingRun(job.id),
     };
@@ -445,15 +428,12 @@ export class JobBook {
   /**
    * Replace a job with a whole description: its name, schedule, steps, agent and effort. Refused, with what to
    * fix, when it is not ready to run, and when it was changed since the version the change was made on. A run that
-   * is going goes on with the steps it began with.
-   */
-  /**
-   * Save a job's new words. `unready` keeps a job that is not ready to run, such as one that lost its way to wake when
-   * email left Catervas: only Catervas itself saves one so, switched off, and it cannot be switched on until fixed.
+   * is going goes on with the steps it began with. `unready` keeps a job that is not ready to run, such as one that
+   * lost its way to wake when email left Catervas: only Catervas itself saves one so, switched off, and it cannot be
+   * switched on until fixed.
    */
   save(jobId: string, input: z.output<typeof JobSave>, owner?: JobOwner, options: { unready?: boolean } = {}): JobRow {
     const job = this.job(jobId, owner);
-    this.refuseKept(job);
     if (input.version !== undefined && input.version !== job.version) {
       throw new CatervasError(409, "This job was changed somewhere else since you opened it, so your change was not saved. The newest version is shown now.");
     }
@@ -465,7 +445,7 @@ export class JobBook {
     const moved = job.groupId !== null && runnerId !== job.workflow.runnerId;
     // The model was chosen among those of the agent before. One that the new agent does not offer goes back to its own.
     if (moved && input.model === undefined && extras.model !== null) {
-      const models = runnerId === null ? null : (this.host.models?.(runnerId) ?? null);
+      const models = runnerId === null ? null : this.host.models(runnerId);
       if (models && models.length > 0 && !models.some((each) => each.value === extras.model)) extras.model = null;
     }
     this.store.updateJob(job.id, { workflow, effort, extras }, this.now());
@@ -477,7 +457,6 @@ export class JobBook {
   /** Change only a job's own model or skills. What is left out stays as it was. */
   setExtras(jobId: string, input: Pick<z.output<typeof JobSave>, "model" | "skills">, owner?: JobOwner): JobRow {
     const job = this.job(jobId, owner);
-    this.refuseKept(job);
     const extras = this.chooseExtras(this.runnerOf(job), input as z.output<typeof JobSave>, job.extras);
     this.store.updateJob(job.id, { extras }, this.now());
     this.runner.refresh();
@@ -487,7 +466,6 @@ export class JobBook {
   /** Change only how hard a job's runs think. */
   setEffort(jobId: string, effort: string, owner?: JobOwner): JobRow {
     const job = this.job(jobId, owner);
-    this.refuseKept(job);
     this.store.updateJob(job.id, { effort: this.chooseEffort(this.runnerOf(job), effort, job.effort) }, this.now());
     this.runner.refresh();
     return this.store.getJob(job.id)!;
@@ -519,9 +497,8 @@ export class JobBook {
   /** Delete a job for good. A run that is going finishes with the steps it began with. */
   delete(jobId: string, owner?: JobOwner): void {
     const job = this.job(jobId, owner);
-    this.refuseKept(job);
     this.store.deleteJob(job.id);
-    this.host.forgetKeys?.(job.id);
+    this.host.forgetKeys(job.id);
     this.runner.refresh();
   }
 
@@ -579,7 +556,7 @@ export class JobBook {
    * One that the job has already stays, because the person gave it.
    */
   refuseHiddenSkills(groupId: string, wanted: string[], had: string[]): void {
-    const open = this.host.shelfFor?.(groupId);
+    const open = this.host.shelfFor(groupId);
     if (!open) return;
     for (const name of wanted.map((each) => each.trim())) {
       if (!open.includes(name) && !had.includes(name)) throw new CatervasError(400, noSkill(name));
@@ -588,7 +565,7 @@ export class JobBook {
 
   /** The skills of the shelf that an agent of a workspace is shown, by name, with those that its job has. */
   shelfFor(groupId: string, shelf: JobShelf, had: string[]): string[] {
-    const open = this.host.shelfFor?.(groupId);
+    const open = this.host.shelfFor(groupId);
     return shelf.skills.map((each) => each.name).filter((name) => !open || open.includes(name) || had.includes(name));
   }
 
@@ -637,7 +614,7 @@ export class JobBook {
       if (input.model === null) model = null;
       else {
         const wanted = input.model.trim();
-        const models = runnerId === null ? null : (this.host.models?.(runnerId) ?? null);
+        const models = runnerId === null ? null : this.host.models(runnerId);
         if (models && models.length > 0) {
           const found = models.find((each) => each.value === wanted || each.label.toLowerCase() === wanted.toLowerCase());
           if (!found) {
@@ -647,7 +624,7 @@ export class JobBook {
         } else model = wanted;
       }
     }
-    const shelf = this.host.shelf?.() ?? null;
+    const shelf = this.host.shelf();
     let skills = current.skills;
     if (input.skills !== undefined) {
       skills = [...new Set(input.skills.map((name) => name.trim()))];
@@ -663,9 +640,6 @@ export class JobBook {
   /** Build the job's steps, and refuse it with what to fix, by the save's own step keys, when it is not ready to run. */
   private ready(owner: JobOwner, input: JobInput, own: Parameters<typeof buildWorkflow>[1], unready = false): Workflow {
     if (input.pullRequestComment) {
-      if (!this.host.pullRequestRepositories) {
-        throw new CatervasError(400, "A job that wakes when someone comments on a pull request works only in Catervas on your own computer for now.");
-      }
       if (!("groupId" in owner)) throw new CatervasError(400, "Only a workspace's job can wake when someone comments on a pull request.");
       // Only the repositories the person chose for the workspace are watched.
       const chosen = this.host.pullRequestRepositories(owner.groupId);
@@ -678,10 +652,7 @@ export class JobBook {
       }
     }
     if (input.steps.some((step) => step.kind === "health")) {
-      throw new CatervasError(400, "Only Catervas makes a Check health step, from a maintenance policy a person approves in the workspace's Settings, under Maintenance.");
-    }
-    if (input.steps.some((step) => step.kind === "code") && this.host.runsCode !== true) {
-      throw new CatervasError(400, "Run code steps work only in Catervas on a person's own computer for now. Make the job with agent steps instead.");
+      throw new CatervasError(400, "Check health steps left Catervas. Use a step that gives the agent work instead.");
     }
     let workflow: Workflow;
     try {
