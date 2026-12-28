@@ -18,12 +18,17 @@ describe("what a phone may ask", () => {
       "GET /api/agents/:id/commands",
       "GET /api/agents/:id/plan",
       "GET /api/agents/:id/sessions",
+      "GET /api/agents/:id/sessions/:session/about",
       "GET /api/agents/:id/sessions/:session/commands",
       "GET /api/agents/:id/sessions/:session/history",
+      "GET /api/agents/:id/sessions/:session/sent/:event/:index/:piece",
+      "GET /api/agents/:id/sessions/:session/steps/:event",
       "GET /api/groups",
       "GET /api/groups/:id/artifacts",
       "GET /api/groups/:id/artifacts/:artifact",
+      "GET /api/groups/:id/given/:file/:piece",
       "GET /api/groups/:id/jobs",
+      "GET /api/groups/:id/messages/search",
       "GET /api/groups/:id/threads",
       "GET /api/harnesses",
       "POST /api/agents/:id/permissions/:permission",
@@ -41,6 +46,7 @@ describe("what a phone may ask", () => {
       "POST /api/jobs/:id/run",
       "POST /api/new-workspace",
       "PUT /api/agents/:id/sessions/:session/choice",
+      "PUT /api/agents/:id/uploads/:upload",
       "PUT /api/jobs/:id/switch",
     ]);
   });
@@ -102,6 +108,16 @@ describe("what a phone may ask", () => {
     ["GET", "/api/agents\n"],
     ["get", "/api/agents"],
     ["GET", "/api/agents/ag_1/sessions/ses_2/history?before=1&x=2"],
+    // Files are named by a number of the thread or an id, never by a place on the computer.
+    ["GET", "/api/agents/ag_1/sessions/ses_2/sent/4/0/../0"],
+    ["GET", "/api/agents/ag_1/sessions/ses_2/sent/4/0/0?path=x"],
+    ["GET", "/api/groups/grp_1/given/file_1/0/more"],
+    ["GET", "/api/groups/grp_1/files/file_1"],
+    ["POST", "/api/agents/ag_1/uploads"],
+    ["DELETE", "/api/agents/ag_1/uploads/0123456789abcdef01234567"],
+    ["GET", "/api/groups/grp_1/messages/search"],
+    ["GET", "/api/groups/grp_1/messages/search?words=menu&agent=ag_9"],
+    ["GET", "/api/groups/grp_1/messages/search?words=a b"],
   ])("refuses %s %j", (method, path) => {
     expect(phoneRoute(method, path)).toBeNull();
   });
@@ -294,6 +310,14 @@ it("grants a browser the threads, artifacts and jobs of the main computer, and n
     "POST /api/agents/:id/permissions/:permission",
     "POST /api/agents/:id/start",
     "POST /api/agents/:id/stop",
+    "GET /api/agents/:id/commands",
+    "GET /api/agents/:id/sessions/:session/commands",
+    "PUT /api/agents/:id/sessions/:session/choice",
+    "PUT /api/agents/:id/uploads/:upload",
+    "GET /api/agents/:id/sessions/:session/sent/:event/:index/:piece",
+    "GET /api/groups/:id/given/:file/:piece",
+    "GET /api/agents/:id/sessions/:session/steps/:event",
+    "GET /api/agents/:id/sessions/:session/about",
     "GET /api/groups/:id/artifacts",
     "GET /api/groups/:id/artifacts/:artifact",
     "GET /api/groups/:id/jobs",
@@ -302,7 +326,8 @@ it("grants a browser the threads, artifacts and jobs of the main computer, and n
   ]);
   expect(dashboardRoute("POST", "/api/groups/g/services/mail/sign-in")).toBeNull();
   expect(dashboardRoute("GET", "/api/agents/a/plan")).toBeNull();
-  expect(dashboardRoute("PUT", "/api/agents/a/sessions/b/choice")).toBeNull();
+  expect(dashboardRoute("GET", "/api/groups/g/messages/search?words=menu")).toBe("GET /api/groups/:id/messages/search");
+  expect(dashboardRoute("PUT", "/api/agents/a/options/mode")).toBeNull();
   expect(dashboardRoute("POST", "/api/new-workspace")).toBeNull();
   expect(dashboardRoute("GET", "/api/account")).toBeNull();
   expect(dashboardRoute("DELETE", "/api/jobs/j")).toBeNull();
@@ -395,6 +420,53 @@ describe("the calls of a browser", () => {
   });
 });
 
+describe("the calls of a browser for files, choices and search", () => {
+  async function calls() {
+    const { dashboardCalls } = await import("../src/phones/dashboard-calls.js");
+    const asked: string[] = [];
+    const answers: Record<string, { status: number; body: unknown }> = {
+      search: { status: 200, body: { found: [{ agentId: "ag_1", sessionId: "ses_1" }, { agentId: "ag_9", sessionId: "ses_9" }] } },
+      choice: { status: 400, body: { error: "This model is not offered." } },
+      broken: { status: 500, body: { error: "EACCES /home/sam/uploads" } },
+      large: { status: 413, body: { error: "That file is larger than 20 MB." } },
+    };
+    const scope = { store: {}, group: (id: string) => id === "grp_1", agent: (id: string) => id === "ag_1", job: () => false };
+    const local = async (method: string, path: string) => {
+      asked.push(`${method} ${path}`);
+      return answers[Object.keys(answers).find((name) => path.includes(name)) ?? ""] ?? { status: 200, body: {} };
+    };
+    return { asked, answer: dashboardCalls(scope as never, "web_1", local as never).answer };
+  }
+
+  it("reach only the agents and the workspaces that the browser may see", async () => {
+    const { answer, asked } = await calls();
+    for (const [method, path, body] of [
+      ["PUT", "/api/agents/ag_9/uploads/u1", { name: "a.md", size: 1, at: 0, data: "YQ==" }],
+      ["PUT", "/api/agents/ag_9/sessions/s/choice", { what: "model", value: "x" }],
+      ["GET", "/api/agents/ag_9/sessions/s/steps/4", undefined],
+      ["GET", "/api/agents/ag_9/sessions/s/sent/4/0/0", undefined],
+      ["GET", "/api/agents/ag_9/sessions/s/about", undefined],
+      ["GET", "/api/agents/ag_9/commands", undefined],
+      ["GET", "/api/groups/grp_9/given/f/0", undefined],
+      ["GET", "/api/groups/grp_9/messages/search?words=menu", undefined],
+    ] as const) expect((await answer(method, path, body)).status, path).toBe(403);
+    expect(asked).toEqual([]);
+  });
+
+  it("find words only in the threads of agents that the browser may see", async () => {
+    const { answer } = await calls();
+    expect((await answer("GET", "/api/groups/grp_1/messages/search?words=menu", undefined)).body).toEqual({ found: [{ agentId: "ag_1", sessionId: "ses_1" }] });
+  });
+
+  it("say why a file or a choice was refused, and nothing of a fault inside the computer", async () => {
+    const { answer } = await calls();
+    const piece = { name: "a.md", size: 1, at: 0, data: "YQ==" };
+    expect((await answer("PUT", "/api/agents/ag_1/sessions/s/choice", { what: "model", value: "x" })).body).toEqual({ error: "This model is not offered." });
+    expect((await answer("PUT", "/api/agents/ag_1/uploads/large", piece)).body).toEqual({ error: "That file is larger than 20 MB." });
+    expect(JSON.stringify((await answer("PUT", "/api/agents/ag_1/uploads/broken", piece)).body)).not.toContain("/home");
+  });
+});
+
 it("keeps the private workspace briefing out of remote messages and history", () => {
   const stored = { seq: 1, ts: 1, sessionId: "s", event: { type: "message.delta" as const, role: "user" as const, text: "Check links\n\n<catervas-workspace>\nOnly the agent needs this\n</catervas-workspace>" } };
   expect(phoneEvent(stored).event).toMatchObject({text:"Check links"});
@@ -406,6 +478,13 @@ it("restricts dashboard messages to text and decisions to their exact action", a
   const prompt = "POST /api/agents/:id/sessions/:session/prompt";
   expect(dashboardBody(prompt, {text:"Hello"})).toBe(true);
   expect(dashboardBody(prompt, {text:"Hello", files:["file"]})).toBe(false);
+  expect(dashboardBody(prompt, {text:"", uploads:["0123456789abcdef01234567"]})).toBe(true);
+  expect(dashboardBody(prompt, {text:" ", uploads:[]})).toBe(false);
+  expect(dashboardBody(prompt, {text:"Hello", uploads:[{path:"/etc/passwd"}]})).toBe(false);
+  expect(dashboardBody("PUT /api/agents/:id/uploads/:upload", {name:"a.md", size:1, at:0, data:"YQ=="})).toBe(true);
+  expect(dashboardBody("PUT /api/agents/:id/uploads/:upload", {name:"a.md", size:1, at:0, data:"YQ==", folder:"/"})).toBe(false);
+  expect(dashboardBody("PUT /api/agents/:id/sessions/:session/choice", {what:"model", value:"x"})).toBe(true);
+  expect(dashboardBody("PUT /api/agents/:id/sessions/:session/choice", {what:"model", value:"x", mode:"auto"})).toBe(false);
   expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no"})).toBe(true);
   expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no", remember:true})).toBe(false);
   expect(dashboardBody("POST /api/agents/:id/sessions", {mode:"auto"})).toBe(false);

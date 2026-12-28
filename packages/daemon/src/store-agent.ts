@@ -820,6 +820,21 @@ export class AgentData {
     return rows.map(toEvent);
   }
 
+  /** What was told of one step after its call, in order. A step ends with its turn, so later turns are not read. */
+  stepUpdates(agentId: string, sessionId: string, seq: number, id: string): StoredEvent[] {
+    const { end } = this.db
+      .prepare(`SELECT MIN(seq) AS end FROM events INDEXED BY events_session_type WHERE agent_id = ? AND session_id = ? AND type = 'turn.end' AND seq > ?`)
+      .get(agentId, sessionId, seq) as { end: number | null };
+    const rows = this.db
+      .prepare(
+        `SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session_type
+         WHERE agent_id = ? AND session_id = ? AND type = 'tool.update' AND seq > ? AND seq < ? AND json_extract(payload, '$.id') = ?
+         ORDER BY seq`,
+      )
+      .all(agentId, sessionId, seq, end ?? Number.MAX_SAFE_INTEGER, id) as EventRow[];
+    return rows.map(toEvent);
+  }
+
   /** The next texts of one conversation's messages after `after`, at most `limit` of them, for a search. */
   saidEvents(agentId: string, sessionId: string, after: number, limit: number): StoredEvent[] {
     const rows = this.db

@@ -1,12 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { BrowserAccess, Session } from "./browser";
 import { SharedContext, type Shared } from "./context";
 import { Desk, forgetChoices, useDesk } from "./desk";
-import { AgentPage, Artifact, Artifacts, Devices, NewThread, Schedule, Settled, WaitingOnYou } from "./places";
+import { Find, NewThread } from "./home";
+import { AgentPage, Artifact, Artifacts, Devices, Schedule, Settled, WaitingOnYou } from "./places";
 import { addressOf, keepTop, topOf, usePlace, type Route } from "./route";
 import { Shell } from "./shell";
 import { Sidebar } from "./side";
 import { Thread } from "./thread";
+
+// Whether the person uses a finger now, for the focus line.
+const touched = (event: PointerEvent<HTMLElement>) => void (event.pointerType !== "mouse" && (event.currentTarget.dataset.touched = ""));
+const typed = (event: KeyboardEvent<HTMLElement>) => void delete event.currentTarget.dataset.touched;
 
 /**
  * The dashboard of the main computer in a browser somewhere else, such as on a phone. It has the layout of the phone
@@ -35,7 +40,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
   const shared = useMemo<Shared>(() => ({ desk, session, access, problem, computer }), [desk, session, access, problem, computer]);
   return (
     <SharedContext.Provider value={shared}>
-      <div className="desk">
+      <div className="desk" onPointerDownCapture={touched} onKeyDownCapture={typed}>
         <Shell sidebar={<Sidebar />}>
           <Screen desk={desk} />
         </Shell>
@@ -45,7 +50,7 @@ export function Workspace({ session, access, problem }: { session: Session; acce
 }
 
 /** The name of the tab. The browser keeps it in its history, so it never names a thread, an agent or a document. */
-const TITLES: Record<Route["at"], string> = { home: "New thread", waiting: "Waiting on you", settled: "Settled", artifacts: "Artifacts", artifact: "Artifact", schedule: "Schedule", devices: "Devices and account", agent: "Agent", thread: "Thread" };
+const TITLES: Record<Route["at"], string> = { home: "New thread", search: "Search", waiting: "Waiting on you", settled: "Settled", artifacts: "Artifacts", artifact: "Artifact", schedule: "Schedule", devices: "Devices and account", agent: "Agent", thread: "Thread" };
 
 function Screen({ desk }: { desk: Desk }) {
   const { route, came } = usePlace();
@@ -84,6 +89,8 @@ function screenOf(route: Route) {
   switch (route.at) {
     case "home":
       return <NewThread />;
+    case "search":
+      return <Find />;
     case "waiting":
       return <WaitingOnYou />;
     case "settled":

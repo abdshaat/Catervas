@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Cato } from "../ui";
 import { useAway, useDeskOf, useShared, useSpaces } from "./context";
-import { useDesk, type Desk } from "./desk";
-import { Button, Calm, Dot, Icon, IconButton, Note } from "./parts";
+import { useDesk } from "./desk";
+import { Button, Calm, Dot, IconButton, Note } from "./parts";
 import { goBack, showSide, usePlace } from "./route";
 
 /** What the page could not do, until the person closes it. */
@@ -110,77 +110,4 @@ export function PlaceOf({ title, below, children }: { title: string; below?: str
       </div>
     </>
   );
-}
-
-/** Whether a name fits in the grey words of the message box. A longer one stands above or below the box already. */
-export const fits = (name: string): boolean => name.length <= 20;
-
-/** Whether Enter ends the message. On a screen keyboard it makes a new line, because Send is under the thumb. */
-const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
-
-/**
- * The message box. While the agent works and the box is empty, Stop takes the place of Send. `below` stands under the
- * box, such as the choice of the agent.
- */
-export function MessageBox({ label, placeholder, text, onText, onSend, sending, disabled, onStop, below, tall }: { label: string; placeholder: string; text: string; onText: (text: string) => void; onSend: () => void; sending: boolean; disabled: boolean; onStop?: (() => void) | undefined; below?: ReactNode; /** Two lines high while it is empty, on the first screen. */ tall?: boolean }) {
-  const box = useRef<HTMLTextAreaElement>(null);
-  const empty = text.trim() === "";
-  const off = disabled || sending || empty;
-  useLayoutEffect(() => {
-    const field = box.current!;
-    field.style.height = "auto";
-    field.style.height = `${Math.min(field.scrollHeight, 180)}px`;
-  }, [text]);
-  return (
-    <div className="d-box">
-      <div className="d-box-field" onClick={(event) => event.target === event.currentTarget && box.current?.focus()}>
-        <textarea
-          ref={box}
-          aria-label={label}
-          placeholder={placeholder}
-          rows={1}
-          data-tall={tall || undefined}
-          value={text}
-          onChange={(event) => onText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !(hasKeyboard() || event.ctrlKey || event.metaKey)) return;
-            event.preventDefault();
-            if (!off) onSend();
-          }}
-        />
-        {onStop && empty ? (
-          <button type="button" className="d-send" aria-label="Stop the reply" disabled={disabled} onPointerDown={(event) => event.preventDefault()} onClick={onStop}>
-            <span className="d-stop" />
-          </button>
-        ) : (
-          <button type="button" className="d-send" aria-label="Send" aria-busy={sending || undefined} disabled={off} onPointerDown={(event) => event.preventDefault()} onClick={onSend}>
-            <Icon name="up" size={20} heavy />
-          </button>
-        )}
-      </div>
-      {below}
-    </div>
-  );
-}
-
-/** Words that were not sent go back to their box, before those that the person began to write meanwhile. */
-export function giveBack(desk: Desk, key: string, words: string): string {
-  const newer = desk.drafts.get(key);
-  const text = newer ? `${words}\n\n${newer}` : words;
-  desk.drafts.set(key, text);
-  return text;
-}
-
-/** What the person writes in one box. It stays while they look at another place, and never leaves this page's memory. */
-export function useDraft(key: string): [string, (text: string) => void] {
-  const desk = useDeskOf();
-  const [text, setText] = useState(() => desk.drafts.get(key) ?? "");
-  return [
-    text,
-    (next) => {
-      if (next === "") desk.drafts.delete(key);
-      else desk.drafts.set(key, next);
-      setText(next);
-    },
-  ];
 }

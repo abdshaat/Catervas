@@ -68,7 +68,9 @@ html[data-keyboard] .desk {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
-.desk aside:focus,
+/* A press with a finger shows no focus line. Keys bring it back. */
+.desk[data-touched] :focus-visible,
+.desk :is(aside, .d-sheet):focus,
 .desk textarea:focus-visible,
 .desk input[type="search"]:focus-visible {
   outline: none;
@@ -827,20 +829,19 @@ html[data-keyboard] .desk {
   color: var(--color-ink-3);
 }
 
-/* The message box. */
+/* The message box: what is attached, the words, and one row of buttons. */
 .d-box {
   flex-shrink: 0;
   width: 100%;
   max-width: 784px;
   margin: 0 auto;
-  padding: 6px calc(12px + var(--d-right)) max(var(--d-bottom), 12px) calc(12px + var(--d-left));
+  padding: 6px calc(10px + var(--d-right)) max(var(--d-bottom), 10px) calc(10px + var(--d-left));
 }
 .d-box-field {
   display: flex;
-  align-items: flex-end;
-  gap: 4px;
+  flex-direction: column;
   padding: 6px;
-  border-radius: 26px;
+  border-radius: 24px;
   background: var(--color-raised);
   box-shadow: 0 0 0 1px var(--d-line), 0 4px 20px var(--d-box-shade);
   cursor: text;
@@ -849,22 +850,17 @@ html[data-keyboard] .desk {
   box-shadow: 0 0 0 1px var(--d-line-strong), 0 4px 20px var(--d-box-shade);
 }
 .d-box textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: 40px;
-  max-height: 180px;
+  width: 100%;
+  min-height: 42px;
+  max-height: 200px;
   resize: none;
-  padding: 8px 4px 8px 12px;
+  padding: 10px 10px 8px;
   border: 0;
   background: none;
   color: var(--color-ink);
   font-size: 17px;
   line-height: 23px;
   overscroll-behavior: contain;
-}
-.d-box textarea[data-tall] {
-  min-height: 72px;
-  padding-top: 12px;
 }
 .desk textarea::placeholder,
 .desk input::placeholder {
@@ -876,6 +872,17 @@ html[data-keyboard] .desk {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.d-box-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.d-box-gap {
+  flex: 1;
+}
+.d-box-button,
+.d-stop-button,
 .d-send {
   position: relative;
   flex-shrink: 0;
@@ -884,16 +891,55 @@ html[data-keyboard] .desk {
   display: grid;
   place-items: center;
   border-radius: 50%;
+}
+.d-box-button {
+  color: var(--color-ink-2);
+}
+.d-box-button::after,
+.d-send::after,
+.d-stop-button::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+.d-model {
+  min-width: 0;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+  border-radius: 20px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-ink-2);
+  white-space: nowrap;
+}
+.d-model > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.d-model > small {
+  flex-shrink: 0;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--color-ink-3);
+}
+.d-model > .d-icon {
+  color: var(--color-ink-3);
+}
+.d-stop-button {
+  margin-right: 6px;
+  border: 1px solid var(--d-line-strong);
+  color: var(--color-ink);
+}
+.d-send {
   background: var(--color-primary);
   color: var(--color-primary-ink);
 }
-.d-send::after {
-  content: "";
-  position: absolute;
-  inset: -6px;
-}
 /* The page's own rule makes each of these half as strong, but they are not switched off. */
-.desk :is(.d-send:disabled, .d-choice-of-agent > button:disabled, .d-button[aria-busy]) {
+.desk :is(.d-send:disabled, .d-choice-of-agent > button:disabled, .d-button[aria-busy], .d-file:disabled, .d-thumb:disabled, .d-sent-file:disabled, .d-made:disabled) {
   opacity: 1;
 }
 .d-send:disabled {
@@ -901,14 +947,14 @@ html[data-keyboard] .desk {
   color: var(--color-ink-3);
 }
 .d-stop {
-  width: 13px;
-  height: 13px;
-  border-radius: 3.5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
   background: currentColor;
 }
 .d-choice-of-agent {
   display: flex;
-  padding: 6px 0 0 4px;
+  margin-bottom: -4px;
 }
 .d-choice-of-agent > button {
   max-width: 100%;
@@ -916,10 +962,551 @@ html[data-keyboard] .desk {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px 0 7px;
-  border-radius: 22px;
+  padding: 0 10px 0 8px;
+  border-radius: 20px;
   font-size: 15px;
   font-weight: 500;
+  color: var(--color-ink-2);
+}
+.d-choice-of-agent .d-icon {
+  color: var(--color-ink-3);
+}
+
+/* The files of the message box. */
+.d-files {
+  display: flex;
+  gap: 10px;
+  margin: 0 -2px;
+  padding: 8px 8px 2px;
+}
+.d-files li {
+  position: relative;
+  flex-shrink: 0;
+}
+.d-file {
+  position: relative;
+  overflow: hidden;
+  height: 60px;
+  max-width: 210px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px 0 12px;
+  border-radius: 14px;
+  background: var(--d-bubble);
+  text-align: left;
+}
+[data-theme="dark"] .d-file {
+  background: var(--color-active);
+}
+.d-files li[data-picture] .d-file {
+  width: 60px;
+  padding: 0;
+}
+.d-file > img {
+  flex-shrink: 0;
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+}
+.d-files li[data-bad] .d-file {
+  background: var(--color-fail-soft);
+}
+.d-files li[data-bad] .d-file > img {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+}
+.d-files li[data-bad] .d-file {
+  max-width: 280px;
+  height: auto;
+  min-height: 60px;
+  padding-block: 8px;
+}
+.d-file > .d-icon {
+  color: var(--color-ink-3);
+}
+.d-file > span:not([class]) {
+  min-width: 0;
+}
+.d-file :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 19px;
+}
+.d-file strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.d-file small {
+  font-size: 13px;
+  color: var(--color-ink-3);
+}
+.d-files li[data-bad] small {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  line-height: 17px;
+  color: var(--color-fail);
+}
+.d-file-veil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.35);
+  color: #fff;
+}
+.d-file-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--color-work);
+  transform-origin: left;
+  transition: transform 300ms linear;
+}
+.d-file-out {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--color-raised);
+  border-radius: 50%;
+  background: var(--color-ink);
+  color: var(--color-canvas);
+}
+.d-file-out::after {
+  content: "";
+  position: absolute;
+  inset: -10px -10px -8px -8px;
+}
+
+/* The commands above the message box. It stands in the page, so that it covers nothing. */
+.d-panel {
+  max-height: min(290px, 42vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-bottom: 8px;
+  padding: 6px;
+  border-radius: 18px;
+  background: var(--color-raised);
+  box-shadow: 0 0 0 1px var(--d-line), 0 4px 20px var(--d-box-shade);
+}
+.d-panel > p {
+  padding: 9px 10px;
+  font-size: 15px;
+  color: var(--color-ink-3);
+}
+.d-panel > button {
+  width: 100%;
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 12px;
+}
+.d-panel > button > span {
+  flex: 1;
+  min-width: 0;
+}
+.d-panel > button :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.d-panel > button strong {
+  font-size: 15px;
+  font-weight: 500;
+}
+.d-panel > button strong[data-code] {
+  font: 15px/1.42 var(--font-mono);
+}
+.d-panel > button small {
+  font-size: 14px;
+  color: var(--color-ink-3);
+}
+.d-panel-said {
+  display: flex;
+  align-items: flex-start;
+  padding: 0 0 0 14px;
+}
+.d-panel-said > div {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 0;
+  font-size: 15px;
+  color: var(--color-ink-2);
+  overflow-wrap: anywhere;
+}
+.d-panel-said > div > p + p {
+  margin-top: 4px;
+}
+.d-panel-said > button {
+  width: 44px;
+  flex-shrink: 0;
+}
+.d-panel-said .d-button {
+  padding-inline: 0;
+}
+
+/* A sheet from the bottom of the screen. */
+.d-sheet-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.d-sheet-veil {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  background: rgb(10 12 16 / 0.4);
+  animation: d-show 200ms;
+}
+.d-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 760px;
+  max-height: calc(100% - max(env(safe-area-inset-top, 0px), 10px) - 24px);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px 22px 0 0;
+  background: var(--color-canvas);
+  box-shadow: 0 -8px 40px rgb(0 0 0 / 0.18);
+  outline: none;
+  transition: transform 220ms var(--ease-out);
+  animation: d-up 260ms var(--ease-out);
+}
+[data-theme="dark"] .d-sheet {
+  box-shadow: 0 0 0 1px var(--d-line-strong), 0 -8px 40px rgb(0 0 0 / 0.6);
+}
+@keyframes d-up {
+  from {
+    transform: translate3d(0, 60%, 0);
+  }
+}
+.d-sheet > header {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 20px 10px 10px 20px;
+}
+/* The handle that a finger pulls. */
+.d-sheet > header::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--d-line-strong);
+}
+.d-sheet > header > div {
+  flex: 1;
+  min-width: 0;
+  padding-top: 6px;
+  overflow-wrap: anywhere;
+}
+.d-sheet h2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: -0.2px;
+}
+.d-sheet > header p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 14px;
+  color: var(--color-ink-3);
+}
+.d-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px calc(20px + var(--d-right)) calc(max(var(--d-bottom), 12px) + 12px) calc(20px + var(--d-left));
+}
+.d-sheet > footer {
+  flex-shrink: 0;
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px max(var(--d-bottom), 14px);
+  border-top: 1px solid var(--d-line);
+}
+.d-sheet > footer > .d-button {
+  flex: 1;
+}
+.d-sheet-problem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--color-fail-soft);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.d-sheet-problem > p {
+  flex: 1;
+  min-width: 0;
+}
+.d-sheet-body > .d-quiet {
+  padding-inline: 0;
+}
+
+/* The model and the effort. */
+.d-options {
+  min-width: 0;
+}
+.d-options + .d-options {
+  margin-top: 22px;
+}
+.d-options legend,
+.d-part > h3 {
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink-3);
+}
+.d-option {
+  position: relative;
+  width: 100%;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+.d-option + .d-option {
+  border-top: 1px solid var(--d-line);
+}
+.d-option > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.d-option :is(strong, small) {
+  display: block;
+}
+.d-option strong {
+  font-weight: 500;
+}
+.d-option small,
+.d-options > p {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-ink-3);
+}
+.d-options > p {
+  margin-top: 10px;
+}
+.desk .d-options:disabled button {
+  opacity: 1;
+}
+.d-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--d-bubble);
+}
+.d-levels button {
+  flex: 1 1 auto;
+  min-width: 58px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 15px;
+  text-align: center;
+  color: var(--color-ink-2);
+}
+.d-levels button[aria-checked="true"] {
+  background: var(--color-canvas);
+  box-shadow: 0 1px 3px var(--d-shade);
+  font-weight: 500;
+  color: var(--color-ink);
+}
+[data-theme="dark"] .d-levels button[aria-checked="true"] {
+  background: var(--d-line-strong);
+}
+
+/* A step, a change and a file, as their sheets show them. */
+.d-printed,
+.d-diff {
+  margin-bottom: 18px;
+  border: 1px solid var(--d-line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+:is(.d-printed, .d-diff) > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 4px 0 14px;
+  border-bottom: 1px solid var(--d-line);
+  background: var(--color-sidebar);
+}
+:is(.d-printed, .d-diff) h3 {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.d-diff > header {
+  padding: 10px 14px;
+}
+.d-diff h3 {
+  font: 500 13px/19px var(--font-mono);
+}
+.d-printed pre,
+.d-text-file {
+  font: 13px/20px var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.d-printed pre {
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 12px 14px;
+}
+.d-field {
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+.d-field > span {
+  display: block;
+  font-size: 14px;
+  color: var(--color-ink-3);
+}
+.d-lines {
+  flex-shrink: 0;
+  display: inline-flex;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.d-lines b {
+  color: var(--color-run-ink, var(--color-run));
+}
+.d-lines i {
+  font-style: normal;
+  color: var(--color-fail);
+}
+.d-lines em {
+  font-style: normal;
+  color: var(--color-ink-3);
+}
+.d-diff-lines {
+  font: 13px/20px var(--font-mono);
+  padding: 6px 0;
+}
+.d-diff-lines > div {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  padding-right: 10px;
+}
+.d-diff-lines > div > span:first-child {
+  text-align: center;
+  color: var(--color-ink-3);
+}
+.d-diff-lines code {
+  grid-column: 2;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.d-diff-lines [data-kind="add"] {
+  background: color-mix(in srgb, var(--color-run) 14%, transparent);
+}
+.d-diff-lines [data-kind="remove"] {
+  background: color-mix(in srgb, var(--color-fail) 12%, transparent);
+}
+.d-diff-lines [data-kind="skip"] {
+  display: block;
+  margin: 6px 0;
+  padding: 3px 14px;
+  background: var(--color-sidebar);
+  color: var(--color-ink-3);
+}
+.d-diff-lines [data-kind="skip"]:first-child {
+  margin-top: -6px;
+}
+.d-diff-lines [data-kind="skip"]:last-child {
+  margin-bottom: -6px;
+}
+.d-loads {
+  display: grid;
+  gap: 12px;
+  padding: 40px 0;
+  text-align: center;
+  color: var(--color-ink-3);
+}
+.d-loads progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--color-work);
+}
+.d-whole-picture {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 10px;
+}
+.d-part + .d-part {
+  margin-top: 26px;
+}
+.d-part > .d-made,
+.d-request > .d-made {
+  width: 100%;
+  margin: 8px 0 0;
+}
+.d-request {
+  padding: 12px 0;
+}
+.d-request + .d-request {
+  border-top: 1px solid var(--d-line);
+}
+.d-request h4 {
+  margin-bottom: 2px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.d-request > .d-md {
+  margin-top: 6px;
+  font-size: 15px;
   color: var(--color-ink-2);
 }
 
@@ -928,47 +1515,72 @@ html[data-keyboard] .desk {
   display: flex;
   flex-direction: column;
 }
-.d-first > * {
-  margin-block: auto;
-}
 .d-first > .d-calm {
   width: calc(100% - 32px);
   max-width: 560px;
-  margin-inline: auto;
+  margin: auto;
+}
+.d-now {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding-bottom: 20px;
+}
+.d-now[data-quiet] {
+  margin-block: auto;
+}
+/* One line for each thread, so that the person sees many at once. */
+.d-now .d-row {
+  min-height: 60px;
+}
+.d-now .d-row-title {
+  -webkit-line-clamp: 1;
+  overflow-wrap: anywhere;
+}
+.d-now .d-heading {
+  margin-top: 18px;
+  margin-bottom: 2px;
 }
 .d-hello {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 16px 20px 24px;
-  text-align: center;
+  align-items: flex-start;
+  padding: 10px 20px 8px;
   animation: d-show 280ms ease-out;
 }
-@keyframes d-show {
-  from {
-    opacity: 0;
-  }
+.d-now[data-quiet] .d-hello {
+  align-items: center;
+  text-align: center;
 }
 .d-hello h1 {
-  max-width: 330px;
-  margin-top: 22px;
-  font: 600 28px/1.2 var(--font-display);
+  max-width: 340px;
+  margin-top: 12px;
+  font: 600 25px/1.2 var(--font-display);
   letter-spacing: -0.025em;
-  text-wrap: wrap;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.d-waits {
-  min-height: 44px;
-  margin-top: 18px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 12px 0 16px;
-  border-radius: 22px;
-  background: var(--color-wait-soft);
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-wait-ink);
+.d-now[data-quiet] .d-hello h1 {
+  margin-top: 22px;
+  font-size: 28px;
+}
+.d-news {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--color-focus);
+}
+.d-line > .d-news {
+  flex: none;
+  margin: 0;
+}
+.d-row mark {
+  background: none;
+  font-weight: 600;
+  color: var(--color-ink);
 }
 .d-leaving {
   flex: 1;
@@ -1033,6 +1645,27 @@ html[data-keyboard] .desk {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.d-mine[data-long] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.d-mine[data-long] > span:not(.sr-only) {
+  display: -webkit-box;
+  -webkit-line-clamp: 8;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.d-mine[data-long="whole"] > span:not(.sr-only) {
+  display: block;
+}
+.d-mine > button {
+  min-height: 40px;
+  margin-bottom: -8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-ink-2);
+}
 .d-mine[data-command] {
   font: 15px/1.42 var(--font-mono);
 }
@@ -1043,9 +1676,96 @@ html[data-keyboard] .desk {
   gap: 10px;
 }
 .d-works {
+  flex-wrap: wrap;
   padding: 0 20px;
   font-size: 15px;
   color: var(--color-ink-3);
+}
+/* What it does at this moment. */
+.d-works > small {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: -6px 0 0 18px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 13px/19px var(--font-mono);
+}
+.d-sent-files {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 84%;
+  margin: 0 16px -8px auto;
+}
+.d-thumb > span {
+  width: 112px;
+  height: 112px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--d-bubble);
+  color: var(--color-ink-3);
+}
+.d-thumb img {
+  width: 112px;
+  height: 112px;
+  object-fit: cover;
+}
+.d-sent-file {
+  max-width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 16px 6px 12px;
+  border-radius: 16px;
+  background: var(--d-bubble);
+}
+.d-sent-file > .d-icon {
+  color: var(--color-ink-3);
+}
+.d-sent-file > span {
+  min-width: 0;
+}
+.d-sent-file :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 20px;
+}
+.d-sent-file strong {
+  font-size: 15px;
+  font-weight: 500;
+}
+.d-sent-file small {
+  font-size: 13px;
+  color: var(--color-ink-3);
+}
+/* The end of a turn. */
+.d-end {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: -8px;
+}
+.d-end > .d-made {
+  margin-top: 6px;
+}
+.d-end > p {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  padding: 0 20px;
+  font-size: 13px;
+  color: var(--color-ink-3);
+}
+.d-end .d-copy {
+  margin: -6px 0 -6px -12px;
 }
 .d-said {
   display: flex;
@@ -1073,6 +1793,9 @@ html[data-keyboard] .desk {
   padding: 10px 14px;
   border: 1px solid var(--d-line);
   border-radius: 10px;
+}
+a.d-made {
+  text-decoration: none;
 }
 .d-made > .d-icon {
   color: var(--color-ink-3);
@@ -1135,12 +1858,31 @@ html[data-keyboard] .desk {
   font-size: 14px;
   color: var(--color-ink-2);
 }
-.d-steps li {
+.d-steps li > span,
+.d-steps li > button > span {
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+.d-steps li > button {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.d-steps li > button > span {
+  flex: 1;
+  min-width: 0;
+}
+.d-steps li > button > .d-icon {
+  color: var(--color-ink-3);
+}
+.d-steps ul:has(button) {
+  gap: 0;
 }
 .d-steps li[data-exact] {
   font: 13px/1.5 var(--font-mono);
@@ -1290,6 +2032,21 @@ html[data-keyboard] .desk {
   font: 13px/20px var(--font-mono);
   overflow-wrap: normal;
 }
+/* The button stands over the first line of the code, on the colour of the block. */
+.d-code {
+  position: relative;
+}
+.d-code > pre {
+  padding-right: 48px;
+}
+.d-code > .d-copy {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  border-radius: 12px;
+  background: var(--d-bubble);
+  color: var(--color-ink-3);
+}
 .d-md-table {
   border: 1px solid var(--d-line);
   border-radius: 12px;
@@ -1375,6 +2132,20 @@ html[data-keyboard] .desk {
   font-size: 15px;
   color: var(--color-ink-2);
 }
+.d-see {
+  margin: 6px 0 -6px -16px;
+}
+.d-asked {
+  margin-top: 12px;
+}
+.d-asked > p:not([class]) {
+  margin-bottom: 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.d-asked > :last-child {
+  margin-bottom: 0;
+}
 .d-command {
   margin-top: 10px;
   padding: 12px;
@@ -1455,7 +2226,7 @@ html[data-keyboard] .desk {
   box-shadow: inset 0 0 0 1px var(--color-ink);
   font-weight: 500;
 }
-.d-choice:has(:focus-visible) {
+.desk:not([data-touched]) .d-choice:has(:focus-visible) {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
@@ -1798,7 +2569,7 @@ html[data-keyboard] .desk {
 [data-theme="dark"] .d-themes label:has(:checked) {
   background: var(--color-active);
 }
-.d-themes label:has(:focus-visible) {
+.desk:not([data-touched]) .d-themes label:has(:focus-visible) {
   outline: 2px solid var(--color-focus);
 }
 .d-account {
@@ -1807,26 +2578,31 @@ html[data-keyboard] .desk {
 }
 
 /* A press shows at once under a finger, and a mouse sees what it is on. */
-.desk :is(.d-line, .d-space, .d-icon-button, .d-menu button, .d-choice-of-agent > button):active:not(:disabled) {
+.desk :is(.d-line, .d-space, .d-icon-button, .d-menu button, .d-choice-of-agent > button, .d-box-button, .d-model, .d-panel > button, .d-stop-button):active:not(:disabled) {
   background: var(--color-active);
 }
-.desk :is(.d-row, .d-artifact, .d-ask-head, .d-steps > button, button.d-made):active,
+.desk :is(.d-row, .d-artifact, .d-ask-head, .d-steps > button, .d-steps li > button, .d-option, .d-made:is(button, a), .d-sent-file):active,
 .desk .d-button:not([data-kind="primary"]):active:not(:disabled) {
   background: var(--d-press);
 }
-.desk :is(.d-button[data-kind="primary"], .d-send, .d-waits):active:not(:disabled) {
+.desk :is(.d-button[data-kind="primary"], .d-send, .d-thumb):active:not(:disabled) {
   opacity: 0.8;
 }
 @media (hover: hover) {
-  .desk :is(.d-line, .d-space, .d-icon-button, .d-menu button, .d-choice-of-agent > button, .d-row, .d-artifact, .d-ask-head, .d-steps > button, button.d-made, .d-button:not([data-kind="primary"])):hover:not(:disabled, [aria-current]) {
+  .desk :is(.d-line, .d-space, .d-icon-button, .d-menu button, .d-choice-of-agent > button, .d-row, .d-artifact, .d-ask-head, .d-steps > button, .d-steps li > button, .d-made:is(button, a), .d-box-button, .d-model, .d-stop-button, .d-panel > button, .d-button:not([data-kind="primary"])):hover:not(:disabled, [aria-current]) {
     background: var(--color-hover);
   }
 }
 
 /* A small phone. */
 @media (max-width: 374px) {
-  .d-hello h1 {
-    font-size: 24px;
+  .d-hello h1,
+  .d-now[data-quiet] .d-hello h1 {
+    font-size: 23px;
+  }
+  .d-model,
+  .d-model > small {
+    font-size: 14px;
   }
 }
 
@@ -1860,6 +2636,18 @@ html[data-keyboard] .desk {
   .d-bar > [aria-label="New thread"] {
     display: none;
   }
+  .d-sheet-layer {
+    justify-content: center;
+    padding: 24px;
+  }
+  .d-sheet {
+    max-width: 640px;
+    max-height: 100%;
+    border-radius: 22px;
+  }
+  .d-sheet > header::before {
+    display: none;
+  }
   .d-bar:not(:has(> .d-icon-button:first-child)) {
     padding-left: 20px;
   }
@@ -1867,7 +2655,6 @@ html[data-keyboard] .desk {
 
 /* A phone on its side has little height. */
 @media (max-height: 480px) {
-  .d-hello .cato,
   .d-hello > svg {
     display: none;
   }
@@ -1877,13 +2664,6 @@ html[data-keyboard] .desk {
   }
   .d-hello {
     padding-block: 4px 8px;
-  }
-  .d-box textarea[data-tall] {
-    min-height: 40px;
-    padding-top: 8px;
-  }
-  .d-choice-of-agent {
-    padding-top: 0;
   }
 }
 

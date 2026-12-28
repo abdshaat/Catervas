@@ -11,6 +11,7 @@ import {
   toBase64url,
   utf8,
   type ComputerMessage,
+  type Hello,
   type KeyPair,
   type LiveMessage,
   type PairAnswer,
@@ -31,7 +32,7 @@ export interface SessionHost {
   browser?: boolean;
   canFollow?: (id:string)=>boolean;
   /** The name of this computer, and the version of Catervas on it. */
-  about(): { computer: string; version: string };
+  about(): Hello;
   /** The secret of the QR code on the screen, or null when none is shown or it is too old. */
   pairingSecret(): Uint8Array | null;
   /** Register a phone that proved it scanned the code. */

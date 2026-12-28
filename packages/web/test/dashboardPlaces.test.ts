@@ -5,6 +5,7 @@ import { awayWords, momentWords } from "../src/dashboard/say";
 describe("the addresses of the browser dashboard", () => {
   const places: Route[] = [
     { at: "home" },
+    { at: "search" },
     { at: "waiting" },
     { at: "settled" },
     { at: "artifacts" },
@@ -92,6 +93,31 @@ describe("the steps of the browser's Back", () => {
     expect(topOf("#/settled")).toBe(640);
     open({ at: "settled" });
     expect(topOf("#/settled")).toBeUndefined();
+  });
+
+  it("closes the upper of two sheets first, and stays at the place", async () => {
+    const { at } = page("#/thread/ag_1/ses_1");
+    const { coverPlace, goBack } = await import("../src/dashboard/route");
+    const gone: string[] = [];
+    coverPlace(() => gone.push("lower"));
+    const close = coverPlace(() => gone.push("upper"));
+    goBack();
+    expect(gone).toEqual(["upper"]);
+    // Its own button after that takes no step from the sheet under it.
+    close();
+    expect(at()).toEqual({ state: { back: false, over: 1 }, hash: "#/thread/ag_1/ses_1" });
+    goBack();
+    expect(gone).toEqual(["upper", "lower"]);
+    expect(at().hash).toBe("#/thread/ag_1/ses_1");
+  });
+
+  it("gives the step of a sheet to the place that the sheet opens", async () => {
+    const { steps } = page("#/thread/ag_1/ses_1");
+    const { coverPlace, push } = await import("../src/dashboard/route");
+    const close = coverPlace(() => {});
+    push({ at: "artifact", id: "page_1" });
+    close();
+    expect(steps.map((step) => step.hash)).toEqual(["#/thread/ag_1/ses_1", "#/artifact/page_1"]);
   });
 
   it("adds no step for the place that is on the screen already", async () => {

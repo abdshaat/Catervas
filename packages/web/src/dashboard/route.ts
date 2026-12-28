@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
  */
 export type Route =
   | { at: "home" }
+  | { at: "search" }
   | { at: "waiting" }
   | { at: "settled" }
   | { at: "artifacts" }
@@ -16,7 +17,7 @@ export type Route =
   | { at: "agent"; agent: string }
   | { at: "thread"; agent: string; session: string };
 
-const PLACES = ["waiting", "settled", "artifacts", "schedule", "devices"] as const;
+const PLACES = ["search", "waiting", "settled", "artifacts", "schedule", "devices"] as const;
 /** An id as Catervas writes them, so that an address by hand asks the computer for nothing else. */
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 
@@ -56,7 +57,8 @@ export interface Place {
   /** Whether the sidebar covers this place on a small screen. It has a step of its own, so that Back closes it. */
   side: boolean;
 }
-type Step = { back?: boolean; side?: boolean } | null;
+/** `over` is the step of a sheet that covers the place, so that Back closes the sheet. */
+type Step = { back?: boolean; side?: boolean; over?: number } | null;
 
 const step = () => history.state as Step;
 const read = (came: Place["came"]): Place => ({ route: readRoute(location.hash), back: step()?.back === true, came, side: step()?.side === true });
@@ -75,9 +77,9 @@ const listen = (listener: () => void) => {
     if (listeners.size === 0) removeEventListener("popstate", moved);
   };
 };
-/** A page that is loaded again begins with the sidebar closed. */
+/** A page that is loaded again begins with the sidebar and each sheet closed. */
 const first = (): Place => {
-  if (step()?.side) history.replaceState({ back: step()?.back === true }, "", location.hash);
+  if (step()?.side || step()?.over) history.replaceState({ back: step()?.back === true }, "", location.hash);
   return read("browser");
 };
 const now = () => (place ??= first());
@@ -102,14 +104,16 @@ export function open(route: Route): void {
   // It is on the screen already, under the sidebar.
   if (step()?.side && address === (location.hash || "#/")) return hideSide();
   // The step that the open sidebar has becomes the step of the place.
-  if (step()?.side || address === (location.hash || "#/")) history.replaceState({}, "", address);
+  if (step()?.side || step()?.over || address === (location.hash || "#/")) history.replaceState({}, "", address);
   else history.pushState({}, "", address);
   changed({ route, back: false, came: "opened", side: false });
 }
 
 /** Open something from a list. Its bar leads back to that list. */
 export function push(route: Route): void {
-  history.pushState({ back: true }, "", addressOf(route));
+  // The step that an open sheet has becomes the step of the place.
+  if (step()?.over) history.replaceState({ back: true }, "", addressOf(route));
+  else history.pushState({ back: true }, "", addressOf(route));
   changed({ route, back: true, came: "pushed", side: false });
 }
 
@@ -130,4 +134,22 @@ export function hideSide(): void {
   if (!now().side) return;
   changed({ ...now(), side: false });
   if (step()?.side) history.back();
+}
+
+/** Give an open sheet a step of its own. `gone` hears that Back closed it. The answer closes the sheet's step. */
+export function coverPlace(gone: () => void): () => void {
+  const depth = (step()?.over ?? 0) + 1;
+  history.pushState({ back: now().back, over: depth }, "", location.hash || "#/");
+  const back = () => {
+    // Another sheet that lay over this one was closed.
+    if ((step()?.over ?? 0) >= depth) return;
+    removeEventListener("popstate", back);
+    gone();
+  };
+  addEventListener("popstate", back);
+  return () => {
+    removeEventListener("popstate", back);
+    // Something in the sheet that opened a place took the step already.
+    if ((step()?.over ?? 0) >= depth) history.back();
+  };
 }

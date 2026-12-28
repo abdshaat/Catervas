@@ -21,7 +21,12 @@ export const PairAnswer = z.union([
 export type PairAnswer = z.infer<typeof PairAnswer>;
 
 /** What the computer says of itself in the handshake of every later connection. */
-export const Hello = z.object({ computer: z.string(), version: z.string() });
+export const Hello = z.object({
+  computer: z.string(),
+  version: z.string(),
+  /** What this Catervas can do for a phone beyond the first version, by name. One from before 27 December 2026 says none. */
+  can: z.array(z.string()).optional(),
+});
 export type Hello = z.infer<typeof Hello>;
 
 export const CallMethod = z.enum(["GET", "POST", "PUT"]);

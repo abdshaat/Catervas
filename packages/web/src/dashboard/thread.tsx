@@ -1,15 +1,19 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isCommandText } from "@catervas/core";
 import { buildTranscript, sameItem, type ChatItem } from "../chatLogic";
 import type { SymbolName } from "../phoneSymbols";
-import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, stepWords, withSteps, type Shown } from "../phoneWords";
+import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, stepWords, withSteps, type Shown, type ToolItem } from "../phoneWords";
 import { Approval, AskCard, Questions } from "./asked";
+import { fits, giveBack, MessageBox, useDraft } from "./composer";
 import { useAway, useDeskOf, useShared } from "./context";
 import { chatKey, useDesk } from "./desk";
-import { Away, AwayNote, Bar, Connection, fits, giveBack, MessageBox, Problem, useDraft } from "./frame";
+import { Away, AwayNote, Bar, Connection, Problem } from "./frame";
+import { AboutSheet, ChangesSheet, GivenFile, SentFile, StepSheet } from "./look";
 import { useMenu, type MenuItem } from "./menu";
-import { AgentCato, Calm, Done, Dot, Icon, IconButton, Spinner } from "./parts";
+import { AgentCato, Calm, Copy, Done, Dot, Icon, IconButton, Spinner } from "./parts";
+import { changedNames, clockWords, tookWords, withEnds, type TurnEnd } from "./reading";
 import { open, push, topOf } from "./route";
+import type { BoxFile } from "./sending";
 import { Text } from "./text";
 
 /** From how near to an end of the thread it counts as that end. */
@@ -20,17 +24,22 @@ const ASK_ROOM = 12;
 /** How much of a card must show before the person knows that it is there. */
 const ASK_SEEN = 60;
 
+/** The thread that an item belongs to, for the parts of it that open. */
+const Here = createContext({ agentId: "", session: "" });
+
 /** One thread, as it happens. The newest is at the bottom, near the thumb, where the person answers and writes. */
 export function Thread({ agent: agentId, session }: { agent: string; session: string }) {
   const { desk, computer } = useShared();
   const key = chatKey(agentId, session);
   const chat = useDesk(desk, (state) => state.chats[key]);
-  const sent = useDesk(desk, (state) => (state.sending?.key === key ? state.sending.text : null));
+  const sent = useDesk(desk, (state) => (state.sending?.key === key ? state.sending : null));
   const agent = useDesk(desk, (state) => state.agents.find((each) => each.id === agentId));
   const list = useDesk(desk, (state) => state.threads[agent?.groupId ?? ""]);
   const loaded = useDesk(desk, (state) => state.loaded);
   const online = useDesk(desk, (state) => state.link === "online");
   const older = useDesk(desk, (state) => state.older);
+  const tells = useDesk(desk, (state) => state.can.includes("about"));
+  const [about, setAbout] = useState(false);
   const away = useAway();
   const { menu, opened, openMenu } = useMenu();
   const [text, setText] = useDraft(key);
@@ -46,10 +55,27 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
       desk.closeChat(agentId, session);
     };
   }, [desk, agentId, session]);
+  // What is on the screen is no news any more.
+  const newest = thread?.lastActiveAt;
+  useEffect(() => {
+    if (newest === undefined) return;
+    const look = () => document.visibilityState === "visible" && desk.see(session, newest);
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [desk, session, newest]);
 
   const events = chat?.events;
   const { items, busy } = useMemo(() => buildTranscript(events ?? [], session), [events, session]);
-  const shown = useMemo(() => withSteps(items.filter(visible), askedSteps(events ?? [])), [items, events]);
+  const shown = useMemo(() => withEnds(withSteps(items.filter(visible), askedSteps(events ?? [])), events ?? [], items), [items, events]);
+  const now = items.findLast((item): item is ToolItem => item.kind === "tool" && (item.status === "running" || item.status === "waiting"));
+  const place = useMemo(() => ({ agentId, session }), [agentId, session]);
+  /** The step that an approval is about, whose change the person reads before the answer. */
+  const stepOf = (id: string) => {
+    const asked = events?.findLast(({ event }) => event.type === "permission.request" && event.id === id)?.event;
+    const call = asked?.type === "permission.request" ? asked.toolCallId : undefined;
+    return call === undefined ? null : (items.findLast((item) => item.kind === "tool" && item.id === call)?.key ?? null);
+  };
   const works = busy || sent !== null;
   const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
   const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
@@ -59,21 +85,18 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
 
   const { scroller, content, below, toEnd, toAsk } = useReading(key, chat?.events[0]?.seq, [...permissions, ...questions].map((each) => each.id).join(" "), () => desk.earlier(agentId, session));
 
-  const send = async () => {
-    const words = text.trim();
-    if (sending || words === "") return;
+  const send = async (words: string, withFiles: boolean) => {
+    if (sending) return;
     if (busy && !agent?.canSteer) return desk.tell(`${agent?.name ?? "The agent"} still works. Send this when it finishes, or stop it first.`);
     setSending(true);
     setText("");
     toEnd();
     // The words are in the thread at once. When the computer did not take them, they come back to the box.
-    if (!(await desk.send(agentId, session, words, busy))) {
-      const back = giveBack(desk, key, words);
-      if (here.current) setText(back);
-    }
+    if (!(await desk.send(agentId, session, words, busy, withFiles ? desk.files.take(key) : null))) giveBack(desk, key, words);
     if (here.current) setSending(false);
   };
   const more = (): MenuItem[] => [
+    ...(tells && online ? [{ key: "about", title: "About this thread", detail: "Requests, pull requests and files", mark: <Icon name="info" />, onPress: () => setAbout(true) }] : []),
     ...(thread && !thread.state.settled && !older && !works && asks === 0 && online ? [{ key: "settle", title: "Settle this thread", mark: <Icon name="ok" />, onPress: () => void desk.settle(agentId, session) }] : []),
     { key: "all", title: `All threads of ${agent?.name ?? "this agent"}`, mark: <Icon name="list" />, onPress: () => open({ at: "agent", agent: agentId }) },
   ];
@@ -109,6 +132,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
         <IconButton icon="edit" size={21} label="New thread" onClick={() => open({ at: "home" })} />
         <IconButton icon="dots" label="More for this thread" aria-haspopup="menu" aria-expanded={opened} onClick={(event) => openMenu(event.currentTarget, "This thread", more(), { width: 300, end: true })} />
         {menu}
+        {about && <AboutSheet agentId={agentId} session={session} title={thread?.title?.trim() || "New thread"} onGone={() => setAbout(false)} />}
       </Bar>
       <div className="d-notes">
         <Problem />
@@ -124,13 +148,15 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
                 <p>No messages yet. Write the first one below.</p>
               </div>
             )}
-            {shown.map((item) => (
-              <Item key={`${item.kind}${item.key}`} item={item} />
-            ))}
-            {sent !== null && <Mine text={sent} />}
+            <Here.Provider value={place}>
+              {shown.map((item) => (
+                <Item key={`${item.kind}${item.key}`} item={item} />
+              ))}
+            </Here.Provider>
+            {sent !== null && <Leaving text={sent.text} files={sent.files} />}
             {permissions.map((permission) => (
               <AskCard key={permission.id} label="Approval">
-                <Approval agentId={agentId} permission={permission} plan={planOf(permission.id)} />
+                <Approval agentId={agentId} permission={permission} plan={planOf(permission.id)} step={stepOf(permission.id)} />
               </AskCard>
             ))}
             {questions.map((each) => (
@@ -141,7 +167,8 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
             {works && asks === 0 && (
               <p role="status" className="d-works">
                 <Dot tone="working" />
-                {!online ? `Waiting for ${computer}` : `${agent.name} is working`}
+                <span>{!online ? `Waiting for ${computer}` : `${agent.name} is working`}</span>
+                {online && now && <small>{now.toolKind === "execute" || now.toolKind === "edit" || now.toolKind === "read" ? now.name : stepWords(now)}</small>}
               </p>
             )}
           </div>
@@ -154,7 +181,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
         )}
       </div>
       {agent.retired === null && (
-        <MessageBox label="Message" placeholder={fits(agent.name) ? `Reply to ${agent.name}…` : "Reply…"} text={text} onText={setText} onSend={() => void send()} sending={sending} disabled={!online} onStop={busy ? () => void desk.stopReply(agentId, session) : undefined} />
+        <MessageBox place={key} agent={agent} session={session} label="Message" placeholder={busy && agent.canSteer ? "Add to this work…" : fits(agent.name) ? `Reply to ${agent.name}…` : "Reply…"} text={text} onText={setText} onSend={(words, withFiles) => void send(words, withFiles)} sending={sending} items={items} title={thread?.title?.trim() || undefined} onStop={busy ? () => void desk.stopReply(agentId, session) : undefined} />
       )}
     </>
   );
@@ -287,24 +314,41 @@ function Made({ title, detail, onPress }: { title: string; detail: string; onPre
   );
 }
 
-/** The steps between two messages as one line, which opens in its place. */
-function StepLine({ tools }: { tools: Extract<Shown, { kind: "steps" }>["tools"] }) {
+/**
+ * The steps between two messages as one line, which opens in its place. Each step opens a sheet with what went in and what
+ * came out. A line of one step opens that sheet at once.
+ */
+function StepLine({ tools }: { tools: ToolItem[] }) {
   const [isOpen, setOpen] = useState(false);
+  const [looks, setLooks] = useState<number | null>(null);
+  const { agentId, session } = useContext(Here);
+  const can = useDesk(useDeskOf(), (state) => state.can.includes("steps"));
+  const tool = tools.find((each) => each.key === looks);
+  const one = can && tools.length === 1;
   return (
     <div className="d-steps">
-      <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+      <button type="button" aria-expanded={one ? undefined : isOpen} aria-haspopup={one ? "dialog" : undefined} onClick={() => (one ? setLooks(tools[0]!.key) : setOpen(!isOpen))}>
         <Icon name="list" size={18} />
         <span>{stepsWords(tools)}</span>
-        <Icon name="down" size={18} />
+        <Icon name={one ? "next" : "down"} size={18} />
       </button>
+      {tool && <StepSheet agentId={agentId} session={session} tool={tool} onGone={() => setLooks(null)} />}
       {isOpen && (
         <ul>
           {tools.map((tool) => {
             // What ran is told exactly, because "Ran a command" alone says too little to the person who opens it.
             const exact = tool.toolKind === "execute" || tool.toolKind === "read" || tool.toolKind === "edit";
+            const words = `${exact ? tool.name : stepWords(tool)}${tool.asked === "waits" ? " (waits for your answer)" : tool.asked ? " (not run)" : didNotWork(tool) ? " (did not work)" : ""}`;
             return (
               <li key={tool.key} data-exact={exact || undefined} data-bad={didNotWork(tool) || undefined}>
-                {`${exact ? tool.name : stepWords(tool)}${tool.asked === "waits" ? " (waits for your answer)" : tool.asked ? " (not run)" : didNotWork(tool) ? " (did not work)" : ""}`}
+                {can ? (
+                  <button type="button" aria-haspopup="dialog" onClick={() => setLooks(tool.key)}>
+                    <span>{words}</span>
+                    <Icon name="next" size={16} />
+                  </button>
+                ) : (
+                  <span>{words}</span>
+                )}
               </li>
             );
           })}
@@ -314,27 +358,113 @@ function StepLine({ tools }: { tools: Extract<Shown, { kind: "steps" }>["tools"]
   );
 }
 
-/** The person's own message. A command shows as one, in the letters of code. */
-export const Mine = ({ text }: { text: string }) => (
-  <p className="d-mine" data-command={isCommandText(text) || undefined}>
-    <span className="sr-only">You: </span>
-    {text}
-  </p>
-);
+/** From when on the person's own message shows only its beginning. */
+const LONG_LETTERS = 600;
+const LONG_LINES = 12;
 
-const same = (before: Shown, after: Shown): boolean =>
-  before.kind === "steps" ? after.kind === "steps" && before.tools.length === after.tools.length && before.tools.every((tool, at) => sameItem(tool, after.tools[at]!)) : after.kind !== "steps" && sameItem(before, after);
+/** The person's own message. A command shows as one, in the letters of code. */
+export function Mine({ text }: { text: string }) {
+  const [whole, setWhole] = useState(false);
+  const long = text.length > LONG_LETTERS || text.split("\n").length > LONG_LINES;
+  return (
+    <div className="d-mine" data-command={isCommandText(text) || undefined} data-long={long ? (whole ? "whole" : "start") : undefined}>
+      <span className="sr-only">You: </span>
+      <span>{text}</span>
+      {long && (
+        <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+          {whole ? "Show less" : "Show all"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A message on its way, with the pictures as they were in the box. */
+export function Leaving({ text, files }: { text: string; files: BoxFile[] }) {
+  return (
+    <>
+      {files.length > 0 && (
+        <div className="d-sent-files">
+          {files.map((file) =>
+            file.small ? (
+              <span key={file.key} className="d-thumb">
+                <span>
+                  <img src={file.small} alt={file.name} />
+                </span>
+              </span>
+            ) : (
+              <span key={file.key} className="d-sent-file">
+                <Icon name="file" />
+                <span>
+                  <strong>{file.name}</strong>
+                </span>
+              </span>
+            ),
+          )}
+        </div>
+      )}
+      {text !== "" && <Mine text={text} />}
+    </>
+  );
+}
+
+/**
+ * The end of a turn: its reply to copy, how long it took and when it ended. Above it stands what the turn changed in all,
+ * when that was more than one step, which has its own line.
+ */
+function End({ end }: { end: TurnEnd }) {
+  const [opened, setOpened] = useState(false);
+  const { agentId, session } = useContext(Here);
+  const can = useDesk(useDeskOf(), (state) => state.can.includes("steps"));
+  const names = changedNames(end.changes.map((each) => each.name));
+  return (
+    <div className="d-end">
+      {can && end.changes.length > 1 && (
+        <button type="button" className="d-made" aria-haspopup="dialog" onClick={() => setOpened(true)}>
+          <Icon name="changes" />
+          <span>
+            <strong>{names.length > 1 ? `Changed ${names.length} files` : "Changed 1 file"}</strong>
+            <small>{names.join(", ")}</small>
+          </span>
+          <Icon name="next" size={18} />
+        </button>
+      )}
+      {opened && <ChangesSheet agentId={agentId} session={session} steps={end.changes} onGone={() => setOpened(false)} />}
+      <p>
+        {end.reply !== "" && <Copy text={end.reply} label="Copy the reply" />}
+        <span>{[end.took !== null && end.took >= 1000 ? `Worked ${tookWords(end.took)}` : "", clockWords(end.at, Date.now())].filter(Boolean).join(" · ")}</span>
+      </p>
+    </div>
+  );
+}
+
+const same = (before: Shown | TurnEnd, after: Shown | TurnEnd): boolean =>
+  before.kind === "end" || after.kind === "end" ? before.key === after.key && before.kind === after.kind : before.kind === "steps" ? after.kind === "steps" && before.tools.length === after.tools.length && before.tools.every((tool, at) => sameItem(tool, after.tools[at]!)) : after.kind !== "steps" && sameItem(before, after);
 
 const Item = memo(
-  function Item({ item }: { item: Shown }) {
+  function Item({ item }: { item: Shown | TurnEnd }) {
     const desk = useDeskOf();
+    const { agentId, session } = useContext(Here);
     const older = useDesk(desk, (state) => state.older);
     switch (item.kind) {
       case "user":
         if (item.fromCatervas || item.automatic) return <Line>Catervas sent a message.</Line>;
-        return <Mine text={`${item.text}${item.files?.map((file) => `\n${file.name}`).join("") ?? ""}`} />;
+        return (
+          <>
+            {item.files && (
+              <div className="d-sent-files">
+                {item.files.map((file, index) => (
+                  <SentFile key={index} agentId={agentId} session={session} seq={item.key} index={index} file={file} />
+                ))}
+              </div>
+            )}
+            {item.text !== "" && <Mine text={item.text} />}
+          </>
+        );
       case "assistant":
         return <Text text={item.text} />;
+      case "end":
+        return <End end={item} />;
       case "steps":
         return <StepLine tools={item.tools} />;
       case "permission": {
@@ -364,7 +494,7 @@ const Item = memo(
       case "notice":
         return <Line>{item.text}</Line>;
       case "file":
-        return <Made title={item.name} detail="A file. Open it on your computer." />;
+        return <GivenFile groupId={item.groupId} fileId={item.fileId} name={item.name} bytes={item.bytes} note={item.note} />;
       case "item":
         return <Made title={item.name} detail={item.shown ? "In the workspace" : `${item.made ? "Made" : "Changed"} in the workspace`} {...(!older && { onPress: () => push({ at: "artifact", id: item.itemId }) })} />;
       case "outside":

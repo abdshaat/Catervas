@@ -3,6 +3,7 @@ import { dashboardCalls, visibleEvent } from "./dashboard-calls.js";
 import { fromBase64url, keyCode, keyPairOf, CLOSED, makeKeyPair, toBase64url } from "@catervas/remote";
 import type { DeviceNews, PhonesOptions, PhoneView } from "./phones.js";
 import { PhoneSession, type SessionHost } from "./phone-session.js";
+import { PHONE_CAN } from "./phone-reading.js";
 import { RelayLink } from "./relay-link.js";
 import { BrowserBook, type PairedPhone } from "./phone-book.js";
 
@@ -172,7 +173,7 @@ export class DashboardHost {
         browser: true,
         canFollow: (id) => !!access?.agent(id),
         identity: this.identity,
-        about: () => ({ computer: computerName(), version: version() }),
+        about: () => ({ computer: computerName(), version: version(), can: [...PHONE_CAN] }),
         pairingSecret: () => null,
         pair: async () => ({ ok: false, words: "Sign in with your email." }),
         findPhone: async (key) => {

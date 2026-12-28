@@ -1,4 +1,4 @@
-import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import type { WorkspaceColour } from "@catervas/core";
 import { programOf } from "../cato";
 import { SYMBOLS, type SymbolName } from "../phoneSymbols";
@@ -41,6 +41,35 @@ export function IconButton({ icon, label, size = 22, children, ...rest }: Omit<B
       <Icon name={icon} size={size} />
       {children}
     </button>
+  );
+}
+
+/** Copies a text, and says so in its own place for a moment. */
+export function Copy({ text, label, size = 18 }: { text: string; label: string; size?: number }) {
+  const desk = useDeskOf();
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => setDone(false), 1_600);
+    return () => clearTimeout(timer);
+  }, [done]);
+  return (
+    <span className="d-copy">
+      <IconButton
+        icon={done ? "tick" : "copy"}
+        size={size}
+        label={label}
+        onClick={() =>
+          void navigator.clipboard.writeText(text).then(
+            () => setDone(true),
+            () => desk.tell("The browser did not let Catervas copy."),
+          )
+        }
+      />
+      <span role="status" className="sr-only">
+        {done ? "Copied" : ""}
+      </span>
+    </span>
   );
 }
 

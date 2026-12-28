@@ -120,6 +120,23 @@ describe("a message sent into the agent's work", () => {
     expect(reply(events)).toContain("done after 3 steps");
   });
 
+  it("takes a file with it, which is saved in the agent's project folder", async () => {
+    const agent = await agentThatSteers();
+    const session = await client.newSession(agent.id);
+    const upload = "0123456789abcdef01234567";
+    const bytes = Buffer.from("day,hours\nMonday,9\n");
+    await client.call("PUT", `/api/agents/${agent.id}/uploads/${upload}`, { name: "hours.csv", size: bytes.length, at: 0, data: bytes.toString("base64") });
+    const before = await startSteps(agent.id, session.id);
+    expect(await client.call("POST", `/api/agents/${agent.id}/sessions/${session.id}/steer`, { text: "use these hours", uploads: [upload] })).toEqual({ ok: true, outcome: "steered" });
+    const events = await untilTurnEnds(agent.id, session.id, before);
+    const sent = events.map((stored) => stored.event).find((event) => event.type === "message.delta" && event.role === "user" && event.steer === true) as { text: string };
+    const saved = /hours\.csv \([^)]*\): (.+)/.exec(sent.text)?.[1] ?? "";
+    expect(sent.text).toMatch(/^use these hours\n/);
+    expect(fs.readFileSync(saved, "utf8")).toBe(bytes.toString());
+    // It went with one message, so it cannot go with another.
+    await expect(client.call("POST", `/api/agents/${agent.id}/sessions/${session.id}/prompt`, { text: "again", uploads: [upload] })).rejects.toMatchObject({ status: 400 });
+  });
+
   it("refuses an empty message", async () => {
     const agent = await agentThatSteers();
     const session = await client.newSession(agent.id);
