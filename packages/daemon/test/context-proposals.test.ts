@@ -41,9 +41,9 @@ describe("who may propose, from the person's words", () => {
     }
   });
 
-  it("reads only what the person wrote, without the notes Catervas added and never a message from Catervas", () => {
+  it("reads only what the person wrote, without the note Catervas added and never a message from Catervas", () => {
     const sent =
-      "Message from Ada, an Owner of this workspace:\nResearch the market.\n\n(The people of the workspace are Ada and Bo.)\n\n<catervas-workspace>\nWhen you learn something, remember to write it down with add_knowledge.\n</catervas-workspace>";
+      "Research the market.\n\n<catervas-workspace>\nWhen you learn something, remember to write it down with add_knowledge.\n</catervas-workspace>";
     expect(personWordsOf(sent)).toBe("Research the market.");
     expect(asksToRemember(personWordsOf(sent)!)).toBe(false);
     expect(personWordsOf("From Catervas:\n\nRemember to move the card to Done.")).toBeNull();

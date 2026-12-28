@@ -41,7 +41,6 @@ import type {
   WorkspaceThread,
   WorkspaceNotice,
 } from "@catervas/daemon";
-import { membersFromStream, type ItemViewers, type Me, type Members } from "./people";
 import type {
   AgentUsage,
   AgentView,
@@ -153,10 +152,6 @@ export interface State {
   agentUnderStart: boolean;
   /** Groups of agents that use one set of connections. */
   groups: GroupView[];
-  /** The person using this dashboard, or null until known. */
-  me: Me | null;
-  /** Each workspace's people, by the workspace's id, once read. */
-  people: Record<string, Members>;
   /** Each agent's own Model center, by agent, once read. */
   modelCenters: Record<string, ModelCenterView>;
   /** The Claude account of each agent and its connectors, by agent, once read. */
@@ -167,8 +162,6 @@ export interface State {
   chatgptConnectors: Record<string, ChatGptConnectorsView>;
   /** The agent whose Model center each workspace's Settings show, by workspace. */
   modelCenterAgents: Record<string, string>;
-  /** Who else has each open page open, by the item's id, as the live stream last said. */
-  viewers: Record<string, ItemViewers>;
   /** The group shown on the Groups page. */
   selectedGroupId: string | null;
   /**
@@ -452,9 +445,6 @@ class Store {
     firstUse: null,
     askingFirstUse: false,
     agentUnderStart: false,
-    me: null,
-    people: {},
-    viewers: {},
     page: "agents",
     agentTab: "chat",
     globalSection: "appearance",
@@ -832,10 +822,9 @@ class Store {
     void this.loadUpdate();
     // The workspaces' goals are not needed to show the dashboard.
     void this.loadGoals();
-    // Who is here, and who else is in each workspace. Neither is needed to show the dashboard.
     // An account that is not linked is read from this computer alone: nothing is asked of catervas.com.
     // The answer of the account service comes later, because nothing may wait for catervas.com here.
-    void Promise.all([this.loadPeople(got.groups.map((group) => group.id)), this.readAccount().then((linked) => void (linked && this.refreshAccount()))]).finally(() => this.set({ accountRead: true }));
+    void this.readAccount().then((linked) => void (linked && this.refreshAccount())).finally(() => this.set({ accountRead: true }));
     // With agents the first page is Home; with none it is the first-run screen.
     // "Try again" on a dashboard that was already open leaves the person where they were.
     // After a reload the page that was open comes back, if it still exists and the person may still see it.
@@ -885,8 +874,6 @@ class Store {
       if (this.state.phase === "offline") this.set({ phase: "ready" });
       const agentId = this.state.selectedAgentId;
       if (agentId) this.follow(agentId);
-      // A new connection knows nothing of what this dashboard shows, so it is told again.
-      this.sendViewing();
       this.threadSign({ kind: "reread", groupId: null });
       // Whatever changed while the page was cut off was never sent to it, so it is read again.
       if (wasCutOff) void this.catchUp().then(() => this.wakeAgain());
@@ -1161,15 +1148,6 @@ class Store {
     } else if (message.type === "activity") {
       const groupId = message.groupId as string;
       this.set({ activityChanges: { ...this.state.activityChanges, [groupId]: (this.state.activityChanges[groupId] ?? 0) + 1 } });
-    } else if (message.type === "presence") {
-      const viewers = message as ItemViewers & { type: string };
-      this.set({ viewers: { ...this.state.viewers, [viewers.itemId]: { itemId: viewers.itemId, people: viewers.people, agents: viewers.agents } } });
-    } else if (message.type === "members") {
-      const groupId = message.groupId as string;
-      // Which threads this person sees possibly changed too.
-      this.threadsSoon(groupId);
-      const list = membersFromStream(message, this.state.people[groupId], this.state.me);
-      if (list) this.set({ people: { ...this.state.people, [groupId]: list } });
     } else if (message.type === "itemChanged") {
       // The item's entry in the sidebar comes with the note, so that the list of the workspace is not sent again.
       const entry = message.entry as WorkspaceItemSummary | null | undefined;
@@ -2966,22 +2944,6 @@ class Store {
     if (removed !== undefined) await this.loadOwnApps();
   }
 
-  /* ---------- The people of a workspace ---------- */
-
-  /** Read who is using this dashboard and the people of these workspaces. A part that cannot be read stays as it was. */
-  async loadPeople(groupIds: string[]): Promise<void> {
-    const [me, ...lists] = await Promise.all([
-      call<Me>("GET", "/api/me").catch(() => null),
-      ...groupIds.map((groupId) => call<Members>("GET", `/api/groups/${groupId}/members`).catch(() => null)),
-    ]);
-    const people = { ...this.state.people };
-    groupIds.forEach((groupId, at) => {
-      const list = lists[at];
-      if (list) people[groupId] = list;
-    });
-    this.set({ ...(me && { me }), people });
-  }
-
   /** Read an agent's own Model center (owner, 20 December 2026). */
   async loadModelCenter(agentId: string): Promise<boolean> {
     const view = await call<ModelCenterView>("GET", `/api/agents/${agentId}/model-center`).catch(() => null);
@@ -3210,75 +3172,6 @@ class Store {
     const held = this.state.modelCenters[agentId];
     if (held) this.keepModelCenter(agentId, { ...held, atLimit });
     return this.changeModelCenter(agentId, () => call<ModelCenterView>("PUT", `/api/agents/${agentId}/model-center/at-limit`, { atLimit }), "setModelAtLimit");
-  }
-
-  /** The page this dashboard shows, and whether its person is typing in it, as last told to Catervas. */
-  private shownItem: { itemId: string; writing: boolean } | null = null;
-
-  /**
-   * Tell Catervas which page this dashboard shows, if any, and whether its person is typing in it,
-   * so that the others in the workspace see who is there. Only a change is sent.
-   */
-  showingItem(itemId: string | null, writing = false): void {
-    const next = itemId === null ? null : { itemId, writing };
-    const before = this.shownItem;
-    if (before?.itemId === next?.itemId && before?.writing === next?.writing) return;
-    this.shownItem = next;
-    this.sendViewing();
-  }
-
-  private sendViewing(): void {
-    if (this.socket?.readyState !== WebSocket.OPEN) return;
-    const shown = this.shownItem;
-    this.socket.send(JSON.stringify({ type: "viewing", itemId: shown?.itemId ?? null, ...(shown && { writing: shown.writing }) }));
-  }
-
-  /** Read who has an item open now, such as the agents that read it lately, which the live stream does not send. */
-  async loadViewers(itemId: string): Promise<void> {
-    const viewers = await call<ItemViewers>("GET", `/api/items/${encodeURIComponent(itemId)}/viewers`).catch(() => null);
-    if (viewers) this.set({ viewers: { ...this.state.viewers, [itemId]: viewers } });
-  }
-
-  /** The approval requests waiting and answered, for Waiting on you. Nothing when it cannot be read. */
-  async approvals(): Promise<{ waiting: unknown[]; answered: unknown[] } | null> {
-    return call<{ waiting: unknown[]; answered: unknown[] }>("GET", "/api/approvals").catch(() => null);
-  }
-
-  /** A change to a workspace's people, which answers with the whole list again. */
-  private async peopleChange(groupId: string, action: () => Promise<Members>): Promise<boolean> {
-    const list = await this.attempt(action);
-    if (list) this.set({ people: { ...this.state.people, [groupId]: list } });
-    return list !== undefined;
-  }
-
-  /** Ask someone to join a workspace. They join when they first sign in with this email address. */
-  invite(groupId: string, email: string, role: "owner" | "member"): Promise<boolean> {
-    return this.peopleChange(groupId, () => call<Members>("POST", `/api/groups/${groupId}/invitations`, { email: email.trim(), role }));
-  }
-
-  cancelInvitation(groupId: string, invitationId: string): Promise<boolean> {
-    return this.peopleChange(groupId, () => call<Members>("DELETE", `/api/groups/${groupId}/invitations/${invitationId}`));
-  }
-
-  setRole(groupId: string, personId: string, role: "owner" | "member"): Promise<boolean> {
-    return this.peopleChange(groupId, () => call<Members>("PUT", `/api/groups/${groupId}/members/${personId}`, { role }));
-  }
-
-  /** Take a person out of a workspace. Their cards go back to nobody; their messages keep their name. */
-  async removeMember(groupId: string, personId: string): Promise<boolean> {
-    const leaving = this.state.people[groupId]?.you.personId === personId;
-    const done = await this.peopleChange(groupId, () => call<Members>("DELETE", `/api/groups/${groupId}/members/${personId}`));
-    if (done && leaving) {
-      // The person left: the workspace is no longer theirs to see, so it goes from the list and they go home.
-      const { [groupId]: _left, ...people } = this.state.people;
-      const [groups, agents] = await Promise.all([
-        call<GroupView[]>("GET", "/api/groups").catch(() => this.state.groups.filter((group) => group.id !== groupId)),
-        call<AgentView[]>("GET", "/api/agents").catch(() => this.state.agents.filter((agent) => agent.group?.id !== groupId)),
-      ]);
-      this.byItselfDo(() => this.set({ people, groups, agents, ...(this.state.selectedGroupId === groupId && { selectedGroupId: null, page: "home" as const }) }));
-      return done;
-    }
-    return done;
   }
 
   private threadTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -3911,7 +3804,6 @@ class Store {
       selectedGroupId: group.id,
       page: "groups",
     });
-    void this.loadPeople([group.id]);
     // Catervas makes the workspace even when its agent cannot be made, so the person is told, rather than left with
     // a workspace that has no agent and no word on why.
     if (withAgent && group.members.length === 0) {
@@ -4015,12 +3907,11 @@ class Store {
       return true;
     }, "closeGroup");
     if (!closed) return;
-    const { [groupId]: _closed, ...people } = this.state.people;
     const [groups, agents] = await Promise.all([
       call<GroupView[]>("GET", "/api/groups").catch(() => this.state.groups.filter((group) => group.id !== groupId)),
       call<AgentView[]>("GET", "/api/agents").catch(() => this.state.agents.filter((agent) => agent.group?.id !== groupId)),
     ]);
-    this.byItselfDo(() => this.set({ people, groups, agents, ...(this.state.selectedGroupId === groupId && { selectedGroupId: null, page: "home" as const }) }));
+    this.byItselfDo(() => this.set({ groups, agents, ...(this.state.selectedGroupId === groupId && { selectedGroupId: null, page: "home" as const }) }));
   }
 
   private async reloadLibrary(): Promise<void> {
@@ -4265,7 +4156,7 @@ const MOVES: (keyof State)[] = [
 ];
 
 /** The tabs of a workspace's page. */
-export type WorkspaceTab = "overview" | "goal" | "jobs" | "activity" | "artifacts" | "design-system" | "context" | "access" | "members" | "settings" | "settled";
+export type WorkspaceTab = "overview" | "goal" | "jobs" | "activity" | "artifacts" | "design-system" | "context" | "access" | "settings" | "settled";
 
 export const store = new Store();
 

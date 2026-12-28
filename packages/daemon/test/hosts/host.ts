@@ -1,11 +1,9 @@
 import type { FileBytes } from "../../src/files.js";
 import type { SqlDatabase } from "../../src/sql.js";
-import type { Call, Identity } from "../../src/sockets.js";
 import type { Secrets } from "../../src/vault.js";
 import { describeFileBytes } from "./file-bytes.js";
 import { describePages } from "./pages.js";
 import { describeSecrets } from "./secrets.js";
-import { describeIdentity } from "./sockets.js";
 import { describeStore } from "./store.js";
 import { describeNoticeEngine } from "./notices.js";
 
@@ -26,16 +24,13 @@ export interface TestHost {
   fileBytes(): FileBytes | Promise<FileBytes>;
   /** A new, empty keeper of secrets, and, where it can be, the same keeper opened afresh. */
   secrets(): { secrets: Secrets; reopen?: () => Secrets };
-  /** The piece that says who is calling, with a call it knows and calls it does not. */
-  identity(): { identity: Identity; signedIn: Call; strangers: Call[] };
 }
 
-/** Every test a host must pass: the store, the notice engine, the pages, files, secrets and who is calling. */
+/** Every test a host must pass: the store, the notice engine, the pages, files and secrets. */
 export function describeHost(host: TestHost): void {
   describeStore(host);
   describeNoticeEngine(host);
   describePages(host);
   describeFileBytes(host.name, () => host.fileBytes());
   describeSecrets(host.name, () => host.secrets());
-  describeIdentity(host.name, () => host.identity());
 }

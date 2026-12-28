@@ -6,7 +6,7 @@ export function threadMarkdown(title: string, agentName: string, items: readonly
   for (const item of items) {
     if (item.kind === "user" && item.automatic === undefined && item.text.trim() !== "") {
       const files = (item.files ?? []).map((file) => `- ${file.name}`).join("\n");
-      parts.push(`## ${item.fromCatervas ? "Catervas" : (item.author?.name ?? "You")}`, item.fromCatervas ? item.fromCatervas.body : item.text.trim());
+      parts.push(`## ${item.fromCatervas ? "Catervas" : "You"}`, item.fromCatervas ? item.fromCatervas.body : item.text.trim());
       if (files !== "") parts.push(files);
     } else if (item.kind === "assistant" && item.text.trim() !== "") parts.push(`## ${agentName}`, item.text.trim());
     else if (item.kind === "tool") parts.push(`- ${item.name}`);

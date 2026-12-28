@@ -44,17 +44,3 @@ export function startWords(
 export function jobsHowTheyRun(timeZone?: string): string {
   return `A job that is switched on wakes up at its time${timeZone ? `, in this computer's time zone (${timeZone})` : ""}, and starts its agent if the agent is stopped. Catervas must be running then; a wake-up missed by less than twelve hours is caught up on.`;
 }
-
-/** What only an Owner of a workspace may do, said the same way wherever a Member meets it. */
-const OWNER_ONLY = {
-  goal: "Only an Owner of this workspace can change the goal.",
-};
-
-/**
- * What a Member is told in place of a control that only an Owner of the workspace may use, or null for anyone
- * else. Catervas refuses a Member's change to the goal, and the controls used to open and then do nothing, without a
- * word.
- */
-export function ownerOnly(part: keyof typeof OWNER_ONLY, role: "owner" | "member" | null | undefined): string | null {
-  return role === "member" ? OWNER_ONLY[part] : null;
-}

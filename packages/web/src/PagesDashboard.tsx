@@ -169,7 +169,7 @@ export function NewArtifactButton({ group }: { group: GroupView }) {
 
 /** The Artifacts place of a workspace. */
 export function PagesDashboard({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
-  const { agents, me } = useCatervas();
+  const { agents } = useCatervas();
   const pins = usePins(group);
   const kind = useArtifactKind();
   const search = useRef<HTMLInputElement>(null);
@@ -204,7 +204,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
   const systems = useMemo(() => new Map((library?.systems ?? []).map((system) => [system.id, system])), [library]);
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
   const now = Date.now();
-  const view = artifactsDashboard(items, { pins, agentNames, myPersonId: me?.personId ?? null, query, kind });
+  const view = artifactsDashboard(items, { pins, agentNames, query, kind });
   const lines = useExcerpts([...view.pinned, ...view.recent].map((entry) => entry.page));
   const insideCount = (id: string) => items.filter((item) => item.parentId === id).length;
   const listTitle = kind === "all" ? "All artifacts" : `All ${CHIPS.find((chip) => chip.id === kind)!.label.toLowerCase()}`;

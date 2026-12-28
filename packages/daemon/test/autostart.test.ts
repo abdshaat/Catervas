@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { StandInPeople } from "../src/sockets.js";
 import { boot, tempHome, type Client } from "./helpers.js";
 
 /**
@@ -111,10 +110,10 @@ describe.skipIf(process.platform !== "linux")("Start with this computer", () => 
     expect(seen.why).toContain("app");
   });
 
-  it("can be switched by the owner of this computer only", async () => {
-    const client = await open(tempHome(), { sockets: { identity: new StandInPeople({ ada: { email: "ada@example.com", name: "Ada" } }) } });
-    await expect(client.as("ada").call("PUT", "/api/autostart", { on: true })).rejects.toMatchObject({ status: 403 });
-    await expect(client.as("ada").call("GET", "/api/autostart")).rejects.toMatchObject({ status: 403 });
+  it("can be switched and read by the signed-in person only", async () => {
+    const client = await open();
+    await expect(client.signedOut().call("PUT", "/api/autostart", { on: true })).rejects.toMatchObject({ status: 401 });
+    await expect(client.signedOut().call("GET", "/api/autostart")).rejects.toMatchObject({ status: 401 });
     expect(fs.existsSync(unit)).toBe(false);
   });
 

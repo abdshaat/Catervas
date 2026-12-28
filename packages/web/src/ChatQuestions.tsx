@@ -20,17 +20,15 @@ export function ChatQuestions({
   item,
   agent,
   sessionId,
-  shared = false,
   marked = true,
 }: {
   item: Extract<ChatItem, { kind: "questions" }>;
   agent: Pick<AgentView, "id" | "name">;
   sessionId: string;
-  shared?: boolean;
   /** False on Waiting on you, so that "Open the conversation" finds the chat's own card, not this copy. */
   marked?: boolean;
 }) {
-  return <QuestionsCard item={item} agent={agent} sessionId={sessionId} shared={shared} marked={marked} />;
+  return <QuestionsCard item={item} agent={agent} sessionId={sessionId} marked={marked} />;
 }
 
 /** Answers begun and not sent, by the question's id, so that they are there again when the person comes back to the card. */
@@ -40,13 +38,11 @@ function QuestionsCard({
   item,
   agent,
   sessionId,
-  shared,
   marked,
 }: {
   item: Extract<ChatItem, { kind: "questions" }>;
   agent: Pick<AgentView, "id" | "name">;
   sessionId: string;
-  shared: boolean;
   marked: boolean;
 }) {
   const [drafts, setDrafts] = useState<Draft[]>(() => UNSENT.get(item.id) ?? item.questions.map(() => ({ picked: [], own: "" })));
@@ -57,7 +53,7 @@ function QuestionsCard({
     return (
       <p className="flex items-center gap-1.5 text-[13px] text-ink-2">
         <Check size={14} aria-hidden className="shrink-0" />
-        <span className="min-w-0 [overflow-wrap:anywhere]">{answeredWords(item.questions, shared ? item.answeredBy : undefined)}</span>
+        <span className="min-w-0 [overflow-wrap:anywhere]">{answeredWords(item.questions)}</span>
       </p>
     );
   }

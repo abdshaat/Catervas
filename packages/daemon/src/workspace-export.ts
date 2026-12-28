@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, scryptSync, type KeyObject } from "node:crypto";
-import { describeWorkflow, zipStream } from "@catervas/core";
+import { describeWorkflow, OWNER, zipStream } from "@catervas/core";
 import { turn } from "./asker.js";
 import { CatervasError } from "./errors.js";
 import type { WorkspaceFiles } from "./files.js";
@@ -67,15 +67,14 @@ export interface ExportParts {
 const TURN_MS = 10;
 
 /**
- * What a workspace's export is built from, read through the same calls the dashboard uses. The people are given by
- * the caller, which reads them from the account tables.
+ * What a workspace's export is built from, read through the same calls the dashboard uses.
  *
  * Other work gets its turn between two pages and inside a page with a long history, so the workspace can change
  * meanwhile. The export holds the pages there were when it began, each as it was at one moment, without those removed
  * for good before their turn. A workspace deleted meanwhile is an error, so that no export of what was left of it is
  * kept in the place of a full one. A workspace with more text than `textLimit` is refused as soon as that is known.
  */
-export async function exportSourceOf(parts: ExportParts, groupId: string, name: string, people: ExportSource["people"], textLimit = Infinity): Promise<ExportSource> {
+export async function exportSourceOf(parts: ExportParts, groupId: string, name: string, textLimit = Infinity): Promise<ExportSource> {
   const { store, items, jobBook } = parts;
   const summaries = items.summaries(groupId);
   /** A version's Markdown as the dashboard reads it: that version alone, which takes much longer. */
@@ -153,7 +152,7 @@ export async function exportSourceOf(parts: ExportParts, groupId: string, name: 
       return new Uint8Array(Buffer.concat(chunks));
     },
   }));
-  return { workspace: { id: groupId, name }, pages, threads, jobs, files, people };
+  return { workspace: { id: groupId, name }, pages, threads, jobs, files, people: [{ name: OWNER.name, email: null, role: "owner" }] };
 }
 
 /** One file of an export, by its path inside the export's folder. */

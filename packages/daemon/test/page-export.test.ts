@@ -6,7 +6,6 @@ import type { StoredEvent } from "@catervas/core";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type Daemon, type GroupView, type WorkspaceItem } from "../src/index.js";
 import { workspaceToolGuide } from "../src/briefing.js";
 import { isGiveFileToolName } from "../src/manager.js";
-import { StandInPeople, STAND_IN_HEADER } from "../src/sockets.js";
 import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { Client, tempHome } from "./helpers.js";
 
@@ -162,8 +161,8 @@ function tinyPng(): Buffer {
 }
 
 /** A call to the daemon that answers with a file, as the browser makes it. */
-async function fetchFile(route: string, person: string | null = null): Promise<{ status: number; headers: Headers; bytes: Buffer }> {
-  const response = await fetch(daemon.url + route, { headers: person === null ? { authorization: `Bearer ${daemon.token}` } : { [STAND_IN_HEADER]: person } });
+async function fetchFile(route: string, signedIn = true): Promise<{ status: number; headers: Headers; bytes: Buffer }> {
+  const response = await fetch(daemon.url + route, { headers: signedIn ? { authorization: `Bearer ${daemon.token}` } : {} });
   return { status: response.status, headers: response.headers, bytes: Buffer.from(await response.arrayBuffer()) };
 }
 
@@ -173,13 +172,10 @@ const text = (value: string, styles: Record<string, unknown> = {}) => ({ type: "
 
 beforeAll(async () => {
   home = tempHome();
-  daemon = await startDaemon({ home, port: 0, sockets: { identity: new StandInPeople({ omar: { email: "omar@example.com", name: "Omar" }, mallory: { email: "mallory@example.com", name: "Mallory" } }) } });
+  daemon = await startDaemon({ home, port: 0 });
   owner = new Client(daemon);
   group = await owner.call<GroupView>("POST", "/api/groups", { name: "exports" });
   agent = await owner.createAgent({ name: "ada", groupId: group.id, approvals: "auto-all" });
-  await owner.call("POST", `/api/groups/${group.id}/invitations`, { email: "omar@example.com", role: "member" });
-  await owner.as("omar").call("GET", "/api/health");
-  await owner.as("mallory").call("GET", "/api/health");
 
   const picture = await fetch(`${daemon.url}/api/groups/${group.id}/files?name=tiny.png`, {
     method: "POST",
@@ -356,13 +352,10 @@ describe("exporting a page from the dashboard", () => {
     }
   });
 
-  it("lets a Member export, and refuses a person outside the workspace", async () => {
-    const member = await fetchFile(`/api/items/${page.id}/export?format=pdf`, "omar");
-    expect(member.status).toBe(200);
-    expect(member.bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-    const stranger = await fetchFile(`/api/items/${page.id}/export?format=pdf`, "mallory");
-    expect(stranger.status).toBe(403);
-    expect(JSON.parse(stranger.bytes.toString("utf8")).error).toBe("You are not in this workspace.");
+  it("refuses the file to someone who is not signed in", async () => {
+    const stranger = await fetchFile(`/api/items/${page.id}/export?format=pdf`, false);
+    expect(stranger.status).toBe(401);
+    expect(JSON.parse(stranger.bytes.toString("utf8")).error).toBe("Not signed in to this Catervas daemon.");
   });
 
   it("exports a page with a picture that is not whole, writing that picture as its caption", async () => {

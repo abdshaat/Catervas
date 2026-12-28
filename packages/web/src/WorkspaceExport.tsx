@@ -2,12 +2,11 @@ import { Chooser } from "./Chooser";
 import { request } from "./requestProgress";
 import { useEffect, useState, type ReactNode } from "react";
 import type { GroupView } from "@catervas/daemon";
-import { mayManagePeople, type Members } from "./people";
 import { Button, ConfirmButton, FIELD } from "./ui";
 
 /*
  * A workspace's export on a schedule, on its settings tab: where it goes (storage that speaks S3), when, how many
- * are kept, and an optional passphrase. Only an Owner sees and changes it. The storage's secret key and the
+ * are kept, and an optional passphrase. The storage's secret key and the
  * passphrase are never shown again once saved; the passphrase is not kept at all.
  */
 
@@ -45,22 +44,20 @@ async function call<T>(method: string, route: string, body?: unknown): Promise<T
 
 const when = (at: number) => new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function WorkspaceExport({ group, people }: { group: GroupView; people: Members | undefined }) {
+export function WorkspaceExport({ group }: { group: GroupView }) {
   const [view, setView] = useState<ExportView | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [busy, setBusy] = useState<"save" | "run" | null>(null);
   const [said, setSaid] = useState<{ ok: boolean; words: string } | null>(null);
-  const owner = mayManagePeople(people);
 
   const take = (read: ExportView) => {
     setView(read);
     if (read.settings) setForm({ ...EMPTY, ...read.settings, secretAccessKey: "", passphrase: "", lockChange: "keep" });
   };
   useEffect(() => {
-    if (owner) void call<ExportView>("GET", `/api/groups/${group.id}/export`).then(take, () => setView(null));
-  }, [group.id, owner]);
+    void call<ExportView>("GET", `/api/groups/${group.id}/export`).then(take, () => setView(null));
+  }, [group.id]);
 
-  if (!owner) return <p className="text-[13px] text-ink-3">Only an Owner of {group.name} can set up its export.</p>;
   const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
 
   const save = async () => {

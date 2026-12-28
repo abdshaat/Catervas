@@ -34,13 +34,11 @@ import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
 import { Checklist } from "./FirstUse";
 import { BriefCard } from "./BriefCard";
 import { CustomiseCards, homeCardsFor, PinnedCard, useHiddenCards, useWorkspacePins, WaitingCard } from "./HomeCards";
-import { MembersView } from "./Members";
 import { WorkspaceExport } from "./WorkspaceExport";
 import { DesignSystemApp } from "./DesignSystem";
 import { ContextCenter } from "./ContextCenter";
 import { WorkspaceNameSection, WorkspaceSettings } from "./WorkspaceSettings";
 import { WorkspaceHandover } from "./WorkspaceHandover";
-import { showsMembers } from "./people";
 import { Button, PageHeader, ROW, rowTone, Seal, StatusDot, statusOf } from "./ui";
 
 // The GitHub button at the end of the tab row: on a phone only GitHub's mark shows, so the tabs keep their room. The
@@ -215,8 +213,7 @@ function Workspace({
   const artifacts = artifactsOf(group);
   usePeek(members.map((agent) => agent.id));
   // Every job of the workspace.
-  const { jobStatuses, people, me } = useCatervas();
-  const groupPeople = people[group.id];
+  const { jobStatuses } = useCatervas();
   const jobs = useListedJobs([group], []);
   const jobCount = groupJobCount(jobStatuses, group.id);
   const recentEntries = recentActivity(artifacts, recentConversations(members, sessions, 20), 5);
@@ -235,14 +232,10 @@ function Workspace({
     // The files Cato reads in each conversation (ContextCenter.tsx).
     { id: "context" as const, label: "Context" },
     { id: "access", label: "Shared access" },
-    // Only where more than one person can be in a workspace: on one person's own machine nothing changes.
-    ...(showsMembers(groupPeople, me) ? [{ id: "members" as const, label: "Members", count: groupPeople ? groupPeople.members.length + groupPeople.invitations.length : undefined }] : []),
     // Its name and logo; also opened from Settings in its "⋯" menu.
     { id: "settings" as const, label: "Settings" },
   ];
-  // Handing the workspace over to its client when the work ends: on the Shared access tab. Only an Owner may,
-  // so a Member does not see it; where nobody else is in it, the person is its Owner.
-  const ownerHere = !groupPeople || groupPeople.you.role === "owner";
+  // Handing the workspace over to its client when the work ends: on the Shared access tab.
   const handover = (
     <Section
       title="Hand over to the client"
@@ -476,9 +469,6 @@ function Workspace({
         {tab === "artifacts" && items !== null && <PagesDashboard key={group.id} group={group} items={artifacts} />}
         {tab === "design-system" && <DesignSystemApp group={group} />}
         {tab === "context" && <ContextCenter key={group.id} group={group} />}
-        {tab === "members" && (
-          <MembersView group={group} people={groupPeople} />
-        )}
         {tab === "settings" && <WorkspaceSettings group={group} />}
         {tab === "access" && (
           <div className="max-w-3xl space-y-4">
@@ -489,9 +479,9 @@ function Workspace({
               <Skills agent={group} library={skills} catalog={skillCatalog} />
             </Section>
             <Section title="Export" icon={<Archive size={15} aria-hidden />} hint="A full copy, on a schedule, into your company's own storage.">
-              <WorkspaceExport group={group} people={groupPeople} />
+              <WorkspaceExport group={group} />
             </Section>
-            {ownerHere && handover}
+            {handover}
           </div>
         )}
       </div>

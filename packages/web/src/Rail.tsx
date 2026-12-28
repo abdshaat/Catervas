@@ -4,8 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpRight, MoreHorizontal, Pencil, Plus, Setting
 import { useEffect, useRef, useState } from "react";
 import type { GroupView, HarnessView } from "@catervas/daemon";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator, useDismiss } from "./Menu";
-import { store, useCatervas } from "./store";
-import { addAgentRefusal } from "./people";
+import { store } from "./store";
 import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
 import { Button } from "./ui";
 import { HarnessLogo, InstallPrograms } from "./InstallPrograms";
@@ -220,16 +219,12 @@ export function NewAgent({
   group?: GroupView;
 }) {
   const [open, setOpen] = useState(false);
-  const { people } = useCatervas();
   const [fixedAt, setFixedAt] = useState({ top: 0, left: 0 });
   // An agent's group is chosen here, when it is made, and at no later time.
   const [chosenGroup, setChosenGroup] = useState("");
   // Where every agent must be in a workspace, the first one is chosen until the person picks another.
   const groupId =
     group?.id ?? (groups.some((each) => each.id === chosenGroup) ? chosenGroup : null);
-  // Only an Owner makes agents in a workspace of several people; anyone else is told so before choosing a program.
-  const chosen = group ?? groups.find((each) => each.id === groupId);
-  const refusedHere = chosen ? addAgentRefusal(people[chosen.id], chosen.name) : null;
   const [asking, setAsking] = useState<HarnessView | null>(null);
   const usable = workspacePrograms(harnesses);
   const [where, setWhere] = useState<Where | null>(null);
@@ -335,14 +330,13 @@ export function NewAgent({
             </div>
           ) : (
             <div className="p-1">
-              {refusedHere && <p className="px-3 py-2 text-[13px] text-ink-2">{refusedHere}</p>}
-              {!refusedHere && usable.length === 0 && (
+              {usable.length === 0 && (
                 <InstallPrograms className="p-2" />
               )}
-              {!refusedHere && usable.length > 0 && (
+              {usable.length > 0 && (
                 <p className="px-3 pt-1.5 pb-1 text-[12px] text-ink-3">Choose an agent program</p>
               )}
-              {!refusedHere && usable.map((harness) => (
+              {usable.map((harness) => (
                 <button
                   key={harness.id}
                   className="flex min-h-8 py-1 pointer-coarse:min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] transition-colors hover:bg-hover"
@@ -352,7 +346,7 @@ export function NewAgent({
                   <span className="font-medium">{harness.name}</span>
                 </button>
               ))}
-              {!refusedHere && usable.length > 0 && (
+              {usable.length > 0 && (
                 <label className="mx-1 my-1 flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-[12px] text-ink-2 hover:bg-hover">
                   <input type="checkbox" className="mt-0.5" checked={jobsOnly} onChange={(event) => setJobsOnly(event.target.checked)} />
                   <span>
@@ -378,7 +372,7 @@ export function NewAgent({
                   <p className="mt-1 text-[12px] text-ink-3">This cannot be changed after the agent is made.</p>
                 </div>
               )}
-              {group && !refusedHere && (
+              {group && (
                 <p className="px-3 pt-2 pb-1 text-[12px] text-ink-3">
                   It stays in “{group.name}”.
                 </p>

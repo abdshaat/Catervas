@@ -64,15 +64,11 @@ import {
   type ChatAnswer,
   type ChatQuestion,
   DEFAULT_OWNER,
+  OWNER,
   DEFAULT_PR_TEMPLATE,
-  peopleNote,
-  personLine,
-  isCommandText,
   isUpkeepCommand,
   takesWorkspaceNote,
   withWorkspaceNote,
-  type FirstReader,
-  type Role,
   agentPaths,
   type AgentEvent,
   type AgentExport,
@@ -101,8 +97,7 @@ import type { AgentTerminal, AgentUsage, RunResult, RuntimeDriver } from "@cater
 import { CatervasError, TooLittleMemory } from "./errors.js";
 import { ActivityNotes } from "./activity-notes.js";
 import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop, type AttachmentFile } from "./attachments.js";
-import { People } from "./people.js";
-import { Rights } from "./access.js";
+import { CallCheck } from "./access.js";
 import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
 import type { GitHub } from "./github.js";
 import { fewAtOnce } from "./asker.js";
@@ -171,7 +166,7 @@ import { isThreadToolName } from "./thread-tools.js";
 import { mayAsk, ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
-import { sameToken } from "./sockets.js";
+import { sameToken } from "./owner-token.js";
 
 export { CatervasError };
 export type { AgentView, GroupView, HarnessFileView, HarnessView, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
@@ -483,21 +478,6 @@ function hasDefaultInstructions(content: string): boolean {
 /** The first line of a file Catervas writes into an agent's folder and replaces at every start. */
 const WRITTEN_MARK = "# Written by Catervas. It is replaced whenever the agent starts.";
 
-/** An approval request a person answered, as the Inbox's Answered list shows it. */
-export interface AnsweredApproval {
-  agentId: string;
-  agentName: string;
-  sessionId: string | null;
-  id: string;
-  /** What the agent asked to do. */
-  tool: string;
-  /** The option chosen, and its words; null when it was refused or put aside. */
-  choice: string | null;
-  choiceLabel: string | null;
-  by: { personId: string; name: string };
-  at: number;
-}
-
 /** The Model center source a running agent was started with. */
 interface ModelInUse {
   centerId: string;
@@ -556,10 +536,8 @@ function modelOptionOf(adapter: HarnessAdapter | undefined): string | undefined 
 export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly portBase: number;
   private readonly store: Store;
-  /** The people of each workspace, and who has been asked to join. */
-  readonly people: People;
-  /** The one answer to "may this person do this in this workspace". */
-  readonly rights: Rights;
+  /** Whether a call to the service may go on. */
+  readonly callCheck: CallCheck;
   private readonly catervasHome: string;
   private readonly ensureHelper: (catervasHome: string, spec: BridgeSpec) => Promise<string>;
   /** Files uploaded for messages not sent yet. */
@@ -619,7 +597,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Agents that are being moved to the next source, so that one refusal moves them once. */
   private readonly modelMoving = new Set<string>();
   /** The last message a person sent in each conversation, by "agent conversation", to send again after a move. */
-  private readonly lastPrompts = new Map<string, { text: string; author?: { personId: string }; automatic?: AutomaticMessage; keepsQuestions?: boolean }>();
+  private readonly lastPrompts = new Map<string, { text: string; automatic?: AutomaticMessage; keepsQuestions?: boolean }>();
   /** Conversations, by agent and conversation, whose next message to the agent keeps the open cards of questions. */
   private readonly keepingQuestions = new Set<string>();
   private readonly loadTimeoutMs: number | undefined;
@@ -632,8 +610,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.store = options.store;
     this.overviews = new KeptOverviews(this.store);
     this.limitResumes = new LimitResumes(this.store);
-    this.people = new People(options.store);
-    this.rights = new Rights(options.store);
+    this.callCheck = new CallCheck(options.store);
     this.catervasHome = options.catervasHome;
     this.ensureHelper = options.ensureHelper ?? ensureBridge;
     this.uploads = new Uploads(path.join(options.catervasHome, "uploads"));
@@ -838,7 +815,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       sessionPullRequests: (agentId, sessionId) => pullsOf(this.store.getSession(agentId, sessionId)?.remote),
       changed: (agentId, sessionId) => this.tellThreads(agentId, sessionId),
       canContinue: (agentId) => this.automaticEnabled(agentId, "openRequests"),
-      prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text, undefined, [], "openRequests"),
+      prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text, [], "openRequests"),
       isRun: (agentId, sessionId) => this.store.runSession(agentId, sessionId) !== null,
       // A sign that a thread's work went wrong counts as a fault, which context-learn reads (gap 2 of the plan).
       fault: (agentId, sessionId, key, text) => {
@@ -1310,8 +1287,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** The threads of a workspace whose messages hold the words, the thread with the newest change first. */
-  searchWorkspaceMessages(groupId: string, sees: (agentId: string) => boolean, words: string, box?: string): Promise<MessageHit[]> {
-    const agents = this.store.listAgents().filter((record) => record.spec.group?.groupId === groupId && sees(record.spec.id));
+  searchWorkspaceMessages(groupId: string, words: string, box?: string): Promise<MessageHit[]> {
+    const agents = this.store.listAgents().filter((record) => record.spec.group?.groupId === groupId);
     return this.messageSearch.find(this.searchedThreads(agents.map((record) => record.spec.id)), words, box);
   }
 
@@ -3338,7 +3315,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The message is held in memory only. After a restart of Catervas the agent gets the cue to continue instead.
       // So does an agent whose own turn was refused, because the last message has its answer already.
       const last = ownTurn ? undefined : this.lastPrompts.get(`${agentId} ${sessionId}`);
-      const again = last?.text.trim() ? last : waiting ? { text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" as const, author: undefined } : null;
+      const again = last?.text.trim() ? last : waiting ? { text: CONTINUE_AFTER_LIMIT_TEXT, automatic: "limitReset" as const } : null;
       say(`\n\n${inUse.label} reached its limit.${back} ${record.spec.name} moves to ${next.source.label}${again === null ? "" : again === last ? " and sends your message again" : " and continues this thread"}.`);
       try {
         // The refused reply has ended. Left marked as being written, the restart would note it as cut short and send
@@ -3348,7 +3325,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         if (again && ownTurn) this.liveState(agentId).waiting.delete(sessionId);
         // A late refusal of the source before this one finds the agent moved already.
         if (this.modelInUse.get(agentId)?.sourceId !== next.source.id) await this.moveModel(agentId);
-        if (again) await this.deliverPrompt(agentId, sessionId, again.text, again.author, [], again.automatic, again === last && last.keepsQuestions);
+        if (again) await this.deliverPrompt(agentId, sessionId, again.text, [], again.automatic, again === last && last.keepsQuestions);
       } catch (error) {
         console.error(`The move of agent ${agentId} to its next model source failed: ${(error as Error).message}`);
         // The thread would stop here without a word. The check on the timer starts the agent and continues it.
@@ -4405,15 +4382,15 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Cards of questions being answered right now, so that a second press cannot send the answers twice. */
   private answering = new Set<string>();
   /** Answers that wait for the agent to finish its reply in their conversation, by agent and conversation. */
-  private waitingAnswers = new Map<string, { text: string; by?: { personId: string } }[]>();
+  private waitingAnswers = new Map<string, { text: string }[]>();
 
   /**
    * The person answered a card of questions the agent asked in its chat with ask_in_chat. The answers go to the
    * agent as the person's next message in that conversation; while the agent is still replying there, they wait
    * until it has finished. The card then shows what was picked, and cannot be answered again.
    */
-  async answerChatQuestion(agentId: string, sessionId: string, questionId: string, given: unknown, by: { personId: string }): Promise<void> {
-    const record = this.record(agentId);
+  async answerChatQuestion(agentId: string, sessionId: string, questionId: string, given: unknown): Promise<void> {
+    this.record(agentId);
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
     const inSession = (type: "question.asked" | "question.answered") =>
       this.store.recentEventsOfType(agentId, type, 1000).find((stored) => stored.sessionId === sessionId && "id" in stored.event && stored.event.id === questionId);
@@ -4428,22 +4405,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       throw new CatervasError(400, (error as Error).message);
     }
     const text = answersMessage(asked.questions, answers);
-    const name = this.sharedWith(record, by.personId)?.name ?? null;
     const answered = () => {
-      this.append(agentId, sessionId, { type: "question.answered", id: questionId, answers, personId: by.personId, name });
-      this.afterThreadAnswer(agentId, sessionId, questionId, asked, answers, name);
+      this.append(agentId, sessionId, { type: "question.answered", id: questionId, answers, personId: OWNER.id, name: null });
+      this.afterThreadAnswer(agentId, sessionId, questionId, asked, answers);
     };
     this.answering.add(key);
     try {
       if (this.busyIn(agentId, sessionId)) {
         const waiting = `${agentId} ${sessionId}`;
-        this.waitingAnswers.set(waiting, [...(this.waitingAnswers.get(waiting) ?? []), { text, by }]);
+        this.waitingAnswers.set(waiting, [...(this.waitingAnswers.get(waiting) ?? []), { text }]);
         answered();
         return;
       }
       // A question of ask_the_person can be answered long after the agent stopped: the answer starts it again.
       if (asked.record && this.store.getAgent(agentId)?.state !== "running") await this.start(agentId);
-      await this.promptBeside(agentId, sessionId, text, by);
+      await this.promptBeside(agentId, sessionId, text);
       answered();
     } finally {
       this.answering.delete(key);
@@ -4457,14 +4433,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     questionId: string,
     asked: Extract<AgentEvent, { type: "question.asked" }>,
     answers: ChatAnswer[],
-    writer: string | null,
   ): void {
     const groupId = this.store.getAgent(agentId)?.spec.group?.groupId;
     const question = asked.questions[0];
     const answer = answers[0];
     if (!question || !answer) return;
     if (asked.record && groupId) {
-      this.decisions.answeredInThread(groupId, { id: questionId, question: question.question, kind: question.kind }, { choices: answer.picked, text: answer.own ?? "", writer });
+      this.decisions.answeredInThread(groupId, { id: questionId, question: question.question, kind: question.kind }, { choices: answer.picked, text: answer.own ?? "" });
     }
     if (asked.request) this.threads.settleByAnswer(agentId, sessionId, asked.request, answerWords(answer));
   }
@@ -4495,7 +4470,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (!waiting || waiting.length === 0) return;
     this.waitingAnswers.delete(key);
     const text = waiting.map((each) => each.text).join("\n\n");
-    void this.whenMemory(() => this.promptBeside(agentId, sessionId, text, waiting[0]!.by), () => this.store.getSession(agentId, sessionId) !== null).catch((error: unknown) => {
+    void this.whenMemory(() => this.promptBeside(agentId, sessionId, text), () => this.store.getSession(agentId, sessionId) !== null).catch((error: unknown) => {
       this.append(agentId, sessionId, {
         type: "error",
         message: `Your answers could not be sent: ${(error as Error).message} Write them in the chat instead.`,
@@ -5389,12 +5364,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // everything else in one step, so that nothing that others write in between stays behind.
       const runtime = this.runtime(record.spec);
       await runtime.stop(record.spec);
-      this.rights.leaving.add(id);
+      this.callCheck.leaving.add(id);
       try {
         while (this.store.deleteOldestEvents(id, 1_000)) await new Promise((resolve) => setImmediate(resolve));
         await runtime.destroy(record.spec);
       } finally {
-        this.rights.leaving.delete(id);
+        this.callCheck.leaving.delete(id);
       }
       this.vault.removePrefix(`agent/${id}/`);
       this.modelCenter.removeCenter(id);
@@ -5457,7 +5432,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const archived = archiveBoards(this.store, this.items, (_groupId, assignee) =>
       assignee === null ? "nobody"
       : assignee === "owner" ? "the person"
-      : assignee.startsWith("person:") ? this.people.nameOf(assignee.slice("person:".length))
+      : assignee.startsWith("person:") ? OWNER.name
       : (this.store.getAgent(assignee)?.spec.name ?? "an agent that is gone"),
     );
     if (archived > 0) console.log(`Catervas kept the board of ${archived === 1 ? "1 workspace" : `${archived} workspaces`} on a page "Board archive", because the board left Catervas.`);
@@ -5890,16 +5865,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return attempt;
   }
 
-  /**
-   * Send a message in a conversation. `author` is the person who wrote it, when a person did: their name is
-   * kept with the message, and when the agent's workspace has more than one person in it, the message opens
-   * with a line naming them, so that the agent knows who is asking.
-   */
+  /** Send a message in a conversation. */
   async prompt(
     agentId: string,
     sessionId: string,
     text: string,
-    author?: { personId: string },
     uploads: readonly string[] = [],
     automatic?: AutomaticMessage,
     keepsQuestions = false,
@@ -5909,7 +5879,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // This message goes on with the thread in place of the continuation after a limit, if it arrives.
     const waited = this.limitResumes.take(sessionId);
     try {
-      await this.deliverPrompt(agentId, sessionId, text, author, uploads, automatic, keepsQuestions);
+      await this.deliverPrompt(agentId, sessionId, text, uploads, automatic, keepsQuestions);
     } catch (error) {
       if (waited && this.store.getSession(agentId, sessionId) && !this.live.get(agentId)?.busy.has(sessionId)) this.limitResumes.restore(waited);
       throw error;
@@ -5920,8 +5890,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Send a message that the person did not write in the chat, such as the answers from a card or a notice of
    * Catervas. The other cards of questions in the conversation stay open; what the person writes closes them.
    */
-  private promptBeside(agentId: string, sessionId: string, text: string, author?: { personId: string }): Promise<void> {
-    return this.prompt(agentId, sessionId, text, author, [], undefined, true);
+  private promptBeside(agentId: string, sessionId: string, text: string): Promise<void> {
+    return this.prompt(agentId, sessionId, text, [], undefined, true);
   }
 
   /**
@@ -6044,7 +6014,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return `${text.trim()}${text.trim() === "" ? "" : "\n\n"}${attachmentNote(saved, seen, Boolean(spec.group))}`;
   }
 
-  private async deliverNow(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = [], automatic?: AutomaticMessage, keepsQuestions = false): Promise<void> {
+  private async deliverNow(agentId: string, sessionId: string, text: string, uploads: readonly string[] = [], automatic?: AutomaticMessage, keepsQuestions = false): Promise<void> {
     await this.takeBetterModelSource(agentId);
     await this.goingToRest.get(`${agentId}/${sessionId}`);
     const record = this.record(agentId);
@@ -6056,22 +6026,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       throw new CatervasError(STILL_WORKING_STATUS, `${record.spec.name} still works on the last message of this thread.`);
     }
     const files = this.uploads.claim(agentId, uploads);
-    const typed = await this.withFiles(record.spec, text, files);
-    let sent = typed;
-    // A command to the agent's program goes as it was typed: with a line above it, the program reads it as words.
-    const command = isCommandText(text);
+    let sent = await this.withFiles(record.spec, text, files);
     const first = !this.store.hasUserMessage(agentId, sessionId);
-    // In a workspace of one person, or for an agent in none, the message goes as it was typed and nothing is
-    // added to the history, as before people could share a workspace.
-    const shared = author ? this.sharedWith(record, author.personId) : null;
-    if (author && shared) {
-      if (!command) {
-        sent = personLine(shared.name, shared.role) + typed;
-        // The first message of a conversation also says who the workspace's people are.
-        if (first) sent += `\n\n${peopleNote(shared.workspace, shared.people)}`;
-      }
-      this.append(agentId, sessionId, { type: "message.author", personId: author.personId, name: shared.name });
-    }
     // The first message of a conversation in a workspace also says what is going on there now, and which pages hold
     // the workspace's knowledge, so that the agent does not start blind. A run of a job or a loop gets only the project
     // description, the memory and the start of a few lessons (owner, 22 December 2026): its steps say what to do, and it must do exactly that, but
@@ -6092,7 +6048,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     if (automatic && !this.automaticEnabled(agentId, automatic)) return;
     await this.checkModel(record, session);
-    this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(author && { author }), ...(automatic && { automatic }), ...(keepsQuestions && { keepsQuestions }) });
+    this.lastPrompts.set(`${agentId} ${sessionId}`, { text, ...(automatic && { automatic }), ...(keepsQuestions && { keepsQuestions }) });
     const send = () => this.sendToRunner(agentId, session.harnessSessionId, sent, automatic);
     await (keepsQuestions || automatic ? this.keepingOpenQuestions(agentId, sessionId, send) : send())
       .catch((error: Error) => {
@@ -6122,27 +6078,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * still waits for its end. When the turn ended on the way, the message is sent as an ordinary one, and the answer
    * says "sent". A harness that cannot steer is refused, and the dashboard keeps the message waiting instead.
    */
-  async steer(agentId: string, sessionId: string, text: string, author?: { personId: string }, uploads: readonly string[] = []): Promise<"steered" | "sent"> {
+  async steer(agentId: string, sessionId: string, text: string, uploads: readonly string[] = []): Promise<"steered" | "sent"> {
     const record = this.record(agentId);
     const stored = this.store.getSession(agentId, sessionId);
     if (!stored) throw new CatervasError(404, "There is no conversation with that id.");
     const live = this.liveState(agentId);
     if (record.state !== "running" || stored.epoch !== record.epoch || !live.busy.has(sessionId)) {
       // Nothing is going in it, so the message starts the next reply as any message does.
-      await this.prompt(agentId, sessionId, text, author, uploads);
+      await this.prompt(agentId, sessionId, text, uploads);
       return "sent";
     }
     if (!live.canSteer) {
       throw new CatervasError(409, `${record.spec.name}'s agent program cannot read a message in the middle of its work. The message waits until it has finished.`);
     }
     if (text.trim() === "" && uploads.length === 0) throw new CatervasError(400, "Write a message to send.");
-    const typed = await this.withFiles(record.spec, text, this.uploads.claim(agentId, uploads));
-    let sent = typed;
-    const shared = author ? this.sharedWith(record, author.personId) : null;
-    if (author && shared) {
-      if (!isCommandText(text)) sent = personLine(shared.name, shared.role) + typed;
-      this.append(agentId, sessionId, { type: "message.author", personId: author.personId, name: shared.name });
-    }
+    const sent = await this.withFiles(record.spec, text, this.uploads.claim(agentId, uploads));
     await this.checkModel(record, stored);
     let answer: { outcome?: SteerOutcome } | undefined;
     try {
@@ -6159,7 +6109,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
     if (answer?.outcome === "idle") {
       // The turn ended while the message was on its way, so nothing was sent: it starts the next reply instead.
-      await this.prompt(agentId, sessionId, text, author, uploads);
+      await this.prompt(agentId, sessionId, text, uploads);
       return "sent";
     }
     // "unsupported", or a runner from before steering, which answers nothing for a request it does not know.
@@ -6360,8 +6310,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     optionId: string | null,
     /** For a job's question answered with Ask for changes: what to change. */
     note?: string,
-    /** The person who answered, when a person did through the dashboard. */
-    by?: { personId: string },
   ): Promise<void> {
     this.record(agentId);
     // A question from a job's Ask a person step is answered by the run.
@@ -6374,94 +6322,14 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!this.ownerQuestions.has(permissionId)) {
         throw new CatervasError(404, "That approval request is no longer waiting.");
       }
-      const asked = this.liveState(agentId).permissions.get(permissionId)?.sessionId ?? null;
       this.settleOwnerQuestion(permissionId, optionId);
-      this.noteAnswer(agentId, asked, permissionId, optionId, by);
       return;
     }
-    const sessionId = this.liveState(agentId).permissions.get(permissionId)?.sessionId ?? null;
     const { resolved } = await this.client(agentId).request("permission.resolve", {
       id: permissionId,
       optionId,
     });
     if (!resolved) throw new CatervasError(404, "That approval request is no longer waiting.");
-    this.noteAnswer(agentId, sessionId, permissionId, optionId, by);
-  }
-
-  /**
-   * The name and role of a person in an agent's workspace, when that workspace has more than one person in it;
-   * null for a workspace of one, or an agent in none, where who wrote is never in doubt.
-   */
-  private sharedWith(
-    record: AgentRecord,
-    personId: string,
-  ): { name: string; role: Role; workspace: string; people: { name: string; role: Role }[] } | null {
-    const group = this.workspaces.groupOf(record.spec);
-    const members = group ? this.store.account.members(group.id) : [];
-    const member = members.find((each) => each.personId === personId);
-    if (!group || members.length <= 1 || !member) return null;
-    return { name: member.name, role: member.role, workspace: group.name, people: members.map((each) => ({ name: each.name, role: each.role })) };
-  }
-
-  /**
-   * Who a request in this conversation is put to first: the person whose message led to it, while they are still
-   * in the workspace, or else the workspace's Owners. A job's run, a notice about a card and Catervas's own
-   * questions have no such person, so they go to the Owners. An agent in no workspace has one person, its owner.
-   */
-  private firstReader(agentId: string, sessionId: string | null): FirstReader {
-    const record = this.store.getAgent(agentId);
-    const groupId = record ? (this.workspaces.groupOf(record.spec)?.id ?? null) : null;
-    const members = groupId ? this.store.account.members(groupId) : [];
-    const inJob = sessionId !== null && this.store.runSession(agentId, sessionId) !== null;
-    const author = sessionId !== null && !inJob ? this.store.lastPromptAuthor(agentId, sessionId) : null;
-    const asker = author ? members.find((member) => member.personId === author) : undefined;
-    if (asker) return { kind: "person", personId: asker.personId, name: asker.name };
-    if (groupId) {
-      return { kind: "owners", people: members.filter((member) => member.role === "owner").map((member) => ({ personId: member.personId, name: member.name })) };
-    }
-    const ownerId = record && this.people.person(record.spec.ownerId) ? record.spec.ownerId : DEFAULT_OWNER;
-    return { kind: "owners", people: [{ personId: ownerId, name: this.people.nameOf(ownerId) }] };
-  }
-
-  /**
-   * The approval requests people answered for these agents, newest first: what was asked, who answered, what
-   * they chose and when. Only answers given in a workspace of several people are kept with a name.
-   */
-  answeredApprovals(agentIds: string[], limit = 50): AnsweredApproval[] {
-    const answered: AnsweredApproval[] = [];
-    for (const agentId of agentIds) {
-      const record = this.store.getAgent(agentId);
-      if (!record) continue;
-      const requests = this.store.recentEventsOfType(agentId, "permission.request", 500);
-      for (const stored of this.store.recentEventsOfType(agentId, "permission.answered", limit)) {
-        if (stored.event.type !== "permission.answered") continue;
-        const answer = stored.event;
-        // Request ids start again with each run of the agent, so the request is the newest of that id before the answer.
-        const asked = requests.find((each) => each.seq < stored.seq && each.event.type === "permission.request" && each.event.id === answer.id);
-        const tool = asked?.event.type === "permission.request" ? asked.event.tool : "";
-        const option = asked?.event.type === "permission.request" ? asked.event.options.find((each) => each.id === answer.choice) : undefined;
-        answered.push({
-          agentId,
-          agentName: record.spec.name,
-          sessionId: stored.sessionId,
-          id: answer.id,
-          tool,
-          choice: answer.choice,
-          choiceLabel: option?.label ?? null,
-          by: { personId: answer.personId, name: answer.name },
-          at: stored.ts,
-        });
-      }
-    }
-    return answered.sort((a, b) => b.at - a.at).slice(0, limit);
-  }
-
-  /** Keep the name of the person who answered an approval request with the conversation, in a shared workspace. */
-  private noteAnswer(agentId: string, sessionId: string | null, permissionId: string, choice: string | null, by: { personId: string } | undefined): void {
-    const record = this.store.getAgent(agentId);
-    const shared = by && record ? this.sharedWith(record, by.personId) : null;
-    if (!by || !shared) return;
-    this.append(agentId, sessionId, { type: "permission.answered", id: permissionId, personId: by.personId, name: shared.name, choice });
   }
 
   // ---- internals --------------------------------------------------------
@@ -6815,7 +6683,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** The workspace's threads that are not settled, for the workspace's overview, newest change first, but `except`. */
   private unsettledThreads(groupId: string, except?: string): OverviewThread[] {
-    return this.workspaceThreads(groupId, undefined, false).flatMap((thread) =>
+    return this.workspaceThreads(groupId, false).flatMap((thread) =>
       thread.state.settled || thread.sessionId === except
         ? []
         : [{ agentId: thread.agentId, agentName: thread.agentName, title: thread.title, reason: thread.state.reason, open: thread.requests.filter((request) => request.state === "open" || request.state === "merge").map((request) => request.words) }],
@@ -6872,10 +6740,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Every thread of a workspace's agents that the person sees, each with its state and requests, newest change first.
    * Without `details`, a state does not say what went wrong. The note on a message needs no such words, and reads all threads.
    */
-  workspaceThreads(groupId: string, sees: (agentId: string) => boolean = () => true, details = true): WorkspaceThread[] {
+  workspaceThreads(groupId: string, details = true): WorkspaceThread[] {
     return this.store
       .listAgents()
-      .filter((record) => record.spec.group?.groupId === groupId && sees(record.spec.id))
+      .filter((record) => record.spec.group?.groupId === groupId)
       .flatMap((record) => this.agentThreads(record, details))
       .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
   }
@@ -7072,7 +6940,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           ...askedInput(event),
           options: event.options,
           ...(event.review && { review: event.review }),
-          askFirst: this.firstReader(agentId, sessionId),
           askedAt: stored.ts,
         });
         return true;
@@ -7513,7 +7380,7 @@ function storedEvent(sent: unknown): StoredEvent | null {
 }
 
 /** The events that only Catervas makes. */
-const MADE_BY_CATERVAS: ReadonlySet<string> = new Set(["message.author", "permission.answered", "question.asked", "question.answered", "file.given", "card.asked"]);
+const MADE_BY_CATERVAS: ReadonlySet<string> = new Set(["question.asked", "question.answered", "file.given", "card.asked"]);
 
 /** Whether any port of a block is in use on this machine, found by trying to listen on each one for a moment. */
 async function anyInUse(start: number, count: number): Promise<boolean> {

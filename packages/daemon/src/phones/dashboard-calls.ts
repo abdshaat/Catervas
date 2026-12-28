@@ -17,7 +17,6 @@ const conversation = new Set([
   "turn.end",
   "permission.request",
   "permission.resolved",
-  "permission.answered",
   "question.asked",
   "question.answered",
   "tool.call",
@@ -33,7 +32,7 @@ export function visibleEvent(stored: StoredEvent) {
   return conversation.has(e.type) && !("parent" in e && e.parent) && !(e.type === "message.delta" && !["user", "assistant"].includes(e.role));
 }
 
-// Resolve membership here on the main computer, even when the other end sends a path by hand.
+// Check the workspace here on the main computer, even when the other end sends a path by hand.
 export function dashboardCalls(scope: Access, device: string, local: Call) {
   const { store } = scope;
   const reaches = (kind: string, id: string) => (kind === "groups" ? scope.group(id) : kind === "agents" ? scope.agent(id) : kind === "jobs" && scope.job(id));

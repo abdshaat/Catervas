@@ -5,7 +5,6 @@
  */
 
 import type { DeviceNews } from "@catervas/daemon";
-import type { Me } from "./people";
 
 /** What the daemon says about this copy's account, as `GET /api/account` gives it. */
 export interface AccountView {
@@ -77,26 +76,24 @@ export interface AccountPerson {
 }
 
 /**
- * Who the foot of the sidebar shows (owner, 21 December 2026: "Owner" gives way to the person's account). The account
- * belongs to whoever owns this computer's Catervas, so anyone else who uses it sees their own name.
+ * Who the foot of the sidebar shows (owner, 21 December 2026: "Owner" gives way to the person's account).
  */
-export function accountPerson(me: Me | null, account: AccountView | null, here = true): AccountPerson {
-  if (me && !me.ownsThisCatervas) return { state: "person", name: me.name, detail: me.email === me.name ? null : me.email };
-  if (me && account?.linked) {
+export function accountPerson(account: AccountView | null, here = true): AccountPerson {
+  if (account?.linked) {
     return account.name ? { state: "account", name: account.name, detail: account.email } : { state: "account", name: account.email ?? "Signed in", detail: "Catervas account" };
   }
-  if (me && account?.offered && here) return { state: "sign-in", name: "Sign in", detail: "Optional" };
+  if (account?.offered && here) return { state: "sign-in", name: "Sign in", detail: "Optional" };
   return { state: "person", name: "You", detail: null };
 }
 
-/** Only the owner at this installation can start a sign-in. A skip leaves that option open. */
-export function canStartSignIn(me: Me | null, account: AccountView | null, here = true): boolean {
-  return here && me?.ownsThisCatervas === true && account?.offered === true && !account.linked;
+/** Only the person at this installation can start a sign-in. A skip leaves that option open. */
+export function canStartSignIn(account: AccountView | null, here = true): boolean {
+  return here && account?.offered === true && !account.linked;
 }
 
 /** The installation remembers the skip. Another installation can reuse the same browser address. */
-export function asksForAccount(me: Me | null, account: AccountView | null, later: boolean, here = true): boolean {
-  return canStartSignIn(me, account, here) && !later && (!account?.skipped || account.remote === true);
+export function asksForAccount(account: AccountView | null, later: boolean, here = true): boolean {
+  return canStartSignIn(account, here) && !later && (!account?.skipped || account.remote === true);
 }
 
 /** What the person at the computer reads when a device comes for the first time. */

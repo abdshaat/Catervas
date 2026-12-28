@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { GOAL_REPORT_LIMIT, catervasOpenings, peopleList, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
+import { GOAL_REPORT_LIMIT, catervasOpenings, type AgentSpec, type GoalState, type GroupSpec, type StoredEvent } from "@catervas/core";
 import { retiredProgram } from "@catervas/adapters";
 import { AgentQueue } from "./agent-queue.js";
 import { CatervasError, TooLittleMemory } from "./errors.js";
@@ -540,11 +540,7 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
             opened = true;
           }
           try {
-            // In a conversation that is new to the agent, it is first told who the workspace's people are, when
-            // there are several, so that it knows that "the person" means the workspace's Owners.
-            const people = opened ? this.peopleNote(groupId) : "";
-            const full = [text, people].filter((part) => part !== "").join("\n\n");
-            const taken = await this.host.prompt(agentId, sessionId, full, messages.map((message) => message.id));
+            const taken = await this.host.prompt(agentId, sessionId, text, messages.map((message) => message.id));
             if (taken === "repeat") {
               // Another hand-over of the same notices reached the agent first.
               this.repeated(agentId, messages);
@@ -587,13 +583,6 @@ export class Notices extends EventEmitter<{ goal: [view: GoalView] }> {
       this.handed(agentId, sessionId!, messages);
       for (const message of messages) this.sending.delete(message.id);
     }
-  }
-
-  /** Who the people of a workspace are, when it has more than one; empty otherwise. */
-  private peopleNote(groupId: string): string {
-    const people = this.store.account.members(groupId);
-    if (people.length <= 1) return "";
-    return `(The people of the workspace: ${peopleList(people)}. "The person" means its Owners.)`;
   }
 
   /**

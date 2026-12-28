@@ -7,7 +7,6 @@ import {
   Menu as MenuIcon,
 } from "lucide-react";
 import { NewPageStart } from "./NewPageStart";
-import { JoiningNotice } from "./JoiningNotice";
 import { UpdateNotice } from "./UpdateNotice";
 import { updateRuns } from "./updateNoticeLogic";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -225,8 +224,6 @@ export function App() {
       >
         Skip to the content
       </a>
-      {/* Once for each shared workspace a person was added to: the agents act through its accounts. */}
-      <JoiningNotice groups={state.groups} people={state.people} me={state.me} />
       {/* Told to a screen reader whenever the number of questions waiting for the person changes. */}
       <p className="sr-only" role="status">
         {waitingWords(needsEverywhere(state, looked))}
@@ -839,7 +836,7 @@ function CustomizePage({
  * and GitHub account when they choose it. Decided once when it opens, because making the workspace must not change it.
  */
 function StartPage({ empty, onQuick }: { empty: boolean; onQuick: (quick: boolean) => void }) {
-  const { firstUse, askingFirstUse, accountRead, account, me } = useCatervas();
+  const { firstUse, askingFirstUse, accountRead, account } = useCatervas();
   const [first] = useState(empty && !firstUse?.asked);
   const draft = useStartDraft();
   const [later, setLater] = useState(false);
@@ -850,8 +847,8 @@ function StartPage({ empty, onQuick }: { empty: boolean; onQuick: (quick: boolea
     return () => onQuick(false);
   }, [quick, onQuick]);
   if (first && !accountRead) return <main className="h-full" aria-busy />;
-  const canSignIn = first && empty && canStartSignIn(me, account);
-  if (first && (asksForAccount(me, account, later) || (resuming && canSignIn))) {
+  const canSignIn = first && empty && canStartSignIn(account);
+  if (first && (asksForAccount(account, later) || (resuming && canSignIn))) {
     return <AccountStart resume={resuming} onDone={(signedIn) => {
       if (!signedIn) void store.skipWelcome();
       setResuming(false);

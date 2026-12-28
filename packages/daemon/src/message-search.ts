@@ -77,7 +77,7 @@ export class MessageSearch {
       const found = reader.messages.filter((message) => message.who !== "catervas" && holdsWords(message.text, words));
       const newest = found[found.length - 1];
       if (!newest) continue;
-      hits.push({ agentId, sessionId, key: newest.key, who: newest.who, ...(newest.name !== undefined && { name: newest.name }), line: lineAround(newest.text, words), count: found.length });
+      hits.push({ agentId, sessionId, key: newest.key, who: newest.who, line: lineAround(newest.text, words), count: found.length });
     }
     return hits;
   }

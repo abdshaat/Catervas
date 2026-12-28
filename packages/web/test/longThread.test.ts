@@ -80,7 +80,6 @@ describe("which messages are drawn again", () => {
     ["a tool call whose turn ended", [{ type: "tool.call", id: "t", name: "ls", kind: "execute", input: {} }], [{ type: "turn.end", reason: "done" }], ["tool"]],
     ["an approval that was answered", [asks], [{ type: "permission.resolved", id: "p1", choice: "yes" }], ["permission"]],
     ["an approval that was withdrawn", [asks], [{ type: "permission.resolved", id: "p1", choice: null }], ["permission"]],
-    ["the person who answered an approval", [asks, { type: "permission.resolved", id: "p1", choice: "yes" }], [{ type: "permission.answered", id: "p1", personId: "u1", name: "Ada" }], ["permission"]],
     ["a plan with a finished step", [{ type: "plan.update", steps: [{ text: "One", status: "pending" }] }], [{ type: "plan.update", steps: [{ text: "One", status: "done" }] }], ["plan"]],
     ["an error the agent replied after", [{ type: "error", message: "No." }], [words("assistant", "Yes.")], ["error"]],
     ["a question card with answers", cards.slice(2), [{ type: "question.answered", id: "q1", answers: [], name: null } as never], ["questions"]],

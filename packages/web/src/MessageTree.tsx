@@ -201,7 +201,7 @@ export function MessageTree({
   const go = useRef(onGo);
   go.current = onGo;
   const press = useCallback((key: number) => go.current(key), []);
-  const writer = (mark: ChatMark) => (mark.who === "agent" ? agentName : mark.who === "catervas" ? "Catervas" : (mark.name ?? "You"));
+  const writer = (mark: ChatMark) => (mark.who === "agent" ? agentName : mark.who === "catervas" ? "Catervas" : "You");
   // Tab reaches the column once. The arrows move inside it.
   const tabStop = marks.some((mark) => mark.key === focused) ? focused : current;
   const arrows = (event: KeyboardEvent<HTMLDivElement>) => {

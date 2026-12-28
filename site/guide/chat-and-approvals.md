@@ -268,7 +268,7 @@ A few commands belong to the window of a terminal. Catervas does their work in t
 | `/export` | Save the thread as a text file |
 | `/help` | Show the keys and these commands |
 
-If you change the model or the effort while the agent writes a reply, the change waits for the end of that reply. A Member of a workspace does not see the commands that change the agent, because only an Owner can change it.
+If you change the model or the effort while the agent writes a reply, the change waits for the end of that reply.
 
 ### Commands that the program runs
 
@@ -368,7 +368,6 @@ Each question waits in the thread that the agent asked it from. On **Waiting on 
 
 - **Asked in a chat**: a quick question from a conversation that no thread card shows, as a section below tells
 - **Approvals**: an agent or a job step that waits for your yes, where no thread card shows it
-- **Asked of someone else**: in a workspace that several people share, the approvals that wait first for another person
 
 The buttons at the top of the page go to each group and section. Each question has its answer buttons on the page:
 
@@ -509,7 +508,7 @@ If the reply in a conversation is still being written, Catervas refuses a change
 If the model provider still refuses the chosen model, the agent's answer says so in a plain sentence. Then do one of these steps:
 
 - Choose another model under the message box.
-- Ask an Owner to add a key that can use the model, in the agent's Model center in the workspace's **Settings**.
+- Add a key that can use the model, in the agent's Model center in the workspace's **Settings**.
 
 ## The Terminal tab
 

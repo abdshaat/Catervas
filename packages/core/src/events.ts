@@ -200,20 +200,6 @@ export const AgentEvent = z.discriminatedUnion("type", [
    */
   z.object({ type: z.literal("title.update"), title: z.string(), own: z.boolean().optional() }),
   /**
-   * Catervas's own: the next message a person sends in this conversation was written by this person. Added just
-   * before the message, so that a conversation several people share shows who wrote each one.
-   */
-  z.object({ type: z.literal("message.author"), personId: z.string(), name: z.string() }),
-  /** Catervas's own: a person answered an approval request, and who it was. */
-  z.object({
-    type: z.literal("permission.answered"),
-    id: z.string(),
-    personId: z.string(),
-    name: z.string(),
-    /** The option chosen, or null when the request was refused or put aside. */
-    choice: z.string().nullable(),
-  }),
-  /**
    * Catervas's own: the agent gave the person a file with give_file. A copy of it is kept in the workspace's
    * files under `fileId`, taken when it was given, and the chat shows it as a card to download.
    */
@@ -280,7 +266,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
     name: z.string(),
     kind: z.enum(["page", "sheet", "spreadsheet", "slides", "creative"]),
   }),
-  /** Catervas's own: the person answered the card, and who it was. The answers went to the agent as a message. */
+  /** Catervas's own: the person answered the card. The answers went to the agent as a message. */
   z.object({
     type: z.literal("question.answered"),
     id: z.string(),

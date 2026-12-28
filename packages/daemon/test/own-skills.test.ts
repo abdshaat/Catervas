@@ -4,7 +4,6 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentPaths } from "@catervas/core";
 import type { AgentView, GroupView } from "../src/index.js";
-import { StandInPeople } from "../src/sockets.js";
 import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { Client, PNG, boot, tempHome } from "./helpers.js";
 
@@ -36,10 +35,7 @@ interface Contents {
 
 beforeAll(async () => {
   home = tempHome();
-  client = await boot(home, undefined, {
-    keyStore: null,
-    sockets: { identity: new StandInPeople({ outsider: { email: "outside@example.com", name: "Outside" } }) },
-  });
+  client = await boot(home, undefined, { keyStore: null });
 });
 
 afterAll(async () => {
@@ -116,9 +112,9 @@ describe("the skills in an agent's home folder", () => {
     fs.rmSync(path.join(homeSkillsDir(agent.id), "elsewhere"));
   });
 
-  it("are not shown to a person outside the agent's workspace", async () => {
-    await expect(client.as("outsider").call("GET", `/api/agents/${agent.id}/skills`)).rejects.toMatchObject({ status: 403 });
-    await expect(client.as("outsider").call("GET", `/api/agents/${agent.id}/skills/film`)).rejects.toMatchObject({ status: 403 });
+  it("are not shown to someone who is not signed in", async () => {
+    await expect(client.signedOut().call("GET", `/api/agents/${agent.id}/skills`)).rejects.toMatchObject({ status: 401 });
+    await expect(client.signedOut().call("GET", `/api/agents/${agent.id}/skills/film`)).rejects.toMatchObject({ status: 401 });
   });
 
   it("go on the shelf with all their files, and say which agent made them", async () => {

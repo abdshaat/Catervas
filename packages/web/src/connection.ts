@@ -62,7 +62,7 @@ export const ESSENTIAL = ["agents", "harnesses", "groups"] as const;
 
 export type Settled<T> = { [K in keyof T]: { ok: true; value: T[K] } | { ok: false; error: unknown } };
 
-/** Whether Catervas answered that the caller may not do this, which a Member of a shared workspace hears for the machine's own settings. */
+/** Whether Catervas answered that the caller may not do this, which a browser away from this computer hears for the computer's own settings. */
 function isRefused(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { status?: unknown }).status === 403;
 }
@@ -84,7 +84,7 @@ export function startWith<T extends Record<string, unknown>>(
     else if (essential.includes(name) || !(name in defaults)) return { failed: result.error };
     else {
       values[name] = defaults[name as keyof T];
-      // A part this person may not see, such as a Member asking for the machine's voice typing, is not missing:
+      // A part this person may not see, such as the computer's own settings in a browser away from it, is not missing:
       // it starts empty and the dashboard says nothing about it.
       if (!isRefused(result.error)) missing.push(name);
     }

@@ -10,7 +10,7 @@ import { inside, live, longPage, opened, openedSample, SAMPLES, text, versionRow
  */
 
 const partsOf = (store: Store, items: WorkspaceItems) => ({ store, items, threads: () => [], jobBook: { summary: () => ({}) }, files: { list: () => [] } }) as unknown as ExportParts;
-const exported = async (store: Store, items: WorkspaceItems, group: string, limit?: number): Promise<ExportSource> => exportSourceOf(partsOf(store, items), group, "Docs", [], limit);
+const exported = async (store: Store, items: WorkspaceItems, group: string, limit?: number): Promise<ExportSource> => exportSourceOf(partsOf(store, items), group, "Docs", limit);
 
 /** Every version's Markdown as the page history shows it, each read on its own; "" for one that cannot be read. */
 function readPlainly(items: WorkspaceItems, group: string, pageId: string): [number, string][] {

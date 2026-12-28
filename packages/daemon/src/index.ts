@@ -16,7 +16,6 @@ import { confirmUpdate, keepBeforeUpdate, unprovenUpdate } from "./before-update
 import { compactDatabase, compactsAtStart } from "./sql.js";
 import { Storage } from "./storage.js";
 import { Usage } from "./usage.js";
-import type { Sockets } from "./sockets.js";
 import { DiscordLink, type SurfaceFactory } from "./discord-bridge.js";
 import { discordSurface } from "./discord.js";
 import { OutsideChat } from "./outside-chat.js";
@@ -176,8 +175,6 @@ export interface DaemonOptions {
   updates?: Partial<UpdateCheckOptions>;
   /** The limits on handing Catervas's notices to agents. Tests change them. */
   notices?: { limits?: Partial<NoticeLimits>; now?: () => number };
-  /** The piece plugged into the socket: who is calling. Left out, it is the built-in piece. */
-  sockets?: Partial<Sockets>;
   /** The version that starts, for the copy of the data before an update. Tests give their own. */
   version?: string;
   /** How long a new version works before it counts as good. */
@@ -463,7 +460,6 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
       if (closed) throw new CatervasError(503, "Catervas stops. Try again when it runs.");
       if (agentId !== null) await manager.agentReached(agentId);
     },
-    identity: options.sockets?.identity,
     port: () => port,
     toolchains: () => local.toolchains(),
     webDir: fs.existsSync(path.join(webDir, "index.html")) ? webDir : null,
@@ -480,9 +476,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
   const agentForBrowsers = (id: string) => {
     const record = store.agents.getAgent(id);
     const group = record?.spec.group?.groupId;
-    if (!record || !group || !groupForBrowsers(group)) return false;
-    const place = manager.rights.placeOfAgent(id);
-    return place !== null && manager.rights.may(DEFAULT_OWNER, "converse", place);
+    return !!group && groupForBrowsers(group);
   };
   phones = new Phones({
     browserAccess: {
@@ -500,11 +494,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     computerName: () => os.hostname(),
     version: () => ownInstall()?.version ?? "",
     answer,
-    // The number of events of an agent is for the people who may read it, as its events are.
-    newestEvent: (agentId) => {
-      const place = store.agents.getAgent(agentId) ? manager.rights.placeOfAgent(agentId) : null;
-      return place !== null && manager.rights.may(DEFAULT_OWNER, "converse", place) ? manager.lastEventNumber(agentId) : null;
-    },
+    newestEvent: (agentId) => (store.agents.getAgent(agentId) ? manager.lastEventNumber(agentId) : null),
     own: () => ({ url: baseUrl(), token }),
     ...(options.phoneTimes && { times: options.phoneTimes, againMs: options.phoneTimes.pingMs, freshMs: options.phoneTimes.freshMs }),
   });

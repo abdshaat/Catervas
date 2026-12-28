@@ -54,7 +54,7 @@ describe("what a phone may ask", () => {
   it("names only routes of Catervas, and none of this computer's own settings", () => {
     for (const route of PHONE_ROUTES) {
       expect(ROUTE_ACCESS[route], route).toBeDefined();
-      expect(["machine", "open", "agent-secret"], route).not.toContain(ROUTE_ACCESS[route]!.where);
+      expect(["machine", "open", "agent-secret"], route).not.toContain(ROUTE_ACCESS[route]);
     }
   });
 
@@ -247,7 +247,7 @@ describe("what a phone is shown", () => {
   });
 
   it("gets with an approval what the call was given, and is told when that is only the start", () => {
-    const asked = (extra: object) => ({ harness: { id: "claude-code" }, pendingPermissions: [{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], askFirst: { kind: "person" }, ...extra }] }) as never;
+    const asked = (extra: object) => ({ harness: { id: "claude-code" }, pendingPermissions: [{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], ...extra }] }) as never;
     const short = askedInput({ input: { file_path: "notes.md", content: "Hello" } });
     expect(short).toEqual({ input: '{\n  "file_path": "notes.md",\n  "content": "Hello"\n}' });
     expect(phoneAgent(asked(short)).pendingPermissions).toEqual([{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], ...short }]);
@@ -260,7 +260,7 @@ describe("what a phone is shown", () => {
   });
 
   it("hears only the kinds of change its screens use", () => {
-    for (const type of ["members", "presence", "first-use", "new-device", "spending", "chatgptConnectors", undefined]) expect(phoneLive({ type })).toBeNull();
+    for (const type of ["first-use", "new-device", "spending", "chatgptConnectors", undefined]) expect(phoneLive({ type })).toBeNull();
     expect(phoneLive({ type: "removed", agentId: "ag_1", secret: "x" })).toEqual({ type: "removed", agentId: "ag_1" });
     // Of a sign-in, a page and the schedule it hears only that they changed.
     expect(phoneLive({ type: "claudeConnectors", agentId: "ag_1", account: "x" })).toEqual({ type: "plan", agentId: "ag_1" });

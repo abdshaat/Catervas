@@ -1415,11 +1415,6 @@ export class WorkspaceItems extends EventEmitter<{
     return this.store.asPerson(person, work);
   }
 
-  /** The agents that read a page in the last few minutes, by name, the latest reader first. */
-  agentReaders(id: string): { name: string; at: number }[] {
-    return this.pageRow(id) ? this.store.pages.agentReaders(id, Date.now() - 5 * 60_000) : [];
-  }
-
   /**
    * The owner has opened a page. Gives what someone else changed since the owner last saw it, if anything, and the
    * ids of the blocks of its text that are new since, and then records the page as seen as it is now.

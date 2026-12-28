@@ -25,7 +25,6 @@ const CHAT: AgentEvent[] = [
   words("assistant", " All of it."),
   { type: "message.delta", role: "assistant", text: "from a helper", parent: "sub" },
   { type: "turn.end", reason: "done" },
-  { type: "message.author", personId: "p1", name: "Maya" },
   words("user", "Thank you"),
   { type: "turn.start" },
   { type: "message.delta", role: "user", text: "Also the prices", steer: true },

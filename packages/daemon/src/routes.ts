@@ -32,8 +32,6 @@ export interface RouteRequest<S extends RouteShape = RouteShape> {
   /** JSON as it was read, the bytes of a picture or a recording, text, or undefined when there is none. */
   body: S extends { Body: infer B } ? B : unknown;
   headers: Record<string, string | undefined>;
-  /** The person making the call, once the check before every route has found them; undefined before it, or for a call from an agent. */
-  person?: { id: string; email?: string | null; name?: string | null };
 }
 
 /** The answer a route is building: its status, its headers and what it sends. */

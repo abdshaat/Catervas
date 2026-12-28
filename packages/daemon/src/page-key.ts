@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { sameToken } from "./sockets.js";
+import { sameToken } from "./owner-token.js";
 
 /**
  * What a dashboard page shows beside its cookie (security audit of 25 December 2026).
