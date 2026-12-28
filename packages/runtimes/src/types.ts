@@ -27,7 +27,6 @@ export interface AgentTerminal {
   onExit(listener: () => void): void;
 }
 
-/** Where an agent's processes run. The daemon only ever talks to this interface. */
 /** What an agent is using of the machine right now. */
 export interface AgentUsage {
   /** Processor time in use, where 100 means one whole processor. */
@@ -85,6 +84,7 @@ export function keepTail(text: string, limit: number | undefined): string {
   return limit !== undefined && text.length > limit ? text.slice(text.length - limit) : text;
 }
 
+/** Where an agent's processes run. The daemon only ever talks to this interface. */
 export interface RuntimeDriver {
   /** Create whatever the agent needs before it can start. Safe to call again. */
   prepare(agent: AgentSpec): Promise<void>;

@@ -12,6 +12,23 @@ index fdc79612..dd062db7 100644
  let ownerPid = process.env.BRAINSTORM_OWNER_PID ? Number(process.env.BRAINSTORM_OWNER_PID) : null;
  
  // Per-session secret key. The companion is reachable by any local browser tab
+diff --git a/packages/daemon/assets/skill-catalog/skills/brainstorming/scripts/start-server.sh b/packages/daemon/assets/skill-catalog/skills/brainstorming/scripts/start-server.sh
+index f6d538a4..8ac84b25 100755
+--- a/packages/daemon/assets/skill-catalog/skills/brainstorming/scripts/start-server.sh
++++ b/packages/daemon/assets/skill-catalog/skills/brainstorming/scripts/start-server.sh
+@@ -127,7 +127,11 @@ if [[ -n "$PROJECT_DIR" ]]; then
+   export BRAINSTORM_PORT_FILE="${PROJECT_DIR}/.superpowers/brainstorm/.last-port"
+   export BRAINSTORM_TOKEN_FILE="${PROJECT_DIR}/.superpowers/brainstorm/.last-token"
+ else
+-  SESSION_DIR="/tmp/brainstorm-${SESSION_ID}"
++  # A new folder that only this user can open. Another user can guess and prepare a name of number and time.
++  if ! SESSION_DIR="$(mktemp -d "/tmp/brainstorm-${SESSION_ID}-XXXXXXXXXX")"; then
++    echo "{\"error\": \"Cannot create a private folder in /tmp\"}"
++    exit 1
++  fi
+ fi
+ 
+ STATE_DIR="${SESSION_DIR}/state"
 diff --git a/packages/daemon/assets/skill-catalog/skills/docx/scripts/accept_changes.py b/packages/daemon/assets/skill-catalog/skills/docx/scripts/accept_changes.py
 index 8e363161..aef84325 100755
 --- a/packages/daemon/assets/skill-catalog/skills/docx/scripts/accept_changes.py
@@ -122,6 +139,42 @@ index 0b4c99de..5a489e00 100644
  
  
  
+diff --git a/packages/daemon/assets/skill-catalog/skills/mcp-server-builder/scripts/openapi_to_mcp.py b/packages/daemon/assets/skill-catalog/skills/mcp-server-builder/scripts/openapi_to_mcp.py
+index 103045a4..154f26c2 100755
+--- a/packages/daemon/assets/skill-catalog/skills/mcp-server-builder/scripts/openapi_to_mcp.py
++++ b/packages/daemon/assets/skill-catalog/skills/mcp-server-builder/scripts/openapi_to_mcp.py
+@@ -172,8 +172,9 @@ def python_scaffold(server_name: str, tools: List[Dict[str, Any]]) -> str:
+         fname = sanitize_tool_name(tool["name"])
+         handlers.append(
+             f"@mcp.tool()\ndef {fname}(input: dict) -> dict:\n"
+-            f"    \"\"\"{tool['description']}\"\"\"\n"
+-            f"    return {{\"tool\": \"{tool['name']}\", \"status\": \"todo\", \"input\": input}}\n"
++            # Texts of the specification go in as quoted values, so that none of them can become code.
++            f"    {tool['description']!r}\n"
++            f"    return {{\"tool\": {tool['name']!r}, \"status\": \"todo\", \"input\": input}}\n"
+         )
+ 
+     return "\n".join(
+@@ -200,8 +201,8 @@ def typescript_scaffold(server_name: str, tools: List[Dict[str, Any]]) -> str:
+         const_name = sanitize_tool_name(tool["name"])
+         registrations.append(
+             "server.tool(\n"
+-            f"  '{tool['name']}',\n"
+-            f"  '{tool['description']}',\n"
++            f"  {json.dumps(tool['name'])},\n"
++            f"  {json.dumps(tool['description'])},\n"
+             "  async (input) => ({\n"
+             f"    content: [{{ type: 'text', text: JSON.stringify({{ tool: '{const_name}', status: 'todo', input }}) }}],\n"
+             "  })\n"
+@@ -213,7 +214,7 @@ def typescript_scaffold(server_name: str, tools: List[Dict[str, Any]]) -> str:
+             "// Generated MCP server scaffold",
+             "import { FastMCP } from 'fastmcp';",
+             "",
+-            f"const server = new FastMCP({{ name: '{server_name}' }});",
++            f"const server = new FastMCP({{ name: {json.dumps(server_name)} }});",
+             "",
+             *registrations,
+             "",
 diff --git a/packages/daemon/assets/skill-catalog/skills/playwright/scripts/playwright_cli.sh b/packages/daemon/assets/skill-catalog/skills/playwright/scripts/playwright_cli.sh
 index 51fabc65..382dceb7 100755
 --- a/packages/daemon/assets/skill-catalog/skills/playwright/scripts/playwright_cli.sh

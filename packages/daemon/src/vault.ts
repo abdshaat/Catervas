@@ -81,8 +81,7 @@ export function loadVaultKey(vaultFile: string, keyFile: string, store: KeyStore
 /**
  * Where secret values are kept: keys, sign-ins and tokens, each under a name
  * such as `agent/<id>/github`. Catervas reads and writes secrets only through
- * this, so that a host can keep them in a place of its own. Every method
- * answers at once, as a SQLite database on the same machine does.
+ * this. Every method answers at once.
  */
 export interface Secrets {
   /** The value kept under this name, or undefined when there is none. */
@@ -128,9 +127,14 @@ export class Vault implements Secrets {
     this.save();
   }
 
+  /** The names of the values that start with the prefix. */
+  names(prefix: string): string[] {
+    return Object.keys(this.values).filter((key) => key.startsWith(prefix));
+  }
+
   /** Remove every value whose key starts with the prefix. */
   removePrefix(prefix: string): void {
-    const found = Object.keys(this.values).filter((key) => key.startsWith(prefix));
+    const found = this.names(prefix);
     for (const key of found) delete this.values[key];
     // Each start asks this several times for each workspace, and most often there is nothing to remove.
     if (found.length > 0 || !fs.existsSync(this.file)) this.save();

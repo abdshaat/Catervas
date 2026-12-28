@@ -374,24 +374,3 @@ describe("copying a repository into an agent's workspace", () => {
     ).rejects.toMatchObject({ status: 409 });
   });
 });
-
-describe("before the person has registered an app with GitHub", () => {
-  it("still offers GitHub sign-in, and says plainly that an app of the person's own is needed first", async () => {
-    const bareHome = tempHome();
-    const saved = process.env.CATERVAS_GITHUB_CLIENT_ID;
-    delete process.env.CATERVAS_GITHUB_CLIENT_ID;
-    const bare = new Client(await startDaemon({ home: bareHome, port: 0 }));
-    try {
-      // The dashboard shows the Connect button, and the numbered steps for registering the app when it is pressed.
-      expect((await bare.call<{ available: boolean }>("GET", "/api/github")).available).toBe(true);
-      await expect(bare.call("POST", "/api/github/sign-in")).rejects.toMatchObject({
-        status: 400,
-        message: expect.stringContaining("needs an app of your own with GitHub"),
-      });
-    } finally {
-      await bare.daemon.close();
-      if (saved !== undefined) process.env.CATERVAS_GITHUB_CLIENT_ID = saved;
-      fs.rmSync(bareHome, { recursive: true, force: true });
-    }
-  });
-});

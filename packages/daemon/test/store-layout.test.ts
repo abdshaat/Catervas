@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
-import { Workflow, type BoardDoc } from "@catervas/core";
+import { Workflow } from "@catervas/core";
 import { Store } from "../src/store.js";
 import { tempHome } from "./helpers.js";
 
@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 /** A board with a note and a small workflow on it, so a save writes to both tables. */
-const doc: BoardDoc = {
+const doc = {
   items: [{ id: "n1", kind: "note", x: 0, y: 0, width: 200, height: 120, text: "Plan", tone: "plain" }],
   arrows: [],
   workflows: [
@@ -87,7 +87,6 @@ describe("the database layout", () => {
     // 18 December 2026), so the same start deletes it, and the table stays, empty.
     const db = (store as unknown as { db: Database.Database }).db;
     expect(db.prepare(`SELECT COUNT(*) AS n FROM boards`).get()).toEqual({ n: 0 });
-    expect(store.listBoards("grp_1")).toEqual([]);
     store.close();
   });
 
@@ -134,26 +133,15 @@ describe("the database layout", () => {
     const store = new Store(file);
     // The steps still run on such a database. Whiteboards then left Catervas (owner, 18 December 2026): the
     // workflow on a board becomes a job of its own first, and then every board goes, so no job is lost.
-    for (const groupId of ["grp_plain", "grp_drawn", "grp_off", "grp_off_drawn"]) expect(store.listBoards(groupId)).toEqual([]);
-    expect(store.getJob("w1")).toMatchObject({ id: "w1", groupId: "grp_drawn", drawing: null });
+    const boards = (opened: Store) => (opened as unknown as { db: Database.Database }).db.prepare(`SELECT COUNT(*) AS n FROM boards`).get();
+    expect(boards(store)).toEqual({ n: 0 });
+    expect(store.getJob("w1")).toMatchObject({ id: "w1", groupId: "grp_drawn" });
     store.close();
 
     // Nothing comes back when Catervas starts again.
     const reopened = new Store(file);
-    expect(reopened.listBoards("grp_plain")).toEqual([]);
+    expect(boards(reopened)).toEqual({ n: 0 });
     expect(reopened.getJob("w1")).not.toBeNull();
     reopened.close();
-  });
-
-  it("still opens a new database and keeps boards on it", () => {
-    home = tempHome();
-    const file = path.join(home, "catervas.db");
-    const store = new Store(file);
-    expect(store.getBoard({ kind: "agent", id: "nobody" })).toBeNull();
-    store.close();
-    const db = new Database(file, { readonly: true });
-    const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[];
-    expect(tables.map((t) => t.name)).toEqual(expect.arrayContaining(["boards", "workflows"]));
-    db.close();
   });
 });

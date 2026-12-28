@@ -67,10 +67,9 @@ describe("plain symbols", () => {
   });
 
   it("marks a job with the Schedule symbol, and keeps the plain clock only for times", () => {
-    // The time of day a job runs is a setting, not the job, so its clock stays neutral there, as does the clock of
-    // "Today in this workspace" in the Home preview, which stands for the day, not for one job.
+    // The time of day a job runs is a setting, not the job, so its clock stays neutral there.
     const clocks = FILES.flatMap(({ file, text }) => (uses(text, "CalendarClock").length > 0 ? [file] : []));
-    expect(clocks.sort()).toEqual(["JobsView.tsx", "NewJobChat.tsx", "preview/HomePreview.tsx"]);
+    expect(clocks.sort()).toEqual(["JobsView.tsx", "NewJobChat.tsx"]);
     const home = FILES.find(({ file }) => file === "Home.tsx")!.text;
     expect(home).toMatch(/title="Schedule"\s+icon=\{<ScheduleSymbol/);
   });

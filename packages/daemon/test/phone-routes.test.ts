@@ -1,4 +1,3 @@
-import { modelPickValue } from "@catervas/core";
 import { describe, expect, it } from "vitest";
 import { ROUTE_ACCESS } from "../src/access.js";
 import { PHONE_ROUTES, phoneRoute } from "../src/phones/phone-routes.js";
@@ -18,12 +17,17 @@ describe("what a phone may ask", () => {
       "GET /api/agents/:id/commands",
       "GET /api/agents/:id/plan",
       "GET /api/agents/:id/sessions",
+      "GET /api/agents/:id/sessions/:session/about",
       "GET /api/agents/:id/sessions/:session/commands",
       "GET /api/agents/:id/sessions/:session/history",
+      "GET /api/agents/:id/sessions/:session/sent/:event/:index/:piece",
+      "GET /api/agents/:id/sessions/:session/steps/:event",
       "GET /api/groups",
       "GET /api/groups/:id/artifacts",
       "GET /api/groups/:id/artifacts/:artifact",
+      "GET /api/groups/:id/given/:file/:piece",
       "GET /api/groups/:id/jobs",
+      "GET /api/groups/:id/messages/search",
       "GET /api/groups/:id/threads",
       "GET /api/harnesses",
       "POST /api/agents/:id/permissions/:permission",
@@ -41,6 +45,7 @@ describe("what a phone may ask", () => {
       "POST /api/jobs/:id/run",
       "POST /api/new-workspace",
       "PUT /api/agents/:id/sessions/:session/choice",
+      "PUT /api/agents/:id/uploads/:upload",
       "PUT /api/jobs/:id/switch",
     ]);
   });
@@ -48,7 +53,7 @@ describe("what a phone may ask", () => {
   it("names only routes of Catervas, and none of this computer's own settings", () => {
     for (const route of PHONE_ROUTES) {
       expect(ROUTE_ACCESS[route], route).toBeDefined();
-      expect(["machine", "open", "agent-secret"], route).not.toContain(ROUTE_ACCESS[route]!.where);
+      expect(["machine", "open", "agent-secret"], route).not.toContain(ROUTE_ACCESS[route]);
     }
   });
 
@@ -69,7 +74,6 @@ describe("what a phone may ask", () => {
     ["GET", "/api/agents/ag_1/model-center"],
     // The model and the effort of one thread have a route of their own. The mode, and the whole agent, are for the computer.
     ["PUT", "/api/agents/ag_1/options/mode"],
-    ["PUT", "/api/agents/ag_1/model-pick"],
     ["PUT", "/api/agents/ag_1/sessions/ses_2/options/mode"],
     // Keys, and what a sign-in left behind, are for the computer only. So is everything that takes something away.
     ["POST", "/api/agents/ag_1/model-center/keys"],
@@ -102,6 +106,16 @@ describe("what a phone may ask", () => {
     ["GET", "/api/agents\n"],
     ["get", "/api/agents"],
     ["GET", "/api/agents/ag_1/sessions/ses_2/history?before=1&x=2"],
+    // Files are named by a number of the thread or an id, never by a place on the computer.
+    ["GET", "/api/agents/ag_1/sessions/ses_2/sent/4/0/../0"],
+    ["GET", "/api/agents/ag_1/sessions/ses_2/sent/4/0/0?path=x"],
+    ["GET", "/api/groups/grp_1/given/file_1/0/more"],
+    ["GET", "/api/groups/grp_1/files/file_1"],
+    ["POST", "/api/agents/ag_1/uploads"],
+    ["DELETE", "/api/agents/ag_1/uploads/0123456789abcdef01234567"],
+    ["GET", "/api/groups/grp_1/messages/search"],
+    ["GET", "/api/groups/grp_1/messages/search?words=menu&agent=ag_9"],
+    ["GET", "/api/groups/grp_1/messages/search?words=a b"],
   ])("refuses %s %j", (method, path) => {
     expect(phoneRoute(method, path)).toBeNull();
   });
@@ -217,7 +231,6 @@ describe("what a phone is shown", () => {
     expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [{ ...thread, requests: all, otherPullRequests: [{ url: "y" }] }] })).toEqual({ threads: [{ ...thread, requests: short }] });
     const closed = [request, { ...request, state: "closed", endedAt: 5 }];
     expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [{ ...thread, requests: closed }] })).toMatchObject({ threads: [{ requests: [{ result: null }, { state: "closed", endedAt: 5 }] }] });
-    // A browser's list was made shorter before, and has no requests.
     const row = { agentId: "ag_1", sessionId: "ses_1", title: "Menu", lastActiveAt: 3 };
     expect(phoneAnswer("GET /api/groups/:id/threads", { threads: [row] })).toEqual({ threads: [row] });
   });
@@ -232,7 +245,7 @@ describe("what a phone is shown", () => {
   });
 
   it("gets with an approval what the call was given, and is told when that is only the start", () => {
-    const asked = (extra: object) => ({ harness: { id: "claude-code" }, pendingPermissions: [{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], askFirst: { kind: "person" }, ...extra }] }) as never;
+    const asked = (extra: object) => ({ harness: { id: "claude-code" }, pendingPermissions: [{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], ...extra }] }) as never;
     const short = askedInput({ input: { file_path: "notes.md", content: "Hello" } });
     expect(short).toEqual({ input: '{\n  "file_path": "notes.md",\n  "content": "Hello"\n}' });
     expect(phoneAgent(asked(short)).pendingPermissions).toEqual([{ id: "p", sessionId: "s", tool: "Write notes.md", options: [], ...short }]);
@@ -245,7 +258,7 @@ describe("what a phone is shown", () => {
   });
 
   it("hears only the kinds of change its screens use", () => {
-    for (const type of ["members", "presence", "first-use", "new-device", "spending", "chatgptConnectors", undefined]) expect(phoneLive({ type })).toBeNull();
+    for (const type of ["first-use", "new-device", "spending", "chatgptConnectors", undefined]) expect(phoneLive({ type })).toBeNull();
     expect(phoneLive({ type: "removed", agentId: "ag_1", secret: "x" })).toEqual({ type: "removed", agentId: "ag_1" });
     // Of a sign-in, a page and the schedule it hears only that they changed.
     expect(phoneLive({ type: "claudeConnectors", agentId: "ag_1", account: "x" })).toEqual({ type: "plan", agentId: "ag_1" });
@@ -258,13 +271,6 @@ describe("the / menu of a phone", () => {
   const option = (id: string, category: string, value: string, values: string[]) => ({ id, name: id, description: null, category, value, choices: values.map((each) => ({ value: each, name: each, description: null })) });
   const agent = (extra: object = {}) => ({ commands: [{ name: "compact", description: "x".repeat(900), hint: null, secret: "no" }], options: [option("mode", "mode", "auto", ["auto", "ask"]), option("effort", "thought_level", "low", ["low", "high"])], ...extra }) as never;
 
-  const PICKS = [["one", "opus", "Opus"], ["one", "haiku", "Haiku"], ["two", "opus", "Opus of another key"]].map(([source, model, name]) => ({ value: modelPickValue(source!, model!), name: name!, description: null }));
-
-  it("offers the models of the key in use only, because another key starts the whole agent again", () => {
-    const picks = { value: PICKS[0]!.value, choices: PICKS };
-    expect(phoneCommands(agent({ modelPicks: picks }), null).model!.choices.map((each) => each.name)).toEqual(["Opus", "Haiku"]);
-  });
-
   it("holds the names, a short description and the choices, and nothing of the agent's mode", () => {
     const read = phoneCommands(agent(), null);
     expect(Object.keys(read.listed[0]!).sort()).toEqual(["description", "hint", "name"]);
@@ -275,16 +281,181 @@ describe("the / menu of a phone", () => {
   });
 });
 
-it("grants a browser only the conversation operations of the main computer", async () => {
-  const routes = await import("../src/phones/phone-routes.js");
-  expect(routes).toHaveProperty("dashboardRoute");
-  const allowed = routes.dashboardRoute;
-  expect(allowed("GET", "/api/groups")).toBeTruthy();
-  expect(allowed("POST", "/api/agents/a/sessions/b/prompt")).toBeTruthy();
-  expect(allowed("POST", "/api/groups/g/services/mail/sign-in")).toBeNull();
-  expect(allowed("GET", "/api/agents/a/plan")).toBeNull();
-  expect(allowed("GET", "/api/groups/g/jobs")).toBeNull();
-  expect(allowed("GET", "/api/account")).toBeNull();
+it("grants a browser the threads, artifacts and jobs of the main computer, and nothing that a phone alone may do", async () => {
+  const { dashboardRoute } = await import("../src/phones/phone-routes.js");
+  const taken = PHONE_ROUTES.filter((route) => {
+    const [method, path] = route.split(" ") as [string, string];
+    return dashboardRoute(method, path.replace(/:[a-z]+/g, "x1")) !== null;
+  });
+  expect(taken).toEqual([
+    "GET /api/groups",
+    "GET /api/agents",
+    "GET /api/groups/:id/threads",
+    "GET /api/agents/:id/sessions/:session/history",
+    "POST /api/agents/:id/sessions",
+    "POST /api/agents/:id/sessions/:session/prompt",
+    "POST /api/agents/:id/sessions/:session/steer",
+    "POST /api/agents/:id/sessions/:session/cancel",
+    "POST /api/agents/:id/sessions/:session/settle",
+    "POST /api/agents/:id/sessions/:session/questions/:question",
+    "POST /api/agents/:id/permissions/:permission",
+    "POST /api/agents/:id/start",
+    "POST /api/agents/:id/stop",
+    "GET /api/agents/:id/commands",
+    "GET /api/agents/:id/sessions/:session/commands",
+    "PUT /api/agents/:id/sessions/:session/choice",
+    "PUT /api/agents/:id/uploads/:upload",
+    "GET /api/agents/:id/sessions/:session/sent/:event/:index/:piece",
+    "GET /api/groups/:id/given/:file/:piece",
+    "GET /api/agents/:id/sessions/:session/steps/:event",
+    "GET /api/agents/:id/sessions/:session/about",
+    "GET /api/groups/:id/artifacts",
+    "GET /api/groups/:id/artifacts/:artifact",
+    "GET /api/groups/:id/jobs",
+    "PUT /api/jobs/:id/switch",
+    "POST /api/jobs/:id/run",
+  ]);
+  expect(dashboardRoute("POST", "/api/groups/g/services/mail/sign-in")).toBeNull();
+  expect(dashboardRoute("GET", "/api/agents/a/plan")).toBeNull();
+  expect(dashboardRoute("GET", "/api/groups/g/messages/search?words=menu")).toBe("GET /api/groups/:id/messages/search");
+  expect(dashboardRoute("PUT", "/api/agents/a/options/mode")).toBeNull();
+  expect(dashboardRoute("POST", "/api/new-workspace")).toBeNull();
+  expect(dashboardRoute("GET", "/api/account")).toBeNull();
+  expect(dashboardRoute("DELETE", "/api/jobs/j")).toBeNull();
+});
+
+it("shows a browser the steps, plans and problems of a thread, and no thought, no report and nothing of a subagent", async () => {
+  const { visibleEvent } = await import("../src/phones/dashboard-calls.js");
+  const shows = (event: object) => visibleEvent({ seq: 1, ts: 1, sessionId: "s", event } as never);
+  for (const event of [
+    { type: "message.delta", role: "assistant", text: "Hello" },
+    { type: "tool.call", id: "t", name: "Read", kind: "read" },
+    { type: "tool.update", id: "t", status: "ok" },
+    { type: "plan.update", steps: [] },
+    { type: "error", message: "It stopped." },
+    { type: "question.asked", id: "q", questions: [] },
+    { type: "item.changed", groupId: "g", itemId: "i", name: "Plan", kind: "page", made: true },
+  ]) expect(shows(event), event.type).toBe(true);
+  for (const event of [
+    { type: "thought.delta", text: "Hm" },
+    { type: "raw", harness: "codex", payload: {} },
+    { type: "usage", inputTokens: 1, outputTokens: 1 },
+    { type: "commands.update", commands: [] },
+    { type: "options.update", options: [] },
+    { type: "message.delta", role: "assistant", text: "x", parent: "t" },
+    { type: "tool.call", id: "t", name: "Read", kind: "read", parent: "t0" },
+  ]) expect(shows(event), event.type).toBe(false);
+});
+
+describe("the calls of a browser", () => {
+  const thread = { agentId: "ag_1", sessionId: "ses_1", agentName: "Maya", title: "Menu", lastActiveAt: 3, state: { settled: false, reason: "idle", detail: null }, requests: [] };
+  async function calls() {
+    const { dashboardCalls } = await import("../src/phones/dashboard-calls.js");
+    const asked: string[] = [];
+    const taken = new Map<string, string>();
+    const store = {
+      browserReceipt: () => undefined,
+      claimBrowserAction: (_device: string, once: string, _print: string, work: string) => (taken.has(once) ? false : (taken.set(once, work), true)),
+      takeBrowserAction: (_device: string, once: string) => taken.get(once),
+      finishBrowserAction() {},
+    };
+    const scope = { store, group: (id: string) => id === "grp_1", agent: (id: string) => id === "ag_1", job: (id: string) => id === "job_1" };
+    const events = [
+      { seq: 4, ts: 1, sessionId: "ses_1", event: { type: "thought.delta", text: "Hm" } },
+      { seq: 5, ts: 1, sessionId: "ses_1", event: { type: "tool.call", id: "t", name: "Terminal", kind: "execute", input: { command: "cat .env" } } },
+      { seq: 6, ts: 1, sessionId: "ses_1", event: { type: "tool.update", id: "t", status: "ok", output: "KEY=secret" } },
+      // Its call came before what is read here.
+      { seq: 7, ts: 1, sessionId: "ses_1", event: { type: "tool.update", id: "earlier", status: "ok", output: "KEY=secret" } },
+      { seq: 8, ts: 1, sessionId: "ses_1", event: { type: "tool.call", id: "o", name: "Look", kind: "other", input: { path: ".env" } } },
+      { seq: 9, ts: 1, sessionId: "ses_1", event: { type: "tool.call", id: "p", name: "Plan", kind: "switch_mode", input: { plan: "Read, then write" } } },
+    ];
+    const local = async (method: string, path: string) => {
+      asked.push(`${method} ${path}`);
+      if (path.endsWith("/threads")) return { status: 200, body: { threads: [thread, { ...thread, agentId: "ag_9" }] } };
+      if (path.includes("/history")) return { status: 200, body: { events, more: true } };
+      return { status: 200, body: { ok: true } };
+    };
+    return { asked, ...dashboardCalls(scope as never, "web_1", local as never) };
+  }
+
+  it("reach only the jobs and the artifacts of a workspace that the browser may see", async () => {
+    const { answer, answerOnce, asked } = await calls();
+    expect((await answer("PUT", "/api/jobs/job_9/switch", { on: false })).status).toBe(403);
+    expect((await answerOnce("web_1", "once-1", "POST", "/api/jobs/job_9/run", undefined)).status).toBe(403);
+    expect((await answer("GET", "/api/groups/grp_9/artifacts", undefined)).status).toBe(403);
+    expect((await answer("GET", "/api/groups/grp_9/artifacts/page_1", undefined)).status).toBe(403);
+    expect((await answerOnce("web_1", "once-2", "POST", "/api/agents/ag_9/sessions/s/settle", undefined)).status).toBe(403);
+    expect((await answerOnce("web_2", "once-3", "POST", "/api/jobs/job_1/run", undefined)).status).toBe(403);
+    expect(asked).toEqual([]);
+    expect((await answer("PUT", "/api/jobs/job_1/switch", { on: false })).status).toBe(200);
+    expect((await answerOnce("web_1", "once-4", "POST", "/api/jobs/job_1/run", undefined)).status).toBe(200);
+    // The same press sent again does not run the job again.
+    await answerOnce("web_1", "once-4", "POST", "/api/jobs/job_1/run", undefined);
+    expect(asked).toEqual(["PUT /api/jobs/job_1/switch", "POST /api/jobs/job_1/run"]);
+  });
+
+  it("give the state of each thread, and the steps of one without what went into them or came out", async () => {
+    const { answer } = await calls();
+    expect((await answer("GET", "/api/groups/grp_1/threads", undefined)).body).toEqual({ threads: [thread] });
+    const { body } = (await answer("GET", "/api/agents/ag_1/sessions/ses_1/history", undefined)) as { body: { events: StoredEvent[]; before: number } };
+    expect(body.events.map((each) => each.event)).toEqual([
+      { type: "tool.call", id: "t", name: "Terminal", kind: "execute" },
+      { type: "tool.update", id: "t", status: "ok" },
+      { type: "tool.update", id: "earlier", status: "ok" },
+      { type: "tool.call", id: "o", name: "Look", kind: "other" },
+      // The person reads a plan before they say yes to it.
+      { type: "tool.call", id: "p", name: "Plan", kind: "switch_mode", input: { plan: "Read, then write" } },
+    ]);
+    // Earlier turns are read from before the first event, also when the browser is not shown that one.
+    expect(body.before).toBe(4);
+  });
+});
+
+describe("the calls of a browser for files, choices and search", () => {
+  async function calls() {
+    const { dashboardCalls } = await import("../src/phones/dashboard-calls.js");
+    const asked: string[] = [];
+    const answers: Record<string, { status: number; body: unknown }> = {
+      search: { status: 200, body: { found: [{ agentId: "ag_1", sessionId: "ses_1" }, { agentId: "ag_9", sessionId: "ses_9" }] } },
+      choice: { status: 400, body: { error: "This model is not offered." } },
+      broken: { status: 500, body: { error: "EACCES /home/sam/uploads" } },
+      large: { status: 413, body: { error: "That file is larger than 20 MB." } },
+    };
+    const scope = { store: {}, group: (id: string) => id === "grp_1", agent: (id: string) => id === "ag_1", job: () => false };
+    const local = async (method: string, path: string) => {
+      asked.push(`${method} ${path}`);
+      return answers[Object.keys(answers).find((name) => path.includes(name)) ?? ""] ?? { status: 200, body: {} };
+    };
+    return { asked, answer: dashboardCalls(scope as never, "web_1", local as never).answer };
+  }
+
+  it("reach only the agents and the workspaces that the browser may see", async () => {
+    const { answer, asked } = await calls();
+    for (const [method, path, body] of [
+      ["PUT", "/api/agents/ag_9/uploads/u1", { name: "a.md", size: 1, at: 0, data: "YQ==" }],
+      ["PUT", "/api/agents/ag_9/sessions/s/choice", { what: "model", value: "x" }],
+      ["GET", "/api/agents/ag_9/sessions/s/steps/4", undefined],
+      ["GET", "/api/agents/ag_9/sessions/s/sent/4/0/0", undefined],
+      ["GET", "/api/agents/ag_9/sessions/s/about", undefined],
+      ["GET", "/api/agents/ag_9/commands", undefined],
+      ["GET", "/api/groups/grp_9/given/f/0", undefined],
+      ["GET", "/api/groups/grp_9/messages/search?words=menu", undefined],
+    ] as const) expect((await answer(method, path, body)).status, path).toBe(403);
+    expect(asked).toEqual([]);
+  });
+
+  it("find words only in the threads of agents that the browser may see", async () => {
+    const { answer } = await calls();
+    expect((await answer("GET", "/api/groups/grp_1/messages/search?words=menu", undefined)).body).toEqual({ found: [{ agentId: "ag_1", sessionId: "ses_1" }] });
+  });
+
+  it("say why a file or a choice was refused, and nothing of a fault inside the computer", async () => {
+    const { answer } = await calls();
+    const piece = { name: "a.md", size: 1, at: 0, data: "YQ==" };
+    expect((await answer("PUT", "/api/agents/ag_1/sessions/s/choice", { what: "model", value: "x" })).body).toEqual({ error: "This model is not offered." });
+    expect((await answer("PUT", "/api/agents/ag_1/uploads/large", piece)).body).toEqual({ error: "That file is larger than 20 MB." });
+    expect(JSON.stringify((await answer("PUT", "/api/agents/ag_1/uploads/broken", piece)).body)).not.toContain("/home");
+  });
 });
 
 it("keeps the private workspace briefing out of remote messages and history", () => {
@@ -298,7 +469,19 @@ it("restricts dashboard messages to text and decisions to their exact action", a
   const prompt = "POST /api/agents/:id/sessions/:session/prompt";
   expect(dashboardBody(prompt, {text:"Hello"})).toBe(true);
   expect(dashboardBody(prompt, {text:"Hello", files:["file"]})).toBe(false);
+  expect(dashboardBody(prompt, {text:"", uploads:["0123456789abcdef01234567"]})).toBe(true);
+  expect(dashboardBody(prompt, {text:" ", uploads:[]})).toBe(false);
+  expect(dashboardBody(prompt, {text:"Hello", uploads:[{path:"/etc/passwd"}]})).toBe(false);
+  expect(dashboardBody("PUT /api/agents/:id/uploads/:upload", {name:"a.md", size:1, at:0, data:"YQ=="})).toBe(true);
+  expect(dashboardBody("PUT /api/agents/:id/uploads/:upload", {name:"a.md", size:1, at:0, data:"YQ==", folder:"/"})).toBe(false);
+  expect(dashboardBody("PUT /api/agents/:id/sessions/:session/choice", {what:"model", value:"x"})).toBe(true);
+  expect(dashboardBody("PUT /api/agents/:id/sessions/:session/choice", {what:"model", value:"x", mode:"auto"})).toBe(false);
   expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no"})).toBe(true);
   expect(dashboardBody("POST /api/agents/:id/permissions/:permission", {optionId:"no", remember:true})).toBe(false);
   expect(dashboardBody("POST /api/agents/:id/sessions", {mode:"auto"})).toBe(false);
+  expect(dashboardBody("POST /api/agents/:id/sessions/:session/settle", {quiet:true})).toBe(false);
+  expect(dashboardBody("PUT /api/jobs/:id/switch", {on:false})).toBe(true);
+  expect(dashboardBody("PUT /api/jobs/:id/switch", {on:"no"})).toBe(false);
+  expect(dashboardBody("PUT /api/jobs/:id/switch", {on:true, name:"x"})).toBe(false);
+  expect(dashboardBody("GET /api/groups/:id/artifacts", {})).toBe(false);
 });

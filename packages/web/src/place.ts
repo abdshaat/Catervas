@@ -1,8 +1,6 @@
 import type { AgentView, GroupView } from "@catervas/daemon";
-import type { HostOffers } from "@catervas/core";
 import { artifactsOf, itemsOf } from "./workspaceItems";
 import type { ArtifactKindChoice } from "./placeLists";
-import { offersLibrary } from "./hostOffers";
 import { agentTabsFor, type AgentTab } from "./agentTabs";
 import type { GlobalSection } from "./globalSettingsLogic";
 import { SECTIONS, type DesignSection } from "./designSystemApi";
@@ -63,7 +61,7 @@ export interface Whereabouts {
 }
 
 /** Every tab a workspace's page can have, as `WorkspaceTab` in `store.ts` lists them. */
-const WORKSPACE_TABS = ["overview", "goal", "jobs", "activity", "artifacts", "design-system", "context", "access", "members", "settings", "settled"];
+const WORKSPACE_TABS = ["overview", "goal", "jobs", "activity", "artifacts", "design-system", "context", "access", "settings", "settled"];
 
 const PAGES_ALONE = new Set(["home", "waiting", "library", "discord", "voice"]);
 
@@ -123,27 +121,13 @@ export function shownPlace(state: Whereabouts): Place | null {
   return null;
 }
 
-/** Which pages of their own a host offers; a place on one it does not offer is not returned to. */
-function offered(page: string, offers: HostOffers): boolean {
-  switch (page) {
-    case "library":
-      return offersLibrary(offers);
-    case "discord":
-      return offers.discord;
-    case "voice":
-      return offers.voice;
-    default:
-      return true;
-  }
-}
-
 /**
  * The state that opens a saved place again, or null when it can no longer be shown: the agent, the workspace, the
  * page is gone, or the person may no longer see it. Then the dashboard opens as it always does.
  */
 export function placeToOpen(
   place: Place | null,
-  known: { agents: (Pick<AgentView, "id"> & Partial<Pick<AgentView, "group" | "claudeConnectors" | "chatgptConnectors">>)[]; groups: GroupView[]; offers: HostOffers },
+  known: { agents: (Pick<AgentView, "id"> & Partial<Pick<AgentView, "group" | "claudeConnectors" | "chatgptConnectors">>)[]; groups: GroupView[] },
 ): (Partial<Whereabouts> & { askingFirstUse?: boolean; artifactKind?: ArtifactKindChoice }) | null {
   if (!place) return null;
   // A whiteboard, kept for this tab before whiteboards left Catervas in December 2026, can no longer be shown.
@@ -153,15 +137,14 @@ export function placeToOpen(
       const agent = known.agents.find((each) => each.id === place.agentId);
       if (!agent) return null;
       // A tab the agent does not have, such as Jobs for an agent in a workspace, opens the chat instead.
-      const tab = place.tab && agentTabsFor({ group: agent.group ?? null, claudeConnectors: agent.claudeConnectors, chatgptConnectors: agent.chatgptConnectors }, known.offers).includes(place.tab) ? place.tab : undefined;
+      const tab = place.tab && agentTabsFor({ group: agent.group ?? null, claudeConnectors: agent.claudeConnectors, chatgptConnectors: agent.chatgptConnectors }).includes(place.tab) ? place.tab : undefined;
       return { page: "agents", selectedAgentId: place.agentId, ...(tab && { agentTab: tab }) };
     }
     case "agent-list":
-      return known.offers.agents ? { page: "agents", selectedAgentId: null } : null;
+      return { page: "agents", selectedAgentId: null };
     case "groups": {
       if (!known.groups.some((group) => group.id === place.groupId)) return null;
-      // A tab that is not one, as in a mistyped address, opens the workspace's overview, and so does a tab of a part
-      // the host does not offer, such as the goal on a host without agents. The Calendar tab left
+      // A tab that is not one, as in a mistyped address, opens the workspace's overview. The Calendar tab left
       // on 29 November 2026, and the Visibility tab on 13 December 2026, so an old address to either opens the overview too.
       // The goal had its place on the tab "team" until workspaces held one agent (26 November 2026); an old address opens it.
       // The Email tab left on 13 December 2026, and email left Catervas on 16 December 2026: an old address to it opens
@@ -176,22 +159,17 @@ export function placeToOpen(
             : place.tab === "pages" || (place.tab === "design-system" && !place.designSystem)
               ? "artifacts"
               : place.tab;
-      const offeredTab =
-        WORKSPACE_TABS.includes(tab) &&
-        (tab !== "activity" || known.offers.activity) &&
-        (tab !== "goal" || known.offers.agents) &&
-        (tab !== "design-system" || known.offers.designSystem) &&
-        (tab !== "settled" || known.offers.agents);
+      const isTab = WORKSPACE_TABS.includes(tab);
       // A design system that was deleted since is not known here: its screen then says so and opens the Artifacts place.
-      const system = offeredTab && tab === "design-system" && place.designSystem ? { openDesignSystem: place.designSystem, ...(place.designSection && { designSection: place.designSection }), ...(place.designSection && place.designItem && { designItem: place.designItem }) } : {};
-      const chip = place.tab === "design-system" && !place.designSystem && known.offers.designSystem ? { artifactKind: "design_system" as const } : {};
-      return { page: "groups", selectedGroupId: place.groupId, workspaceTab: offeredTab ? tab : "overview", ...system, ...chip };
+      const system = isTab && tab === "design-system" && place.designSystem ? { openDesignSystem: place.designSystem, ...(place.designSection && { designSection: place.designSection }), ...(place.designSection && place.designItem && { designItem: place.designItem }) } : {};
+      const chip = place.tab === "design-system" && !place.designSystem ? { artifactKind: "design_system" as const } : {};
+      return { page: "groups", selectedGroupId: place.groupId, workspaceTab: isTab ? tab : "overview", ...system, ...chip };
     }
     case "item": {
       const group = known.groups.find((each) => each.id === place.groupId);
       // A design system is an artifact too, with its id among the workspace's items since 19 December 2026, so an
       // address of the form /items/:id opens its own screen.
-      if (group && known.offers.designSystem && artifactsOf(group).some((item) => item.id === place.itemId && item.kind === "design_system")) {
+      if (group && artifactsOf(group).some((item) => item.id === place.itemId && item.kind === "design_system")) {
         return { page: "groups", selectedGroupId: place.groupId, workspaceTab: "design-system", openDesignSystem: place.itemId };
       }
       const items = group ? itemsOf(group) : null;
@@ -211,12 +189,11 @@ export function placeToOpen(
       return known.groups.some((group) => group.id === place.groupId) ? { page: "deleted", selectedGroupId: place.groupId, ...from } : null;
     }
     case "settings":
-      if (!known.offers.settings) return null;
       return { page: "settings", ...(place.section && { globalSection: place.section }) };
     case "start":
       return { page: "home", askingFirstUse: true };
     default:
-      return offered(place.page, known.offers) ? { page: place.page } : null;
+      return { page: place.page };
   }
 }
 

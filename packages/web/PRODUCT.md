@@ -10,7 +10,7 @@ web
 
 One person, self-hosting Catervas on their own computer, who keeps the work for each of their projects in a workspace of its own. Confirmed by the owner on 2026-11-12: this person is often **not a programmer**. They are a capable reader who may never have used git, a terminal or a config file. Developers use Catervas too, but the screens are written for the non-programmer first.
 
-Their job: keep each product's work moving in its own workspace, with its own accounts, and step in only when the workspace's agent needs an answer, a sign-in or a decision. Several people sharing one Catervas may come later and must not need a rewrite (the page "Plan" in the Catervas workspace, section 1).
+Their job: keep each product's work moving in its own workspace, with its own accounts, and step in only when the workspace's agent needs an answer, a sign-in or a decision. One Catervas is for one person: the parts for several people in one workspace left on 27 December 2026 (owner).
 
 ## Product Purpose
 
@@ -40,15 +40,14 @@ Separation is the product: every product in its own workspace, with its own GitH
 
 ## Brand Commitments
 
-- Brand kit v2 in `docs/brand/` is binding (supplied by the owner on 2026-11-14, replacing the first kit): Dark Editorial Minimalism. Ink, Graphite, Steel, Ash and Bone carry the interface; Sage is the one accent, kept for the main action, focus and the active place; other colour is muted and used only for state (ready sage, working slate, waiting amber, problem red). Space Grotesk for headings and the wordmark, Geist for reading, Geist Mono for machine things. Agents are told apart by name and initials, not by bright colours. The logo rules are in `docs/brand/README.md`. No other product's names, logos, colours or artwork are copied.
-- Dark theme by default, with Light (the kit's inverse, Ink on Bone) and Match my computer.
+- The brand kit in `docs/brand/BRAND_KIT.md` is binding (approved by the owner on 2026-11-16, with the later changes that it names): a white page, a slightly grey sidebar and Ink text. The main action has the strongest contrast on the page, Ink on light and Paper on dark. Catervas yellow belongs to Catervas alone and never shows a state. States keep their own colours and always come with a word. Schibsted Grotesk for headings and the wordmark, Geist for reading, Geist Mono for machine things. Each agent is shown by Cato beside its name: the body in the colour of its program, the tuft in the colour of its workspace. The logo rules are in `docs/brand/README.md`. No other product's names, logos, colours or artwork are copied.
+- Light theme by default, with Dark and Match my computer.
 - Headline: "Every project gets its own agent." (owner, 2026-11-27), with the one set of words in `docs/brand/BRAND_KIT.md`; the older taglines are retired.
 - Voice on screen: plain, friendly, complete sentences, no programmer vocabulary where a plain word exists.
 
 ## Evidence on Hand
 
 - Brand kit and logo files: `docs/brand/`.
-- Prior audits and specs: `docs/ui-audit.md` (2026-11-11 polish pass).
 - There are no real users, customers, testimonials or usage numbers yet. Do not invent them.
 
 ## Product Principles

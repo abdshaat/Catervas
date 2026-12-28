@@ -1,6 +1,5 @@
 import { EventEmitter } from "node:events";
 import net from "node:net";
-import WebSocket from "ws";
 import {
   onLines,
   writeLine,
@@ -23,7 +22,7 @@ interface RunnerClientEvents {
 /** A request that reached the harness, which refused it. Other failures are timeouts and broken links. */
 export class RequestRefused extends Error {}
 
-/** One connection to a runner, whatever carries it: a socket or a WebSocket. */
+/** One connection to a runner, over a Unix socket or a network port. */
 interface Link {
   send(frame: DaemonFrame): void;
   destroy(): void;
@@ -38,21 +37,6 @@ function openLink(
   address: RunnerAddress,
   handlers: { onOpen: () => void; onText: (text: string) => void; onError: (error: Error) => void; onClose: () => void; together?: (work: () => void) => void },
 ): Link {
-  if (address.kind === "ws") {
-    const socket = new WebSocket(`ws://${address.host.includes(":") ? `[${address.host}]` : address.host}:${address.port}/`);
-    socket.on("open", handlers.onOpen);
-    socket.on("error", handlers.onError);
-    socket.on("close", handlers.onClose);
-    socket.on("message", (data, isBinary) => {
-      if (!isBinary) handlers.onText(data.toString());
-    });
-    return {
-      send: (frame) => {
-        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
-      },
-      destroy: () => socket.terminate(),
-    };
-  }
   const socket = address.kind === "unix" ? net.connect(address.path) : net.connect({ host: address.host, port: address.port });
   // A small message goes at once. Without this the system holds it back until the other end answered the one before,
   // which came to 20 to 40 ms for each message to an agent in a container.

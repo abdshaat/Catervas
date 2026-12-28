@@ -40,6 +40,8 @@ beforeEach(async () => {
     observe() {}
     unobserve() {}
   });
+  // The colours of the design systems never arrive, so nothing but the test changes the place.
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
   vi.spyOn(store, "loadItem").mockResolvedValue({ content: { markdown: "" } } as never);
   const listeners = new Set<() => void>();
   vi.spyOn(store, "subscribe").mockImplementation((hear) => {
@@ -47,7 +49,6 @@ beforeEach(async () => {
     return () => listeners.delete(hear);
   });
   let state = store.snapshot();
-  state = { ...state, offers: { ...state.offers, designSystem: false } };
   vi.spyOn(store, "snapshot").mockImplementation(() => state);
   const { createRoot } = await import("react-dom/client");
   place = page.createElement("div");

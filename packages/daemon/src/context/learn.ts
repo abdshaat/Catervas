@@ -2,7 +2,7 @@ import { itemLine, type ContextFile } from "@catervas/core";
 import { CatervasError } from "../errors.js";
 import { parseJobSave } from "../job-book.js";
 import type { WakeupsFor, Wakeups } from "../wakeups.js";
-import type { CleanupHost } from "./cleanup.js";
+import { workspaceRunner, type CleanupHost } from "./cleanup.js";
 import type { ContextCenter } from "./context-center.js";
 import type { ContextFaultRecord } from "./context-data.js";
 
@@ -46,6 +46,33 @@ const FAULT_TEXT_KEPT = 400;
 /** What the job needs of the host: the job book and runner of context-cleanup, and the wake-ups. */
 export interface LearnHost extends CleanupHost {
   wakeupsFor: WakeupsFor;
+  /**
+   * The agent that reads these conversations, and which of them it can read. Left out, `runner` reads them all. An
+   * agent in a container writes a part of what its threads record, so that text goes to no agent on this computer.
+   */
+  reader?(groupId: string, conversations: readonly string[]): LearnReader;
+}
+
+export interface LearnReader {
+  runner: string | null;
+  conversations: readonly string[];
+}
+
+/** A member of the workspace, as the choice of the reader sees it. */
+type Member = Parameters<typeof workspaceRunner>[0][number] & { runtime: { type: string } };
+
+/**
+ * Who reads the conversations that failed. When an agent in a container had one of them, or nobody knows whose it was,
+ * an agent in a container reads them all. Without one that can, an agent on this computer reads only those of the
+ * agents on this computer: work never leaves a container without a question to the person (askToHandOver, manager.ts).
+ */
+export function learnReader(members: readonly Member[], conversations: readonly string[], holds: (agentId: string, conversation: string) => boolean): LearnReader {
+  const runner = workspaceRunner(members);
+  const onComputer = members.filter((member) => member.runtime.type === "local");
+  const own = conversations.filter((conversation) => onComputer.some((member) => holds(member.id, conversation)));
+  if (own.length === conversations.length || !onComputer.some((member) => member.id === runner)) return { runner, conversations };
+  const contained = workspaceRunner(members.filter((member) => member.runtime.type !== "local"));
+  return contained !== null ? { runner: contained, conversations } : { runner, conversations: own };
 }
 
 /** One conversation that failed, with the faults it recorded. */
@@ -85,7 +112,6 @@ const RULES = [
   "- At the end, report the step with finish_step. In its summary, list each trap you proposed and the runs behind it, or say that no fault repeats.",
 ].join("\n");
 
-/** The step's text: the rules, the runs and their faults, and what the context already holds. */
 /** The most characters of a job step (WORKFLOW_LIMITS.text, with room to spare). */
 const STEP_LIMIT = 9_800;
 
@@ -154,11 +180,6 @@ export class ContextLearn {
     this.wakeups.close();
   }
 
-  /** Whether a look at the workspace is set. */
-  armed(groupId: string): boolean {
-    return this.wakeups.has(groupId);
-  }
-
   /** A week after the last run, or a week from now before the first. */
   private dueAt(groupId: string): number {
     const started = this.center.contextJob(groupId, LEARN_JOB)?.startedAt;
@@ -196,11 +217,15 @@ export class ContextLearn {
     if (this.center.proposals(groupId, "waiting").some((proposal) => proposal.source === LEARN_SOURCE)) {
       return { skipped: "Proposals of the last learning run still wait for the person." };
     }
-    const runs = this.runs(groupId, now);
+    const failed = this.runs(groupId, now);
+    const { runner, conversations: readable } = this.host.reader?.(groupId, failed.map((run) => run.conversation)) ?? {
+      runner: this.host.runner(groupId),
+      conversations: failed.map((run) => run.conversation),
+    };
+    const runs = failed.filter((run) => readable.includes(run.conversation));
     const since = kept?.startedAt ?? Number.NEGATIVE_INFINITY;
     if (!runs.some((run) => run.at >= since)) return { skipped: "No card conversation failed or needed a repair since the last learning run." };
     if (runs.length < 2) return { skipped: "Only one conversation failed, so no fault can repeat yet." };
-    const runner = this.host.runner(groupId);
     if (runner === null) return { skipped: "The workspace has no agent to run the learning job." };
     try {
       const { jobId, listed } = this.writeJob(groupId, runner, runs, kept?.jobId ?? null);

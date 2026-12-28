@@ -6,7 +6,7 @@ import type { ArtifactKindChoice } from "./placeLists";
 export interface DashboardPage {
   page: WorkspaceItemSummary;
   /**
-   * "You", an agent's name or a person's name. Empty for a design system, whose list does not say who changed it
+   * "You" or an agent's name. Empty for a design system, whose list does not say who changed it
    * last.
    */
   changedBy: string;
@@ -16,9 +16,8 @@ export interface DashboardPage {
 export const RECENT_COUNT = 6;
 
 /** Who changed a page last, in words. */
-export function changedByWords(page: WorkspaceItemSummary, agentNames: Map<string, string>, myPersonId: string | null): string {
+export function changedByWords(page: WorkspaceItemSummary, agentNames: Map<string, string>): string {
   if (page.updatedBy) return agentNames.get(page.updatedBy) ?? "An agent";
-  if (page.updatedByPerson) return page.updatedByPerson.id === myPersonId ? "You" : page.updatedByPerson.name;
   return "You";
 }
 
@@ -57,10 +56,10 @@ function dashboardOf(
   return { pinned: searching ? [] : pinned, recent: searching ? [] : shown.slice(0, RECENT_COUNT), all: shown, total: entries.length };
 }
 
-function entryOf(item: WorkspaceItemSummary, agentNames: Map<string, string>, myPersonId: string | null): DashboardPage {
+function entryOf(item: WorkspaceItemSummary, agentNames: Map<string, string>): DashboardPage {
   // The daemon does not say who changed a design system last, so the list says nothing rather than "You".
   if (item.kind === "design_system") return { page: item, changedBy: "" };
-  return { page: item, changedBy: changedByWords(item, agentNames, myPersonId) };
+  return { page: item, changedBy: changedByWords(item, agentNames) };
 }
 
 /** What the Artifacts place shows, and how many artifacts of each kind match what was typed, for its chips. */
@@ -79,14 +78,13 @@ export function artifactsDashboard(
   options: {
     pins: Pin[];
     agentNames: Map<string, string>;
-    myPersonId: string | null;
     query: string;
     kind: ArtifactKindChoice;
   },
 ): ArtifactsView {
   const entries = items
     .filter((item) => item.kind === "page" || item.kind === "sheet" || item.kind === "design_system")
-    .map((item) => entryOf(item, options.agentNames, options.myPersonId));
+    .map((item) => entryOf(item, options.agentNames));
   const matching = entries.filter((entry) => matchesQuery(entry, options.query));
   const counts: Record<ArtifactKindChoice, number> = {
     all: matching.length,

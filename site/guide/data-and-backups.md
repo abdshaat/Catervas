@@ -119,7 +119,7 @@ If your Catervas is older than this feature, the database gets smaller at the ne
 
 A backup stays on your computer, because it holds the key that opens every password and sign-in that Catervas keeps. To keep your own copy of a workspace in a different place, prepare an **export** instead. An export holds the workspace's content. It holds no passwords, keys or sign-ins.
 
-An Owner prepares the export in the workspace's **Settings**, under **General**, in the section **Export**. The export needs storage that works like Amazon S3: Amazon S3 itself, Cloudflare R2, Backblaze or Wasabi. To prepare the export:
+You prepare the export in the workspace's **Settings**, under **General**, in the section **Export**. The export needs storage that works like Amazon S3: Amazon S3 itself, Cloudflare R2, Backblaze or Wasabi. To prepare the export:
 
 1. Give these details of the storage: its address, its region, the bucket, a folder in the bucket and an access key.
 2. Choose every day or every week.
@@ -133,7 +133,7 @@ Each export is a folder. The name of the folder is the moment that Catervas made
 - each page as a text file in Markdown, and every earlier version in `pages/history.json`
 - the threads in `threads.md`, with their requests, the state of each request and its results
 - the jobs
-- the pictures and attached files without changes, and the people of the workspace in `people.csv`
+- the pictures and attached files without changes, and the owner of the workspace in `people.csv`
 - `catervas.json`, a copy that Catervas can read back, and `manifest.json`, which lists every file.
 
 Catervas checks that every file arrived before it counts an export as done. If an export fails, Catervas tries it again an hour later. The failure and its reason show in the section **Export** of the workspace's **Settings**. If Catervas misses an export because the computer was off, it makes the export at the next start.

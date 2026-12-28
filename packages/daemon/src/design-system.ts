@@ -152,7 +152,7 @@ const text = (max = TEXT_MAX) => z.string().trim().max(max).optional().nullable(
  */
 const pixels = (min: number, max: number) =>
   z.preprocess((value) => {
-    const size = typeof value === "string" ? Number(/^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(value)?.[1] ?? NaN) : value;
+    const size = typeof value === "string" ? Number(/^(\d+(?:\.\d+)?)\s*(?:px)?$/i.exec(value.trim())?.[1] ?? NaN) : value;
     return typeof size !== "number" ? size : Number.isFinite(size) && size > 0 ? Math.min(max, Math.max(min, size)) : undefined;
   }, z.number().optional().nullable());
 
@@ -374,7 +374,6 @@ export interface DesignComment {
   createdAt: number;
   closedAt: number | null;
   closedBy: string | null;
-  /** The card that sent it to the workspace's agent, when someone sent it. */
   /** The thread the request went to with "Send to" (before threads, a card); the store keeps it as card_id. */
   threadId: string | null;
 }
@@ -440,8 +439,6 @@ export interface DesignSystemView {
 export interface DesignAuthor {
   name: string;
   agent: boolean;
-  /** The person's id, for a card made on their behalf. */
-  personId?: string | null;
 }
 
 /** The name as a CSS variable writes it: small letters, digits and dashes. */
@@ -766,22 +763,6 @@ export class DesignSystem {
     return row;
   }
 
-  /** Find a design system by its id or its name. One in the Deleted list is refused with words that say so. */
-  findSystem(groupId: string, idOrName: string): DesignSystemRow {
-    const wanted = idOrName.trim();
-    const rows = this.systemRows(groupId);
-    const found = rows.find((row) => row.id === wanted) ?? rows.find((row) => row.name.toLowerCase() === wanted.toLowerCase());
-    if (found) return found;
-    const deleted = this.deletedRow(groupId, wanted);
-    if (deleted) throw inDeletedList(deleted);
-    throw new CatervasError(
-      404,
-      rows.length === 0
-        ? `This workspace has no design system "${wanted}". It has no design system yet.`
-        : `This workspace has no design system "${wanted}". Its design systems are: ${rows.map((row) => `"${row.name}" (${row.id})`).join(", ")}.`,
-    );
-  }
-
   /** The library's cards: each design system in its order, with what it holds in short. */
   systems(groupId: string): DesignSystemSummary[] {
     const rows = this.systemRows(groupId);
@@ -895,9 +876,9 @@ export class DesignSystem {
    * Delete a design system: it goes to the workspace's Deleted list, with the pages and design systems inside it, and
    * keeps everything it holds until it is brought back or removed for good there. Gives how many went with it.
    */
-  deleteSystem(groupId: string, systemId: string, by: string | null = null): { inside: number } {
+  deleteSystem(groupId: string, systemId: string): { inside: number } {
     this.systemRow(groupId, systemId);
-    return this.items.remove(systemId, by);
+    return this.items.remove(systemId, null);
   }
 
   // One design system.

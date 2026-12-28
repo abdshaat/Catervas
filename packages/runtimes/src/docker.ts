@@ -568,7 +568,7 @@ export class DockerRuntime implements RuntimeDriver {
       protocol: options.protocol,
       command: launch.command === NODE_COMMAND ? "node" : launch.command,
       args: launch.args,
-      env: pathFirst({ ...this.containerEnv(agent), ...launch.env }, launch.pathFirst),
+      env: { ...this.containerEnv(agent), ...launch.env },
       cwd: WORKSPACE,
       listen: { kind: "tcp", host: "0.0.0.0", port: RUNNER_PORT, token },
       journal: `${RUN}/journal.jsonl`,
@@ -948,11 +948,4 @@ export class DockerRuntime implements RuntimeDriver {
       onExit: (listener) => void exits.push(listener),
     };
   }
-}
-
-/** The environment with these folders first on PATH, each only once. */
-function pathFirst(env: Record<string, string>, dirs: string[] | undefined): Record<string, string> {
-  if (!dirs || dirs.length === 0) return env;
-  const rest = (env.PATH ?? "").split(":").filter((dir) => dir !== "" && !dirs.includes(dir));
-  return { ...env, PATH: [...dirs, ...rest].join(":") };
 }

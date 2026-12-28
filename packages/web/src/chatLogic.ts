@@ -1,4 +1,4 @@
-import { catervasOpening, isCommandText, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, personOpening, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
+import { catervasOpening, isCommandText, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
 import { changesIn, type FileChange } from "./fileChangesLogic";
 import { readNewJobMessage } from "./newJobChatLogic";
 
@@ -11,9 +11,7 @@ export type ChatItem =
       /** Set once the message has ended, when Catervas wrote it for the agent and the person did not type it. */
       automatic?: AutomaticMessage;
       fromCatervas?: CatervasOpening;
-      /** The person who wrote it, when Catervas knows: kept since several people could share a workspace. */
-      author?: { personId: string; name: string };
-      /** What Catervas added under a person's message for the agent, such as who the workspace's people are. */
+      /** What Catervas added under a person's message for the agent, such as what goes on in the workspace. */
       note?: string;
       /** The files the person attached, as Catervas noted them under the message. */
       files?: NotedAttachment[];
@@ -53,8 +51,6 @@ export type ChatItem =
       changes?: FileChange[];
       /** undefined while it waits; the chosen option id, or null if it was withdrawn. */
       choice?: string | null;
-      /** The person who answered it, when a person did. */
-      answeredBy?: { personId: string; name: string };
       /** The call that started the subagent that asks, when a subagent asks. */
       askedBy?: string;
     }
@@ -76,7 +72,8 @@ export type ChatItem =
   | { kind: "file"; key: number; groupId: string; fileId: string; name: string; bytes: number; note: string | null; picture: boolean }
   /**
    * A question the agent put on Waiting on you with ask_the_person from this conversation, shown here too under
-   * its reply. The board's card holds the question and its answer, so the chat reads the card as it is now.
+   * its reply. The board's card held the question and its answer; the board left, so an old conversation only says
+   * that a question was asked.
    */
   | { kind: "asked-card"; key: number; groupId: string; cardId: string }
   /**
@@ -97,8 +94,6 @@ export type ChatItem =
       questions: ChatQuestion[];
       /** undefined while the card waits for its answers. */
       answers?: ChatAnswer[];
-      /** The person who answered, in a workspace of several people. */
-      answeredBy?: string;
       /** True once the person wrote in the chat after it without using the card, which then takes no answer. */
       passed?: boolean;
     };
@@ -109,11 +104,6 @@ export interface Transcript {
   busy: boolean;
 }
 
-/**
- * Turn a session's events into what the chat shows: pieces of a message are
- * joined into one message, a tool call and its later updates become one row,
- * and an approval request carries its answer.
- */
 /** Whether an error says the harness is not signed in. */
 export function isSignInError(message: string): boolean {
   return /authentication|not (signed|logged) in|log ?in/i.test(message);
@@ -133,6 +123,10 @@ export function needsSignIn(events: StoredEvent[]): boolean {
 }
 
 /**
+ * Turn a session's events into what the chat shows: pieces of a message are
+ * joined into one message, a tool call and its later updates become one row,
+ * and an approval request carries its answer.
+ *
  * With `subagent`, the thread of that subagent only: what it said and did, without the turns of the main agent, whose
  * end does not end a subagent that works in the background. Without it, the main conversation, which leaves out what
  * a subagent said and did; an approval a subagent needs stays here, where the person answers it.
@@ -154,7 +148,6 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   // shown glued together as one.
   let newBubble = false;
   // The person who wrote the next message, as Catervas noted just before it was sent.
-  let nextAuthor: { personId: string; name: string } | null = null;
   // Files the agent gave during its reply. They are shown together under the reply, once it has been written,
   // and not in the middle of it where the call happened to be made.
   let given: Extract<ChatItem, { kind: "file" | "questions" | "asked-card" | "item" | "outside" }>[] = [];
@@ -194,12 +187,10 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (event.role === "user" && event.automatic) {
           items.push({ kind: "user", key: seq, text: event.text, automatic: event.automatic });
           newBubble = true;
-          nextAuthor = null;
           break;
         }
         if (event.role === "user" && event.steer) {
-          items.push({ kind: "user", key: seq, text: event.text, steered: true, ...(nextAuthor && { author: nextAuthor }) });
-          nextAuthor = null;
+          items.push({ kind: "user", key: seq, text: event.text, steered: true });
           // What the agent says next is a new bubble below it, not the end of the one above.
           newBubble = true;
           break;
@@ -208,21 +199,9 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           latest.text += event.text;
           if (latest.kind === "assistant" && event.replyModel) latest.replyModel = event.replyModel;
         }
-        else if (event.role === "user" && nextAuthor) {
-          items.push({ kind: "user", key: seq, text: event.text, author: nextAuthor });
-          nextAuthor = null;
-        } else items.push({ kind: event.role, key: seq, text: event.text, ...(event.replyModel && { replyModel: event.replyModel }) });
+        else items.push({ kind: event.role, key: seq, text: event.text, ...(event.replyModel && { replyModel: event.replyModel }) });
         newBubble = false;
         break;
-      case "message.author":
-        nextAuthor = { personId: event.personId, name: event.name };
-        newBubble = true;
-        break;
-      case "permission.answered": {
-        const answered = items.find((item) => item.kind === "permission" && item.id === event.id);
-        if (answered && answered.kind === "permission") answered.answeredBy = { personId: event.personId, name: event.name };
-        break;
-      }
       case "thought.delta":
         if (last && last.kind === "thought") last.text += event.text;
         else items.push({ kind: "thought", key: seq, text: event.text });
@@ -303,10 +282,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       case "question.answered": {
         const card = cards.get(event.id);
-        if (card) {
-          card.answers = event.answers;
-          if (event.name !== null) card.answeredBy = event.name;
-        }
+        if (card) card.answers = event.answers;
         break;
       }
       case "item.changed": {
@@ -417,11 +393,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
       if (workspace.note) fromCatervas.note = [fromCatervas.note, workspace.note].filter((each) => each !== "").join("\n\n");
       item.fromCatervas = fromCatervas;
     }
-    // The line naming the writer is for the agent; the chat shows the name beside the message instead.
-    const opening = personOpening(item.text);
-    if (opening) item.text = opening.body;
-    const added = [opening?.note ?? "", workspace.note ?? ""].filter((each) => each !== "").join("\n\n");
-    if (added !== "") item.note = added;
+    if (workspace.note) item.note = workspace.note;
     // New job's message shows the person's words, with the settings written for the agent folded under them.
     const newJob = fromCatervas ? null : readNewJobMessage(item.text);
     if (newJob) {
@@ -474,17 +446,6 @@ function textOf(value: unknown): string | null {
     if (typeof text === "string" && text.trim() !== "") texts.push(text);
   }
   return texts.length > 0 ? texts.join("\n\n") : null;
-}
-
-/** Two letters and a hue that stay the same for an agent, so it is recognisable everywhere. */
-export function seal(name: string, id: string): { letters: string; hue: number } {
-  const words = name.split(/[^a-zA-Z0-9]+/).filter(Boolean);
-  const letters =
-    words.length >= 2 ? `${words[0]![0]}${words[1]![0]}` : (words[0] ?? name).slice(0, 2);
-  let hash = 0;
-  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  // Multiplying by the golden angle spreads similar ids across the colour wheel.
-  return { letters: letters.toUpperCase(), hue: Math.round((hash * 137.508) % 360) };
 }
 
 /** Conversations are listed under these headings, newest first. */

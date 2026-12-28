@@ -1,0 +1,507 @@
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { isCommandText } from "@catervas/core";
+import { buildTranscript, sameItem, type ChatItem } from "../chatLogic";
+import type { SymbolName } from "../phoneSymbols";
+import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, stepWords, withSteps, type Shown, type ToolItem } from "../phoneWords";
+import { Approval, AskCard, Questions } from "./asked";
+import { fits, giveBack, MessageBox, useDraft } from "./composer";
+import { useAway, useDeskOf, useShared } from "./context";
+import { chatKey, useDesk } from "./desk";
+import { Away, AwayNote, Bar, Connection, Problem } from "./frame";
+import { AboutSheet, ChangesSheet, GivenFile, SentFile, StepSheet } from "./look";
+import { useMenu, type MenuItem } from "./menu";
+import { AgentCato, Calm, Copy, Done, Dot, Icon, IconButton, Spinner } from "./parts";
+import { changedNames, clockWords, tookWords, withEnds, type TurnEnd } from "./reading";
+import { open, push, topOf } from "./route";
+import type { BoxFile } from "./sending";
+import { Text } from "./text";
+
+/** From how near to an end of the thread it counts as that end. */
+const AT_END = 80;
+const NEAR_TOP = 600;
+/** The room above a card that the thread goes to. */
+const ASK_ROOM = 12;
+/** How much of a card must show before the person knows that it is there. */
+const ASK_SEEN = 60;
+
+/** The thread that an item belongs to, for the parts of it that open. */
+const Here = createContext({ agentId: "", session: "" });
+
+/** One thread, as it happens. The newest is at the bottom, near the thumb, where the person answers and writes. */
+export function Thread({ agent: agentId, session }: { agent: string; session: string }) {
+  const { desk, computer } = useShared();
+  const key = chatKey(agentId, session);
+  const chat = useDesk(desk, (state) => state.chats[key]);
+  const sent = useDesk(desk, (state) => (state.sending?.key === key ? state.sending : null));
+  const agent = useDesk(desk, (state) => state.agents.find((each) => each.id === agentId));
+  const list = useDesk(desk, (state) => state.threads[agent?.groupId ?? ""]);
+  const loaded = useDesk(desk, (state) => state.loaded);
+  const online = useDesk(desk, (state) => state.link === "online");
+  const older = useDesk(desk, (state) => state.older);
+  const tells = useDesk(desk, (state) => state.can.includes("about"));
+  const [about, setAbout] = useState(false);
+  const away = useAway();
+  const { menu, opened, openMenu } = useMenu();
+  const [text, setText] = useDraft(key);
+  const [sending, setSending] = useState(false);
+  const here = useRef(true);
+  const thread = list?.find((each) => each.agentId === agentId && each.sessionId === session);
+
+  useEffect(() => {
+    here.current = true;
+    void desk.openChat(agentId, session);
+    return () => {
+      here.current = false;
+      desk.closeChat(agentId, session);
+    };
+  }, [desk, agentId, session]);
+  // What is on the screen is no news any more.
+  const newest = thread?.lastActiveAt;
+  useEffect(() => {
+    if (newest === undefined) return;
+    const look = () => document.visibilityState === "visible" && desk.see(session, newest);
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [desk, session, newest]);
+
+  const events = chat?.events;
+  const { items, busy } = useMemo(() => buildTranscript(events ?? [], session), [events, session]);
+  const shown = useMemo(() => withEnds(withSteps(items.filter(visible), askedSteps(events ?? [])), events ?? [], items), [items, events]);
+  const now = items.findLast((item): item is ToolItem => item.kind === "tool" && (item.status === "running" || item.status === "waiting"));
+  const place = useMemo(() => ({ agentId, session }), [agentId, session]);
+  /** The step that an approval is about, whose change the person reads before the answer. */
+  const stepOf = (id: string) => {
+    const asked = events?.findLast(({ event }) => event.type === "permission.request" && event.id === id)?.event;
+    const call = asked?.type === "permission.request" ? asked.toolCallId : undefined;
+    return call === undefined ? null : (items.findLast((item) => item.kind === "tool" && item.id === call)?.key ?? null);
+  };
+  const works = busy || sent !== null;
+  const permissions = agent?.pendingPermissions.filter((each) => each.sessionId === session) ?? [];
+  const questions = agent?.chatQuestions.filter((each) => each.sessionId === session) ?? [];
+  const asks = permissions.length + questions.length;
+  /** The plan that an approval is about, from the thread itself. */
+  const planOf = (id: string) => items.flatMap((item) => (item.kind === "permission" && item.id === id ? [item.detail ?? null] : []))[0] ?? null;
+
+  const { scroller, content, below, toEnd, toAsk } = useReading(key, chat?.events[0]?.seq, [...permissions, ...questions].map((each) => each.id).join(" "), () => desk.earlier(agentId, session));
+
+  const send = async (words: string, withFiles: boolean) => {
+    if (sending) return;
+    if (busy && !agent?.canSteer) return desk.tell(`${agent?.name ?? "The agent"} still works. Send this when it finishes, or stop it first.`);
+    setSending(true);
+    setText("");
+    toEnd();
+    // The words are in the thread at once. When the computer did not take them, they come back to the box.
+    if (!(await desk.send(agentId, session, words, busy, withFiles ? desk.files.take(key) : null))) giveBack(desk, key, words);
+    if (here.current) setSending(false);
+  };
+  const more = (): MenuItem[] => [
+    ...(tells && online ? [{ key: "about", title: "About this thread", detail: "Requests, pull requests and files", mark: <Icon name="info" />, onPress: () => setAbout(true) }] : []),
+    ...(thread && !thread.state.settled && !older && !works && asks === 0 && online ? [{ key: "settle", title: "Settle this thread", mark: <Icon name="ok" />, onPress: () => void desk.settle(agentId, session) }] : []),
+    { key: "all", title: `All threads of ${agent?.name ?? "this agent"}`, mark: <Icon name="list" />, onPress: () => open({ at: "agent", agent: agentId }) },
+  ];
+
+  if (!agent) {
+    return (
+      <>
+        <Bar title="Thread" below={<Connection />} />
+        <div className="d-scroll">
+          <div className="d-column">{away ? <Away /> : loaded ? <Calm title="This thread is not here" words={`It was deleted, or its agent left ${computer}.`} /> : <Spinner />}</div>
+        </div>
+      </>
+    );
+  }
+  return (
+    <>
+      <Bar
+        title={thread?.title?.trim() || (list ? "New thread" : "")}
+        below={
+          <>
+            <AgentCato id={agentId} size={15} />
+            <span>{agent.name}</span>
+            {thread?.state.settled && (
+              <span className="d-is-settled">
+                <Icon name="ok" size={15} />
+                Settled
+              </span>
+            )}
+            {!online && !away && <Dot tone="working" />}
+          </>
+        }
+      >
+        <IconButton icon="edit" size={21} label="New thread" onClick={() => open({ at: "home" })} />
+        <IconButton icon="dots" label="More for this thread" aria-haspopup="menu" aria-expanded={opened} onClick={(event) => openMenu(event.currentTarget, "This thread", more(), { width: 300, end: true })} />
+        {menu}
+        {about && <AboutSheet agentId={agentId} session={session} title={thread?.title?.trim() || "New thread"} onGone={() => setAbout(false)} />}
+      </Bar>
+      <div className="d-notes">
+        <Problem />
+        <AwayNote />
+      </div>
+      <div className="d-thread">
+        <div ref={scroller} className="d-scroll">
+          <div ref={content} className="d-talk" role="log" aria-label="Messages">
+            {chat?.loading && (shown.length === 0 ? sent === null : chat.read || chat.more) && <Spinner />}
+            {chat?.read && shown.length === 0 && !works && asks === 0 && (
+              <div className="d-nothing">
+                <AgentCato id={agentId} size={52} />
+                <p>No messages yet. Write the first one below.</p>
+              </div>
+            )}
+            <Here.Provider value={place}>
+              {shown.map((item) => (
+                <Item key={`${item.kind}${item.key}`} item={item} />
+              ))}
+            </Here.Provider>
+            {sent !== null && <Leaving text={sent.text} files={sent.files} />}
+            {permissions.map((permission) => (
+              <AskCard key={permission.id} label="Approval">
+                <Approval agentId={agentId} permission={permission} plan={planOf(permission.id)} step={stepOf(permission.id)} />
+              </AskCard>
+            ))}
+            {questions.map((each) => (
+              <AskCard key={each.id} label="Question">
+                <Questions agentId={agentId} sessionId={session} id={each.id} questions={each.questions} />
+              </AskCard>
+            ))}
+            {works && asks === 0 && (
+              <p role="status" className="d-works">
+                <Dot tone="working" />
+                <span>{!online ? `Waiting for ${computer}` : `${agent.name} is working`}</span>
+                {online && now && <small>{now.toolKind === "execute" || now.toolKind === "edit" || now.toolKind === "read" ? now.name : stepWords(now)}</small>}
+              </p>
+            )}
+          </div>
+        </div>
+        {below && (
+          <button type="button" className="d-newest" aria-label={below === "ask" ? "Go to what waits on you" : "Go to the newest message"} onClick={() => (below === "ask" ? toAsk() : toEnd())}>
+            <Icon name="down" />
+            {below === "ask" && <span aria-hidden className="d-pink" />}
+          </button>
+        )}
+      </div>
+      {agent.retired === null && (
+        <MessageBox place={key} agent={agent} session={session} label="Message" placeholder={busy && agent.canSteer ? "Add to this work…" : fits(agent.name) ? `Reply to ${agent.name}…` : "Reply…"} text={text} onText={setText} onSend={(words, withFiles) => void send(words, withFiles)} sending={sending} items={items} title={thread?.title?.trim() || undefined} onStop={busy ? () => void desk.stopReply(agentId, session) : undefined} />
+      )}
+    </>
+  );
+}
+
+/**
+ * Where the person reads. At the end, the thread stays at its newest while a reply grows, a card opens or the keyboard
+ * comes. A question that is longer than the screen shows from its beginning. Further up, what is read stays in its
+ * place, also when earlier turns come in above it.
+ */
+function useReading(key: string, first: number | undefined, asks: string, earlier: () => void) {
+  // In the state, because the thread is drawn only after its agent is known.
+  const [field, scroller] = useState<HTMLDivElement | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  /** What the thread holds on to: its end, the beginning of the first card, or the place where the person reads. */
+  const stays = useRef<"end" | "ask" | null>("end");
+  const [below, setBelow] = useState<"ask" | "newest" | null>(null);
+  const ask = useRef(earlier);
+  ask.current = earlier;
+  const before = useRef({ first, height: 0 });
+
+  /** How far the first card stands under the top of what the person sees, or null without a card. */
+  const cardAt = () => {
+    const card = content.current?.querySelector(".d-ask");
+    return card ? card.getBoundingClientRect().top - field!.getBoundingClientRect().top : null;
+  };
+  /** The place where the thread rests: its end, or the beginning of a card that does not fit above the end. */
+  const rest = () => {
+    const end = field!.scrollHeight - field!.clientHeight;
+    const card = cardAt();
+    const top = card === null ? end : Math.min(end, field!.scrollTop + card - ASK_ROOM);
+    stays.current = top < end ? "ask" : "end";
+    return top;
+  };
+  const glide = (top: number) => {
+    if (!field) return;
+    const glides = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // From far up it glides only the last part of the way.
+    if (glides) field.scrollTop = Math.max(field.scrollTop, top - 1.5 * field.clientHeight);
+    field.scrollTo({ top, behavior: glides ? "smooth" : "auto" });
+  };
+  const toEnd = () => {
+    stays.current = "end";
+    if (field) glide(field.scrollHeight - field.clientHeight);
+  };
+  const toAsk = () => field && glide(rest());
+
+  useLayoutEffect(() => {
+    if (!field) return;
+    const grew = field.scrollHeight - before.current.height;
+    if (first !== undefined && before.current.first !== undefined && first < before.current.first && stays.current === null) field.scrollTop += grew;
+    before.current = { first, height: field.scrollHeight };
+  });
+  useLayoutEffect(() => {
+    if (!field) return;
+    const left = topOf(location.hash);
+    if (left === undefined) return void (field.scrollTop = rest());
+    field.scrollTop = left;
+    stays.current = null;
+    // Its turns are not in memory any more, so that place is not there yet.
+    if (field.scrollTop < left - AT_END) field.scrollTop = rest();
+  }, [key, field]);
+  const seen = useRef(asks);
+  useLayoutEffect(() => {
+    const isNew = asks !== "" && !seen.current.includes(asks);
+    seen.current = asks;
+    if (field && isNew && stays.current !== null) field.scrollTop = rest();
+  }, [asks, field]);
+  useEffect(() => {
+    if (!field || !content.current) return;
+    const look = () => {
+      const left = field.scrollHeight - field.scrollTop - field.clientHeight;
+      const card = cardAt();
+      stays.current = left < AT_END ? "end" : card !== null && Math.abs(card - ASK_ROOM) < 4 ? "ask" : null;
+      setBelow(card !== null && card > field.clientHeight - ASK_SEEN ? "ask" : left > 400 && card === null ? "newest" : null);
+      if (field.scrollTop < NEAR_TOP) ask.current();
+    };
+    const sizes = new ResizeObserver(() => {
+      // While the person writes on a card, their words stay in sight (page.ts), and nothing moves under them.
+      if (stays.current && !document.activeElement?.closest(".d-ask")) field.scrollTop = stays.current === "ask" ? rest() : field.scrollHeight;
+      before.current.height = field.scrollHeight;
+      // Turns that do not fill the screen leave nothing to scroll, so the ones before them are read by themselves. A
+      // card that came while the person reads further up is told on the button.
+      look();
+    });
+    sizes.observe(content.current);
+    sizes.observe(field);
+    field.addEventListener("scroll", look, { passive: true });
+    return () => {
+      sizes.disconnect();
+      field.removeEventListener("scroll", look);
+    };
+  }, [key, field]);
+  return { scroller, content, below, toEnd, toAsk };
+}
+
+/** Thoughts stay on the computer's screen, and what waits for an answer has its card at the bottom. */
+function visible(item: ChatItem): boolean {
+  if (item.kind === "thought" || item.kind === "asked-card") return false;
+  if (item.kind === "permission") return item.choice !== undefined && item.options.length > 0;
+  if (item.kind === "questions") return item.answers !== undefined;
+  return true;
+}
+
+const Line = ({ children, icon, bad }: { children: ReactNode; icon?: SymbolName; bad?: boolean }) => (
+  <p className="d-said" data-bad={bad || undefined}>
+    {icon && <Icon name={icon} size={18} />}
+    <span>{children}</span>
+  </p>
+);
+
+/** Something the agent made or changed. An artifact opens here, and a file on the computer. */
+function Made({ title, detail, onPress }: { title: string; detail: string; onPress?: () => void }) {
+  const inside = (
+    <>
+      <Icon name="file" />
+      <span>
+        <strong>{title}</strong>
+        <small>{detail}</small>
+      </span>
+      {onPress && <Icon name="next" size={18} />}
+    </>
+  );
+  return onPress ? (
+    <button type="button" className="d-made" onClick={onPress}>
+      {inside}
+    </button>
+  ) : (
+    <div className="d-made">{inside}</div>
+  );
+}
+
+/**
+ * The steps between two messages as one line, which opens in its place. Each step opens a sheet with what went in and what
+ * came out. A line of one step opens that sheet at once.
+ */
+function StepLine({ tools }: { tools: ToolItem[] }) {
+  const [isOpen, setOpen] = useState(false);
+  const [looks, setLooks] = useState<number | null>(null);
+  const { agentId, session } = useContext(Here);
+  const can = useDesk(useDeskOf(), (state) => state.can.includes("steps"));
+  const tool = tools.find((each) => each.key === looks);
+  const one = can && tools.length === 1;
+  return (
+    <div className="d-steps">
+      <button type="button" aria-expanded={one ? undefined : isOpen} aria-haspopup={one ? "dialog" : undefined} onClick={() => (one ? setLooks(tools[0]!.key) : setOpen(!isOpen))}>
+        <Icon name="list" size={18} />
+        <span>{stepsWords(tools)}</span>
+        <Icon name={one ? "next" : "down"} size={18} />
+      </button>
+      {tool && <StepSheet agentId={agentId} session={session} tool={tool} onGone={() => setLooks(null)} />}
+      {isOpen && (
+        <ul>
+          {tools.map((tool) => {
+            // What ran is told exactly, because "Ran a command" alone says too little to the person who opens it.
+            const exact = tool.toolKind === "execute" || tool.toolKind === "read" || tool.toolKind === "edit";
+            const words = `${exact ? tool.name : stepWords(tool)}${tool.asked === "waits" ? " (waits for your answer)" : tool.asked ? " (not run)" : didNotWork(tool) ? " (did not work)" : ""}`;
+            return (
+              <li key={tool.key} data-exact={exact || undefined} data-bad={didNotWork(tool) || undefined}>
+                {can ? (
+                  <button type="button" aria-haspopup="dialog" onClick={() => setLooks(tool.key)}>
+                    <span>{words}</span>
+                    <Icon name="next" size={16} />
+                  </button>
+                ) : (
+                  <span>{words}</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** From when on the person's own message shows only its beginning. */
+const LONG_LETTERS = 600;
+const LONG_LINES = 12;
+
+/** The person's own message. A command shows as one, in the letters of code. */
+export function Mine({ text }: { text: string }) {
+  const [whole, setWhole] = useState(false);
+  const long = text.length > LONG_LETTERS || text.split("\n").length > LONG_LINES;
+  return (
+    <div className="d-mine" data-command={isCommandText(text) || undefined} data-long={long ? (whole ? "whole" : "start") : undefined}>
+      <span className="sr-only">You: </span>
+      <span>{text}</span>
+      {long && (
+        <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+          {whole ? "Show less" : "Show all"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A message on its way, with the pictures as they were in the box. */
+export function Leaving({ text, files }: { text: string; files: BoxFile[] }) {
+  return (
+    <>
+      {files.length > 0 && (
+        <div className="d-sent-files">
+          {files.map((file) =>
+            file.small ? (
+              <span key={file.key} className="d-thumb">
+                <span>
+                  <img src={file.small} alt={file.name} />
+                </span>
+              </span>
+            ) : (
+              <span key={file.key} className="d-sent-file">
+                <Icon name="file" />
+                <span>
+                  <strong>{file.name}</strong>
+                </span>
+              </span>
+            ),
+          )}
+        </div>
+      )}
+      {text !== "" && <Mine text={text} />}
+    </>
+  );
+}
+
+/**
+ * The end of a turn: its reply to copy, how long it took and when it ended. Above it stands what the turn changed in all,
+ * when that was more than one step, which has its own line.
+ */
+function End({ end }: { end: TurnEnd }) {
+  const [opened, setOpened] = useState(false);
+  const { agentId, session } = useContext(Here);
+  const can = useDesk(useDeskOf(), (state) => state.can.includes("steps"));
+  const names = changedNames(end.changes.map((each) => each.name));
+  return (
+    <div className="d-end">
+      {can && end.changes.length > 1 && (
+        <button type="button" className="d-made" aria-haspopup="dialog" onClick={() => setOpened(true)}>
+          <Icon name="changes" />
+          <span>
+            <strong>{names.length > 1 ? `Changed ${names.length} files` : "Changed 1 file"}</strong>
+            <small>{names.join(", ")}</small>
+          </span>
+          <Icon name="next" size={18} />
+        </button>
+      )}
+      {opened && <ChangesSheet agentId={agentId} session={session} steps={end.changes} onGone={() => setOpened(false)} />}
+      <p>
+        {end.reply !== "" && <Copy text={end.reply} label="Copy the reply" />}
+        <span>{[end.took !== null && end.took >= 1000 ? `Worked ${tookWords(end.took)}` : "", clockWords(end.at, Date.now())].filter(Boolean).join(" · ")}</span>
+      </p>
+    </div>
+  );
+}
+
+const same = (before: Shown | TurnEnd, after: Shown | TurnEnd): boolean =>
+  before.kind === "end" || after.kind === "end" ? before.key === after.key && before.kind === after.kind : before.kind === "steps" ? after.kind === "steps" && before.tools.length === after.tools.length && before.tools.every((tool, at) => sameItem(tool, after.tools[at]!)) : after.kind !== "steps" && sameItem(before, after);
+
+const Item = memo(
+  function Item({ item }: { item: Shown | TurnEnd }) {
+    const desk = useDeskOf();
+    const { agentId, session } = useContext(Here);
+    const older = useDesk(desk, (state) => state.older);
+    switch (item.kind) {
+      case "user":
+        if (item.fromCatervas || item.automatic) return <Line>Catervas sent a message.</Line>;
+        return (
+          <>
+            {item.files && (
+              <div className="d-sent-files">
+                {item.files.map((file, index) => (
+                  <SentFile key={index} agentId={agentId} session={session} seq={item.key} index={index} file={file} />
+                ))}
+              </div>
+            )}
+            {item.text !== "" && <Mine text={item.text} />}
+          </>
+        );
+      case "assistant":
+        return <Text text={item.text} />;
+      case "end":
+        return <End end={item} />;
+      case "steps":
+        return <StepLine tools={item.tools} />;
+      case "permission": {
+        const option = item.options.find((each) => each.id === item.choice);
+        return <Done no={!option || option.kind.startsWith("reject")}>{`${option ? saidWords(option.kind) : "Nobody answered"}: ${item.tool}`}</Done>;
+      }
+      case "questions":
+        return <Done>{answeredWords(item.answers ?? [])}</Done>;
+      case "plan":
+        return (
+          <ul className="d-plan" aria-label="The agent's plan">
+            {item.steps.map((step, index) => (
+              <li key={index} data-now={step.status === "in_progress" || undefined}>
+                <span>{step.status === "done" ? <Icon name="ok" size={18} /> : <Dot tone={step.status === "in_progress" ? "working" : "quiet"} />}</span>
+                {step.text}
+                <span className="sr-only">{step.status === "done" ? ", done" : step.status === "in_progress" ? ", now" : ""}</span>
+              </li>
+            ))}
+          </ul>
+        );
+      case "error":
+        return item.resolved ? null : (
+          <Line icon="alert" bad>
+            {item.message}
+          </Line>
+        );
+      case "notice":
+        return <Line>{item.text}</Line>;
+      case "file":
+        return <GivenFile groupId={item.groupId} fileId={item.fileId} name={item.name} bytes={item.bytes} note={item.note} />;
+      case "item":
+        return <Made title={item.name} detail={item.shown ? "In the workspace" : `${item.made ? "Made" : "Changed"} in the workspace`} {...(!older && { onPress: () => push({ at: "artifact", id: item.itemId }) })} />;
+      case "outside":
+        return <Made title={item.link.title || item.link.url} detail="Changed outside Catervas" />;
+      default:
+        return null;
+    }
+  },
+  (before, after) => same(before.item, after.item),
+);

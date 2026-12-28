@@ -11,13 +11,14 @@ import {
   toBase64url,
   utf8,
   type ComputerMessage,
+  type Hello,
   type KeyPair,
   type LiveMessage,
   type PairAnswer,
 } from "@catervas/remote";
 import type { PairedPhone } from "./phone-book.js";
 import { dashboardBody, dashboardRoute, phoneRoute } from "./phone-routes.js";
-import { phoneAnswer, phoneEvents, phoneLive } from "./phone-views.js";
+import { browserEvents, phoneAnswer, phoneEvents, phoneLive } from "./phone-views.js";
 
 /** The live stream of this computer, as the dashboard hears it. */
 export interface LiveStream {
@@ -31,7 +32,7 @@ export interface SessionHost {
   browser?: boolean;
   canFollow?: (id:string)=>boolean;
   /** The name of this computer, and the version of Catervas on it. */
-  about(): { computer: string; version: string };
+  about(): Hello;
   /** The secret of the QR code on the screen, or null when none is shown or it is too old. */
   pairingSecret(): Uint8Array | null;
   /** Register a phone that proved it scanned the code. */
@@ -77,7 +78,7 @@ export class PhoneSession {
   private stream: LiveStream | null = null;
   private readonly followed = new Set<string>();
   private running = 0;
-  private readonly eventOf = phoneEvents();
+  private readonly eventOf: ReturnType<typeof phoneEvents>;
   private gathered: LiveMessage[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private silence: ReturnType<typeof setTimeout> | null = null;
@@ -90,7 +91,9 @@ export class PhoneSession {
     private readonly out: (frame: Uint8Array) => void,
     /** End the connection at the relay, with a code for the phone. */
     private readonly end: (code: number) => void,
-  ) {}
+  ) {
+    this.eventOf = host.browser ? browserEvents() : phoneEvents();
+  }
 
   receive(frame: Uint8Array): void {
     if (this.ended) return;
@@ -210,8 +213,8 @@ export class PhoneSession {
   /** Live changes are sent a few times a second, not one by one: a reply is written in many small pieces. */
   private hear(message: Record<string, unknown>): void {
     if (message.type === "event" && !this.followed.has(String(message.agentId))) return;
-    if(this.host.browser && !["event","agent","groups","removed","threads","subscribed"].includes(String(message.type)))return;
-    const live = this.host.browser ? phoneLive(message) : phoneLive(message, this.eventOf);
+    if(this.host.browser && !["event","agent","groups","removed","threads","subscribed","itemChanged","jobs"].includes(String(message.type)))return;
+    const live = phoneLive(message, this.eventOf);
     if (!live) return;
     this.gathered.push(live);
     this.timer ??= setTimeout(() => {

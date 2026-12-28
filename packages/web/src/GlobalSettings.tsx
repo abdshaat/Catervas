@@ -87,7 +87,6 @@ export function GlobalSettings({
   alwaysBack?: boolean;
 }) {
   // Kept here, so that moving between sections does not run the check or list the backups again.
-  const { offers } = useCatervas();
   const [check, setCheck] = useState<Loaded<Finding[]> | null>(null);
   const [backups, setBackups] = useState<Loaded<BackupInfo[]> | null>(null);
 
@@ -121,7 +120,7 @@ export function GlobalSettings({
           // On a wide screen the sidebar lists these sections (redesign of 16 December 2026); a phone keeps this row.
           className="flex shrink-0 gap-1 overflow-x-auto px-4 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:hidden"
         >
-          {SECTIONS.filter((each) => each.id !== "loops" || offers.loops).map((each) => (
+          {SECTIONS.map((each) => (
             <button
               key={each.id}
               aria-current={section === each.id ? "true" : undefined}
@@ -133,12 +132,10 @@ export function GlobalSettings({
             </button>
           ))}
           {/* Discord moved here from the sidebar with the new layout of 2026-11-22; it keeps its own page. */}
-          {offers.discord && (
-            <button onClick={() => store.showPage("discord")} className={`${ROW} !w-auto shrink-0 md:!w-full ${rowTone(false)}`}>
-              <MessagesSquare size={15} aria-hidden className="max-sm:hidden" />
-              Discord
-            </button>
-          )}
+          <button onClick={() => store.showPage("discord")} className={`${ROW} !w-auto shrink-0 md:!w-full ${rowTone(false)}`}>
+            <MessagesSquare size={15} aria-hidden className="max-sm:hidden" />
+            Discord
+          </button>
         </nav>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 pb-10 md:px-6 md:pt-6">
@@ -154,7 +151,7 @@ export function GlobalSettings({
               <Accounts agents={agents} groups={groups} github={github} />
             )}
             {section === "usage" && <Usage agents={agents} groups={groups} space={space} />}
-            {section === "loops" && offers.loops && <LoopLimits />}
+            {section === "loops" && <LoopLimits />}
             {section === "backups" && <Backups loaded={backups} onReload={() => void listBackups()} />}
             {section === "check" && <SetupCheck loaded={check} onRun={() => void runCheck()} />}
           </div>
@@ -410,7 +407,6 @@ function Accounts({
   groups: GroupView[];
   github: State["github"];
 }) {
-  const { offers } = useCatervas();
   return (
     <>
       <CatervasAccountSection />
@@ -462,16 +458,14 @@ function Accounts({
         )}
       </Section>
 
-      {offers.ownApps && (
-        <Section
-          title="Your own app"
-          icon={<KeyRound size={15} aria-hidden />}
-          hint="Catervas signs you in to GitHub through catervas.com. Here you can use an app of your own instead."
-          info="Catervas on your own computer carries no app of its own with GitHub. It signs you in through catervas.com, which holds Catervas's app, finishes the sign-in, hands it back to this computer and keeps nothing. If you prefer, register a free app of your own with GitHub here, by numbered steps. Catervas keeps its ID on this computer only and uses it instead."
-        >
-          <OwnAppsList />
-        </Section>
-      )}
+      <Section
+        title="Your own app"
+        icon={<KeyRound size={15} aria-hidden />}
+        hint="Catervas signs you in to GitHub through catervas.com. Here you can use an app of your own instead."
+        info="Catervas on your own computer carries no app of its own with GitHub. It signs you in through catervas.com, which holds Catervas's app, finishes the sign-in, hands it back to this computer and keeps nothing. If you prefer, register a free app of your own with GitHub here, by numbered steps. Catervas keeps its ID on this computer only and uses it instead."
+      >
+        <OwnAppsList />
+      </Section>
     </>
   );
 }

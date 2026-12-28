@@ -6,7 +6,6 @@ import {
   buildTranscript,
   needsSignIn,
   refusedMessage,
-  seal,
 } from "../src/chatLogic.js";
 
 function history(session: string, events: AgentEvent[]): StoredEvent[] {
@@ -121,15 +120,6 @@ describe("building a conversation from events", () => {
       "s1",
     );
     expect(items.map((item) => item.kind)).toEqual(["error", "notice"]);
-  });
-});
-
-describe("an agent's seal", () => {
-  it("changes the initials on a rename and keeps the colour of the agent", () => {
-    const before = seal("billing-backend", "ag_1");
-    expect(before.letters).toBe("BB");
-    expect(seal("solo", "ag_1")).toEqual({ letters: "SO", hue: before.hue });
-    expect(seal("billing-backend", "ag_2").hue).not.toBe(before.hue);
   });
 });
 

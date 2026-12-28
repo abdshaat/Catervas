@@ -1,11 +1,8 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AgentView } from "@catervas/daemon";
-import { conversationNote, jobsHowTheyRun, ownerOnly, startWords, terminalNote } from "../src/agentWords";
+import { conversationNote, jobsHowTheyRun, startWords, terminalNote } from "../src/agentWords";
 import { canWrite, isChanging } from "../src/agentState";
 import { stateOf } from "../src/Home";
-import { MembersView } from "../src/Members";
 import { openQuestion } from "../src/needsYou";
 import { statusOf } from "../src/ui";
 
@@ -27,16 +24,6 @@ describe("what a job needs in order to wake", () => {
   it("says that Catervas must be running at the job's time, in this computer's time zone", () => {
     expect(jobsHowTheyRun("Africa/Cairo")).toContain("Catervas must be running then");
     expect(jobsHowTheyRun("Africa/Cairo")).toContain("this computer's time zone (Africa/Cairo)");
-  });
-});
-
-describe("what only an Owner may do, for a Member", () => {
-  it("tells a Member that only an Owner changes the goal and the board's settings", () => {
-    expect(ownerOnly("goal", "member")).toBe("Only an Owner of this workspace can change the goal.");
-    expect(ownerOnly("board", "member")).toBe("Only an Owner of this workspace can change the board's settings.");
-    expect(ownerOnly("goal", "owner")).toBeNull();
-    expect(ownerOnly("board", undefined)).toBeNull();
-    expect(ownerOnly("board", null)).toBeNull();
   });
 });
 
@@ -85,15 +72,5 @@ describe("opening a question", () => {
     did.length = 0;
     openQuestion("ag_1", null, () => did.push("select"), (agent) => did.push(`open ${agent}`));
     expect(did).toEqual(["open ag_1"]);
-  });
-});
-
-describe("the Members tab", () => {
-  it("gives an Owner the workspace's form, which says that Catervas sends no email", () => {
-    const group = { id: "grp_1", name: "Catervas" } as never;
-    const people = { members: [{ personId: "p1", email: "ada@example.com", name: "Ada", role: "owner", since: 1, lastSeenAt: null, invitedBy: null }], invitations: [], you: { personId: "p1", role: "owner" } } as never;
-    const page = renderToStaticMarkup(createElement(MembersView, { group, people }));
-    expect(page).toContain("Add to Catervas");
-    expect(page).toContain("They join when they first sign in with this email address.");
   });
 });

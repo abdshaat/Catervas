@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ThreadState } from "@catervas/core";
+import { withoutWorkspaceNote, type ThreadState } from "@catervas/core";
 import { startDaemon, type AgentView, type GroupView } from "../src/index.js";
 import { ThreadPullRequests } from "../src/thread-pull-requests.js";
 import type { Store } from "../src/store.js";
-import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { isThreadToolName } from "../src/thread-tools.js";
 import { ownerOf } from "./tool-inventory.js";
 import { Client, tempHome } from "./helpers.js";
@@ -54,15 +54,15 @@ afterAll(async () => {
 
 describe("threads", () => {
   it("offers the thread tools, explains them and lets them ask nobody first", () => {
-    const names = WORKSPACE_TEXT.tools().map((each) => each.name);
+    const names = workspaceTools().map((each) => each.name);
     for (const name of ["add_request", "settle_request", "reopen_request", "close_request", "no_new_request", "read_requests", "link_pull_request"]) {
       expect(names).toContain(name);
       expect(ownerOf(name)).toBe("Threads");
       expect(isThreadToolName(`mcp__catervas-workspace__${name}`)).toBe(true);
     }
     expect(isThreadToolName("mcp__other__add_request")).toBe(false);
-    expect(WORKSPACE_TEXT.instructions()).toMatch(/add_request/);
-    expect(WORKSPACE_TEXT.instructions().length).toBeLessThanOrEqual(4096);
+    expect(workspaceInstructions()).toMatch(/add_request/);
+    expect(workspaceInstructions().length).toBeLessThanOrEqual(4096);
   });
 
   it("keeps a new thread unsettled until a request is recorded", async () => {
@@ -116,6 +116,54 @@ describe("threads", () => {
     expect((await thread(session.id)).state).toEqual({ settled: false, reason: "idle", detail: "A message has no request yet." });
     await tool(session.id, "no_new_request");
     expect((await thread(session.id)).state).toEqual({ settled: true });
+  });
+
+  it("settles after the merge when the agent settles the request again for a later message", async () => {
+    const session = await client.newSession(agent.id);
+    const id = idOf(await tool(session.id, "add_request", { words: "Add a dark mode", code: true }));
+    const url = "https://github.com/catervas/site/pull/31";
+    await tool(session.id, "settle_request", { request: id, review: "unchanged", result: "Built it.", pull_requests: [url] });
+    await client.ask(agent.id, session.id, "You may merge");
+    // GitHub's news of the merge comes before the agent says what came of it.
+    client.daemon.manager.threads.applyPullRequests(agent.id, id, [{ url, repo: "catervas/site", number: 31, state: "merged", title: "Dark mode", checkedAt: 1 }]);
+    expect((await thread(session.id)).state).toMatchObject({ settled: false, reason: "idle" });
+    // The tool is called in the reply to "You may merge", not in a message of its own.
+    client.daemon.manager.threads.settle(agent.id, session.id, id, "Merged it.", [url]);
+    expect((await thread(session.id)).state).toEqual({ settled: true });
+  });
+
+  it("tells the agent in a hidden note that a later message still needs an answer", async () => {
+    const session = await client.newSession(agent.id);
+    // The first message has the whole note, which already says how to record requests.
+    expect(await client.ask(agent.id, session.id, "workspace")).not.toContain("Before you end your reply");
+    const id = idOf(await tool(session.id, "add_request", { words: "Write the pricing page" }));
+    const note = await client.ask(agent.id, session.id, "workspace");
+    expect(note).toContain("Before you end your reply");
+    expect(note).toContain("no_new_request");
+    // The person sees only their own words: the note sits between the marks that every chat takes off.
+    const sent = (await client.events(agent.id)).filter((stored) => stored.sessionId === session.id && stored.event.type === "message.delta" && stored.event.role === "user").at(-1)?.event as { text: string };
+    expect(withoutWorkspaceNote(sent.text).body).toBe("workspace");
+    expect(id).not.toBe("");
+  });
+
+  it("names a message without an answer to an agent that reads its requests", async () => {
+    const session = await client.newSession(agent.id);
+    await tool(session.id, "add_request", { words: "Write the pricing page" });
+    expect(await tool(session.id, "read_requests")).toContain("The person's newest message has no answer yet");
+    expect(await tool(session.id, "no_new_request")).not.toContain("has no answer yet");
+  });
+
+  it("keeps a settled thread settled when the person only sends a command such as /compact", async () => {
+    const session = await client.newSession(agent.id);
+    const id = idOf(await tool(session.id, "add_request", { words: "Answer a question" }));
+    await tool(session.id, "settle_request", { request: id, review: "unchanged", result: "Answered in the chat." });
+    for (const command of ["/compact", "/model opus", "/usage"]) {
+      await client.ask(agent.id, session.id, command);
+      expect((await thread(session.id)).state).toEqual({ settled: true });
+    }
+    // A skill is work that the person asks for.
+    await client.ask(agent.id, session.id, "/code-review high");
+    expect((await thread(session.id)).state).toMatchObject({ settled: false });
   });
 
   it("never settles a code request by a tool: with a pull request it waits for the merge", async () => {

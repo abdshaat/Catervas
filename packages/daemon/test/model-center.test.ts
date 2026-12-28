@@ -10,7 +10,6 @@ import { Client, boot, tempHome } from "./helpers.js";
 
 let home: string;
 let client: Client;
-const ensureHelper = async (catervasHome: string) => path.join(catervasHome, "bridges", "stand-in", "program");
 
 const ask = async (agentId: string, text: string) => client.ask(agentId, (await client.newSession(agentId)).id, text);
 // Each agent has a Model center of its own (owner, 20 December 2026), so every call names the agent.
@@ -24,7 +23,7 @@ const wake = (agent: AgentView) => client.call<AgentView>("POST", `/api/agents/$
 
 beforeAll(async () => {
   home = tempHome();
-  client = await boot(home, undefined, { ensureHelper });
+  client = await boot(home);
 });
 
 afterAll(async () => {
@@ -134,7 +133,7 @@ describe("the Model center of an agent", () => {
     expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-[0-9a-f]+$/);
     const openaiSource = (await center(agent.id)).sources.find((each) => each.kind === "openai")!.id;
     expect(await ask(agent.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${agent.id}/model/openai/${openaiSource}`);
-    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("openai");
+    expect(await ask(agent.id, "service")).toBe("openai");
     expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("(unset)");
     const view = await center(agent.id);
     expect(view.agent).toMatchObject({ id: agent.id, name: agent.name, sourceId: view.order[0], why: null });
@@ -156,7 +155,7 @@ describe("the Model center of an agent", () => {
     }
     expect(await ask(first.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${first.id}/model/openai/${mine.id}`);
     expect(await ask(second.id, "env FAKE_OPENAI_HOST")).toBe(`${client.daemon.url}/agent/${second.id}/model/openai/${theirs.id}`);
-    // The second agent's xAI key is not at hand for the first, not even to pick up an old conversation.
+    // The second agent's xAI key is not at hand for the first.
     expect(await ask(first.id, "env FAKE_XAI_KEY")).toBe("(unset)");
     expect((await center(first.id)).agent.sourceId).toBe(mine.id);
     expect((await center(second.id)).agent.sourceId).toBe(theirs.id);
@@ -200,7 +199,7 @@ describe("the Model center of an agent", () => {
       .join("");
     expect(said).toContain("Main key reached its limit");
     expect(said).toContain("Fallback key");
-    // The message sent again was answered in the same conversation, which was picked up and moved to the new service.
+    // The message sent again was answered in the same conversation, which was picked up on the new key.
     expect(said).not.toContain("could not be picked up");
     // The person's own message went again, not the general note that the agent was restarted.
     const sent = events
@@ -210,7 +209,7 @@ describe("the Model center of an agent", () => {
     // The first carries Catervas's note about the thread, as every first message in a workspace does since threads.
     expect(sent).toEqual(["limited-if FAKE_ANTHROPIC_KEY", "limited-if FAKE_ANTHROPIC_KEY"]);
     expect(await client.ask(agent.id, session.id, "service")).toBe("xai");
-    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("xai");
+    expect(await ask(agent.id, "service")).toBe("xai");
     const view = await center(agent.id);
     const main = view.sources.find((source) => source.label === "Main key")!;
     expect(main.limitedUntil).toBeGreaterThan(Date.now());
@@ -218,7 +217,7 @@ describe("the Model center of an agent", () => {
     // "Try now" puts it back, and the next start uses it again.
     await client.call("PATCH", `/api/agents/${agent.id}/model-center/sources/${main.id}`, { tryAgain: true });
     await client.call<AgentView>("POST", `/api/agents/${agent.id}/restart`);
-    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("anthropic");
+    expect(await ask(agent.id, "service")).toBe("anthropic");
   });
 
   it("stops at a limit when the workspace says so, and says why in the conversation", async () => {
@@ -230,9 +229,7 @@ describe("the Model center of an agent", () => {
     await wake(agent);
     const said = await ask(agent.id, "limited-if FAKE_ANTHROPIC_KEY");
     expect(said).toContain("set to stop");
-    // Set to stop, the program keeps its own wait at a limit.
-    expect(await ask(agent.id, "env FAKE_SKIP_WAIT")).toBe("(unset)");
-    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("anthropic");
+    expect(await ask(agent.id, "service")).toBe("anthropic");
   });
 
   // The owner's fault of 19 December 2026: after a Claude limit reset, agents answered "Authentication required".
@@ -283,7 +280,7 @@ describe("the Model center of an agent", () => {
     expect(said).toContain("Subscription reached its limit");
     expect(said).toContain("moves to Fallback key");
     await running(agent.id);
-    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("xai");
+    expect(await ask(agent.id, "service")).toBe("xai");
     // The rest ends five minutes after that reset.
     const rested = (await center(agent.id)).sources.find((each) => each.label === "Subscription")!;
     expect(rested.limitedUntil).toBe(resets + 5 * 60 * 1000);
@@ -363,162 +360,53 @@ describe("the Model center of an agent", () => {
     expect(answers).toEqual(["anthropic", "anthropic"]);
   });
 
-  it("lists every model of every key the agent can use under the chat box, and starts on the one chosen", async () => {
-    const group = await newGroup("Picks");
-    const agent = await idle(group);
-    await addKey(agent.id, "sk-ant-api03-picks-anthropic-ANTH", undefined, "Claude key");
-    await addKey(agent.id, "sk-proj-picks-openai-OPEN", undefined, "OpenAI key");
+  it("gives a running agent the key in use alone, so that Claude Code never bills an Anthropic key for a subscription", async () => {
+    const agent = await idle(await newGroup("One key"));
+    await addKey(agent.id, "sk-ant-oat01-one-claude-plan-PLAN", undefined, "Claude plan");
+    await addKey(agent.id, "sk-ant-api03-one-anthropic-ANTH", undefined, "Anthropic key");
+    await addKey(agent.id, "sk-proj-one-openai-OPEN", undefined, "OpenAI key");
     await wake(agent);
-    await ask(agent.id, "env FAKE_SERVICE");
-    let view = await client.call<AgentView>("GET", `/api/agents/${agent.id}`);
-    const { order } = await center(agent.id);
-    // No Google key yet, so no Gemini model; each entry names its key.
-    expect(view.modelPicks?.choices.map((each) => [each.name, each.description])).toEqual([
-      ["Fake Claude Large", "Claude key"],
-      ["Fake Claude Small", "Claude key"],
-      ["Fake GPT", "OpenAI key"],
-    ]);
-    expect(view.modelPicks?.value).toBe(`${order[0]} fake-claude-large`);
-    expect(await ask(agent.id, "env FAKE_MODEL")).toBe("fake-claude-large");
-    // With a next key to move to, the program is told to report a limit at once instead of waiting it out.
-    expect(await ask(agent.id, "env FAKE_SKIP_WAIT")).toBe("1");
-    // The harness's own model choice gives way to the Model center's list.
-    expect(view.options.some((option) => option.category === "model")).toBe(false);
-
-    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/model-pick`, { value: `${order[1]} fake-gpt` });
-    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("openai");
-    expect(await ask(agent.id, "env FAKE_MODEL")).toBe("fake-gpt");
-    view = await client.call<AgentView>("GET", `/api/agents/${agent.id}`);
-    expect(view.modelPicks?.value).toBe(`${order[1]} fake-gpt`);
-
-    // A Google key adds its models to the list.
-    await addKey(agent.id, "AIzaPicksGoogleKeyGOOG", undefined, "Gemini key");
-    view = await client.call<AgentView>("GET", `/api/agents/${agent.id}`);
-    expect(view.modelPicks?.choices.map((each) => each.name)).toContain("Fake Gemini");
-
-    await expect(client.call("PUT", `/api/agents/${agent.id}/model-pick`, { value: `${order[1]} fake-claude-large` })).rejects.toMatchObject({ status: 400 });
-
-    // On a Claude subscription, the Anthropic key is not at hand, so that Claude Code does not bill it instead.
-    const plan = (await addKey(agent.id, "sk-ant-oat01-picks-claude-plan-PLAN", undefined, "Claude plan")).sources.find((each) => each.label === "Claude plan")!;
-    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/model-pick`, { value: `${plan.id} fake-claude-plan` });
-    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("claude");
+    expect(await ask(agent.id, "service")).toBe("claude");
     expect(await ask(agent.id, "env FAKE_LONG_SIGN_IN")).toMatch(/^sk-ant-oat01-catervas-standin-/);
     expect(await ask(agent.id, "env FAKE_ANTHROPIC_KEY")).toBe("(unset)");
-    // Any other kind's key is at hand, for picking up conversations that began on it.
-    expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-/);
+    expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toBe("(unset)");
   });
 
-  it("runs another model of the same key in one thread alone, with no restart, and keeps it after one", async () => {
-    const group = await newGroup("Thread models");
-    const agent = await idle(group);
-    await addKey(agent.id, "sk-ant-api03-thread-models-ANTH", undefined, "Claude key");
-    await addKey(agent.id, "sk-proj-thread-models-openai-OPEN", undefined, "OpenAI key");
-    const { order } = await center(agent.id);
+  it("keeps the model of each thread over a restart and a move to the next key", async () => {
+    const agent = await idle(await newGroup("Thread models"));
+    await addKey(agent.id, "sk-ant-api03-thread-models-ANTH", undefined, "Main key");
+    await addKey(agent.id, "xai-thread-models-NEXT", undefined, "Fallback key");
     await wake(agent);
     const first = await client.newSession(agent.id);
     const second = await client.newSession(agent.id);
-    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-large");
-
-    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/sessions/${first.id}/model-pick`, { value: `${order[0]} fake-claude-small` });
-    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-small");
-    expect(await client.ask(agent.id, second.id, "model")).toBe("fake-claude-large");
-    const threads = await client.call<SessionView[]>("GET", `/api/agents/${agent.id}/sessions`);
-    // No restart: both threads are still open in the same run of the agent.
-    expect(threads.filter((each) => each.id === first.id || each.id === second.id).map((each) => each.live)).toEqual([true, true]);
-    expect(threads.find((each) => each.id === first.id)?.choices?.["catervas.model"]).toBe(`${order[0]} fake-claude-small`);
-    expect(threads.find((each) => each.id === second.id)?.choices?.["catervas.model"]).toBe(`${order[0]} fake-claude-large`);
-    // The agent's own entry, for new threads, stays as it was.
-    expect((await client.call<AgentView>("GET", `/api/agents/${agent.id}`)).modelPicks?.value).toBe(`${order[0]} fake-claude-large`);
-
+    const option = `/api/agents/${agent.id}/sessions/${first.id}/options/model`;
+    expect((await client.call<SessionView>("PUT", option, { value: "large" })).choices).toMatchObject({ model: "large" });
+    const models = async () => [await client.ask(agent.id, first.id, "model"), await client.ask(agent.id, second.id, "model")];
+    expect(await models()).toEqual(["large", "small"]);
     await client.call("POST", `/api/agents/${agent.id}/restart`);
-    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-small");
-    expect(await client.ask(agent.id, second.id, "model")).toBe("fake-claude-large");
-
-    // Another key moves the whole agent, as before; the thread keeps the entry it chose.
-    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/sessions/${second.id}/model-pick`, { value: `${order[1]} fake-gpt` });
-    expect(await client.ask(agent.id, second.id, "service")).toBe("openai");
-    expect(await client.ask(agent.id, second.id, "model")).toBe("fake-gpt");
-    // The first thread chose a model of the other key, so it runs on the key in use now and its first model.
-    expect(await client.ask(agent.id, first.id, "service")).toBe("openai");
-    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-gpt");
-    // Back on the first key, the first thread runs on the model it chose there, not on that key's first model.
-    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/sessions/${second.id}/model-pick`, { value: `${order[0]} fake-claude-large` });
-    expect(await client.ask(agent.id, second.id, "model")).toBe("fake-claude-large");
-    expect(await client.ask(agent.id, first.id, "service")).toBe("anthropic");
-    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-small");
+    expect(await models()).toEqual(["large", "small"]);
+    const before = (await client.events(agent.id)).length;
+    await client.prompt(agent.id, first.id, "limited-if FAKE_ANTHROPIC_KEY");
+    await client.waitForEvents(agent.id, (all) => all.slice(before).filter((each: StoredEvent) => each.sessionId === first.id && each.event.type === "turn.end").length >= 2, 30_000);
+    expect(await client.ask(agent.id, first.id, "service")).toBe("xai");
+    expect(await models()).toEqual(["large", "small"]);
   });
 
-  it.each([["the dashboard", "model-pick", {}], ["a phone", "choice", { what: "model" }]])("keeps a model that %s chose for one thread of a stopped agent with that thread alone", async (_, route, extra) => {
+  it.each([["the dashboard", "options/model", {}], ["a phone", "choice", { what: "model" }]])("keeps a model that %s chose for one thread of a stopped agent with that thread alone", async (_, route, extra) => {
     const agent = await idle(await newGroup("Stopped choice"));
     await addKey(agent.id, "sk-ant-api03-stopped-choice-STOP", undefined, "Claude key");
-    const { order } = await center(agent.id);
     await wake(agent);
     const first = await client.newSession(agent.id);
     const second = await client.newSession(agent.id);
-    for (const each of [first, second]) expect(await client.ask(agent.id, each.id, "model")).toBe("fake-claude-large");
+    for (const each of [first, second]) expect(await client.ask(agent.id, each.id, "model")).toBe("small");
     await client.call("POST", `/api/agents/${agent.id}/stop`);
 
-    await client.call("PUT", `/api/agents/${agent.id}/sessions/${first.id}/${route}`, { ...extra, value: `${order[0]} fake-claude-small` });
-    const view = await client.call<AgentView>("GET", `/api/agents/${agent.id}`);
-    expect(view.state).toBe("stopped");
-    expect(view.modelPicks?.value).toBe(`${order[0]} fake-claude-large`);
+    await client.call("PUT", `/api/agents/${agent.id}/sessions/${first.id}/${route}`, { ...extra, value: "large" });
+    expect((await client.call<AgentView>("GET", `/api/agents/${agent.id}`)).state).toBe("stopped");
     await wake(agent);
-    expect(await client.ask(agent.id, first.id, "model")).toBe("fake-claude-small");
-    expect(await client.ask(agent.id, second.id, "model")).toBe("fake-claude-large");
-    expect(await ask(agent.id, "model")).toBe("fake-claude-large");
-  });
-
-  it("lets a phone choose for one thread of a running agent, and never start the whole agent again", async () => {
-    const agent = await idle(await newGroup("Phone choice"));
-    await addKey(agent.id, "sk-ant-api03-phone-choice-PHON", undefined, "Claude key");
-    await addKey(agent.id, "sk-proj-phone-choice-openai-PHOP", undefined, "OpenAI key");
-    const { order } = await center(agent.id);
-    await wake(agent);
-    const own = await client.newSession(agent.id);
-    const choice = `/api/agents/${agent.id}/sessions/${own.id}/choice`;
-    await client.call("PUT", choice, { what: "model", value: `${order[0]} fake-claude-small` });
-    expect(await client.ask(agent.id, own.id, "model")).toBe("fake-claude-small");
-    expect((await client.call<AgentView>("GET", `/api/agents/${agent.id}`)).modelPicks?.value).toBe(`${order[0]} fake-claude-large`);
-    // Another key would move the whole agent.
-    await expect(client.call("PUT", choice, { what: "model", value: `${order[1]} fake-gpt` })).rejects.toMatchObject({ status: 400 });
-
-    // An agent that runs on its program's own sign-in uses a key only after a new start, which is for the computer.
-    const bare = await idle(await newGroup("Phone choice without a key"));
-    await wake(bare);
-    const open = await client.newSession(bare.id);
-    await addKey(bare.id, "sk-ant-api03-phone-choice-later-LATE");
-    const later = await center(bare.id);
-    await expect(client.call("PUT", `/api/agents/${bare.id}/sessions/${open.id}/choice`, { what: "model", value: `${later.order[0]} fake-claude-small` })).rejects.toMatchObject({ status: 409 });
-    const threads = await client.call<SessionView[]>("GET", `/api/agents/${bare.id}/sessions`);
-    expect(threads.find((each) => each.id === open.id)?.live).toBe(true);
-  });
-
-  it("moves from the model chosen in the chat to the next key in the order at its limit, on that key's first model", async () => {
-    const group = await newGroup("Picked fallback");
-    const agent = await idle(group);
-    await addKey(agent.id, "xai-first-in-order-FRST", undefined, "First key");
-    await addKey(agent.id, "sk-ant-api03-picked-anthropic-PICK", undefined, "Chosen key");
-    await addKey(agent.id, "sk-proj-after-openai-AFTR", undefined, "After key");
-    const { order } = await center(agent.id);
-    await wake(agent);
-    await client.call<AgentView>("PUT", `/api/agents/${agent.id}/model-pick`, { value: `${order[1]} fake-claude-small` });
-    expect(await ask(agent.id, "env FAKE_MODEL")).toBe("fake-claude-small");
-    const session = await client.newSession(agent.id);
-    const before = (await client.events(agent.id)).length;
-    await client.prompt(agent.id, session.id, "limited-if FAKE_ANTHROPIC_KEY");
-    const events = await client.waitForEvents(agent.id, (all) => all.slice(before).filter((each: StoredEvent) => each.sessionId === session.id && each.event.type === "turn.end").length >= 2, 30_000);
-    const said = events
-      .slice(before)
-      .filter((each: StoredEvent) => each.sessionId === session.id && each.event.type === "message.delta" && each.event.role === "assistant")
-      .map((each: StoredEvent) => (each.event.type === "message.delta" ? each.event.text : ""))
-      .join("");
-    expect(said).toContain("Chosen key reached its limit");
-    expect(await client.ask(agent.id, session.id, "service")).toBe("xai");
-    // The order decides at a limit: number 1, an xAI key, which has no model list of its own in the stand-in.
-    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("xai");
-    expect(await ask(agent.id, "env FAKE_MODEL")).toBe("(unset)");
-    const view = await client.call<AgentView>("GET", `/api/agents/${agent.id}`);
-    expect(view.modelPicks?.choices.find((each) => each.value === `${order[1]} fake-claude-small`)?.description).toContain("at its limit");
+    expect(await client.ask(agent.id, first.id, "model")).toBe("large");
+    expect(await client.ask(agent.id, second.id, "model")).toBe("small");
+    expect(await ask(agent.id, "model")).toBe("small");
   });
 
   it("sends model calls through Catervas, which puts the real key on them, and refuses a wrong stand-in", async () => {
@@ -538,10 +426,12 @@ describe("the Model center of an agent", () => {
     process.env.CATERVAS_MODEL_UPSTREAM = `http://127.0.0.1:${(maker.address() as AddressInfo).port}`;
     try {
       const group = await newGroup("Proxy");
-    const agent = await idle(group);
+      const agent = await idle(group);
+      const onOpenai = await idle(group);
       await addKey(agent.id, "sk-ant-api03-real-anthropic-key-REAL", undefined, "Real key");
-      await addKey(agent.id, "sk-proj-real-openai-key-OPNR", undefined, "OpenAI key");
+      await addKey(onOpenai.id, "sk-proj-real-openai-key-OPNR", undefined, "OpenAI key");
       await wake(agent);
+      await wake(onOpenai);
       const standIn = await ask(agent.id, "env FAKE_ANTHROPIC_KEY");
       const address = await ask(agent.id, "env FAKE_ANTHROPIC_HOST");
       expect(standIn).not.toContain("REAL");
@@ -556,8 +446,8 @@ describe("the Model center of an agent", () => {
       expect(seen.at(-1)).toMatchObject({ url: "/v1/messages?beta=true", key: "sk-ant-api03-real-anthropic-key-REAL", body: JSON.stringify({ model: "m", stream: true }) });
 
       // The OpenAI key goes as a bearer token, to the path under the maker's own /v1.
-      const openai = await ask(agent.id, "env FAKE_OPENAI_KEY");
-      const viaOpenai = await fetch(`${await ask(agent.id, "env FAKE_OPENAI_HOST")}/responses`, { method: "POST", headers: { authorization: `Bearer ${openai}` }, body: "{}" });
+      const openai = await ask(onOpenai.id, "env FAKE_OPENAI_KEY");
+      const viaOpenai = await fetch(`${await ask(onOpenai.id, "env FAKE_OPENAI_HOST")}/responses`, { method: "POST", headers: { authorization: `Bearer ${openai}` }, body: "{}" });
       expect(viaOpenai.status).toBe(200);
       expect(seen.at(-1)).toMatchObject({ url: "/v1/responses", auth: "Bearer sk-proj-real-openai-key-OPNR" });
 

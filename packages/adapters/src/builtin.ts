@@ -2,11 +2,6 @@ import { manifestAdapter, type HarnessManifestInput } from "./manifest.js";
 import type { HarnessAdapter } from "./types.js";
 import { PR_SIGNATURE } from "@catervas/core";
 
-/**
- * The harnesses Catervas knows out of the box. Each entry moves the harness's
- * config and state into the agent's own profile through the variable the
- * harness itself documents for that purpose.
- */
 /** Claude Code's effort levels, as its settings file and its "effort" option name them. */
 const CLAUDE_EFFORT = [
   { value: "low", label: "Low" },
@@ -15,8 +10,13 @@ const CLAUDE_EFFORT = [
   { value: "xhigh", label: "Extra high" },
 ];
 
+/**
+ * The harnesses Catervas knows out of the box. Each entry moves the harness's
+ * config and state into the agent's own profile through the variable the
+ * harness itself documents for that purpose.
+ */
 // Claude Code comes first: the first installed program in this list is the one a new workspace's agent runs on when
-// the person has no agent yet (owner, 21 December 2026: Catervas supports Claude Code and Codex were the first two programs).
+// the person has no agent yet (owner, 21 December 2026).
 const MANIFESTS: HarnessManifestInput[] = [
   {
     id: "claude-code",
@@ -125,17 +125,13 @@ const MANIFESTS: HarnessManifestInput[] = [
       },
     ],
     claudeAccount: true,
-    keyEnv: "ANTHROPIC_API_KEY",
-    // What "claude setup-token" prints is a long-lived sign-in, which goes in a variable of its own.
-    keyEnvFor: [{ prefix: "sk-ant-oat", env: "CLAUDE_CODE_OAUTH_TOKEN" }],
-    // From a workspace's Model center, Claude Code takes an Anthropic key or a Claude subscription token.
+    // From its agent's Model center, Claude Code takes an Anthropic key or a Claude subscription token, which "claude
+    // setup-token" prints and which goes in a variable of its own.
     // Through Catervas: Claude Code calls ANTHROPIC_BASE_URL with the key or the subscription token.
     modelKinds: {
       anthropic: { env: "ANTHROPIC_API_KEY", proxy: { hostEnv: "ANTHROPIC_BASE_URL", upstream: "https://api.anthropic.com", auth: "x-api-key", keyStart: "sk-ant-api03-" } },
       claude: { env: "CLAUDE_CODE_OAUTH_TOKEN", proxy: { hostEnv: "ANTHROPIC_BASE_URL", upstream: "https://api.anthropic.com", auth: "bearer", keyStart: "sk-ant-oat01-" } },
     },
-    keyHelp:
-      "To use your Claude subscription: open this agent’s Terminal tab, type claude setup-token and press Enter, sign in on the page it opens, then copy the long code it prints and paste it here. To pay as you go instead, paste an API key from the Anthropic Console.",
     // Claude Code can decide by itself what is safe to do. In its "default" mode it asks.
     // Its modes, as claude-agent-acp 0.116.0 reports them: Manual ("default"),
     // Accept edits, Plan, Auto (Claude decides what to ask) and Bypass permissions,
@@ -195,13 +191,11 @@ const MANIFESTS: HarnessManifestInput[] = [
     ],
     modelKinds: { chatgpt: { signIn: "codex-device" } },
     chatgptAccount: { program: "CODEX_PATH" },
-    keyEnv: "CODEX_API_KEY",
     // Codex starts in a mode that only asks about actions it judges unsafe. In
     // "read-only" it needs approval before it changes a file or uses the network.
     // Its modes, as codex-acp 2.6.0 reports them: Read-only, Workspace access,
     // Auto review ("agent") and Full access, which never asks.
     askMode: { option: "mode", value: "read-only", neverAsks: ["agent-full-access"] },
-    keyHelp: "Paste an API key from the OpenAI platform.",
     docker: {
       install: ["npm install -g @openai/codex@{{version}}"],
       bin: "/usr/local/bin/codex",

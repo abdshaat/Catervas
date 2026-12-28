@@ -3,24 +3,21 @@ import type { ApprovalPolicy, SignInMethod } from "./agent.js";
 
 /**
  * Messages between the daemon and an agent's runner, one JSON object per line
- * over a Unix socket or a network port, or one in each message over a
- * WebSocket. The version lets a newer daemon talk to an older runner
- * that is still in the middle of a task.
+ * over a Unix socket or a network port. The version lets a newer daemon talk
+ * to an older runner that is still in the middle of a task.
  */
 export const RUNNER_PROTOCOL_VERSION = 1;
 
 /**
  * Where an agent's runner can be reached. A local agent uses a Unix socket. An
  * agent in a container uses a network port published to this machine only.
- * Whoever connects must present a secret first. A WebSocket is
- * guarded by a secret in the same way; it is for a host that can reach a
- * container only over the web. A Unix socket without a secret is one of a
- * runner that started before sockets asked for it, and still runs.
+ * Whoever connects must present a secret first. A Unix socket without a
+ * secret is one of a runner that started before sockets asked for it, and
+ * still runs.
  */
 export type RunnerAddress =
   | { kind: "unix"; path: string; token?: string }
-  | { kind: "tcp"; host: string; port: number; token: string }
-  | { kind: "ws"; host: string; port: number; token: string };
+  | { kind: "tcp"; host: string; port: number; token: string };
 
 /** An MCP server in the form ACP passes to a harness when a conversation opens. */
 export type McpServerSpec =
@@ -75,7 +72,7 @@ export type RunnerRequest =
       /**
        * Pick up a conversation the harness holds from before it was restarted.
        */
-      params: { sessionId: string; cwd?: string; settings?: Record<string, string>; conversation?: string; /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */ force?: string[]; /** Whether an event `title.update` with `own` was saved for it. */ titled?: boolean };
+      params: { sessionId: string; cwd?: string; settings?: Record<string, string>; conversation?: string; /** Whether an event `title.update` with `own` was saved for it. */ titled?: boolean };
     }
   | { method: "session.prompt"; params: { sessionId: string; text: string; automatic?: AutomaticMessage } }
   /**
@@ -94,11 +91,7 @@ export type RunnerRequest =
   | { method: "session.cancel"; params: { sessionId: string } }
   | { method: "session.setOption"; params: { sessionId: string; configId: string; value: string } }
   | { method: "permission.resolve"; params: { id: string; optionId: string | null } }
-  | {
-      method: "harness.signIn";
-      /** With `request`, the harness is sent that request instead of ACP's authenticate (see HarnessAdapter.signIns). */
-      params: { methodId: string; request?: { method: string; params: Record<string, unknown> } };
-    }
+  | { method: "harness.signIn"; params: { methodId: string } }
   | { method: "status"; params: Record<string, never> }
   | { method: "shutdown"; params: Record<string, never> };
 
@@ -110,10 +103,6 @@ export type DaemonFrame =
 
 export interface RunnerStatus {
   ready: boolean;
-  harnessPid: number | null;
-  lastSeq: number;
-  busySessions: string[];
-  pendingPermissions: string[];
   /** The ways the harness offers to sign in. */
   signInMethods: SignInMethod[];
   /** Whether the harness can pick up a conversation from before it was restarted. */
@@ -135,9 +124,6 @@ export type RunnerFrame =
       t: "hello";
       protocol: number;
       agentId: string;
-      runnerPid: number;
-      harnessPid: number | null;
-      lastSeq: number;
     }
   | ({ t: "event" } & StoredEvent)
   | { t: "res"; id: number; ok: true; result: unknown }

@@ -303,15 +303,13 @@ export class ModelCenter {
   }
 
   /**
-   * The source an agent uses: the first in the order that its harness can take and that is not resting at its limit,
-   * after the one given in `after` when there is one. The one given in `prefer`, which a person chose in the chat,
-   * comes first while it is ready. With `orResting`, the source whose rest ends first when every one rests. Null
+   * The source an agent uses: the first in the order that its harness can take and that is not resting at its limit.
+   * The one given in `prefer`, which a person chose in the chat, comes first while it is ready. With `orResting`, the source whose rest ends first when every one rests. Null
    * when there is none.
    */
   pick(
     centerId: string,
     kinds: ReadonlySet<ModelSourceKind>,
-    after?: string,
     prefer?: string,
     orResting = false,
   ): { source: ModelSource; secret: string } | null {
@@ -319,7 +317,7 @@ export class ModelCenter {
     const now = this.now();
     const skip = new Set<string>();
     for (;;) {
-      const source = pickModelSource(saved, kinds, now, { ...(after !== undefined && { after }), ...(prefer !== undefined && { prefer }), skip, orResting });
+      const source = pickModelSource(saved, kinds, now, { ...(prefer !== undefined && { prefer }), skip, orResting });
       if (!source) return null;
       const secret = this.vault.get(modelSecretKey(centerId, source.id));
       if (secret !== undefined) return { source, secret };

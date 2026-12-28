@@ -158,6 +158,10 @@ export function copyBeforeUpdate(home: string): boolean {
 export function confirmUpdate(home: string, version: string): void {
   const state = read(home);
   if (state.version !== version || state.waiting) write(home, { version });
+  // The copy of the saved keys goes, because it would keep each key and sign-in that the person deletes from now on.
+  // The copy of the database stays until the person deletes it in Settings, Storage.
+  const keys = `${path.join(home, "vault.enc")}${COPY}`;
+  for (const copy of [keys, `${keys}-first`]) fs.rmSync(copy, { force: true });
 }
 
 /** The version that worked last on this data, or null when it left no name. */

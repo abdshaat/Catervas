@@ -75,6 +75,33 @@ const OWN_TOOL_WORDS: Record<string, string> = {
   read_board_card: "Read a card",
   change_board_card: "Changed a card",
   draw_diagram: "Drew on a whiteboard",
+  add_request: "Recorded your request",
+  settle_request: "Settled your request",
+  close_request: "Closed a request",
+  reopen_request: "Opened a request again",
+  link_pull_request: "Linked a pull request to your request",
+  read_requests: "Read the requests of the thread",
+  review_request: "Looked for new facts to keep",
+  no_new_request: "Went on with the open request",
+  create_guide: "Wrote a guide",
+  list_guides: "Looked through the guides",
+  move_guide: "Moved a guide",
+  add_knowledge: "Kept a fact for later",
+  propose_context_change: "Proposed a change of a guide",
+  read_workspace_overview: "Looked at the workspace",
+  read_goal: "Read the goal of the workspace",
+  report_goal: "Said how the goal stands",
+  hand_to_agent: "Gave work to another agent",
+  create_job: "Made a job",
+  update_job: "Changed a job",
+  read_job: "Read a job",
+  list_jobs: "Looked through the jobs",
+  delete_job: "Asked to delete a job",
+  search_pages: "Searched the workspace",
+  read_design_system: "Read a design system",
+  write_design_system: "Changed a design system",
+  comment_on_design_system: "Commented on a design system",
+  list_page_versions: "Looked at the versions of a page",
   finish_step: "Finished a step of the job",
 };
 
@@ -237,7 +264,7 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
   }
   if (userText.trim() !== "") task = readAttachmentNote(userText).body.split("\n")[0]!.trim().slice(0, 120) || null;
   const start = reply[0]?.ts ?? 0;
-  const tools = new Map<string, { name: string; kind: string; status: string; at: number; order: number; changes?: FileChange[] }>();
+  const tools = new Map<string, { name: string; kind: string; status: string; at: number; changes?: FileChange[] }>();
   let busy = false;
   let cost = 0;
   for (const { event, ts } of reply) {
@@ -245,7 +272,7 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
     else if (event.type === "turn.end") busy = false;
     else if (event.type === "usage" && event.costUsd !== undefined) cost += event.costUsd;
     // A subagent's own steps are in its thread beside the chat; its Agent call is the main agent's step.
-    else if (event.type === "tool.call" && event.parent === undefined) tools.set(event.id, { name: event.name, kind: event.kind, status: "running", at: ts, order: tools.size });
+    else if (event.type === "tool.call" && event.parent === undefined) tools.set(event.id, { name: event.name, kind: event.kind, status: "running", at: ts });
     else if (event.type === "tool.update") {
       const tool = tools.get(event.id);
       if (!tool) continue;

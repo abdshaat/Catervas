@@ -293,16 +293,9 @@ export class AcpConnection implements HarnessConnection {
     return this.methods;
   }
 
-  async signIn(methodId: string, request?: { method: string; params: Record<string, unknown> }): Promise<void> {
+  async signIn(methodId: string): Promise<void> {
     if (this.harnessId === "gemini") throw new Error("Use the Gemini API key in the Model center.");
-    if (!request) {
-      await this.request("authenticate", { methodId });
-      return;
-    }
-    // A harness's own sign-in request, which answers when the sign-in has ended. When the answer says that the
-    // service is not set up, the sign-in failed.
-    const answer = await this.request(request.method, request.params);
-    if (answer?.status?.isConfigured === false) throw new Error("The sign-in did not finish.");
+    await this.request("authenticate", { methodId });
   }
 
   canResume(): boolean {
@@ -410,7 +403,6 @@ export class AcpConnection implements HarnessConnection {
     cwd: string,
     settings: Record<string, string>,
     conversation?: string,
-    force: readonly string[] = [],
     titled = false,
   ): Promise<{ sessionId: string; options: HarnessOption[]; ownTitle?: true }> {
     if (titled) this.titled.add(sessionId);
@@ -444,7 +436,7 @@ export class AcpConnection implements HarnessConnection {
     this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
     return {
       sessionId,
-      options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings, force)),
+      options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings)),
       ...(!titled && this.titled.has(sessionId) && { ownTitle: true as const }),
     };
   }
@@ -525,7 +517,6 @@ export class AcpConnection implements HarnessConnection {
     sessionId: string,
     reported: unknown,
     settings: Record<string, string>,
-    force: readonly string[] = [],
   ): Promise<HarnessOption[]> {
     let options = this.options(reported);
     this.checkModel(options, settings.model);
@@ -537,8 +528,7 @@ export class AcpConnection implements HarnessConnection {
       }
     }
     // Apply the agent's chosen options where the harness offers that choice. Each option is read again from the
-    // latest list, because one choice can change another's: model choices can follow a service, so a
-    // conversation moved to another service is given a model of that service.
+    // latest list, because one choice can change another's, such as the effort levels, which follow the model.
     for (const id of options.map((each) => each.id)) {
       const option = options.find((each) => each.id === id);
       if (!option) continue;
@@ -546,9 +536,7 @@ export class AcpConnection implements HarnessConnection {
       const wanted = saved === undefined ? undefined : this.modelValue(sessionId, option.id, saved);
       const model = option.category === "model" || option.id === "model";
       if (wanted === undefined || (!model && wanted === option.value)) continue;
-      // An option in `force` is given even a value it does not list: a conversation moved to another service takes
-      // that service's model, which the harness's own list may not hold.
-      if (!option.choices.some((choice) => choice.value === wanted) && !force.includes(option.id)) continue;
+      if (!option.choices.some((choice) => choice.value === wanted)) continue;
       try {
         const changed = await this.request("session/set_config_option", {
           sessionId,
@@ -770,10 +758,6 @@ export class AcpConnection implements HarnessConnection {
     return true;
   }
 
-  pendingPermissions(): string[] {
-    return [...this.permissions.keys()];
-  }
-
   close(reason: string): void {
     if (this.closed) return;
     this.closed = true;
@@ -839,18 +823,22 @@ export class AcpConnection implements HarnessConnection {
       const params = message.params ?? {};
       const sessionId = typeof params.sessionId === "string" ? params.sessionId : null;
       const toolCall = params.toolCall ?? {};
+      // Codex asks about the tool of a service with the id of the call alone. What it calls, it said when the call began.
+      const callId = typeof toolCall.toolCallId === "string" ? toolCall.toolCallId : undefined;
+      const known = callId === undefined ? undefined : this.inputKnown.get(callId);
+      const input = toolCall.rawInput ?? (known !== undefined && toolKind(toolCall.kind) !== "edit" ? JSON.parse(known) : undefined);
       const permissionId = `perm_${this.nextPermission++}`;
       this.permissions.set(permissionId, { rpcId: id, sessionId });
       const options = Array.isArray(params.options) ? params.options : [];
       this.emit(sessionId, {
         type: "permission.request",
         id: permissionId,
-        tool: String(toolCall.title ?? toolCall.toolCallId ?? "tool"),
+        tool: String(toolCall.title ?? (callId !== undefined ? this.nameKnown.get(callId) : undefined) ?? toolCall.toolCallId ?? "tool"),
         // Claude Code shows a title made for reading and gives the tool's own name beside it.
         ...(typeof toolCall._meta?.claudeCode?.toolName === "string" && { toolName: toolCall._meta.claudeCode.toolName as string }),
         toolKind: toolKind(toolCall.kind),
-        toolCallId: typeof toolCall.toolCallId === "string" ? toolCall.toolCallId : undefined,
-        ...(toolCall.rawInput !== undefined && toolCall.rawInput !== null && { input: toolCall.rawInput }),
+        toolCallId: callId,
+        ...(input !== undefined && input !== null && { input }),
         options: options.map((option: any) => ({
           id: String(option.optionId),
           label: String(option.name ?? option.optionId),
@@ -1101,6 +1089,8 @@ export class AcpConnection implements HarnessConnection {
 
   /** The input last passed on for each tool call still going, so that the same input is not passed on with every update. */
   private inputKnown = new Map<string, string>();
+  /** The name last given to each tool call still going, for a question that gives only the call's id. */
+  private nameKnown = new Map<string, string>();
 
   /**
    * The status last passed on for each tool call. An update may leave its status out, which means it did not
@@ -1151,6 +1141,7 @@ export class AcpConnection implements HarnessConnection {
     const finished = status === "completed" || status === "failed";
     const known = this.inputKnown.get(id);
     const now = hasInput(input) ? JSON.stringify(input) : undefined;
+    if (finished) this.nameKnown.delete(id);
     if (finished) this.inputKnown.delete(id);
     else if (now !== undefined) this.inputKnown.set(id, now);
     return now === undefined || now === known ? undefined : input;
@@ -1177,6 +1168,7 @@ export class AcpConnection implements HarnessConnection {
         const id = String(update.toolCallId);
         this.saidRunning.delete(id);
         if (hasInput(update.rawInput)) this.inputKnown.set(id, JSON.stringify(update.rawInput));
+        if (typeof update.title === "string" && update.title !== "") this.nameKnown.set(id, update.title);
         const events: AgentEvent[] = [
           {
             type: "tool.call",
@@ -1194,6 +1186,7 @@ export class AcpConnection implements HarnessConnection {
         return events;
       }
       case "tool_call_update": {
+        if (typeof update.title === "string" && update.title !== "" && this.nameKnown.has(String(update.toolCallId))) this.nameKnown.set(String(update.toolCallId), update.title);
         const output =
           update.content !== undefined || update.rawOutput !== undefined
             ? { content: update.content, raw: update.rawOutput }

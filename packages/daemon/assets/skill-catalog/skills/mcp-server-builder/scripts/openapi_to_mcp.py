@@ -172,8 +172,9 @@ def python_scaffold(server_name: str, tools: List[Dict[str, Any]]) -> str:
         fname = sanitize_tool_name(tool["name"])
         handlers.append(
             f"@mcp.tool()\ndef {fname}(input: dict) -> dict:\n"
-            f"    \"\"\"{tool['description']}\"\"\"\n"
-            f"    return {{\"tool\": \"{tool['name']}\", \"status\": \"todo\", \"input\": input}}\n"
+            # Texts of the specification go in as quoted values, so that none of them can become code.
+            f"    {tool['description']!r}\n"
+            f"    return {{\"tool\": {tool['name']!r}, \"status\": \"todo\", \"input\": input}}\n"
         )
 
     return "\n".join(
@@ -200,8 +201,8 @@ def typescript_scaffold(server_name: str, tools: List[Dict[str, Any]]) -> str:
         const_name = sanitize_tool_name(tool["name"])
         registrations.append(
             "server.tool(\n"
-            f"  '{tool['name']}',\n"
-            f"  '{tool['description']}',\n"
+            f"  {json.dumps(tool['name'])},\n"
+            f"  {json.dumps(tool['description'])},\n"
             "  async (input) => ({\n"
             f"    content: [{{ type: 'text', text: JSON.stringify({{ tool: '{const_name}', status: 'todo', input }}) }}],\n"
             "  })\n"
@@ -213,7 +214,7 @@ def typescript_scaffold(server_name: str, tools: List[Dict[str, Any]]) -> str:
             "// Generated MCP server scaffold",
             "import { FastMCP } from 'fastmcp';",
             "",
-            f"const server = new FastMCP({{ name: '{server_name}' }});",
+            f"const server = new FastMCP({{ name: {json.dumps(server_name)} }});",
             "",
             *registrations,
             "",

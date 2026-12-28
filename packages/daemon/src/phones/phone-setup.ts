@@ -3,7 +3,7 @@ import { CreateGroupInput, WorkspaceColour, type ModelCenterView } from "@caterv
 import type { PhoneArtifact, PhonePlan } from "@catervas/remote";
 import { CatervasError } from "../errors.js";
 import type { AgentManager } from "../manager.js";
-import type { RouteRequest, RouteTable } from "../routes.js";
+import type { RouteTable } from "../routes.js";
 
 /**
  * What a person sets up from their phone (owner, 22 December 2026): a workspace, and an agent's sign-in to its
@@ -94,14 +94,14 @@ function artifactOf(manager: AgentManager, groupId: string, id: string): unknown
 }
 
 /** Their rights are in ROUTE_ACCESS (access.ts), as those of every route. */
-export function registerPhoneSetup(routes: RouteTable, manager: AgentManager, personOf: (request: RouteRequest) => { id: string }): void {
+export function registerPhoneSetup(routes: RouteTable, manager: AgentManager): void {
   type OfAgent = { Params: { id: string } };
   type OfArtifact = { Params: { id: string; artifact: string } };
   // The agent waits for its sign-in, which the phone asks for next.
   routes.post("/api/new-workspace", async (request, reply) => {
     const { name, colour, program } = NewWorkspace.parse(request.body);
     const input = CreateGroupInput.parse({ name, colour, firstAgent: true, agentHarness: program, startAgent: false, welcomePage: true });
-    return reply.code(201).send(await manager.createWorkspace(input, personOf(request).id));
+    return reply.code(201).send(await manager.createWorkspace(input));
   });
   routes.get<OfAgent>("/api/agents/:id/plan", async (request) => planOf(manager, request.params.id));
   routes.post<OfAgent>("/api/agents/:id/plan/sign-in", async (request) => beginPlan(manager, request.params.id));

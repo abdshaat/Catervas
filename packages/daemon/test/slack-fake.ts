@@ -56,6 +56,10 @@ export class FakeSlack {
   url = "";
   /** Slack cannot be reached, as when the computer has no network. */
   away = false;
+  /** Slack answers only after this, as on a slow connection. */
+  slow: Promise<void> | null = null;
+  /** How many calls wait for an answer. */
+  waiting = 0;
   /** How many event connections were opened. */
   opened = 0;
 
@@ -183,6 +187,9 @@ export class FakeSlack {
   }
 
   private async api(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
+    this.waiting += 1;
+    await this.slow;
+    this.waiting -= 1;
     if (this.away) return void request.socket.destroy();
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);

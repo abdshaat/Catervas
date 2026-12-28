@@ -19,12 +19,6 @@
  */
 
 :root {
-  --catervas-ink: #14161a;
-  --catervas-paper: #f3f3f1;
-  --catervas-stone: #e3e3e0;
-  --catervas-slate: #575b63;
-  --catervas-yellow: #ffc23d;
-  --catervas-yellow-edge: #9a6600;
   --catervas-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   /* The light theme, the default. VitePress adds .dark for the dark one. */
@@ -37,7 +31,6 @@
   --catervas-text-3: #575b63;
   /* Quiet: the grey second half of a two-tone heading, only at 20 pixels and larger. */
   --catervas-quiet: #8a8f98;
-  --catervas-line: rgba(20, 22, 26, 0.08);
   --catervas-line-2: #e3e3e0;
   --catervas-line-strong: #7a7e86;
   /* Links are Ink with a line under them since 3 December 2026 (the owner's wish), not blue. */
@@ -50,17 +43,6 @@
   --catervas-primary: #14161a;
   --catervas-primary-hover: #2c3038;
   --catervas-primary-text: #f3f3f1;
-  --catervas-inverse-bg: #14161a;
-  --catervas-inverse-surface: #1c1f24;
-  --catervas-inverse-text: #f7f4ee;
-  --catervas-inverse-text-2: #c4c1ba;
-  --catervas-inverse-line: rgba(247, 244, 238, 0.1);
-  --catervas-inverse-link: #7fa6ff;
-  --catervas-inverse-link-soft: rgba(127, 166, 255, 0.14);
-  --catervas-frag-a: #f7f7f5;
-  --catervas-frag-b: #efefed;
-  --catervas-wait: #e0336e;
-  --catervas-work: #1a86cf;
   --catervas-run: #169b66;
 
   --vp-font-family-base: "Geist Variable", "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -119,7 +101,6 @@
   --catervas-text-2: #c4c1ba;
   --catervas-text-3: #a7abb3;
   --catervas-quiet: #7d828b;
-  --catervas-line: rgba(247, 244, 238, 0.08);
   --catervas-line-2: #2a2e34;
   --catervas-line-strong: #757b84;
   --catervas-link: #f7f4ee;
@@ -130,17 +111,6 @@
   --catervas-primary: #f7f4ee;
   --catervas-primary-hover: #ffffff;
   --catervas-primary-text: #14161a;
-  --catervas-inverse-bg: #f7f4ee;
-  --catervas-inverse-surface: #ffffff;
-  --catervas-inverse-text: #14161a;
-  --catervas-inverse-text-2: #3a3e45;
-  --catervas-inverse-line: rgba(20, 22, 26, 0.1);
-  --catervas-inverse-link: #2450c8;
-  --catervas-inverse-link-soft: rgba(36, 80, 200, 0.1);
-  --catervas-frag-a: #1a1d22;
-  --catervas-frag-b: #1f2328;
-  --catervas-wait: #ff5c8a;
-  --catervas-work: #3fb6ff;
   --catervas-run: #2ecf9a;
 
   --vp-code-bg: rgba(247, 244, 238, 0.07);

@@ -537,7 +537,6 @@ export function WakesUp({
 }) {
   const choice = dayChoice(draft.days);
   const [own, setOwn] = useState(choice === "chosen");
-  const { offers } = useCatervas();
   // The board left Catervas with threads (19 December 2026), so a job wakes on a schedule or for a pull request comment.
   const onComment = draft.pullRequestComment != null;
   const onSchedule = !onComment;
@@ -553,19 +552,17 @@ export function WakesUp({
             <input type="radio" name="wakes" checked={onSchedule} onChange={() => onChange({ ...draft, cardColumn: null, pullRequestComment: null })} />
             On a schedule
           </label>
-          {/* A comment on a pull request wakes a job since 6 December 2026, only where Catervas signs in to GitHub from
-              the computer. */}
-          {(offers.github || onComment) && (
-            <label className="flex items-center gap-1.5">
-              <input
-                type="radio"
-                name="wakes"
-                checked={onComment}
-                onChange={() => onChange({ ...draft, cardColumn: null, pullRequestComment: { repository: null, perHour: 20 } })}
-              />
-              When someone comments on a pull request
-            </label>
-          )}
+          {/* A comment on a pull request wakes a job since 6 December 2026, because Catervas signs in to GitHub from the
+              computer. */}
+          <label className="flex items-center gap-1.5">
+            <input
+              type="radio"
+              name="wakes"
+              checked={onComment}
+              onChange={() => onChange({ ...draft, cardColumn: null, pullRequestComment: { repository: null, perHour: 20 } })}
+            />
+            When someone comments on a pull request
+          </label>
         </div>
       )}
       {onComment ? (
@@ -738,8 +735,6 @@ function StepList({
  */
 function AddStep({ index, draft, onChange, last = false }: { index: number; draft: Draft; onChange: (draft: Draft) => void; last?: boolean }) {
   const [open, setOpen] = useState(false);
-  // Run code is offered only where Catervas can run code (HostOffers.codeJobs).
-  const { offers } = useCatervas();
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <div className="group relative flex h-7 items-center justify-center pointer-coarse:h-11">
@@ -758,7 +753,7 @@ function AddStep({ index, draft, onChange, last = false }: { index: number; draf
       </button>
       {open && (
         <FloatingMenu at={anchorBelow(opener.current, 300)} width={300} label="Add a step" opener={opener} onClose={() => setOpen(false)}>
-          {(["task", "check", "ask", "note", ...(offers.codeJobs ? (["code"] as const) : [])] as const).map((kind) => (
+          {(["task", "check", "ask", "note", "code"] as const).map((kind) => (
             <button
               key={kind}
               role="menuitem"

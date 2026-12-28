@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { builtinAdapters, getAdapter, manifestAdapter, registerAdapter, retiredProgram, retiredProgramWords } from "../src/index.js";
+import { builtinAdapters, getAdapter, loadManifests, manifestAdapter, registerAdapter, retiredProgram, retiredProgramWords } from "../src/index.js";
 
 describe("the agent programs that come with Catervas", () => {
   it("keep Claude Code first and offer Gemini after Codex", () => {
@@ -13,6 +14,43 @@ describe("the agent programs that come with Catervas", () => {
     expect(Object.keys(getAdapter("claude-code")!.modelKinds!).sort()).toEqual(["anthropic", "claude"]);
     expect(Object.keys(getAdapter("codex")!.modelKinds!)).toEqual(["chatgpt"]);
     expect(getAdapter("gemini")?.modelKinds).toEqual({ google: { env: "GEMINI_API_KEY", proxy: { hostEnv: "GOOGLE_GEMINI_BASE_URL", upstream: "https://generativelanguage.googleapis.com", auth: "x-goog-api-key", keyStart: "AIza" } } });
+  });
+});
+
+describe("a program file of a person's own", () => {
+  it("still loads with the settings of earlier versions, which do nothing now", () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-programs-"));
+    try {
+      const program = { id: "personal", displayName: "Personal", binaries: ["personal"], launch: { kind: "binary", args: [] } };
+      const earlier = {
+        keyEnv: "KEY",
+        keyEnvFor: [{ prefix: "x-", env: "X_KEY" }],
+        keyHelp: "Paste a key.",
+        keyExtraEnv: { SERVICE: "x" },
+        signIns: [
+          { id: "openrouter", name: "OpenRouter", description: "Sign in.", via: "openrouter" },
+          { id: "chatgpt", name: "ChatGPT", description: "Sign in.", via: "harness", request: { method: "sign-in", params: {} }, pageOrigin: "https://example.com", signedInFile: "{{profile}}/x", env: {} },
+        ],
+        modelEnv: "MODEL",
+        reopenOptions: { provider: "SERVICE" },
+        fallbackEnv: { SKIP: "1" },
+        hideOptions: ["provider"],
+        modelKinds: {
+          openai: { env: "KEY", extraEnv: { SERVICE: "x" }, helpers: [{ package: "x", version: "1.0.0" }], models: [{ value: "m", name: "M" }], notWith: ["xai"] },
+          chatgpt: { signIn: "chatgpt", models: [{ value: "m", name: "M" }] },
+        },
+        install: { download: { binary: "x", assets: { "linux-x64": { url: "https://example.com/x.tar.gz", sha256: "a".repeat(64) } } }, docs: "https://example.com" },
+      };
+      fs.writeFileSync(path.join(folder, "personal.json"), JSON.stringify({ ...program, ...earlier }));
+      const { adapters, problems } = loadManifests(folder);
+      expect(problems).toEqual([]);
+      expect(adapters.map((adapter) => adapter.id)).toEqual(["personal"]);
+      expect(adapters[0]!.modelKinds!.openai).toEqual({ env: "KEY" });
+      // An archive to download is no command to run, so the program gets no install button.
+      expect(adapters[0]!.install).toBeUndefined();
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
 
@@ -39,20 +77,6 @@ describe("an agent program that left Catervas", () => {
       .filter((file) => /\.(ts|tsx|mjs|css|md|mts)$/.test(file) && !/\/(test|dist|node_modules|skill-catalog)\//.test(file) && !allowed.has(file))
       .filter((file) => /goose|hermes|openclaw/i.test(fs.readFileSync(path.join(root, file), "utf8")));
     expect(named).toEqual([]);
-  });
-});
-
-describe("a program file", () => {
-  it("takes extraEnv and helpers on a kind of key", () => {
-    const adapter = manifestAdapter({
-      id: "personal",
-      displayName: "Personal",
-      binaries: ["personal"],
-      launch: { kind: "binary", args: [] },
-      keyEnv: "KEY",
-      keyEnvFor: [{ prefix: "x-", env: "X_KEY", extraEnv: { SERVICE: "x" }, helpers: [{ package: "p", version: "1.0.0", env: "P" }] }],
-    });
-    expect(adapter.keyEnvFor).toEqual([{ prefix: "x-", env: "X_KEY", extraEnv: { SERVICE: "x" }, helpers: [{ package: "p", version: "1.0.0", env: "P" }] }]);
   });
 });
 

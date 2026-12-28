@@ -106,9 +106,7 @@ export interface UsagePart {
 
 /**
  * Agent data: what belongs to one agent. These are its record and state, its conversations and their events, why
- * it was last stopped and what was cut short, its Discord channel, and which of its conversations is kept for
- * each teammate and each design. On one machine it is kept in `catervas.db` with the rest; in the cloud each
- * agent keeps its own in its own object. See "Where the data lives" in section 16 of the page "Plan" in the Catervas workspace.
+ * it was last stopped and what was cut short, and its Discord channel.
  */
 export class AgentData {
   constructor(private readonly db: SqlDatabase) {}
@@ -813,10 +811,25 @@ export class AgentData {
       .prepare(
         `SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session
          WHERE agent_id = ? AND session_id = ? AND seq > ? AND seq < ?
-           AND type IN ('message.delta', 'message.author', 'turn.start', 'turn.end', 'thought.delta', 'tool.call', 'plan.update', 'permission.request', 'error')
+           AND type IN ('message.delta', 'turn.start', 'turn.end', 'thought.delta', 'tool.call', 'plan.update', 'permission.request', 'error')
          ORDER BY seq LIMIT ?`,
       )
       .all(agentId, sessionId, after, before, limit) as EventRow[];
+    return rows.map(toEvent);
+  }
+
+  /** What was told of one step after its call, in order. A step ends with its turn, so later turns are not read. */
+  stepUpdates(agentId: string, sessionId: string, seq: number, id: string): StoredEvent[] {
+    const { end } = this.db
+      .prepare(`SELECT MIN(seq) AS end FROM events INDEXED BY events_session_type WHERE agent_id = ? AND session_id = ? AND type = 'turn.end' AND seq > ?`)
+      .get(agentId, sessionId, seq) as { end: number | null };
+    const rows = this.db
+      .prepare(
+        `SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session_type
+         WHERE agent_id = ? AND session_id = ? AND type = 'tool.update' AND seq > ? AND seq < ? AND json_extract(payload, '$.id') = ?
+         ORDER BY seq`,
+      )
+      .all(agentId, sessionId, seq, end ?? Number.MAX_SAFE_INTEGER, id) as EventRow[];
     return rows.map(toEvent);
   }
 
@@ -968,7 +981,6 @@ export class AgentData {
     return { events, next: n < part ? null : last };
   }
 
-  /** The conversation in which an agent talks to one teammate, or to the team in general when the peer is empty. */
   /**
    * Take a conversation's running total of what its model use cost, as its program just reported it, and answer the
    * part that is new since the last report. A total below the last one means the program started counting again, as
@@ -1144,33 +1156,6 @@ export class AgentData {
     return new Set(rows.map((row) => row.session_id));
   }
 
-  /** Who owns an agent, or `undefined` when there is none by that id. */
-  /**
-   * The person who wrote the last message in a conversation, when Catervas noted one just before it: the id in
-   * the `message.author` event that comes after the message before it. Null when the last message had no
-   * author noted, such as a teammate's message, a job's step, or any message in a workspace of one person.
-   */
-  lastPromptAuthor(agentId: string, sessionId: string): string | null {
-    const users = this.db
-      .prepare(
-        `SELECT seq FROM events INDEXED BY events_session_type
-          WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND json_extract(payload, '$.role') = 'user'
-         ORDER BY seq DESC LIMIT 2`,
-      )
-      .all(agentId, sessionId) as { seq: number }[];
-    const last = users[0]?.seq;
-    if (last === undefined) return null;
-    const before = users[1]?.seq ?? 0;
-    const author = this.db
-      .prepare(
-        `SELECT payload FROM events INDEXED BY events_session_type
-          WHERE agent_id = ? AND session_id = ? AND type = 'message.author' AND seq > ? AND seq < ?
-         ORDER BY seq DESC LIMIT 1`,
-      )
-      .get(agentId, sessionId, before, last) as { payload: string } | undefined;
-    return author ? (JSON.parse(author.payload) as { personId: string }).personId : null;
-  }
-
   /** Whether the agent ever finished a reply, which it can do only when it has a model, wherever its sign-in is. */
   hasFinishedReply(agentId: string): boolean {
     return (
@@ -1233,6 +1218,7 @@ export class AgentData {
     return event?.type === "commands.update" ? event.commands : [];
   }
 
+  /** Who owns an agent, or `undefined` when there is none by that id. */
   ownerOfAgent(agentId: string): string | undefined {
     return (this.db.prepare(`SELECT owner_id FROM agents WHERE id = ?`).get(agentId) as { owner_id: string } | undefined)?.owner_id;
   }

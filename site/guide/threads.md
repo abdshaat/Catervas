@@ -121,7 +121,7 @@ Sometimes a thread stays on **Waiting on you** when you no longer need it. For e
 
 When you settle a thread, each open request in it gets the result "Settled by the person". A request that waits for the merge of its pull request also settles at once, and Catervas stops waiting for that merge. The links to its pull requests stay. Catervas does not send the agent "Continue" in a settled thread.
 
-The thread stays settled until you write in it again. A new message makes it an ordinary unsettled thread, and the agent answers as usual.
+The thread stays settled until you write in it again. A new message makes it an ordinary unsettled thread, and the agent answers as usual. If the message asks for nothing new, such as "thanks", the agent notes that, and the thread settles again. A command such as `/compact` or `/model` does not change whether the thread is settled.
 
 **Settle all**, beside the heading **Not settled yet**, settles every thread of that group at once. Catervas asks you first. It never settles a thread that needs you, that works or that waits for a merge.
 

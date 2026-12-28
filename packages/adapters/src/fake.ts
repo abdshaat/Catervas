@@ -37,44 +37,18 @@ export const fakeAdapter: HarnessAdapter = {
     },
   ],
   docker: { install: () => [], bin: "node" },
-  keyEnv: "FAKE_API_KEY",
-  keyEnvFor: [
-    { prefix: "long-", env: "FAKE_LONG_SIGN_IN" },
-    // A kind of key with everything a kind can have: its own variable, its own service in place of keyExtraEnv's, and a helper program.
-    {
-      prefix: "routed-",
-      env: "FAKE_ROUTED_KEY",
-      extraEnv: { FAKE_SERVICE: "routed", FAKE_SERVICE_HOME: "{{profile}}/.routed" },
-      helpers: [{ package: "@catervas/fake-helper", version: "1.0.0", env: "FAKE_HELPER" }],
-    },
-  ],
-  // The kinds of an agent's Model center: each its own variable and service.
+  // The kinds of an agent's Model center, each with a variable of its own.
   modelKinds: {
     anthropic: {
       env: "FAKE_ANTHROPIC_KEY",
-      extraEnv: { FAKE_SERVICE: "anthropic" },
       proxy: { hostEnv: "FAKE_ANTHROPIC_HOST", upstream: "https://api.anthropic.example", auth: "x-api-key", keyStart: "sk-ant-api03-" },
-      models: [
-        { value: "fake-claude-large", name: "Fake Claude Large" },
-        { value: "fake-claude-small", name: "Fake Claude Small" },
-      ],
     },
-    openai: { env: "FAKE_OPENAI_KEY", extraEnv: { FAKE_SERVICE: "openai" }, proxy: { hostEnv: "FAKE_OPENAI_HOST", upstream: "https://api.openai.example/v1", auth: "bearer", keyStart: "sk-" }, models: [{ value: "fake-gpt", name: "Fake GPT" }] },
-    google: { env: "FAKE_GOOGLE_KEY", extraEnv: { FAKE_SERVICE: "google" }, proxy: { hostEnv: "FAKE_GOOGLE_HOST", upstream: "https://google.example", auth: "x-goog-api-key", keyStart: "AIza" }, models: [{ value: "fake-gemini", name: "Fake Gemini" }] },
-    xai: { env: "FAKE_XAI_KEY", extraEnv: { FAKE_SERVICE: "xai" } },
-    openrouter: { env: "FAKE_OPENROUTER_KEY", extraEnv: { FAKE_SERVICE: "openrouter" } },
-    claude: { env: "FAKE_LONG_SIGN_IN", extraEnv: { FAKE_SERVICE: "claude" }, proxy: { hostEnv: "FAKE_CLAUDE_HOST", upstream: "https://api.anthropic.example", auth: "bearer", keyStart: "sk-ant-oat01-" }, notWith: ["anthropic"], models: [{ value: "fake-claude-plan", name: "Fake Claude plan" }] },
+    openai: { env: "FAKE_OPENAI_KEY", proxy: { hostEnv: "FAKE_OPENAI_HOST", upstream: "https://api.openai.example/v1", auth: "bearer", keyStart: "sk-" } },
+    google: { env: "FAKE_GOOGLE_KEY", proxy: { hostEnv: "FAKE_GOOGLE_HOST", upstream: "https://google.example", auth: "x-goog-api-key", keyStart: "AIza" } },
+    xai: { env: "FAKE_XAI_KEY" },
+    openrouter: { env: "FAKE_OPENROUTER_KEY" },
+    claude: { env: "FAKE_LONG_SIGN_IN", proxy: { hostEnv: "FAKE_CLAUDE_HOST", upstream: "https://api.anthropic.example", auth: "bearer", keyStart: "sk-ant-oat01-" } },
   },
-  // The model chosen in the chat's model list.
-  modelEnv: "FAKE_MODEL",
-  // It keeps the service in each conversation: one moved to another kind of access is picked up on its first service, then moved, and on
-  // the model in use, which a thread's own model choice then replaces.
-  reopenOptions: { provider: "FAKE_SERVICE", model: "FAKE_MODEL" },
-  hideOptions: ["provider"],
-  fallbackEnv: { FAKE_SKIP_WAIT: "1" },
-  // Set beside any key that no kind above takes.
-  keyExtraEnv: { FAKE_SERVICE: "plain" },
-  keyHelp: "Any text will do.",
   // As its "effort" option offers them; "high" only with the large model, as Claude Code's levels follow its model.
   effort: [
     { value: "low", label: "Low" },

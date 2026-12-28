@@ -40,7 +40,7 @@ describe("many workspaces", () => {
       const agents = vi.spyOn(AgentData.prototype, "listAgents");
       const reads = async () => {
         const counted: Record<string, number> = {};
-        for (const route of ["/api/agents", "/api/goals", "/api/approvals", "/api/usage", "/api/groups"]) {
+        for (const route of ["/api/agents", "/api/goals", "/api/usage", "/api/groups"]) {
           groups.mockClear();
           agents.mockClear();
           await client.call("GET", route);

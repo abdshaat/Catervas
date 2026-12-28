@@ -1,10 +1,9 @@
 import fs from "node:fs";
-import WebSocket from "ws";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { StoredEvent } from "@catervas/core";
 import type { GroupView, SessionView } from "../src/index.js";
 import { carryOnWaitingMessage } from "../src/manager.js";
-import { Client, boot, reply, sleep, tempHome, turnsEnded } from "./helpers.js";
+import { Client, boot, reply, sleep, tempHome } from "./helpers.js";
 
 /**
  * A change of what an agent's program starts with, such as the connectors of the

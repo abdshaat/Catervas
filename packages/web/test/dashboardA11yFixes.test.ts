@@ -4,11 +4,10 @@ import { describe, expect, it } from "vitest";
 const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
 
 it("starts the device button's spoken name with the computer and its visible status", () => {
-  const view = read("dashboard/workspace.tsx");
-  const button = view.split("aria-expanded={devices}")[1]?.split("</button>")[0];
-  expect(button).toContain("{computer}");
-  expect(button).toContain("{connectionLabel}");
-  expect(button).toContain('<span className="sr-only">Device status</span>');
+  const foot = read("dashboard/side.tsx").split('className="d-side-foot"')[1]?.split("</footer>")[0];
+  expect(foot).toContain("aria-label={`${computer}, ${words}. Devices and account`}");
+  expect(foot).toContain("<span>{computer}</span>");
+  expect(foot).toMatch(/<small>[\s\S]*\{words\}[\s\S]*<\/small>/);
 });
 
 // Fixes from the dashboard audit of 18 December 2026.
@@ -34,5 +33,5 @@ describe("small accessibility fixes from the audit of 18 December 2026", () => {
 });
 
 it("opens passkey protection on the account service without handing it the dashboard tab", () => {
-  expect(read("dashboard/workspace.tsx")).toContain('href="/passkey" target="_blank" rel="noopener noreferrer"');
+  expect(read("dashboard/places.tsx")).toContain('href="/passkey" target="_blank" rel="noopener noreferrer"');
 });

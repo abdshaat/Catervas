@@ -40,6 +40,37 @@ describe("the ready-made skills", () => {
     expect(profiles.size).toBe(2);
   });
 
+  it("keep the page of a design talk in a new folder that no other user can prepare", () => {
+    const scripts = path.join(skills, "brainstorming/scripts");
+    const { screen_dir } = JSON.parse(execFileSync("bash", [path.join(scripts, "start-server.sh"), "--background"], { encoding: "utf8" })) as { screen_dir: string };
+    const session = path.dirname(screen_dir);
+    try {
+      expect(session).toMatch(/^\/tmp\/brainstorm-\d+-\d+-\w{10}$/);
+      expect(fs.statSync(session).mode & 0o777).toBe(0o700);
+    } finally {
+      execFileSync("bash", [path.join(scripts, "stop-server.sh"), session]);
+    }
+    expect(fs.existsSync(session)).toBe(false);
+  });
+
+  it.skipIf(!python)("write the texts of an API description as texts, never as code", () => {
+    const home = folder();
+    const hostile = `x"""\nopen("ran", "w").write("")\n"""', () => 0); ran(); ('\\`;
+    fs.writeFileSync(path.join(home, "api.json"), JSON.stringify({ openapi: "3.0.0", paths: { "/a": { get: { operationId: "readA", summary: hostile } } } }));
+    const make = (language: string) => {
+      execFileSync("python3", [path.join(skills, "mcp-server-builder/scripts/openapi_to_mcp.py"), "--input", "api.json", "--server-name", "o'hara", "--language", language, "--output-dir", language], { cwd: home });
+      return path.join(home, language);
+    };
+    // The library is a stand-in, and the made server runs as far as its start.
+    fs.writeFileSync(path.join(make("python"), "fastmcp.py"), "class FastMCP:\n  def __init__(self, name): self.name = name\n  def tool(self): return lambda made: print(self.name, repr(made.__doc__))\n  def run(self): pass\n");
+    const said = execFileSync("python3", ["python/server.py"], { cwd: home, encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
+    expect(said).toContain("o'hara");
+    expect(fs.existsSync(path.join(home, "ran"))).toBe(false);
+    const made = fs.readFileSync(path.join(make("typescript"), "server.ts"), "utf8");
+    expect(made).toContain(`  ${JSON.stringify(hostile)},\n`);
+    expect(made).toContain(`name: "o'hara"`);
+  });
+
   it.skipIf(!python)("show results only to the page that they opened, and an output stays text", async () => {
     const home = folder();
     const outputs = path.join(home, "eval-1", "run-1", "outputs");

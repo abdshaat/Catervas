@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sameSource, threadChoices, type ThreadChoice } from "@catervas/core";
+import { threadChoices, type ThreadChoice } from "@catervas/core";
 import type { PhoneChoice, PhoneCommands } from "@catervas/remote";
 import { CatervasError } from "../errors.js";
 import type { AgentManager, AgentView, SessionView } from "../manager.js";
@@ -15,15 +15,13 @@ import type { RouteTable } from "../routes.js";
 const DESCRIPTION = 200;
 const Choose = z.strictObject({ what: z.enum(["model", "effort"]), value: z.string().min(1).max(500) });
 
-/** The choices as a phone shows them. The models of another key are left out: that key would start the whole agent again. */
+/** The choices as a phone shows them. */
 function phoneChoice(choice: ThreadChoice | null): PhoneChoice | null {
-  if (!choice) return null;
-  const { value, route } = choice;
-  const choices = route.kind === "pick" ? choice.choices.filter((each) => sameSource(each.value, value)) : choice.choices;
-  return choices.length === 0 ? null : { value, choices: choices.map((each) => ({ value: each.value, name: each.name, description: each.description ?? null })) };
+  if (!choice || choice.choices.length === 0) return null;
+  return { value: choice.value, choices: choice.choices.map((each) => ({ value: each.value, name: each.name, description: each.description ?? null })) };
 }
 
-export function phoneCommands(agent: Pick<AgentView, "commands" | "options" | "modelPicks">, session: SessionView | null): PhoneCommands {
+export function phoneCommands(agent: Pick<AgentView, "commands" | "options">, session: SessionView | null): PhoneCommands {
   const { model, effort } = threadChoices(agent, session);
   return {
     listed: agent.commands.map(({ name, description, hint }) => ({ name, description: description.length > DESCRIPTION ? `${description.slice(0, DESCRIPTION)}…` : description, hint })),
@@ -51,9 +49,8 @@ export function registerPhoneCommands(routes: RouteTable, manager: AgentManager)
     if (!read(id, session)[what]?.choices.some((each) => each.value === value)) {
       throw new CatervasError(400, "That choice is not a model or an effort this agent's program offers.");
     }
-    const route = threadChoices(manager.get(id), threadOf(manager, id, session))[what]!.route;
-    if (route.kind === "pick") await manager.pickModel(id, value, session, true);
-    else await manager.setSessionOption(id, session, route.option, value);
+    const { route } = threadChoices(manager.get(id), threadOf(manager, id, session))[what]!;
+    await manager.setSessionOption(id, session, route.option, value);
     return read(id, session);
   });
 }

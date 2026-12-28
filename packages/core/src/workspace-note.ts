@@ -1,8 +1,8 @@
 /*
  * The note Catervas adds at the end of the first message of a conversation with an agent in a workspace: what is
  * going on in the workspace as the conversation opens, and the workspace's knowledge pages. It goes in the message
- * and not in the note written when the agent starts, because the board, the calendar and the pages change while an
- * agent runs, as the people of a workspace do (see peopleNote).
+ * and not in the note written when the agent starts, because the threads, the jobs and the pages change while an
+ * agent runs.
  *
  * It sits between two marks at the very end of the message, so that the chat can take it off before it shows what
  * the person wrote. Words inside it that come from people never hold the marks: titles are made one line with no

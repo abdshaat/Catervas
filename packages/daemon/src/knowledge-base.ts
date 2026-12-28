@@ -95,7 +95,7 @@ function flat(words: string, most: number): string {
 /** The line a Decisions page gets for one answered question. */
 export function decisionLine(
   card: { id: string; title: string },
-  answer: { choices: string[]; text: string; writer: string | null },
+  answer: { choices: string[]; text: string },
   at: Date,
   ref: string,
 ): string {
@@ -103,7 +103,7 @@ export function decisionLine(
   const words = flat(answer.text, KNOWLEDGE_LESSON_LIMITS.answer);
   const said = picked !== "" && words !== "" ? `${picked}: ${words}` : picked !== "" ? picked : words;
   const day = `${at.getDate()} ${MONTHS[at.getMonth()]!.slice(0, 3)}`;
-  return `- **${day}**, ${flat(answer.writer ?? "the person", 80)}: ${flat(card.title, 200)} **${said.endsWith(".") || said.endsWith("…") ? said : `${said}.`}** (${ref})`;
+  return `- **${day}**, the person: ${flat(card.title, 200)} **${said.endsWith(".") || said.endsWith("…") ? said : `${said}.`}** (${ref})`;
 }
 
 /** A page's Markdown with a line added at the end of the month's heading, which is made when it is not there yet. */
@@ -130,7 +130,7 @@ export class DecisionsRecorder {
    * A question of ask_the_person answered in its thread (threads, 19 December 2026). As for a card, an "action"
    * question decides nothing for later and is not written.
    */
-  answeredInThread(groupId: string, question: { id: string; question: string; kind: string }, answer: { choices: string[]; text: string; writer: string | null }): void {
+  answeredInThread(groupId: string, question: { id: string; question: string; kind: string }, answer: { choices: string[]; text: string }): void {
     if (question.kind !== "text" && question.kind !== "choice" && question.kind !== "yes-no") return;
     try {
       const page = decisionsPage(this.items.knowledgePages(groupId));

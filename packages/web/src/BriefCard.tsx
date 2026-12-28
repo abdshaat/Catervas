@@ -42,10 +42,10 @@ function useToday() {
   return day;
 }
 
-export function BriefCard({ groupId, hasThreads, hasArtifacts }: { groupId: string; hasThreads: boolean; hasArtifacts: boolean }) {
+export function BriefCard({ groupId, hasArtifacts }: { groupId: string; hasArtifacts: boolean }) {
   const key = `catervas.home.brief.${groupId}`;
   const [choice, setChoice] = useState(() => savedSource(key));
-  const source = !hasThreads ? "artifacts" : !hasArtifacts ? "threads" : choice;
+  const source = !hasArtifacts ? "threads" : choice;
   const day = useToday();
   const [refresh, setRefresh] = useState(0);
   // A new choice or day must never show the previous result, even before the effect runs.
@@ -85,7 +85,7 @@ export function BriefCard({ groupId, hasThreads, hasArtifacts }: { groupId: stri
       action={
         <>
           <span className="mr-1 text-[12px] text-ink-3">Today</span>
-          {hasThreads && hasArtifacts && (
+          {hasArtifacts && (
             <Chooser label="Include in Brief" look="field" className="h-7 w-auto px-2 text-[12px]" value={source} choices={sources} onChange={choose} />
           )}
           <Button

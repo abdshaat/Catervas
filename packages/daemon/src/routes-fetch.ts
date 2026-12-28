@@ -1,7 +1,7 @@
 import { answerError, type RouteRequest, type RouteTable } from "./routes.js";
 import type { CatervasError } from "./errors.js";
 
-/** Fastify's own limit on a call's body, which a route that names none is held to on every host. */
+/** Fastify's own limit on a call's body, which a route that names none is held to. */
 export const DEFAULT_BODY_LIMIT = 1024 * 1024;
 
 export interface FetchOptions {
@@ -17,8 +17,8 @@ export interface FetchOptions {
 }
 
 /**
- * Answer one call given in the web's standard form, as a Cloudflare Worker is
- * given it, with the routes of the table. Bodies are read as Fastify reads
+ * Answer one call given in the web's standard form, as phones and browsers
+ * send it, with the routes of the table. Bodies are read as Fastify reads
  * them on this machine: JSON as JSON, text as text, and anything else as bytes.
  */
 export async function answerFetch(table: RouteTable, call: Request, options: FetchOptions): Promise<Response> {

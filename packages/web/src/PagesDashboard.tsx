@@ -99,11 +99,11 @@ const CHIPS: { id: ArtifactKindChoice; label: string }[] = [
  * "Design system", for the person to fill.
  */
 export function NewArtifactButton({ group }: { group: GroupView }) {
-  const { agents, offers } = useCatervas();
+  const { agents } = useCatervas();
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
-  const agent = offers.agents ? chatAgentsIn(group.id, agents)[0] : undefined;
+  const agent = chatAgentsIn(group.id, agents)[0];
   const close = (refocus: boolean) => {
     setAt(null);
     if (refocus) opener.current?.focus();
@@ -137,24 +137,22 @@ export function NewArtifactButton({ group }: { group: GroupView }) {
           <MenuItem icon={<PageMark page={{ kind: "sheet" }} size={18} />} about="Data in rows and columns" onSelect={() => run(() => store.createItem(group.id, "sheet", "Untitled"))}>
             Sheet
           </MenuItem>
-          {offers.designSystem && (
-            <MenuItem
-              icon={<DesignSystemSymbol size={18} />}
-              about="Colours, type and parts of a product"
-              onSelect={() =>
-                run(async () => {
-                  try {
-                    const made = await makeDesignSystem(group.id);
-                    store.showDesignSystem(group.id, made.id);
-                  } catch (error) {
-                    store.tell((error as Error).message);
-                  }
-                })
-              }
-            >
-              Design system
-            </MenuItem>
-          )}
+          <MenuItem
+            icon={<DesignSystemSymbol size={18} />}
+            about="Colours, type and parts of a product"
+            onSelect={() =>
+              run(async () => {
+                try {
+                  const made = await makeDesignSystem(group.id);
+                  store.showDesignSystem(group.id, made.id);
+                } catch (error) {
+                  store.tell((error as Error).message);
+                }
+              })
+            }
+          >
+            Design system
+          </MenuItem>
           {agent && (
             <>
               <MenuSeparator />
@@ -171,11 +169,9 @@ export function NewArtifactButton({ group }: { group: GroupView }) {
 
 /** The Artifacts place of a workspace. */
 export function PagesDashboard({ group, items }: { group: GroupView; items: WorkspaceItemSummary[] }) {
-  const { agents, me, offers } = useCatervas();
+  const { agents } = useCatervas();
   const pins = usePins(group);
-  const chosen = useArtifactKind();
-  // A host without design systems shows its pages and sheets, and no chip of kinds it does not have.
-  const kind: ArtifactKindChoice = !offers.designSystem && chosen === "design_system" ? "all" : chosen;
+  const kind = useArtifactKind();
   const search = useRef<HTMLInputElement>(null);
   const whole = useWholePage();
   const [whenNear] = useState(() => watchNear(() => search.current?.closest("main") ?? null));
@@ -204,15 +200,13 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
       }
     };
   }, [group.id, kind]);
-  const shownItems = offers.designSystem ? items : items.filter((item) => item.kind !== "design_system");
-  const library = useDesignLibrary(group.id, offers.designSystem);
+  const library = useDesignLibrary(group.id);
   const systems = useMemo(() => new Map((library?.systems ?? []).map((system) => [system.id, system])), [library]);
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
   const now = Date.now();
-  const view = artifactsDashboard(shownItems, { pins, agentNames, myPersonId: me?.personId ?? null, query, kind });
+  const view = artifactsDashboard(items, { pins, agentNames, query, kind });
   const lines = useExcerpts([...view.pinned, ...view.recent].map((entry) => entry.page));
-  const insideCount = (id: string) => shownItems.filter((item) => item.parentId === id).length;
-  const chips = CHIPS.filter((chip) => chip.id !== "design_system" || offers.designSystem);
+  const insideCount = (id: string) => items.filter((item) => item.parentId === id).length;
   const listTitle = kind === "all" ? "All artifacts" : `All ${CHIPS.find((chip) => chip.id === kind)!.label.toLowerCase()}`;
   const emptyKind = kind === "all" ? "artifact" : kindWord({ kind }).toLowerCase();
   const deleted = deletedRoots(group.deletedPages ?? []);
@@ -247,7 +241,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div role="radiogroup" aria-label="Which kind" className="flex flex-wrap gap-1.5">
-          {chips.map((chip) => (
+          {CHIPS.map((chip) => (
             <button
               key={chip.id}
               type="button"
@@ -277,7 +271,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
         <Panel title="Artifacts" icon={<Layers size={14} aria-hidden />} count={0}>
           <PanelEmpty action={<NewArtifactButton group={group} />}>
             {group.name} has nothing made yet. A page holds writing, such as notes, a plan or a report. A sheet holds data in rows and columns.
-            {offers.designSystem && " A design system holds the colours, type and parts of a product."} Agents in the workspace can make them too.
+            A design system holds the colours, type and parts of a product. Agents in the workspace can make them too.
           </PanelEmpty>
         </Panel>
       ) : (

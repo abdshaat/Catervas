@@ -725,14 +725,11 @@ export function Skills({
   agent,
   library,
   catalog,
-  onBrowse,
 }: {
   agent: Holder;
   library: SkillInfo[];
   /** The ready-made skills that ship with Catervas. */
   catalog: SkillCatalogEntry[];
-  /** Opens the agent's Skills tab. Without it, the library opens here, as on a workspace's page. */
-  onBrowse?: () => void;
 }) {
   const [browsing, setBrowsing] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
@@ -782,21 +779,17 @@ export function Skills({
       )}
       <Button
         icon={<SkillsSymbol size={16} />}
-        aria-expanded={onBrowse ? undefined : browsing}
-        onClick={() => (onBrowse ? onBrowse() : setBrowsing(!browsing))}
+        aria-expanded={browsing}
+        onClick={() => setBrowsing(!browsing)}
       >
-        {onBrowse || !browsing ? "Open the skill library" : "Close the skill library"}
+        {browsing ? "Close the skill library" : "Open the skill library"}
       </Button>
       {openedEntry && <OpenedSkill key={openedEntry.name} entry={openedEntry} holderId={agent.id} shelf={library} onClose={() => setOpened(null)} />}
-      {!onBrowse && browsing && <SkillLibrary holder={agent} shelf={library} catalog={catalog} />}
+      {browsing && <SkillLibrary holder={agent} shelf={library} catalog={catalog} />}
     </div>
   );
 }
 
-/**
- * The harness's own instructions and settings for this agent, as text that can
- * be changed here, so that there is never a file to go and find.
- */
 /** The harness's own files for an agent, loaded once and shared by the cards that show them. */
 function useHarnessFiles(agentId: string): [HarnessFileView[], (files: HarnessFileView[]) => void] {
   const [files, setFiles] = useState<HarnessFileView[]>([]);
@@ -1780,20 +1773,12 @@ function ContainerLimits({ agent }: { agent: AgentView }) {
   );
 }
 
-/**
- * One card of settings: a symbol, a title, at most one short line, and the
- * controls. A longer explanation waits behind the ⓘ beside the title.
- */
 /** The symbols beside the rows of Details that name a thing with a symbol of its own, as everywhere else. */
 const DETAIL_SYMBOLS: Record<string, React.ReactNode> = {
   GitHub: <GitHubMark size={14} />,
   Skills: <SkillsSymbol size={15} />,
 };
 
-/**
- * What there is to know about an agent at a glance: the facts that lists and
- * headers leave out, so that they show only names and states.
- */
 /** "pdf, docx (from the workspace)", or that it has none. */
 export function skillsWords(agent: Pick<AgentView, "name" | "skills" | "inheritedSkills">): string {
   if (agent.skills.length + agent.inheritedSkills.length === 0) return `${agent.name} has no skills yet.`;
@@ -1814,6 +1799,10 @@ function OnItsTab({ words, button, onOpen }: { words: string; button: string; on
   );
 }
 
+/**
+ * What there is to know about an agent at a glance: the facts that lists and
+ * headers leave out, so that they show only names and states.
+ */
 function Details({ agent }: { agent: AgentView }) {
   const { harnesses } = useCatervas();
   const harness = harnesses.find((each) => each.id === agent.harness.id);
@@ -1872,6 +1861,10 @@ function Details({ agent }: { agent: AgentView }) {
   );
 }
 
+/**
+ * One card of settings: a symbol, a title, at most one short line, and the
+ * controls. A longer explanation waits behind the ⓘ beside the title.
+ */
 export function Section({
   title,
   hint,

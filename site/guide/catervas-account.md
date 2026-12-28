@@ -42,7 +42,44 @@ If you see **Your main computer is signed out**, open the same place on that com
 
 You do not need an installation on the device that you use for remote access. If you installed Catervas there, its sign-in opens the same dashboard in a browser. Your local projects on that device stay separate.
 
-The dashboard shows your main computer by name. You can open a thread, send messages and answer questions there. A change to a file affects the copy on your main computer. The browser can display private messages. Select **Sign out** when you finish on a shared device.
+The dashboard shows your main computer by name. A change to a file affects the copy on your main computer. The browser can display private messages. On a shared device, open **Devices and account** and select **Sign out** when you finish.
+
+## Use the dashboard in a browser
+
+The dashboard has the same layout as the [phone app](/guide/phone), so it works well on a phone. The first screen shows what waits for you, what works now and your latest threads. To start a thread, choose the agent in the message box, then write your message.
+
+To see everything else, press the two lines at the top, or move your finger from left to right on the page. On a wide screen, the sidebar always shows. In the sidebar you find:
+
+- **Search.** Find a thread by its title or by words in its messages.
+- **Your workspaces.** Press the name at the top to change the workspace. A pink dot means that something waits for you.
+- **Waiting on you.** Answer an approval or a question here, or open its thread.
+- **Settled.** These threads are complete.
+- **Artifacts.** Read the documents and sheets of the workspace. To change one, use the main computer or ask an agent.
+- **Schedule.** Switch a job on or off, or run it now.
+- **Your agents and their latest threads.** A blue dot means that a thread has something new. Press an agent to see all of its threads, or to start or stop it.
+- **Your main computer**, at the bottom. It opens **Devices and account**. There you can name the computer, remove a browser, choose light or dark, open your passkey and sign out.
+
+### Add files, and choose the model
+
+- **Files.** Press **+** in the message box. You can take a photo, choose photos or choose files. A message takes the same kinds of files as on your computer, up to 20 MB for each file. The browser makes a large photo smaller first. A file of 20 MB needs about four minutes, because the relay limits what a device sends in a minute.
+- **Model and effort.** Press the name of the model in the message box. Your choice holds for this thread only. Before the first message, it holds for the new thread.
+- **Commands.** Type `/` in the message box. The list shows the commands of Catervas and of the agent's program.
+
+### Read a thread
+
+- Press a step to read what went into it and what came out.
+- If an agent changed files, press **Changed** to read each changed line.
+- Press a file that the agent gave you to open it. **Save** keeps it on your device.
+- Press the two squares under a reply to copy the reply.
+- Press the three dots, then **About this thread**. You see what you asked for, its pull requests, and what the agent made.
+
+If the agent works, you can still send a message, with files too. The agent reads it at its next pause. The square button stops the reply.
+
+If an approval waits, it shows the command or the changed lines. **Allow** and **Reject** are for this one time. The answers below them hold for later too.
+
+To make a workspace, change the settings, or change what an agent does without a question, use Catervas on the main computer.
+
+If a place says **Update Catervas first**, or if you do not see the model in the message box, your main computer has an older version. Update it there.
 
 Warning: Keep your account and your email safe. A person who signs in to your account can control your agents, and your agents can run commands on your main computer.
 
@@ -64,8 +101,8 @@ The messages between a browser and your main computer are encrypted, so the rela
 
 A passkey adds a second check after the email code. Your device uses its screen lock or a security key. You can still work locally without a Catervas account.
 
-1. In the browser dashboard, open **Devices**.
-2. Select **Manage passkey**. Your account opens in another tab.
+1. In the browser dashboard, open the sidebar and select your main computer at the bottom.
+2. Select **Passkey**. Your account opens in another tab.
 3. If Catervas asks, confirm your email again.
 4. Select **Add a passkey** and follow the instructions on your device.
 5. Save the recovery code somewhere separate from this device.
@@ -74,13 +111,13 @@ Warning: Keep the recovery code private. You need it and a new email code if you
 
 On another device, enter your email code and select **Use passkey**. If your passkey lives on your phone, your browser can offer that phone. If you lose the passkey, select **Use recovery code**. This code works once and removes the old passkey. Add a new passkey after recovery.
 
-To return to email codes alone, select **Remove passkey** under **Manage passkey**. Confirm the change with your passkey. A change to passkey protection ends your other browser sessions.
+To return to email codes alone, open **Passkey** again and select **Remove passkey**. Confirm the change with your passkey. A change to passkey protection ends your other browser sessions.
 
 ## If the connection stops
 
 - If the main computer is offline, wake it and open Catervas. The dashboard will try again.
-- If the dashboard cannot confirm delivery, check the thread before you repeat a message. **Check delivery** asks the main computer for the result.
-- If the browser loses access, sign in again. To remove another browser, open **Devices** or your account page.
+- If the answer to a message is lost, the dashboard asks the main computer what happened. If it still does not know, it tells you. Then look at the thread before you repeat the message.
+- If the browser loses access, sign in again. To remove another browser, open **Devices and account** or your account page.
 - If an older installation lacks web access, update it. Then select **Use this as my main computer** in its **Settings**, under **Accounts**.
 
 ## Replace a main computer

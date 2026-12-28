@@ -14,21 +14,7 @@ import { fileURLToPath } from "node:url";
 export interface BridgeSpec {
   package: string;
   version: string;
-  /**
-   * True to keep the package's optional parts, for a package whose real program comes in one, such as
-   * `@anthropic-ai/claude-code` 2.x, which keeps its program for each kind of computer in an optional package.
-   */
-  optional?: boolean;
-  /**
-   * A file inside the package to run with Node after the install, from the install's folder. npm 12 no longer runs a
-   * package's own install script when it is installed this way, and Claude Code 2.x needs its `install.cjs` to put
-   * its program in place.
-   */
-  setup?: string;
 }
-
-/** The file that says a helper with a `setup` step finished it, so that a stopped install is done again. */
-const READY_FILE = ".catervas-ready";
 
 const INSTALL_TIMEOUT_MS = 180_000;
 const installing = new Map<string, Promise<string>>();
@@ -68,7 +54,7 @@ export function lockOf(spec: Pick<BridgeSpec, "package" | "version">, top = LOCK
  * exactly the packages that Catervas was tested with, and refuses one whose checksum differs.
  */
 export function npmArguments(dir: string, spec: BridgeSpec, locked: boolean): string[] {
-  const common = ["--prefix", dir, ...(spec.optional ? [] : ["--omit=optional"]), "--ignore-scripts", "--no-audit", "--no-fund"];
+  const common = ["--prefix", dir, "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund"];
   return locked ? ["ci", ...common] : ["install", ...common, `${spec.package}@${spec.version}`];
 }
 
@@ -93,20 +79,6 @@ function install(dir: string, spec: BridgeSpec): Promise<void> {
         } else resolve();
       },
     );
-  }).then(() => (spec.setup === undefined ? undefined : runSetup(dir, spec, spec.setup)));
-}
-
-function runSetup(dir: string, spec: BridgeSpec, setup: string): Promise<void> {
-  const root = path.join(dir, "node_modules", ...spec.package.split("/"));
-  return new Promise<void>((resolve, reject) => {
-    execFile(process.execPath, [path.join(root, setup)], { cwd: dir, timeout: INSTALL_TIMEOUT_MS }, (error, _stdout, stderr) => {
-      if (error) {
-        reject(new Error(`Catervas fetched ${spec.package} but could not finish its install. ${stderr.trim().split("\n").pop() ?? ""}`));
-        return;
-      }
-      fs.writeFileSync(path.join(dir, READY_FILE), `${spec.package}@${spec.version}\n`);
-      resolve();
-    });
   });
 }
 
@@ -172,7 +144,7 @@ const completing = new Map<string, Promise<string | null>>();
 /** The helper that the ready-made Catervas brought (CATERVAS_HELPERS), or null when it brought none that works. */
 function broughtHelper(spec: BridgeSpec): Promise<string | null> {
   const top = process.env.CATERVAS_HELPERS;
-  if (!top || spec.setup !== undefined || spec.optional) return Promise.resolve(null);
+  if (!top) return Promise.resolve(null);
   const dir = path.join(top, bridgeName(spec));
   if (!fs.existsSync(path.join(dir, "missing.json"))) return Promise.resolve(null);
   let pending = completing.get(dir);
@@ -202,8 +174,7 @@ export async function ensureBridge(catervasHome: string, spec: BridgeSpec): Prom
   if (brought !== null) return brought;
   const dir = bridgeDir(catervasHome, spec);
   const existing = entryPoint(dir, spec);
-  const ready = spec.setup === undefined || fs.existsSync(path.join(dir, READY_FILE));
-  if (existing !== null && fs.existsSync(existing) && ready) return existing;
+  if (existing !== null && fs.existsSync(existing)) return existing;
 
   let pending = installing.get(dir);
   if (!pending) {

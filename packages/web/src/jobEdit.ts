@@ -310,14 +310,6 @@ export function previewOf(text: string, most = 140): string {
   return line.length > most ? `${line.slice(0, most - 1).trimEnd()}…` : line;
 }
 
-/** What an answer leads to, in words, such as "Go to step 3: Fix it". */
-export function placeWords(draft: Pick<Draft, "steps">, key: string, exit: Exit): string {
-  const target = draft.steps.find((step) => step.key === key)?.exits[exit];
-  if (!target || target.kind === "none") return "Choose where it goes";
-  if (target.kind === "end") return "End the run";
-  return placesFor(draft, key, exit).find((place) => place.value === valueOf(target))?.label ?? "Choose where it goes";
-}
-
 /** A new step. A check's yes and a question's approve lead to `after`, the step it is put above, or end the run. */
 export function newStep(kind: EditKind, after: DraftStep | null = null): DraftStep {
   const step: DraftStep = { key: newKey(), kind, title: "", instructions: "", allowChanges: false, exits: {} };
@@ -457,7 +449,7 @@ export function problemsOf(draft: Draft, members: string[] | null): DraftProblem
   try {
     const workflow = buildWorkflow(
       { name: draft.name, ...wakeToSave(draft), steps: stepsToSave(draft) },
-      { id: "draft", x: 0, y: 0, runnerId: draft.runner },
+      { id: "draft", runnerId: draft.runner },
       (prefix) => (prefix === "s" ? (order[made++] ?? `__extra${made}`) : `__link${links++}`),
     );
     const fromOf = new Map(workflow.links.map((link) => [link.id, link.from]));

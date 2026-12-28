@@ -189,22 +189,6 @@ describe("the overview of a thread that was read before", () => {
   });
 });
 
-describe("who has a page open", () => {
-  it("is answered without the text of the page, and refused as before where there is no page", async () => {
-    const group = await client.call<GroupView>("POST", "/api/groups", { name: "Pages" });
-    const page = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Plan" });
-    const system = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/design-systems`, { name: "Look" });
-    const viewers = (id: string) => client.call("GET", `/api/items/${id}/viewers`);
-    const asked = await counted(() => viewers(page.id));
-    expect(asked.answer).toEqual({ itemId: page.id, people: [], agents: [] });
-    expect(asked.statements.filter((sql) => /page_(objects|blocks|versions)/.test(sql))).toEqual([]);
-    // A page in the Deleted list can still be read, so it still has viewers. Removed for good, it is not found.
-    await client.call("DELETE", `/api/items/${page.id}`);
-    expect(await viewers(page.id)).toEqual({ itemId: page.id, people: [], agents: [] });
-    await client.call("DELETE", `/api/items/${page.id}/for-good`);
-    for (const id of [page.id, "page_none", system.id]) await expect(viewers(id)).rejects.toMatchObject({ status: 404 });
-  });
-});
 
 describe("the routes of one workspace", () => {
   const ROUTES = ["notices", "activity", "files", "spending-by-month", "export", "design-systems", "pages/search?words=plan"];

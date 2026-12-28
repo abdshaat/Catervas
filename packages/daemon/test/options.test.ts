@@ -95,12 +95,10 @@ const threadOf = async (agentId: string, sessionId: string) =>
 describe("choosing the model and effort from the chat", () => {
 
   it("changes a thread's model for an agent of a workspace that runs on its program's own sign-in", async () => {
-    // Nothing is saved in its Model center, so the program's own models are the ones on offer. The service refused them
-    // and pointed to a list in the Model center that was empty.
+    // Nothing is saved in its Model center. The service once refused the program's own models here.
     const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Harbour Bakery" });
     const agent = await client.createAgent({ groupId: group.id });
     const session = await client.newSession(agent.id);
-    expect((await client.agent(agent.id)).modelPicks).toBeUndefined();
     expect((await setThreadOption(agent.id, session.id, "model", "large")).choices).toMatchObject({ model: "large" });
     expect(await client.ask(agent.id, session.id, "model")).toBe("large");
     await client.call("POST", `/api/agents/${agent.id}/restart`);

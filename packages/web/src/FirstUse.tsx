@@ -5,7 +5,7 @@ import { InstallPrograms } from "./InstallPrograms";
 import { WorkspaceProgram, programFor, useWorkspaceProgram } from "./WorkspaceProgram";
 import { ArrowLeft, Check, ChevronRight, ListChecks, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { GitHubConnectButton, GitHubConnectPanel, gitHubWay } from "./GitHubConnect";
+import { GitHubConnectButton, GitHubConnectPanel } from "./GitHubConnect";
 import { GitHubMark, withGitHubMarks } from "./WorkspaceGitHub";
 import type { FirstUseChoice, HarnessView } from "@catervas/daemon";
 import { PROJECT_SYMBOLS } from "./projectSymbols";
@@ -40,7 +40,7 @@ import { firstProjectProgram, workspacePrograms } from "./workspaceProgramLogic"
  * describe the project in their own words; Catervas keeps them.
  */
 export function FirstUseQuestion({ again = false, draft, onQuick }: { again?: boolean; draft: StartDraft; onQuick?: () => void }) {
-  const { groups, firstUse, offers, harnesses } = useCatervas();
+  const { groups, firstUse, harnesses } = useCatervas();
   // Decided once, when the page opens: making the workspace adds one, and the page must not change its questions then.
   const [first] = useState(() => !again && groups.length === 0);
   const [askedAgain] = useState(again);
@@ -60,7 +60,6 @@ export function FirstUseQuestion({ again = false, draft, onQuick }: { again?: bo
   }
   const nameId = useId();
   const wordsId = useId();
-  const github = first ? gitHubWay(offers) : null;
   const madeGroup = made ? (groups.find((group) => group.id === made) ?? null) : null;
   const ready = kind !== null && (!first || name.trim() !== "");
   const onConnected = useCallback(() => setConnected(true), []);
@@ -99,17 +98,16 @@ export function FirstUseQuestion({ again = false, draft, onQuick }: { again?: bo
       // The question counts as answered as soon as the workspace exists, so that a reload during the GitHub part, as a
       // phone does on coming back from GitHub, keeps the kind and the checklist (QA, 7 December 2026). The page stays
       // open for the GitHub part until the person leaves it.
-      await store.changeFirstUse({ asked: true }, { keepAsking: github !== null });
-      if (github === null) await finish(groupId);
-      else setMade(groupId);
+      await store.changeFirstUse({ asked: true }, { keepAsking: true });
+      setMade(groupId);
     } finally {
       setBusy(false);
     }
   }
 
-  async function finish(groupId: string | null = made) {
+  async function finish() {
     store.askFirstUse(false);
-    if (groupId) store.showGroup(groupId, "overview");
+    if (made) store.showGroup(made, "overview");
     else store.showPage("home");
   }
 
@@ -124,7 +122,7 @@ export function FirstUseQuestion({ again = false, draft, onQuick }: { again?: bo
       >
         {first && (
           <div className="mb-10 flex flex-wrap items-center justify-between gap-3">
-            <LogoLockup size={48} arrive />
+            <LogoLockup size={48} />
             {onQuick && !made && (
               <Button variant="quiet" dense disabled={busy} icon={<ArrowLeft size={15} aria-hidden />} onClick={onQuick}>
                 Back to Quick Start
@@ -236,7 +234,7 @@ export function FirstUseQuestion({ again = false, draft, onQuick }: { again?: bo
           </div>
         )}
 
-        {github !== null && (
+        {first && (
           <section ref={githubPart} className="mt-10 scroll-mt-6" aria-labelledby={`${nameId}-github`}>
             <PartHeading number={3} done={connected} id={`${nameId}-github`} muted={made === null}>
               {/* GitHub's mark stands for the word, which screen readers and the tooltip keep. */}
@@ -347,7 +345,7 @@ export function useFirstUseTicks(): void {
             modelCenters: state.modelCenters,
           })
         : [],
-    [firstUse, state.agents, state.groups, state.jobStatuses, state.offers, state.modelCenters],
+    [firstUse, state.agents, state.groups, state.jobStatuses, state.modelCenters],
   );
   const fresh = firstUse ? newlyDone(steps, firstUse) : [];
   // Opening the page an agent wrote is seen here, wherever the person opened it from.
@@ -506,7 +504,7 @@ function StepRow({ step, number, current }: { step: Step; number: number; curren
 
 /** The button that takes the person to where the step is done, or does it right here when it is small. */
 function StepButton({ action, label }: { action: StepAction; label: string }) {
-  const { harnesses, containers, groups, offers } = useCatervas();
+  const { harnesses, containers, groups } = useCatervas();
   const [name, setName] = useState(action.kind === "make-workspace" ? action.name : "");
   const [workspaceProgram, setWorkspaceProgram] = useWorkspaceProgram();
   const programs = usable(harnesses);
@@ -554,7 +552,7 @@ function StepButton({ action, label }: { action: StepAction; label: string }) {
       );
     case "github": {
       const group = groups.find((each) => each.id === action.groupId);
-      if (!group || gitHubWay(offers) === null) return null;
+      if (!group) return null;
       return <GitHubConnectButton group={group} label={label} onConnected={tickGitHub} />;
     }
     case "add-agent": {

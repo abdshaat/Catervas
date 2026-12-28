@@ -5,7 +5,6 @@ import WebSocket from "ws";
 import { startDaemon, type AgentView, type GroupView, type SessionView } from "../src/index.js";
 import type { WorkspaceThread } from "../src/manager.js";
 import { phoneLive } from "../src/phones/phone-views.js";
-import { StandInPeople, STAND_IN_HEADER } from "../src/sockets.js";
 import type { Store } from "../src/store.js";
 import { ThreadNews } from "../src/thread-news.js";
 import { Client, sleep, tempHome } from "./helpers.js";
@@ -33,9 +32,8 @@ interface News {
   agent?: AgentView;
 }
 
-async function listen(person?: string): Promise<{ heard: News[]; close(): void }> {
-  const headers: Record<string, string> = person ? { [STAND_IN_HEADER]: person, origin: daemon.url } : { authorization: `Bearer ${daemon.token}` };
-  const socket = new WebSocket(`${daemon.url.replace("http", "ws")}/api/stream`, { headers });
+async function listen(): Promise<{ heard: News[]; close(): void }> {
+  const socket = new WebSocket(`${daemon.url.replace("http", "ws")}/api/stream`, { headers: { authorization: `Bearer ${daemon.token}` } });
   const heard: News[] = [];
   socket.on("message", (data) => heard.push(JSON.parse(String(data))));
   await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
@@ -61,7 +59,6 @@ beforeAll(async () => {
     port: 0,
     keyStore: null,
     threadContinueMs: 600_000,
-    sockets: { identity: new StandInPeople({ nadia: { email: "nadia@example.com", name: "Nadia" } }) },
   });
   owner = new Client(daemon);
   workspace = await owner.call<GroupView>("POST", "/api/groups", { name: "Night shift" });
@@ -165,41 +162,17 @@ describe("news of a changed thread", () => {
     expect(threadNews(reader.heard)).toEqual([{ type: "threads", groupId: workspace.id, agentId: agent.id, sessionId: session.id }]);
   });
 
-  it("reaches nobody outside the workspace, nor a person who was removed while it waited", async () => {
-    const session = await owner.newSession(agent.id);
-    await quiet();
-    const nadia = await listen("nadia");
-    daemon.manager.notePersonMessage(agent.id, session.id);
-    await quiet();
-    expect(threadNews(nadia.heard)).toEqual([]);
-
-    await owner.call("POST", `/api/groups/${workspace.id}/invitations`, { email: "nadia@example.com", role: "member" });
-    await owner.as("nadia").call("GET", "/api/me");
-    daemon.manager.notePersonMessage(agent.id, session.id);
-    await quiet();
-    expect(threadNews(nadia.heard, session.id)).toHaveLength(1);
-
-    daemon.manager.notePersonMessage(agent.id, session.id);
-    await owner.call("DELETE", `/api/groups/${workspace.id}/members/nadia`);
-    await quiet();
-    expect(threadNews(nadia.heard, session.id)).toHaveLength(1);
-    nadia.close();
-  });
-
-  it("is checked with a mark that only people of the workspace get", async () => {
-    const nadia = await listen("nadia");
+  it("is checked with a mark of each list", async () => {
     const reader = await listen();
     const marks = (heard: News[]) => heard.filter((each) => each.type === "threadsCheck");
     await daemon.manager.checkThreads();
     await quiet();
-    expect(marks(nadia.heard)).toEqual([]);
     expect(marks(reader.heard)).toEqual([
       { type: "threadsCheck", groupId: workspace.id, agentId: agent.id, at: expect.any(Number), threads: listMark((await readThreads()).body.threads), sessions: listMark((await readSessions()).body) },
     ]);
     // A phone shows no list that it joined itself.
     expect(phoneLive({ ...marks(reader.heard)[0]! })).toBeNull();
     reader.close();
-    nadia.close();
   });
 
   it("is checked each minute, until Catervas stops", () => {

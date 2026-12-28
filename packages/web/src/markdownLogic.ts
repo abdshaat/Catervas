@@ -11,8 +11,10 @@ export type Inline =
   | { kind: "code"; text: string }
   | { kind: "bold"; children: Inline[] }
   | { kind: "italic"; children: Inline[] }
-  /** A link to a place in the dashboard itself, such as /workspaces/grp_1/board, has `inside`. */
-  /** A link to another file of the skill whose card is open has `file`, and its href is that file's path. */
+  /**
+   * A link to a place in the dashboard itself, such as /workspaces/grp_1/jobs, has `inside`. A link to another file of
+   * the skill whose card is open has `file`, and its href is that file's path.
+   */
   | { kind: "link"; href: string; children: Inline[]; inside?: true; file?: true };
 
 /** Finds the file a link or a name in code stands for, or null. Given only where files can be opened, as on a skill's card. */
@@ -63,12 +65,6 @@ export function dashboardLink(href: string): boolean {
 const INLINE =
   /(`+)([^`]|[^`].*?[^`])\1|(?<![\p{L}\p{N}*])\*\*(?!\s)(.+?)(?<!\s)\*\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])__(?=[^_]*[^\p{L}\p{N}_])(?!\s)([^_]+?)(?<!\s)__(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}*])\*(?![\s*])(.+?)(?<![\s*])\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_(?![\s_])(.+?)(?<![\s_])_(?![\p{L}\p{N}_])|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/gu;
 
-/*
- * A page's Markdown comes from the page editor, which writes a backslash before a mark that is not formatting and
- * "&#x20;" for a space beside one. The dashboard's reader shows both as typed, as it must for a chat. pageMarkdown puts
- * a stand-in from Unicode's private range in place of each such character, so that none of them counts as a mark, and
- * parseInline puts the character itself back.
- */
 /** The most of one line that is read at a time for bold, links and code. The time grows with the square of it. */
 const MOST_INLINE = 4000;
 
@@ -85,6 +81,12 @@ function piecesOf(line: string): string[] {
   return [...pieces, line.slice(from)];
 }
 
+/*
+ * A page's Markdown comes from the page editor, which writes a backslash before a mark that is not formatting and
+ * "&#x20;" for a space beside one. The dashboard's reader shows both as typed, as it must for a chat. pageMarkdown puts
+ * a stand-in from Unicode's private range in place of each such character, so that none of them counts as a mark, and
+ * parseInline puts the character itself back.
+ */
 const STAND_IN = 0xe000;
 const PAGE_ESCAPES = /(`+)(?:[^`]|[^`].*?[^`])\1|\\([!-/:-@[-`{-~])|&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|nbsp));|<(https?:\/\/[^\s<>]+|[^\s<>@]+@[^\s<>@]+)>/gi;
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " };
@@ -135,6 +137,14 @@ export function parseInline(source: string, files?: FindFile): Inline[] {
   return withCharacters(piecesOf(source).flatMap((piece) => readInline(piece, files)));
 }
 
+/**
+ * A page's text for a reader away from the computer: the phone app and the dashboard in a browser. Its pictures stay on
+ * the computer, so their captions stand in their place. A picture ends before the next one, so that each letter is read once.
+ * The marks inside an address have a limit, because each one costs memory.
+ */
+export const pageText = (markdown: string): string =>
+  pageMarkdown(markdown.replace(/!\[([^[\]]*)\]\([^)!]*(?:!(?!\[)[^)!]*){0,10000}\)/g, (_, caption: string) => `*Picture${caption.trim() ? `: ${caption.trim()}` : ""}*`));
+
 /** The pieces with each stand-in of pageMarkdown put back as its character. */
 function withCharacters(nodes: Inline[]): Inline[] {
   return nodes.map((node) => {
@@ -175,7 +185,7 @@ function readInline(text: string, files?: FindFile): Inline[] {
 }
 
 /** The start of a block of code: its indent, its marks and its language. Words after the language, such as a title, are left out. */
-const FENCE = /^(\s*)(```+|~~~+)\s*([^\s`{]*)[^`]*$/;
+const FENCE = /^(\s*)(```+|~~~+(?!~))(?=[^`]*$)\s*([^\s`{]*)/;
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const BULLET = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;

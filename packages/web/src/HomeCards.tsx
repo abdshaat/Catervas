@@ -4,6 +4,7 @@ import type { AgentView, GroupView } from "@catervas/daemon";
 import { PageMark } from "./PageMark";
 import { WaitingSymbol } from "./placeSymbols";
 import { forgetPin, newestPin, pinLink, pinnableUrl, shownPins, usePins } from "./pins";
+import { AskedStep } from "./AskedStep";
 import { artifactsOf, guidesOf } from "./workspaceItems";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { isJobQuestion } from "./jobAnswers";
@@ -31,17 +32,11 @@ export const HOME_CARDS = [
 export type HomeCard = (typeof HOME_CARDS)[number]["id"];
 
 /**
- * The cards this Catervas can show on a workspace's Home: a card about agents, jobs or shared access only where
- * those are offered, and Artifacts and Pinned only where the workspace's items can be read.
+ * The cards a workspace's Home can show: Artifacts and Pinned only where the workspace's items can be read.
  */
-export function homeCardsFor(offers: { agents: boolean; jobs: boolean; shelf: boolean }, hasItems: boolean): HomeCard[] {
+export function homeCardsFor(hasItems: boolean): HomeCard[] {
   return HOME_CARDS.map((card) => card.id).filter(
-    (card) =>
-      (card !== "waiting" || offers.agents) &&
-      ((card !== "recent" && card !== "brief") || offers.agents || hasItems) &&
-      (card !== "jobs" || offers.jobs) &&
-      (card !== "access" || offers.shelf) &&
-      ((card !== "pages" && card !== "pinned") || hasItems),
+    (card) => (card !== "pages" && card !== "pinned") || hasItems,
   );
 }
 
@@ -197,12 +192,15 @@ export function CustomiseCards({ offered, hidden, onChange }: { offered: HomeCar
   );
 }
 
+/** How many things the card on Home shows, before "See all". */
+const WAITING_SHOWN = 3;
+
 /**
  * The first card on a workspace's Home: the questions its agents are waiting on, each with its answers, so a
  * person can say yes without opening the agent, then the other threads that need them and the notices from Catervas.
  * Its number is `needsPerson`'s, as everywhere. The full list is under Waiting on you on the rail.
  */
-export function WaitingCard({ members, groupId, limit = 3 }: { members: AgentView[]; groupId: string; limit?: number }) {
+export function WaitingCard({ members, groupId }: { members: AgentView[]; groupId: string }) {
   const { threads, notices: noticeLists } = useCatervas();
   const looked = useLooked();
   const notices = noticeLists[groupId] ?? [];
@@ -212,10 +210,10 @@ export function WaitingCard({ members, groupId, limit = 3 }: { members: AgentVie
   const inChats = members
     .flatMap((agent) => (agent.chatQuestions ?? []).map((question) => ({ agent, question })))
     .sort((a, b) => b.question.askedAt - a.question.askedAt);
-  const shown = all.slice(0, limit);
-  const chatsShown = inChats.slice(0, Math.max(0, limit - shown.length));
-  const threadsShown = needs.threads.slice(0, Math.max(0, limit - shown.length - chatsShown.length));
-  const noticesShown = notices.slice(0, Math.max(0, limit - shown.length - chatsShown.length - threadsShown.length));
+  const shown = all.slice(0, WAITING_SHOWN);
+  const chatsShown = inChats.slice(0, Math.max(0, WAITING_SHOWN - shown.length));
+  const threadsShown = needs.threads.slice(0, Math.max(0, WAITING_SHOWN - shown.length - chatsShown.length));
+  const noticesShown = notices.slice(0, Math.max(0, WAITING_SHOWN - shown.length - chatsShown.length - threadsShown.length));
   const total = needs.count;
   return (
     <Panel
@@ -238,7 +236,7 @@ export function WaitingCard({ members, groupId, limit = 3 }: { members: AgentVie
             <li key={`${agent.id}-${permission.id}`} className="flex items-start gap-3 px-4 py-3">
               <Seal agent={agent} size={24} />
               <div className="min-w-0 flex-1">
-                <p className="line-clamp-2 text-[13px] [overflow-wrap:anywhere]">
+                <AskedStep permission={isJobQuestion(permission.id) ? { tool: "" } : permission} className="max-h-60">
                   <button className="font-medium underline-offset-2 hover:underline" onClick={() => void store.selectAgent(agent.id)}>
                     {agent.name}
                   </button>{" "}
@@ -249,7 +247,7 @@ export function WaitingCard({ members, groupId, limit = 3 }: { members: AgentVie
                       wants to <span className="font-mono text-[12px]">{permission.tool}</span>
                     </>
                   )}
-                </p>
+                </AskedStep>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {isJobQuestion(permission.id) ? (
                     <Button dense onClick={() => store.showPage("waiting")}>

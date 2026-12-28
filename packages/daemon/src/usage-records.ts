@@ -86,7 +86,10 @@ export function shareOf(request: UsageRequest, kind: RecordKind): Map<UsageKind,
 /** Every record of an agent's Claude Code, by what it holds, or those of one thread. */
 export async function recordFiles(agentHome: string, only?: string): Promise<RecordFile[]> {
   const found: RecordFile[] = [];
+  let looked = 0;
   const add = async (each: Omit<RecordFile, "size">) => {
+    // A folder can hold very many files, and others wait while each one is looked at.
+    if (++looked % 200 === 0) await new Promise((resolve) => setImmediate(resolve));
     const stat = agentPlace(agentHome, each.file);
     if (stat?.isFile() && stat.size <= MOST_RECORD) found.push({ ...each, size: stat.size });
   };

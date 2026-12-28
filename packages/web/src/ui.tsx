@@ -80,41 +80,24 @@ export function Logo({ size = 20, className = "" }: { size?: number; className?:
 
 /**
  * The full lockup, as at the top of the brand kit: the mark, a thin divider
- * and "Catervas".
+ * and "Catervas". The two pieces of the mark arrive one after the other.
  */
 export function LogoLockup({
   size = 64,
   className = "",
-  arrive = false,
 }: {
   size?: number;
   className?: string;
-  arrive?: boolean;
 }) {
   return (
     <span className={`inline-flex items-center ${className}`} style={{ fontSize: size }} title="Catervas">
-      <LogoMark size={size} className="text-ink" arrive={arrive} />
+      <LogoMark size={size} className="text-ink" arrive />
       <span aria-hidden className="mx-[0.3em] h-[1em] w-px bg-line-mid" />
       <span aria-hidden className="font-display text-[0.6em] leading-none font-bold tracking-[-0.02em] text-ink">
         Catervas
       </span>
       <span className="sr-only">Catervas</span>
     </span>
-  );
-}
-
-/**
- * A small label above a heading: the mark and a few words in monospace capitals
- * inside a thin pill, the way the brand kit's editorial pages open a section.
- */
-export function Eyebrow({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return (
-    <p
-      className={`inline-flex h-7 items-center gap-2 rounded-full border border-line-mid px-3 font-mono text-[11px] font-medium tracking-[0.08em] text-ink-3 uppercase ${className}`}
-    >
-      <LogoMark size={10} className="text-ink-3" />
-      {children}
-    </p>
   );
 }
 
@@ -170,7 +153,6 @@ export function Cato({
   );
 }
 
-/** Every agent's own colour, worked out once for all the agents Catervas knows. */
 /**
  * An agent's own mark: its Cato. It appears wherever that agent's things
  * appear, beside the agent's name. The body shows which program the agent runs
@@ -284,7 +266,7 @@ export function StatusPill({ status, label }: { status: Status; label?: string }
 
 /**
  * The button ladder, used the same way on every screen:
- * primary (the sage accent fill) for the one main action of a view or panel, plain for
+ * primary (the strongest contrast on the page) for the one main action of a view or panel, plain for
  * ordinary actions beside it, quiet for low-weight actions in rows and menus,
  * danger for actions that destroy something.
  */
@@ -453,7 +435,6 @@ export function ConfirmButton({
   );
 }
 
-/** Text fields, selects and text areas all share this one look. Styled in styles.css. */
 /**
  * A line symbol on a small square tile: how the directory shows a skill's category and the Loops tab shows a loop
  * and its templates, so that both are drawn alike.
@@ -470,6 +451,7 @@ export function SymbolTile({ icon: Icon, size = 36 }: { icon: LucideIcon; size?:
   );
 }
 
+/** Text fields, selects and text areas all share this one look. Styled in styles.css. */
 export const FIELD = "field";
 
 /** A row in a list of places or conversations: 32px, with the open one on a soft raised pill. */

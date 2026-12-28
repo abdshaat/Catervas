@@ -56,10 +56,6 @@ export const ReportedOption = z.object({
   choices: z.array(z.object({ value: z.string(), name: z.string(), description: z.string().nullable() })),
 });
 
-/**
- * The one event format every harness is translated into. The dashboard and
- * Discord only ever see these, whatever harness produced them.
- */
 /** One thing a conversation waits on after the agent's reply ended. */
 export const WaitingItem = z.object({
   kind: z.enum(["command", "watch", "wakeup", "agent", "own-turn"]),
@@ -70,6 +66,10 @@ export const WaitingItem = z.object({
 });
 export type WaitingItem = z.infer<typeof WaitingItem>;
 
+/**
+ * The one event format every harness is translated into. The dashboard and
+ * Discord only ever see these, whatever harness produced them.
+ */
 export const AgentEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("message.delta"),
@@ -166,12 +166,13 @@ export const AgentEvent = z.discriminatedUnion("type", [
     /** The chosen option id, or null when the request was cancelled. */
     choice: z.string().nullable(),
   }),
+  /** The model that answered, as the agent program reports it: with its use of tokens, or when it moved to another. */
+  z.object({ type: z.literal("model.report"), model: z.string(), source: z.enum(["usage", "reroute"]) }),
   /**
    * What the conversation's model use has cost so far, in US dollars, as the agent program reports it at the end of
    * a reply, as Claude Code's bridge does from Claude Code's own result. A running total for the
    * conversation, which starts again when the program does; Catervas works out each reply's part.
    */
-  z.object({ type: z.literal("model.report"), model: z.string(), source: z.enum(["usage", "reroute"]) }),
   z.object({ type: z.literal("cost.total"), usd: z.number() }),
   z.object({
     type: z.literal("usage"),
@@ -198,20 +199,6 @@ export const AgentEvent = z.discriminatedUnion("type", [
    * `own` marks a title of Codex's own making, as opposed to one that repeats a message until Codex made one.
    */
   z.object({ type: z.literal("title.update"), title: z.string(), own: z.boolean().optional() }),
-  /**
-   * Catervas's own: the next message a person sends in this conversation was written by this person. Added just
-   * before the message, so that a conversation several people share shows who wrote each one.
-   */
-  z.object({ type: z.literal("message.author"), personId: z.string(), name: z.string() }),
-  /** Catervas's own: a person answered an approval request, and who it was. */
-  z.object({
-    type: z.literal("permission.answered"),
-    id: z.string(),
-    personId: z.string(),
-    name: z.string(),
-    /** The option chosen, or null when the request was refused or put aside. */
-    choice: z.string().nullable(),
-  }),
   /**
    * Catervas's own: the agent gave the person a file with give_file. A copy of it is kept in the workspace's
    * files under `fileId`, taken when it was given, and the chat shows it as a card to download.
@@ -279,7 +266,7 @@ export const AgentEvent = z.discriminatedUnion("type", [
     name: z.string(),
     kind: z.enum(["page", "sheet", "spreadsheet", "slides", "creative"]),
   }),
-  /** Catervas's own: the person answered the card, and who it was. The answers went to the agent as a message. */
+  /** Catervas's own: the person answered the card. The answers went to the agent as a message. */
   z.object({
     type: z.literal("question.answered"),
     id: z.string(),

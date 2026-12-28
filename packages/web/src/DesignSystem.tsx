@@ -87,7 +87,7 @@ export function DesignSystemApp({ group }: { group: GroupView }) {
       onBack={(words, gone) => {
         // The notice, such as "That design system is no longer in this workspace.", shows at the foot of the screen.
         if (words) store.tell(words);
-        store.openDesignSystem(null, gone);
+        store.leaveDesignSystem(gone);
       }}
     />
   );

@@ -2,14 +2,13 @@
 /**
  * The runner: one small supervisor process per agent. It starts the harness,
  * holds the conversation with it, and keeps going when the daemon stops, so a
- * long task survives a daemon restart. The daemon connects over a Unix socket,
- * a network port or a WebSocket, and can disconnect and reconnect at any time; events produced meanwhile are
+ * long task survives a daemon restart. The daemon connects over a Unix socket
+ * or a network port, and can disconnect and reconnect at any time; events produced meanwhile are
  * kept in a journal and replayed in order.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
-import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 // Only the protocol client is taken from the adapters, so that the one-file
@@ -31,7 +30,6 @@ import {
   type StoredEvent,
 } from "@catervas/core";
 import { LARGE_JOURNAL, journalLines, numberOfLine } from "@catervas/core/event-journal";
-import { WebSocketServer } from "ws";
 
 const HANDSHAKE_TIMEOUT_MS = 30_000;
 const KILL_GRACE_MS = 5_000;
@@ -72,10 +70,10 @@ let exiting = false;
 /** Events not yet acknowledged by the daemon, oldest first. */
 let tail: StoredEvent[] = [];
 const journal = fs.openSync(launch.journal, "a");
-/** One connection from the daemon, whatever carries it: a socket or a WebSocket. */
+/** One connection from the daemon, over a Unix socket or a network port. */
 interface Link {
   send(frame: RunnerFrame): void;
-  /** Send what `work` sends as one write, where the connection can. */
+  /** Send what `work` sends as one write. */
   together(work: () => void): void;
   /** Wait until what was sent has gone out. False when the connection has closed. */
   sent(): Promise<boolean>;
@@ -353,7 +351,6 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
         frame.params.cwd ?? launch.cwd,
         frame.params.settings ?? {},
         frame.params.conversation,
-        Array.isArray(frame.params.force) ? frame.params.force : [],
         frame.params.titled === true,
       );
     }
@@ -393,15 +390,11 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
       };
     case "harness.signIn":
       await requireReady();
-      await connection.signIn(frame.params.methodId, frame.params.request);
+      await connection.signIn(frame.params.methodId);
       return {};
     case "status": {
       const status: RunnerStatus = {
         ready: (await ready) && !exiting,
-        harnessPid: child.pid ?? null,
-        lastSeq: seq,
-        busySessions: [...busy],
-        pendingPermissions: connection.pendingPermissions(),
         signInMethods: connection.signInMethods(),
         canResume: connection.canResume(),
         canSteer: connection.canSteer(),
@@ -438,9 +431,6 @@ function accept(link: Link): (text: string) => void {
       t: "hello",
       protocol: RUNNER_PROTOCOL_VERSION,
       agentId: launch.agentId,
-      runnerPid: process.pid,
-      harnessPid: child.pid ?? null,
-      lastSeq: seq,
     });
   if (trusted) greet();
   /** What arrives while a large journal goes out, which is dealt with after it, in its order. */
@@ -541,36 +531,7 @@ function serveSockets(): net.Server {
   });
 }
 
-/** A WebSocket carries one frame in each message, as a line does over a socket. */
-function serveWebSockets(): http.Server {
-  const server = http.createServer((_request, response) => {
-    response.writeHead(426, { "Content-Type": "text/plain" }).end("This address takes a WebSocket only.\n");
-  });
-  const sockets = new WebSocketServer({ server });
-  sockets.on("connection", (socket) => {
-    const link: Link = {
-      send: (frame) => {
-        if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(frame));
-      },
-      together: (work) => work(),
-      sent: async () => {
-        while (socket.readyState === socket.OPEN && socket.bufferedAmount > 0) await new Promise((resolve) => setTimeout(resolve, 2));
-        return socket.readyState === socket.OPEN;
-      },
-      end: () => socket.close(1000),
-      drop: () => socket.terminate(),
-    };
-    socket.on("error", () => attached.delete(link));
-    socket.on("close", () => attached.delete(link));
-    const receive = accept(link);
-    socket.on("message", (data, isBinary) => {
-      if (!isBinary) receive(data.toString());
-    });
-  });
-  return server;
-}
-
-const server: net.Server = launch.listen.kind === "ws" ? serveWebSockets() : serveSockets();
+const server = serveSockets();
 
 if (launch.listen.kind === "unix") {
   const socketPath = launch.listen.path;
@@ -581,8 +542,7 @@ if (launch.listen.kind === "unix") {
   });
 } else {
   const { host, port } = launch.listen;
-  const kind = launch.listen.kind === "ws" ? "a WebSocket" : "a network port";
-  server.listen(port, host, () => log(`listening on ${host}:${port}, for ${kind}`));
+  server.listen(port, host, () => log(`listening on ${host}:${port}`));
 }
 server.on("error", (error) => {
   log(`socket error: ${error.message}`);

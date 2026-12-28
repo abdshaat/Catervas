@@ -21,7 +21,7 @@ import { NO_AGENT, workspacePrograms } from "./workspaceProgramLogic";
  * starter pages, and the other two start empty.
  */
 export function NewWorkspaceCard({ onClose }: { onClose: () => void }) {
-  const { groups, harnesses, offers } = useCatervas();
+  const { groups, harnesses } = useCatervas();
   const [name, setName] = useState("");
   // The colour offered first is the one the fewest workspaces have, so a person who does not choose still gets a new one.
   const [colour, setColour] = useState<WorkspaceColour>(() => nextWorkspaceColour(groups.map((group) => group.colour)));
@@ -35,8 +35,6 @@ export function NewWorkspaceCard({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     nameField.current?.focus();
   }, []);
-  // Only where Catervas makes a new workspace's agent itself.
-  const offersAgent = offers.workspaceStarter && offers.agents;
   const programs = workspacePrograms(harnesses);
   // A name already in use is left to Catervas to refuse.
   const ready = name.trim() !== "" && !busy;
@@ -46,7 +44,7 @@ export function NewWorkspaceCard({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setProblem(null);
     store.dismissProblem();
-    const { withAgent, program: chosen } = offersAgent ? programFor(program) : { withAgent: false, program: undefined };
+    const { withAgent, program: chosen } = programFor(program);
     const made = await store.createGroup(name.trim(), withAgent, chosen, spaceOf(kind), colour);
     setBusy(false);
     if (made) {
@@ -188,23 +186,21 @@ export function NewWorkspaceCard({ onClose }: { onClose: () => void }) {
               </div>
             </Part>
 
-            {offersAgent && (
-              <Part label="Its agent" hint="The agent program cannot change later. You can add more agents afterwards.">
-                <div className="grid grid-cols-2 gap-2 max-[420px]:grid-cols-1">
-                  {programs.length === 0 && <InstallPrograms className="col-span-2 max-[420px]:col-span-1" />}
-                  {programs.map((harness) => (
-                    <Tile key={harness.id} group="new-workspace-agent" chosen={program === harness.id} onChoose={() => setProgram(harness.id)}>
-                      <Cato program={programOf(harness.id)} workspaceColour={colour} size={28} />
-                      <span className="min-w-0 truncate text-[13px] font-semibold">{harness.name}</span>
-                    </Tile>
-                  ))}
-                  <Tile group="new-workspace-agent" chosen={program === NO_AGENT} onChoose={() => setProgram(NO_AGENT)}>
-                    <Cato program="other" workspaceColour={colour} size={28} />
-                    <span className="min-w-0 truncate text-[13px] font-semibold text-ink-2">No agent for now</span>
+            <Part label="Its agent" hint="The agent program cannot change later. You can add more agents afterwards.">
+              <div className="grid grid-cols-2 gap-2 max-[420px]:grid-cols-1">
+                {programs.length === 0 && <InstallPrograms className="col-span-2 max-[420px]:col-span-1" />}
+                {programs.map((harness) => (
+                  <Tile key={harness.id} group="new-workspace-agent" chosen={program === harness.id} onChoose={() => setProgram(harness.id)}>
+                    <Cato program={programOf(harness.id)} workspaceColour={colour} size={28} />
+                    <span className="min-w-0 truncate text-[13px] font-semibold">{harness.name}</span>
                   </Tile>
-                </div>
-              </Part>
-            )}
+                ))}
+                <Tile group="new-workspace-agent" chosen={program === NO_AGENT} onChoose={() => setProgram(NO_AGENT)}>
+                  <Cato program="other" workspaceColour={colour} size={28} />
+                  <span className="min-w-0 truncate text-[13px] font-semibold text-ink-2">No agent for now</span>
+                </Tile>
+              </div>
+            </Part>
           </div>
 
           <footer className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3.5">

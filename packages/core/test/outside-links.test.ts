@@ -15,6 +15,15 @@ describe("links to Notion pages an agent made or changed", () => {
     expect(connectorTool("mcp__notion__notion-update-page")).toEqual({ connector: "notion", tool: "notion-update-page" });
     expect(connectorTool("notion.notion-create-pages")).toEqual({ connector: "notion", tool: "notion-create-pages" });
     expect(connectorTool("Read file.ts")).toBeNull();
+    expect(connectorTool("mcp__my_notes__find__all")).toEqual({ connector: "my_notes", tool: "find__all" });
+    for (const name of ["mcp__", "mcp___a__b", "mcp__a", "mcp__a__", "mcp__a__b\nls"]) expect(connectorTool(name)).toBeNull();
+  });
+
+  it("reads a very long command that begins as a connector's tool only once", () => {
+    const started = performance.now();
+    expect(connectorTool(`mcp__a${"_".repeat(400_000)}\nls`)).toBeNull();
+    // Reading the row again from each sign took more than a minute.
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it("names a page by the title Notion gave beside its address, else by the words of its address", () => {

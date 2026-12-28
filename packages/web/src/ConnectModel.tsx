@@ -165,13 +165,11 @@ export function ConnectModel({
             agentId={agent.id}
             name="ChatGPT"
             signingIn={signingIn}
-            {...(signingIn.kind === "chatgpt" && { onUseCode: () => void stopSignIn().then(() => signIn("code")) })}
+            onUseCode={() => void stopSignIn().then(() => signIn("code"))}
           />
-          {signingIn.kind && (
-            <Button variant="quiet" dense className="mt-2 -ml-2" onClick={() => void stopSignIn()}>
-              Cancel
-            </Button>
-          )}
+          <Button variant="quiet" dense className="mt-2 -ml-2" onClick={() => void stopSignIn()}>
+            Cancel
+          </Button>
         </div>
       )}
 

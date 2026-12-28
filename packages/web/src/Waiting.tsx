@@ -1,7 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
-import { PersonMark } from "./PersonMark";
-import { asksYouFirst, firstReaderLabel, isShared } from "./people";
+import { AskedStep } from "./AskedStep";
 import { store as dashboard, useCatervas } from "./store";
 import { isJobQuestion } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
@@ -9,7 +8,7 @@ import { useLooked } from "./notices";
 import { ChatQuestions } from "./ChatQuestions";
 import { ThreadCard } from "./Threads";
 import { NoticesOffer } from "./NoticesSettings";
-import { approvalsNewestFirst, drawnInThreads, needsLook, needsPerson, questionsLeftOver, threadKey, unsettledGroups, type ReasonGroup } from "./threadsLogic";
+import { approvalsNewestFirst, drawnInThreads, needsPerson, questionsLeftOver, threadKey, unsettledGroups, type ReasonGroup } from "./threadsLogic";
 const store = dashboard;
 import { Button, ConfirmButton, EmptyNote, onSinglePress, orderedAnswers, PageHeader, Seal } from "./ui";
 
@@ -47,7 +46,7 @@ export function WaitingOnYou({
   onOpen: (agentId: string) => void;
   onBack: () => void;
 }) {
-  const { people, me, threads: threadLists, notices: noticeLists } = useCatervas();
+  const { threads: threadLists, notices: noticeLists } = useCatervas();
   // The threads of the workspace on screen, read when Waiting on you shows and again at each change.
   useEffect(() => {
     if (groupId !== null) void store.loadThreads(groupId);
@@ -56,28 +55,13 @@ export function WaitingOnYou({
   const looked = useLooked();
   // Notices from Catervas that belong to no thread, such as an export that failed three times in a row.
   const notices = groupId === null ? [] : (noticeLists[groupId] ?? []);
-  const youId = me?.personId ?? null;
-  const all = approvalsNewestFirst(agents.flatMap((agent) => agent.pendingPermissions.map((permission) => ({ agent, permission }))));
-  // Where several people share a workspace, the requests put to the reader first come first, and those put to
-  // someone else follow under a heading of their own, so that nothing waits while that person is away.
-  const sharedHere = (agent: AgentView) => agent.group !== null && isShared(people[agent.group.id]);
-  const anyShared = agents.some(sharedHere);
-  const othersFirst = all.filter(({ agent, permission }) => sharedHere(agent) && permission.askFirst && !asksYouFirst(permission.askFirst, youId));
-  const waiting = all.filter((each) => !othersFirst.includes(each));
+  const waiting = approvalsNewestFirst(agents.flatMap((agent) => agent.pendingPermissions.map((permission) => ({ agent, permission }))));
   const count = needsPerson(agents, threads, notices.length, looked).count;
-  const answered = useAnswered(anyShared, all.length);
   // Questions an agent asked inside a chat with ask_in_chat, answerable here as on the chat's own card.
   const allInChats = agents
     .flatMap((agent) => (agent.chatQuestions ?? []).map((question) => ({ agent, question })))
     .sort((a, b) => b.question.askedAt - a.question.askedAt);
-  // A thread whose only approvals are asked of someone else first has its place in their section.
-  const groups = unsettledGroups(threads ?? [], looked)
-    .map((group) =>
-      group.reason !== "needs-you"
-        ? group
-        : { ...group, threads: group.threads.filter((thread) => needsLook(thread, looked) || approvalsOf(thread, othersFirst).length === 0 || approvalsOf(thread, waiting).length > 0 || allInChats.some((each) => threadKey(thread) === `${each.agent.id} ${each.question.sessionId}`)) },
-    )
-    .filter((group) => group.threads.length > 0);
+  const groups = unsettledGroups(threads ?? [], looked);
   // An approval or a question that a "Needs you" thread card shows is answered there, so it is not listed twice.
   const drawn = drawnInThreads(groups);
   const approvals = waiting.filter(({ agent, permission }) => !drawn.has(`${agent.id} ${permission.sessionId}`));
@@ -92,7 +76,6 @@ export function WaitingOnYou({
     ...groups.map((group) => ({ id: `waiting-${group.reason}`, title: group.title, count: sizeOf(group), red: group.reason === "needs-you" })),
     { id: "waiting-chats", title: "Asked in a chat", count: inChats.length, red: true },
     { id: "waiting-approvals", title: "Approvals", count: approvals.length, red: true },
-    { id: "waiting-others", title: "Asked of someone else", count: othersFirst.length, red: true },
   ].filter((kind) => kind.count > 0);
   return (
     <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -175,7 +158,6 @@ export function WaitingOnYou({
                   item={{ kind: "questions", key: question.askedAt, id: question.id, questions: question.questions }}
                   agent={agent}
                   sessionId={question.sessionId}
-                  shared={sharedHere(agent)}
                   marked={false}
                 />
                 <Button variant="quiet" dense onClick={() => openQuestion(agent, question, onOpen)}>
@@ -194,57 +176,17 @@ export function WaitingOnYou({
             {approvalItems(approvals)}
           </Section>
         )}
-        {othersFirst.length > 0 && (
-          <Section
-            id="waiting-others"
-            title="Approvals asked of someone else first"
-            hint="You can answer them too."
-            count={othersFirst.length}
-          >
-            {approvalItems(othersFirst)}
-          </Section>
-        )}
         {count === 0 && kinds.length === 0 && (
           <EmptyNote>
             When an agent, a job or a card needs you, it shows here.
           </EmptyNote>
-        )}
-        {answered.length > 0 && (
-          <section aria-labelledby="inbox-answered" className="mt-6">
-            <h2 id="inbox-answered" className="mb-2 text-[13px] font-medium text-ink-3">
-              Answered recently
-            </h2>
-            <ul className="panel divide-y divide-line">
-              {answered.map((each) => {
-                const agent = agents.find((candidate) => candidate.id === each.agentId);
-                return (
-                  <li key={`${each.agentId}-${each.id}-${each.at}`} className="flex items-start gap-3 px-4 py-3 text-[13px]">
-                    {agent ? <Seal agent={agent} size={28} /> : null}
-                    <div className="min-w-0 flex-1">
-                      <p className="[overflow-wrap:anywhere]">
-                        <span className="font-medium">{each.agentName}</span> asked to <span className="font-mono text-[12px]">{each.tool || "act"}</span>
-                      </p>
-                      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-2">
-                        <PersonMark personId={each.by.personId} name={each.by.name} size={18} />
-                        <span>
-                          {each.by.personId === youId ? "You" : each.by.name}{" "}
-                          {each.choice === null ? "withdrew it" : `chose “${each.choiceLabel ?? each.choice}”`}
-                        </span>
-                        <span className="text-ink-3">· {new Date(each.at).toLocaleString(undefined, { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}</span>
-                      </p>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
         )}
       </div>
     </main>
   );
 
   /** The approvals of a list that were asked in this thread. */
-  function approvalsOf(thread: { agentId: string; sessionId: string }, list: typeof all) {
+  function approvalsOf(thread: { agentId: string; sessionId: string }, list: typeof waiting) {
     return list.filter(({ agent, permission }) => agent.id === thread.agentId && permission.sessionId === thread.sessionId);
   }
 
@@ -276,7 +218,6 @@ export function WaitingOnYou({
                 item={{ kind: "questions", key: question.askedAt, id: question.id, questions: question.questions }}
                 agent={agent}
                 sessionId={question.sessionId}
-                shared={sharedHere(agent)}
                 marked={false}
               />
             ))}
@@ -291,7 +232,7 @@ export function WaitingOnYou({
     });
   }
 
-  function approvalItems(list: typeof all) {
+  function approvalItems(list: typeof waiting) {
     return list.map((each) => (
       <li key={`${each.agent.id}-${each.permission.id}`} className="panel min-w-0 px-4 py-3.5">
         {approvalBody(each)}
@@ -299,7 +240,7 @@ export function WaitingOnYou({
     ));
   }
 
-  function approvalBody({ agent, permission }: (typeof all)[number]) {
+  function approvalBody({ agent, permission }: (typeof waiting)[number]) {
     return (
       <div className="flex items-start gap-3">
         <Seal agent={agent} size={28} />
@@ -312,10 +253,7 @@ export function WaitingOnYou({
           </div>
         ) : (
         <div className="min-w-0 flex-1">
-          <p
-            className="line-clamp-2 text-[13px] [overflow-wrap:anywhere]"
-            title={`${agent.name} wants to ${permission.tool}`}
-          >
+          <AskedStep permission={permission} className="max-h-96">
             <button
               className="font-medium underline-offset-2 hover:underline"
               onClick={() => onOpen(agent.id)}
@@ -323,22 +261,7 @@ export function WaitingOnYou({
               {agent.name}
             </button>{" "}
             wants to <span className="font-mono text-[12px]">{permission.tool}</span>
-          </p>
-          {permission.askFirst && sharedHere(agent) && (
-            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-medium ${
-                  asksYouFirst(permission.askFirst, youId) ? "bg-wait-soft text-wait-ink" : "border border-line-mid bg-surface text-ink-2"
-                }`}
-              >
-                {permission.askFirst.kind === "person" && (
-                  <PersonMark personId={permission.askFirst.personId} name={permission.askFirst.name} size={16} />
-                )}
-                {firstReaderLabel(permission.askFirst, youId)}
-              </span>
-              {agent.group && <span className="text-ink-3">{agent.group.name}</span>}
-            </p>
-          )}
+          </AskedStep>
           <div className="mt-2 flex flex-wrap gap-2">
             {orderedAnswers(permission.options).map(({ option, variant }) => (
               <Button
@@ -385,34 +308,5 @@ function Section({ id, title, hint, count, action, children }: { id: string; tit
       <ul className="grid items-start gap-3 lg:grid-cols-2">{children}</ul>
     </section>
   );
-}
-
-/** One approval answered by a person, as `GET /api/approvals` lists them. */
-interface Answered {
-  agentId: string;
-  agentName: string;
-  sessionId: string | null;
-  id: string;
-  tool: string;
-  choice: string | null;
-  choiceLabel: string | null;
-  by: { personId: string; name: string };
-  at: number;
-}
-
-/** The approvals answered lately, read again whenever the number waiting changes. Only kept in a shared workspace. */
-function useAnswered(shared: boolean, waitingNow: number): Answered[] {
-  const [answered, setAnswered] = useState<Answered[]>([]);
-  useEffect(() => {
-    if (!shared) return;
-    let current = true;
-    void store.approvals().then((list) => {
-      if (current && list) setAnswered(list.answered.slice(0, 10) as Answered[]);
-    });
-    return () => {
-      current = false;
-    };
-  }, [shared, waitingNow]);
-  return shared ? answered : [];
 }
 

@@ -1,23 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_EXPIRY, AGENT_REFRESH, agentChatGptFile, ChatGptRenewalError, CHATGPT_CLIENT_ID, isAgentCopy, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "../src/chatgpt-pass.js";
+import { ChatGptRenewalError, CHATGPT_CLIENT_ID, needsRenewal, parseChatGptTokens, renewChatGpt, type ChatGptTokens } from "../src/chatgpt-pass.js";
 
-// A ChatGPT plan shared by every agent of a workspace: Catervas keeps the only real sign-in and renews it, and each
-// agent gets a file that its program never renews (owner, 12 December 2026).
+// Catervas keeps the only real sign-in of a ChatGPT plan and renews it (owner, 12 December 2026). The file that Codex
+// gets is in codex-plan.test.ts.
 
 const NOW = Date.parse("2026-12-12T12:00:00Z");
 const tokens: ChatGptTokens = { access_token: "access-1", refresh_token: "refresh-1", id_token: null, expires_at: "2026-12-12T13:00:00Z", account_id: "acct_1" };
 
-describe("a shared ChatGPT plan", () => {
-  it("gives each agent a file with the access token, an expiry far off and a renewal token worth nothing", () => {
-    const file = parseChatGptTokens(agentChatGptFile(tokens))!;
-    expect(file).toEqual({ access_token: "access-1", refresh_token: AGENT_REFRESH, id_token: null, expires_at: AGENT_EXPIRY, account_id: "acct_1" });
-    expect(isAgentCopy(file)).toBe(true);
-    expect(isAgentCopy(tokens)).toBe(false);
-    // In the cloud the file holds a stand-in in place of the access token.
-    expect(parseChatGptTokens(agentChatGptFile(tokens, "stand-in"))!.access_token).toBe("stand-in");
-    expect(JSON.stringify(agentChatGptFile(tokens))).not.toContain("refresh-1");
-  });
-
+describe("a ChatGPT plan", () => {
   it("is renewed only when its access token expires within half an hour", () => {
     expect(needsRenewal(tokens, NOW)).toBe(false);
     expect(needsRenewal(tokens, NOW + 31 * 60_000)).toBe(true);

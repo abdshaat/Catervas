@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ContextFile, ContextProposal } from "@catervas/core";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import type { ContextFaults, ContextList } from "../src/context/context-center.js";
-import { ContextLearn, LEARN_EVERY_MS, LEARN_JOB, LEARN_SOURCE, learnRuns, learnStep, type LearnRun } from "../src/context/learn.js";
+import { ContextLearn, LEARN_EVERY_MS, LEARN_JOB, LEARN_SOURCE, learnReader, learnRuns, learnStep, type LearnRun } from "../src/context/learn.js";
 import type { Wakeups, WakeupsFor } from "../src/wakeups.js";
 import { Client, tempHome } from "./helpers.js";
 
@@ -47,6 +47,30 @@ describe("the runs context-learn reads", () => {
     expect(text).toContain("Set TEST_DB before the tests.");
     expect(text.endsWith("The code map notes: catervas/shop/billing.")).toBe(true);
     expect(text).not.toContain(`conversation sess_${listed.length} `);
+  });
+});
+
+describe("who reads the conversations that failed", () => {
+  const member = (id: string, type: string, more: object = {}) => ({ id, runtime: { type }, harness: { id: "claude-code" }, ...more });
+  const threads: Record<string, string[]> = { home: ["h1", "h2"], box: ["b1"] };
+  const holds = (agentId: string, conversation: string) => threads[agentId]?.includes(conversation) === true;
+
+  it("is the first agent of the workspace when every conversation is of an agent on this computer", () => {
+    expect(learnReader([member("home", "local"), member("box", "docker")], ["h1", "h2"], holds)).toEqual({ runner: "home", conversations: ["h1", "h2"] });
+  });
+
+  it("is an agent in a container as soon as one of them comes from a container, so that none is lost", () => {
+    expect(learnReader([member("home", "local"), member("box", "docker")], ["h1", "b1"], holds)).toEqual({ runner: "box", conversations: ["h1", "b1"] });
+  });
+
+  it("is an agent on this computer without the others, when no agent in a container can read them", () => {
+    expect(learnReader([member("home", "local"), member("box", "docker", { jobsOnly: true })], ["h1", "b1", "h2"], holds)).toEqual({ runner: "home", conversations: ["h1", "h2"] });
+    // Of a deleted conversation nobody knows whose it was.
+    expect(learnReader([member("home", "local")], ["h1", "gone"], holds)).toEqual({ runner: "home", conversations: ["h1"] });
+  });
+
+  it("is the first agent, for all of them, when that one is in a container", () => {
+    expect(learnReader([member("box", "docker"), member("home", "local")], ["h1", "b1"], holds)).toEqual({ runner: "box", conversations: ["h1", "b1"] });
   });
 });
 
@@ -167,7 +191,7 @@ describe("context-learn on the installed version", () => {
     expect(() => client.daemon.manager.context.recordFault(group.id, { fault: " ", conversation: "sess_x" })).toThrow();
     expect(client.daemon.manager.context.faultRecords(group.id, 0)).toHaveLength(2);
     // The first fault set the weekly look of the daemon's own learning job.
-    expect(client.daemon.manager.contextLearn.armed(group.id)).toBe(true);
+    expect(client.daemon.manager.store.wakeups("context-learn").some((look) => look.key === group.id)).toBe(true);
   });
 
   it("finished check 13: after a week with two failed runs of the same fault, it proposes one trap item with both runs as evidence", async () => {

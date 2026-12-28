@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -27,21 +26,6 @@ function writeJournal(file: string, size: number, lines: string[]): void {
   fs.appendFileSync(file, "\n" + lines.join("\n"));
 }
 
-/**
- * A free port that no other test gets meanwhile. The runner opens it only after its large journal is written, and the
- * tests beside this one ask the system for any free port. The system gives those from 32768 up, so this one is below.
- */
-async function freePort(): Promise<number> {
-  for (;;) {
-    const port = 28_000 + Math.floor(Math.random() * 4_000);
-    const free = await new Promise<boolean>((resolve) => {
-      const server = net.createServer().once("error", () => resolve(false));
-      server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
-    });
-    if (free) return port;
-  }
-}
-
 describe.skipIf(process.platform === "win32")("a runner that Catervas comes back to", () => {
   const bundle = fileURLToPath(new URL("../../runner/dist/runner.bundle.cjs", import.meta.url));
   const started: { runner: ChildProcess; home: string }[] = [];
@@ -54,9 +38,9 @@ describe.skipIf(process.platform === "win32")("a runner that Catervas comes back
   });
 
   /** A runner whose last event has the number `startSeq`, and whose journal is as `write` leaves it. */
-  function startRunner(startSeq: number, write: (journal: string) => void, port?: number): { address: RunnerAddress; journal: string } {
+  function startRunner(startSeq: number, write: (journal: string) => void): { address: RunnerAddress; journal: string } {
     const home = tempHome();
-    const address: RunnerAddress = port === undefined ? { kind: "unix", path: path.join(home, "r.sock"), token: "secret" } : { kind: "ws", host: "127.0.0.1", port, token: "secret" };
+    const address: RunnerAddress = { kind: "unix", path: path.join(home, "r.sock"), token: "secret" };
     const journal = path.join(home, "journal.jsonl");
     write(journal);
     const launch: RunnerLaunch = {
@@ -116,9 +100,8 @@ describe.skipIf(process.platform === "win32")("a runner that Catervas comes back
     }
   }, 30_000);
 
-  it.each(["a socket", "a WebSocket"])("sends each event once and in order from a very large journal over %s, while the agent writes more", async (over) => {
-    const port = over === "a socket" ? undefined : await freePort();
-    const { address } = startRunner(20_000, (file) => writeJournal(file, HUGE, [...Array.from({ length: 20_000 }, (_, index) => event(index + 1, "words ".repeat(50))), ""]), port);
+  it("sends each event once and in order from a very large journal, while the agent writes more", async () => {
+    const { address } = startRunner(20_000, (file) => writeJournal(file, HUGE, [...Array.from({ length: 20_000 }, (_, index) => event(index + 1, "words ".repeat(50))), ""]));
     await comeBack(address, 20_000);
     const first = await RunnerClient.connect(address, 20_000, () => {});
     const { sessionId } = (await first.request("session.new", {})) as { sessionId: string };

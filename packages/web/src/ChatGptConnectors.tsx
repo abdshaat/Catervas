@@ -127,13 +127,11 @@ function SignIn({ agent }: { agent: AgentView }) {
           agentId={agent.id}
           name="ChatGPT"
           signingIn={signingIn}
-          {...(signingIn.kind === "chatgpt" && { onUseCode: () => void stop().then(() => signIn("code")) })}
+          onUseCode={() => void stop().then(() => signIn("code"))}
         />
-        {signingIn.kind && (
-          <Button variant="quiet" dense className="mt-2 -ml-2" onClick={() => void stop()}>
-            Cancel
-          </Button>
-        )}
+        <Button variant="quiet" dense className="mt-2 -ml-2" onClick={() => void stop()}>
+          Cancel
+        </Button>
       </div>
     );
   }

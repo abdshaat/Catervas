@@ -2,43 +2,22 @@ import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startDaemon, type Daemon, type GroupView } from "../src/index.js";
-import { StandInPeople, STAND_IN_HEADER } from "../src/sockets.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
-/**
- * Live updates for everyone: a change made by one person or one agent reaches every open dashboard of the
- * workspace, and a page says who else has it open, as rule 5 of "People in a workspace" in the cloud hosting
- * plan asks.
- */
+/** Live updates: a change made in one window or by an agent reaches every open dashboard. */
 
 let home: string;
 let daemon: Daemon;
 let owner: Client;
-let omar: Client;
-let shared: GroupView;
+let group: GroupView;
 let pageId: string;
 
 beforeAll(async () => {
   home = tempHome();
-  daemon = await startDaemon({
-    home,
-    port: 0,
-    keyStore: null,
-    sockets: {
-      identity: new StandInPeople({
-        omar: { email: "omar@example.com", name: "Omar" },
-        lina: { email: "lina@example.com", name: "Lina" },
-        mallory: { email: "mallory@example.com", name: "Mallory" },
-      }),
-    },
-  });
+  daemon = await startDaemon({ home, port: 0, keyStore: null });
   owner = new Client(daemon);
-  omar = owner.as("omar");
-  shared = await owner.call<GroupView>("POST", "/api/groups", { name: "Launch team" });
-  await owner.call("POST", `/api/groups/${shared.id}/invitations`, { email: "omar@example.com" });
-  await omar.call("GET", "/api/me");
-  await owner.as("mallory").call("GET", "/api/me");
-  pageId = (await owner.call<{ id: string }>("POST", `/api/groups/${shared.id}/items`, { kind: "page", name: "Plan" })).id;
+  group = await owner.call<GroupView>("POST", "/api/groups", { name: "Launch team" });
+  pageId = (await owner.call<{ id: string }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Plan" })).id;
 }, 30_000);
 
 afterAll(async () => {
@@ -48,11 +27,9 @@ afterAll(async () => {
 
 type Heard = { type: string; [key: string]: any };
 
-/** A dashboard's live stream, opened as a person: "owner" by the secret, anyone else by the stand-in. */
-async function dashboard(person: string) {
-  const socket = new WebSocket(`${daemon.url.replace("http", "ws")}/api/stream`, {
-    headers: person === "owner" ? { authorization: `Bearer ${daemon.token}`, origin: daemon.url } : { [STAND_IN_HEADER]: person, origin: daemon.url },
-  });
+/** A dashboard's live stream. */
+async function dashboard() {
+  const socket = new WebSocket(`${daemon.url.replace("http", "ws")}/api/stream`, { headers: { authorization: `Bearer ${daemon.token}`, origin: daemon.url } });
   const heard: Heard[] = [];
   socket.on("message", (data) => heard.push(JSON.parse(String(data))));
   await new Promise((resolve) => socket.once("open", resolve));
@@ -68,74 +45,43 @@ async function dashboard(person: string) {
   return { socket, heard, until, send: (message: unknown) => socket.send(JSON.stringify(message)) };
 }
 
-describe("a change by one person or one agent", () => {
-  it("reaches every open dashboard of the workspace, and no one else's", async () => {
-    const [forOwner, forOmar, forMallory] = [await dashboard("owner"), await dashboard("omar"), await dashboard("mallory")];
-    // A page Omar makes reaches the owner's dashboard in its list of workspaces, so the sidebar reads nothing.
-    // Until threads (19 December 2026) a card Omar made was checked here.
-    await omar.call("POST", `/api/groups/${shared.id}/items`, { kind: "page", name: "Made by Omar" });
+describe("a change by the person or by an agent", () => {
+  it("reaches every open dashboard", async () => {
+    const windows = [await dashboard(), await dashboard()];
+    // A new page comes in the list of workspaces, so the sidebar reads nothing.
+    await owner.call("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Made in one window" });
     const holds = (each: Heard) =>
-      each.type === "groups" && each.groups.some((group: { id: string; items?: { name: string }[] }) => group.id === shared.id && group.items?.some((item) => item.name === "Made by Omar"));
-    await forOwner.until(holds);
-    // A change an agent makes to a page reaches both people.
-    daemon.manager.items.writePage(shared.id, pageId, "Written by an agent.", "Builder");
+      each.type === "groups" && each.groups.some((one: { id: string; items?: { name: string }[] }) => one.id === group.id && one.items?.some((item) => item.name === "Made in one window"));
+    for (const each of windows) await each.until(holds);
+    daemon.manager.items.writePage(group.id, pageId, "Written by an agent.", "Builder");
     // Only which page changed comes, not the page: a dashboard that has it open reads it again.
-    await forOwner.until((each) => each.type === "itemChanged" && each.id === pageId && each.item === undefined && each.content === undefined);
-    await forOmar.until((each) => each.type === "itemChanged" && each.id === pageId);
-    await sleep(200);
-    expect(forMallory.heard.some((each) => each.type === "itemChanged" || holds(each))).toBe(false);
-    for (const each of [forOwner, forOmar, forMallory]) each.socket.close();
+    for (const window of windows) await window.until((each) => each.type === "itemChanged" && each.id === pageId && each.item === undefined && each.content === undefined);
+    for (const each of windows) each.socket.close();
   });
 
   it("to a design system reaches the dashboards with its new last change, so that Home and Artifacts move it up", async () => {
-    const system = daemon.manager.designSystem.createSystem(shared.id, { name: "Launch look" }, { name: "Builder", agent: true });
+    const system = daemon.manager.designSystem.createSystem(group.id, { name: "Launch look" }, { name: "Builder", agent: true });
     const made = daemon.manager.items.artifactSummary(system.id)!;
-    const forOwner = await dashboard("owner");
+    const window = await dashboard();
     await sleep(5);
-    daemon.manager.designSystem.saveSection(shared.id, system.id, "colours", { notes: "Blue leads." }, { name: "Builder", agent: true });
-    const heard = await forOwner.until((each) => each.type === "itemChanged" && each.id === system.id);
+    daemon.manager.designSystem.saveSection(group.id, system.id, "colours", { notes: "Blue leads." }, { name: "Builder", agent: true });
+    const heard = await window.until((each) => each.type === "itemChanged" && each.id === system.id);
     expect(heard.entry).toMatchObject({ id: system.id, kind: "design_system", name: "Launch look" });
     expect(heard.entry.updatedAt).toBeGreaterThan(made.updatedAt);
-    forOwner.socket.close();
-  });
-
-  it("to the workspace's people reaches them, and a person removed loses the workspace at once", async () => {
-    const [forOwner, forOmar] = [await dashboard("owner"), await dashboard("omar")];
-    await owner.call("POST", `/api/groups/${shared.id}/invitations`, { email: "lina@example.com" });
-    await forOmar.until((each) => each.type === "members" && each.invitations.some((invited: { email: string }) => invited.email === "lina@example.com"));
-    // Lina's first sign-in makes her a member, which both dashboards hear.
-    await owner.as("lina").call("GET", "/api/me");
-    await forOwner.until((each) => each.type === "members" && each.members.some((member: { personId: string }) => member.personId === "lina"));
-    await owner.call("DELETE", `/api/groups/${shared.id}/members/omar`);
-    await forOmar.until((each) => each.type === "groups" && !each.groups.some((group: { id: string }) => group.id === shared.id));
-    await owner.call("POST", `/api/groups/${shared.id}/invitations`, { email: "omar@example.com" });
-    for (const each of [forOwner, forOmar]) each.socket.close();
+    window.socket.close();
   });
 });
 
-describe("who else has a page open", () => {
-  it("is sent to the workspace's dashboards and given by the page's route", async () => {
-    const [forOwner, forOmar, forMallory] = [await dashboard("owner"), await dashboard("omar"), await dashboard("mallory")];
-    forOmar.send({ type: "viewing", itemId: pageId });
-    const opened = await forOwner.until((each) => each.type === "presence" && each.people.length === 1);
-    expect(opened.people).toMatchObject([{ personId: "omar", name: "Omar", writing: false }]);
-    forOwner.send({ type: "viewing", itemId: pageId, writing: true });
-    await forOmar.until((each) => each.type === "presence" && each.people.some((viewer: { personId: string; writing: boolean }) => viewer.personId === "owner" && viewer.writing));
-    const viewers = await owner.call<{ people: { personId: string; writing: boolean }[]; agents: { name: string }[] }>("GET", `/api/items/${pageId}/viewers`);
-    expect(viewers.people.map((each) => [each.personId, each.writing])).toEqual([
-      ["omar", false],
-      ["owner", true],
-    ]);
-    // An agent that read the page lately is named too.
-    daemon.manager.items.readPage(shared.id, pageId, undefined, "Builder");
-    expect((await omar.call<{ agents: { name: string }[] }>("GET", `/api/items/${pageId}/viewers`)).agents.map((each) => each.name)).toEqual(["Builder"]);
-    // A stranger may not say they have it open, and hears nothing of it.
-    forMallory.send({ type: "viewing", itemId: pageId });
-    await forMallory.until((each) => each.type === "error" && each.error === "You are not in this workspace.");
-    expect(forMallory.heard.some((each) => each.type === "presence")).toBe(false);
-    // Closing the dashboard takes Omar off the list.
-    forOmar.socket.close();
-    await forOwner.until((each) => each.type === "presence" && each.people.length === 1 && each.people[0].personId === "owner");
-    for (const each of [forOwner, forMallory]) each.socket.close();
+describe("a dashboard that was open during an update", () => {
+  // Until 27 December 2026 a dashboard said which page it showed, for the other people of the workspace.
+  it("gets no error for the message that it no longer needs to send", async () => {
+    const window = await dashboard();
+    window.send({ type: "viewing", itemId: pageId, writing: true });
+    window.send({ type: "nonsense" });
+    // The errors come in the order of the messages, so the first one is for the second message.
+    await window.until((each) => each.type === "error");
+    await sleep(50);
+    expect(window.heard.filter((each) => each.type === "error")).toHaveLength(1);
+    window.socket.close();
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentQueue } from "../src/agent-queue.js";
 
-const queue = () => new AgentQueue("A notice", () => undefined);
+const queue = () => new AgentQueue("A notice");
 
 describe("the work of each agent, one thing at a time", () => {
   afterEach(() => vi.restoreAllMocks());

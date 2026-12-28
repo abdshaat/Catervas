@@ -1,5 +1,4 @@
 import type { GroupView, WorkspaceItemSummary } from "@catervas/daemon";
-import { EVERYTHING_OFFERED } from "@catervas/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -69,7 +68,7 @@ describe("sheets in the Artifacts place", () => {
   it("opens a sheet from its address only in the workspace that holds it", () => {
     const url = addressOf({ page: "item", groupId, itemId: sheet.id });
     expect(url).toBe("/workspaces/grp_a/items/sheet_a");
-    const known = { agents: [], groups: [group], offers: EVERYTHING_OFFERED };
+    const known = { agents: [], groups: [group] };
     expect(placeToOpen(placeAt(url), known)).toMatchObject({ page: "item", selectedItem: { groupId, itemId: sheet.id } });
     expect(placeToOpen(placeAt(url.replace(groupId, "grp_b")), known)).toBeNull();
   });

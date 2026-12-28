@@ -1,7 +1,4 @@
 import type { PageChange, PageVersion } from "@catervas/daemon";
-import { isShared } from "./people";
-import { Markdown } from "./Markdown";
-import { PresenceBar, WritingBand, useOthersHere, useShowingItem } from "./Presence";
 import { ArrowLeft, LoaderCircle } from "lucide-react";
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { useItemSync, type SaveStatus, type SyncNotice } from "./itemSync";
@@ -45,108 +42,6 @@ function ago(time: number): string {
   return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-/** A page's text in Markdown, from what the editor or Catervas gives; empty when there is none. */
-function markdownOf(content: unknown): string {
-  if (content && typeof content === "object" && typeof (content as { markdown?: unknown }).markdown === "string") {
-    return (content as { markdown: string }).markdown;
-  }
-  return "";
-}
-
-/**
- * A refused save in a workspace of several people: someone saved a newer version while this person was writing,
- * so their save was not made. Their text is kept on the left and the newer page is shown on the right. They save
- * their text as the newest version, or copy it and carry on from the newer page; either way both stay in
- * Versions. On a phone the two texts are tabs. Rule 5 of "People in a workspace" in the cloud hosting plan.
- */
-function RefusedSave({
-  mine,
-  newest,
-  by,
-  version,
-  onSaveMine,
-  onCopied,
-}: {
-  mine: string;
-  newest: string;
-  by: string | null;
-  version: number | null;
-  onSaveMine: () => void;
-  onCopied: () => void;
-}) {
-  const [tab, setTab] = useState<"mine" | "newest">("mine");
-  const [copyFailed, setCopyFailed] = useState(false);
-  // A person's save does not carry their name yet; only an agent's does.
-  const who = by ?? "Someone else";
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(mine);
-      onCopied();
-    } catch {
-      setCopyFailed(true);
-    }
-  };
-  const column = (which: "mine" | "newest") => (
-    <section
-      aria-label={which === "mine" ? "Your text, not saved" : "The newer page"}
-      className={`panel flex min-h-0 min-w-0 flex-col overflow-hidden ${tab === which ? "" : "max-sm:hidden"}`}
-    >
-      <header className="flex flex-wrap items-center gap-2 border-b border-line px-3.5 py-2 text-[13px] font-semibold">
-        {which === "mine" ? "Your text" : "Newer page"}
-        <span
-          className={`rounded-full px-2 py-0.5 text-[11.5px] font-medium ${
-            which === "mine" ? "bg-wait-soft text-wait-ink" : "bg-work-soft text-work-ink"
-          }`}
-        >
-          {which === "mine" ? "Not saved" : version !== null ? `Version ${version}` : "Saved"}
-        </span>
-        {which === "newest" && by && <span className="ml-auto text-[12px] font-normal text-ink-3">Saved by {by}</span>}
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[14px]">
-        {(which === "mine" ? mine : newest).trim() === "" ? (
-          <p className="text-ink-3">Empty</p>
-        ) : (
-          <Markdown text={which === "mine" ? mine : newest} />
-        )}
-      </div>
-    </section>
-  );
-  return (
-    <div role="alert" className="border-b border-line bg-canvas px-4 py-3 md:px-6">
-      <p className="notice px-3.5 py-2.5 text-[13px]">
-        <strong className="font-semibold">{who} saved a newer version while you were writing, so your save was not made.</strong> Your text is
-        kept below, beside the newer page. Both stay in Versions whichever you choose.
-      </p>
-      <div role="tablist" aria-label="Which text" className="mt-3 flex rounded-lg border border-line-mid bg-surface p-0.5 sm:hidden">
-        {(["mine", "newest"] as const).map((which) => (
-          <button
-            key={which}
-            role="tab"
-            aria-selected={tab === which}
-            onClick={() => setTab(which)}
-            className={`h-9 flex-1 rounded-md text-[13px] ${tab === which ? "bg-active font-medium text-ink" : "text-ink-3"}`}
-          >
-            {which === "mine" ? "Your text, not saved" : "Newer page, saved"}
-          </button>
-        ))}
-      </div>
-      <div className="mt-3 grid h-[min(45vh,420px)] grid-rows-[minmax(0,1fr)] gap-3 overflow-hidden sm:grid-cols-2">
-        {column("mine")}
-        {column("newest")}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
-        <Button variant="primary" className="justify-center" onClick={onSaveMine}>
-          Save my text as the newest version
-        </Button>
-        <Button className="justify-center" onClick={() => void copy()}>
-          Copy my text
-        </Button>
-        {copyFailed && <span className="text-[12px] text-fail-ink">This browser did not allow copying. Select the text on the left and copy it.</span>}
-      </div>
-    </div>
-  );
-}
-
 function NoticeBand({
   notice,
   what,
@@ -161,16 +56,6 @@ function NoticeBand({
   onDismiss: () => void;
 }) {
   const who = notice.by ?? "Someone";
-  if (notice.kind === "copied") {
-    return (
-      <div role="status" className="flex items-center gap-3 border-b border-line bg-work-soft px-4 py-2 text-[13px] text-work-ink md:px-6">
-        <span className="min-w-0 flex-1">Your text is copied. This is {notice.by ? `${notice.by}'s` : "the"} newer {what}: paste your part where you want it.</span>
-        <Button variant="quiet" dense onClick={onDismiss}>
-          OK
-        </Button>
-      </div>
-    );
-  }
   if (notice.kind === "replaced") {
     return (
       <div role="status" className="flex items-center gap-3 border-b border-line bg-work-soft px-4 py-2 text-[13px] text-work-ink md:px-6">
@@ -336,11 +221,6 @@ function ItemBody({
   const earlier = useEarlierVersion(item.id);
   const viewing = useCatervas().viewingVersion;
   const picking = viewing?.itemId === item.id ? viewing.number : null;
-  // In a workspace of several people a refused save shows the two texts side by side.
-  const shared = isShared(useCatervas().people[groupId]);
-  // The others in the workspace see that this is open here, and whether its person is typing in it.
-  useShowingItem(item.id, shared, sync.status === "unsaved" || sync.status === "saving");
-  const others = useOthersHere(item.id);
 
   if (sync.error) {
     return <p className="px-6 py-16 text-center text-[13px] text-fail-ink">This {what} could not be opened. {sync.error}</p>;
@@ -354,7 +234,6 @@ function ItemBody({
   // Who changed it last and whether the latest change is saved, in the page's top bar.
   const saveLine = (
     <>
-      {shared && others && <PresenceBar others={others} />}
       <span className="truncate max-sm:hidden">
         Edited {last.updatedBy ? `by ${last.updatedBy} ` : ""}
         {ago(last.updatedAt)}
@@ -373,22 +252,12 @@ function ItemBody({
   );
   const bands = (
     <>
-      {shared && !sync.notice && <WritingBand others={others} what={what} />}
-      {sync.notice?.kind === "conflict" && shared ? (
-        <RefusedSave
-          mine={markdownOf(sync.mine())}
-          newest={markdownOf(last.content)}
-          by={sync.notice.by}
-          version={last.version ?? null}
-          onSaveMine={sync.keepMine}
-          onCopied={() => sync.showTheirs(true)}
-        />
-      ) : sync.notice && (
+      {sync.notice && (
         <NoticeBand
           notice={sync.notice}
           what={what}
           onKeepMine={sync.keepMine}
-          onShowTheirs={() => sync.showTheirs()}
+          onShowTheirs={sync.showTheirs}
           onDismiss={sync.dismiss}
         />
       )}

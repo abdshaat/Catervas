@@ -130,8 +130,13 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
   const { agentId } = caller;
   const answer = (first: string) => {
     const view = threads.view(agentId, sessionId);
-    return `${first}\n${stateLine(view.state)}`;
+    return `${first}\n${stateLine(view.state)}${unanswered()}`;
   };
+  // While a reply goes on, the state says only that the work goes on.
+  const unanswered = () =>
+    threads.unanswered(agentId, sessionId)
+      ? "\nThe person's newest message has no answer yet: call add_request for what it asks for, or no_new_request if it asks for nothing new."
+      : "";
   switch (name) {
     case "add_request": {
       const request = threads.add(agentId, sessionId, text(args, "words"), args.code === true);
@@ -170,7 +175,7 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
         return requestLine(request) + (status ? ` · Context review: ${status}` : "");
       });
       const others = view.otherPullRequests.map((pull) => `${pull.repo} PR ${pull.number} ${pull.state}`).join(", ");
-      return `${lines.length === 0 ? "This thread has no requests yet." : lines.join("\n")}${others && `\nPull requests of this thread that no request holds: ${others}.`}\n${stateLine(view.state)}`;
+      return `${lines.length === 0 ? "This thread has no requests yet." : lines.join("\n")}${others && `\nPull requests of this thread that no request holds: ${others}.`}\n${stateLine(view.state)}${unanswered()}`;
     }
     case "link_pull_request": {
       const request = threads.linkPullRequest(agentId, sessionId, text(args, "request"), text(args, "pull_request"));

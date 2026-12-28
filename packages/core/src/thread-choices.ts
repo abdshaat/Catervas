@@ -1,8 +1,10 @@
 import type { HarnessOption } from "./agent.js";
-import { MODEL_PICK_SETTING, readModelPick, type ModelPicks } from "./model-center.js";
 
-/** Where a choice is changed: in one thread, for the whole agent, or in the Model center's list of models. */
-export type ChoiceRoute = { kind: "thread"; option: string } | { kind: "agent"; option: string } | { kind: "pick" };
+/** Where a choice is changed: in one thread or for the whole agent, by the program's option id. */
+export interface ChoiceRoute {
+  kind: "thread" | "agent";
+  option: string;
+}
 
 export interface ThreadChoice {
   value: string;
@@ -16,12 +18,6 @@ export interface ThreadChoices {
   effort: ThreadChoice | null;
 }
 
-/** Whether two entries of the Model center's list are of the same key or subscription. */
-export function sameSource(one: string, other: string): boolean {
-  const first = readModelPick(one);
-  return first !== null && first.sourceId === readModelPick(other)?.sourceId;
-}
-
 const find = (options: readonly HarnessOption[], category: string, id: string) =>
   options.find((option) => option.category === category) ?? options.find((option) => option.id === id);
 
@@ -31,7 +27,7 @@ const find = (options: readonly HarnessOption[], category: string, id: string) =
  * threads open with.
  */
 export function threadChoices(
-  agent: { options: readonly HarnessOption[]; modelPicks?: ModelPicks | undefined },
+  agent: { options: readonly HarnessOption[] },
   session: { choices?: Readonly<Record<string, string>> | undefined; options?: readonly HarnessOption[] | undefined } | null,
 ): ThreadChoices {
   const own = session?.choices ?? {};
@@ -43,17 +39,9 @@ export function threadChoices(
     return { value, choices: option.choices, route: { kind: session ? "thread" : "agent", option: option.id } };
   };
   const mode = find(agent.options, "mode", "mode");
-  const picks = agent.modelPicks;
-  const pick = own[MODEL_PICK_SETTING];
   return {
     mode: mode ? { value: mode.value, choices: mode.choices, route: { kind: "agent", option: mode.id } } : null,
-    model: picks
-      ? {
-          value: pick && picks.choices.some((choice) => choice.value === pick) && sameSource(pick, picks.value) ? pick : picks.value,
-          choices: picks.choices,
-          route: { kind: "pick" },
-        }
-      : ofThread("model", "model"),
+    model: ofThread("model", "model"),
     effort: ofThread("thought_level", "effort"),
   };
 }

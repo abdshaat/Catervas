@@ -19,11 +19,11 @@ To limit the workspace to fewer repositories, tick them in the list. Changes on 
 
 To use a different account for one agent, open the agent’s **Settings** and select **Access**. Select **Connect GitHub** and follow the same approval steps. Catervas uses the account’s name and email for the agent’s commits.
 
-This sign-in is GitHub's device sign-in, the same way that the `gh` command line signs in. GitHub hands the credential to Catervas directly, and Catervas stores it encrypted. You never see or handle the credential. The agent never holds it either, because Catervas gives it to git at the moment that git needs it.
+This sign-in is GitHub's device sign-in, the same way that the `gh` command line signs in. GitHub hands the credential to Catervas directly, and Catervas stores it encrypted. You never see or handle the credential. Catervas does not save it in the agent’s folder. It gives the credential to git at the moment that git needs it. A program that the agent runs can read it at that moment too.
 
 ## Pushing and opening pull requests
 
-A connected agent can push with git and open pull requests with `gh`, GitHub's command-line tool, both as its own account. You do not need to run `gh auth login` inside the agent. Each time the agent runs `gh`, Catervas hands it the agent's sign-in for that one command. As a result, the sign-in is never saved in the agent's folder. When you disconnect the agent from GitHub, the agent loses the sign-in at once.
+A connected agent can push with git and open pull requests with `gh`, GitHub's command-line tool, both as its own account. You do not need to run `gh auth login` inside the agent. Each time the agent runs `gh`, Catervas hands it the agent's sign-in for that one command. As a result, the sign-in is never saved in the agent's folder. When you disconnect the agent from GitHub, Catervas stops giving it the sign-in at once. If you think that a program copied the sign-in before, also remove the app in your GitHub settings, under **Applications**. GitHub then refuses the sign-in everywhere.
 
 For this, the agent needs `gh` on the computer where it runs. For an agent on your computer, you must install `gh` on your computer. Catervas's containers do not include `gh` yet. As a result, an agent in a container can push but cannot open pull requests with `gh`.
 
@@ -109,7 +109,7 @@ If you remove the last tick, the agents cannot use any repository on GitHub.
 After you choose, Catervas gives the GitHub sign-in to the agents' git and `gh` only for the ticked repositories. Catervas also offers only those repositories when you copy a repository into an agent. At their next start, Catervas tells the agents which repositories they can use. An agent that needs another repository asks you to connect it. **All repositories** removes the choice again.
 
 ::: tip The firm limit is on GitHub
-Catervas checks the repository each time git asks for the sign-in. This check keeps the agents to the connected repositories in their normal work. GitHub itself limits only what the account, or the app that it signed in through, got there.
+Catervas checks the repository each time git asks for the sign-in. This check keeps the agents to the connected repositories in their normal work. It is not a wall against a program that reads the sign-in and uses it by itself. GitHub itself limits only what the account, or the app that it signed in through, got there.
 
 If you signed in through Catervas's app, the app reaches only the repositories that you gave it on GitHub when you installed it. The panel then links to the page on GitHub where you give it more. For a firm limit, give the app only the repositories that you want the agents to touch. You can also give the workspace a GitHub account that has access only to them, such as a bot account.
 :::

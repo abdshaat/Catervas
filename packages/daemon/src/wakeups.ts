@@ -9,11 +9,10 @@ import type { Store } from "./store.js";
  * wake-up with a key, such as "tick" or "work:<run id>". Asking again under the
  * same key moves that wake-up to the new time.
  *
- * On one machine a single timer serves each scope: it is set for the soonest
- * wake-up kept, and set again each time it goes off. In the cloud, where each
- * object has only one alarm, the alarm takes the timer's place. Either way,
- * what is kept survives a cleared memory: whatever is still kept when the
- * asker starts again goes off at its time, or at once if that has passed.
+ * A single timer serves each scope: it is set for the soonest wake-up kept, and
+ * set again each time it goes off. What is kept survives a cleared memory:
+ * whatever is still kept when the asker starts again goes off at its time, or
+ * at once if that has passed.
  */
 export interface Wakeups {
   /** Be woken under `key` at `at`, in milliseconds since 1970. An earlier time under the same key is replaced. */

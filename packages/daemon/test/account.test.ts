@@ -12,7 +12,6 @@ import { Client, boot, tempHome } from "./helpers.js";
 
 let home: string;
 let client: Client;
-const ensureHelper = async (catervasHome: string) => path.join(catervasHome, "bridges", "stand-in", "program");
 
 const ask = async (agentId: string, text: string) => client.ask(agentId, (await client.newSession(agentId)).id, text);
 const center = (agentId: string) => client.call<ModelCenterView>("GET", `/api/agents/${agentId}/model-center`);
@@ -34,15 +33,15 @@ const inside = () => client.daemon.manager as unknown as Inside;
 /** Catervas starts again on the same data, as after the owner pulls a new version. */
 async function restartCatervas(): Promise<void> {
   await client.daemon.close();
-  client = await boot(home, undefined, { ensureHelper });
+  client = await boot(home);
 }
 
 const originalPath = process.env.PATH;
 
 beforeAll(async () => {
   home = tempHome();
-  // Two more programs, added with manifests, for the split of a shared Model center: one that takes only what Claude
-  // Code takes (an Anthropic key and a Claude subscription), and one that also takes a ChatGPT plan.
+  // Two more programs for the split of a shared Model center: one that takes only what Claude Code takes (an Anthropic
+  // key and a Claude subscription), added with a manifest, and a stand-in for Codex, which takes a ChatGPT plan.
   const bin = path.join(home, "host-bin");
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(
@@ -50,17 +49,20 @@ beforeAll(async () => {
     `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "kinds-harness 1.0.0"; exit 0; fi\nexec "${process.execPath}" "${fakeAgentPath}"\n`,
     { mode: 0o755 },
   );
+  fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\necho 'codex-cli 0.177.4'\n", { mode: 0o755 });
   process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
   fs.mkdirSync(path.join(home, "manifests"), { recursive: true });
-  const manifest = (id: string, displayName: string, modelKinds: object, more: object = {}) =>
-    fs.writeFileSync(
-      path.join(home, "manifests", `${id}.json`),
-      JSON.stringify({ id, displayName, binaries: ["kinds-harness"], launch: { kind: "binary", args: ["acp"] }, modelKinds, ...more }),
-    );
-  manifest("claude-like", "Claude-like", { anthropic: { env: "FAKE_ANTHROPIC_KEY" }, claude: { env: "FAKE_LONG_SIGN_IN" } });
-  // It keeps the service in each conversation, so it needs a plan's sign-in file to open an old one.
-  manifest("plan-like", "Plan-like", { anthropic: { env: "FAKE_ANTHROPIC_KEY" }, chatgpt: { signIn: "chatgpt" } }, { reopenOptions: { provider: "FAKE_PROVIDER" } });
-  client = await boot(home, undefined, { ensureHelper });
+  fs.writeFileSync(
+    path.join(home, "manifests", "claude-like.json"),
+    JSON.stringify({
+      id: "claude-like",
+      displayName: "Claude-like",
+      binaries: ["kinds-harness"],
+      launch: { kind: "binary", args: ["acp"] },
+      modelKinds: { anthropic: { env: "FAKE_ANTHROPIC_KEY" }, claude: { env: "FAKE_LONG_SIGN_IN" } },
+    }),
+  );
+  client = await boot(home);
 });
 
 afterAll(async () => {
@@ -91,7 +93,7 @@ describe("an agent's own model access", () => {
     await client.call("POST", `/api/agents/${agent.id}/start`);
     expect(await ask(agent.id, "env FAKE_API_KEY")).toBe("(unset)");
     expect(await ask(agent.id, "env FAKE_OPENAI_KEY")).toMatch(/^sk-catervas-standin-[0-9a-f]+$/);
-    expect(await ask(agent.id, "env FAKE_SERVICE")).toBe("openai");
+    expect(await ask(agent.id, "service")).toBe("openai");
   });
 });
 
@@ -178,8 +180,8 @@ describe("the split of a workspace's shared Model center, from before 20 Decembe
     const group = await newGroup("Split");
     const stand = await client.createAgent({ groupId: group.id, start: false });
     const claude = await client.createAgent({ groupId: group.id, harness: { id: "claude-like" }, start: false });
-    const firstPlan = await client.createAgent({ groupId: group.id, harness: { id: "plan-like" }, start: false });
-    const runsOnPlan = await client.createAgent({ groupId: group.id, harness: { id: "plan-like" }, start: false });
+    const firstPlan = await client.createAgent({ groupId: group.id, harness: { id: "codex" }, start: false });
+    const runsOnPlan = await client.createAgent({ groupId: group.id, harness: { id: "codex" }, start: false });
     const plan = JSON.stringify({ tokens: { access_token: "a", refresh_token: "r" } });
     plantShared(group.id, [
       { id: "msrc_split_ant", kind: "anthropic", label: "Team key", secret: "sk-ant-api03-split-anthropic-ANTH" },
@@ -196,8 +198,8 @@ describe("the split of a workspace's shared Model center, from before 20 Decembe
     const ids = async (agentId: string) => (await center(agentId)).sources.map((each) => each.id);
     expect(await ids(stand.id)).toEqual(["msrc_split_ant", "msrc_split_oai"]);
     expect(await ids(claude.id)).toEqual(["msrc_split_ant"]);
-    expect(await ids(firstPlan.id)).toEqual(["msrc_split_ant"]);
-    expect(await ids(runsOnPlan.id)).toEqual(["msrc_split_ant", "msrc_split_plan"]);
+    expect(await ids(firstPlan.id)).toEqual([]);
+    expect(await ids(runsOnPlan.id)).toEqual(["msrc_split_plan"]);
     // Each copy keeps its secret, the order and what the workspace did at a limit.
     expect(inside().vault.get(`model-center/${claude.id}/msrc_split_ant`)).toBe("sk-ant-api03-split-anthropic-ANTH");
     expect(inside().vault.get(`model-center/${runsOnPlan.id}/msrc_split_plan`)).toBe(plan);
@@ -207,10 +209,6 @@ describe("the split of a workspace's shared Model center, from before 20 Decembe
     expect(client.daemon.manager.modelCenter.read(group.id).sources).toEqual([]);
     expect(inside().vault.get(`model-center/${group.id}/msrc_split_ant`)).toBeUndefined();
     expect(inside().store.hostSetting(`model-center-split/${group.id}`)).not.toBeNull();
-    // The other plan-taking agent keeps only a note of the plan, to open conversations that began on it, and no pass.
-    expect(JSON.parse(inside().store.hostSetting(`model-center-reopen/${firstPlan.id}`) ?? "[]")).toHaveLength(1);
-    expect(inside().store.hostSetting(`model-center-reopen/${runsOnPlan.id}`)).toBeNull();
-    expect(inside().store.hostSetting(`model-center-reopen/${claude.id}`)).toBeNull();
 
     // A key a person removes from one agent afterwards does not come back at the next start.
     await client.call("DELETE", `/api/agents/${stand.id}/model-center/sources/msrc_split_oai`);

@@ -50,8 +50,4 @@ describe("the symbols of the dashboard", () => {
     const html = renderToStaticMarkup(createElement(Fragment, null, ...SYMBOLS.flatMap(([, each], at) => [createElement(each, { key: `a${at}` }), createElement(each, { key: `b${at}` })])));
     expect(html).not.toMatch(/\bid="/);
   });
-
-  it("keeps no table of symbol colours", () => {
-    expect(Object.keys(places)).not.toContain("COLOURS");
-  });
 });

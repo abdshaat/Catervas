@@ -4,7 +4,7 @@ import { CONVERSATION_HEADER } from "../src/mcp-server.js";
 import { decisionLine, KNOWLEDGE_LESSON_LIMITS, similarLines, withDecision, withLesson } from "../src/knowledge-base.js";
 import { holdsNothing as holdsNothingFor } from "../src/page-search.js";
 import { knowledgeLines, KNOWLEDGE_LIMITS } from "../src/workspace-context.js";
-import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
@@ -235,10 +235,10 @@ describe("add_knowledge", () => {
   });
 
   it("is named in the connector's instructions, within Claude Code's limits", () => {
-    const instructions = WORKSPACE_TEXT.instructions();
+    const instructions = workspaceInstructions();
     expect(instructions).toContain("add_knowledge");
     expect(instructions.length).toBeLessThanOrEqual(4096);
-    const tool = WORKSPACE_TEXT.tools().find((each) => each.name === "add_knowledge")!;
+    const tool = workspaceTools().find((each) => each.name === "add_knowledge")!;
     expect(tool.description.length).toBeLessThanOrEqual(2048);
   });
 });
@@ -303,11 +303,11 @@ describe("the parts, one at a time", () => {
 
   it("writes a decision as one line, under a heading for each month", () => {
     const at = new Date(2026, 10, 29, 12);
-    const line = decisionLine({ id: "q_1", title: "Ship it?" }, { choices: ["Yes"], text: "", writer: "Omar" }, at, "asked in a thread");
-    expect(line).toBe("- **29 Nov**, Omar: Ship it? **Yes.** (asked in a thread)");
+    const line = decisionLine({ id: "q_1", title: "Ship it?" }, { choices: ["Yes"], text: "" }, at, "asked in a thread");
+    expect(line).toBe("- **29 Nov**, the person: Ship it? **Yes.** (asked in a thread)");
     // An answer in the person's own words, with no choice picked, is written as those words.
-    expect(decisionLine({ id: "q_2", title: "Ship it?" }, { choices: [], text: "Next week", writer: "Omar" }, at, "asked in a thread")).toBe(
-      "- **29 Nov**, Omar: Ship it? **Next week.** (asked in a thread)",
+    expect(decisionLine({ id: "q_2", title: "Ship it?" }, { choices: [], text: "Next week" }, at, "asked in a thread")).toBe(
+      "- **29 Nov**, the person: Ship it? **Next week.** (asked in a thread)",
     );
     const once = withDecision("Use when: x. Catervas adds each answered question here by itself.\n", line, at);
     expect(once).toBe(`Use when: x. Catervas adds each answered question here by itself.\n\n## November 2026\n\n${line}\n`);

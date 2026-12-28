@@ -1,4 +1,4 @@
-import type { ChatQuestion, FirstReader, ModelPicks, WorkspaceColour } from "@catervas/core";
+import { OUTSIDE, withMarksShown, type ChatQuestion, type WorkspaceColour } from "@catervas/core";
 import type { WaitingItem, AgentSpec, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption } from "@catervas/core";
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
@@ -9,23 +9,16 @@ import type { RunnerClient } from "./runner-client.js";
 // What the three parts of the manager share: the agent part in manager.ts, the workspace part in
 // manager-workspaces.ts and the views that web calls are sent, in manager-views.ts.
 
-export function isGroupId(id: string): boolean {
-  return id.startsWith("grp_");
-}
-
 export function harnessKeyKey(agentId: string): string {
   return `agent/${agentId}/harness-key`;
 }
 
 /**
- * Whoever holds a set of skills and a GitHub account: one agent, or a group of
- * agents that share them.
+ * Whoever holds a set of skills: one agent, or a group of agents that share them.
  */
 export interface Holder {
-  id: string;
   name: string;
   skills: string[];
-  github: AgentSpec["github"];
   /** The folder with the holder's own copies of its skills. */
   skillsDir: string;
   /** Save a change to what it holds, and tell the dashboard. */
@@ -77,8 +70,6 @@ export interface PendingPermission {
   options: PermissionOption[];
   /** A question of Personal email, which left Catervas. An open one closes when Catervas starts. */
   review?: "email" | "drafts";
-  /** Who is asked first: the person whose message led to it, or the workspace's Owners. Anyone in it may answer. */
-  askFirst?: FirstReader;
   /** When it was asked, in milliseconds, so that Waiting on you can list the newest first. */
   askedAt?: number;
 }
@@ -87,7 +78,10 @@ const INPUT_LIMIT = 4_000;
 /** What a call was given, as its question shows it. A plan is left out, because the thread shows it as a text. */
 export function askedInput(event: { input?: unknown; toolKind?: ToolKind | undefined }): Pick<PendingPermission, "input" | "inputCut"> {
   if (event.input === undefined || event.input === null || event.toolKind === "switch_mode") return {};
-  const text = typeof event.input === "string" ? event.input : JSON.stringify(event.input, null, 2);
+  const outside = (event.input as Record<string, unknown>)[OUTSIDE] === true;
+  // First, so that it is still there when the end of a long command is cut.
+  const input = outside ? { [OUTSIDE]: true, ...(event.input as object) } : event.input;
+  const text = withMarksShown(typeof input === "string" ? input : JSON.stringify(input, null, 2));
   return text.length > INPUT_LIMIT ? { input: text.slice(0, INPUT_LIMIT), inputCut: true } : { input: text };
 }
 
@@ -142,12 +136,6 @@ export interface AgentView {
   prTemplate: string | null;
   /** The harness's own options and their choices, known once a conversation has been opened. */
   options: HarnessOption[];
-  /**
-   * For an agent that thinks with its workspace's Model center: every model of every key and subscription there that
-   * its harness can use, chosen under the chat's message box in place of the harness's own model choice. Missing for
-   * any other agent.
-   */
-  modelPicks?: ModelPicks;
   /**
    * The commands the harness understands when typed at the start of a message,
    * as it last listed them, also while the agent is stopped. Empty until it first listed them.
@@ -248,9 +236,8 @@ export interface SessionView {
   /** True for a conversation Catervas opened for a card or the goal, or where the agent hears from Catervas. */
   fromCatervas: boolean;
   /**
-   * The choices the person made in this thread alone, by the harness's option id, such as Claude Code's "model".
-   * `catervas.model` is a thread's choice from the Model center list. Left out when the thread follows the
-   * agent's own choices.
+   * The choices the person made in this thread alone, by the harness's option id, such as Claude Code's "model". Left
+   * out when the thread follows the agent's own choices.
    */
   choices?: Record<string, string>;
   modelPause?: { option: string; wanted?: string; reported?: string };
@@ -329,6 +316,4 @@ export interface WorkspaceRepositories {
   repositories: RepositoryConnection[];
   /** Where on github.com Catervas's app is given more repositories, when the account signed in through it. */
   appSettingsUrl: string | null;
-  /** The list reflects GitHub grants without a narrower workspace selection. */
-  fromInstallation?: boolean;
 }

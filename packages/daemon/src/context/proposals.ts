@@ -1,4 +1,4 @@
-import { PEOPLE_NOTE_START, withoutWorkspaceNote, type ContextFile, type ContextProposal } from "@catervas/core";
+import { withoutWorkspaceNote, type ContextFile, type ContextProposal } from "@catervas/core";
 import { CatervasError } from "../errors.js";
 import type { McpTool } from "../mcp-server.js";
 import { cleanupWaits, CLEANUP_SOURCE, refuseCleanup } from "./cleanup.js";
@@ -64,18 +64,13 @@ export async function proposalOrigin(facts: ProposalFacts): Promise<ProposalOrig
   return { from: "person", words, conversation: facts.conversation };
 }
 
-const PERSON_LINE = /^Message from [^\n]*, (?:an Owner|a Member) of this workspace:\n/;
-
 /**
  * What the person wrote in a message, without what Catervas added to it: the workspace's note at the end of a first
- * message, the note on the workspace's people and the line that names the person. Null for a message from Catervas
+ * message. Null for a message from Catervas
  * itself, such as a comment on a card, which no person wrote.
  */
 export function personWordsOf(message: string): string | null {
-  let body = withoutWorkspaceNote(message).body;
-  const people = body.lastIndexOf(`\n\n${PEOPLE_NOTE_START}`);
-  if (people >= 0) body = body.slice(0, people);
-  body = body.replace(PERSON_LINE, "").trim();
+  const body = withoutWorkspaceNote(message).body.trim();
   if (body === "" || body.startsWith("From Catervas:")) return null;
   return body;
 }

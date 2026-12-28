@@ -6,7 +6,6 @@ import { DEFAULT_OWNER, fileKind, withArticle, wrongKindSentence } from "@caterv
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
 import type { ProjectFolder } from "./project-folder.js";
-import { noLimits, type Limits, type Usage } from "./sockets.js";
 import type { FileRecord, Store } from "./store.js";
 
 /** The kinds of picture a workspace keeps. */
@@ -109,9 +108,7 @@ function cleanName(name: string): string {
 /**
  * Where the bytes of a workspace's pictures are kept. The database lists what
  * each picture is; a piece of this kind keeps only the bytes, under the
- * workspace's id and the picture's id. On one machine the bytes are files on
- * disk; another host may keep them in a store of its own. Every method may
- * take its time, because such a store is reached over the network.
+ * workspace's id and the picture's id. The bytes are files on disk.
  */
 export interface FileBytes {
   /** Keep the bytes under this id, whole or not at all: bytes cut short are never found. */
@@ -180,8 +177,6 @@ export class WorkspaceFiles {
   constructor(
     private readonly store: Store,
     private readonly bytes: FileBytes,
-    /** Whether a workspace may keep another picture, and who hears that it did. Left out, every picture is kept and nobody hears. */
-    private readonly sockets: { limits: Limits; usage?: Usage } = { limits: noLimits },
   ) {}
 
   /** Keep a picture. Its kind is read from its bytes. */
@@ -215,12 +210,6 @@ export class WorkspaceFiles {
     return this.keep(groupId, cleanName(name), bytes, found.kind.type, width, height, addedBy);
   }
 
-  /** Forget a copy made for a move that did not happen: its bytes and its line. */
-  async forget(groupId: string, fileId: string): Promise<void> {
-    this.store.deleteFile(fileId);
-    await this.bytes.remove(groupId, fileId);
-  }
-
   /** Copy a file from an agent's project folder and keep it as given to the person. */
   async giveFromPath(groupId: string, file: string, folder: ProjectFolder, addedBy: string | null): Promise<WorkspaceFileSummary> {
     const read = await folder.read(file, { most: MAX_FILE_BYTES, tooLarge: tooLargeToGive, what: "a file to give to the person" });
@@ -239,14 +228,11 @@ export class WorkspaceFiles {
     if (!this.store.getGroup(groupId)) {
       throw new CatervasError(404, `There is no workspace with the id "${groupId}".`);
     }
-    const verdict = await this.sockets.limits.check({ kind: "file.add", groupId, bytes: bytes.length });
-    if (!verdict.allowed) throw new CatervasError(403, verdict.reason);
     const id = newId("file");
     // The bytes are kept before the picture is listed, so a listed picture always has its bytes.
     await this.bytes.write(groupId, id, bytes);
-    let kept: WorkspaceFileSummary;
     try {
-      kept = this.store.insertFile(
+      return this.store.insertFile(
         { id, groupId, name, type, bytes: bytes.length, width, height, addedBy },
         DEFAULT_OWNER,
       ) as WorkspaceFileSummary;
@@ -254,14 +240,6 @@ export class WorkspaceFiles {
       await this.bytes.remove(groupId, id).catch(() => undefined);
       throw error;
     }
-    this.sockets.usage?.record({ kind: "file.add", groupId, bytes: bytes.length, at: kept.createdAt });
-    return kept;
-  }
-
-  /** Copy a picture from an agent's project folder into the workspace, so that a design can show it. */
-  async addFromPath(groupId: string, file: string, folder: ProjectFolder, addedBy: string | null): Promise<WorkspaceFileSummary> {
-    const read = await folder.read(file, { most: MAX_FILE_BYTES, tooLarge, what: "a picture" });
-    return this.add(groupId, read.name, read.bytes, addedBy);
   }
 
   /** A workspace's files, pictures and given files alike, oldest first. */
@@ -276,12 +254,6 @@ export class WorkspaceFiles {
       throw new CatervasError(404, `There is no file with the id "${id}" in this workspace.`);
     }
     return record as WorkspaceFileSummary;
-  }
-
-  /** Whether this workspace keeps a picture with this id, which a design may show. A given PDF is not one. */
-  has(id: string, groupId: string): boolean {
-    const record = this.store.getFile(id);
-    return record?.groupId === groupId && isPicture(record.type);
   }
 
   /** A picture's bytes, to be read as they come. */

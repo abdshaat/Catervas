@@ -9,8 +9,11 @@ import { designCss, fontFamilyName, type DesignEntry } from "./design-system.js"
 
 /** Code that reads the rules or the fonts of its page, so that no name of a file has to be in it. */
 const READS_PAGE = /styleSheets|cssRules|computedStyleMap|document\.(?:fonts|head)|documentElement\.(?:inner|outer)HTML|["'`][^"'`\n]{0,80}\bstyle\\?["'`]|\bstyle\s*\[/;
-/** The start of a name that other code goes on with, or a sign that CSS writes as a number. */
-const HIDDEN_NAME = /--ds(?!-)|\\?["'`]ds\\?["'`]|--\\?["'`$]|\bds-[a-z0-9-]*\\{1,2}[0-9a-f]|\bfont\b[^;}]*\\[0-9a-f]/i;
+/**
+ * The start of a name that other code goes on with, or a sign in a name that CSS writes as a number. The last part
+ * finds the sign first and then looks back, so that a long text full of names is read once and not once for each name.
+ */
+const HIDDEN_NAME = /--ds(?!-)|\\?["'`]ds\\?["'`]|--\\?["'`$]|(?=\\)(?<=\bds-[a-z0-9-]*)\\{1,2}[0-9a-f]/i;
 /** A letter written as a number, in a script or in HTML. */
 const HIDDEN_LETTER = /\\(?:u00|u\{|x)[4-7]|&#(?:x[4-7]|[6-9]\d|1[0-2]\d)/i;
 /** The name of a font that code can write in one way only. An apostrophe, an accent or a sign has several. */
@@ -18,10 +21,18 @@ const PLAIN_FAMILY = /^[a-z0-9 _-]+$/;
 /** Fonts that a browser uses by itself, as Chrome does Arial for a button, so that the code does not name them. */
 const BROWSER_FAMILY = /^(?:arial|helvetica|times|times new roman|courier|courier new|segoe ui|roboto|menlo|consolas|georgia|verdana|tahoma|(?:dejavu|liberation|noto) .*)$/;
 
+/** A sign that CSS writes as a number, after the word font and before the rule ends. Each rule is read once. */
+function hidesFont(code: string): boolean {
+  return code.split(/[;}]/).some((rule) => {
+    const font = rule.search(/\bfont\b/i);
+    return font >= 0 && /\\[0-9a-f]/i.test(rule.slice(font));
+  });
+}
+
 /** The entries without the files that `code`, all that goes into the preview besides the design's values, does not use. */
 export function withoutUnusedFiles(entries: DesignEntry[], code: string): DesignEntry[] {
   const others = entries.filter((entry) => entry.section !== "assets");
-  if (others.length === entries.length || [READS_PAGE, HIDDEN_NAME, HIDDEN_LETTER].some((doubt) => doubt.test(code))) return entries;
+  if (others.length === entries.length || [READS_PAGE, HIDDEN_NAME, HIDDEN_LETTER].some((doubt) => doubt.test(code)) || hidesFont(code)) return entries;
   const types = others.filter((entry) => entry.section === "typography");
   // The fonts of the type styles are left out here, because every preview has the rules of all of them.
   const values = designCss(others.filter((entry) => entry.section !== "typography"));

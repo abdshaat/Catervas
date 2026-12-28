@@ -7,8 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build:dashboard": "vite build --config vite.dashboard.config.ts",
-    "build": "tsc -p . --noEmit && vite build && vite build --config vite.frame.config.ts && vite build --config vite.tools.config.ts",
-    "preview:home": "vite build --config vite.preview.config.ts && vite preview --config vite.preview.config.ts"
+    "build": "tsc -p . --noEmit && vite build && vite build --config vite.frame.config.ts && vite build --config vite.tools.config.ts"
   },
   "dependencies": {
     "@blocknote/core": "0.57.0",

@@ -7,8 +7,7 @@ import path from "node:path";
  * rows, and do several changes as one. Everything here is synchronous, so that the store's methods keep their
  * shape whichever database is behind it.
  *
- * On a person's own machine it is a SQLite file opened with `better-sqlite3` ({@link openSqliteFile}). The
- * cloud host of the hosting plan gives the store a Durable Object's own SQLite through the same interface.
+ * It is a SQLite file opened with `better-sqlite3` ({@link openSqliteFile}).
  * Nothing outside this file names `better-sqlite3` for the store's sake.
  */
 export interface SqlDatabase {
@@ -113,6 +112,9 @@ export function openSqliteFile(file: string): SqlDatabase {
   // At its own 1000 pages that took most of the time of saving events, because each event changes pages in four places.
   db.pragma(`wal_autocheckpoint = ${JOURNAL_PAGES}`);
   db.pragma("foreign_keys = ON");
+  // The words of a deleted thread go from the file at once. Without this they stay in its free pages until something
+  // else needs the room. Measured on 60,000 rows (27 December 2026): the deletion takes no longer.
+  db.pragma("secure_delete = ON");
   // Each statement is prepared once and kept (scaling step 5, 4 December 2026). Preparing one parses and plans its
   // SQL, and the same few hundred statements run for every event sent to every open dashboard. A statement is shared
   // safely, because this interface only runs it at once (run, get, all) and never changes how it answers. The

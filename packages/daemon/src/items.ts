@@ -298,7 +298,8 @@ function pageContent(record: ItemRecord, store: Store): PageContent {
 }
 
 /** A line read_page gives under a page's text for each page inside it, such as "↳ Design", and the line read back. */
-const INNER_LINE = /^[ \t]*↳[ \t]*(?:\[\[([^\]\n]+)\]\]|(.+?))[ \t]*$/;
+const INNER_LINE = /^[ \t]*↳(.+)$/;
+const OLD_INNER_NAME = /^\[\[([^\]\n]+)\]\]$/;
 
 /**
  * Markdown an agent wrote without the lines that name a page inside this one, such as "↳ Design", which read_page
@@ -320,8 +321,9 @@ function withoutInnerLines(markdown: string, inside: { id: string; name: string 
         return true;
       }
       if (fence !== null) return true;
-      const found = INNER_LINE.exec(line);
-      return !(found && names.has((found[1] ?? found[2] ?? "").trim()));
+      // The spaces go first, because a pattern that looks for their end reads a long row of them again for each one.
+      const name = INNER_LINE.exec(line)?.[1]?.trim();
+      return name === undefined || !names.has((OLD_INNER_NAME.exec(name)?.[1] ?? name).trim());
     })
     .join("\n");
 }
@@ -416,10 +418,6 @@ export class WorkspaceItems extends EventEmitter<{
     this.emit("list", groupId);
   }
 
-  /**
-   * The items of a workspace, each page with what someone other than `viewer` changed in it since `viewer` last saw it:
-   * "" is the owner, as the dashboard shows it; an agent's name for that agent.
-   */
   /** One item's entry in the sidebar, as `summaries` gives it, or null when it is gone. */
   summaryOne(id: string): WorkspaceItemSummary | null {
     const record = this.artifactRow(id);
@@ -440,6 +438,10 @@ export class WorkspaceItems extends EventEmitter<{
     this.emit("item", { id, groupId, revision: 0 });
   }
 
+  /**
+   * The items of a workspace, each page with what someone other than `viewer` changed in it since `viewer` last saw it:
+   * "" is the owner, as the dashboard shows it; an agent's name for that agent.
+   */
   summaries(groupId: string, viewer = "", tree = this.pageTree(groupId)): WorkspaceItemSummary[] {
     const records = this.pageRows(groupId);
     const changes = this.store.pages.changesFor(groupId, viewer);
@@ -685,11 +687,6 @@ export class WorkspaceItems extends EventEmitter<{
   }
 
   /**
-   * Make a page, at the top level or inside another page, with an emoji if one is given. It is stored as blocks,
-   * made from the Markdown it is given, and its first version is made with it. Filing it inside a parent makes no
-   * version of the parent and does not count as a change to it.
-   */
-  /**
    * The artifacts inside an artifact, pages and design systems, or at the top level with null, in the order the
    * sidebar shows them.
    */
@@ -920,8 +917,8 @@ export class WorkspaceItems extends EventEmitter<{
    * piece of text that nothing else uses, and a design system's sections, entries and comments. Only the owner does
    * this, from the dashboard; no agent tool can.
    */
-  removeForGood(id: string, groupId?: string): { removed: number } {
-    const record = this.artifactRecord(id, groupId, true);
+  removeForGood(id: string): { removed: number } {
+    const record = this.artifactRecord(id, undefined, true);
     const row = this.store.pages.deletedRow(id);
     if (!row || row.rootId !== id) {
       throw new CatervasError(409, `"${record.name}" is not a ${artifactName(record)} in the Deleted list, so it cannot be removed for good.`);
@@ -1413,20 +1410,15 @@ export class WorkspaceItems extends EventEmitter<{
 
   // ---- What changed since the owner last looked (stage 4) ---------------------
 
-  /**
-   * The owner has opened a page. Gives what someone else changed since the owner last saw it, if anything, and the
-   * ids of the blocks of its text that are new since, and then records the page as seen as it is now.
-   */
   /** Run a change a person makes, so that what it saves keeps their name. */
   asPerson<T>(person: { id: string; name: string } | null, work: () => T): T {
     return this.store.asPerson(person, work);
   }
 
-  /** The agents that read a page in the last few minutes, by name, the latest reader first. */
-  agentReaders(id: string, withinMs = 5 * 60_000): { name: string; at: number }[] {
-    return this.pageRow(id) ? this.store.pages.agentReaders(id, Date.now() - withinMs) : [];
-  }
-
+  /**
+   * The owner has opened a page. Gives what someone else changed since the owner last saw it, if anything, and the
+   * ids of the blocks of its text that are new since, and then records the page as seen as it is now.
+   */
   seen(id: string): { change: PageChange | null; changedBlocks: string[] } {
     const record = this.pageRecord(id);
     const change = this.store.pages.changesFor(record.groupId, "").get(record.id) ?? null;
@@ -1436,12 +1428,6 @@ export class WorkspaceItems extends EventEmitter<{
     return { change, changedBlocks };
   }
 
-  /**
-   * The workspace's knowledge pages: those whose first line says when an agent should read them, such as "Use when:
-   * writing to a client". Each comes with that line, its path and when it last changed, in the order of the pages'
-   * paths. Only each page's first two blocks are read, so this is quick enough for every conversation's first message:
-   * about 50 milliseconds for 500 pages.
-   */
   /** When to use each knowledge page, how long it is and whether it holds anything yet, as read for one revision of it. */
   private readonly knowledgeSizes = new Map<string, { stamp: string; useWhen: string; characters: number; empty: boolean }>();
 
@@ -1454,6 +1440,12 @@ export class WorkspaceItems extends EventEmitter<{
     }
   }
 
+  /**
+   * The workspace's knowledge pages: those whose first line says when an agent should read them, such as "Use when:
+   * writing to a client". Each comes with that line, its path and when it last changed, in the order of the pages'
+   * paths. Only each page's first two blocks are read, so this is quick enough for every conversation's first message:
+   * about 50 milliseconds for 500 pages.
+   */
   knowledgePages(groupId: string): KnowledgePage[] {
     // Since 20 December 2026 the knowledge pages are the guides of the Context center; a guide with no "Use when"
     // line is listed with an empty one.

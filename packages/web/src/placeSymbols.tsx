@@ -8,8 +8,6 @@ import {
   FileText,
   House,
   Info,
-  Kanban,
-  LayoutGrid,
   Library,
   Palette,
   Plug,
@@ -37,8 +35,8 @@ export interface SymbolProps {
 }
 
 /** A symbol of the dashboard made from one line drawing of the shared set. */
-export function lineSymbol(Icon: LucideIcon, defaultSize = 20) {
-  return function LineSymbol({ size = defaultSize, className }: SymbolProps) {
+export function lineSymbol(Icon: LucideIcon) {
+  return function LineSymbol({ size = 20, className }: SymbolProps) {
     return <Icon size={size} className={className} aria-hidden="true" />;
   };
 }
@@ -61,17 +59,11 @@ export const ArtifactsSymbol = lineSymbol(Copy);
 /** Library: books on a shelf. */
 export const LibrarySymbol = lineSymbol(Library);
 
-/** Board: columns of cards. */
-export const BoardSymbol = lineSymbol(Kanban);
-
 /** Schedule, and a job: a stopwatch. */
 export const ScheduleSymbol = lineSymbol(Timer);
 
 /** Design System: a painter's palette, for a project's look and voice. */
 export const DesignSystemSymbol = lineSymbol(Palette);
-
-/** Apps: four squares. */
-export const AppsSymbol = lineSymbol(LayoutGrid);
 
 /** Connectors, and an agent's Access: a plug. */
 export const ConnectorsSymbol = lineSymbol(Plug);

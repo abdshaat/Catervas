@@ -21,10 +21,17 @@ describe("an agent's Markdown", () => {
 });
 
 describe("a page of the workspace", () => {
+  it("opens in a moment, whatever an agent wrote in it", () => {
+    const start = Date.now();
+    for (const piece of ["![", "![a](", "![a]", "!["  + "b".repeat(9)]) pageText(`\`\`\`\n${piece.repeat(Math.ceil(200_000 / piece.length))}\n\`\`\``);
+    expect(Date.now() - start).toBeLessThan(2_000);
+  });
+
   it("shows no marks of the page editor, and names its pictures", () => {
     const [line] = parseBlocks(pageText("Merged&#x20;by 2 \\* 3\n"));
     expect(line?.kind === "paragraph" && words(line.content)).toBe("Merged by 2 * 3");
     const [picture] = parseBlocks(pageText("![The front page](files/f_1.png)"));
     expect(picture?.kind === "paragraph" && words(picture.content)).toBe("Picture: The front page");
+    expect(pageText("![a](x.png) and ![b](y.png)")).toBe("*Picture: a* and *Picture: b*");
   });
 });

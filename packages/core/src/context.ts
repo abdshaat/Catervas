@@ -4,9 +4,8 @@
  * description, the code map indexes and the memory load on every call to the model, so together they stay within
  * one shared limit; the code map notes and the workflows load only when an agent opens them.
  *
- * Both hosts keep the files the same way: the installed version in the daemon's database
- * (packages/daemon/src/context/), the cloud in each workspace's own storage. The rules that decide what a save may
- * hold are here, so that both refuse the same saves.
+ * The daemon keeps the files in its database (packages/daemon/src/context/). The rules that decide what a save may
+ * hold are here.
  */
 
 /** The kinds of context file. */
@@ -62,8 +61,6 @@ export const CONTEXT_LIMITS = {
   cleanupWithin: 0.1,
   /** A proposal that removes more than this share of a file's characters always waits for the person. */
   removalWaitsAbove: 0.2,
-  /** Verify's failing lines given to the agent are cut at this many characters. */
-  verifyFailure: 4000,
 };
 export type ContextLimits = typeof CONTEXT_LIMITS;
 

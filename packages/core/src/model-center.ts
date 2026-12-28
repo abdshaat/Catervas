@@ -1,8 +1,9 @@
 import type { ModelCapability } from "./model-provider.js";
 /**
- * The Model center of a workspace (owner, 12 December 2026): the keys and subscriptions its agents think with, any
- * number of each kind, and the order in which agents use them. The first in the order is the main one; every one
- * after it is a fallback, used when those before it reach their limit, unless the workspace says to stop instead.
+ * The Model center of an agent: the keys and subscriptions it thinks with, any number of each kind, and the order in
+ * which it uses them (owner, 12 December 2026; each agent has its own since 20 December 2026). The first in the order
+ * is the main one. Every one after it is a fallback, used when those before it reach their limit, unless the person
+ * chose that the agent stops instead.
  *
  * Catervas provides no model: each key and subscription is the person's own, paid to its maker.
  */
@@ -107,8 +108,7 @@ export interface ModelCenterView {
 }
 
 export interface ModelSignIn {
-  /** Set where Catervas runs the sign-in, which it can then stop. Left out where a program with its own sign-in runs it. */
-  kind?: "chatgpt";
+  kind: "chatgpt";
   /** The maker's page, or null until it is known. */
   page: string | null;
   /** A code to type on that page. */
@@ -251,8 +251,8 @@ export interface ModelCenterOrder {
 }
 
 /**
- * The source an agent uses: the first in the order whose kind it takes and that is not resting at its limit, after
- * the one given in `after` when there is one, and leaving out the ids in `skip`. Null when there is none. Both a
+ * The source an agent uses: the first in the order whose kind it takes and that is not resting at its limit,
+ * leaving out the ids in `skip`. Null when there is none. Both a
  * person's computer and the dashboard pick this way, so that they agree.
  *
  * With `orResting`, when every source it can take rests, the one whose rest ends first is given instead of none.
@@ -264,20 +264,15 @@ export function pickModelSource(
   center: ModelCenterOrder,
   kinds: ReadonlySet<ModelSourceKind>,
   now: number,
-  options: { after?: string; skip?: ReadonlySet<string>; prefer?: string; orResting?: boolean } = {},
+  options: { skip?: ReadonlySet<string>; prefer?: string; orResting?: boolean } = {},
 ): ModelSource | null {
   // The source the agent's person chose in the chat comes first while it is ready. At its limit the order decides.
-  if (options.prefer !== undefined && options.after === undefined && !options.skip?.has(options.prefer) && center.order.includes(options.prefer)) {
+  if (options.prefer !== undefined && !options.skip?.has(options.prefer) && center.order.includes(options.prefer)) {
     const chosen = center.sources.find((each) => each.id === options.prefer);
     if (chosen && kinds.has(chosen.kind) && (chosen.limitedUntil === null || chosen.limitedUntil <= now)) return chosen;
   }
-  let order = center.order;
-  if (options.after !== undefined) {
-    const at = order.indexOf(options.after);
-    order = at === -1 ? order : order.slice(at + 1);
-  }
   let resting: ModelSource | null = null;
-  for (const id of order) {
+  for (const id of center.order) {
     if (options.skip?.has(id)) continue;
     const source = center.sources.find((each) => each.id === id);
     if (!source || !kinds.has(source.kind)) continue;
@@ -288,32 +283,6 @@ export function pickModelSource(
     return source;
   }
   return options.orResting ? resting : null;
-}
-
-/**
- * The agent setting that keeps the model a person chose in the chat's model list: a Model center source and one of
- * its models (owner, 12 December 2026: one agent runs every model of the Model center).
- */
-export const MODEL_PICK_SETTING = "catervas.model";
-
-/** The value of one entry of the chat's model list: a source and a model, which has no space in its name. */
-export function modelPickValue(sourceId: string, model: string): string {
-  return `${sourceId} ${model}`;
-}
-
-/** The source and the model of a value of the chat's model list, or null when it is not one. */
-export function readModelPick(value: unknown): { sourceId: string; model: string } | null {
-  if (typeof value !== "string") return null;
-  const at = value.indexOf(" ");
-  if (at <= 0 || at === value.length - 1) return null;
-  return { sourceId: value.slice(0, at), model: value.slice(at + 1) };
-}
-
-/** The chat's model list for an agent that thinks with the Model center: every model of every source it can use. */
-export interface ModelPicks {
-  /** The entry in use now, or chosen for the next start. Empty when there is none. */
-  value: string;
-  choices: { value: string; name: string; description: string | null }[];
 }
 
 /** The order of use as a person set it, checked: every id a saved source, each at most once. The problem, or null. */

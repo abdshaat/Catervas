@@ -46,7 +46,6 @@
    * reads 8.5 to 1 on the rail and its open place 15 to 1.
    */
   --color-rail: #14161a;
-  --color-rail-hover: #22262c;
   --color-rail-active: #2c3138;
   --color-rail-ink: #f7f4ee;
   --color-rail-ink-3: #a9adb5;
@@ -77,7 +76,6 @@
   --color-primary-hover: #2c3038;
   --color-primary-ink: #f7f4ee;
   /* Catervas's own colour, for small marks that need it without carrying text. */
-  --color-sage: #ffc23d;
   --color-brand: #ffc23d;
   /* The thin edge inside the logo's yellow square on a light page: 4.5 to 1 on Paper. */
   --color-brand-edge: #9a6600;
@@ -191,7 +189,6 @@
   color-scheme: dark;
   /* A shade darker than the page, so the rail still reads as its own column. */
   --color-rail: #0d0f12;
-  --color-rail-hover: #1c1f24;
   --color-rail-active: #2c3138;
   /* The dark look of the redesign of 16 December 2026: a near-black page and a sidebar one step lighter. */
   --color-canvas: #121316;
@@ -315,16 +312,6 @@ button:disabled {
 h1:not(.catervas-doc h1) {
   font-family: var(--font-display);
   letter-spacing: -0.02em;
-}
-
-/* Small uppercase labels are machine-like metadata: monospace, with air between the letters. */
-.label {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-ink-3);
 }
 
 /* Scroll bars take the theme's own greys instead of the browser's bright default. */
@@ -683,25 +670,6 @@ summary {
 }
 /* The dark notice at the bottom after a page is deleted, with Undo (connected pages, stage 4). It is dark in both
    looks, with the dark look's own colours inside it, so its buttons read as they do on a dark page. */
-/* Microsoft's "Sign in with Microsoft" button, in Microsoft's own colours: white with a grey edge, or dark grey in the dark theme. */
-.ms-sign-in {
-  background: #ffffff;
-  border-color: #8c8c8c;
-  color: #5e5e5e;
-  font-family: "Segoe UI", var(--font-sans, system-ui), sans-serif;
-}
-.ms-sign-in:hover {
-  background: #f3f3f3;
-}
-:root[data-theme="dark"] .ms-sign-in {
-  background: #2f2f2f;
-  border-color: #2f2f2f;
-  color: #ffffff;
-}
-:root[data-theme="dark"] .ms-sign-in:hover {
-  background: #3b3b3b;
-}
-
 .dark-notice {
   background: #24282e;
   border: 1px solid rgb(247 244 238 / 0.12);
@@ -1022,53 +990,6 @@ h1[data-empty]::before {
   50% { transform: rotate(-6deg); }
 }
 
-/*
- * A workspace's board of cards ("Board"), drawn by Kanban.tsx. It follows
- * A board of cards in the brand kit's colours: columns are a
- * faint tint of the page with neutral headings, cards are panels, and labels
- * are quiet chips. Colour on the board means what it means everywhere else:
- * a state, a Cato, or an overdue day.
- */
-.kanban-column {
-  background: color-mix(in oklab, var(--color-ink) 4%, var(--color-canvas));
-}
-.kanban-card {
-  cursor: grab;
-}
-.kanban-card:active {
-  cursor: grabbing;
-}
-/* Where a dragged card would land. */
-.kanban-drop {
-  height: 3px;
-  margin: 2px 4px;
-  border-radius: 999px;
-  background: var(--color-focus);
-  list-style: none;
-}
-.kanban-label {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 5px;
-  background: var(--color-active);
-  color: var(--color-ink-2);
-  font-size: 11px;
-  font-weight: 500;
-}
-/* The owner on a card or a comment: "You" on a small neutral tile. */
-.kanban-you {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 5px;
-  border: 1px solid var(--color-line-mid);
-  color: var(--color-ink-2);
-  font-size: 11px;
-  font-weight: 600;
-}
 @media (prefers-reduced-motion: no-preference) {
   .sheet-in {
     animation: sheet-in 220ms var(--ease-out);
@@ -1336,11 +1257,6 @@ body.resizing-panel,
 body.resizing-panel * {
   cursor: col-resize !important;
   user-select: none !important;
-}
-
-/* A card on the board that waits on the person reading: a pink edge on its left (redesign of 16 December 2026). */
-.kanban-card-wait {
-  box-shadow: inset 3px 0 0 var(--color-wait), 0 1px 2px rgb(20 22 26 / 0.04);
 }
 
 /* The Schedule place (20 December 2026): the hatched past part of the Today strip, and the beat of a running job's

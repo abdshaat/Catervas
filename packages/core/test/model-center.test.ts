@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { modelOrderProblem, isLimitRefusal, limitResetsAt, limitRestsUntil, MODEL_LIMIT_MARGIN_MS, MODEL_LIMIT_PAUSE_MS, modelKindOfKey, modelPickValue, pickModelSource, readModelPick, type ModelSource } from "../src/index.js";
+import { modelOrderProblem, isLimitRefusal, limitResetsAt, limitRestsUntil, MODEL_LIMIT_MARGIN_MS, MODEL_LIMIT_PAUSE_MS, modelKindOfKey, pickModelSource, type ModelSource } from "../src/index.js";
 
 describe("the kind of a pasted key", () => {
   it("tells each maker's keys apart, a Claude token before an Anthropic key", () => {
@@ -100,13 +100,6 @@ describe("the model chosen in the chat", () => {
   });
   const kinds = new Set<ModelSource["kind"]>(["anthropic", "openai", "google"]);
 
-  it("is a source and a model, read back the same way", () => {
-    expect(readModelPick(modelPickValue("msrc_1", "gemini-2.5-pro"))).toEqual({ sourceId: "msrc_1", model: "gemini-2.5-pro" });
-    expect(readModelPick("no-space")).toBeNull();
-    expect(readModelPick(" model")).toBeNull();
-    expect(readModelPick(7)).toBeNull();
-  });
-
   it("comes first while ready, and the order decides at its limit", () => {
     const center = { sources: [source("a", "anthropic"), source("o", "openai"), source("g", "google")], order: ["a", "o", "g"] };
     expect(pickModelSource(center, kinds, 10, { prefer: "g" })?.id).toBe("g");
@@ -122,8 +115,6 @@ describe("the model chosen in the chat", () => {
     expect(pickModelSource(center, kinds, 9)?.id).toBe("b");
     expect(pickModelSource(center, kinds, 10, { prefer: "a" })?.id).toBe("a");
     expect(pickModelSource(center, kinds, 10, { prefer: "a", skip: new Set(["a"]) })?.id).toBe("b");
-    expect(pickModelSource(center, kinds, 10, { after: "b" })).toBeNull();
-    expect(pickModelSource(center, kinds, 10, { after: "missing" })?.id).toBe("a");
     expect(modelOrderProblem(center, ["a", "a"])).toMatch(/twice/);
     expect(modelOrderProblem(center, center.order)).toMatch(/not in/);
     expect(modelOrderProblem(center, ["b", "a"])).toBeNull();

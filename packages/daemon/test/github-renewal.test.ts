@@ -286,11 +286,17 @@ describe("when Catervas renews a GitHub sign-in", () => {
     kept.set("account/acc_1/refresh", "ghr_old");
     kept.set("account/acc_1/app", "relay-app");
     const calls: string[] = [];
+    /** The sign-ins that GitHub was asked to end. */
+    const ended: string[][] = [];
     const github = new GitHub(
       {
         clientId: "relay-app",
         webUrl: "http://github.invalid",
         apiUrl: "http://api.github.invalid",
+        fetch: async (_address, init) => {
+          ended.push((JSON.parse(String(init?.body)) as { credentials: string[] }).credentials);
+          return new Response(null, { status: 202 });
+        },
         now: () => clock.now,
         renew: async (_app, refreshToken) => {
           calls.push(refreshToken);
@@ -300,7 +306,7 @@ describe("when Catervas renews a GitHub sign-in", () => {
       { listAccounts: () => [], saveAccount: () => undefined, deleteAccount: () => undefined },
       vault,
     );
-    return { github, clock, ends, calls, kept };
+    return { github, clock, ends, calls, kept, ended };
   }
   const fromGitHub = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { "content-type": "application/json", "x-catervas-relay": "provider" } });
@@ -342,6 +348,32 @@ describe("when Catervas renews a GitHub sign-in", () => {
     clock.now += 2 * 60_000;
     await github.token("acc_1");
     expect(calls).toHaveLength(2);
+  });
+
+  it("keeps nothing of a renewal that arrives after the person removed the account or signed in again", async () => {
+    const renewed = () => fromGitHub({ access_token: "ghu_new", refresh_token: "ghr_new", expires_in: 28_800 });
+    const removed = withSignIn(() => (removed.kept.clear(), renewed()));
+    removed.clock.now = removed.ends;
+    await removed.github.token("acc_1");
+    expect([...removed.kept.keys()]).toEqual([]);
+
+    const again = withSignIn(() => (again.kept.set("account/acc_1/token", "ghu_signed_in_again"), renewed()));
+    again.clock.now = again.ends;
+    expect(await again.github.token("acc_1")).toBe("ghu_signed_in_again");
+    expect(again.kept.get("account/acc_1/token")).toBe("ghu_signed_in_again");
+    for (const { ended } of [removed, again]) expect(ended).toEqual([["ghu_new", "ghr_new"]]);
+  });
+
+  it("keeps the renewal key of a new sign-in when GitHub refuses the old one", async () => {
+    const again = withSignIn(() => {
+      again.kept.set("account/acc_1/token", "ghu_signed_in_again");
+      again.kept.set("account/acc_1/refresh", "ghr_signed_in_again");
+      return fromGitHub({ error: "bad_refresh_token" });
+    });
+    again.clock.now = again.ends;
+    expect(await again.github.token("acc_1")).toBe("ghu_signed_in_again");
+    expect(again.kept.get("account/acc_1/refresh")).toBe("ghr_signed_in_again");
+    expect(again.ended).toEqual([]);
   });
 
   it("keeps the sign-in and its key when catervas.com does not offer the app it was made with", async () => {

@@ -3,7 +3,7 @@ import { queryRank } from "./itemSearch";
 import { LOOSE_SPACE, spaceOn } from "./space";
 
 /**
- * What the command bar acts in, and the name it gives a new card or page. Kept apart from the
+ * What the command bar acts in, and the name it gives a new page. Kept apart from the
  * bar so that the rules are tested on their own.
  */
 
@@ -32,7 +32,7 @@ export function commandScope(state: {
   return space === null ? { kind: "all" } : { kind: "workspace", groupId: space };
 }
 
-/** The name a new card or page gets from what was typed: the words, tidied, or null when too little was typed. */
+/** The name a new page gets from what was typed: the words, tidied, or null when too little was typed. */
 export function newThingTitle(typed: string): string | null {
   const words = typed.replace(/\s+/g, " ").trim().replace(/^(new|make|add)\s+(card|page|sheet)\b\s*:?\s*/i, "");
   return words.length >= 2 ? words.slice(0, 200) : null;
@@ -54,8 +54,8 @@ export function pagesFoundInside(
 }
 
 /**
- * How well a command bar entry matches what was typed, lowest first. "New card" and "New page" hold the words typed
- * in their names, so by name alone they come before a page found only by a line of its text. They come after
+ * How well a command bar entry matches what was typed, lowest first. "New page" holds the words typed
+ * in its name, so by name alone it comes before a page found only by a line of its text. It comes after
  * everything found instead, so that Enter opens what was found and never makes something by mistake.
  */
 export function commandRank(entry: { label: string; makesNew?: boolean }, query: string): number {

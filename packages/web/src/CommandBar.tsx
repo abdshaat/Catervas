@@ -224,14 +224,6 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
         run: () => store.showGlobalSettings("check"),
       },
     );
-    // Places this Catervas does not offer are not listed.
-    const notOffered = new Set<string>([
-      ...(state.offers.settings ? [] : ["settings", "settings-accounts", "settings-backups", "settings-check"]),
-      ...(state.offers.discord ? [] : ["discord"]),
-      ...(state.offers.voice ? [] : ["voice"]),
-      ...(state.offers.shelf || state.offers.agents ? [] : ["library"]),
-    ]);
-    for (let index = list.length - 1; index >= 0; index -= 1) if (notOffered.has(list[index]!.id)) list.splice(index, 1);
     for (const group of shownGroups) {
       // Other workspaces are listed only in a search of everything; inside a workspace the bar stays in it.
       if (scope.kind === "all") {

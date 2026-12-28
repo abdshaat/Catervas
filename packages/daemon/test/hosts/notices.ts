@@ -252,42 +252,22 @@ export function describeNoticeEngine(host: TestHost): void {
       expect(made.arrived({ agentId: t.bo.id, groupId: t.group.id, conversation: asking })).toContain("The person answered: Yes.");
     });
 
-    it("reads a store saved while agents wrote to each other: their waiting messages are not handed over, a team's pause is let go, and notices still go", async () => {
+    it("reads a store saved while agents wrote to each other: their waiting messages are not handed over, a team's pause holds nothing back, and notices still go", async () => {
       const t = make();
       // Saved before workspaces held one agent: a message from a teammate waiting for Bo, and a team the person paused.
       const old = t.store.insertTeamMessage(
         { groupId: t.group.id, kind: "message", fromId: "ag_gone", fromName: "Ada", toId: t.bo.id, toName: "Bo", taskId: null, body: "hello", prompt: "Message from your teammate Ada:\nhello", urgent: false, fromSession: null, thread: null, createdAt: Date.now() },
         t.group.ownerId,
       );
-      t.store.saveTeamState({ ...t.store.teamState(t.group.id), paused: true, pausedReason: null });
+      t.store.saveTeamState(t.store.teamState(t.group.id));
+      (t.store as unknown as { db: { exec(sql: string): void } }).db.exec("UPDATE team_state SET paused = 1");
       const made = t.hub();
       made.boot();
       expect(t.store.teamMessage(old.id)?.state).toBe("failed");
-      expect(made.held(t.group.id)).toBe(false);
       expect(t.store.wakeups("notices").some((row) => row.key === "tick")).toBe(false);
       goal(t, made, "Still told.");
       await until(() => t.sent.length === 1);
       expect(t.sent[0]!.text).toContain("Still told.");
-    });
-
-    it("holds a workspace's notices back, as the cloud does at its spending limit, and lets them go for the same reason only", async () => {
-      const t = make();
-      const made = t.hub();
-      made.boot();
-      made.hold(t.group.id, "limit");
-      goal(t, made, "Wait for it.");
-      await sleep(100);
-      expect(t.sent).toEqual([]);
-      made.release(t.group.id, "another reason");
-      await sleep(100);
-      expect(t.sent).toEqual([]);
-      made.release(t.group.id, "limit");
-      await until(() => t.sent.length === 1);
-      // A store opened again keeps a hold that was not the teams' own.
-      made.hold(t.group.id, "limit");
-      t.restart();
-      t.hub().boot();
-      expect(t.hubs[0]!.held(t.group.id)).toBe(true);
     });
 
     it("sets its clock only while something waits, so that an idle workspace is never woken", async () => {

@@ -117,7 +117,6 @@ export default function PageEditor({
   pageId,
   editable = true,
   marked = [],
-  compact = false,
   toStart,
 }: {
   content: unknown;
@@ -134,11 +133,6 @@ export default function PageEditor({
    * built last in stage 4 so that it is easy to leave out.
    */
   marked?: string[];
-  /**
-   * For text that is not a page, such as a board card's description: no pages can be made inside it, and it takes
-   * only the room its text needs. `pageId` is then the id of what the text belongs to.
-   */
-  compact?: boolean;
   /** Filled with a way to put the cursor at the start of the text, for Enter in the title. */
   toStart?: MutableRefObject<(() => void) | null>;
 }) {
@@ -259,7 +253,7 @@ export default function PageEditor({
       icon: <FilePlus size={18} />,
       onItemClick: () => void addPageInside(),
     };
-    return filterSuggestionItems([...(compact ? [] : [pageInside]), ...getDefaultReactSlashMenuItems(editor), formulaItem], query);
+    return filterSuggestionItems([pageInside, ...getDefaultReactSlashMenuItems(editor), formulaItem], query);
   };
 
   // The editing area is named for screen readers, which otherwise announce an unnamed text box.
@@ -270,11 +264,11 @@ export default function PageEditor({
   });
 
   return (
-    <div ref={sheet} className={compact ? "catervas-doc w-full" : "catervas-doc catervas-doc-page mx-auto w-full flex-1 px-2 pt-3 pb-[30vh] md:px-6"}>
+    <div ref={sheet} className="catervas-doc catervas-doc-page mx-auto w-full flex-1 px-2 pt-3 pb-[30vh] md:px-6">
       {marked.length > 0 && <style>{changedLines(marked)}</style>}
       {/* The text sits on the page's own surface with no frame around it, as in Notion. Until 2026-11-19 it sat on a
           bordered sheet; the room left under the text lets its last lines be read in the middle of the screen. */}
-      <div className={compact ? "catervas-doc-sheet min-h-16" : "catervas-doc-sheet min-h-[40vh]"}>
+      <div className="catervas-doc-sheet min-h-[40vh]">
         <BlockNoteView
           editor={editor}
           theme={theme}
@@ -289,7 +283,7 @@ export default function PageEditor({
           <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />
         </BlockNoteView>
       </div>
-      {!compact && <PagesInside groupId={groupId} pageId={pageId} />}
+      <PagesInside groupId={groupId} pageId={pageId} />
     </div>
   );
 }

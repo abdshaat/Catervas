@@ -4,7 +4,6 @@ import { GOAL_LIMIT } from "@catervas/core";
 import type { GoalView, GroupView } from "@catervas/daemon";
 import { Panel } from "./Dashboard";
 import { ago } from "./overview";
-import { ownerOnly } from "./agentWords";
 import { goalWords } from "./goal";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, StatusPill, type Status } from "./ui";
@@ -18,7 +17,7 @@ const pill = (words: { words: string; tone: Status["tone"] }): Status => ({ labe
  * which then works on it and reports back.
  */
 export function GoalPanel({ group }: { group: GroupView }) {
-  const { goals, people } = useCatervas();
+  const { goals } = useCatervas();
   const goal = goals[group.id];
   // A workspace that was made a moment ago may have no goal here yet. It is read, and shown when it arrives.
   const missing = goal === undefined;
@@ -28,7 +27,7 @@ export function GoalPanel({ group }: { group: GroupView }) {
   return (
     <Panel title="Goal" icon={<Target size={14} aria-hidden />}>
       {goal ? (
-        <Goal group={group} goal={goal} notYours={ownerOnly("goal", people[group.id]?.you.role)} />
+        <Goal group={group} goal={goal} />
       ) : (
         <p className="fade-in-late px-4 py-5 text-[13px] text-ink-3">Reading the goal…</p>
       )}
@@ -37,7 +36,7 @@ export function GoalPanel({ group }: { group: GroupView }) {
 }
 
 /** The goal: what it says, how it stands, what the agent last reported, and the ways to set it and hand it over. */
-function Goal({ group, goal, notYours }: { group: GroupView; goal: GoalView; notYours: string | null }) {
+function Goal({ group, goal }: { group: GroupView; goal: GoalView }) {
   const agent = goal.agent;
   const set = goal.text !== "";
   const [editing, setEditing] = useState(false);
@@ -117,7 +116,7 @@ function Goal({ group, goal, notYours }: { group: GroupView; goal: GoalView; not
           <p className="min-w-0 flex-1 text-[13px] text-pretty text-ink-2">
             No goal yet. {agent ? agent.name : "The workspace's agent"} works on the goal and reports back here.
           </p>
-          {notYours ? <span className="text-[12px] text-ink-3">{notYours}</span> : <Button onClick={begin}>Set a goal</Button>}
+          <Button onClick={begin}>Set a goal</Button>
         </div>
         {!agent && noAgent}
       </div>
@@ -137,13 +136,9 @@ function Goal({ group, goal, notYours }: { group: GroupView; goal: GoalView; not
               {goal.state === "not-started" ? `Hand it to ${agent.name}` : `Hand it to ${agent.name} again`}
             </Button>
           )}
-          {notYours ? (
-            <span className="text-[12px] text-ink-3">{notYours}</span>
-          ) : (
-            <Button variant="quiet" iconOnly aria-label="Edit" title="Edit the goal" onClick={begin}>
-              <Pencil size={14} aria-hidden />
-            </Button>
-          )}
+          <Button variant="quiet" iconOnly aria-label="Edit" title="Edit the goal" onClick={begin}>
+            <Pencil size={14} aria-hidden />
+          </Button>
         </span>
       </div>
       <p className={`text-[14px] leading-6 text-pretty whitespace-pre-wrap [overflow-wrap:anywhere] ${long && !open ? "line-clamp-4" : ""}`}>{goal.text}</p>

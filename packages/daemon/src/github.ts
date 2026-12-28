@@ -1,3 +1,4 @@
+import { ANSWERED_BY } from "./sign-in-relay.js";
 import { CatervasError, TooManySignIns } from "./errors.js";
 import { newId } from "./names.js";
 import { stateFrom, type PullRequestState } from "./remote.js";
@@ -40,8 +41,6 @@ export interface GitHubConfig {
    * person can register one from the dashboard while Catervas runs.
    */
   clientId: string | null | (() => string | null);
-  /** True where the person can register an app of their own from the dashboard, as on their own computer. */
-  settable?: boolean;
   /** True where Catervas's sign-in relay can give an app. It is asked only when a sign-in begins or is renewed. */
   relayed?: boolean;
   /** Ask again where the ID comes from before a sign-in begins, such as Catervas's sign-in relay. */
@@ -62,7 +61,7 @@ export interface GitHubConfig {
   webUrl: string;
   apiUrl: string;
   now?: () => number;
-  /** How GitHub's API is reached. Left out, the internet; the cloud's tests give a stand-in. */
+  /** How GitHub's API is reached. Left out, the internet. */
   fetch?: typeof fetch;
 }
 
@@ -100,9 +99,6 @@ export const RENEW_BEFORE_MS = 10 * 60_000;
  * each day, shared with the Microsoft and Google sign-ins, so a busy agent must not ask at every push.
  */
 export const RENEW_PAUSE_MS = 5 * 60_000;
-
-/** Who answered a renewal: GitHub itself, whose refusal ends the renewal key, or the relay, whose trouble never does. */
-const ANSWERED_BY = "x-catervas-relay";
 
 /** How many pages of a hundred repositories are read at most, so that a very large account still answers soon. */
 const REPOSITORY_PAGES = 10;
@@ -223,11 +219,6 @@ export class GitHub {
     return !this.available && this.config.relayed === true;
   }
 
-  /** True when GitHub sign-in is shown: there is an app, or the person can register one first. */
-  get offered(): boolean {
-    return this.config.settable === true || this.available;
-  }
-
   accounts(): GitHubAccount[] {
     return this.store.listAccounts();
   }
@@ -283,6 +274,14 @@ export class GitHub {
       return token;
     }
     const body = (await answer.json().catch(() => null)) as Record<string, unknown> | null;
+    // The person removed the account, or signed in to it again, while GitHub answered. What they did last holds, and
+    // the sign-in that nobody asked for any more ends at GitHub.
+    const current = this.vault.get(`account/${accountId}/token`);
+    if (current !== token) {
+      const unasked = [body?.access_token, body?.refresh_token].filter((value): value is string => typeof value === "string" && value !== "");
+      if (unasked.length > 0) void this.end(unasked);
+      return current ?? token;
+    }
     if (typeof body?.access_token === "string" && body.access_token.length > 0) {
       this.held.delete(accountId);
       this.keep(accountId, body, app);

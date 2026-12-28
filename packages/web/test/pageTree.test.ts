@@ -16,7 +16,6 @@ const page = (id: string, parentId: string | null, position: number, emoji: stri
   id,
   kind: "page",
   name: id[0]!.toUpperCase() + id.slice(1),
-  folderId: null,
   parentId,
   emoji,
   position,

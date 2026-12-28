@@ -20,7 +20,6 @@ import {
   Flag,
   BookOpen,
   UserRound,
-  Users,
   Activity as ActivityIcon,
   Share2,
   Palette,
@@ -32,15 +31,13 @@ import {
   X,
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import type { HostOffers } from "@catervas/core";
-import type { AgentView, HarnessView, SessionView } from "@catervas/daemon";
+import type { AgentView, SessionView } from "@catervas/daemon";
 import { AgentContextMenu, AgentMenuButton, anchorBelow, newChatWith, FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, useContextMenu } from "./Menu";
 import { ArtifactsSymbol, HomeSymbol, LibrarySymbol, ScheduleSymbol, SettledSymbol, WaitingSymbol } from "./placeSymbols";
 import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
 import { PersonMark } from "./PersonMark";
 import { FirstStepsRow } from "./FirstUse";
-import { showsMembers } from "./people";
 import { useEndedMarks, useLooked } from "./notices";
 import { needsIn } from "./threadsLogic";
 import { endedElsewhere, endedWords } from "./noticesLogic";
@@ -104,21 +101,21 @@ export function Sidebar({
 /**
  * The places the sidebar lists, top to bottom, in the order of the design: Home, Waiting on you, Settled, Artifacts,
  * Schedule. Artifacts took the place of Pages and Design System, and Settled, the workspace's finished threads, the
- * place of the Board, on 19 December 2026. A place this Catervas does not offer is left out, never greyed, and the
- * places of a workspace show only while one is on screen, so the agents in no workspace keep Home and Waiting on you only.
+ * place of the Board, on 19 December 2026. The places of a workspace show only while one is on screen, so the agents in
+ * no workspace keep Home and Waiting on you only.
  */
-export function sidebarPlaces(offers: HostOffers, inWorkspace: boolean, keepsPages: boolean): Place[] {
+export function sidebarPlaces(inWorkspace: boolean, keepsPages: boolean): Place[] {
   return [
     "home",
-    ...(offers.agents ? (["waiting"] as const) : []),
-    ...(offers.agents && inWorkspace ? (["settled"] as const) : []),
+    "waiting",
+    ...(inWorkspace ? (["settled"] as const) : []),
     ...(inWorkspace && keepsPages ? (["artifacts"] as const) : []),
-    ...(inWorkspace && offers.jobs ? (["jobs"] as const) : []),
+    ...(inWorkspace ? (["jobs"] as const) : []),
   ];
 }
 
 /** The tabs of a workspace that are parts of Settings in the sidebar, not places of their own. */
-export const SETTINGS_TABS: WorkspaceTab[] = ["settings", "goal", "context", "activity", "members", "access"];
+export const SETTINGS_TABS: WorkspaceTab[] = ["settings", "goal", "context", "activity", "access"];
 
 /** Whether the screen is a part of Settings, so that the sidebar lists the parts of Settings. */
 export function inSettings(state: Pick<State, "page" | "workspaceTab">): boolean {
@@ -137,7 +134,6 @@ function SideRow({
   active = false,
   onClick,
   end,
-  title,
   indent = false,
   className = "",
 }: {
@@ -146,7 +142,6 @@ function SideRow({
   active?: boolean;
   onClick: () => void;
   end?: ReactNode;
-  title?: string;
   indent?: boolean;
   className?: string;
 }) {
@@ -154,7 +149,6 @@ function SideRow({
     <button
       type="button"
       onClick={onClick}
-      title={title}
       aria-current={active ? "page" : undefined}
       className={`side-row ${indent ? "side-row-sub" : ""} ${active ? "side-row-on" : ""} ${className}`}
     >
@@ -189,7 +183,7 @@ function MainNav({
   onShown: () => void;
 }) {
   const state = useCatervas();
-  const { offers, groups, agents, harnesses, containers, page, selectedAgentId } = state;
+  const { groups, agents, harnesses, containers, page, selectedAgentId } = state;
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
   const here = placeOf(state);
   // The pages and the design systems of the workspace. The sidebar lists none of them (owner, 20 December 2026): each
@@ -208,7 +202,7 @@ function MainNav({
     (group !== undefined && ((page === "deleted" && state.selectedGroupId === group.id) || (page === "item" && state.selectedItem?.groupId === group.id && items.some((each) => each.id === state.selectedItem?.itemId))));
   const jobs = group ? groupJobCount(state.jobStatuses, group.id) : 0;
   const changed = changedPages(items);
-  const places = sidebarPlaces(offers, group !== undefined, group !== undefined && itemsOf(group) !== null);
+  const places = sidebarPlaces(group !== undefined, group !== undefined && itemsOf(group) !== null);
   const canChat = (agent: AgentView) => !agent.jobsOnly && agent.retired === undefined;
   const firstAgent = members.find(canChat);
   const chatAgent = (page === "agents" && members.find((agent) => agent.id === selectedAgentId && canChat(agent))) || firstAgent;
@@ -229,7 +223,7 @@ function MainNav({
           <span className="flex-1 text-left">Search</span>
           <kbd className="side-kbd max-md:hidden">{COMMAND_KEY}</kbd>
         </button>
-        {offers.agents && chatAgent && (
+        {chatAgent && (
           <button
             type="button"
             className="side-new"
@@ -314,13 +308,13 @@ function MainNav({
             </li>
           )}
         </ul>
-        {offers.agents && (space !== null || members.length > 0) && (
+        {(space !== null || members.length > 0) && (
           <div className="mt-4">
             <div className="flex h-7 items-center justify-between pr-1 pl-2 text-[12px] font-semibold text-ink-3">
               <button type="button" className="rounded-md hover:text-ink" onClick={() => go("agents")}>
                 Agents
               </button>
-              {group && <NewAgent variant="row" agentOnly group={group} harnesses={harnesses} containers={containers} />}
+              {group && <NewAgent variant="row" group={group} harnesses={harnesses} containers={containers} />}
             </div>
             <ul aria-label="Agents" className="space-y-px">
               {members.map((agent) => (
@@ -331,7 +325,7 @@ function MainNav({
           </div>
         )}
       </div>
-      <Foot space={space} harnesses={harnesses} onShown={onShown} />
+      <Foot space={space} onShown={onShown} />
     </>
   );
 }
@@ -547,34 +541,30 @@ function lastActive(session: SessionView): number {
 }
 
 /** Catervas Skills, Settings and the person, at the foot of the sidebar. */
-function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView[]; onShown: () => void }) {
-  const { offers, page, groups } = useCatervas();
+function Foot({ space, onShown }: { space: string | null; onShown: () => void }) {
+  const { page, groups } = useCatervas();
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
   return (
     <div className="shrink-0 space-y-px border-t border-line px-2 pt-2 pb-2">
       <FirstStepsRow className="side-row" onShown={onShown} />
-      {(offers.shelf || offers.agents) && (
-        <SideRow
-          icon={<LibrarySymbol size={16} />}
-          label="Catervas Skills"
-          active={page === "library"}
-          onClick={() => {
-            store.showPage("library");
-            onShown();
-          }}
-        />
-      )}
-      {(offers.settings || group) && (
-        <SideRow
-          icon={<SettingsIcon size={15} aria-hidden className="text-ink-3" />}
-          label="Settings"
-          onClick={() => {
-            if (group) store.showGroup(group.id, "settings");
-            else store.showGlobalSettings();
-            onShown();
-          }}
-        />
-      )}
+      <SideRow
+        icon={<LibrarySymbol size={16} />}
+        label="Catervas Skills"
+        active={page === "library"}
+        onClick={() => {
+          store.showPage("library");
+          onShown();
+        }}
+      />
+      <SideRow
+        icon={<SettingsIcon size={15} aria-hidden className="text-ink-3" />}
+        label="Settings"
+        onClick={() => {
+          if (group) store.showGroup(group.id, "settings");
+          else store.showGlobalSettings();
+          onShown();
+        }}
+      />
       <PersonRow />
     </div>
   );
@@ -588,7 +578,7 @@ const THEMES: { id: ThemeChoice; label: string; icon: ReactNode }[] = [
 
 /** The person at the foot of the sidebar: their Catervas account or the offer of one, with a menu of the account, the theme and voice typing. */
 function PersonRow() {
-  const { me, offers, account } = useCatervas();
+  const { account } = useCatervas();
   const theme = useThemeChoice();
   const opener = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
@@ -596,7 +586,7 @@ function PersonRow() {
     setAt(null);
     if (refocus) opener.current?.focus();
   };
-  const person = accountPerson(me, account, onThisComputer());
+  const person = accountPerson(account, onThisComputer());
   const opensTheMenuUp = { person: 206, account: 284, "sign-in": 286 }[person.state];
   return (
     <>
@@ -618,7 +608,7 @@ function PersonRow() {
             <UserRound size={13} />
           </span>
         ) : (
-          <PersonMark personId={person.state === "account" ? (account?.email ?? person.name) : (me?.personId ?? "you")} name={person.name} size={24} />
+          <PersonMark personId={person.state === "account" ? (account?.email ?? person.name) : "owner"} name={person.name} size={24} />
         )}
         <span className="min-w-0 flex-1 text-left">
           <span className="block truncate text-[13px] leading-tight font-medium">{person.name}</span>
@@ -688,21 +678,19 @@ function PersonRow() {
               {theme === each.id && <Check size={14} aria-hidden />}
             </button>
           ))}
-          {offers.voice && <MenuSeparator />}
-          {offers.voice && (
-            <button
-              role="menuitem"
-              tabIndex={-1}
-              className={MENU_ITEM}
-              onClick={() => {
-                close(false);
-                store.showPage("voice");
-              }}
-            >
-              <Mic size={14} aria-hidden className="text-ink-3" />
-              Voice typing
-            </button>
-          )}
+          <MenuSeparator />
+          <button
+            role="menuitem"
+            tabIndex={-1}
+            className={MENU_ITEM}
+            onClick={() => {
+              close(false);
+              store.showPage("voice");
+            }}
+          >
+            <Mic size={14} aria-hidden className="text-ink-3" />
+            Voice typing
+          </button>
         </FloatingMenu>
       )}
     </>
@@ -878,7 +866,7 @@ const GLOBAL_PARTS: { id: GlobalSection; label: string; icon: ReactNode }[] = [
  */
 function SettingsNav({ space, onShown }: { space: string | null; onShown: () => void }) {
   const state = useCatervas();
-  const { offers, groups, page, workspaceTab, globalSection, people, me } = state;
+  const { groups, page, workspaceTab, globalSection } = state;
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
   const onTab = (tab: WorkspaceTab) => page === "groups" && workspaceTab === tab;
   const tab = (id: WorkspaceTab) => () => {
@@ -888,11 +876,10 @@ function SettingsNav({ space, onShown }: { space: string | null; onShown: () => 
   const parts: { id: WorkspaceTab; label: string; icon: ReactNode }[] = group
     ? [
         { id: "settings", label: "General", icon: <SettingsIcon size={15} aria-hidden /> },
-        ...(offers.agents ? [{ id: "goal" as const, label: "Goal", icon: <Flag size={15} aria-hidden /> }] : []),
+        { id: "goal", label: "Goal", icon: <Flag size={15} aria-hidden /> },
         { id: "context", label: "Context", icon: <BookOpen size={15} aria-hidden /> },
-        ...(showsMembers(people[group.id], me) ? [{ id: "members" as const, label: "Members", icon: <Users size={15} aria-hidden /> }] : []),
-        ...(offers.shelf ? [{ id: "access" as const, label: "Shared access", icon: <Share2 size={15} aria-hidden /> }] : []),
-        ...(offers.activity && offers.agents ? [{ id: "activity" as const, label: "Activity", icon: <ActivityIcon size={15} aria-hidden /> }] : []),
+        { id: "access", label: "Shared access", icon: <Share2 size={15} aria-hidden /> },
+        { id: "activity", label: "Activity", icon: <ActivityIcon size={15} aria-hidden /> },
       ]
     : [];
   return (
@@ -921,53 +908,44 @@ function SettingsNav({ space, onShown }: { space: string | null; onShown: () => 
             </ul>
           </>
         )}
-        {(offers.settings || offers.voice || offers.discord) && (
-          <>
-            <p className="side-heading">Catervas</p>
-            <ul className="space-y-px">
-              {offers.settings &&
-                GLOBAL_PARTS.filter((each) => each.id !== "loops" || offers.loops).map((each) => (
-                  <li key={each.id}>
-                    <SideRow
-                      icon={<span className="text-ink-3">{each.icon}</span>}
-                      label={each.label}
-                      active={page === "settings" && globalSection === each.id}
-                      onClick={() => {
-                        store.showGlobalSettings(each.id);
-                        onShown();
-                      }}
-                    />
-                  </li>
-                ))}
-              {offers.voice && (
-                <li>
-                  <SideRow
-                    icon={<Mic size={15} aria-hidden className="text-ink-3" />}
-                    label="Voice typing"
-                    active={page === "voice"}
-                    onClick={() => {
-                      store.showPage("voice");
-                      onShown();
-                    }}
-                  />
-                </li>
-              )}
-              {offers.discord && (
-                <li>
-                  <SideRow
-                    icon={<MessagesSquare size={15} aria-hidden className="text-ink-3" />}
-                    label="Discord"
-                    active={page === "discord"}
-                    onClick={() => {
-                      store.showPage("discord");
-                      onShown();
-                    }}
-                  />
-                </li>
-              )}
-            </ul>
-          </>
-        )}
+        <p className="side-heading">Catervas</p>
+        <ul className="space-y-px">
+          {GLOBAL_PARTS.map((each) => (
+            <li key={each.id}>
+              <SideRow
+                icon={<span className="text-ink-3">{each.icon}</span>}
+                label={each.label}
+                active={page === "settings" && globalSection === each.id}
+                onClick={() => {
+                  store.showGlobalSettings(each.id);
+                  onShown();
+                }}
+              />
+            </li>
+          ))}
+          <li>
+            <SideRow
+              icon={<Mic size={15} aria-hidden className="text-ink-3" />}
+              label="Voice typing"
+              active={page === "voice"}
+              onClick={() => {
+                store.showPage("voice");
+                onShown();
+              }}
+            />
+          </li>
+          <li>
+            <SideRow
+              icon={<MessagesSquare size={15} aria-hidden className="text-ink-3" />}
+              label="Discord"
+              active={page === "discord"}
+              onClick={() => {
+                store.showPage("discord");
+                onShown();
+              }}
+            />
+          </li>
+        </ul>
       </div>
       <div className="shrink-0 border-t border-line px-2 pt-2 pb-2">
         <PersonRow />
