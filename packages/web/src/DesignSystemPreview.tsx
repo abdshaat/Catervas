@@ -62,7 +62,6 @@ export function PreviewFrame({
   interactive = true,
   onProblem,
   onHeight,
-  className = "",
 }: {
   base: string;
   entry: DesignEntry;
@@ -94,7 +93,6 @@ export function PreviewFrame({
   onProblem?: (words: string | null, empty: boolean) => void;
   /** Told the height the content reports, each time it changes. */
   onHeight?: (height: number) => void;
-  className?: string;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const holder = useRef<HTMLDivElement>(null);
@@ -150,7 +148,7 @@ export function PreviewFrame({
   return (
     <div
       ref={holder}
-      className={`relative w-full overflow-hidden ${className}`}
+      className="relative w-full overflow-hidden"
       style={{
         height: fit && frameWidth ? frameHeight * scale : undefined,
         // The colour that the item gives its page goes on around the frame, to the edge of the card that cuts it off.

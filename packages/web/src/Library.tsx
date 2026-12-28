@@ -197,14 +197,14 @@ export function Library({
 const YOURS_SHOWN = 4;
 
 /** The mark of a skill written here. */
-function SkillMark({ size = 36 }: { size?: number }) {
+function SkillMark() {
   return (
     <span
       aria-hidden
       className="inline-flex shrink-0 items-center justify-center rounded-md border border-line bg-sunken text-ink-2"
-      style={{ width: size, height: size }}
+      style={{ width: 36, height: 36 }}
     >
-      <SkillsSymbol size={size * 0.6} />
+      <SkillsSymbol size={36 * 0.6} />
     </span>
   );
 }

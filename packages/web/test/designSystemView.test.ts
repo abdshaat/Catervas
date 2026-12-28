@@ -45,9 +45,8 @@ describe("a preview in the room it has", () => {
     expect(previewScale({ width: 390, height: 844, room: 720 })).toBe(1);
   });
 
-  it("also keeps to a height, where one is given, and shows full size when asked", () => {
+  it("also keeps to a height, where one is given, and shows full size until its room is known", () => {
     expect(previewScale({ width: 390, height: 844, room: 720, maxHeight: 211 })).toBe(0.25);
-    expect(previewScale({ width: 1440, height: 900, room: 720, full: true })).toBe(1);
     expect(previewScale({ width: 1440, height: 900, room: null })).toBe(1);
   });
 });

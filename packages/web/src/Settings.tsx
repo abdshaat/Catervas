@@ -725,14 +725,11 @@ export function Skills({
   agent,
   library,
   catalog,
-  onBrowse,
 }: {
   agent: Holder;
   library: SkillInfo[];
   /** The ready-made skills that ship with Catervas. */
   catalog: SkillCatalogEntry[];
-  /** Opens the agent's Skills tab. Without it, the library opens here, as on a workspace's page. */
-  onBrowse?: () => void;
 }) {
   const [browsing, setBrowsing] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
@@ -782,13 +779,13 @@ export function Skills({
       )}
       <Button
         icon={<SkillsSymbol size={16} />}
-        aria-expanded={onBrowse ? undefined : browsing}
-        onClick={() => (onBrowse ? onBrowse() : setBrowsing(!browsing))}
+        aria-expanded={browsing}
+        onClick={() => setBrowsing(!browsing)}
       >
-        {onBrowse || !browsing ? "Open the skill library" : "Close the skill library"}
+        {browsing ? "Close the skill library" : "Open the skill library"}
       </Button>
       {openedEntry && <OpenedSkill key={openedEntry.name} entry={openedEntry} holderId={agent.id} shelf={library} onClose={() => setOpened(null)} />}
-      {!onBrowse && browsing && <SkillLibrary holder={agent} shelf={library} catalog={catalog} />}
+      {browsing && <SkillLibrary holder={agent} shelf={library} catalog={catalog} />}
     </div>
   );
 }

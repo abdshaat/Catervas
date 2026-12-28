@@ -1,6 +1,6 @@
 import { ArrowUpRight, Brain, FileDown, FilePlus, FileType, FolderInput, LayoutGrid, Lock, LockOpen, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { itemIsPinned } from "./pins";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
 import { UNNAMED } from "./newPage";
 import { PageMark } from "./PageMark";
@@ -10,32 +10,25 @@ import { Button, FIELD } from "./ui";
 import { artifactsOf, guidesOf, type WorkspaceItemSummary } from "./workspaceItems";
 
 /*
- * The "⋯" menu of a page and the small form inside menus that names something. Until December 2026 this file also
+ * The "⋯" menu of a page and the small form inside menus that renames something. Until December 2026 this file also
  * held the folders of a workspace's spreadsheets, which left Catervas.
  */
 
-/** A small form inside a menu for naming something: a new name, or the name of something new. */
+/** The small form inside a menu that gives something a new name. */
 export function NameForm({
   id,
   name,
   setName,
   onSave,
   onCancel,
-  label = "New name",
-  action = "Rename",
   maxLength = 64,
-  children,
 }: {
   id: string;
   name: string;
   setName: (name: string) => void;
   onSave: () => void;
   onCancel: () => void;
-  label?: string;
-  action?: string;
   maxLength?: number;
-  /** More to choose below the name. */
-  children?: ReactNode;
 }) {
   return (
     <form
@@ -46,7 +39,7 @@ export function NameForm({
       }}
     >
       <label htmlFor={id} className="block text-[12px] text-ink-2">
-        {label}
+        New name
       </label>
       <input
         id={id}
@@ -65,13 +58,12 @@ export function NameForm({
         autoFocus
         onChange={(event) => setName(event.target.value)}
       />
-      {children}
       <div className="flex justify-end gap-1.5">
         <Button variant="quiet" dense onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" variant="primary" dense disabled={name.trim() === ""}>
-          {action}
+          Rename
         </Button>
       </div>
     </form>

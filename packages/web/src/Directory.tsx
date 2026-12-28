@@ -96,11 +96,11 @@ function categoryOf(id: DirectoryCategoryId) {
 }
 
 /** A skill's mark: the symbol of its category on a small tile, or the agent that made it. */
-function ItemMark({ item, size = 36 }: { item: DirectoryItem; size?: number }) {
+function ItemMark({ item }: { item: DirectoryItem }) {
   const { agents } = useCatervas();
   const maker = item.by && agents.find((agent) => agent.id === item.by!.id);
-  if (maker) return <AgentMark agent={maker} size={size} />;
-  return <CategoryMark category={item.category} size={size} />;
+  if (maker) return <AgentMark agent={maker} />;
+  return <CategoryMark category={item.category} />;
 }
 
 /** The mark of a skill that an agent made: the agent, on the tile that other skills have their symbol on. */
@@ -423,7 +423,6 @@ export function ListRow({
   meta,
   onOpen,
   end,
-  label,
 }: {
   mark: ReactNode;
   title: string;
@@ -433,15 +432,12 @@ export function ListRow({
   onOpen: () => void;
   /** Something to show at the end in place of the plus, such as a menu button beside the row. */
   end?: ReactNode;
-  /** What a screen reader says for the row, when its title is not enough. */
-  label?: string;
 }) {
   return (
     <li className="group/row relative">
       <button
         onClick={onOpen}
         aria-haspopup="dialog"
-        aria-label={label}
         className="flex w-full items-start gap-3.5 rounded-xl px-2 pt-3 text-left transition-colors hover:bg-hover focus-visible:bg-hover"
       >
         <span className="pt-0.5">{mark}</span>

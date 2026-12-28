@@ -2756,9 +2756,9 @@ class Store {
   }
 
   /** Return from a sheet to its list. A direct visit without a list starts on All. */
-  showArtifacts(groupId: string, kind?: ArtifactKindChoice): void {
+  showArtifacts(groupId: string): void {
     const previous = this.sheetReturn?.groupId === groupId ? this.sheetReturn : undefined;
-    setArtifactKind(kind ?? previous?.kind ?? "all");
+    setArtifactKind(previous?.kind ?? "all");
     this.showGroup(groupId, "artifacts");
   }
 
@@ -3150,9 +3150,9 @@ class Store {
   }
 
   /** Save a pasted key. The answer is null when it was saved, or Catervas's reason for refusing it, shown beside the box. */
-  async addModelKey(agentId: string, key: string, kind?: ModelSourceKind, label?: string): Promise<string | null> {
+  async addModelKey(agentId: string, key: string, kind?: ModelSourceKind): Promise<string | null> {
     try {
-      this.keepModelCenter(agentId, await call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/keys`, { key, ...(kind && { kind }), ...(label && { label }) }));
+      this.keepModelCenter(agentId, await call<ModelCenterView>("POST", `/api/agents/${agentId}/model-center/keys`, { key, ...(kind && { kind }) }));
       return null;
     } catch (error) {
       if (isSignedOut(error)) this.set({ phase: "signed-out" });

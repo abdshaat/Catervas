@@ -108,7 +108,6 @@ export function MenuItem({
   danger = false,
   disabled = false,
   shortcut,
-  title,
   about,
 }: {
   icon: ReactNode;
@@ -117,8 +116,6 @@ export function MenuItem({
   danger?: boolean;
   disabled?: boolean;
   shortcut?: string;
-  /** Said when the pointer rests on it, such as why it cannot be chosen. */
-  title?: string;
   /** A short line under the item's name that says what it makes, as in the menu "New artifact". */
   about?: string;
 }) {
@@ -127,7 +124,6 @@ export function MenuItem({
       role="menuitem"
       tabIndex={-1}
       disabled={disabled}
-      title={title}
       className={`${MENU_ITEM} ${about ? "!h-auto min-h-8 py-1.5" : ""} ${danger ? "!text-fail-ink" : ""}`}
       onClick={onSelect}
     >
@@ -362,14 +358,14 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
 }
 
 /** Opens a menu at the pointer on right-click, and closes it again. */
-export function useContextMenu(width = 224) {
+export function useContextMenu() {
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   return {
     at,
     close: () => setAt(null),
     onContextMenu: (event: React.MouseEvent) => {
       event.preventDefault();
-      setAt(anchorAt(event.clientX, event.clientY, width));
+      setAt(anchorAt(event.clientX, event.clientY, 224));
     },
   };
 }

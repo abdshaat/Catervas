@@ -137,7 +137,6 @@ function SideRow({
   active = false,
   onClick,
   end,
-  title,
   indent = false,
   className = "",
 }: {
@@ -146,7 +145,6 @@ function SideRow({
   active?: boolean;
   onClick: () => void;
   end?: ReactNode;
-  title?: string;
   indent?: boolean;
   className?: string;
 }) {
@@ -154,7 +152,6 @@ function SideRow({
     <button
       type="button"
       onClick={onClick}
-      title={title}
       aria-current={active ? "page" : undefined}
       className={`side-row ${indent ? "side-row-sub" : ""} ${active ? "side-row-on" : ""} ${className}`}
     >
