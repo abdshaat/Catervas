@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { GroupView } from "@catervas/daemon";
-import { EVERYTHING_OFFERED, type HostOffers } from "@catervas/core";
 import { placeAt } from "../src/address";
 import { placeOf } from "../src/space";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Whereabouts } from "../src/place";
@@ -16,7 +15,7 @@ const shown = (over: Partial<Whereabouts>): Whereabouts => ({
   ...over,
 });
 const group = { id: "grp_1", name: "Research", items: [{ id: "page_1", kind: "page" }] } as unknown as GroupView;
-const known = { agents: [{ id: "ag_1" }], groups: [group], offers: EVERYTHING_OFFERED };
+const known = { agents: [{ id: "ag_1" }], groups: [group] };
 
 /** A stand-in for the browser's storage of one tab. */
 function tabStorage() {
@@ -54,9 +53,6 @@ describe("a reload opens the place that was open", () => {
     expect(placeToOpen(system, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "design-system", openDesignSystem: "dsy_1" });
     expect(shownPlace(shown({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "board", openDesignSystem: "dsy_1" }))).toEqual({ page: "groups", groupId: "grp_1", tab: "board" });
     expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "team" }, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "goal" });
-    // Where agents are not offered there is no goal tab, and the workspace opens on its overview.
-    const noAgents = { ...known, offers: { ...known.offers, agents: false } };
-    expect(placeToOpen({ page: "groups", groupId: "grp_1", tab: "goal" }, noAgents)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 
   it("opens the same page", () => {
@@ -93,6 +89,7 @@ describe("a reload opens the place that was open", () => {
   });
 
   it("opens a page of its own, such as Waiting on you", () => {
+    expect(placeToOpen({ page: "library" }, known)).toEqual({ page: "library" });
     expect(placeToOpen(shownPlace(shown({ page: "waiting" })), known)).toEqual({ page: "waiting" });
   });
 });
@@ -116,15 +113,6 @@ describe("a reload opens Home, without an error, when the place is gone", () => 
     storage.setItem("catervas.place", JSON.stringify({ page: "board", boardId: "brd_1" }));
     expect(placeToOpen(readPlace(storage), known)).toBeNull();
     expect(placeToOpen({ page: "item", groupId: "grp_1", itemId: "sht_1" }, known)).toBeNull();
-  });
-
-  it("when the page is one this Catervas does not offer, such as Settings in the cloud", () => {
-    const neither = { ...EVERYTHING_OFFERED, settings: false, shelf: false, ecosystems: false } as HostOffers;
-    expect(placeToOpen({ page: "settings" }, { ...known, offers: neither })).toBeNull();
-    expect(placeToOpen({ page: "library" }, { ...known, offers: neither })).toBeNull();
-    // The cloud has no shelf but offers the Ecosystems section, so the page Catervas Skills opens again.
-    const cloud = { ...neither, ecosystems: true } as HostOffers;
-    expect(placeToOpen({ page: "library" }, { ...known, offers: cloud })).toEqual({ page: "library" });
   });
 
   it("when nothing was kept, or what was kept cannot be read", () => {

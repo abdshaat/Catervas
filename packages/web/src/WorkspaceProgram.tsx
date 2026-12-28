@@ -19,9 +19,7 @@ export function useWorkspaceProgram(): [string, (value: string) => void] {
 
 /** The program of the new workspace's agent, from a list of those installed here, or the programs to install. */
 export function WorkspaceProgram({ value, onChange, className = "" }: { value: string; onChange: (value: string) => void; className?: string }) {
-  const { harnesses, offers } = useCatervas();
-  // Only where Catervas makes a new workspace's agent itself.
-  if (!offers.workspaceStarter || !offers.agents) return null;
+  const { harnesses } = useCatervas();
   const programs = workspacePrograms(harnesses);
   if (programs.length === 0) return <InstallPrograms className={className} />;
   return (

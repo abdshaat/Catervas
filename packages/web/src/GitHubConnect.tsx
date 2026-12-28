@@ -6,25 +6,16 @@ import { Button } from "./ui";
 import { GitHubMark, WorkspaceGitHubPanel } from "./WorkspaceGitHub";
 
 /**
- * Where a workspace can be signed in to GitHub from the start page and the checklist: the workspace picks one of the
- * computer's GitHub accounts. Null where this Catervas does not offer GitHub.
- */
-export function gitHubWay(offers: { github: boolean }): "computer" | null {
-  return offers.github ? "computer" : null;
-}
-
-/**
  * The GitHub sign-in of a workspace, shown in place: on the start page right after the workspace is made, so that the
  * person signs in before they leave it (owner, 6 December 2026). `onConnected` is called once the workspace is signed in.
  */
 export function GitHubConnectPanel({ group, onConnected, autoStart }: { group: GroupView; autoStart?: boolean; onConnected?: () => void }) {
-  const { offers, github } = useCatervas();
+  const { github } = useCatervas();
   const connected = group.github != null;
   useEffect(() => {
     if (connected) onConnected?.();
   }, [connected, onConnected]);
-  if (gitHubWay(offers) === "computer") return <WorkspaceGitHubPanel group={group} github={github} autoStart={autoStart ?? false} />;
-  return null;
+  return <WorkspaceGitHubPanel group={group} github={github} autoStart={autoStart ?? false} />;
 }
 
 /** The checklist's "Connect GitHub" button: it opens the workspace's GitHub sign-in in a window over the page. */

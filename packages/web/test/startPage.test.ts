@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { FirstUseView, GroupView } from "@catervas/daemon";
 import { checklistChosen, checklistWorkspace, stepsFor, type Seen } from "../src/firstUseLogic.js";
 import { CHECKLIST_WORDS, START_WORDS } from "../src/FirstUse";
-import { gitHubWay, withoutGitHub } from "../src/GitHubConnect";
+import { withoutGitHub } from "../src/GitHubConnect";
 import { CHOICES } from "../src/firstUseLogic.js";
 
 // The owner's faults of 6 December 2026 in Catervas Cloud: the welcome page offered agents in two places and a GitHub
@@ -23,14 +23,14 @@ function seen(overrides: Partial<Seen> = {}): Seen {
 
 describe("the start page", () => {
   it("signs the workspace in to GitHub on the start page, with one of this computer's GitHub accounts", () => {
-    expect(gitHubWay({ github: true })).toBe("computer");
-    expect(gitHubWay({ github: false })).toBeNull();
+    expect(source("FirstUse.tsx")).toMatch(/<GitHubConnectPanel group=\{madeGroup\}/);
+    expect(source("GitHubConnect.tsx")).toMatch(/return <WorkspaceGitHubPanel group=\{group\}/);
   });
 
   it("keeps the kind and the checklist when the page reloads during the GitHub part", () => {
     const page = source("FirstUse.tsx");
     expect(page).toMatch(/useState<FirstUseChoice \| null>\(firstUse\?\.use \?\? null\)/);
-    expect(page).toMatch(/await store\.changeFirstUse\(\{ asked: true \}, \{ keepAsking: github !== null \}\)/);
+    expect(page).toMatch(/await store\.changeFirstUse\(\{ asked: true \}, \{ keepAsking: true \}\)/);
   });
 
   it("is shown to every person with no workspace, even one who answered before", () => {

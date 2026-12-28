@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ThreadCard } from "../src/Threads";
 import { describe, expect, it } from "vitest";
-import { EVERYTHING_OFFERED, type ThreadRequest, type ThreadState } from "@catervas/core";
+import type { ThreadRequest, ThreadState } from "@catervas/core";
 import type { GroupView, WorkspaceThread } from "@catervas/daemon";
 import { addressOf, placeAt } from "../src/address";
 import { placeToOpen, shownPlace } from "../src/place";
@@ -232,12 +232,11 @@ describe("a request's mark", () => {
 
 describe("the place Settled", () => {
   const group = { id: "grp_1", name: "Research", items: [] } as unknown as GroupView;
-  const known = { agents: [], groups: [group], offers: EVERYTHING_OFFERED };
+  const known = { agents: [], groups: [group] };
 
   it("comes right under Waiting on you, only for a workspace on screen", () => {
-    expect(sidebarPlaces(EVERYTHING_OFFERED, true, true).slice(0, 3)).toEqual(["home", "waiting", "settled"]);
-    expect(sidebarPlaces(EVERYTHING_OFFERED, false, false)).not.toContain("settled");
-    expect(sidebarPlaces({ ...EVERYTHING_OFFERED, agents: false }, true, true)).not.toContain("settled");
+    expect(sidebarPlaces(true, true).slice(0, 3)).toEqual(["home", "waiting", "settled"]);
+    expect(sidebarPlaces(false, false)).not.toContain("settled");
     expect(keptPlace("settled")).toBe("settled");
   });
 
@@ -248,8 +247,6 @@ describe("the place Settled", () => {
     expect(addressOf(place!)).toBe("/workspaces/grp_1/settled");
     expect(placeAt("/workspaces/grp_1/settled")).toEqual(place);
     expect(placeToOpen(place, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "settled" });
-    // Where agents are not offered there are no threads, and the workspace opens on its overview.
-    expect(placeToOpen(place, { ...known, offers: { ...EVERYTHING_OFFERED, agents: false } })).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 });
 

@@ -8,7 +8,7 @@ import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
 import { homeAfterDeleting, LOOSE_SPACE, placeOf as railPlaceOf, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
 import { joinSession, joinThread, ListNews, newsNumber } from "./threadNews";
-import { EVERYTHING_OFFERED, listMark, type ActivityPage, type ConversationOverview, type ChatAnswer, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
+import { listMark, type ActivityPage, type ConversationOverview, type ChatAnswer, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
 import { artifactsOf, guidesOf, type Makeable, type WorkspaceItemSummary } from "./workspaceItems";
 import { setArtifactKind, type ArtifactKindChoice } from "./placeLists";
 import { cannotMoveInto, movedWords, placeOf, siblingsOf } from "./pageTree";
@@ -87,7 +87,7 @@ import { NOT_ANSWERING, readLink, retryDelay, startWith, whyNotReceived } from "
 import { typesNow, updateRuns } from "./updateNoticeLogic";
 import { afterSuccess, nameOf, raised } from "./problems";
 import { Once } from "./once";
-import { firstPage, hostOffers, startReads } from "./hostOffers";
+import { firstPage } from "./firstPage";
 import { newDeviceWords, type AccountView } from "./catervasAccountLogic";
 import { needsOwnApp, type AppProvider, type OwnAppView } from "./ownApps";
 import { wantAgentTab, type AgentTab } from "./agentTabs";
@@ -109,8 +109,6 @@ export interface State {
    * what it shows may be out of date.
    */
   connection: "live" | "lost";
-  /** What this Catervas offers. The dashboard shows only that. */
-  offers: HostOffers;
   /** Whether a part the dashboard can do without, such as voice typing, could not be read at the start. */
   partsMissing: boolean;
   agents: AgentView[];
@@ -135,7 +133,7 @@ export interface State {
   phones: PhonesView | null;
   /** Whether who is here and their account were asked for, so that the first start does not change under the person. */
   accountRead: boolean;
-  /** What Catervas last learned about a newer release of itself. Null until read, and where the host tells nothing. */
+  /** What Catervas last learned about a newer release of itself. Null until it is read. */
   update: UpdateNews | null;
   /** The version that ran when this page was opened, to see when another one runs. */
   updateFirst: string | null;
@@ -413,7 +411,6 @@ class Store {
   private state: State = {
     phase: "loading",
     connection: "live",
-    offers: EVERYTHING_OFFERED,
     partsMissing: false,
     agents: [],
     harnesses: [],
@@ -608,7 +605,7 @@ class Store {
    * workspace, or the page is gone, or the person may no longer see it.
    */
   private openPlace(place: Place | null): boolean {
-    const back = placeToOpen(place, { agents: this.state.agents, groups: this.state.groups, offers: this.state.offers });
+    const back = placeToOpen(place, { agents: this.state.agents, groups: this.state.groups });
     if (!back || !place) return false;
     // Any place but the first-use question takes the question away, and closes an agent's settings.
     const leaving = { askingFirstUse: back.askingFirstUse === true, agentUnderStart: false, settingsPanel: null };
@@ -655,7 +652,7 @@ class Store {
     this.byItselfDo(() => {
       const place = placeAt(window.location.pathname, window.location.search) ?? { page: "home" as const };
       if (this.openPlace(place)) return;
-      const first = firstPage(this.state.agents.length, this.state.offers, workspaceOnScreen(this.state));
+      const first = firstPage(this.state.agents.length, workspaceOnScreen(this.state));
       this.set({ askingFirstUse: false, settingsPanel: null, page: first.page, ...(first.groupId !== undefined && { selectedGroupId: first.groupId, workspaceTab: "overview" as const }) });
     });
   }
@@ -788,15 +785,9 @@ class Store {
         return { ok: false, error };
       }
     };
-    // What this Catervas offers comes first; what it does not offer is not asked for, and starts empty.
-    const host = await read<HostOffers>("/api/host");
-    const offers = hostOffers(host.ok ? host.value : undefined);
-    const offered = startReads(offers);
-    const ask = <T>(route: string, nothing: T): ReturnType<typeof read<T>> =>
-      offered[route] !== false ? read<T>(route) : Promise.resolve({ ok: true as const, value: nothing });
     const [agents, harnesses, groups] = await Promise.all([
-      ask<AgentView[]>("/api/agents", []),
-      ask<HarnessView[]>("/api/harnesses", []),
+      read<AgentView[]>("/api/agents"),
+      read<HarnessView[]>("/api/harnesses"),
       read<GroupView[]>("/api/groups"),
     ]);
     if (startup !== this.startup) return;
@@ -806,13 +797,13 @@ class Store {
       return;
     }
     const got = begun.values;
-    this.set({ ...got, phase: "ready", offers, connection: "live", partsMissing: false });
+    this.set({ ...got, phase: "ready", connection: "live", partsMissing: false });
 
     // A slow optional panel cannot block Home or the other panels. A live
     // update or a local edit that arrived after this read takes precedence.
     const extra = async <K extends keyof State>(key: K, route: string, fallback: State[K]) => {
       const before = this.state[key];
-      const answer = await ask(route, fallback);
+      const answer = await read<State[K]>(route);
       if (startup !== this.startup || this.state.phase !== "ready") return;
       if (!answer.ok && isSignedOut(answer.error)) {
         this.set({ phase: "signed-out" });
@@ -831,24 +822,22 @@ class Store {
     void extra("voice", "/api/voice", null);
     void extra("jobStatuses", "/api/jobs", []);
     void extra("firstUse", "/api/first-use", null);
-    void ask<string[]>("/api/runtimes", []).then(answer => {
+    void read<string[]>("/api/runtimes").then(answer => {
       if (startup !== this.startup || this.state.phase !== "ready") return;
       if (answer.ok) this.set({ containers: answer.value.includes("docker") });
       else if (isSignedOut(answer.error)) this.set({ phase: "signed-out" });
       else this.set({ partsMissing: true });
     });
-    // A Catervas without one live connection shows changes when the page is read again.
-    if (offers.live && this.socket === null && !this.reconnecting) this.connect();
-    if (offers.updates) void this.loadUpdate();
-    // The workspaces' goals are not needed to show the dashboard, and a host that keeps none leaves them empty.
-    if (offered["/api/goals"]) void this.loadGoals();
+    if (this.socket === null && !this.reconnecting) this.connect();
+    void this.loadUpdate();
+    // The workspaces' goals are not needed to show the dashboard.
+    void this.loadGoals();
     // Who is here, and who else is in each workspace. Neither is needed to show the dashboard.
     // An account that is not linked is read from this computer alone: nothing is asked of catervas.com.
     // The answer of the account service comes later, because nothing may wait for catervas.com here.
     void Promise.all([this.loadPeople(got.groups.map((group) => group.id)), this.readAccount().then((linked) => void (linked && this.refreshAccount()))]).finally(() => this.set({ accountRead: true }));
     // With agents the first page is Home; with none it is the first-run screen.
     // "Try again" on a dashboard that was already open leaves the person where they were.
-    // Where agents are not offered, the first page is the first workspace.
     // After a reload the page that was open comes back, if it still exists and the person may still see it.
     // The address names the place first, as in a link or a bookmark; at `/`, the place kept for this tab's reload.
     if (!this.opened) {
@@ -857,7 +846,7 @@ class Store {
       this.opened = true;
       const shown = this.byItselfDo(() => this.openPlace(saved));
       if (shown) return;
-      const first = firstPage(got.agents.length, offers, workspaceOnScreen({ space: this.state.space, groups: got.groups, agents: got.agents }));
+      const first = firstPage(got.agents.length, workspaceOnScreen({ space: this.state.space, groups: got.groups, agents: got.agents }));
       this.byItselfDo(() => this.set({ page: first.page, ...(first.groupId !== undefined && { selectedGroupId: first.groupId, workspaceTab: "overview" as const }) }));
     }
     this.opened = true;
@@ -926,10 +915,8 @@ class Store {
    * that one that fails leaves the others current.
    */
   private async catchUp(): Promise<void> {
-    // What this Catervas does not offer is not asked for, as when the dashboard starts.
-    const offered = startReads(this.state.offers);
     const quietly = <T>(route: string, keep: (value: T) => void): Promise<void> =>
-      offered[route] === false ? Promise.resolve() : call<T>("GET", route).then(keep, () => undefined);
+      call<T>("GET", route).then(keep, () => undefined);
     await Promise.all([
       quietly<AgentView[]>("/api/agents", (agents) => {
         // An agent that is no longer running has no change waiting for its next start.
@@ -948,7 +935,7 @@ class Store {
       quietly<SkillInfo[]>("/api/skills", (skills) => this.set({ skills })),
       quietly<DiscordStatus>("/api/discord", (discord) => this.set({ discord })),
       // The connection is lost when Catervas is updated, so another version possibly runs now.
-      this.state.offers.updates ? this.loadUpdate() : Promise.resolve(),
+      this.loadUpdate(),
     ]);
     this.readListsAgain();
     const item = this.state.selectedItem;
@@ -1241,8 +1228,8 @@ class Store {
   }
 
   /**
-   * What a conversation made and used, over all of it, for the panel beside the chat. Null where the host does not
-   * work it out, or it could not be fetched; the panel then works from the turns held. Nothing is said to the person
+   * What a conversation made and used, over all of it, for the panel beside the chat. Null where it
+   * could not be fetched; the panel then works from the turns held. Nothing is said to the person
    * when it fails, because the panel still shows what it can.
    */
   async conversationOverview(agentId: string, sessionId: string): Promise<ConversationOverview | null> {
@@ -2249,14 +2236,11 @@ class Store {
 
   /** A workspace's jobs, as the Jobs tab lists them. Throws, so that the tab can say it could not read them. */
   groupJobs(groupId: string): Promise<JobSummary[]> {
-    // A Catervas that offers no jobs is not asked for them.
-    if (!this.state.offers.jobs) return Promise.resolve([]);
     return call<JobSummary[]>("GET", `/api/groups/${groupId}/jobs`);
   }
 
   /** An agent's own jobs, for an agent in no workspace. */
   agentJobs(agentId: string): Promise<JobSummary[]> {
-    if (!this.state.offers.jobs) return Promise.resolve([]);
     return call<JobSummary[]>("GET", `/api/agents/${agentId}/jobs`);
   }
 
@@ -2264,7 +2248,6 @@ class Store {
 
   /** An agent's loops. Throws, so that the tab can say it could not read them. */
   agentLoops(agentId: string): Promise<LoopView[]> {
-    if (!this.state.offers.loops) return Promise.resolve([]);
     return call<LoopView[]>("GET", `/api/agents/${agentId}/loops`);
   }
 
@@ -2946,7 +2929,7 @@ class Store {
 
   /** True when the person must register an app with this service before signing in to it. */
   needsApp(provider: AppProvider): boolean {
-    return needsOwnApp(this.state.offers.ownApps, this.state.ownApps, provider);
+    return needsOwnApp(this.state.ownApps, provider);
   }
 
   /** Show the numbered steps for registering an app with a service. It settles once the app is saved, or the person closed them. */
@@ -3309,7 +3292,6 @@ class Store {
    * later read overtook is not kept.
    */
   async loadThreads(groupId: string, quiet = false): Promise<void> {
-    if (!this.state.offers.agents) return;
     const asked = (this.threadReads.get(groupId) ?? 0) + 1;
     this.threadReads.set(groupId, asked);
     const ended = this.threadNews.read(groupId);
@@ -3431,9 +3413,8 @@ class Store {
     if (group) await this.loadThreads(group, true);
   }
 
-  /** What a workspace's agents spent on model use this month and the months before, where this Catervas counts it. */
+  /** What a workspace's agents spent on model use this month and the months before. */
   loadMonthSpending(groupId: string): Promise<WorkspaceSpending | undefined> {
-    if (!this.state.offers.monthSpending) return Promise.resolve(undefined);
     return this.attempt(() => call<WorkspaceSpending>("GET", `/api/groups/${groupId}/spending-by-month`));
   }
 
@@ -3902,16 +3883,15 @@ class Store {
     // Making the agent takes a few seconds, and a second press meanwhile would be refused because the workspace's
     // name is already taken, so it is let go.
     if (this.makingGroup) return false;
-    const starter = this.state.offers.workspaceStarter;
-    const firstAgent = withAgent && starter;
     this.makingGroup = true;
-    if (firstAgent && startAgent) this.set({ working: "Making the workspace and its agent…" });
+    if (withAgent && startAgent) this.set({ working: "Making the workspace and its agent…" });
     const group = await this.attempt(() =>
       call<GroupView>("POST", "/api/groups", {
         name,
-        ...(starter && { welcomePage: true, firstAgent }),
-        ...(firstAgent && program !== undefined && { agentHarness: program }),
-        ...(firstAgent && !startAgent && { startAgent: false }),
+        welcomePage: true,
+        firstAgent: withAgent,
+        ...(withAgent && program !== undefined && { agentHarness: program }),
+        ...(withAgent && !startAgent && { startAgent: false }),
         // A ready-made space: its columns and pages, and on a person's computer its agent's ecosystem and job.
         ...(space !== null && { space }),
         // The colour the person chose on the New workspace card; left out, Catervas hands out the next one.
@@ -3919,14 +3899,14 @@ class Store {
       }),
     ).finally(() => {
       this.makingGroup = false;
-      if (firstAgent) this.set({ working: null });
+      if (withAgent) this.set({ working: null });
     });
     if (!group) return false;
     const known = this.state.groups.some((other) => other.id === group.id);
     // With no live connection open, nothing else tells the dashboard of the workspace's new agent, so
     // the agents are read again here, before the workspace opens. Until 9 December 2026 they were not, and the
     // new workspace looked empty until the page was loaded again (owner, in chat).
-    const agents = firstAgent && this.socket === null ? await call<AgentView[]>("GET", "/api/agents").catch(() => null) : null;
+    const agents = withAgent && this.socket === null ? await call<AgentView[]>("GET", "/api/agents").catch(() => null) : null;
     this.set({
       groups: known ? this.state.groups.map((other) => (other.id === group.id ? group : other)) : [...this.state.groups, group],
       ...(agents && { agents }),
@@ -3936,7 +3916,7 @@ class Store {
     void this.loadPeople([group.id]);
     // Catervas makes the workspace even when its agent cannot be made, so the person is told, rather than left with
     // a workspace that has no agent and no word on why.
-    if (firstAgent && group.members.length === 0) {
+    if (withAgent && group.members.length === 0) {
       this.raise("The workspace is ready, but its agent could not be made. Add one with New agent.", "createGroup");
     }
     return true;
@@ -4058,7 +4038,6 @@ class Store {
 
   /** Read the shelf again, because an agent can put a skill on it while the dashboard is open. */
   async refreshShelf(): Promise<void> {
-    if (!this.state.offers.shelf) return;
     await this.reloadLibrary().catch(() => undefined);
   }
 
@@ -4104,7 +4083,7 @@ class Store {
     await this.attachSkill(agentId, name);
   }
 
-  /** The ready-made bundles of skills, or nothing where this Catervas does not offer them. */
+  /** The ready-made bundles of skills, or nothing where they cannot be read. */
   async ecosystems(): Promise<Ecosystem[] | undefined> {
     try {
       return await call<Ecosystem[]>("GET", "/api/ecosystems");
@@ -4140,7 +4119,7 @@ class Store {
    */
   async beginGitHubSignIn(target: string | null): Promise<SignInAttempt | { refused: string; retryAt: number | null } | undefined> {
     // Where the person must register an app with GitHub first, the steps are shown, and the sign-in begins once it is saved.
-    if (this.state.offers.ownApps && (this.state.ownApps === null || this.needsApp("github"))) await this.ownAppsAgain();
+    if (this.state.ownApps === null || this.needsApp("github")) await this.ownAppsAgain();
     if (this.needsApp("github") && !(await this.setUpApp("github"))) return undefined;
     try {
       return await call<SignInAttempt>("POST", "/api/github/sign-in", { target });

@@ -26,7 +26,7 @@ interface ShelfEntry {
 /**
  * The page Catervas Skills: every skill, laid out as Claude's directory of plugins is. At the top are a search box
  * and a button to write a skill. Then come what is on this Catervas's shelf, the ready-made sets, and the directory's
- * rows and categories. Where this Catervas has no shelf, the shelf and the button are left out.
+ * rows and categories.
  */
 export function Library({
   workspaceTargets,
@@ -36,7 +36,6 @@ export function Library({
   skillCatalog,
   onBack,
   alwaysBack = false,
-  shelf = true,
 }: {
   /** Ready-made skills that ship with Catervas. */
   skillCatalog: SkillCatalogEntry[];
@@ -48,8 +47,6 @@ export function Library({
   onBack: () => void;
   /** Show the way back on wide screens too, for when there is no left column. */
   alwaysBack?: boolean;
-  /** Whether this Catervas has a shelf. Without one, the shelf and the button to write a skill are left out. */
-  shelf?: boolean;
 }) {
   const [adding, setAdding] = useState(false);
   const [managing, setManaging] = useState<string | null>(null);
@@ -61,15 +58,13 @@ export function Library({
   const recipients = everyone.filter((one) => workspaceTargets.has(one.id));
   const holders = (entry: ShelfEntry) => recipients.filter((one) => one.skills.includes(entry.name));
 
-  const mine: ShelfEntry[] = shelf
-    ? skills.map((skill) => ({
-        name: skill.name,
-        title: skillCatalog.find((entry) => entry.name === skill.name)?.title ?? skill.name,
-        readyMade: skillCatalog.some((entry) => entry.name === skill.name),
-        description: skill.description,
-        by: skill.by,
-      }))
-    : [];
+  const mine: ShelfEntry[] = skills.map((skill) => ({
+    name: skill.name,
+    title: skillCatalog.find((entry) => entry.name === skill.name)?.title ?? skill.name,
+    readyMade: skillCatalog.some((entry) => entry.name === skill.name),
+    description: skill.description,
+    by: skill.by,
+  }));
   // A skill opens on the same card as in every other list, read from the shelf.
   const managed = mine.some((entry) => entry.name === managing) ? directoryItems({ skillCatalog, skills }).find((item) => item.name === managing) : undefined;
 
@@ -87,11 +82,9 @@ export function Library({
               : "A skill is a set of instructions that an agent reads when it needs them."
           }
           actions={
-            shelf ? (
-              <Button variant="primary" className="!h-10" icon={<Plus size={15} aria-hidden />} onClick={() => setAdding(true)}>
-                Write a skill
-              </Button>
-            ) : undefined
+            <Button variant="primary" className="!h-10" icon={<Plus size={15} aria-hidden />} onClick={() => setAdding(true)}>
+              Write a skill
+            </Button>
           }
           lead={
             <>
@@ -145,17 +138,15 @@ export function Library({
             </>
           }
           footer={
-            shelf ? (
-              <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface px-6 py-5">
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-[15px] font-semibold">Not in this list?</h3>
-                  <p className="text-[13px] text-ink-2">
-                    Write your own skill.
-                  </p>
-                </div>
-                <Button onClick={() => setAdding(true)}>Write a skill</Button>
-              </section>
-            ) : undefined
+            <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface px-6 py-5">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-[15px] font-semibold">Not in this list?</h3>
+                <p className="text-[13px] text-ink-2">
+                  Write your own skill.
+                </p>
+              </div>
+              <Button onClick={() => setAdding(true)}>Write a skill</Button>
+            </section>
           }
         />
       </div>

@@ -215,33 +215,33 @@ function Workspace({
   const artifacts = artifactsOf(group);
   usePeek(members.map((agent) => agent.id));
   // Every job of the workspace.
-  const { jobStatuses, people, me, offers } = useCatervas();
+  const { jobStatuses, people, me } = useCatervas();
   const groupPeople = people[group.id];
   const jobs = useListedJobs([group], []);
   const jobCount = groupJobCount(jobStatuses, group.id);
   const recentEntries = recentActivity(artifacts, recentConversations(members, sessions, 20), 5);
   const [hiddenCards, setHiddenCards] = useHiddenCards();
   useWorkspacePins(group);
-  const offeredCards = homeCardsFor(offers, items !== null);
+  const offeredCards = homeCardsFor(items !== null);
   const tabs: { id: WorkspaceTab; label: string; count?: number }[] = [
     { id: "overview", label: "Overview" },
-    ...(offers.jobs ? [{ id: "jobs" as const, label: "Schedule", count: jobCount }] : []),
-    ...(offers.agents ? [{ id: "goal" as const, label: "Goal" }] : []),
-    ...(offers.activity && offers.agents ? [{ id: "activity" as const, label: "Activity" }] : []),
+    { id: "jobs", label: "Schedule", count: jobCount },
+    { id: "goal", label: "Goal" },
+    { id: "activity", label: "Activity" },
     // Pages and design systems are both artifacts, in one place since 19 December 2026. The tab "design-system" shows
     // one design system opened from it, and its header names the place, Artifacts.
     ...(items !== null ? [{ id: "artifacts" as const, label: "Artifacts", count: artifacts.length }] : []),
-    ...(offers.designSystem ? [{ id: "design-system" as const, label: "Artifacts" }] : []),
-    // The files Cato reads in each conversation (ContextCenter.tsx); both hosts serve its routes.
+    { id: "design-system", label: "Artifacts" },
+    // The files Cato reads in each conversation (ContextCenter.tsx).
     { id: "context" as const, label: "Context" },
-    ...(offers.shelf ? [{ id: "access" as const, label: "Shared access" }] : []),
+    { id: "access", label: "Shared access" },
     // Only where more than one person can be in a workspace: on one person's own machine nothing changes.
     ...(showsMembers(groupPeople, me) ? [{ id: "members" as const, label: "Members", count: groupPeople ? groupPeople.members.length + groupPeople.invitations.length : undefined }] : []),
     // Its name and logo; also opened from Settings in its "⋯" menu.
     { id: "settings" as const, label: "Settings" },
   ];
-  // Handing the workspace over to its client when the work ends: on the Shared access tab, or on Settings where that
-  // tab is not offered. Only an Owner may, so a Member does not see it; where nobody else is in it, the person is its Owner.
+  // Handing the workspace over to its client when the work ends: on the Shared access tab. Only an Owner may,
+  // so a Member does not see it; where nobody else is in it, the person is its Owner.
   const ownerHere = !groupPeople || groupPeople.you.role === "owner";
   const handover = (
     <Section
@@ -294,12 +294,12 @@ function Workspace({
           </nav>
           <span className="ml-auto flex shrink-0 items-center gap-1">
             {tab === "artifacts" && items !== null && <NewArtifactButton group={group} />}
-            {tab === "overview" && offers.monthSpending && offers.agents && members.length > 0 && (
+            {tab === "overview" && members.length > 0 && (
               <span className="mr-1 text-[12.5px] text-ink-3 max-sm:hidden">
                 <MonthSpending groupId={group.id} />
               </span>
             )}
-            {offers.github && <WorkspaceGitHubButton group={group} github={github} />}
+            <WorkspaceGitHubButton group={group} github={github} />
             <WorkspaceMenu group={group} memberCount={members.length} moveUp={moveWorkspace(-1)} moveDown={moveWorkspace(1)} />
           </span>
         </div>
@@ -322,8 +322,8 @@ function Workspace({
           </div>
         )}
         {tab === "jobs" && <JobsView group={group} agents={agents} />}
-        {tab === "settled" && offers.agents && <SettledView group={group} />}
-        {tab === "activity" && offers.activity && <ActivityView group={group} />}
+        {tab === "settled" && <SettledView group={group} />}
+        {tab === "activity" && <ActivityView group={group} />}
         {tab === "overview" && (
           <div className="@container">
             {/* The greeting and the message box come first, in the middle (the owner's design of 25 November 2026). */}
@@ -344,7 +344,7 @@ function Workspace({
                 .map((card) => (
                   <div key={card} className="grid min-w-0">
                     {card === "waiting" && <WaitingCard members={members} groupId={group.id} />}
-                    {card === "brief" && <BriefCard groupId={group.id} hasThreads={offers.agents} hasArtifacts={items !== null} />}
+                    {card === "brief" && <BriefCard groupId={group.id} hasArtifacts={items !== null} />}
                     {card === "pinned" && <PinnedCard group={group} />}
                     {card === "agents" && (
                 <Panel
@@ -472,9 +472,9 @@ function Workspace({
           </div>
         )}
         {/* The goal has a tab of its own: what the person wants the workspace's agent to achieve, and how it stands. */}
-        {tab === "goal" && offers.agents && <GoalPanel group={group} />}
+        {tab === "goal" && <GoalPanel group={group} />}
         {tab === "artifacts" && items !== null && <PagesDashboard key={group.id} group={group} items={artifacts} />}
-        {tab === "design-system" && offers.designSystem && <DesignSystemApp group={group} />}
+        {tab === "design-system" && <DesignSystemApp group={group} />}
         {tab === "context" && <ContextCenter key={group.id} group={group} />}
         {tab === "members" && (
           <MembersView group={group} people={groupPeople} />
@@ -485,17 +485,13 @@ function Workspace({
             <Section title="GitHub" icon={<GitHubMark size={15} />} hint="Agents act as this account, unless one has its own.">
               <GitHubSection agent={group} github={github} />
             </Section>
-            {offers.shelf && (
-              <Section title="Skills" icon={<SkillsSymbol size={17} />} hint="Changes apply on the next start.">
-                <Skills agent={group} library={skills} catalog={skillCatalog} />
-              </Section>
-            )}
-            {offers.exports && (
-              <Section title="Export" icon={<Archive size={15} aria-hidden />} hint="A full copy, on a schedule, into your company's own storage.">
-                <WorkspaceExport group={group} people={groupPeople} />
-              </Section>
-            )}
-            {offers.handover && ownerHere && handover}
+            <Section title="Skills" icon={<SkillsSymbol size={17} />} hint="Changes apply on the next start.">
+              <Skills agent={group} library={skills} catalog={skillCatalog} />
+            </Section>
+            <Section title="Export" icon={<Archive size={15} aria-hidden />} hint="A full copy, on a schedule, into your company's own storage.">
+              <WorkspaceExport group={group} people={groupPeople} />
+            </Section>
+            {ownerHere && handover}
           </div>
         )}
       </div>
@@ -595,16 +591,11 @@ function JobsLoading() {
 function NewGroup({ first }: { first: boolean }) {
   // The same card as "New workspace" in the workspace switcher, so that a workspace is made one way only.
   const [making, setMaking] = useState(false);
-  const { offers } = useCatervas();
   return (
     <Section
       title={first ? "Make your first workspace" : "Make another workspace"}
       icon={<Layers size={15} aria-hidden />}
-      hint={
-        offers.workspaceStarter
-          ? "It comes with its own agent and a Welcome page."
-          : "Connect GitHub once, for everything inside it."
-      }
+      hint="It comes with its own agent and a Welcome page."
     >
       <Button variant={first ? "primary" : "plain"} icon={<Plus size={14} aria-hidden />} onClick={() => setMaking(true)}>
         New workspace

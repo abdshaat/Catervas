@@ -9,7 +9,6 @@ import { JobsComingUp, useListedJobs } from "./JobsView";
 import { AgentContextMenu, AgentMenuButton, useContextMenu } from "./Menu";
 import { NewAgent, WorkspaceMark } from "./Rail";
 import { Directory, openDirectory } from "./Directory";
-import { offersLibrary } from "./hostOffers";
 import { HomePrompt } from "./HomePrompt";
 import { LibrarySymbol, ScheduleSymbol } from "./placeSymbols";
 import { store, useCatervas } from "./store";
@@ -92,7 +91,7 @@ export function Home({
   onOpen: (agentId: string) => void;
   onBack: () => void;
 }) {
-  const { jobStatuses, offers } = useCatervas();
+  const { jobStatuses } = useCatervas();
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
   const [grouping, setGrouping] = useGrouping();
@@ -160,11 +159,9 @@ export function Home({
         onBack={onBack}
         action={
           <div className="flex items-center gap-1">
-            {offersLibrary(offers) && (
-              <Button variant="quiet" icon={<LibrarySymbol size={14} />} onClick={openDirectory}>
-                Catervas Skills
-              </Button>
-            )}
+            <Button variant="quiet" icon={<LibrarySymbol size={14} />} onClick={openDirectory}>
+              Catervas Skills
+            </Button>
             <NewAgent variant="button" harnesses={harnesses} containers={containers} groups={groups} />
           </div>
         }
@@ -296,11 +293,9 @@ export function Home({
           </div>
         </div>
         {/* The directory of skills, which used to be a page of its own at the foot of the sidebar. */}
-        {offersLibrary(offers) && (
-          <div className="border-t border-line pt-6">
-            <Directory />
-          </div>
-        )}
+        <div className="border-t border-line pt-6">
+          <Directory />
+        </div>
       </div>
     </main>
   );

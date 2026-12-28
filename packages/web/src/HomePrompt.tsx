@@ -21,7 +21,7 @@ import { useNeedsModel } from "./ConnectModel";
 import { CONNECT_WORDS } from "./connectModelLogic";
 import { usePastedFiles } from "./pastedFiles";
 import { useSlashMenu } from "./SlashMenu";
-import { store, useCatervas } from "./store";
+import { store } from "./store";
 import { Button, LogoMark } from "./ui";
 import { ScheduleSymbol } from "./placeSymbols";
 
@@ -73,11 +73,10 @@ const NOTHING_SAID: ChatItem[] = [];
  * is attached, and uploaded again when another agent is picked, because Catervas keeps an upload for one agent.
  */
 export function HomePrompt({ agents }: { agents: AgentView[] }) {
-  const { offers } = useCatervas();
   const candidates = promptableAgents(agents);
   const [chosen, setChosen] = useState<string | null>(rememberedAgent);
   const agent = offeredAgent(candidates, chosen);
-  if (!offers.agents || agent === null) return null;
+  if (agent === null) return null;
   return <HomeBox agent={agent} candidates={candidates} onChosen={setChosen} />;
 }
 

@@ -153,9 +153,9 @@ export function App() {
   const looked = useLooked();
   const unread = state.groups.filter((group) => state.threads[group.id] === undefined).map((group) => group.id).join(" ");
   useEffect(() => {
-    if (state.phase !== "ready" || !state.offers.agents) return;
+    if (state.phase !== "ready") return;
     for (const id of unread.split(" ").filter(Boolean)) void store.loadThreads(id, true);
-  }, [unread, state.phase, state.offers.agents]);
+  }, [unread, state.phase]);
 
   // Nobody opens a document before the sign-in.
   useEffect(() => {
@@ -226,8 +226,7 @@ export function App() {
         Skip to the content
       </a>
       {/* Once for each shared workspace a person was added to: the agents act through its accounts. */}
-      {/* What the notice tells a person who joins is about the workspace's agents, so it waits until agents are offered. */}
-      {state.offers.agents && <JoiningNotice groups={state.groups} people={state.people} me={state.me} />}
+      <JoiningNotice groups={state.groups} people={state.people} me={state.me} />
       {/* Told to a screen reader whenever the number of questions waiting for the person changes. */}
       <p className="sr-only" role="status">
         {waitingWords(needsEverywhere(state, looked))}
@@ -245,7 +244,7 @@ export function App() {
       )}
       {/* The open agent's conversations, in a second sidebar beside the first on a wide screen (owner, 19 December 2026).
           It hides with the sidebar, so that the Show button at the top left never covers it. */}
-      {!noRail && !railHidden && historyShown && state.offers.agents && state.page === "agents" && agent && !agent.jobsOnly && (
+      {!noRail && !railHidden && historyShown && state.page === "agents" && agent && !agent.jobsOnly && (
         <ConversationSidebar key={agent.id} agent={agent} onShown={() => setNarrow("agent")} className="slide-from-left hidden lg:flex" />
       )}
       <RequestProgress />
@@ -286,7 +285,7 @@ export function App() {
       </div>
       <div ref={pageArea} id="main-content" tabIndex={-1} className={`min-w-0 flex-1 flex-col outline-none ${showList ? "hidden md:flex" : "flex"} ${railHidden && !noRail ? "sidebar-hidden" : ""}`}>
         <ConnectionLine state={state} />
-        {state.offers.updates && <UpdateNotice />}
+        <UpdateNotice />
         {/* The Settings panel covers the page, so while it is open the notice is shown inside it instead. */}
         <ProblemNotice state={state} className="mx-4 mt-4 md:mx-6" />
         {/* While a person has no workspace, and may make one, the start page asks for their first project. */}
@@ -300,7 +299,6 @@ export function App() {
             skillCatalog={state.skillCatalog}
             agents={state.agents}
             groups={state.groups}
-            shelf={state.offers.shelf}
             // With no agents there is no left column, so the way back is always shown.
             alwaysBack={noRail}
             onBack={() => (noRail ? store.showPage("agents") : setNarrow("list"))}
@@ -646,10 +644,9 @@ function AgentPage({
 }) {
   const tabs = useRef<HTMLDivElement>(null);
   const picked = () => setTab("chat");
-  const { offers } = useCatervas();
   // The Terminal tab left the header with the redesign of 16 December 2026 (the owner's decision of 28 November that
   // the terminal leaves); the agent's ⋯ menu still opens it, and while it is open its tab shows where the person is.
-  const tabList = agentTabsFor(agent, offers).filter((each) => each !== "terminal" || tab === "terminal");
+  const tabList = agentTabsFor(agent).filter((each) => each !== "terminal" || tab === "terminal");
   // In a chat the header also names the conversation. With the tab of the person's own account there too, the words of every tab would
   // push the last ones out of sight, so on a middling screen only the open tab and that one keep theirs.
   const tight = tab === "chat" && tabList.some(isAccountTab);
@@ -774,7 +771,7 @@ function AgentPage({
             <ClaudeConnectors key={agent.id} agent={agent} />
           ) : tab === "chatgpt-connectors" && agent.chatgptConnectors ? (
             <ChatGptConnectors key={agent.id} agent={agent} />
-          ) : tab === "loops" && offers.loops ? (
+          ) : tab === "loops" ? (
             <LoopsView agent={agent} />
           ) : tab === "skills" ? (
             <SkillsPage key={agent.id} agent={agent} shelf={skills} catalog={skillCatalog} restartWaiting={restartWaiting} />
@@ -846,13 +843,12 @@ function CustomizePage({
  * and GitHub account when they choose it. Decided once when it opens, because making the workspace must not change it.
  */
 function StartPage({ empty, onQuick }: { empty: boolean; onQuick: (quick: boolean) => void }) {
-  const { firstUse, askingFirstUse, offers, accountRead, account, me } = useCatervas();
+  const { firstUse, askingFirstUse, accountRead, account, me } = useCatervas();
   const [first] = useState(empty && !firstUse?.asked);
   const draft = useStartDraft();
   const [later, setLater] = useState(false);
   const [resuming, setResuming] = useState(false);
-  const canQuick = empty && offers.agents && offers.workspaceStarter;
-  const [quick, setQuick] = useState(canQuick);
+  const [quick, setQuick] = useState(empty);
   useEffect(() => {
     onQuick(quick);
     return () => onQuick(false);
@@ -870,5 +866,5 @@ function StartPage({ empty, onQuick }: { empty: boolean; onQuick: (quick: boolea
     if (await store.signInAccount()) setResuming(true);
   }
   if (quick) return <QuickStart draft={draft} onSteps={() => setQuick(false)} onAccount={canSignIn ? resumeSignIn : undefined} />;
-  return <FirstUseQuestion draft={draft} onQuick={canQuick ? () => setQuick(true) : undefined} again={askingFirstUse && firstUse?.asked === true && !empty} />;
+  return <FirstUseQuestion draft={draft} onQuick={empty ? () => setQuick(true) : undefined} again={askingFirstUse && firstUse?.asked === true && !empty} />;
 }

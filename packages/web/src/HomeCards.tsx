@@ -31,17 +31,11 @@ export const HOME_CARDS = [
 export type HomeCard = (typeof HOME_CARDS)[number]["id"];
 
 /**
- * The cards this Catervas can show on a workspace's Home: a card about agents, jobs or shared access only where
- * those are offered, and Artifacts and Pinned only where the workspace's items can be read.
+ * The cards a workspace's Home can show: Artifacts and Pinned only where the workspace's items can be read.
  */
-export function homeCardsFor(offers: { agents: boolean; jobs: boolean; shelf: boolean }, hasItems: boolean): HomeCard[] {
+export function homeCardsFor(hasItems: boolean): HomeCard[] {
   return HOME_CARDS.map((card) => card.id).filter(
-    (card) =>
-      (card !== "waiting" || offers.agents) &&
-      ((card !== "recent" && card !== "brief") || offers.agents || hasItems) &&
-      (card !== "jobs" || offers.jobs) &&
-      (card !== "access" || offers.shelf) &&
-      ((card !== "pages" && card !== "pinned") || hasItems),
+    (card) => (card !== "pages" && card !== "pinned") || hasItems,
   );
 }
 

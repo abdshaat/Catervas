@@ -79,8 +79,8 @@ const CATEGORY_ICONS: Record<(typeof DIRECTORY_CATEGORIES)[number]["icon"], Luci
  * otherwise to the page Catervas Skills, which shows the directory itself.
  */
 export function openDirectory(): void {
-  const { agents, offers } = store.snapshot();
-  if (!offers.agents || agents.length === 0) {
+  const { agents } = store.snapshot();
+  if (agents.length === 0) {
     store.showPage("library");
     return;
   }
@@ -160,7 +160,7 @@ export function Directory({
   /** Skills that one agent has in its own home folder, which count as added too. */
   own?: string[];
 }) {
-  const { agents, groups, skillCatalog, skills, offers } = useCatervas();
+  const { agents, groups, skillCatalog, skills } = useCatervas();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<DirectoryCategoryId | null>(null);
   const [full, setFull] = useState<FullRow | null>(null);
@@ -168,7 +168,7 @@ export function Directory({
   const top = useRef<HTMLDivElement>(null);
   const searchId = useId();
 
-  const items = useMemo(() => directoryItems({ skillCatalog, skills: offers.shelf ? skills : [] }), [skillCatalog, skills, offers.shelf]);
+  const items = useMemo(() => directoryItems({ skillCatalog, skills }), [skillCatalog, skills]);
   const counts = useMemo(() => usage([...agents, ...groups]), [agents, groups]);
   const used = mostUsed(items, counts, Number.POSITIVE_INFINITY);
   // While little has been given yet, the row is filled up with good places to start, so it is never nearly empty.
@@ -323,15 +323,13 @@ export function Directory({
 /**
  * The ecosystems, shown on the Library page: each is a ready-made set of skills for one kind of work,
  * such as marketing, that is added to an agent in one step. Pressing one opens it, with the agents to add it to.
- * Nothing is shown where this Catervas offers no ecosystems, or none are listed.
+ * Nothing is shown while none are listed.
  */
 export function EcosystemsSection() {
-  const { offers } = useCatervas();
   const [ecosystems, setEcosystems] = useState<Ecosystem[]>([]);
   const [open, setOpen] = useState<Ecosystem | null>(null);
 
   useEffect(() => {
-    if (!offers.ecosystems) return;
     let current = true;
     void store.ecosystems().then((listed) => {
       if (current) setEcosystems(listed ?? []);
@@ -339,9 +337,9 @@ export function EcosystemsSection() {
     return () => {
       current = false;
     };
-  }, [offers.ecosystems]);
+  }, []);
 
-  if (!offers.ecosystems || ecosystems.length === 0) return null;
+  if (ecosystems.length === 0) return null;
   return (
     <div id="ecosystems" className="scroll-mt-4">
       <Shelf

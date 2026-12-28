@@ -50,7 +50,7 @@ describe("the program choice where none is installed", () => {
   it("offers to install Claude Code or Codex, so that a new person needs no terminal", () => {
     const state = store.snapshot();
     const draw = (harnesses: HarnessView[]) => {
-      vi.spyOn(store, "snapshot").mockReturnValue({ ...state, harnesses, offers: { ...state.offers, workspaceStarter: true, agents: true } });
+      vi.spyOn(store, "snapshot").mockReturnValue({ ...state, harnesses });
       return renderToStaticMarkup(createElement(WorkspaceProgram, { value: "none", onChange: () => undefined }));
     };
     const empty = draw([harness("claude-code", false), harness("codex", false)]);

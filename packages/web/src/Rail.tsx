@@ -220,7 +220,7 @@ export function NewAgent({
   group?: GroupView;
 }) {
   const [open, setOpen] = useState(false);
-  const { offers, people } = useCatervas();
+  const { people } = useCatervas();
   const [fixedAt, setFixedAt] = useState({ top: 0, left: 0 });
   // An agent's group is chosen here, when it is made, and at no later time.
   const [chosenGroup, setChosenGroup] = useState("");
@@ -276,8 +276,6 @@ export function NewAgent({
       : variant === "group"
         ? `absolute ${toLeft ? "right-0" : "left-0"} top-full mt-1 w-72`
         : "fixed z-30 w-80 max-w-[calc(100vw-1rem)]";
-  // Where agents are not offered, there is nothing to make.
-  if (!offers.agents) return null;
   return (
     <div className={variant === "row" ? "inline-flex" : "relative inline-block"}>
       {variant === "row" ? (

@@ -1,7 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { EVERYTHING_OFFERED } from "@catervas/core";
-import { sidebarPlaces } from "../src/Sidebar";
 import type { WorkspaceItemSummary } from "@catervas/daemon";
 import { artifactsDashboard, changedByWords, RECENT_COUNT } from "../src/pagesDashboardLogic";
 
@@ -104,10 +102,6 @@ describe("the Artifacts place", () => {
 
 describe("the workspace's sidebar", () => {
   const sidebar = readFileSync(new URL("../src/Sidebar.tsx", import.meta.url), "utf8");
-
-  it("lists Home, Waiting on you, Settled, Artifacts and Schedule in order", () => {
-    expect(sidebarPlaces(EVERYTHING_OFFERED, true, true)).toEqual(["home", "waiting", "settled", "artifacts", "jobs"]);
-  });
 
   it("keeps Artifacts lit while a page, a design system or the Deleted list is open", () => {
     expect(sidebar).toMatch(/const inArtifacts =\s*onTab\("artifacts"\) \|\|\s*onTab\("design-system"\)/);

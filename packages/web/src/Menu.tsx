@@ -302,7 +302,7 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
       {/* On a phone the agent page has no room for its tab row, so its views are offered here. */}
       <div className="contents sm:hidden">
         <MenuSeparator />
-        {agentTabsFor(agent, store.snapshot().offers).map((tab) => (
+        {agentTabsFor(agent).map((tab) => (
           <MenuItem
             key={tab}
             icon={TAB_ICONS[tab]}
@@ -316,7 +316,7 @@ function AgentMenuItems({ agent, close, withOpen }: { agent: AgentView; close: (
         ))}
       </div>
       {/* The Terminal left the agent's tab row with the redesign of 16 December 2026; on a wide screen it opens from here. */}
-      {agentTabsFor(agent, store.snapshot().offers).includes("terminal") && (
+      {agentTabsFor(agent).includes("terminal") && (
         <div className="contents max-sm:hidden">
           <MenuSeparator />
           <MenuItem

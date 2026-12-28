@@ -163,13 +163,12 @@ export function Welcome({
   const [asking, setAsking] = useState<string | null>(null);
   const [where, setWhere] = useState<Where | null>(null);
 
-  const { groups, firstUse, offers } = useCatervas();
+  const { groups, firstUse } = useCatervas();
   // The first agent always goes into a workspace, because an agent made outside one can never be
   // moved into one, and so could never use pages or jobs (owner's decision, 2026-11-19).
   const firstWorkspace = groups[0] ?? null;
   const workspaceName = firstUse?.use ? choiceOf(firstUse.use).workspace : "My first workspace";
 
-  // Where the host runs the agents, nothing is installed on the person's computer, and the words say so.
   const words = startWords(found.length, firstWorkspace?.name ?? null, workspaceName, Boolean(firstUse?.use && !firstUse.hidden));
 
   async function begin(harnessId: string, place: Where, importContext: boolean) {
@@ -349,14 +348,10 @@ export function Welcome({
           <Button variant="quiet" onClick={() => onPage("library")}>
             Catervas Skills
           </Button>
-          {offers.discord && (
-            <Button variant="quiet" onClick={() => onPage("discord")}>
-              Discord
-            </Button>
-          )}
-          {offers.settings && (
-            <Button variant="quiet" iconOnly aria-label="Settings" title="Settings" icon={<SettingsIcon size={15} aria-hidden />} onClick={() => onPage("settings")} />
-          )}
+          <Button variant="quiet" onClick={() => onPage("discord")}>
+            Discord
+          </Button>
+          <Button variant="quiet" iconOnly aria-label="Settings" title="Settings" icon={<SettingsIcon size={15} aria-hidden />} onClick={() => onPage("settings")} />
         </div>
         <ThemeChoiceControl className="mt-6 border-t border-line pt-3" />
       </div>
