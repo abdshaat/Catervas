@@ -134,7 +134,7 @@ export interface PageFound {
   lines: { section: string | null; text: string }[];
   score: number;
   /** The artifact kind, omitted for a page. */
-  kind?: "design_system" | "sheet";
+  kind?: "design_system" | "sheet" | "whiteboard";
   /** For a design system: the dashboard's address that opens it. */
   open?: string;
   /** True for a guide of the Context center, a page for agents. */
@@ -346,7 +346,7 @@ export interface PageTextHit {
   /** The best line that holds the words, with the heading it sits under, or null when only the name matched. */
   line: { section: string | null; text: string } | null;
   /** "design_system" for a design system, which opens in the Design System; left out for a page. */
-  kind?: "design_system" | "sheet";
+  kind?: "design_system" | "sheet" | "whiteboard";
 }
 
 /** The most pages the command bar's search answers with. */

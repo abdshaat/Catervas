@@ -2,7 +2,7 @@ import type { SkillInfo } from "./library.js";
 import { ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, THREAD_INSTRUCTIONS, THREAD_TOOLS, THREAD_TOOL_NAMES, callAskPerson, callHandToAgent, callThreadTool, type HandedOver } from "./thread-tools.js";
 import type { Threads } from "./threads.js";
 import type { RouteTable } from "./routes.js";
-import { GOAL_REPORT_LIMIT, attachmentSize, readChatQuestions, sheetExcel, type ChatQuestion, type ToolKind } from "@catervas/core";
+import { GOAL_REPORT_LIMIT, attachmentSize, readChatQuestions, whiteboardSvg, sheetExcel, type ChatQuestion, type ToolKind } from "@catervas/core";
 import type { WorkspaceFiles, WorkspaceFileSummary } from "./files.js";
 import { CatervasError } from "./errors.js";
 import { ARTIFACT_TOOL_NAMES, ARTIFACT_TOOLS, callArtifactTool, DESIGN_CODE_HELP, DESIGN_FIELDS_HELP, DESIGN_ITEMS_HELP, type ArtifactDesignSystem } from "./artifact-tools.js";
@@ -33,7 +33,7 @@ export const WORKSPACE_CONNECTOR = "catervas-workspace";
  */
 export function workspaceInstructions(): string {
   return [
-    `This connector is your Catervas workspace: its documents, sheets, design systems, threads and jobs. The people of the workspace see the same things, so what you make here is what they read. Look these tools up whenever a request touches one of them, and use them rather than files in your project folder, a scheduler of your own or another service, unless the person asks for that.`,
+    `This connector is your Catervas workspace: its documents, sheets, whiteboards, design systems, threads and jobs. The people of the workspace see the same things, so what you make here is what they read. Look these tools up whenever a request touches one of them, and use them rather than files in your project folder, a scheduler of your own or another service, unless the person asks for that.`,
     "",
     "Which tools for which request:",
     // The artifact tools come first (plan "Artifacts", 19 December 2026); the older page tools still work.
@@ -43,6 +43,7 @@ export function workspaceInstructions(): string {
     // A lesson about the code goes to the Context center and add_knowledge keeps the workspace's facts (owner,
     // 15 December 2026): with both named for every lesson, agents took add_knowledge, which asks no one.
     "- A fact about the workspace or the person, such as where something is or how they like things done: add_knowledge, then say so in one sentence. Do not ask first.",
+    "- For system diagrams, use create_artifact with kind whiteboard, nodes and edges. Use the current revision for edits.",
     "- For data in rows, use create_artifact with kind sheet. Read the revision before edit_artifact. For Excel use export_page with format xlsx. Use a table in a page for a short example.",
     "- A file the person asked for, or sent and asked you to change, slides and decks too: save it in your project folder and hand it over with give_file. Make slides as a PowerPoint file with the pptx skill.",
     `- ${THREAD_INSTRUCTIONS}`,
@@ -56,9 +57,9 @@ export function workspaceInstructions(): string {
     "- What is going on in the workspace now, before you plan: read_workspace_overview.",
     "",
     "For all of these tools:",
-    '- Name a document, sheet or design system by its id, by its name when only one artifact has it, or by its path through the artifacts it sits inside, such as "Plan/Brand", and a card or a column by its id, title or name.',
+    '- Name a document, sheet, whiteboard or design system by its id, by its name when only one artifact has it, or by its path through the artifacts it sits inside, such as "Plan/Brand", and a card or a column by its id, title or name.',
     "- Every document stands alone, so that it exports on its own: name another in plain words. There are no links between documents.",
-    "- Documents and sheets keep every version. You can restore any deleted artifact. Deleting a job asks the owner first.",
+    "- Documents, whiteboards and sheets keep every version. You can restore any deleted artifact. Deleting a job asks the owner first.",
     "- The older page tools, such as create_page and edit_page, still work, and so do the older design system tools; use the artifact tools.",
     "- Each tool's description says how it works. Read it before you first use the tool.",
     '- Something Catervas tells you, such as news about the workspace\'s goal, may come at the end of any of these tools\' answers, under the words "arrived for you while you were working". Deal with it in the same reply.',
@@ -93,12 +94,12 @@ const BASE_TOOLS = [
   {
     name: "export_page",
     description:
-      'Give the person a sheet as an Excel file (.xlsx) or a page as a Word file (.docx) or PDF file, as give_file does: the chat shows it under your reply as a card with a Download button. A sheet export includes all rows, not just the ones you read. A page export holds the page\'s name, headings, text with its styles, links to web addresses, lists, checklists, quotes, code, tables, formulas as their LaTeX and the workspace\'s own pictures. The pages inside the page are left out, and a link to another page is written as its words. Use it when the person asks for a page as a Word or PDF file, to print it or to send it to someone, and say in your reply what the file is called. It changes nothing in the page and asks nobody. Example: {"page": "Launch plan", "format": "pdf"}.',
+      'Give the person a whiteboard as an SVG, a sheet as an Excel file (.xlsx) or a page as a Word file (.docx) or PDF file, as give_file does: the chat shows it under your reply as a card with a Download button. A sheet export includes all rows, not just the ones you read. A page export holds the page\'s name, headings, text with its styles, links to web addresses, lists, checklists, quotes, code, tables, formulas as their LaTeX and the workspace\'s own pictures. The pages inside the page are left out, and a link to another page is written as its words. Use it when the person asks for a page as a Word or PDF file, to print it or to send it to someone, and say in your reply what the file is called. It changes nothing in the page and asks nobody. Example: {"page": "Launch plan", "format": "pdf"}.',
     inputSchema: {
       type: "object",
       properties: {
-        page: { ...pageRef, description: "The page or sheet by id, unique name or path." },
-        format: { type: "string", enum: ["docx", "pdf", "xlsx"], description: '"xlsx" for an Excel file of a sheet. For a page use "docx" or "pdf".' },
+        page: { ...pageRef, description: "The page, sheet or whiteboard by id, unique name or path." },
+        format: { type: "string", enum: ["docx", "pdf", "xlsx", "svg"], description: '"svg" for a whiteboard. "xlsx" for an Excel file of a sheet. For a page use "docx" or "pdf".' },
         note: { type: "string", description: "One short line about the file, shown on its card. Left out, the card shows none." },
       },
       required: ["page", "format"],
@@ -107,7 +108,7 @@ const BASE_TOOLS = [
   {
     name: "show_in_chat",
     description:
-      'Show the person a page or sheet of the workspace in this chat, as a card under your reply with a button that opens it. Use it when the person asks to see or open one, or asks where it is. It changes nothing. A page you make or change already shows in the chat and in the panel beside it by itself, so do not call this after a change. Example: {"item": "Launch plan"}.',
+      'Show the person a page, sheet or whiteboard of the workspace in this chat, as a card under your reply with a button that opens it. Use it when the person asks to see or open one, or asks where it is. It changes nothing. A page you make or change already shows in the chat and in the panel beside it by itself, so do not call this after a change. Example: {"item": "Launch plan"}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -211,7 +212,7 @@ const BASE_TOOLS = [
     name: "search_pages",
     annotations: READS,
     description:
-      `Search the workspace's pages for words, in their names, paths and text, and get the best pages first, each with its id, path, how many of the words it holds, and a few lines that hold them with the heading each line sits under. Use it to find what the workspace already says about something before you write about it or ask the person, and to find the part of a long page to read with read_page and "section". A word also finds longer words that start with it, so "invoice" finds "invoices". It also finds the workspace's design systems, by their names, Overview, section notes and the names and descriptions of their colours, type styles, components and mockups: such a result says it is a design system, and read_design_system reads it. Sheet results include matches in column names and cells. Read a sheet with read_artifact. The search skips deleted artifacts. Example: {"words": "client email tone"}.`,
+      `Search the workspace's pages for words, in their names, paths and text, and get the best pages first, each with its id, path, how many of the words it holds, and a few lines that hold them with the heading each line sits under. Use it to find what the workspace already says about something before you write about it or ask the person, and to find the part of a long page to read with read_page and "section". A word also finds longer words that start with it, so "invoice" finds "invoices". It also finds the workspace's design systems, by their names, Overview, section notes and the names and descriptions of their colours, type styles, components and mockups: such a result says it is a design system, and read_design_system reads it. Sheet results include matches in column names and cells. Read a sheet or whiteboard with read_artifact. The search skips deleted artifacts. Example: {"words": "client email tone"}.`,
     inputSchema: {
       type: "object",
       properties: { words: { type: "string", description: "The words to look for, such as \"refund policy\". Up to 12 words." } },
@@ -564,7 +565,7 @@ const SHEETS_LEFT =
  */
 const WHITEBOARDS_LEFT_TOOLS = ["list_whiteboards", "read_whiteboard", "create_whiteboard", "rename_whiteboard", "draw_diagram", "redraw_diagram", "remove_diagram"];
 const WHITEBOARDS_LEFT =
-  "Whiteboards left Catervas, and their tools went with them. Describe a plan in a page instead: write its parts and how they hand work to each other with create_page, then ask the person whether to go ahead. A job needs no whiteboard: make and change it with create_job and update_job.";
+  "Separate whiteboards left Catervas. Use create_artifact with kind whiteboard for a diagram. A job needs no whiteboard: make and change it with create_job and update_job.";
 /**
  * The tool that listed what a page was connected to, which left Catervas with links between pages (owner,
  * 18 December 2026): every page stands alone, so that it exports on its own.
@@ -719,7 +720,7 @@ export interface ItemChange {
   groupId: string;
   itemId: string;
   name: string;
-  kind: "page" | "sheet" | "spreadsheet";
+  kind: "page" | "sheet" | "whiteboard" | "spreadsheet";
   made: boolean;
   /** For a page that was there, its version just before the change, when the change made a new version. */
   versionBefore?: number;
@@ -788,7 +789,7 @@ function showChange(
     const answered = (answer as { id?: unknown } | null)?.id;
     const named = [answered, args.item, args.page, args.artifact].find((each): each is string => typeof each === "string" && each !== "");
     if (named === undefined) return;
-    const record = kind === "sheet" ? items.resolveArtifact(caller.groupId, named) : items.resolve(caller.groupId, named);
+    const record = kind === "sheet" || kind === "whiteboard" ? items.resolveArtifact(caller.groupId, named) : items.resolve(caller.groupId, named);
     if (items.isGuide(record.id)) return;
     // The version the page had before the call is named only when the call made a new one after it.
     const after = before?.id === record.id ? items.pageVersionOf(caller.groupId, record.id) : null;
@@ -912,6 +913,14 @@ async function callTool(
       // The conversation is known before anything is made, so that a refused call leaves no copy behind.
       const handOver = caller.handOver;
       if (typeof handOver === "string") throw new CatervasError(409, handOver);
+      if (args.format === "svg") {
+        const record = items.resolveArtifact(groupId, text(args, "page")!);
+        const board = items.readWhiteboard(record.id, groupId);
+        const filename = (fileSafe(board.name, "Whiteboard").replace(/\.svg$/i, "") || "Whiteboard") + ".svg";
+        const file = await files.add(groupId, filename, Buffer.from(whiteboardSvg(board.content)), agentName);
+        handOver(file, note);
+        return "The person can download " + file.name + " from this chat.";
+      }
       if (args.format === "xlsx") {
         const record = items.resolveArtifact(groupId, text(args, "page")!);
         if (record.kind !== "sheet") throw new CatervasError(400, 'Only a sheet can export as "xlsx".');
@@ -939,7 +948,7 @@ async function callTool(
         if (error instanceof CatervasError && error.status === 404) throw new CatervasError(404, `This workspace has nothing called "${item}". Use list_artifacts to see what it has.`);
         throw error;
       }
-      if (record.kind !== "page" && record.kind !== "sheet") throw new CatervasError(400, "Choose a page or sheet.");
+      if (record.kind !== "page" && record.kind !== "sheet" && record.kind !== "whiteboard") throw new CatervasError(400, "Choose a page, sheet or whiteboard.");
       showItem({ groupId, itemId: record.id, name: record.name, kind: record.kind });
       return `The person sees a card for the ${record.kind} "${record.name}" in the chat, under your reply, with a button that opens it.`;
     }
@@ -1071,7 +1080,7 @@ async function callTool(
           id,
           name,
           path,
-          ...(kind === "sheet" && { kind }),
+          ...((kind === "sheet" || kind === "whiteboard") && { kind }),
           ...(kind === "design_system" && { kind: "design system", open: `[Open ${name.replace(/[[\]]/g, "")} in the Design System](${open})` }),
           // A guide of the Context center, a page for agents, says so.
           ...(guide === true && { guide: true }),
@@ -1080,8 +1089,8 @@ async function callTool(
         })),
         message:
           found.length === 0
-            ? `No page holds ${words.length === 1 ? "that word" : "any of those words"}, and no sheet or design system does. Try other words, or list_artifacts to see every artifact.`
-            : `${found.length} ${found.length === 1 ? "artifact holds" : "artifacts hold"} some of the words${found.length > shown.length ? `; the best ${shown.length} are listed` : ""}. Read a sheet with read_artifact. Read a page with read_page, or one part of it with "section" and a heading shown here.${systems ? ' Read a design system (kind "design system") with read_design_system, giving its id as system, and a section shown here as section.' : ""}`,
+            ? `No page holds ${words.length === 1 ? "that word" : "any of those words"}, and no sheet, whiteboard or design system does. Try other words, or list_artifacts to see every artifact.`
+            : `${found.length} ${found.length === 1 ? "artifact holds" : "artifacts hold"} some of the words${found.length > shown.length ? `; the best ${shown.length} are listed` : ""}. Read a sheet or whiteboard with read_artifact. Read a page with read_page, or one part of it with "section" and a heading shown here.${systems ? ' Read a design system (kind "design system") with read_design_system, giving its id as system, and a section shown here as section.' : ""}`,
       };
     }
     case "read_page": {

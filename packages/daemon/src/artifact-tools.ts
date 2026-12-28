@@ -1,17 +1,18 @@
 /**
  * The artifact tools of the workspace connection (plan "Artifacts", 19 December 2026): one set of nine tools for
- * documents, sheets and design systems. An artifact is named by its id, by a
+ * documents, sheets, whiteboards and design systems. An artifact is named by its id, by a
  * name only one artifact has, or by its path through the artifacts it sits inside, and its kind is always read from
  * its row, never from its id. The older page tools and Design System tools keep working beside these, because many
  * texts and running agents name them; for a document these tools reach the same code as the page tools.
  */
+import { whiteboardTypes } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { READS } from "./mcp-server.js";
 import { DESIGN_SECTIONS, openAddress } from "./design-system.js";
 import { PACKAGE_WORDS } from "./design-system-packages.js";
 import { WHOLE_PAGE_LIMIT } from "./page-search.js";
 import type { ItemRecord } from "./store.js";
-import type { ItemKind, SheetItem, WorkspaceItem, WorkspaceItems, WorkspaceItemSummary } from "./items.js";
+import type { ItemKind, WhiteboardItem, SheetItem, WorkspaceItem, WorkspaceItems, WorkspaceItemSummary } from "./items.js";
 
 /** What a design system's Overview and Voice keep, as an agent gives them. Shared with write_design_system. */
 export const DESIGN_FIELDS_HELP =
@@ -37,8 +38,48 @@ const artifact = {
   type: "string",
   description: 'The artifact: its id, its exact name when only one artifact has it, or its path through the artifacts it sits inside, such as "Plan/Brand".',
 };
-const kindArg = { type: "string", enum: ["document", "sheet", "design system"] };
+const kindArg = { type: "string", enum: ["document", "sheet", "whiteboard", "design system"] };
 const sheetId = { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" };
+const numberField = { type: "number" };
+const boardPoint = { type: "object", properties: { x: numberField, y: numberField }, required: ["x", "y"] };
+const boardData = {
+  nodes: {
+    type: "array",
+    description:
+      "Whiteboard parts by stable ID. Provide type and label for new parts. Omit x and y for automatic placement. Frames group the parts within their bounds.",
+    items: {
+      type: "object",
+      required: ["id"],
+      properties: {
+        id: sheetId,
+        type: { type: "string", enum: Object.keys(whiteboardTypes) },
+        label: { type: "string" },
+        x: numberField,
+        y: numberField,
+        width: numberField,
+        height: numberField,
+      },
+    },
+  },
+  edges: {
+    type: "array",
+    description: "Whiteboard arrows by ID. Give from and to node IDs and a short action label. Omit bend for automatic routing.",
+    items: {
+      type: "object",
+      required: ["id"],
+      properties: { id: sheetId, from: sheetId, to: sheetId, label: { type: "string" }, bend: { ...boardPoint, type: ["object", "null"] } },
+    },
+  },
+  strokes: {
+    type: "array",
+    description: "Freehand lines.",
+    items: { type: "object", properties: { id: sheetId, points: { type: "array", items: boardPoint } }, required: ["id", "points"] },
+  },
+};
+const boardChanges = {
+  ...boardData,
+  removeIds: { type: "array", items: sheetId, description: "Delete these whiteboard parts and their attached arrows." },
+};
 const sheetData = {
   columns: {
     type: "array",
@@ -75,7 +116,7 @@ const sheetChanges = {
   removeRows: { type: "array", items: sheetId, description: "Sheet row ids to delete." },
   removeColumns: { type: "array", items: sheetId, description: "Sheet column ids to delete, including all their cells." },
 };
-const sheetRevision = { type: "integer", minimum: 1, description: "Required to edit a sheet or restore a sheet version. Use the current revision from read_artifact." };
+const sheetRevision = { type: "integer", minimum: 1, description: "Required to edit or restore a whiteboard or sheet version. Use the current revision from read_artifact." };
 const sheetRange = {
   offset: { type: "integer", minimum: 0, description: "Sheet rows to skip. Default: 0. Use nextOffset to continue." },
   limit: { type: "integer", minimum: 1, maximum: 500, description: "Sheet rows to read, from 1 to 500. Default: 100." },
@@ -89,11 +130,11 @@ export const ARTIFACT_TOOLS = [
     name: "list_artifacts",
     annotations: READS,
     description:
-      'List the workspace\'s artifacts: its documents, sheets and design systems, in the order the sidebar shows them. Each comes with its id, its kind ("document", "sheet" or "design system"), its name, its emoji (documents only), its path through the artifacts it sits inside, and in "inside" the id of the one it sits inside (null at the top level). A document someone else changed since you last read it says "changedSinceYouRead". Give "kind" to list one kind only, and "words" to list only those whose name or path holds every word; to find what documents, sheets and design systems say, use search_pages. With "deleted", it also lists the Deleted list, from which delete_artifact with "restore" brings one back. A pinned one says "pinned": true. Example: {"kind": "design system"}.',
+      'List the workspace\'s artifacts: its documents, sheets, whiteboards and design systems, in the order the sidebar shows them. Each comes with its id, its kind ("document", "sheet", "whiteboard" or "design system"), its name, its emoji (documents only), its path through the artifacts it sits inside, and in "inside" the id of the one it sits inside (null at the top level). A document someone else changed since you last read it says "changedSinceYouRead". Give "kind" to list one kind only, and "words" to list only those whose name or path holds every word; to find what documents, sheets, whiteboards and design systems say, use search_pages. With "deleted", it also lists the Deleted list, from which delete_artifact with "restore" brings one back. A pinned one says "pinned": true. Example: {"kind": "design system"}.',
     inputSchema: {
       type: "object",
       properties: {
-        kind: { ...kindArg, description: '"document", "sheet" or "design system", to list one kind only. Left out, all kinds.' },
+        kind: { ...kindArg, description: '"document", "sheet", "whiteboard" or "design system", to list one kind only. Left out, all kinds.' },
         words: { type: "string", description: 'Words that the name or path of each artifact listed holds, such as "brand". Left out, every artifact.' },
         deleted: { type: "boolean", description: "Also list the artifacts in the Deleted list. Left out, they are not listed." },
       },
@@ -102,14 +143,15 @@ export const ARTIFACT_TOOLS = [
   {
     name: "create_artifact",
     description:
-      'Make a new artifact: a document, a sheet for rows of data (give "columns" and "rows"), or a design system, the look and voice of a project. Use it rather than a file in your project folder or another service. Never use it to change a document that exists: use edit_artifact or rewrite_artifact, which keep its earlier versions. Put it inside any other artifact with "inside", by its id, name or path; left out, it goes at the top level. A document takes an emoji, so that the person finds it at a glance, and its first text in Markdown. In the Markdown, name another document in plain words, as each stands alone and exports on its own; write a formula as LaTeX between single dollar signs, such as $E = mc^2$ (\\$ for a dollar sign that must never start a formula), and a checklist the person ticks off as lines such as "- [ ] Send the invoice". A design system is made empty: fill it with edit_artifact, one section for each call, and read_artifact shows the sections still empty. Do not put open questions or decisions for the person in a document: ask each one with ask_the_person. When the person asks you to pin it, give "pinned": true. Example: {"kind": "document", "name": "Launch plan", "inside": "Plan", "emoji": "🚀", "markdown": "# Launch plan\\n\\nWe launch in May."}.',
+      'Make a new artifact: a document, a whiteboard for system diagrams (give "nodes" and "edges"), a sheet for rows of data (give "columns" and "rows"), or a design system, the look and voice of a project. Use it rather than a file in your project folder or another service. Never use it to change a document that exists: use edit_artifact or rewrite_artifact, which keep its earlier versions. Put it inside any other artifact with "inside", by its id, name or path; left out, it goes at the top level. A document takes an emoji, so that the person finds it at a glance, and its first text in Markdown. In the Markdown, name another document in plain words, as each stands alone and exports on its own; write a formula as LaTeX between single dollar signs, such as $E = mc^2$ (\\$ for a dollar sign that must never start a formula), and a checklist the person ticks off as lines such as "- [ ] Send the invoice". A design system is made empty: fill it with edit_artifact, one section for each call, and read_artifact shows the sections still empty. Do not put open questions or decisions for the person in a document: ask each one with ask_the_person. When the person asks you to pin it, give "pinned": true. Example: {"kind": "document", "name": "Launch plan", "inside": "Plan", "emoji": "🚀", "markdown": "# Launch plan\\n\\nWe launch in May."}.',
     inputSchema: {
       type: "object",
       properties: {
-        kind: { ...kindArg, description: '"document", "sheet" or "design system".' },
+        kind: { ...kindArg, description: '"document", "sheet", "whiteboard" or "design system".' },
         name: { type: "string", description: "Its name. A design system's name is one no other design system of the workspace has." },
-        inside: { ...artifact, description: 'The artifact to make it inside, a document, sheet or design system, named as for any artifact, such as "Plan". Left out, the top level.' },
+        inside: { ...artifact, description: 'The artifact to make it inside, a document, sheet, whiteboard or design system, named as for any artifact, such as "Plan". Left out, the top level.' },
         ...sheetChanges,
+        ...boardData,
         emoji: { type: "string", description: "For a document: one emoji, such as 📘. It may be left out." },
         markdown: { type: "string", description: "For a document: its first text, in Markdown. It may be left out." },
         pinned: pinnedArg("True to pin it to the top of Artifacts and to the workspace's Home. Default: false. Pin only when the person asks for it."),
@@ -120,7 +162,7 @@ export const ARTIFACT_TOOLS = [
   {
     name: "read_artifact",
     annotations: READS,
-    description: `Read an artifact. The answer starts with its kind. A sheet gives columns, revision and up to 100 rows by default. Use "offset" and "limit" for more. A document comes as Markdown, with its emoji, its path, its version (the number artifact_versions uses) and its revision (the number rewrite_artifact takes); the documents inside it are listed under its text on lines such as "↳ Design", which are not part of the text. With "section" it reads one part of a document, under one heading, and a document longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters answers with its outline unless "whole" is true. A design system comes with its twelve sections in short (${DESIGN_SECTIONS.join(", ")}), every value as a CSS variable in "css", the sections still empty and the open comments of people; with "section", one section in full, the code of components, animations and mockups included, and with "item", one item. Read the design system before you design or build a website, an app, a screen or anything else people see, and follow it. Give the person the Markdown link in "open" when you talk about a design system. Example: {"artifact": "Plan/Brand", "section": "colours"}.`,
+    description: `Read an artifact. The answer starts with its kind. A whiteboard gives its revision, nodes, edges and strokes. A sheet gives columns, revision and up to 100 rows by default. Use "offset" and "limit" for more. A document comes as Markdown, with its emoji, its path, its version (the number artifact_versions uses) and its revision (the number rewrite_artifact takes); the documents inside it are listed under its text on lines such as "↳ Design", which are not part of the text. With "section" it reads one part of a document, under one heading, and a document longer than ${WHOLE_PAGE_LIMIT.toLocaleString("en-US")} characters answers with its outline unless "whole" is true. A design system comes with its twelve sections in short (${DESIGN_SECTIONS.join(", ")}), every value as a CSS variable in "css", the sections still empty and the open comments of people; with "section", one section in full, the code of components, animations and mockups included, and with "item", one item. Read the design system before you design or build a website, an app, a screen or anything else people see, and follow it. Give the person the Markdown link in "open" when you talk about a design system. Example: {"artifact": "Plan/Brand", "section": "colours"}.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -139,12 +181,13 @@ export const ARTIFACT_TOOLS = [
   {
     name: "edit_artifact",
     description:
-      'Change part of an artifact, with the steps of its kind. For a sheet, give "revision" and a range with values or clear, or changes by ID (columns, rows, removeRows, removeColumns, rowOrder, columnOrder). Example: {"artifact":"Costs","revision":2,"range":"B2:B3","values":[[10],[15]]}. A document, which makes a new version of it: "find" an exact passage that appears once (include enough of the text around it) and "replace" it, empty to remove it, or "append" Markdown at its end. To tick a checklist item, replace "- [ ] Send the invoice" with "- [x] Send the invoice". A design system, which people see change at once in the Design System: one "section" for each call, with "items" to add or change by name (give only the fields that change), "fields" for overview and voice, "notes" for the section\'s notes, and "remove" for the names of items to delete. When the project has code, never type that code again: name its files, first the style sheet with "fields" {"files": {"styles": "src/index.css"}}, then each component with "items" [{"name": "Button", "files": {"react": "src/Button.tsx"}, "examples": […]}]. When the person asks you to create the design system, fill all twelve sections: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. Steps of the other kind are refused. To pin an artifact of any kind when the person asks, give "pinned": true. To replace a whole document, use rewrite_artifact. Examples: {"artifact": "Launch plan", "find": "in May", "replace": "in June"}; {"artifact": "Brand", "section": "colours", "items": [{"name": "Primary", "light": "#1F6FEB", "dark": "#58A6FF"}]}.',
+      'For a whiteboard, give the current revision and only the nodes, edges or strokes to add or change by ID, or removeIds. Change part of an artifact, with the steps of its kind. For a sheet, give "revision" and a range with values or clear, or changes by ID (columns, rows, removeRows, removeColumns, rowOrder, columnOrder). Example: {"artifact":"Costs","revision":2,"range":"B2:B3","values":[[10],[15]]}. A document, which makes a new version of it: "find" an exact passage that appears once (include enough of the text around it) and "replace" it, empty to remove it, or "append" Markdown at its end. To tick a checklist item, replace "- [ ] Send the invoice" with "- [x] Send the invoice". A design system, which people see change at once in the Design System: one "section" for each call, with "items" to add or change by name (give only the fields that change), "fields" for overview and voice, "notes" for the section\'s notes, and "remove" for the names of items to delete. When the project has code, never type that code again: name its files, first the style sheet with "fields" {"files": {"styles": "src/index.css"}}, then each component with "items" [{"name": "Button", "files": {"react": "src/Button.tsx"}, "examples": […]}]. When the person asks you to create the design system, fill all twelve sections: components with their states, at least one animation, speeds and easings for small movements, a mockup of a main screen, and the logo as an SVG asset. Steps of the other kind are refused. To pin an artifact of any kind when the person asks, give "pinned": true. To replace a whole document, use rewrite_artifact. Examples: {"artifact": "Launch plan", "find": "in May", "replace": "in June"}; {"artifact": "Brand", "section": "colours", "items": [{"name": "Primary", "light": "#1F6FEB", "dark": "#58A6FF"}]}.',
     inputSchema: {
       type: "object",
       properties: {
         artifact,
         ...sheetChanges,
+        ...boardChanges,
         revision: sheetRevision,
         find: { type: "string", description: "A document only: the exact Markdown to replace." },
         replace: { type: "string", description: 'A document only: what to put in place of "find". Empty to remove it.' },
@@ -191,7 +234,7 @@ export const ARTIFACT_TOOLS = [
       type: "object",
       properties: {
         artifact,
-        inside: { ...artifact, description: "The artifact to put it inside, a document, sheet or design system. Empty or left out for the top level." },
+        inside: { ...artifact, description: "The artifact to put it inside, a document, sheet, whiteboard or design system. Empty or left out for the top level." },
         before: { ...artifact, description: "An artifact in the place it moves to, to put it just before. Left out, it goes at the end." },
       },
       required: ["artifact"],
@@ -200,7 +243,7 @@ export const ARTIFACT_TOOLS = [
   {
     name: "delete_artifact",
     description:
-      'Put an artifact in the Deleted list, a document, sheet or design system, with everything inside it. It asks nobody, because all kinds can be brought back with all they hold; the answer says how many went with it. With "restore": true it brings one back from the Deleted list instead, with those that went with it, to where it was, or to the top level when that one is gone; a design system whose name was taken meanwhile comes back with a free name, such as "Brand 2". list_artifacts with "deleted" shows the Deleted list. Example: {"artifact": "Old plan"}, then {"artifact": "Old plan", "restore": true}.',
+      'Put an artifact in the Deleted list, a document, sheet, whiteboard or design system, with everything inside it. It asks nobody, because all kinds can be brought back with all they hold; the answer says how many went with it. With "restore": true it brings one back from the Deleted list instead, with those that went with it, to where it was, or to the top level when that one is gone; a design system whose name was taken meanwhile comes back with a free name, such as "Brand 2". list_artifacts with "deleted" shows the Deleted list. Example: {"artifact": "Old plan"}, then {"artifact": "Old plan", "restore": true}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -213,7 +256,7 @@ export const ARTIFACT_TOOLS = [
   {
     name: "artifact_versions",
     description:
-      'The versions of a document, a sheet or an item of a design system. For a sheet, read rows with "offset" and "limit". To restore a sheet, include its current "revision". Without more, it lists them, newest first, each with its number, when it was made and who made it (an agent\'s name, or the owner). With "version", it reads that version: its name and content as they were then. With "restore", it brings that version back as a new version; the versions after it are kept, and the documents inside stay where they are, so nothing is lost and nobody is asked. In a design system each item has versions of its own: give "item", or "section" for the notes and fields of a section. Without either, it lists the deleted items that can come back with "item" and "restore". Examples: {"artifact": "Launch plan", "restore": 3}; {"artifact": "Brand", "item": "Button"}.',
+      'The versions of a document, a sheet or an item of a design system. For a whiteboard, restore with the current revision. For a sheet, read rows with "offset" and "limit". To restore a sheet, include its current "revision". Without more, it lists them, newest first, each with its number, when it was made and who made it (an agent\'s name, or the owner). With "version", it reads that version: its name and content as they were then. With "restore", it brings that version back as a new version; the versions after it are kept, and the documents inside stay where they are, so nothing is lost and nobody is asked. In a design system each item has versions of its own: give "item", or "section" for the notes and fields of a section. Without either, it lists the deleted items that can come back with "item" and "restore". Examples: {"artifact": "Launch plan", "restore": 3}; {"artifact": "Brand", "item": "Button"}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -255,18 +298,19 @@ export interface ArtifactHost {
 
 type Args = Record<string, unknown>;
 
-/** A kind as an agent gives it: "document", "sheet" or "design system", and the words close to them. */
+/** A kind as an agent gives it: "document", "sheet", "whiteboard" or "design system", and the words close to them. */
 export function artifactKindOf(value: unknown): ItemKind {
   const word = typeof value === "string" ? value.trim().toLowerCase().replace(/[\s_-]+/g, " ") : "";
   if (word === "document" || word === "doc" || word === "page") return "page";
+  if (word === "whiteboard") return "whiteboard";
   if (word === "sheet") return "sheet";
   if (word === "design system" || word === "designsystem") return "design_system";
-  throw new CatervasError(400, '"kind" is "document" or "design system" or "sheet".');
+  throw new CatervasError(400, '"kind" is "document" or "design system" or "sheet" or "whiteboard".');
 }
 
 /** What a kind is called to an agent. */
-export function artifactKindWord(kind: string): "document" | "sheet" | "design system" {
-  if (kind === "sheet") return "sheet";
+export function artifactKindWord(kind: string): "document" | "sheet" | "whiteboard" | "design system" {
+  if (kind === "sheet" || kind === "whiteboard") return kind;
   return kind === "design_system" ? "design system" : "document";
 }
 
@@ -305,7 +349,7 @@ function wholeNumber(args: Args, key: string): number | undefined {
 function currentRevision(args: Args): number {
   const revision = args.revision;
   if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1) {
-    throw new CatervasError(400, 'Give the current sheet "revision" from read_artifact.');
+    throw new CatervasError(400, 'Give the current artifact "revision" from read_artifact.');
   }
   return revision;
 }
@@ -405,6 +449,26 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
     if (!entry) throw new CatervasError(404, "That design system is no longer in this workspace.");
     return { kind: "design system" as const, id, name: entry.name, inside: entry.parentId ?? null, path: entry.path ?? entry.name, ...(entry.pinned !== undefined && { pinned: true }), open: openLink(id, entry.name) };
   };
+  const drawing = Object.fromEntries(
+    Object.keys(boardChanges)
+      .filter((key) => args[key] != null)
+      .map((key) => [key, args[key]]),
+  );
+  const draws = Object.keys(drawing).some((key) => given(args, key));
+  const boardAnswer = ({ id, name, revision, version, content }: WhiteboardItem, read = false) => {
+    const entry = items.artifactSummary(id);
+    return {
+      kind: "whiteboard",
+      id,
+      name,
+      revision,
+      version,
+      inside: entry?.parentId ?? null,
+      path: entry?.path ?? name,
+      ...(entry?.pinned !== undefined && { pinned: true }),
+      ...(read ? content : { parts: content.nodes.length, arrows: content.edges.length }),
+    };
+  };
   const sheetAnswer = ({ id, name, revision, version, content }: SheetItem) => {
     const entry = items.artifactSummary(id);
     return { kind: "sheet" as const, id, name, revision, version, inside: entry?.parentId ?? null, path: entry?.path ?? name, ...(entry?.pinned !== undefined && { pinned: true }), totalRows: content.rows.length };
@@ -419,6 +483,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
     return { ...sheetAnswer(sheet), columns, rows: rows.slice(offset, end), offset, nextOffset: end < rows.length ? end : null };
   };
   const answerFor = (record: { id: string; kind: string }) => {
+    if (record.kind === "whiteboard") return boardAnswer(items.readWhiteboard(record.id, groupId));
     if (record.kind === "sheet") return sheetAnswer(items.readSheet(record.id, groupId));
     return record.kind === "design_system" ? systemAnswer(record.id) : documentAnswer(items.get(record.id, groupId));
   };
@@ -468,6 +533,14 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
       const label = text(args, "name");
       const inside = given(args, "inside") ? named("inside").id : null;
       const pinned = pinnedOf(args) === true;
+      if (kind === "whiteboard") {
+        if (["markdown", "emoji", "removeIds", ...Object.keys(sheetChanges)].some((key) => given(args, key)))
+          throw new CatervasError(400, "Give only parts, arrows and strokes for a new whiteboard.");
+        const made = items.createWhiteboard(groupId, label, drawing, agentName, inside);
+        if (pinned) items.setPinned(made.id, true, groupId);
+        return boardAnswer(made);
+      }
+      if (draws) throw new CatervasError(400, "Only a whiteboard takes drawing data.");
       if (kind === "sheet") {
         if (given(args, "markdown") || given(args, "emoji")) throw new CatervasError(400, 'Give "columns" and "rows" for a sheet, not "markdown" or "emoji".');
         const made = items.createSheet(groupId, label, sheetSteps(args), agentName, inside);
@@ -493,6 +566,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
     }
     case "read_artifact": {
       const record = named();
+      if (record.kind === "whiteboard") return boardAnswer(items.readWhiteboard(record.id, groupId), true);
       if (record.kind === "sheet") {
         if (given(args, "section") || given(args, "item") || args.whole === true) throw new CatervasError(400, 'Read a sheet with "offset" and "limit".');
         return readSheet(record.id);
@@ -523,8 +597,14 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
         items.setPinned(record.id, true, groupId);
         return { ...answer, pinned: true };
       }
+      if (draws && record.kind !== "whiteboard") throw new CatervasError(400,"Only a whiteboard takes drawing data.");
       const documentSteps = ["find", "replace", "append"].filter((key) => given(args, key));
       const systemSteps = ["section", "items", "fields", "notes", "remove"].filter((key) => given(args, key));
+      if (record.kind === "whiteboard") {
+        if (!draws || documentSteps.length || systemSteps.length || Object.keys(sheetChanges).some((key) => given(args, key)))
+          throw new CatervasError(400, "Give a revision and changes to parts, arrows or strokes.");
+        return boardAnswer(items.editWhiteboard(record.id, currentRevision(args), drawing, agentName, groupId));
+      }
       if (record.kind === "sheet") {
         const changes = sheetSteps(args);
         if (systemSteps.length || documentSteps.length || !Object.keys(changes).some((key) => given(changes, key))) {
@@ -564,6 +644,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
     }
     case "rewrite_artifact": {
       const record = named();
+      if (record.kind === "whiteboard") throw new CatervasError(400,"Use edit_artifact and the whiteboard revision.");
       if (record.kind === "sheet") throw new CatervasError(400, 'Change a sheet with edit_artifact and its current "revision".');
       if (record.kind !== "page") {
         throw new CatervasError(400, `"${record.name}" is a design system, which has no whole text to replace. Change it one section at a time with edit_artifact.`);
@@ -575,6 +656,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
     case "rename_artifact": {
       const record = named();
       const label = text(args, "name");
+      if (record.kind === "whiteboard") return boardAnswer(items.renameWhiteboard(record.id, label, groupId, agentName));
       if (record.kind === "sheet") return sheetAnswer(items.renameSheet(record.id, label, groupId, agentName));
       if (record.kind === "page") return documentAnswer(items.rename(record.id, label, groupId, agentName));
       host.designSystem.renameSystem(groupId, record.id, label);
@@ -612,6 +694,11 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
       const version = wholeNumber(args, "version");
       const restore = wholeNumber(args, "restore");
       if (version !== undefined && restore !== undefined) throw new CatervasError(400, 'Give "version" to read one, or "restore" to bring one back, not both.');
+      if (record.kind === "whiteboard") {
+        if (restore !== undefined) return boardAnswer(items.restoreWhiteboard(record.id, restore, currentRevision(args), agentName, groupId));
+        if (version !== undefined) return boardAnswer(items.readWhiteboard(record.id, groupId, version), true);
+        return { kind: "whiteboard", id: record.id, name: record.name, versions: items.whiteboardVersions(record.id, groupId) };
+      }
       if (record.kind === "sheet") {
         if (restore !== undefined) return sheetAnswer(items.restoreSheet(record.id, restore, currentRevision(args), agentName, groupId));
         if (version !== undefined) return readSheet(record.id, version);

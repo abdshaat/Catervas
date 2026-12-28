@@ -16,6 +16,7 @@ import {
   ConnectRepositoriesInput,
   ReorderGroupsInput,
   OWNER,
+  whiteboardSvg,
   sheetExcel,
   type StoredEvent,
 } from "@catervas/core";
@@ -173,11 +174,12 @@ const ChangeItemBody = z
     "Give a new name, a page to sit inside, an emoji or a pin.",
   )
   .refine((body) => body.before === undefined || body.parentId !== undefined, "Give the page it sits inside with the page to put it before.");
-const NewSheetBody = NewItemBody.pick({ name: true, parentId: true }).strict();
-const SheetRevision = z.number().int().positive();
-const SheetUpdateBody = z.union([
-  z.strictObject({ revision: SheetRevision, changes: z.record(z.string(), z.unknown()) }),
-  z.strictObject({ revision: SheetRevision, restore: SheetRevision }),
+const NewSnapshotBody = NewItemBody.pick({ name: true, parentId: true }).strict();
+const NewWhiteboardBody = NewSnapshotBody.extend({ content: z.record(z.string(), z.unknown()).optional() });
+const SnapshotRevision = z.number().int().positive();
+const SnapshotUpdateBody = z.union([
+  z.strictObject({ revision: SnapshotRevision, changes: z.record(z.string(), z.unknown()) }),
+  z.strictObject({ revision: SnapshotRevision, restore: SnapshotRevision }),
 ]);
 const ItemContentBody = z.object({ content: z.unknown(), revision: z.number().int().min(1) });
 const VoiceBody = z.object({
@@ -877,20 +879,20 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
 
   routes.post<{ Params: Params }>("/api/groups/:id/sheets", async (request, reply) => {
-    const body = NewSheetBody.parse(request.body);
+    const body = NewSnapshotBody.parse(request.body);
     manager.groupSpec(request.params.id);
     return reply.code(201).send(manager.items.createSheet(request.params.id, body.name, {}, null, body.parentId));
   });
   routes.get<{ Params: Params }>("/api/items/:id/sheet", async (request) => manager.items.readSheet(request.params.id));
   routes.put<{ Params: Params }>("/api/items/:id/sheet", { bodyLimit: 9 * 1024 * 1024 }, async (request) => {
-    const body = SheetUpdateBody.parse(request.body);
+    const body = SnapshotUpdateBody.parse(request.body);
     return "restore" in body
       ? manager.items.restoreSheet(request.params.id, body.restore, body.revision, null)
       : manager.items.editSheet(request.params.id, body.revision, body.changes, null);
   });
   routes.get<{ Params: Params }>("/api/items/:id/sheet/versions", async (request) => manager.items.sheetVersions(request.params.id));
   routes.get<{ Params: Params }>("/api/items/:id/sheet/excel", async (request, reply) => {
-    const expected = SheetRevision.parse(Number(request.query.revision));
+    const expected = SnapshotRevision.parse(Number(request.query.revision));
     const sheet = manager.items.readSheet(request.params.id);
     if (sheet.revision !== expected) throw new CatervasError(409, "This sheet changed. Open it again before you download it.");
     const name = fileSafe(sheet.name, "Sheet").replace(/\.xlsx$/i, "") || "Sheet";
@@ -898,6 +900,30 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       .header("Content-Disposition", downloadDisposition(`${name}.xlsx`))
       .header("Cache-Control", "no-store")
       .send(Buffer.from(sheetExcel(sheet.content)));
+  });
+
+  routes.post<{ Params: Params }>("/api/groups/:id/whiteboards", { bodyLimit: 9 * 1024 * 1024 }, async (request, reply) => {
+    const body = NewWhiteboardBody.parse(request.body);
+    manager.groupSpec(request.params.id);
+    return reply.code(201).send(manager.items.createWhiteboard(request.params.id, body.name, body.content ?? {}, null, body.parentId));
+  });
+  routes.get<{ Params: Params }>("/api/items/:id/whiteboard", async (request) => manager.items.readWhiteboard(request.params.id));
+  routes.put<{ Params: Params }>("/api/items/:id/whiteboard", { bodyLimit: 9 * 1024 * 1024 }, async (request) => {
+    const body = SnapshotUpdateBody.parse(request.body);
+    return "restore" in body
+      ? manager.items.restoreWhiteboard(request.params.id, body.restore, body.revision, null)
+      : manager.items.editWhiteboard(request.params.id, body.revision, body.changes, null);
+  });
+  routes.get<{ Params: Params }>("/api/items/:id/whiteboard/versions", async (request) => manager.items.whiteboardVersions(request.params.id));
+  routes.get<{ Params: Params }>("/api/items/:id/whiteboard/svg", async (request, reply) => {
+    const expected = SnapshotRevision.parse(Number(request.query.revision));
+    const whiteboard = manager.items.readWhiteboard(request.params.id);
+    if (whiteboard.revision !== expected) throw new CatervasError(409, "This whiteboard changed. Open it again before you download it.");
+    const name = fileSafe(whiteboard.name, "Whiteboard").replace(/\.svg$/i, "") || "Whiteboard";
+    return reply.type("image/svg+xml")
+      .header("Content-Disposition", downloadDisposition(`${name}.svg`))
+      .header("Cache-Control", "no-store")
+      .send(Buffer.from(whiteboardSvg(whiteboard.content)));
   });
 
   // A workspace's pages ("items"). The spreadsheets kept from before are not given: asked for, one is not found.
@@ -928,10 +954,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.patch<{ Params: Params }>("/api/items/:id", async (request) => {
     const body = ChangeItemBody.parse(request.body);
     const kind = manager.items.kindOf(request.params.id);
-    if (kind === "sheet") {
-      if (body.emoji !== undefined) throw new CatervasError(400, "A sheet has no emoji.");
+    if (kind === "sheet" || kind === "whiteboard") {
+      if (body.emoji !== undefined) throw new CatervasError(400, `A ${kind} has no emoji.`);
       if (body.parentId !== undefined) manager.items.move(request.params.id, body.parentId, undefined, body.before);
-      if (body.name !== undefined) manager.items.renameSheet(request.params.id, body.name);
+      if (body.name !== undefined) {
+        if (kind === "whiteboard") manager.items.renameWhiteboard(request.params.id, body.name);
+        else manager.items.renameSheet(request.params.id, body.name);
+      }
       if (body.pinned !== undefined) manager.items.setPinned(request.params.id, body.pinned);
       return manager.items.artifactSummary(request.params.id);
     }
@@ -1562,7 +1591,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   registerPhoneReading(routes, manager);
   // What the person saves in a page or spreadsheet is written down as theirs, as an agent's change keeps the agent's name. These routes save at once, before anything is waited for, which is all `asPerson` covers.
   for (const route of routes.routes) {
-    if (!route.path.startsWith("/api/items/") && !/^\/api\/groups\/:id\/(items|sheets)$/.test(route.path)) continue;
+    if (!route.path.startsWith("/api/items/") && !/^\/api\/groups\/:id\/(items|sheets|whiteboards)$/.test(route.path)) continue;
     if (route.method === "GET") continue;
     const handle = route.handle;
     route.handle = (request, reply) => manager.items.asPerson(OWNER, () => handle(request, reply));
