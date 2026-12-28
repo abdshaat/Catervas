@@ -20,7 +20,6 @@ import {
   Flag,
   BookOpen,
   UserRound,
-  Users,
   Activity as ActivityIcon,
   Share2,
   Palette,
@@ -39,7 +38,6 @@ import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
 import { PersonMark } from "./PersonMark";
 import { FirstStepsRow } from "./FirstUse";
-import { showsMembers } from "./people";
 import { useEndedMarks, useLooked } from "./notices";
 import { needsIn } from "./threadsLogic";
 import { endedElsewhere, endedWords } from "./noticesLogic";
@@ -117,7 +115,7 @@ export function sidebarPlaces(inWorkspace: boolean, keepsPages: boolean): Place[
 }
 
 /** The tabs of a workspace that are parts of Settings in the sidebar, not places of their own. */
-export const SETTINGS_TABS: WorkspaceTab[] = ["settings", "goal", "context", "activity", "members", "access"];
+export const SETTINGS_TABS: WorkspaceTab[] = ["settings", "goal", "context", "activity", "access"];
 
 /** Whether the screen is a part of Settings, so that the sidebar lists the parts of Settings. */
 export function inSettings(state: Pick<State, "page" | "workspaceTab">): boolean {
@@ -580,7 +578,7 @@ const THEMES: { id: ThemeChoice; label: string; icon: ReactNode }[] = [
 
 /** The person at the foot of the sidebar: their Catervas account or the offer of one, with a menu of the account, the theme and voice typing. */
 function PersonRow() {
-  const { me, account } = useCatervas();
+  const { account } = useCatervas();
   const theme = useThemeChoice();
   const opener = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
@@ -588,7 +586,7 @@ function PersonRow() {
     setAt(null);
     if (refocus) opener.current?.focus();
   };
-  const person = accountPerson(me, account, onThisComputer());
+  const person = accountPerson(account, onThisComputer());
   const opensTheMenuUp = { person: 206, account: 284, "sign-in": 286 }[person.state];
   return (
     <>
@@ -610,7 +608,7 @@ function PersonRow() {
             <UserRound size={13} />
           </span>
         ) : (
-          <PersonMark personId={person.state === "account" ? (account?.email ?? person.name) : (me?.personId ?? "you")} name={person.name} size={24} />
+          <PersonMark personId={person.state === "account" ? (account?.email ?? person.name) : "owner"} name={person.name} size={24} />
         )}
         <span className="min-w-0 flex-1 text-left">
           <span className="block truncate text-[13px] leading-tight font-medium">{person.name}</span>
@@ -868,7 +866,7 @@ const GLOBAL_PARTS: { id: GlobalSection; label: string; icon: ReactNode }[] = [
  */
 function SettingsNav({ space, onShown }: { space: string | null; onShown: () => void }) {
   const state = useCatervas();
-  const { groups, page, workspaceTab, globalSection, people, me } = state;
+  const { groups, page, workspaceTab, globalSection } = state;
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
   const onTab = (tab: WorkspaceTab) => page === "groups" && workspaceTab === tab;
   const tab = (id: WorkspaceTab) => () => {
@@ -880,7 +878,6 @@ function SettingsNav({ space, onShown }: { space: string | null; onShown: () => 
         { id: "settings", label: "General", icon: <SettingsIcon size={15} aria-hidden /> },
         { id: "goal", label: "Goal", icon: <Flag size={15} aria-hidden /> },
         { id: "context", label: "Context", icon: <BookOpen size={15} aria-hidden /> },
-        ...(showsMembers(people[group.id], me) ? [{ id: "members" as const, label: "Members", icon: <Users size={15} aria-hidden /> }] : []),
         { id: "access", label: "Shared access", icon: <Share2 size={15} aria-hidden /> },
         { id: "activity", label: "Activity", icon: <ActivityIcon size={15} aria-hidden /> },
       ]

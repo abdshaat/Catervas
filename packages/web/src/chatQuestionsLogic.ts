@@ -18,10 +18,9 @@ export function canSendAnswers(questions: readonly ChatQuestion[], drafts: reado
 
 /**
  * What an answered card says in place of its questions. The answers themselves are in the person's message under
- * it, so the card names only what was asked, and who answered in a workspace of several people.
+ * it, so the card names only what was asked.
  */
-export function answeredWords(questions: readonly ChatQuestion[], by?: string): string {
-  const who = by ? `${by} answered` : "Answered";
-  if (questions.length === 1) return `${who}: ${questions[0]!.question}`;
-  return `${who} ${questions.length} questions`;
+export function answeredWords(questions: readonly ChatQuestion[]): string {
+  if (questions.length === 1) return `Answered: ${questions[0]!.question}`;
+  return `Answered ${questions.length} questions`;
 }

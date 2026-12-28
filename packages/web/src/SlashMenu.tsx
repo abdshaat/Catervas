@@ -11,7 +11,6 @@ import {
   matchCommands,
   menuCommands,
   needsWords,
-  OWNERS_COMMANDS,
   readCommand,
   takesFiles,
   unknownCommand,
@@ -81,7 +80,7 @@ export interface SlashMenu {
 
 /** The "/" menu of a message box, with the commands that Catervas runs itself. The rules are in slashCommands.ts. */
 export function useSlashMenu({ agent, session, sessionId, items, place, on, text, setText, box, send }: SlashBox): SlashMenu {
-  const { sessions, people, me, harnesses } = useCatervas();
+  const { sessions, harnesses } = useCatervas();
   const id = useId();
   const key = `${agent.id} ${sessionId ?? ""} ${place}`;
   // Each holds for the words or the thread it was made for, so nothing has to be cleared when those change.
@@ -97,20 +96,16 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
   // A thread that still opens has no id at the service yet, so nothing can be changed in it.
   const opening = store.isLocal(sessionId);
   const choices = useMemo(() => threadChoices(agent, opening ? null : session), [agent, session, opening]);
-  // Only an Owner can change the agent, as the service says too.
-  const groupId = agent.group?.id;
-  const may = groupId === undefined || (me?.workspaces.find((each) => each.groupId === groupId)?.role ?? people[groupId]?.you.role) !== "member";
   const commands = useMemo(
     () =>
       menuCommands(listed, {
-        may,
         model: (choices.model?.choices.length ?? 0) > 0,
         effort: (choices.effort?.choices.length ?? 0) > 0,
         mode: place !== "embedded" && (choices.mode?.choices.length ?? 0) > 0,
         plan: place !== "embedded" && (choices.mode?.choices.some((choice) => choice.value === "plan") ?? false),
         thread: place === "chat",
       }).filter((command) => !(place === "embedded" && command.own === "resume")),
-    [listed, may, choices, place],
+    [listed, choices, place],
   );
 
   const threads = sessions[agent.id];
@@ -314,8 +309,6 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
     const read = on ? readCommand(message, commands) : null;
     // Codex reads "$name" anywhere in a message, so such a message goes as it was typed.
     if (read && !message.startsWith("$")) return run(read.command, read.words);
-    const name = on && !may && message.startsWith("/") ? message.slice(1).split(/\s/)[0]!.toLowerCase() : "";
-    if (OWNERS_COMMANDS.has(name)) return say({ kind: "words", text: `Only an Owner of this workspace can use /${name}.` });
     const unknown = on ? unknownCommand(message, commands, listed, agent.harness.id) : null;
     if (unknown !== null) return say({ kind: "unknown", name: unknown, message });
     say(null);

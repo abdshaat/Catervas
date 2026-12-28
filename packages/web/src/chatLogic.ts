@@ -1,4 +1,4 @@
-import { catervasOpening, isCommandText, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, personOpening, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
+import { catervasOpening, isCommandText, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
 import { changesIn, type FileChange } from "./fileChangesLogic";
 import { readNewJobMessage } from "./newJobChatLogic";
 
@@ -11,9 +11,7 @@ export type ChatItem =
       /** Set once the message has ended, when Catervas wrote it for the agent and the person did not type it. */
       automatic?: AutomaticMessage;
       fromCatervas?: CatervasOpening;
-      /** The person who wrote it, when Catervas knows: kept since several people could share a workspace. */
-      author?: { personId: string; name: string };
-      /** What Catervas added under a person's message for the agent, such as who the workspace's people are. */
+      /** What Catervas added under a person's message for the agent, such as what goes on in the workspace. */
       note?: string;
       /** The files the person attached, as Catervas noted them under the message. */
       files?: NotedAttachment[];
@@ -53,8 +51,6 @@ export type ChatItem =
       changes?: FileChange[];
       /** undefined while it waits; the chosen option id, or null if it was withdrawn. */
       choice?: string | null;
-      /** The person who answered it, when a person did. */
-      answeredBy?: { personId: string; name: string };
       /** The call that started the subagent that asks, when a subagent asks. */
       askedBy?: string;
     }
@@ -98,8 +94,6 @@ export type ChatItem =
       questions: ChatQuestion[];
       /** undefined while the card waits for its answers. */
       answers?: ChatAnswer[];
-      /** The person who answered, in a workspace of several people. */
-      answeredBy?: string;
       /** True once the person wrote in the chat after it without using the card, which then takes no answer. */
       passed?: boolean;
     };
@@ -154,7 +148,6 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
   // shown glued together as one.
   let newBubble = false;
   // The person who wrote the next message, as Catervas noted just before it was sent.
-  let nextAuthor: { personId: string; name: string } | null = null;
   // Files the agent gave during its reply. They are shown together under the reply, once it has been written,
   // and not in the middle of it where the call happened to be made.
   let given: Extract<ChatItem, { kind: "file" | "questions" | "asked-card" | "item" | "outside" }>[] = [];
@@ -194,12 +187,10 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (event.role === "user" && event.automatic) {
           items.push({ kind: "user", key: seq, text: event.text, automatic: event.automatic });
           newBubble = true;
-          nextAuthor = null;
           break;
         }
         if (event.role === "user" && event.steer) {
-          items.push({ kind: "user", key: seq, text: event.text, steered: true, ...(nextAuthor && { author: nextAuthor }) });
-          nextAuthor = null;
+          items.push({ kind: "user", key: seq, text: event.text, steered: true });
           // What the agent says next is a new bubble below it, not the end of the one above.
           newBubble = true;
           break;
@@ -208,21 +199,9 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           latest.text += event.text;
           if (latest.kind === "assistant" && event.replyModel) latest.replyModel = event.replyModel;
         }
-        else if (event.role === "user" && nextAuthor) {
-          items.push({ kind: "user", key: seq, text: event.text, author: nextAuthor });
-          nextAuthor = null;
-        } else items.push({ kind: event.role, key: seq, text: event.text, ...(event.replyModel && { replyModel: event.replyModel }) });
+        else items.push({ kind: event.role, key: seq, text: event.text, ...(event.replyModel && { replyModel: event.replyModel }) });
         newBubble = false;
         break;
-      case "message.author":
-        nextAuthor = { personId: event.personId, name: event.name };
-        newBubble = true;
-        break;
-      case "permission.answered": {
-        const answered = items.find((item) => item.kind === "permission" && item.id === event.id);
-        if (answered && answered.kind === "permission") answered.answeredBy = { personId: event.personId, name: event.name };
-        break;
-      }
       case "thought.delta":
         if (last && last.kind === "thought") last.text += event.text;
         else items.push({ kind: "thought", key: seq, text: event.text });
@@ -303,10 +282,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         break;
       case "question.answered": {
         const card = cards.get(event.id);
-        if (card) {
-          card.answers = event.answers;
-          if (event.name !== null) card.answeredBy = event.name;
-        }
+        if (card) card.answers = event.answers;
         break;
       }
       case "item.changed": {
@@ -417,11 +393,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
       if (workspace.note) fromCatervas.note = [fromCatervas.note, workspace.note].filter((each) => each !== "").join("\n\n");
       item.fromCatervas = fromCatervas;
     }
-    // The line naming the writer is for the agent; the chat shows the name beside the message instead.
-    const opening = personOpening(item.text);
-    if (opening) item.text = opening.body;
-    const added = [opening?.note ?? "", workspace.note ?? ""].filter((each) => each !== "").join("\n\n");
-    if (added !== "") item.note = added;
+    if (workspace.note) item.note = workspace.note;
     // New job's message shows the person's words, with the settings written for the agent folded under them.
     const newJob = fromCatervas ? null : readNewJobMessage(item.text);
     if (newJob) {

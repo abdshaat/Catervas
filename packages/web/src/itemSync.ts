@@ -16,9 +16,7 @@ export type SyncNotice =
   /** Someone else changed the item and the page now shows their version. */
   | { kind: "replaced"; by: string | null }
   /** Someone else changed the item while the owner had changes of their own that are not saved. */
-  | { kind: "conflict"; by: string | null }
-  /** The person copied their own text and the page now shows the newer version, for them to paste it into. */
-  | { kind: "copied"; by: string | null };
+  | { kind: "conflict"; by: string | null };
 
 /** The content the editor should be built from. A new `key` means: build it again from this. */
 export interface Shown {
@@ -153,22 +151,16 @@ export function useItemSync(itemId: string) {
     void flush();
   }, [flush]);
 
-  /** Throw away the owner's unsaved changes and show the newer version. `copied` says their text was copied first. */
-  const showTheirs = useCallback(
-    (copied = false) => {
-      const newest = latest.current;
-      latest.current = null;
-      pending.current = null;
-      refused.current = false;
-      setStatus("saved");
-      setNotice(copied ? { kind: "copied", by: newest?.updatedBy ?? null } : null);
-      if (newest) show(newest);
-    },
-    [show],
-  );
-
-  /** What the person typed and has not saved, as the editor gives it, or null when nothing is waiting. */
-  const mine = useCallback((): unknown => (pending.current ? pending.current() : null), []);
+  /** Throw away the owner's unsaved changes and show the newer version. */
+  const showTheirs = useCallback(() => {
+    const newest = latest.current;
+    latest.current = null;
+    pending.current = null;
+    refused.current = false;
+    setStatus("saved");
+    setNotice(null);
+    if (newest) show(newest);
+  }, [show]);
 
   useEffect(() => {
     let cancelled = false;
@@ -219,7 +211,6 @@ export function useItemSync(itemId: string) {
     changed,
     keepMine,
     showTheirs,
-    mine,
     dismiss: () => setNotice(null),
   };
 }

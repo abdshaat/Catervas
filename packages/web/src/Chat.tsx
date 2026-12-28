@@ -42,8 +42,6 @@ import { store, useCatervas } from "./store";
 import { canWrite } from "./agentState";
 import { clock, HOLD_MS, insertSpoken, isShortcut, keepToldWhereVoiceGoes, SHORTCUT, toldWhereVoiceGoes, WHERE_VOICE_GOES } from "./voice";
 import { Button, Cato, onSinglePress, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
-import { PersonMark } from "./PersonMark";
-import { answeredWords, firstReaderWords, isShared } from "./people";
 import { ConnectModel, useNeedsModel } from "./ConnectModel";
 
 /** How close to the top of the messages held the reader must come for earlier ones to be fetched. */
@@ -186,11 +184,7 @@ export function Chat({
     else if (sessionId && held?.more && !held.loading) void store.loadEarlier(agent.id, sessionId);
   };
 
-  // In a workspace of several people every message carries its author's name; with one person nothing changes.
-  const { people, me, messageAsked } = useCatervas();
-  const workspace = agent.group ? people[agent.group.id] : undefined;
-  const shared = isShared(workspace);
-  const youId = workspace?.you.personId ?? me?.personId ?? null;
+  const { messageAsked } = useCatervas();
   // An agent with no model shows "Connect <agent> to a model" in place of the message box. The panel stays while a key
   // is connected, through the agent's new start; "I signed in another way" closes it.
   const [, setClosed] = useState(0);
@@ -386,7 +380,7 @@ export function Chat({
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
               const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
-              const drawnItem = <Item key={item.key} item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} asker={asker} />;
+              const drawnItem = <Item key={item.key} item={item} agent={agent} sessionId={sessionId} asker={asker} />;
               // A message has a box of its own, which the message tree goes to. It changes nothing in the layout.
               if (item.kind !== "assistant" && (item.kind !== "user" || item.automatic)) return drawnItem;
               return (
@@ -465,13 +459,6 @@ export function Chat({
             onRefusal={setRefusal}
             onGiveBack={giveBack}
           />}
-          {shared && me && (
-            <p className="-mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 text-[12px] text-ink-3">
-              <PersonMark personId={me.personId} name={me.name} size={18} />
-              <span>Sending as {me.name}</span>
-              <span className="max-sm:hidden">· everyone in {agent.group!.name} sees this conversation</span>
-            </p>
-          )}
           {!embedded && agent.retired === undefined && !store.isLocal(sessionId) && <ConversationChoices agent={agent} session={session ?? null} />}
         </div>
       </section>
@@ -486,7 +473,7 @@ export function Chat({
             events={events}
             sessionId={sessionId}
             agentName={agent.name}
-            renderItem={(item) => <Item item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} />}
+            renderItem={(item) => <Item item={item} agent={agent} sessionId={sessionId} />}
             onOpen={openThread}
             onClose={closeThread}
           />
@@ -626,10 +613,6 @@ interface ItemProps {
   sessionId: string | null;
   /** For a permission a subagent asks: that subagent, so that the question names it. */
   asker?: Subagent | undefined;
-  /** Whether the agent's workspace has several people, so that each message shows who wrote it. */
-  shared?: boolean;
-  /** The id of the person reading, whose own messages stay on the right. */
-  youId?: string | null;
 }
 
 /** One item of the conversation. While a reply arrives, only the items that changed are drawn again. */
@@ -639,12 +622,10 @@ const Item = memo(
     sameItem(before.item, after.item) &&
     before.agent === after.agent &&
     before.sessionId === after.sessionId &&
-    before.asker === after.asker &&
-    before.shared === after.shared &&
-    before.youId === after.youId,
+    before.asker === after.asker,
 );
 
-function ItemRow({ item, agent, sessionId, shared = false, youId = null, asker }: ItemProps) {
+function ItemRow({ item, agent, sessionId, asker }: ItemProps) {
   switch (item.kind) {
     case "user":
       if (item.automatic) return <AutomaticNotice reason={item.automatic} groupId={agent.group?.id} />;
@@ -666,27 +647,6 @@ function ItemRow({ item, agent, sessionId, shared = false, youId = null, asker }
                 <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.fromCatervas.note}</p>
               </details>
             )}
-          </div>
-        );
-      }
-      // In a shared workspace a message says who wrote it: the reader's own stay on the right, others' sit on the
-      // left. A message with no author was written while the workspace had one person, and is shown as before.
-      if (shared && item.author) {
-        const own = item.author.personId === youId;
-        return (
-          <div className={`flex max-w-[85%] flex-col gap-1 ${own ? "ml-auto items-end" : "items-start"}`}>
-            <p className="flex items-center gap-1.5 text-[12px] font-medium text-ink-2">
-              <PersonMark personId={item.author.personId} name={item.author.name} size={20} />
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                {item.author.name}
-                {own && <span className="font-normal text-ink-3"> (you)</span>}
-              </span>
-            </p>
-            {item.text !== "" && (
-              <div className="rounded-lg bg-active px-3 py-2 whitespace-pre-wrap text-ink [overflow-wrap:anywhere]"><TypedWords text={item.text} /></div>
-            )}
-            <SentFiles files={item.files} />
-            {item.steered && <SteeredNote />}
           </div>
         );
       }
@@ -745,7 +705,7 @@ function ItemRow({ item, agent, sessionId, shared = false, youId = null, asker }
       return <Tool item={item} agent={agent} sessionId={sessionId} />;
     case "permission":
       if (item.review) return <MailHistory item={{ ...item, review: item.review }} agentName={agent.name} />;
-      return <Permission item={item} agent={agent} sessionId={sessionId} shared={shared} youId={youId} asker={asker} />;
+      return <Permission item={item} agent={agent} sessionId={sessionId} asker={asker} />;
     case "plan":
       return (
         <ol className="space-y-1 text-[13px]">
@@ -816,7 +776,7 @@ function ItemRow({ item, agent, sessionId, shared = false, youId = null, asker }
     case "notice":
       return <p className="text-[13px] text-ink-2">{item.text}</p>;
     case "questions":
-      return sessionId === null ? null : <ChatQuestions item={item} agent={agent} sessionId={sessionId} shared={shared} />;
+      return sessionId === null ? null : <ChatQuestions item={item} agent={agent} sessionId={sessionId} />;
     case "asked-card":
       // A question asked on a board card, from before threads. The board left Catervas, and the page "Board archive" keeps it.
       return <p className="text-[13px] text-ink-3">{agent.name} asked a question on a board card. The board left Catervas; the page "Board archive" keeps it.</p>;
@@ -900,15 +860,11 @@ function Permission({
   item,
   agent,
   sessionId,
-  shared = false,
-  youId = null,
   asker,
 }: {
   item: Extract<ChatItem, { kind: "permission" }>;
   agent: AgentView;
   sessionId: string | null;
-  shared?: boolean;
-  youId?: string | null;
   /** The subagent that asks, when one asks. */
   asker?: Subagent | undefined;
 }) {
@@ -938,25 +894,15 @@ function Permission({
       <p className="flex items-center gap-1.5 text-[13px] text-ink-2">
         {allowed ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}
         <span className="min-w-0 [overflow-wrap:anywhere]">
-          {item.choice === null ? "Request withdrawn" : answeredWords(allowed, shared ? item.answeredBy : undefined, youId)}:{" "}
+          {item.choice === null ? "Request withdrawn" : allowed ? "You allowed" : "You refused"}:{" "}
           <span className="font-mono text-[12px]">{item.tool}</span>
         </span>
       </p>
     );
   }
-  // In a shared workspace the request names the person it is put to first; anyone may still answer it.
   const waiting = agent.pendingPermissions.find((each) => each.id === item.id);
-  const askFirst = shared ? waiting?.askFirst : undefined;
   return (
     <div role="group" aria-label={`Question from ${agent.name}`} data-question={item.id} className="notice pop-in px-3.5 py-3">
-      {askFirst && agent.group && (
-        <p className="mb-2 flex items-start gap-2 text-[12px] font-medium text-wait-ink">
-          {askFirst.kind === "person" ? (
-            <PersonMark personId={askFirst.personId} name={askFirst.name} size={18} className="mt-px" />
-          ) : null}
-          <span className="min-w-0 flex-1">{firstReaderWords(askFirst, youId, agent.group.name)}</span>
-        </p>
-      )}
       <p className="text-[13px]">
         {asker ? (
           <>

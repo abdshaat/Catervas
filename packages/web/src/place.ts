@@ -61,7 +61,7 @@ export interface Whereabouts {
 }
 
 /** Every tab a workspace's page can have, as `WorkspaceTab` in `store.ts` lists them. */
-const WORKSPACE_TABS = ["overview", "goal", "jobs", "activity", "artifacts", "design-system", "context", "access", "members", "settings", "settled"];
+const WORKSPACE_TABS = ["overview", "goal", "jobs", "activity", "artifacts", "design-system", "context", "access", "settings", "settled"];
 
 const PAGES_ALONE = new Set(["home", "waiting", "library", "discord", "voice"]);
 

@@ -45,7 +45,7 @@ export type Act =
 
 /** `read` is null while the computer did not say its commands, or cannot. Then every message goes as it was typed. */
 export function phoneMenu({ read, program, session, threads }: { read: PhoneCommands | null; program: string; session: string | null; threads: readonly { sessionId: string; title: string | null; lastActiveAt: number }[] }): PhoneMenu {
-  const reach = { may: true, model: read?.model != null, effort: read?.effort != null, mode: false, plan: false, thread: session !== null };
+  const reach = { model: read?.model != null, effort: read?.effort != null, mode: false, plan: false, thread: session !== null };
   return {
     read,
     program,

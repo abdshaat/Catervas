@@ -44,9 +44,9 @@ export function hitsToList(hits: MessageHit[], titleOf: (hit: MessageHit) => str
   return hits.filter((hit) => hit.count > 1 || !(titleOf(hit) ?? "").toLowerCase().includes(wanted));
 }
 
-/** "You: …", with the name of the person where Catervas knows it, or of the agent. */
+/** "You: …", or the name of the agent. */
 export function hitLine(hit: MessageHit, agentName: string): string {
-  return `${hit.who === "agent" ? agentName : (hit.name ?? "You")}: ${hit.line}`;
+  return `${hit.who === "agent" ? agentName : "You"}: ${hit.line}`;
 }
 
 /** What the search of an agent's conversations found inside their messages, under the conversations found by title. */

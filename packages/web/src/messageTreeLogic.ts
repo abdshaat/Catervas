@@ -7,9 +7,9 @@ export function itemMessages(items: readonly ChatItem[]): ChatMessage[] {
   for (const item of items) {
     if (item.kind === "assistant") messages.push({ key: item.key, who: "agent", text: item.text });
     else if (item.kind === "user" && !item.automatic) {
-      const { key, fromCatervas, author, text, files } = item;
+      const { key, fromCatervas, text, files } = item;
       if (fromCatervas) messages.push({ key, who: "catervas", text: fromCatervas.body });
-      else messages.push({ key, who: "person", text: text || (files ?? []).map((file) => file.name).join(", "), ...(author && { name: author.name }) });
+      else messages.push({ key, who: "person", text: text || (files ?? []).map((file) => file.name).join(", ") });
     }
   }
   return messages;
