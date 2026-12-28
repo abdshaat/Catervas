@@ -18,7 +18,7 @@ import {
 } from "@catervas/core";
 import { readAgentText, removeAgentPlace, writeAgentFile } from "@catervas/core/agent-files";
 import { runnerBundlePath } from "@catervas/runner";
-import { keepTail, type AgentTerminal, type AgentUsage, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
+import { keepTail, pathFirst, type AgentTerminal, type AgentUsage, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
 
 /** Where things are inside an agent's container. The same for every agent. */
 const HOME = "/home/agent";
@@ -948,11 +948,4 @@ export class DockerRuntime implements RuntimeDriver {
       onExit: (listener) => void exits.push(listener),
     };
   }
-}
-
-/** The environment with these folders first on PATH, each only once. */
-function pathFirst(env: Record<string, string>, dirs: string[] | undefined): Record<string, string> {
-  if (!dirs || dirs.length === 0) return env;
-  const rest = (env.PATH ?? "").split(":").filter((dir) => dir !== "" && !dirs.includes(dir));
-  return { ...env, PATH: [...dirs, ...rest].join(":") };
 }

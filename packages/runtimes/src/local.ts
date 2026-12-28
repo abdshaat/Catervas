@@ -19,7 +19,7 @@ import { runnerEntryPath } from "@catervas/runner";
 import { readyPty } from "./pty.js";
 import { detectToolchains, type Toolchain } from "./toolchains.js";
 import { removeFolder } from "./remove-folder.js";
-import { keepTail, type AgentTerminal, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
+import { keepTail, pathFirst, type AgentTerminal, type RunOptions, type RunResult, type RuntimeDriver, type StartOptions, type TerminalOptions } from "./types.js";
 
 const SSH_MARKER = "# Written by Catervas. It is replaced whenever the agent starts.";
 
@@ -679,11 +679,4 @@ export class LocalRuntime implements RuntimeDriver {
     await this.stop(agent);
     await removeFolder(this.paths(agent).root);
   }
-}
-
-/** The environment with these folders first on PATH, each only once. */
-function pathFirst(env: Record<string, string>, dirs: string[] | undefined): Record<string, string> {
-  if (!dirs || dirs.length === 0) return env;
-  const rest = (env.PATH ?? "").split(":").filter((dir) => dir !== "" && !dirs.includes(dir));
-  return { ...env, PATH: [...dirs, ...rest].join(":") };
 }

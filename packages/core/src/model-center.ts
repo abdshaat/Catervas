@@ -1,8 +1,9 @@
 import type { ModelCapability } from "./model-provider.js";
 /**
- * The Model center of a workspace (owner, 12 December 2026): the keys and subscriptions its agents think with, any
- * number of each kind, and the order in which agents use them. The first in the order is the main one; every one
- * after it is a fallback, used when those before it reach their limit, unless the workspace says to stop instead.
+ * The Model center of an agent: the keys and subscriptions it thinks with, any number of each kind, and the order in
+ * which it uses them (owner, 12 December 2026; each agent has its own since 20 December 2026). The first in the order
+ * is the main one. Every one after it is a fallback, used when those before it reach their limit, unless the person
+ * chose that the agent stops instead.
  *
  * Catervas provides no model: each key and subscription is the person's own, paid to its maker.
  */
