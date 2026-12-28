@@ -1,4 +1,4 @@
-import type { PhoneAgent, PhoneArtifact, PhoneGroup } from "@catervas/remote";
+import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneWhiteboard } from "@catervas/remote";
 import { needsYou, waitingOf, type PhoneThread } from "./phoneWords";
 
 /** The pure choices of the sidebar and the first screen: which workspace, which agent and which threads. */
@@ -108,12 +108,15 @@ export function artifactTree(artifacts: readonly PhoneArtifact[], words = ""): {
 }
 
 /** Follow either end of a connection, one press at a time, including return paths. */
-export function phoneConnections(board:import("@catervas/remote").PhoneWhiteboard,at?:string){
-  const names=new Map(board.parts.map(n=>[n.id,n.label]));
-  const label=at?names.get(at):undefined;
-  const links=board.arrows.filter(e=>!label||e.from===at||e.to===at).map(e=>({
-    id:e.id,name:[names.get(e.from),e.label,names.get(e.to)].filter(Boolean).join(" → "),
-    next:e.to===at?e.from:e.to
-  }));
-  return {label,links};
+export function phoneConnections(board: PhoneWhiteboard, at?: string) {
+  const names = new Map(board.parts.map((n) => [n.id, n.label]));
+  const label = at ? names.get(at) : undefined;
+  const links = board.arrows
+    .filter((e) => !label || e.from === at || e.to === at)
+    .map((e) => ({
+      id: e.id,
+      name: [names.get(e.from), e.label, names.get(e.to)].filter(Boolean).join(" → "),
+      next: e.to === at ? e.from : e.to,
+    }));
+  return { label, links };
 }

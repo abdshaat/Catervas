@@ -299,7 +299,7 @@ export function Artifact({ id }: { id: string }) {
             !shows && <Spinner />
           )}
           {board && <Diagram board={board} />}
-        {page && (
+          {page && (
             <article className="d-article">
               {page.emoji && <span className="d-emoji">{page.emoji}</span>}
               <h2>{page.name}</h2>

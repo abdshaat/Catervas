@@ -133,8 +133,8 @@ export interface PhoneWhiteboard {
   id: string;
   name: string;
   picture: string;
-  parts: { id:string; label:string }[];
-  arrows: { id:string; from:string; to:string; label:string }[];
+  parts: { id: string; label: string }[];
+  arrows: { id: string; from: string; to: string; label: string }[];
 }
 
 /** What reading one artifact gives. */
