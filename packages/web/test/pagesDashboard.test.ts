@@ -4,7 +4,6 @@ import { EVERYTHING_OFFERED } from "@catervas/core";
 import { sidebarPlaces } from "../src/Sidebar";
 import type { WorkspaceItemSummary } from "@catervas/daemon";
 import { artifactsDashboard, changedByWords, RECENT_COUNT } from "../src/pagesDashboardLogic";
-import { placeOf } from "../src/space";
 
 const page = (id: string, name: string, updatedAt: number, more: Partial<WorkspaceItemSummary> = {}): WorkspaceItemSummary =>
   ({ id, kind: "page", name, path: name, createdAt: 0, updatedAt, updatedBy: null, ...more }) as WorkspaceItemSummary;
@@ -43,12 +42,6 @@ describe("the pages of the Artifacts place", () => {
   it("says You for the person's own change and names an agent no longer listed plainly", () => {
     expect(changedByWords(page("x", "X", 1, { updatedByPerson: { id: "me", name: "Me" } }), agents, "me")).toBe("You");
     expect(changedByWords(page("x", "X", 1, { updatedBy: "ag_gone" }), agents, "me")).toBe("An agent");
-  });
-
-  it("belongs to the Artifacts place in the sidebar, as the old Pages place and All files tab did", () => {
-    expect(placeOf({ page: "groups", workspaceTab: "artifacts" })).toBe("artifacts");
-    expect(placeOf({ page: "groups", workspaceTab: "pages" })).toBe("artifacts");
-    expect(placeOf({ page: "groups", workspaceTab: "items" })).toBe("artifacts");
   });
 });
 

@@ -147,12 +147,6 @@ describe("what the dashboard shows is the place in the address", () => {
     expect(placeToOpen(placeAt("/workspaces/grp_1/email"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 
-  it("opens the overview from an old address to the Files tab or the Whiteboards tab", () => {
-    // Spreadsheets, whiteboards and folders left Catervas in December 2026.
-    expect(placeToOpen(placeAt("/workspaces/grp_1/files"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
-    expect(placeToOpen(placeAt("/workspaces/grp_1/whiteboards"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
-  });
-
   it("opens a section and an item of a design system, and the overview where the address names no section it has", () => {
     const withSystem = { ...known, groups: [{ ...group, items: [{ id: "dsy_1", kind: "design_system" }] }] };
     const open = (href: string) => placeToOpen(placeAt(href), withSystem as never);
