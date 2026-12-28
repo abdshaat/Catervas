@@ -85,7 +85,7 @@ export function NeedsComputer({ children }: { children: ReactNode }) {
 }
 
 /** A place of the sidebar: its bar, and what it holds in one column. */
-export function Place({ title, below, actions, children }: { title: string; below?: string | undefined; actions?: ReactNode; children: ReactNode }) {
+export function Place({ title, below, children }: { title: string; below?: string | undefined; children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const link = usePart(phone, (state) => state.link);
   return (
@@ -101,9 +101,7 @@ export function Place({ title, below, actions, children }: { title: string; belo
             </Words>
           ) : undefined
         }
-      >
-        {actions}
-      </Bar>
+      />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 16, paddingBottom: insets.bottom + 28 }}>
         <Problem />
         {children}
