@@ -33,7 +33,7 @@ import {
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import type { HostOffers } from "@catervas/core";
-import type { AgentView, HarnessView, SessionView } from "@catervas/daemon";
+import type { AgentView, SessionView } from "@catervas/daemon";
 import { AgentContextMenu, AgentMenuButton, anchorBelow, newChatWith, FloatingMenu, MENU_ITEM, MenuItem, MenuSeparator, useContextMenu } from "./Menu";
 import { ArtifactsSymbol, HomeSymbol, LibrarySymbol, ScheduleSymbol, SettledSymbol, WaitingSymbol } from "./placeSymbols";
 import { COMMAND_KEY, NewAgent, WorkspaceMark } from "./Rail";
@@ -328,7 +328,7 @@ function MainNav({
           </div>
         )}
       </div>
-      <Foot space={space} harnesses={harnesses} onShown={onShown} />
+      <Foot space={space} onShown={onShown} />
     </>
   );
 }
@@ -544,7 +544,7 @@ function lastActive(session: SessionView): number {
 }
 
 /** Catervas Skills, Settings and the person, at the foot of the sidebar. */
-function Foot({ space, onShown }: { space: string | null; harnesses: HarnessView[]; onShown: () => void }) {
+function Foot({ space, onShown }: { space: string | null; onShown: () => void }) {
   const { offers, page, groups } = useCatervas();
   const group = space !== null && space !== LOOSE_SPACE ? groups.find((each) => each.id === space) : undefined;
   return (

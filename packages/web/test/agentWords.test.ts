@@ -31,12 +31,11 @@ describe("what a job needs in order to wake", () => {
 });
 
 describe("what only an Owner may do, for a Member", () => {
-  it("tells a Member that only an Owner changes the goal and the board's settings", () => {
+  it("tells a Member that only an Owner changes the goal", () => {
     expect(ownerOnly("goal", "member")).toBe("Only an Owner of this workspace can change the goal.");
-    expect(ownerOnly("board", "member")).toBe("Only an Owner of this workspace can change the board's settings.");
     expect(ownerOnly("goal", "owner")).toBeNull();
-    expect(ownerOnly("board", undefined)).toBeNull();
-    expect(ownerOnly("board", null)).toBeNull();
+    expect(ownerOnly("goal", undefined)).toBeNull();
+    expect(ownerOnly("goal", null)).toBeNull();
   });
 });
 
