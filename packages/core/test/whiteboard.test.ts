@@ -250,3 +250,24 @@ it("shows the full identity provider type on an ordinary part", () => {
   const [node] = changeWhiteboard({ nodes: [{ id: "a", type: "identity", label: "Sign-in" }] }).nodes;
   expect(boardLines(node!).subtitle).toBe("Identity provider");
 });
+
+it("keeps Unicode labels printable and rejects incomplete characters before export", () => {
+  const good = changeWhiteboard({ nodes: [{ id: "a", label: "📷 Gallery" }] });
+  expect(whiteboardSvg(good)).toContain("📷 Gallery");
+  expect(() => changeWhiteboard({ nodes: [{ id: "a", label: "Broken \ud83d" }] })).toThrow();
+  expect(() => changeWhiteboard({ edges: [{ id: "e", from: "a", to: "a", label: "\udc00" }] }, good)).toThrow();
+});
+
+it("wraps long automatic flows without overlaps or a change to manual positions", () => {
+  const chain = Array.from({ length: 500 }, (_, i) => ({ id: "n" + i }));
+  const flow = chain.slice(1).map((n, i) => ({ id: "link" + i, from: chain[i]!.id, to: n.id }));
+  const b = changeWhiteboard({ nodes: chain, edges: flow });
+  const xs = b.nodes.map((n) => n.x),
+    ys = b.nodes.map((n) => n.y);
+  expect(new Set(b.nodes.map((n) => n.x + "," + n.y)).size).toBe(500);
+  expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(8000);
+  expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(8000);
+  const placed = changeWhiteboard({ nodes: [{ id: "n1", x: -400, y: 108 }] }, b);
+  expect(placed.nodes[1]).toMatchObject({ x: -400, y: 108 });
+  expect(placed.nodes[2]).toEqual(b.nodes[2]);
+});

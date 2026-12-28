@@ -4,7 +4,7 @@ import {
   Archive,
   ArrowDownUp,
   Bell,
-  Blocks,
+  Braces,
   Bot,
   Box,
   Boxes,
@@ -19,14 +19,17 @@ import {
   DatabaseBackup,
   Diamond,
   FileJson,
+  Flag,
   Files,
   Fingerprint,
   Folder,
   Frame,
+  Gauge,
   Globe,
   HardDrive,
   KeyRound,
   Layers,
+  LayoutDashboard,
   ListFilter,
   ListOrdered,
   Lock,
@@ -41,12 +44,12 @@ import {
   Search,
   Server,
   Shield,
+  SlidersHorizontal,
   Smartphone,
   Square,
   SquareFunction,
   StickyNote,
   Table,
-  Timer,
   Type,
   User,
   Waypoints,
@@ -71,22 +74,27 @@ const icons: Record<string, LucideIcon> = {
   proxy: ArrowDownUp,
   "load-balancer": Workflow,
   gateway: Waypoints,
-  "rate-limiter": Timer,
+  "rate-limiter": Gauge,
   identity: Fingerprint,
   secrets: KeyRound,
   router: Router,
   vpn: Lock,
   socket: Cable,
   network: Network,
+  nat: Router,
+  discovery: Search,
+  mesh: Waypoints,
   server: Server,
   service: Server,
-  api: Blocks,
+  api: Braces,
   function: SquareFunction,
   container: Container,
   vm: Cpu,
   cluster: Boxes,
   schedule: CalendarClock,
   worker: Box,
+  batch: Boxes,
+  processor: Workflow,
   cloud: Cloud,
   database: Database,
   sql: Table,
@@ -96,6 +104,9 @@ const icons: Record<string, LucideIcon> = {
   vector: Layers,
   "time-series": Activity,
   replica: DatabaseBackup,
+  shard: Layers,
+  "event-store": ListOrdered,
+  "data-pipeline": Workflow,
   cache: MemoryStick,
   search: Search,
   storage: Folder,
@@ -118,6 +129,9 @@ const icons: Record<string, LucideIcon> = {
   alert: Bell,
   pipeline: Workflow,
   registry: Boxes,
+  configuration: SlidersHorizontal,
+  flag: Flag,
+  dashboard: LayoutDashboard,
   model: Cpu,
   agent: Bot,
   embedding: Layers,
@@ -130,16 +144,50 @@ const icons: Record<string, LucideIcon> = {
   decision: Diamond,
 };
 const aliases: Record<string, string> = {
+  user: "person actor customer",
+  browser: "client website web app",
+  mobile: "client phone tablet ios android",
+  desktop: "client pc computer",
+  device: "iot sensor",
+  dns: "domain name system",
+  cdn: "content delivery network edge",
+  firewall: "waf security",
+  "load-balancer": "lb balancer load balancing",
+  "rate-limiter": "throttling quota",
+  secrets: "vault key management kms",
+  nat: "network address translation",
+  discovery: "service registry consul",
+  mesh: "sidecar",
+  socket: "ws realtime",
+  server: "web host",
   service: "microservice backend app",
   api: "rest graphql",
   gateway: "ingress",
   database: "db postgres mysql database",
+  sql: "relational rdbms sqlite",
+  "key-value": "dynamodb kv",
+  "time-series": "timeseries tsdb",
+  "event-store": "event sourcing",
+  "data-pipeline": "etl elt transform",
+  shard: "partition sharding",
+  replica: "read only mirror secondary",
+  "dead-letter": "dlq failed messages",
+  topic: "pub/sub pubsub publisher subscriber",
+  bus: "events eventbridge",
+  processor: "flink stream processing",
+  batch: "mapreduce",
+  worker: "async consumer background job",
   document: "mongodb nosql",
   cache: "redis memcached",
   queue: "sqs rabbitmq kafka fifo",
   storage: "s3 bucket blob",
   function: "lambda serverless",
-  container: "docker",
+  container: "docker pod",
+  configuration: "config settings",
+  flag: "toggle rollout",
+  dashboard: "grafana",
+  tracing: "trace telemetry",
+  logs: "logging",
   cluster: "kubernetes k8s",
   schedule: "cron",
   identity: "auth oauth login",
@@ -149,7 +197,7 @@ const aliases: Record<string, string> = {
   embedding: "rag",
   custom: "other",
   pipeline: "ci cd",
-  metrics: "monitoring",
+  metrics: "monitoring prometheus",
   search: "elasticsearch",
   notification: "push sms",
   decision: "diamond condition",
@@ -186,25 +234,34 @@ export function libraryGroups(query: string, recent: string[]) {
   }
   return groups;
 }
-export function Library({ add, close, recent }: { add: (type: string) => void; close: () => void; recent: string[] }) {
+export function Library({ add, close, recent }: { add: (type: string, name?: string) => void; close: () => void; recent: string[] }) {
   const [query, setQuery] = useState("");
   const groups = libraryGroups(query, recent);
   const first = groups.find(([, items]) => items.length)?.[1][0];
+  const custom = () => add("custom", query.trim());
   return (
     <section
       aria-label="Component library"
       className="wb-library wb-panel"
       onKeyDown={(e) => {
         if (e.key === "Escape") close();
-        if (e.key === "Enter" && first && e.target instanceof HTMLInputElement) {
+        if (e.key === "Enter" && !e.nativeEvent.isComposing && e.target instanceof HTMLInputElement) {
           e.preventDefault();
-          add(first);
+          if (first) add(first);
+          else custom();
         }
       }}
     >
       <div className="wb-search">
         <Search size={16} />
-        <input placeholder="Find a component" aria-label="Find a component" autoFocus value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input
+          maxLength={500}
+          placeholder="Find a component"
+          aria-label="Find a component"
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
         <Action icon={X} name="Close library" onClick={close} />
       </div>
       <div className="wb-catalog">
@@ -235,9 +292,10 @@ export function Library({ add, close, recent }: { add: (type: string) => void; c
             ),
         )}
         {!first && (
-          <p>
-            No match. <button onClick={() => add("custom")}>Add a custom part</button>
-          </p>
+          <button type="button" onClick={custom}>
+            <Square size={17} aria-hidden strokeWidth={1.7} />
+            <span className="truncate">Add “{query.trim()}”</span>
+          </button>
         )}
       </div>
     </section>

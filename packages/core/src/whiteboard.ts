@@ -24,6 +24,9 @@ export const whiteboardLibrary = {
     vpn: "VPN",
     socket: "WebSocket",
     network: "Network",
+    nat: "NAT gateway",
+    discovery: "Service discovery",
+    mesh: "Service mesh",
   },
   Compute: {
     server: "Server",
@@ -35,6 +38,8 @@ export const whiteboardLibrary = {
     cluster: "Cluster",
     schedule: "Scheduled task",
     worker: "Worker",
+    batch: "Batch job",
+    processor: "Stream processor",
     cloud: "Cloud",
   },
   Data: {
@@ -46,6 +51,9 @@ export const whiteboardLibrary = {
     vector: "Vector database",
     "time-series": "Time-series database",
     replica: "Replica",
+    shard: "Shard",
+    "event-store": "Event store",
+    "data-pipeline": "Data pipeline",
     cache: "Cache",
     search: "Search index",
     storage: "Object storage",
@@ -65,7 +73,17 @@ export const whiteboardLibrary = {
     notification: "Notification",
     email: "Email",
   },
-  Operations: { logs: "Logs", metrics: "Metrics", tracing: "Tracing", alert: "Alert", pipeline: "Build pipeline", registry: "Registry" },
+  Operations: {
+    logs: "Logs",
+    metrics: "Metrics",
+    tracing: "Tracing",
+    alert: "Alert",
+    pipeline: "Build pipeline",
+    registry: "Registry",
+    configuration: "Configuration",
+    flag: "Feature flag",
+    dashboard: "Dashboard",
+  },
   AI: { model: "Model", agent: "Agent", embedding: "Embedding service" },
   Drawing: { frame: "Frame", note: "Note", text: "Text", custom: "Custom", rectangle: "Rectangle", ellipse: "Ellipse", decision: "Decision" },
 };
@@ -77,7 +95,7 @@ const dimension = z.number().max(20000);
 const label = z
   .string()
   .max(500)
-  .regex(/^[^\u0000-\u0008\u000B-\u001F\uFFFE\uFFFF]*$/);
+  .regex(/^[^\u0000-\u0008\u000B-\u001F\uD800-\uDFFF\uFFFE\uFFFF]*$/u);
 const node = z.strictObject({
   id,
   type: z.string().refine((key) => Object.hasOwn(whiteboardTypes, key)),
@@ -150,27 +168,34 @@ export function changeWhiteboard(input: unknown, previous: Whiteboard = { nodes:
   }
   // A replacement endpoint in this batch keeps the arrow and its annotations.
   for (const e of arrows.values()) if (!touched.has(e.id) && (!parts.has(e.from) || !parts.has(e.to))) arrows.delete(e.id);
+  // Keep long automatic chains near their predecessors. Turn at the end of each row.
+  // An explicit placement starts a new chain and never moves an earlier component.
+  const columns = Math.max(8, Math.ceil(Math.sqrt(nodes.length)));
+  const step = new Map<string, number>();
+  const predecessors = new Map<string, string>();
+  for (const e of edges) if (e.to && e.from && !predecessors.has(e.to)) predecessors.set(e.to, e.from);
   for (const n of nodes) {
     const existing = parts.get(n.id);
     const type = n.type ?? existing?.type ?? "custom";
     const size = boardSize(type);
-    const source = edges.find((e) => e.to === n.id)?.from;
+    const source = predecessors.get(n.id);
     const before = source ? parts.get(source) : undefined;
-    const position =
-      existing ??
-      (n.x != null && n.y != null
-        ? n
-        : place(
-            [...parts.values()],
-            n.width ?? size.width,
-            n.height ?? size.height,
-            {
-              x: n.x ?? (before ? before.x + before.width + 120 : (parts.size % 4) * 288),
-              y: n.y ?? before?.y ?? Math.floor(parts.size / 4) * 180,
-            },
-            n.y != null,
-          ));
-    parts.set(n.id, { type, label: whiteboardTypes[type]!, ...size, x: position.x!, y: position.y!, ...existing, ...n });
+    const index = !existing && n.x == null && n.y == null && before ? (step.get(before.id) ?? 0) + 1 : 0;
+    step.set(n.id, index);
+    const turn = index > 0 && index % columns === 0;
+    const left = Math.floor(index / columns) % 2 === 1;
+    let x = (parts.size % 4) * 288;
+    let y = Math.floor(parts.size / 4) * 180;
+    if (before) {
+      x = before.x;
+      y = before.y;
+      if (turn) y += before.height + 88;
+      else x += left ? -(n.width ?? size.width) - 120 : before.width + 120;
+    }
+    if (!existing && (n.x == null || n.y == null)) {
+      ({ x, y } = place([...parts.values()], n.width ?? size.width, n.height ?? size.height, { x: n.x ?? x, y: n.y ?? y }, n.y != null));
+    }
+    parts.set(n.id, { type, label: whiteboardTypes[type]!, ...size, x, y, ...existing, ...n });
   }
   for (const e of edges) {
     const full = { label: "", bend: null, ...arrows.get(e.id), ...e };

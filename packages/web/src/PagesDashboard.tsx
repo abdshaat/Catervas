@@ -512,6 +512,7 @@ function BoardPreview({ id, version }: { id: string; version?: number }) {
   useEffect(() => {
     const abort = new AbortController();
     let src = "";
+    setUrl("");
     void ownFetch(`/api/items/${id}/whiteboard/svg?revision=${version}`, { signal: abort.signal })
       .then(async (response) => {
         if (!response.ok) return;

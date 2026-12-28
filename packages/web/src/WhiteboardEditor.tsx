@@ -247,7 +247,7 @@ export function WhiteboardEditor({ groupId, id, version }: { groupId: string; id
       setError((e as Error).message);
     }
   }
-  function add(type: string, pos?: Point, customSize?: { width: number; height: number }) {
+  function add(type: string, { at: pos, size: customSize, name }: { at?: Point; size?: { width: number; height: number }; name?: string } = {}) {
     if (!Object.hasOwn(whiteboardTypes, type) || readOnly) return;
     const root = stage.current!,
       size = customSize ?? boardSize(type),
@@ -267,7 +267,7 @@ export function WhiteboardEditor({ groupId, id, version }: { groupId: string; id
       x = Math.round(x / 8) * 8;
       y = Math.round(y / 8) * 8;
     }
-    const label = whiteboardTypes[type]!;
+    const label = name || whiteboardTypes[type]!;
     if (!update({ nodes: [{ id: key, type, label, x, y, ...size }] })) return;
     if (
       !pos &&
@@ -527,7 +527,7 @@ export function WhiteboardEditor({ groupId, id, version }: { groupId: string; id
     }
     const bounds = area(d.start, d.last);
     if (d.mode === "text") {
-      add("text", d.start);
+      add("text", { at: d.start });
       return;
     }
     if (d.mode === "arrow") {
@@ -538,7 +538,7 @@ export function WhiteboardEditor({ groupId, id, version }: { groupId: string; id
         setTool("connect");
       }
     } else if (d.mode === "ink" && d.moved) update({ strokes: [{ id: uid(), points: d.points }] });
-    else if (d.mode === "frame") add("frame", bounds, bounds.width >= 100 && bounds.height >= 48 ? bounds : undefined);
+    else if (d.mode === "frame") add("frame", { at: bounds, size: bounds.width >= 100 && bounds.height >= 48 ? bounds : undefined });
     else if (d.mode === "box")
       pick([
         ...new Set([
@@ -706,7 +706,7 @@ export function WhiteboardEditor({ groupId, id, version }: { groupId: string; id
         if (!Object.hasOwn(whiteboardTypes, type)) return;
         const p = atWorld(view, pointOf(e, e.currentTarget)),
           s = boardSize(type);
-        add(type, { x: p.x - s.width / 2, y: p.y - s.height / 2 });
+        add(type, { at: { x: p.x - s.width / 2, y: p.y - s.height / 2 } });
       }}
     >
       <svg
@@ -872,7 +872,7 @@ export function WhiteboardEditor({ groupId, id, version }: { groupId: string; id
           </Action>
         </div>
       </div>
-      {panel === "parts" && <Library add={add} close={close} recent={recent} />}
+      {panel === "parts" && <Library add={(type, name) => add(type, { name })} close={close} recent={recent} />}
       {panel === "find" && (
         <div className="wb-panel wb-find">
           <div className="wb-search">

@@ -3,6 +3,10 @@ import { artifactsDashboard } from "../src/pagesDashboardLogic";
 import { itemHits, matchesQuery } from "../src/itemSearch";
 import { cannotMoveInto } from "../src/pageTree";
 import { itemLabel } from "../src/workspaceItems";
+import { changeWhiteboard, whiteboardRoutes } from "@catervas/core";
+import { enclosed, translateBoard, duplicateParts, changesBetween, zoomAt, partNames, duringMove } from "../src/whiteboardActions";
+import { phoneConnections } from "../src/phonePlaces";
+import { libraryGroups } from "../src/WhiteboardParts";
 
 it("finds a pinned whiteboard and prevents a move into its child", () => {
   const board = { id: "w", name: "Uploads", kind: "whiteboard" as const, createdAt: 1, updatedAt: 1, updatedBy: null };
@@ -14,9 +18,6 @@ it("finds a pinned whiteboard and prevents a move into its child", () => {
   expect(cannotMoveInto(items, "w").has("p")).toBe(true);
   expect(itemHits("Catervas", items).some((hit) => matchesQuery(hit, "whiteboard uploads"))).toBe(true);
 });
-
-import { changeWhiteboard, whiteboardRoutes } from "@catervas/core";
-import { enclosed, translateBoard, duplicateParts, changesBetween, zoomAt, partNames, duringMove } from "../src/whiteboardActions";
 
 it("moves a frame, enclosed pen lines and only the bends between members", () => {
   const b = changeWhiteboard({
@@ -80,8 +81,6 @@ it("distinguishes two stores by region, then by number inside the same region", 
   expect(names.get("c")).toBe("Images · West 2");
 });
 
-import { phoneConnections } from "../src/phonePlaces";
-
 it("lets a reader on a paired phone retrace an incoming arrow and follow a cycle", () => {
   const board = {
     id: "one",
@@ -118,14 +117,20 @@ it("redraws the live connections during a large drag and keeps unrelated paths s
   expect(whiteboardRoutes(draft)).toEqual(preview);
 });
 
-import { libraryGroups } from "../src/WhiteboardParts";
-
 it("places the exact component name before an alias or group name", () => {
   for (const [query, key] of [
     ["API", "api"],
     ["Network", "network"],
     ["SQL database", "sql"],
     ["redis", "cache"],
+    ["dlq", "dead-letter"],
+    ["ETL", "data-pipeline"],
+    ["NAT gateway", "nat"],
+    ["service discovery", "discovery"],
+    ["Feature flag", "flag"],
+    ["Pub/Sub", "topic"],
+    ["RDBMS", "sql"],
+    ["timeseries", "time-series"],
   ]) {
     expect(libraryGroups(query!, []).flatMap(([, items]) => items)[0]).toBe(key);
   }

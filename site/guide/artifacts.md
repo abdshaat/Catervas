@@ -64,6 +64,8 @@ A whiteboard lets you plan a system before you build it. You and the agents in t
 
 You can also start from **Web app** or **Image uploads** on an empty whiteboard. Each part and arrow in an example works like one that you draw.
 
+If no component matches your search, press Enter to use the name for a custom part.
+
 Double-click a part or an arrow to change its text. You can also select it and press Enter. To connect two parts in one move, drag from a dot on the first part to the second part. The arrows follow the parts when you move them.
 
 Choose **Frame** and drag around a group to name a region. Move the frame to move everything inside it. To select several parts, hold Shift and click them, or hold Shift and drag a box. You can align, duplicate or delete the selection. To sketch an idea, choose **Pen**. For an explanation, add a **Note** or use **Text**.
