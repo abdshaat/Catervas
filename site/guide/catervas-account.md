@@ -46,23 +46,40 @@ The dashboard shows your main computer by name. A change to a file affects the c
 
 ## Use the dashboard in a browser
 
-The dashboard has the same layout as the [phone app](/guide/phone), so it works well on a phone. It opens on a new thread. Choose the agent under the message box, then write your message.
+The dashboard has the same layout as the [phone app](/guide/phone), so it works well on a phone. The first screen shows what waits for you, what works now and your latest threads. To start a thread, choose the agent in the message box, then write your message.
 
 To see everything else, press the two lines at the top, or move your finger from left to right on the page. On a wide screen, the sidebar always shows. In the sidebar you find:
 
+- **Search.** Find a thread by its title or by words in its messages.
 - **Your workspaces.** Press the name at the top to change the workspace. A pink dot means that something waits for you.
 - **Waiting on you.** Answer an approval or a question here, or open its thread.
 - **Settled.** These threads are complete.
 - **Artifacts.** Read the documents and sheets of the workspace. To change one, use the main computer or ask an agent.
 - **Schedule.** Switch a job on or off, or run it now.
-- **Your agents and their latest threads.** Press an agent to see all of its threads, or to start or stop it.
+- **Your agents and their latest threads.** A blue dot means that a thread has something new. Press an agent to see all of its threads, or to start or stop it.
 - **Your main computer**, at the bottom. It opens **Devices and account**. There you can name the computer, remove a browser, choose light or dark, open your passkey and sign out.
 
-In a thread you see the steps of the agent and can stop a reply. If an approval waits, **Allow** and **Reject** are for this one time. The answers below them hold for later too.
+### Add files, and choose the model
 
-To add files, choose a model, make a workspace or change the settings, use Catervas on the main computer.
+- **Files.** Press **+** in the message box. You can take a photo, choose photos or choose files. A message takes the same kinds of files as on your computer, up to 20 MB for each file. The browser makes a large photo smaller first. A file of 20 MB needs about four minutes, because the relay limits what a device sends in a minute.
+- **Model and effort.** Press the name of the model in the message box. Your choice holds for this thread only. Before the first message, it holds for the new thread.
+- **Commands.** Type `/` in the message box. The list shows the commands of Catervas and of the agent's program.
 
-If a place says **Update Catervas first**, your main computer has an older version. Update it there.
+### Read a thread
+
+- Press a step to read what went into it and what came out.
+- If an agent changed files, press **Changed** to read each changed line.
+- Press a file that the agent gave you to open it. **Save** keeps it on your device.
+- Press the two squares under a reply to copy the reply.
+- Press the three dots, then **About this thread**. You see what you asked for, its pull requests, and what the agent made.
+
+If the agent works, you can still send a message, with files too. The agent reads it at its next pause. The square button stops the reply.
+
+If an approval waits, it shows the command or the changed lines. **Allow** and **Reject** are for this one time. The answers below them hold for later too.
+
+To make a workspace, change the settings, or change what an agent does without a question, use Catervas on the main computer.
+
+If a place says **Update Catervas first**, or if you do not see the model in the message box, your main computer has an older version. Update it there.
 
 Warning: Keep your account and your email safe. A person who signs in to your account can control your agents, and your agents can run commands on your main computer.
 

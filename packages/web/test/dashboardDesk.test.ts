@@ -1,6 +1,6 @@
 import { RemoteError, type LinkState, type LiveMessage } from "@catervas/remote";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chatKey, Desk, forgetChoices } from "../src/dashboard/desk";
+import { chatKey, Desk, forgetChoices, isNews } from "../src/dashboard/desk";
 
 type Call = { method: string; path: string; body?: unknown; once?: string };
 const GROUP = { id: "grp_1", name: "Catervas", colour: "teal" };
@@ -22,7 +22,7 @@ function storage(): Storage {
 }
 
 /** A main computer that answers as the test says, and notes each call. */
-function computer(answers: Record<string, (call: Call) => unknown> = {}, receipts = storage(), choices = storage()) {
+function computer(answers: Record<string, (call: Call) => unknown> = {}, receipts = storage(), choices = storage(), can: string[] | undefined = undefined) {
   const calls: Call[] = [];
   const followed: string[] = [];
   let state!: (state: LinkState) => void;
@@ -34,6 +34,7 @@ function computer(answers: Record<string, (call: Call) => unknown> = {}, receipt
     "GET /api/agents/ag_1/sessions/ses_1/history": () => ({ events: [said(1, "user", "Hello")], more: false }),
   };
   const link = {
+    hello: { can },
     call: async (method: string, path: string, body?: unknown, once?: string) => {
       const call: Call = { method, path, ...(body !== undefined && { body }), ...(once !== undefined && { once }) };
       calls.push(call);
@@ -295,6 +296,75 @@ describe("what a browser does on the main computer", () => {
     expect(await desk.send("ag_1", "ses_1", "Hello")).toBe(false);
     expect(posts()).toEqual([]);
     expect(desk.get().problem).toContain("Home PC is not connected now.");
+  });
+});
+
+describe("what a browser does with files, models and news", () => {
+  const PROMPT = "POST /api/agents/ag_1/sessions/ses_1/prompt";
+  const commands = (model: string, effort: string, efforts = ["low", "high"]) => ({
+    listed: [],
+    model: { value: model, choices: ["small", "large"].map((value) => ({ value, name: value })) },
+    effort: { value: effort, choices: efforts.map((value) => ({ value, name: value })) },
+  });
+  const all = ["files", "choices", "steps", "about", "search"];
+
+  it("sends the files of the message box with the words, by their ids, and empties the box", async () => {
+    const uploads: Call[] = [];
+    const { desk, online, posts } = computer({ [PROMPT]: () => ({ ok: true }) }, storage(), storage(), all);
+    const answer = (call: Call) => (uploads.push(call), { id: call.path.split("/").at(-1) });
+    desk.start();
+    online();
+    await settled();
+    const { link } = desk as unknown as { link: { call: (method: string, path: string, body?: unknown, once?: string) => Promise<unknown> } };
+    const usual = link.call;
+    link.call = async (method, path, body, once) => (method === "PUT" ? answer({ method, path, body }) : usual(method, path, body, once));
+    desk.files.add("box", "ag_1", [new File(["day,hours"], "hours.csv")]);
+    await vi.waitFor(() => expect(desk.get().files.box?.[0]?.state).toBe("ready"));
+    expect(await desk.send("ag_1", "ses_1", "Use these", false, "box")).toBe(true);
+    const id = uploads[0]!.path.split("/").at(-1);
+    expect(posts().at(-1)!.body).toEqual({ text: "Use these", uploads: [id] });
+    expect(desk.get().files.box ?? []).toEqual([]);
+  });
+
+  it("offers nothing that an older Catervas cannot do, and asks it for nothing", async () => {
+    const { desk, online, calls } = computer();
+    desk.start();
+    online();
+    await settled();
+    expect(desk.get().can).toEqual([]);
+    expect(await desk.readCommands("ag_1", "ses_1")).toBeNull();
+    expect(calls.filter((call) => call.path.endsWith("/commands"))).toEqual([]);
+  });
+
+  it("gives a new thread the model first, and the effort only when that model has it", async () => {
+    const chosen: unknown[] = [];
+    const { desk, online } = computer(
+      {
+        "GET /api/agents/ag_1/sessions/ses_1/commands": () => commands("small", "low"),
+        "PUT /api/agents/ag_1/sessions/ses_1/choice": (call) => (chosen.push(call.body), commands("large", "low", ["low"])),
+      },
+      storage(),
+      storage(),
+      all,
+    );
+    desk.start();
+    online();
+    await settled();
+    await desk.chooseOption("ag_1", null, "effort", "high");
+    await desk.chooseOption("ag_1", null, "model", "large");
+    expect(chosen).toEqual([]);
+    expect(await desk.applyWanted("ag_1", "ses_1")).toBe(true);
+    expect(chosen).toEqual([{ what: "model", value: "large" }]);
+    expect(desk.get().wanted.ag_1).toBeUndefined();
+  });
+
+  it("calls a thread new only when it changed after the first visit and after the person saw it", () => {
+    const thread = { ...THREAD, lastActiveAt: 50 } as never;
+    expect(isNews(thread, {})).toBe(false);
+    expect(isNews(thread, { since: 60 })).toBe(false);
+    expect(isNews(thread, { since: 40 })).toBe(true);
+    expect(isNews(thread, { since: 40, ses_1: 50 })).toBe(false);
+    expect(isNews({ ...THREAD, lastActiveAt: 50, state: { ...THREAD.state, reason: "working" } } as never, { since: 40 })).toBe(false);
   });
 });
 
