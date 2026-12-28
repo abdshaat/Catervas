@@ -18,7 +18,6 @@ import {
   Role,
   personName,
   sheetExcel,
-  EVERYTHING_OFFERED,
   type StoredEvent,
 } from "@catervas/core";
 import type { Toolchain } from "@catervas/runtimes";
@@ -832,9 +831,33 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     reply.code(201).send(await manager.createWorkspace(CreateGroupInput.parse(request.body), personOf(request).id)),
   );
 
+  // What this Catervas offers: everything. Only the dashboard of an older release asks it. Such a dashboard possibly
+  // stays open during an update, and it shows only what this answer names.
+  const offers = {
+    agents: true,
+    shelf: true,
+    ecosystems: true,
+    github: true,
+    discord: true,
+    voice: true,
+    jobs: true,
+    codeJobs: true,
+    loops: true,
+    monthSpending: true,
+    activity: true,
+    exports: true,
+    handover: true,
+    designSystem: true,
+    firstUse: true,
+    settings: true,
+    live: true,
+    modelCenter: true,
+    workspaceStarter: true,
+    ownApps: true,
+    updates: true,
+  };
+  routes.get("/api/host", async () => offers);
   // The person making the call, and their role in each workspace they are in.
-  // What this Catervas offers, which the dashboard reads before anything else and shows only that.
-  routes.get("/api/host", async () => EVERYTHING_OFFERED);
   routes.get("/api/me", async (request) => {
     const person = manager.people.person(personOf(request).id);
     return {
