@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { BoardSide } from "./board.js";
 import {
   CardWake,
   EVERY_MINUTES,
@@ -15,53 +14,16 @@ import {
 } from "./workflow.js";
 
 /**
- * A job described in words and lists rather than drawn: what an agent gives
- * Catervas when the person asks it, in a chat, to set up a job. Catervas turns it into a
- * workflow on a whiteboard, laying the steps out itself, and turns a workflow
- * back into this form so that an agent can read and change it.
+ * A job described in words and lists: what an agent gives Catervas when the person asks it, in a chat, to set up a
+ * job. Catervas turns it into a workflow, and turns a workflow back into this form so that an agent can read and
+ * change it.
  */
-
-/** How big a new step of each kind is on the board. */
-export const STEP_SIZE: Record<StepKind, { width: number; height: number }> = {
-  wake: { width: 200, height: 52 },
-  task: { width: 220, height: 72 },
-  check: { width: 220, height: 96 },
-  ask: { width: 220, height: 72 },
-  end: { width: 160, height: 48 },
-  note: { width: 200, height: 90 },
-  code: { width: 220, height: 72 },
-  health: { width: 220, height: 72 },
-};
-
-/** The space between a workflow's frame and its steps, and below its title bar. */
-export const FRAME_PAD = { side: 40, top: 64, bottom: 40 } as const;
-
-/** Anything with a place and a size on the board. */
-export type Box = { x: number; y: number; width: number; height: number };
 
 /**
- * The sides an arrow should leave from and arrive at, so that it takes the
- * short way between two things: side by side, it joins their facing sides;
- * one above the other, their top and bottom.
+ * The place and size that every saved job and step has. Jobs were once drawn on a whiteboard. Nothing reads these
+ * numbers any more, but an older Catervas, to which an update can go back, refuses a job without them.
  */
-export function facingSides(from: Box, to: Box): { fromSide: BoardSide; toSide: BoardSide } {
-  const dx = to.x + to.width / 2 - (from.x + from.width / 2);
-  const dy = to.y + to.height / 2 - (from.y + from.height / 2);
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    return dx >= 0 ? { fromSide: "right", toSide: "left" } : { fromSide: "left", toSide: "right" };
-  }
-  return dy >= 0 ? { fromSide: "bottom", toSide: "top" } : { fromSide: "top", toSide: "bottom" };
-}
-
-/**
- * The sides a workflow arrow joins. An arrow that points back up to a step
- * above it, as a Repeat or an Ask for changes arrow does, leaves and arrives on
- * the left, so that it goes round the column of steps instead of through it.
- */
-export function linkSides(from: Box, to: Box): { fromSide: BoardSide; toSide: BoardSide } {
-  if (to.y + to.height <= from.y) return { fromSide: "left", toSide: "left" };
-  return facingSides(from, to);
-}
+const NO_PLACE = { x: 0, y: 0, width: 200, height: 72 } as const;
 
 const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -164,14 +126,14 @@ export const END_KEY = "end";
  * Catervas and leads to the first step listed. A Task with no "next" goes on to the
  * step listed after it, or to an End when it is the last. Pointing at "end",
  * when no step has that key, points at an End that Catervas adds. Throws an Error
- * with a sentence for the agent when the description cannot be drawn at all;
- * whether the drawing is ready to run is for `checkWorkflow` to say.
+ * with a sentence for the agent when the description makes no workflow at all;
+ * whether the workflow is ready to run is for `checkWorkflow` to say.
  *
- * `newId` makes an id for each step and arrow; the frame keeps `frame`'s id and place.
+ * `newId` makes an id for each step and arrow; `own` is the job's own id and the agent that runs it.
  */
 export function buildWorkflow(
   input: JobInput,
-  frame: { id: string; x: number; y: number; runnerId: string | null; needs?: string[] },
+  own: { id: string; runnerId: string | null },
   newId: (prefix: "s" | "l") => string,
 ): Workflow {
   const listed = input.steps;
@@ -185,9 +147,7 @@ export function buildWorkflow(
   const make = (kind: StepKind, title: string, instructions = "", allowChanges = false, timeoutMinutes?: number): WorkflowStep => ({
     id: newId("s"),
     kind,
-    x: 0,
-    y: 0,
-    ...STEP_SIZE[kind],
+    ...NO_PLACE,
     title,
     instructions,
     allowChanges: kind === "ask" && allowChanges,
@@ -250,124 +210,14 @@ export function buildWorkflow(
     }
   });
 
-  const laid = layout(steps, links);
-  return Workflow.parse({
-    id: frame.id,
-    name: input.name,
-    x: frame.x,
-    y: frame.y,
-    width: laid.width,
-    height: laid.height,
-    runnerId: frame.runnerId,
-    needs: frame.needs ?? [],
-    steps: laid.steps,
-    links: laid.links,
-  });
-}
-
-/**
- * Place the steps of a workflow in rows, top to bottom in the order a run
- * goes through them. Each step goes one row below the lowest step that leads
- * to it. A Check's or an Ask a person's second way out starts a column to the
- * right, so the two paths stand side by side, as they do when drawn by hand.
- * Notes go in a row of their own at the bottom.
- */
-function layout(steps: WorkflowStep[], links: WorkflowLink[]): { steps: WorkflowStep[]; links: WorkflowLink[]; width: number; height: number } {
-  const forward = links.filter((link) => !link.repeat && link.exit !== "changes");
-  const byId = new Map(steps.map((step) => [step.id, step]));
-  const row = new Map<string, number>();
-  const column = new Map<string, number>();
-  const wake = steps[0]!;
-  row.set(wake.id, 0);
-  column.set(wake.id, 0);
-  // Push each step below everything that leads to it. A drawing with a circle
-  // in it would push for ever, so stop after as many rounds as there are steps;
-  // the check will then refuse the circle.
-  for (let round = 0; round < steps.length; round++) {
-    let moved = false;
-    for (const link of forward) {
-      const from = row.get(link.from);
-      if (from === undefined) continue;
-      if ((row.get(link.to) ?? -1) < from + 1) {
-        row.set(link.to, from + 1);
-        moved = true;
-      }
-    }
-    if (!moved) break;
-  }
-  // Columns follow the order of the ways out, in the order the run reaches the steps.
-  const queue = [wake.id];
-  const visited = new Set(queue);
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    const from = byId.get(id)!;
-    const exits = exitsOf(from);
-    for (const link of forward.filter((each) => each.from === id)) {
-      if (!column.has(link.to)) column.set(link.to, column.get(id)! + Math.max(0, exits.indexOf(link.exit)));
-      if (!visited.has(link.to)) {
-        visited.add(link.to);
-        queue.push(link.to);
-      }
-    }
-  }
-  const lastRow = Math.max(0, ...row.values());
-  const notes = steps.filter((step) => step.kind === "note");
-  let noteColumn = 0;
-  for (const step of steps) {
-    if (step.kind === "note") {
-      row.set(step.id, lastRow + 1);
-      column.set(step.id, noteColumn++);
-    } else if (!row.has(step.id)) {
-      // Not reached from Wake up: put it below the rest, where the check will point it out.
-      row.set(step.id, lastRow + 1 + (notes.length > 0 ? 1 : 0));
-      column.set(step.id, 0);
-    }
-  }
-  // Two steps in the same row and column: move the later one right.
-  const taken = new Set<string>();
-  for (const step of steps) {
-    let col = column.get(step.id) ?? 0;
-    while (taken.has(`${row.get(step.id)}/${col}`)) col++;
-    column.set(step.id, col);
-    taken.add(`${row.get(step.id)}/${col}`);
-  }
-
-  const columnWidth = 220;
-  const gap = 40;
-  const rows = Math.max(...row.values()) + 1;
-  const rowTop: number[] = [];
-  let top = FRAME_PAD.top;
-  for (let index = 0; index < rows; index++) {
-    rowTop.push(top);
-    const tallest = Math.max(0, ...steps.filter((step) => row.get(step.id) === index).map((step) => step.height));
-    if (tallest > 0) top += tallest + gap;
-  }
-  const placed = steps.map((step) => ({
-    ...step,
-    x: FRAME_PAD.side + column.get(step.id)! * (columnWidth + gap) + (columnWidth - step.width) / 2,
-    y: rowTop[row.get(step.id)!]!,
-  }));
-  const at = new Map(placed.map((step) => [step.id, step]));
-  const sided = links.map((link) => {
-    const from = at.get(link.from)!;
-    const to = at.get(link.to)!;
-    // An arrow to a step in a column further right and further down leaves
-    // from the side, so it does not run down over the steps below its own.
-    if (column.get(link.to)! > column.get(link.from)! && to.y > from.y + from.height) {
-      return { ...link, fromSide: "right" as const, toSide: "top" as const };
-    }
-    return { ...link, ...linkSides(from, to) };
-  });
-  const width = Math.max(520, ...placed.map((step) => step.x + step.width + FRAME_PAD.side));
-  const height = Math.max(380, ...placed.map((step) => step.y + step.height + FRAME_PAD.bottom));
-  return { steps: placed, links: sided, width, height };
+  return Workflow.parse({ id: own.id, name: input.name, ...NO_PLACE, runnerId: own.runnerId, steps, links });
 }
 
 /**
  * A workflow in the form an agent reads and writes: the same form
- * `buildWorkflow` takes, with each step's key being its id on the board. The
+ * `buildWorkflow` takes, with each step's key being its id. The
  * first step listed is the one Wake up leads to, so that giving the result
- * back unchanged draws the same job.
+ * back unchanged makes the same job.
  */
 export function describeWorkflow(workflow: Workflow): JobInput {
   const wake = workflow.steps.find((step) => step.kind === "wake");

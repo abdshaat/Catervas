@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { excelDate, excelParts, EXCEL_CELL_LIMIT } from "./excel.js";
 import { zipFiles } from "./zip.js";
-import { TABLE_LIMITS, type Table } from "./table.js";
+
+export const SHEET_LIMITS = { columns: 100, rows: 50_000, options: 200, name: 120 } as const;
 
 const id = z
   .string()
@@ -11,26 +12,26 @@ const text = z
   .string()
   .max(EXCEL_CELL_LIMIT)
   .regex(/^[^\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]*$/u);
-const label = text.trim().min(1).max(TABLE_LIMITS.name);
+const label = text.trim().min(1).max(SHEET_LIMITS.name);
 const column = z.strictObject({
   id,
   name: label,
   type: z.enum(["text", "number", "date", "choice", "checkbox"]),
-  options: z.array(label).min(1).max(TABLE_LIMITS.choices).optional(),
+  options: z.array(label).min(1).max(SHEET_LIMITS.options).optional(),
   width: z.number().int().min(60).max(1200).optional(),
 });
 const cell = z.union([text, z.number(), z.boolean(), z.null()]);
 const row = z.strictObject({ id, cells: z.record(id, cell) });
 const patch = z.strictObject({
-  columns: z.array(column).max(TABLE_LIMITS.fields).optional(),
-  rows: z.array(row).max(TABLE_LIMITS.records).optional(),
+  columns: z.array(column).max(SHEET_LIMITS.columns).optional(),
+  rows: z.array(row).max(SHEET_LIMITS.rows).optional(),
   range: z.string().max(15).optional(),
-  values: z.array(z.array(cell).max(TABLE_LIMITS.fields)).max(TABLE_LIMITS.records).optional(),
+  values: z.array(z.array(cell).max(SHEET_LIMITS.columns)).max(SHEET_LIMITS.rows).optional(),
   clear: z.literal(true).optional(),
-  rowOrder: z.array(id).max(TABLE_LIMITS.records).optional(),
-  columnOrder: z.array(id).max(TABLE_LIMITS.fields).optional(),
-  removeColumns: z.array(id).max(TABLE_LIMITS.fields).optional(),
-  removeRows: z.array(id).max(TABLE_LIMITS.records).optional(),
+  rowOrder: z.array(id).max(SHEET_LIMITS.rows).optional(),
+  columnOrder: z.array(id).max(SHEET_LIMITS.columns).optional(),
+  removeColumns: z.array(id).max(SHEET_LIMITS.columns).optional(),
+  removeRows: z.array(id).max(SHEET_LIMITS.rows).optional(),
 });
 export type SheetColumn = z.infer<typeof column>;
 export type SheetChanges = z.infer<typeof patch>;
@@ -86,7 +87,7 @@ function address(cell: string) {
   if (!match) throw new Error("Use a cell address such as B2.");
   const c = [...match[1]!].reduce((n, letter) => n * 26 + letter.charCodeAt(0) - 64, 0);
   const r = Number(match[2]);
-  if (c > TABLE_LIMITS.fields || r > TABLE_LIMITS.records) throw new Error("The range exceeds the sheet limits.");
+  if (c > SHEET_LIMITS.columns || r > SHEET_LIMITS.rows) throw new Error("The range exceeds the sheet limits.");
   return { r, c };
 }
 
@@ -168,7 +169,7 @@ export function changeSheet(data: SheetData, input: unknown): SheetData {
     }
     records.set(edit.id, { id: edit.id, cells });
   }
-  if (fields.size > TABLE_LIMITS.fields || records.size > TABLE_LIMITS.records) throw new Error("A sheet can hold 100 columns and 50,000 rows.");
+  if (fields.size > SHEET_LIMITS.columns || records.size > SHEET_LIMITS.rows) throw new Error("A sheet can hold 100 columns and 50,000 rows.");
   // A changed column can invalidate existing cells. A row-only patch only needs its own rows checked.
   for (const record of columns.length ? records.values() : rows.map((edit) => records.get(edit.id)!)) {
     for (const [key, value] of Object.entries(record.cells)) {
@@ -190,17 +191,7 @@ export function makeSheet(input: unknown): SheetData {
   return changeSheet({ columns: [], rows: [] }, input);
 }
 
-/** Use the existing workbook writer. Choice values already hold the displayed labels. */
+/** The sheet as an Excel file. */
 export function sheetExcel(data: SheetData): Uint8Array {
-  const table: Table = {
-    id: "sheet",
-    name: "Sheet",
-    fields: data.columns.map((c) => ({ ...c, type: c.type === "choice" ? "text" : c.type })),
-    records: data.rows.map((r) => ({
-      id: r.id,
-      cells: Object.fromEntries(Object.entries(r.cells).filter((pair): pair is [string, string | number | boolean] => pair[1] !== null)),
-    })),
-    view: { sorts: [], filters: [], hidden: [], widths: Object.fromEntries(data.columns.map((c) => [c.id, c.width ?? 180])) },
-  };
-  return zipFiles(excelParts({ kind: "tables", tables: [table] }));
+  return zipFiles(excelParts(data));
 }

@@ -432,7 +432,7 @@ export class JobBook {
       return made;
     })();
     const runnerId = this.chooseRunner(owner, input.runner === undefined ? (options.defaultRunner ?? null) : input.runner);
-    const workflow = this.ready(owner, input, { id, x: 0, y: 0, runnerId });
+    const workflow = this.ready(owner, input, { id, runnerId });
     const effort = this.chooseEffort("agentId" in owner ? owner.agentId : runnerId, input.effort, DEFAULT_JOB_EFFORT);
     const extras = this.chooseExtras("agentId" in owner ? owner.agentId : runnerId, input, NO_JOB_EXTRAS);
     const ownerId = this.ownerIdOf(owner);
@@ -459,8 +459,7 @@ export class JobBook {
     }
     const jobOwner = this.ownerOf(job);
     const runnerId = this.chooseRunner(jobOwner, input.runner === undefined ? job.workflow.runnerId : input.runner);
-    const { x, y, needs } = job.workflow;
-    const workflow = this.ready(jobOwner, input, { id: job.id, x, y, runnerId, needs }, options.unready === true);
+    const workflow = this.ready(jobOwner, input, { id: job.id, runnerId }, options.unready === true);
     const effort = this.chooseEffort(job.agentId ?? runnerId, input.effort, job.effort);
     const extras = this.chooseExtras(job.agentId ?? runnerId, input, job.extras);
     const moved = job.groupId !== null && runnerId !== job.workflow.runnerId;
@@ -521,7 +520,7 @@ export class JobBook {
   delete(jobId: string, owner?: JobOwner): void {
     const job = this.job(jobId, owner);
     this.refuseKept(job);
-    this.store.deleteJob(job.id, this.now());
+    this.store.deleteJob(job.id);
     this.host.forgetKeys?.(job.id);
     this.runner.refresh();
   }
@@ -662,7 +661,7 @@ export class JobBook {
   }
 
   /** Build the job's steps, and refuse it with what to fix, by the save's own step keys, when it is not ready to run. */
-  private ready(owner: JobOwner, input: JobInput, frame: Parameters<typeof buildWorkflow>[1], unready = false): Workflow {
+  private ready(owner: JobOwner, input: JobInput, own: Parameters<typeof buildWorkflow>[1], unready = false): Workflow {
     if (input.pullRequestComment) {
       if (!this.host.pullRequestRepositories) {
         throw new CatervasError(400, "A job that wakes when someone comments on a pull request works only in Catervas on your own computer for now.");
@@ -686,7 +685,7 @@ export class JobBook {
     }
     let workflow: Workflow;
     try {
-      workflow = buildWorkflow(input, frame, idMaker([frame.id]));
+      workflow = buildWorkflow(input, own, idMaker([own.id]));
     } catch (error) {
       if (error instanceof ZodError) throw new CatervasError(400, `The job could not be read. ${error.issues[0]?.message ?? ""}`);
       if (error instanceof Error) throw new CatervasError(400, error.message);

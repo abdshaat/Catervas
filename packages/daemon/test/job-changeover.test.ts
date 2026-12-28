@@ -29,7 +29,7 @@ const workflow = buildWorkflow(
       { key: "fix", kind: "task", title: "Fix", instructions: "Fix them." },
     ],
   },
-  { id: "wf_daily", x: 40, y: 60, runnerId: "ag_runner" },
+  { id: "wf_daily", runnerId: "ag_runner" },
   (prefix) => `${prefix}_${++counter}`,
 );
 
@@ -40,8 +40,11 @@ function oldDatabase(): string {
   const file = path.join(home, "catervas.db");
   const store = new Store(file);
   store.saveGroup({ id: "grp_ops", ownerId: "local", name: "Ops", connectors: [], skills: [], github: null } as never);
-  store.createBoard("brd_ops", "grp_ops", "local", "Operations");
   const db = (store as unknown as { db: Database.Database }).db;
+  db.prepare(
+    `INSERT INTO boards (id, owner_id, group_id, agent_id, doc, version, updated_at, name, created_at)
+     VALUES ('brd_ops', 'local', 'grp_ops', NULL, '{"items":[],"arrows":[]}', 0, 1000, 'Operations', 1000)`,
+  ).run();
   db.prepare(`INSERT INTO workflows (board_id, id, owner_id, position, spec, updated_at) VALUES (?, ?, ?, ?, ?, ?)`).run(
     "brd_ops",
     "wf_daily",
@@ -78,7 +81,6 @@ describe("jobs kept on whiteboards, when Catervas starts", () => {
     expect(job!.workflow.steps.find((step) => step.kind === "wake")?.schedule).toEqual({ days: [1, 2, 3, 4, 5], time: "10:00" });
     expect(job!.workflow.steps.map((step) => step.id)).toEqual(workflow.steps.map((step) => step.id));
     // The workflow became a job first, so its whiteboard could go with no job lost.
-    expect(job!.drawing).toBeNull();
     expect((store as unknown as { db: Database.Database }).db.prepare(`SELECT COUNT(*) AS n FROM boards`).get()).toEqual({ n: 0 });
     expect(store.runsOfJob("wf_daily", 10).map((run) => run.id)).toEqual(["run_1"]);
     store.close();

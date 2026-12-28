@@ -55,10 +55,11 @@ Packages bundled in the installable package
 The installable package carries THIRD_PARTY_NOTICES.md, which gives the
 licence of every package bundled into it.
 
-Whiteboard logos
+Technology logos
 ----------------
-The technology logos on whiteboards, in packages/web/public/logos, are made
-by scripts/whiteboard-logos.mjs from two collections. Each logo is a
+The technology logos listed in packages/core/src/logos.ts, in
+packages/web/public/logos, are made by scripts/tech-logos.mjs from two
+collections. Each logo is a
 trademark of its maker and is shown only to name that maker's technology;
 showing it does not mean the maker supports Catervas.
 

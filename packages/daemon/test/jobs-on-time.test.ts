@@ -34,7 +34,7 @@ function workflow(id: string, when: When): Workflow {
       schedule: { days: when.days ?? EVERY_DAY, time: when.time ?? "00:00", ...(when.everyMinutes && { everyMinutes: when.everyMinutes }) },
       steps: [{ key: "a", kind: "code", title: "Check", instructions: "true" }],
     } as never,
-    { id, x: 0, y: 0, runnerId: null },
+    { id, runnerId: null },
     (prefix: string) => `${prefix}_${++made}`,
   );
 }
@@ -101,7 +101,7 @@ function scheduler(start: number, options: { everyThirtySecondsOnly?: boolean; a
       runner.refresh();
     },
     remove: (id: string) => {
-      store.deleteJob(id, clock.at);
+      store.deleteJob(id);
       runner.refresh();
     },
     /** Every run, oldest first: when it was due, how it ended, and how long after its due time it was made. */

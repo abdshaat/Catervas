@@ -151,13 +151,10 @@ describe("the dashboard and data from an earlier version", () => {
     expect((await client.call<WorkspaceItem>("PATCH", `/api/items/${page.id}`, { name: "Plan 2" })).name).toBe("Plan 2");
   });
 
-  it("lets a person edit, switch off and delete a job from an old board", async () => {
-    store().createBoard("brd_jobs", group.id, ownerOf(group.id), "Jobs");
+  it("lets a person edit, switch off and delete a job", async () => {
     const steps = [{ key: "check", kind: "task", instructions: "Read the new orders." }];
-    const made = await client.call<JobDetail>("POST", `/api/groups/${group.id}/jobs`, { name: "Drawn check", schedule: { days: "weekdays", time: "09:00" }, steps, runner: agent.id });
-    // Drawn on a whiteboard, as an earlier Catervas could.
-    store().drawJob(made.id, { kind: "board", id: "brd_jobs" }, store().getJob(made.id)!.workflow, Date.now());
-    const saved = await client.call<JobDetail>("PUT", `/api/jobs/${made.id}`, { name: "Drawn check", schedule: { days: "weekdays", time: "10:00" }, steps, runner: agent.id });
+    const made = await client.call<JobDetail>("POST", `/api/groups/${group.id}/jobs`, { name: "Order check", schedule: { days: "weekdays", time: "09:00" }, steps, runner: agent.id });
+    const saved = await client.call<JobDetail>("PUT", `/api/jobs/${made.id}`, { name: "Order check", schedule: { days: "weekdays", time: "10:00" }, steps, runner: agent.id });
     expect(saved.scheduleWords).toBe("on weekdays at 10:00");
     expect((await client.call<JobDetail>("PUT", `/api/jobs/${made.id}/switch`, { on: false })).on).toBe(false);
     expect(await client.call("GET", `/api/jobs/${made.id}/runs`)).toEqual([]);
@@ -180,23 +177,20 @@ describe("jobs in an agent file", () => {
   const names = async (agentId: string) =>
     (await client.call<JobSummary[]>("GET", `/api/agents/${agentId}/jobs`)).map((job) => [job.name, job.on]).sort();
 
-  it("preserves both kinds of jobs on export, duplication and import", async () => {
+  it("preserves an agent's jobs on export, duplication and import", async () => {
     const loner = await client.createAgent({ name: "loner-file", start: false });
-    const drawn = await client.call<JobDetail>("POST", `/api/agents/${loner.id}/jobs`, { name: "Drawn", schedule: { days: "weekdays", time: "09:00" }, steps, effort: "medium" });
-    await client.call<JobDetail>("POST", `/api/agents/${loner.id}/jobs`, { name: "Undrawn", schedule: { days: "weekdays", time: "10:00" }, steps });
-    // The first job drawn on the agent's own whiteboard, with a note beside it, as an earlier Catervas kept it.
-    store().drawJob(drawn.id, { kind: "agent", id: loner.id }, store().getJob(drawn.id)!.workflow, Date.now());
-    expect(store().getBoard({ kind: "agent", id: loner.id })).not.toBeNull();
+    await client.call<JobDetail>("POST", `/api/agents/${loner.id}/jobs`, { name: "Morning", schedule: { days: "weekdays", time: "09:00" }, steps, effort: "medium" });
+    await client.call<JobDetail>("POST", `/api/agents/${loner.id}/jobs`, { name: "Evening", schedule: { days: "weekdays", time: "10:00" }, steps });
 
     const file = await client.call<AgentExport>("GET", `/api/agents/${loner.id}/export`);
-    expect(file.jobs?.map((each) => each.workflow.name).sort()).toEqual(["Drawn", "Undrawn"]);
-    expect(file.jobs?.find((each) => each.workflow.name === "Drawn")?.effort).toBe("medium");
+    expect(file.jobs?.map((each) => each.workflow.name).sort()).toEqual(["Evening", "Morning"]);
+    expect(file.jobs?.find((each) => each.workflow.name === "Morning")?.effort).toBe("medium");
 
     // A duplicate and an agent made from the file get both jobs, switched off.
     const copy = await client.call<AgentView>("POST", `/api/agents/${loner.id}/duplicate`);
-    expect(await names(copy.id)).toEqual([["Drawn", false], ["Undrawn", false]]);
+    expect(await names(copy.id)).toEqual([["Evening", false], ["Morning", false]]);
     const made = await client.call<AgentView>("POST", "/api/agents/import", file);
-    expect(await names(made.id)).toEqual([["Drawn", false], ["Undrawn", false]]);
+    expect(await names(made.id)).toEqual([["Evening", false], ["Morning", false]]);
   });
 
   it("made before whiteboards left, with a whiteboard in it, still makes an agent, with the jobs drawn on it", async () => {

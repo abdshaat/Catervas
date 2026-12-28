@@ -92,7 +92,6 @@ export { JOBS_CONNECTOR, JOB_QUESTION, JOB_LIMITS, type JobLimits, type JobRunVi
 export { JobSave, RUN_RESULT_WORDS, type JobDetail, type JobRunBrief, type JobRunEntry, type JobSummary, type RunResult } from "./job-book.js";
 export { LOOP_DEFAULTS, LOOP_MAX, type LoopRunView, type LoopSettings, type LoopState, type LoopView } from "./loop-book.js";
 export { BUILT_IN_LOOP_TEMPLATES, LOOP_SYMBOLS, type LoopSymbol, type LoopTemplateQuestion, type LoopTemplateView } from "./loop-templates.js";
-export type { JobDrawing } from "./store.js";
 export type { JobRunState, JobRunTrigger, JobStepReport } from "./store.js";
 export {
   NOTICE_LIMITS,

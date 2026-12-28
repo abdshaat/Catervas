@@ -16,7 +16,6 @@ import {
   type SessionView,
 } from "../src/index.js";
 import { Client, sleep, tempHome } from "./helpers.js";
-import type { Store } from "../src/store.js";
 import { modelRefusal } from "../src/job-runs.js";
 
 /**
@@ -1009,9 +1008,6 @@ describe("jobs of a workspace", () => {
     const made = await tool(alice, "create_job", { ...asked, runner: "bob-runs" });
     expect(made).toMatchObject({ on: true, ready: true, runBy: "bob-runs" });
     expect(made.message).toContain("switched on: it wakes up every day at 12:00");
-    // It needs no whiteboard: none was made for it, and the answer names none.
-    expect(made).not.toHaveProperty("drawnOn");
-    expect((client.daemon.manager as unknown as { store: Store }).store.listBoards(group.id)).toEqual([]);
     const job = { id: made.id as string };
     expect(await status(job)).toMatchObject({ enabled: true, ready: true });
     expect((await tool(alice, "list_jobs")).jobs).toEqual([expect.objectContaining({ name: "Morning check", on: true })]);

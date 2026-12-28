@@ -2,12 +2,11 @@
 /**
  * Makes the pictures of the technology logos, one SVG file for each logo
  * listed in packages/core/src/logos.ts, in packages/web/public/logos/. The
- * whiteboard they were first made for left Catervas; the connectors and the
- * catalogue still show them. Run it after changing that list:
+ * folder holds other logos too, which it leaves alone. Run it after changing that list:
  *
  *   mkdir /tmp/logo-src && cd /tmp/logo-src && npm pack devicon simple-icons
  *   mkdir dv si && tar xzf devicon-*.tgz -C dv && tar xzf simple-icons-*.tgz -C si
- *   node scripts/whiteboard-logos.mjs /tmp/logo-src/dv/package /tmp/logo-src/si/package
+ *   node scripts/tech-logos.mjs /tmp/logo-src/dv/package /tmp/logo-src/si/package
  *
  * The pictures were last made from devicon 2.18.0 and simple-icons 16.39.0.
  * Each file is cleaned before it is written: anything that could run, load
@@ -23,7 +22,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const [devicon, simpleIcons] = process.argv.slice(2);
 if (!devicon || !simpleIcons) {
-  console.error("Usage: node scripts/whiteboard-logos.mjs <devicon package folder> <simple-icons package folder>");
+  console.error("Usage: node scripts/tech-logos.mjs <devicon package folder> <simple-icons package folder>");
   process.exit(1);
 }
 
@@ -32,7 +31,6 @@ const simpleData = JSON.parse(fs.readFileSync(path.join(simpleIcons, "data/simpl
 const simpleList = Array.isArray(simpleData) ? simpleData : simpleData.icons;
 const out = path.join(root, "packages/web/public/logos");
 fs.mkdirSync(out, { recursive: true });
-for (const file of fs.readdirSync(out)) if (file.endsWith(".svg")) fs.rmSync(path.join(out, file));
 
 /** Throws when a drawing holds something a logo has no business holding. */
 function refuseUnsafe(svg, id) {
