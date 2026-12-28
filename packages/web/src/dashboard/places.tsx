@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { PhoneJob, PhonePage, PhoneSheet } from "@catervas/remote";
-import { artifactTree, byDay, settledAt, threadsOfAgent } from "../phonePlaces";
+import type { PhoneJob, PhonePage, PhoneSheet, PhoneWhiteboard } from "@catervas/remote";
+import { phoneConnections, artifactTree, byDay, settledAt, threadsOfAgent } from "../phonePlaces";
 import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, waitingOf, whenWords, type PhoneThread, type Tone } from "../phoneWords";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "../theme";
 import { Approval, AskCard, Questions } from "./asked";
@@ -233,7 +233,7 @@ export function Artifacts() {
       {!away &&
         rows.map(({ artifact, depth }) => (
           <button key={artifact.id} type="button" className="d-artifact" style={{ paddingLeft: 20 + Math.min(depth, 4) * 22 }} onClick={() => push({ at: "artifact", id: artifact.id })}>
-            <span className="d-artifact-mark">{artifact.emoji ?? <Icon name={artifact.kind === "sheet" ? "grid" : artifact.kind === "design_system" ? "palette" : "file"} size={21} />}</span>
+            <span className="d-artifact-mark">{artifact.emoji ?? <Icon name={artifact.kind === "whiteboard" ? "whiteboard" : artifact.kind === "sheet" ? "grid" : artifact.kind === "design_system" ? "palette" : "file"} size={21} />}</span>
             <span className="d-artifact-name">{artifact.name}</span>
             <small>{ago(artifact.updatedAt, Date.now())}</small>
           </button>
@@ -256,6 +256,7 @@ export function Artifact({ id }: { id: string }) {
   const older = useDesk(desk, (state) => state.older);
   const [page, setPage] = useState<PhonePage | null>(null);
   const [sheet, setSheet] = useState<PhoneSheet | null>(null);
+  const [board, setBoard] = useState<PhoneWhiteboard | null>(null);
   const [missing, setMissing] = useState(false);
   // The list says what kind it is and when it changed. A page that is opened by its address has no list yet.
   const listed = group ? lists[group] !== undefined : false;
@@ -272,13 +273,14 @@ export function Artifact({ id }: { id: string }) {
       setMissing(got === null);
       if (got === null) return;
       if ("page" in got) setPage(got.page);
+      else if ("whiteboard" in got) setBoard(got.whiteboard);
       else setSheet(got.sheet);
     });
     return () => void (here = false);
   }, [desk, id, group, listed, design, changed, online]);
   const text = useMemo(() => (page ? pageText(page.content) : ""), [page]);
-  const name = page?.name ?? sheet?.name ?? known?.name ?? "";
-  const shows = page !== null || sheet !== null;
+  const name = page?.name ?? sheet?.name ?? board?.name ?? known?.name ?? "";
+  const shows = page !== null || sheet !== null || board !== null;
   return (
     <>
       <Bar title={name || "Artifact"} below={online ? undefined : <Connection />} />
@@ -296,7 +298,8 @@ export function Artifact({ id }: { id: string }) {
           ) : (
             !shows && <Spinner />
           )}
-          {page && (
+          {board && <Diagram board={board} />}
+        {page && (
             <article className="d-article">
               {page.emoji && <span className="d-emoji">{page.emoji}</span>}
               <h2>{page.name}</h2>
@@ -314,6 +317,26 @@ export function Artifact({ id }: { id: string }) {
         </div>
       </div>
     </>
+  );
+}
+
+function Diagram({ board }: { board: PhoneWhiteboard }) {
+  const [at, setAt] = useState<string>();
+  const { links, label } = phoneConnections(board, at);
+  const picture = useMemo(() => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(board.picture), [board.picture]);
+  if (!board.picture) return <p className="d-quiet">This whiteboard is empty.</p>;
+  return (
+    <article className="d-article d-whiteboard">
+      <img src={picture} alt={board.name} />
+      {links.length > 0 && <h3>{label ?? "Connections"}</h3>}
+      {label && <button onClick={() => setAt(undefined)}>All connections</button>}
+      {links.map((link) => (
+        <button key={link.id} onClick={() => setAt(link.next)}>
+          {link.name}
+        </button>
+      ))}
+      {!links.length && board.parts.map((n) => <p key={n.id}>{n.label}</p>)}
+    </article>
   );
 }
 

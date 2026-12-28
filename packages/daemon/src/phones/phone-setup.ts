@@ -90,6 +90,7 @@ function artifactOf(manager: AgentManager, groupId: string, id: string): unknown
   const kind = artifactsOf(manager, groupId).find((each) => each.id === id)?.kind satisfies PhoneArtifact["kind"] | undefined;
   if (kind === "page") return { page: manager.items.get(id, groupId) };
   if (kind === "sheet") return { sheet: manager.items.readSheet(id, groupId) };
+  if (kind === "whiteboard") return { whiteboard: manager.items.readWhiteboard(id, groupId) };
   throw new CatervasError(404, kind === undefined ? "This is not in the workspace any more." : "Open this on your computer.");
 }
 
