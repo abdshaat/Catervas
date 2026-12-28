@@ -2443,8 +2443,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   private modelKindsOf(adapter: HarnessAdapter): Set<ModelSourceKind> {
     const kinds = new Set(Object.keys(adapter.modelKinds ?? {}) as ModelSourceKind[]);
-    // Catervas writes a ChatGPT plan only into Codex's own file, whatever the program file of another harness says.
-    if (adapter.id !== "codex") kinds.delete("chatgpt");
+    // Only Codex can use a ChatGPT plan, and `chatgptAccount` marks it. A program file from an earlier version can name one.
+    if (!adapter.chatgptAccount) kinds.delete("chatgpt");
     return kinds;
   }
 

@@ -284,13 +284,17 @@ describe("several refusals", () => {
     // The restart must account for that message even though its turn has not started yet.
     const runner = inside().client(a.id);
     const request = runner.request.bind(runner);
-    vi.spyOn(runner, "request").mockImplementationOnce(async (method, params) => {
-      expect(method).toBe("session.prompt");
+    let held = false;
+    vi.spyOn(runner, "request").mockImplementation(async (method, params) => {
+      // The check of the thread's model goes before its message.
+      if (held || method !== "session.prompt") return request(method, params);
+      held = true;
       await until("the first key reaches its limit", () => Boolean(manager().modelCenter.read(a.id).sources[0]!.limitedUntil));
       return request(method, params);
     });
     await Promise.all(threads.map((each) => each.prompt("work")));
     await until("every thread waits", () => threads.every((each) => each.waits()));
+    expect(held).toBe(true);
     fs.rmSync(limitFile(a.id));
     a.clear();
     manager().modelCenter.clearLimit(a.id, spare.id);

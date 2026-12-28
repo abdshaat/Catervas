@@ -69,6 +69,7 @@ Only `id`, `displayName`, `binaries` and `launch` are required. Everything else 
 |---|---|
 | `id` | A short name for Catervas's own use: lower-case letters, digits and dashes. |
 | `displayName` | The name people see in the dashboard. |
+| `description` | One sentence on what the harness is, shown beside its name. |
 | `binaries` | The program names to look for on the machine. Catervas offers the harness only when it finds one of them. |
 | `versionArgs` | What to pass to the program to make it print its version. `["--version"]` when left out. |
 | `launch` | How to start a conversation partner that speaks ACP. See the next section. |
