@@ -1,4 +1,4 @@
-import { OUTSIDE, withMarksShown, type ChatQuestion, type FirstReader, type ModelPicks, type WorkspaceColour } from "@catervas/core";
+import { OUTSIDE, withMarksShown, type ChatQuestion, type ModelPicks, type WorkspaceColour } from "@catervas/core";
 import type { WaitingItem, AgentSpec, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption } from "@catervas/core";
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
@@ -70,8 +70,6 @@ export interface PendingPermission {
   options: PermissionOption[];
   /** A question of Personal email, which left Catervas. An open one closes when Catervas starts. */
   review?: "email" | "drafts";
-  /** Who is asked first: the person whose message led to it, or the workspace's Owners. Anyone in it may answer. */
-  askFirst?: FirstReader;
   /** When it was asked, in milliseconds, so that Waiting on you can list the newest first. */
   askedAt?: number;
 }

@@ -1,8 +1,9 @@
+import { OWNER } from "@catervas/core";
 import { FRAME_POLICY, type DesignAuthor, type DesignSystem } from "./design-system.js";
 import type { RouteRequest, RouteTable } from "./routes.js";
 
 /*
- * The Design System's routes, under each workspace (design-system.ts). The rights each one needs are in ROUTE_ACCESS (access.ts), checked before a route is reached.
+ * The Design System's routes, under each workspace (design-system.ts). ROUTE_ACCESS (access.ts) names who may reach each one, checked before a route is reached.
  *
  * A workspace holds a library of design systems: `/design-systems` lists and makes them, and
  * everything of one design system sits under `/design-systems/:system`.
@@ -11,25 +12,20 @@ import type { RouteRequest, RouteTable } from "./routes.js";
 export interface DesignSystemRoutesHost {
   /** The workspace's design systems, once the workspace is known to be there. */
   designSystem(groupId: string): DesignSystem;
-  /** The person making the call, by the name the workspace knows them by. */
-  whoAsks(request: RouteRequest): { id: string; name: string };
 }
 
 type Params = { id: string };
 type InSystem = Params & { system: string };
 
 export function registerDesignSystemRoutes(routes: RouteTable, host: DesignSystemRoutesHost): void {
-  const author = (request: RouteRequest): DesignAuthor => {
-    const person = host.whoAsks(request);
-    return { name: person.name, agent: false };
-  };
+  const author: DesignAuthor = { name: OWNER.name, agent: false };
   const body = (request: RouteRequest) => (request.body && typeof request.body === "object" ? (request.body as Record<string, unknown>) : {});
 
   // The library: every design system of the workspace as a card, and a new, empty one.
   routes.get<{ Params: Params }>("/api/groups/:id/design-systems", async (request) => host.designSystem(request.params.id).library(request.params.id));
   routes.get<{ Params: Params }>("/api/groups/:id/design-systems/stamp", async (request) => ({ stamp: host.designSystem(request.params.id).stamp(request.params.id) }));
   routes.post<{ Params: Params }>("/api/groups/:id/design-systems", async (request) =>
-    host.designSystem(request.params.id).createSystem(request.params.id, { name: body(request).name }, author(request)),
+    host.designSystem(request.params.id).createSystem(request.params.id, { name: body(request).name }, author),
   );
 
   // One design system.
@@ -46,13 +42,13 @@ export function registerDesignSystemRoutes(routes: RouteTable, host: DesignSyste
     if (request.params.section === "overview") await host.designSystem(request.params.id).checkStyles(request.params.id, request.params.system, given.data);
     return host
       .designSystem(request.params.id)
-      .saveSection(request.params.id, request.params.system, request.params.section, { notes: given.notes, data: given.data }, author(request));
+      .saveSection(request.params.id, request.params.system, request.params.section, { notes: given.notes, data: given.data }, author);
   });
   // A new entry, or a change to one of the same name in that section.
   routes.post<{ Params: InSystem }>("/api/groups/:id/design-systems/:system/entries", { bodyLimit: 4 * 1024 * 1024 }, async (request) => {
     const given = body(request);
     await host.designSystem(request.params.id).ready(request.params.id, null, null, [given.data]);
-    return host.designSystem(request.params.id).saveEntry(request.params.id, request.params.system, given.section, { name: given.name, data: given.data }, author(request));
+    return host.designSystem(request.params.id).saveEntry(request.params.id, request.params.system, given.section, { name: given.name, data: given.data }, author);
   });
   routes.put<{ Params: InSystem & { entry: string } }>("/api/groups/:id/design-systems/:system/entries/:entry", { bodyLimit: 4 * 1024 * 1024 }, async (request) => {
     const given = body(request);
@@ -60,16 +56,16 @@ export function registerDesignSystemRoutes(routes: RouteTable, host: DesignSyste
     const designs = host.designSystem(id);
     const entry = designs.findEntry(id, system, request.params.entry);
     await designs.ready(id, system, entry.id, [given.data]);
-    return designs.saveEntry(id, system, entry.section, { id: entry.id, rename: given.name, data: given.data }, author(request));
+    return designs.saveEntry(id, system, entry.section, { id: entry.id, rename: given.name, data: given.data }, author);
   });
   routes.put<{ Params: InSystem & { entry: string } }>("/api/groups/:id/design-systems/:system/entries/:entry/place", async (request) => {
     const given = body(request);
     return host
       .designSystem(request.params.id)
-      .moveEntry(request.params.id, request.params.system, request.params.entry, typeof given.before === "string" ? given.before : null, author(request));
+      .moveEntry(request.params.id, request.params.system, request.params.entry, typeof given.before === "string" ? given.before : null, author);
   });
   routes.delete<{ Params: InSystem & { entry: string } }>("/api/groups/:id/design-systems/:system/entries/:entry", async (request) => {
-    host.designSystem(request.params.id).deleteEntry(request.params.id, request.params.system, request.params.entry, author(request));
+    host.designSystem(request.params.id).deleteEntry(request.params.id, request.params.system, request.params.entry, author);
     return { deleted: true };
   });
   // The earlier versions of an item, or of a section named as "section:<name>", and the return of one of them.
@@ -77,7 +73,7 @@ export function registerDesignSystemRoutes(routes: RouteTable, host: DesignSyste
     host.designSystem(request.params.id).versions(request.params.id, request.params.system, request.params.target),
   );
   routes.post<{ Params: InSystem & { target: string } }>("/api/groups/:id/design-systems/:system/versions/:target/restore", async (request) => {
-    host.designSystem(request.params.id).restoreVersion(request.params.id, request.params.system, request.params.target, Number(body(request).version), author(request));
+    host.designSystem(request.params.id).restoreVersion(request.params.id, request.params.system, request.params.target, Number(body(request).version), author);
     return { restored: true };
   });
   routes.post<{ Params: InSystem }>("/api/groups/:id/design-systems/:system/comments", async (request) => {
@@ -86,11 +82,11 @@ export function registerDesignSystemRoutes(routes: RouteTable, host: DesignSyste
       request.params.id,
       request.params.system,
       { target: given.target, parentId: given.parentId, kind: given.kind, text: given.text, x: given.x, y: given.y },
-      author(request),
+      author,
     );
   });
   routes.put<{ Params: InSystem & { comment: string } }>("/api/groups/:id/design-systems/:system/comments/:comment", async (request) =>
-    host.designSystem(request.params.id).setCommentState(request.params.id, request.params.system, request.params.comment, body(request).state, author(request)),
+    host.designSystem(request.params.id).setCommentState(request.params.id, request.params.system, request.params.comment, body(request).state, author),
   );
   routes.delete<{ Params: InSystem & { comment: string } }>("/api/groups/:id/design-systems/:system/comments/:comment", async (request) => {
     host.designSystem(request.params.id).deleteComment(request.params.id, request.params.system, request.params.comment);
@@ -99,7 +95,7 @@ export function registerDesignSystemRoutes(routes: RouteTable, host: DesignSyste
   // A suggestion, or a request in the person's own words, goes to the workspace's agent as a card given to it.
   routes.post<{ Params: InSystem }>("/api/groups/:id/design-systems/:system/ask", async (request) => {
     const given = body(request);
-    return host.designSystem(request.params.id).askAgent(request.params.id, request.params.system, { commentId: given.commentId, text: given.text }, author(request));
+    return host.designSystem(request.params.id).askAgent(request.params.id, request.params.system, { commentId: given.commentId, text: given.text }, author);
   });
   // The closed frame that runs one component, animation or mockup. Its own protective policy replaces the dashboard's,
   // which the hook in api.ts keeps: the frame may sit only inside Catervas's own pages, and gets a sandbox without

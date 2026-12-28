@@ -7,7 +7,7 @@ import type { Secrets, Vault } from "./vault.js";
 import { buildExport, CLIENT_EXPORT_TEXT_LIMIT, clientExport, fileSafe, lockExport, lockFor, type ExportLock, type ExportSource } from "./workspace-export.js";
 
 /*
- * Exports on a schedule: each workspace may have one, set by an Owner, into storage that speaks S3 (workspace-export.ts
+ * Exports on a schedule: each workspace may have one, set by the person, into storage that speaks S3 (workspace-export.ts
  * says what goes in). In order, at each minute's check: an export whose time has come since its last one is built,
  * locked when a passphrase was set, and written under a folder named after the moment it was made. Its manifest is
  * written last, and the folder is then listed to check that every file arrived with its size. Only then is it done,

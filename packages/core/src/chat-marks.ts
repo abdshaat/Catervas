@@ -7,7 +7,6 @@ import { readAttachmentNote } from "./attachments.js";
 import type { StoredEvent } from "./events.js";
 import { catervasOpening } from "./goal.js";
 import { readNewJobMessage } from "./new-job-message.js";
-import { personOpening } from "./people.js";
 import { withoutWorkspaceNote } from "./workspace-note.js";
 
 export type ChatWriter = "person" | "agent" | "catervas";
@@ -17,8 +16,6 @@ export interface ChatMessage {
   key: number;
   who: ChatWriter;
   text: string;
-  /** The person who wrote it, when Catervas knows. */
-  name?: string;
 }
 
 /** One message as the service gives it: its place, who wrote it and its first words. */
@@ -26,7 +23,6 @@ export interface ChatMark {
   key: number;
   who: ChatWriter;
   words: string;
-  name?: string;
 }
 
 /** What a person reads of a message of the person's side: without the notes that Catervas wrote for the agent. */
@@ -34,9 +30,8 @@ export function shownMessage(sent: string): { who: "person" | "catervas"; text: 
   const body = withoutWorkspaceNote(sent).body;
   const fromCatervas = catervasOpening(body);
   if (fromCatervas) return { who: "catervas", text: fromCatervas.body };
-  const own = personOpening(body)?.body ?? body;
-  const newJob = readNewJobMessage(own);
-  const noted = readAttachmentNote(newJob ? newJob.words : own);
+  const newJob = readNewJobMessage(body);
+  const noted = readAttachmentNote(newJob ? newJob.words : body);
   return { who: "person", text: noted.body || noted.files.map((file) => file.name).join(", ") };
 }
 
@@ -73,7 +68,6 @@ export class ChatMessageReader {
   /** What the chat drew last: a message of one side, or something else, which ends a message. */
   private last: "user" | "assistant" | "other" = "other";
   private newBubble = false;
-  private author: string | null = null;
   private planned = false;
 
   add({ seq, event }: StoredEvent): void {
@@ -84,25 +78,16 @@ export class ChatMessageReader {
           // The chat draws a line of Catervas in its place, which is not a message of the tree.
           this.last = "user";
           this.newBubble = true;
-          this.author = null;
           return;
         }
         const steered = event.role === "user" && event.steer === true;
         const latest = this.all[this.all.length - 1];
         if (!steered && latest && this.last === event.role && !this.newBubble) latest.sent += event.text;
-        else {
-          const name = event.role === "user" ? this.author : null;
-          if (event.role === "user") this.author = null;
-          this.all.push({ key: seq, who: event.role === "user" ? "person" : "agent", sent: event.text, text: "", ...(name !== null && { name }) });
-        }
+        else this.all.push({ key: seq, who: event.role === "user" ? "person" : "agent", sent: event.text, text: "" });
         this.last = event.role;
         this.newBubble = steered;
         return;
       }
-      case "message.author":
-        this.author = event.name;
-        this.newBubble = true;
-        return;
       case "turn.start":
       case "turn.end":
         this.newBubble = true;
@@ -125,9 +110,9 @@ export class ChatMessageReader {
   }
 
   get messages(): ChatMessage[] {
-    return this.all.map(({ sent, key, who, name }) => {
+    return this.all.map(({ sent, key, who }) => {
       const shown = who === "agent" ? { who, text: sent } : shownMessage(sent);
-      return { key, who: shown.who, text: shown.text, ...(name !== undefined && shown.who === "person" && { name }) };
+      return { key, who: shown.who, text: shown.text };
     });
   }
 }
@@ -156,8 +141,6 @@ export interface MessageHit {
   /** The place of that message in its chat, as the message tree names it. */
   key: number;
   who: ChatWriter;
-  /** The person who wrote it, when Catervas knows. */
-  name?: string;
   line: string;
   /** How many messages of the thread hold the words. */
   count: number;

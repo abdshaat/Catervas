@@ -1,11 +1,11 @@
-import type { ContextProposalState } from "@catervas/core";
+import { OWNER, type ContextProposalState } from "@catervas/core";
 import type { RouteRequest, RouteTable } from "../routes.js";
 import type { ContextCenter } from "./context-center.js";
 import type { WorkspaceItems } from "../items.js";
 import { CatervasError } from "../errors.js";
 
 /*
- * The Context center's routes, under each workspace. The rights each one needs are in
+ * The Context center's routes, under each workspace. Who may call each one is in
  * ROUTE_ACCESS (access.ts), checked before a route is reached.
  * Every call names its workspace, and the service finds a file or a proposal only inside it.
  */
@@ -13,8 +13,6 @@ import { CatervasError } from "../errors.js";
 export interface ContextRoutesHost {
   /** The workspace's Context center, once the workspace is known to be there. */
   context(groupId: string): ContextCenter;
-  /** The person making the call, by the name the workspace knows them by. */
-  whoAsks(request: RouteRequest): { id: string; name: string };
   /**
    * The workspace's pages, for the guides of the Context center (owner, 20 December 2026), once the workspace is
    * known to be there. Left out, the guide routes are not served.
@@ -37,7 +35,7 @@ export function registerContextRoutes(routes: RouteTable, host: ContextRoutesHos
   routes.get<{ Params: InFile }>("/api/workspaces/:id/context/files/:fileId", async (request) => host.context(request.params.id).read(request.params.id, request.params.fileId));
   // A save makes a new version. One over the file's limit or a shared limit is refused, and the file stays as it was.
   routes.put<{ Params: InFile }>("/api/workspaces/:id/context/files/:fileId", async (request) =>
-    host.context(request.params.id).save(request.params.id, request.params.fileId, request.body, host.whoAsks(request).name),
+    host.context(request.params.id).save(request.params.id, request.params.fileId, request.body, OWNER.name),
   );
   routes.get<{ Params: InFile }>("/api/workspaces/:id/context/files/:fileId/versions", async (request) => ({
     versions: host.context(request.params.id).versions(request.params.id, request.params.fileId),
@@ -52,7 +50,7 @@ export function registerContextRoutes(routes: RouteTable, host: ContextRoutesHos
   // workspace's settings switches it, because it lets Catervas approve a proposal without a person (access.ts).
   routes.get<{ Params: Params }>("/api/workspaces/:id/context/settings", async (request) => host.context(request.params.id).settings(request.params.id));
   routes.put<{ Params: Params }>("/api/workspaces/:id/context/settings", async (request) =>
-    host.context(request.params.id).changeSettings(request.params.id, request.body, host.whoAsks(request).name),
+    host.context(request.params.id).changeSettings(request.params.id, request.body, OWNER.name),
   );
   // The guides: pages for agents, which the Context center lists and the Artifacts tree does not. Each is a page, read
   // and saved through the page routes by its id; these list them, move a page in or out, and set the append-only mark.
@@ -73,9 +71,9 @@ export function registerContextRoutes(routes: RouteTable, host: ContextRoutesHos
   }
   // The person approves a proposal, with its text changed first if they like, or refuses it.
   routes.post<{ Params: InProposal }>("/api/workspaces/:id/context/proposals/:proposalId/approve", async (request) =>
-    host.context(request.params.id).approve(request.params.id, request.params.proposalId, host.whoAsks(request).name, { text: body(request).text }),
+    host.context(request.params.id).approve(request.params.id, request.params.proposalId, OWNER.name, { text: body(request).text }),
   );
   routes.post<{ Params: InProposal }>("/api/workspaces/:id/context/proposals/:proposalId/refuse", async (request) => ({
-    proposal: host.context(request.params.id).refuse(request.params.id, request.params.proposalId, host.whoAsks(request).name),
+    proposal: host.context(request.params.id).refuse(request.params.id, request.params.proposalId, OWNER.name),
   }));
 }

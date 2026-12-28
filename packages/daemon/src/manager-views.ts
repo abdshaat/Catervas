@@ -1,6 +1,5 @@
 import { pullsOf } from "./remote.js";
 import { MODEL_CHECK, modelPause } from "./thread-model.js";
-import type { FirstReader, MemberView } from "@catervas/core";
 import {
   agentPaths,
   workspaceColourOf,
@@ -91,14 +90,7 @@ export class ManagerViews {
     const live = this.host.live.get(record.spec.id);
     const running = record.state === "running";
     // A job's question waits for the person whether or not the agent is running.
-    const asked = running && live ? [...live.permissions.values()] : this.host.jobQuestions(record.spec.id);
-    // A request put first to a person who has since left the workspace goes to its Owners.
-    const groupId = record.spec.group?.groupId ?? null;
-    const permissions = asked.map((permission) =>
-      permission.askFirst?.kind === "person" && groupId !== null && this.store.account.roleIn(groupId, permission.askFirst.personId) === undefined
-        ? { ...permission, askFirst: ownersOf(this.store.account.members(groupId)) }
-        : permission,
-    );
+    const permissions = running && live ? [...live.permissions.values()] : this.host.jobQuestions(record.spec.id);
     const writing = running && live !== undefined && live.busy.size > 0;
     const waits = running && live !== undefined && waitingSessions(live, Date.now()).length > 0;
     const activity: AgentActivity = permissions.length > 0 ? "awaiting-approval" : writing || waits ? "busy" : "idle";
@@ -210,11 +202,6 @@ export class ManagerViews {
       ...(threadOptions && { options: threadOptions }),
     };
   }
-}
-
-/** A request put first to a workspace's Owners. */
-function ownersOf(members: MemberView[]): FirstReader {
-  return { kind: "owners", people: members.filter((member) => member.role === "owner").map((member) => ({ personId: member.personId, name: member.name })) };
 }
 
 /**

@@ -706,11 +706,6 @@ async function runNotices(sessionId, text) {
   return "end_turn";
 }
 
-/** Who wrote the last message in each conversation, when its first line named a person, as a shared workspace's do. */
-const authors = new Map();
-/** The first line of the note on a workspace's people each conversation was given, for "people". */
-const peopleNotes = new Map();
-
 /** The note on what is going on in the workspace each conversation was given on its first message, for "workspace". */
 const workspaceNotes = new Map();
 
@@ -726,27 +721,6 @@ async function runPrompt(sessionId, text) {
   }
   if (text.trim() === "workspace") {
     say(sessionId, workspaceNotes.get(sessionId) ?? "no workspace note");
-    return "end_turn";
-  }
-  // A message from a person in a workspace several people share opens with a line naming them. Like a real
-  // harness, the stand-in reads the rest as the message, and remembers who wrote it: "who" answers with the name.
-  const person = /^Message from (.+?), (an Owner|a Member) of this workspace:\n/.exec(text);
-  if (person) {
-    authors.set(sessionId, `${person[1]} (${person[2] === "an Owner" ? "Owner" : "Member"})`);
-    text = text.slice(person[0].length);
-    // The note on the workspace's people, which Catervas adds under the first message of a conversation.
-    const note = text.indexOf("\n\n(The people of the workspace");
-    if (note !== -1) {
-      peopleNotes.set(sessionId, text.slice(note + 2).split("\n")[0]);
-      text = text.slice(0, note);
-    }
-  } else if (!CATERVAS_OPENINGS.test(text)) authors.delete(sessionId);
-  if (text.trim() === "who") {
-    say(sessionId, authors.has(sessionId) ? `from ${authors.get(sessionId)}` : "from nobody named");
-    return "end_turn";
-  }
-  if (text.trim() === "people") {
-    say(sessionId, peopleNotes.get(sessionId) ?? "no one told me");
     return "end_turn";
   }
   if (CATERVAS_OPENINGS.test(text)) return runNotices(sessionId, text);

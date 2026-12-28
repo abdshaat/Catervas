@@ -331,7 +331,6 @@ export class WorkspaceManager {
     }
     const spec: GroupSpec = {
       id: newId("grp"),
-      // Whoever makes it is its first Owner.
       ownerId,
       name: input.name,
       logo: null,
@@ -567,9 +566,8 @@ export class WorkspaceManager {
    * What a workspace's export is built from: its content, read as the dashboard reads it (`exportSourceOf`). Nothing from the vault is read, so no key, password or sign-in can end up in it.
    */
   async exportSource(groupId: string, textLimit?: number): Promise<ExportSource> {
-    const people = this.store.account.members(groupId).map((member) => ({ name: member.name, email: member.email ?? null, role: member.role }));
     const parts = { store: this.store, items: this.items, threads: (id: string) => this.agentsHost.threadsOf(id), jobBook: this.jobBook, files: this.files };
-    return exportSourceOf(parts, groupId, this.groupSpec(groupId).name, people, textLimit);
+    return exportSourceOf(parts, groupId, this.groupSpec(groupId).name, textLimit);
   }
 
 }

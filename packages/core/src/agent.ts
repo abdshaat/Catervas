@@ -512,5 +512,7 @@ export const UpdateAgentInput = z.object({
 });
 export type UpdateAgentInput = z.infer<typeof UpdateAgentInput>;
 
-/** The single built-in owner. Every row carries an owner so more people can be added later. */
+/** The id of the one person who uses this Catervas. Every agent and workspace is saved with it. */
 export const DEFAULT_OWNER = "owner";
+/** That person, as pages and files name them. */
+export const OWNER = { id: DEFAULT_OWNER, name: "Owner" };

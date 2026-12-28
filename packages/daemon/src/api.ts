@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
-import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
+import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
   AgentExport,
@@ -15,8 +15,7 @@ import {
   UpdateGroupInput,
   ConnectRepositoriesInput,
   ReorderGroupsInput,
-  Role,
-  personName,
+  OWNER,
   sheetExcel,
   type StoredEvent,
 } from "@catervas/core";
@@ -42,7 +41,6 @@ import { securityHeaders } from "./security-headers.js";
 import { RouteTable, answerError, type RouteReply, type RouteRequest } from "./routes.js";
 import { accessOf } from "./access.js";
 import { fileSafe } from "./workspace-export.js";
-import { Presence } from "./presence.js";
 import { registerPhoneCommands } from "./phones/phone-commands.js";
 import { registerPhoneReading } from "./phones/phone-reading.js";
 import { registerPhoneSetup } from "./phones/phone-setup.js";
@@ -50,7 +48,7 @@ import { serveOnFastify } from "./routes-fastify.js";
 import { DEFAULT_BODY_LIMIT, answerFetch } from "./routes-fetch.js";
 import { fromAnotherUser } from "./connection-owner.js";
 import { LOOK_ROUTES, OpenCodes, PAGE_HEADER, lookIn, lookProof, pageKeyFor, pageProof, proofIn } from "./page-key.js";
-import { OwnerToken, StandInPeople, sameToken, sessionValueFor, type Call, type Identity, type Person } from "./sockets.js";
+import { OwnerToken, sameToken, sessionValueFor, type Call } from "./owner-token.js";
 import type { GitHub } from "./github.js";
 import { SkillInput, type Library } from "./library.js";
 import { signInPage, SIGN_IN_PAGE_RULES } from "./sign-in-page.js";
@@ -89,8 +87,6 @@ export interface ApiOptions {
   voice: Voice;
   firstUse: FirstUse;
   token: string;
-  /** Who is making each call. Left out, the one owner, known by `token`. */
-  identity?: Identity;
   /** The port the server is listening on, known only once it has started. */
   port: () => number;
   toolchains: () => Toolchain[];
@@ -144,8 +140,6 @@ const JobSwitchBody = z.object({ on: z.boolean() });
 /** A browser stays signed in for a year. The link that opens the dashboard works only once, so it is no way back in. */
 const SIGNED_IN_SECONDS = 365 * 24 * 60 * 60;
 const AuthBody = z.union([z.object({ token: z.string() }), z.object({ code: z.string() })]);
-const InviteBody = z.object({ email: z.string().min(3).max(320), role: Role.default("member") });
-const RoleBody = z.object({ role: Role });
 const AttachSkillBody = z.object({ name: z.string() });
 const AddEcosystemBody = z.object({
   id: z.string(),
@@ -220,12 +214,6 @@ const EventsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(1000).default(500),
   session: z.string().optional(),
 });
-/** A dashboard says which page or spreadsheet it shows, if any, and whether its person is typing in it. */
-const Viewing = z.object({
-  type: z.literal("viewing"),
-  itemId: z.string().min(1).max(100).nullable(),
-  writing: z.boolean().optional(),
-});
 const Subscribe = z.object({
   type: z.literal("subscribe"),
   agentId: z.string(),
@@ -252,7 +240,7 @@ function cookies(header: string | undefined): Record<string, string> {
   return found;
 }
 
-/** What Identity is shown of a web call, from its headers. */
+/** What the sign-in check is shown of a web call, from its headers. */
 function callOf(given: Record<string, string | string[] | undefined>): Call {
   const headers: Record<string, string | undefined> = {};
   for (const [name, value] of Object.entries(given)) headers[name] = Array.isArray(value) ? value.join(", ") : value;
@@ -273,12 +261,6 @@ export interface Api {
   answer(call: Request): Promise<Response>;
   /** Every route of the table, by its method and path. */
   routes: { method: string; path: string }[];
-}
-
-/** The person a route's call is from, which the check before every route has found. */
-function personOf(request: RouteRequest): { id: string } {
-  if (!request.person) throw new CatervasError(401, "Not signed in to this Catervas daemon.");
-  return request.person;
 }
 
 /** Beside a list of threads: the number of the newest news that the list holds already (thread-news.ts). */
@@ -323,18 +305,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return entry;
   };
   const { manager, library, github, token } = options;
-  // Who has which page open, as each dashboard says through the live stream.
-  const presence = new Presence();
-  // Who is making each call. The built-in piece knows the one owner by the daemon's secret.
+  // Each call is the one owner's, known by the daemon's secret.
   // The page's proof is over a number of this start, so that a proof given to another program is worth nothing later.
   const startNumber = randomBytes(24).toString("hex");
   const expectedProof = pageProof(pageKeyFor(token), startNumber);
   const expectedLooks = new Map([...LOOK_ROUTES].map(([route, kind]) => [route, lookProof(pageKeyFor(token), startNumber, kind)]));
   const openCodes = new OpenCodes();
   const owner = new OwnerToken(token, [SESSION_COOKIE], (call) => sameToken(call.headers[PAGE_HEADER], expectedProof));
-  // A test's stand-in people are asked first; a call that names none is the owner's, by the secret.
-  const severalPeople = options.identity !== undefined;
-  const identity = options.identity instanceof StandInPeople ? options.identity.withOwner(owner) : (options.identity ?? owner);
   // A browser gives every program of 127.0.0.1 the same cookies. A page of another one, such as an agent's preview, must
   // not lock the person out by making them longer than Node.js takes. A browser itself stops before this size.
   const app = Fastify({ logger: false, http: { maxHeaderSize: 1024 * 1024 } });
@@ -375,24 +352,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   const needsSignIn = (path: string) =>
     path.startsWith("/api/") &&
     !["/api/health", "/api/auth", "/api/account/callback"].includes(path);
-  // Who made a call. A person seen for the first time is kept, and their invitations become memberships.
-  const caller = async (headers: Record<string, string | string[] | undefined>): Promise<Person | null> => {
-    const person = await identity.who(callOf(headers));
-    if (person) manager.people.arrive(person);
-    return person;
-  };
-  const signedIn = async (headers: Record<string, string | string[] | undefined>) => (await caller(headers)) !== null;
+  const signedIn = (headers: Record<string, string | string[] | undefined>) => owner.signedIn(callOf(headers));
 
   // The mark tells the dashboard that it is this browser that is not signed in
   // to Catervas. Other refusals use the same status, such as a harness that is not
   // signed in to its model account, and must not be mistaken for this one.
-  // What a person may see in the lists of workspaces, agents, goals and jobs.
-  const seesGroup = (request: RouteRequest, groupId: string) => manager.people.roleIn(groupId, personOf(request).id) !== undefined;
-  const seesAgent = (request: RouteRequest, agentId: string) => {
-    const place = manager.rights.placeOfAgent(agentId);
-    return place !== null && manager.rights.may(personOf(request).id, "converse", place);
-  };
-
   const SIGNED_OUT = { error: "Not signed in to this Catervas daemon.", signedOut: true };
 
   app.addHook("onRequest", async (request, reply) => {
@@ -419,12 +383,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const looks = look !== undefined && sameToken(lookIn(request.url), look);
     const proof = looks ? expectedProof : proofIn(request.headers);
     if (proof !== undefined) request.headers[PAGE_HEADER] = proof;
-    const person = await caller(request.headers);
-    // The two live WebSockets, which are not in the route table, read the person from here.
-    if (person) (request as FastifyRequest & { person?: Person }).person = person;
-    else return reply.code(401).send(SIGNED_OUT);
+    // The two live WebSockets are not in the route table, so this is their only check.
+    if (!signedIn(request.headers)) return reply.code(401).send(SIGNED_OUT);
   });
-  const personOfSocket = (request: FastifyRequest) => (request as FastifyRequest & { person?: Person }).person!;
 
   app.setErrorHandler((error, request, reply) => {
     const { status, body } = answerError(error, request.url, tooLarge);
@@ -529,7 +490,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return reply.code(202).send(options.storage.clean(days, kinds));
   });
 
-  // The tokens that each thread draws, of the agents that the caller may talk to. The reading goes on after the answer.
+  // The tokens that each thread draws. The reading goes on after the answer.
   const usageDays = (request: RouteRequest): UsageDays => {
     const asked = Number(request.query.days ?? 7);
     const days = USAGE_DAYS.find((each) => each === asked);
@@ -538,7 +499,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   };
   routes.get("/api/usage", async (request) => {
     const { group, agent } = request.query;
-    const shown = manager.list().filter((each) => seesAgent(request, each.id) && (!group || each.group?.id === group) && (!agent || each.id === agent));
+    const shown = manager.list().filter((each) => (!group || each.group?.id === group) && (!agent || each.id === agent));
     return options.usage.view(new Set(shown.map((each) => each.id)), usageDays(request));
   });
   routes.post("/api/usage/measure", async (_request, reply) => {
@@ -708,7 +669,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.exportAgent(request.params.id),
   );
   routes.post("/api/agents/import", async (request, reply) =>
-    reply.code(201).send(await manager.importAgent(AgentExport.parse(request.body), personOf(request).id)),
+    reply.code(201).send(await manager.importAgent(AgentExport.parse(request.body))),
   );
   routes.get<{ Params: Params }>("/api/agents/:id/skills", async (request) => manager.homeSkills(request.params.id));
   routes.get<{ Params: Params; Querystring: { file?: string } }>("/api/agents/:id/skills/:name", async (request) =>
@@ -730,9 +691,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   // Jobs, each kept on its own and owned by a workspace, or by an agent in no workspace. The Jobs screen uses these. A save carries the whole job, as the
   // screen saves with a button, and is refused with plain sentences when the job is not ready to run.
-  routes.get("/api/jobs", async (request) =>
-    manager.jobs.statuses().filter((job) => (job.groupId ? seesGroup(request, job.groupId) : job.agentId !== null && seesAgent(request, job.agentId))),
-  );
+  routes.get("/api/jobs", async () => manager.jobs.statuses());
   routes.get<{ Params: Params }>("/api/groups/:id/jobs", async (request) => {
     manager.groupSpec(request.params.id);
     return manager.jobBook.list({ groupId: request.params.id });
@@ -814,13 +773,13 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
 
   // The goal of each workspace, which the person sets by changing the workspace itself, with PATCH
   // /api/groups/:id, and hands to the workspace's agent here.
-  routes.get("/api/goals", async (request) => manager.notices.goals().filter((goal) => seesGroup(request, goal.groupId)));
+  routes.get("/api/goals", async () => manager.notices.goals());
   routes.get<{ Params: Params }>("/api/groups/:id/goal", async (request) => manager.notices.goal(request.params.id));
   routes.post<{ Params: Params }>("/api/groups/:id/goal/start", async (request) => manager.notices.startGoal(request.params.id));
 
-  routes.get("/api/groups", async (request) => manager.groups().filter((group) => seesGroup(request, group.id)));
+  routes.get("/api/groups", async () => manager.groups());
   routes.post("/api/groups", async (request, reply) =>
-    reply.code(201).send(await manager.createWorkspace(CreateGroupInput.parse(request.body), personOf(request).id)),
+    reply.code(201).send(await manager.createWorkspace(CreateGroupInput.parse(request.body))),
   );
 
   // What this Catervas offers: everything. Only the dashboard of an older release asks it. Such a dashboard possibly
@@ -849,79 +808,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     updates: true,
   };
   routes.get("/api/host", async () => offers);
-  // The person making the call, and their role in each workspace they are in.
-  routes.get("/api/me", async (request) => {
-    const person = manager.people.person(personOf(request).id);
-    return {
-      personId: personOf(request).id,
-      email: person?.email ?? null,
-      name: person ? personName(person) : "Owner",
-      ownsThisCatervas: manager.rights.mayReachMachine(personOf(request).id),
-      // Whether more than one person can sign in to this Catervas: false for the built-in piece, which knows only
-      // the one owner by the daemon's secret, and true for any other.
-      severalPeople,
-      workspaces: manager.people.workspacesOf(personOf(request).id),
-    };
-  });
-
-  // Approval requests, for the Inbox: those waiting that the caller may answer, the ones put to them first at
-  // the top, and those answered, newest first, each with who answered.
-  routes.get("/api/approvals", async (request) => {
-    const me = personOf(request).id;
-    const agents = manager.list().filter((agent) => seesAgent(request, agent.id));
-    const waiting = agents.flatMap((agent) =>
-      agent.pendingPermissions.map((permission) => ({
-        ...permission,
-        agentId: agent.id,
-        agentName: agent.name,
-        groupId: agent.group?.id ?? null,
-        asksYou:
-          permission.askFirst === undefined
-            ? false
-            : permission.askFirst.kind === "person"
-              ? permission.askFirst.personId === me
-              : permission.askFirst.people.some((owner) => owner.personId === me),
-      })),
-    );
-    // The sort keeps the agents' order within each group.
-    waiting.sort((a, b) => Number(b.asksYou) - Number(a.asksYou));
-    return { waiting, answered: manager.answeredApprovals(agents.map((agent) => agent.id)) };
-  });
-
-  // Who has a page or spreadsheet open: the people on a dashboard, and the agents that read it lately.
-  const viewersOf = (itemId: string) => ({ itemId, people: presence.viewers(itemId), agents: manager.items.agentReaders(itemId) });
-  routes.get<{ Params: Params }>("/api/items/:id/viewers", async (request) => {
-    const kind = manager.items.kindOf(request.params.id);
-    // Only the refusal reads the item: a page's text is long, and the dashboard asks again every minute.
-    if (kind !== "sheet" && kind !== "page") manager.items.get(request.params.id);
-    return viewersOf(request.params.id);
-  });
-
-  // The people of a workspace. Anyone in it reads the list; only an Owner changes it. The last Owner cannot be
-  // removed or made a Member. Each answer is the whole list again, with the caller's own role.
-  const membersFor = (request: RouteRequest, groupId: string) => ({
-    ...manager.people.members(groupId),
-    you: { personId: personOf(request).id, role: manager.people.roleIn(groupId, personOf(request).id) ?? null },
-  });
-  routes.get<{ Params: Params }>("/api/groups/:id/members", async (request) => membersFor(request, request.params.id));
-  routes.post<{ Params: Params }>("/api/groups/:id/invitations", async (request, reply) => {
-    const body = InviteBody.parse(request.body);
-    manager.people.invite(request.params.id, body.email, body.role, personOf(request).id);
-    return reply.code(201).send(membersFor(request, request.params.id));
-  });
-  routes.delete<{ Params: Params & { invitation: string } }>("/api/groups/:id/invitations/:invitation", async (request) => {
-    manager.people.cancelInvitation(request.params.id, request.params.invitation);
-    return membersFor(request, request.params.id);
-  });
-  routes.put<{ Params: Params & { person: string } }>("/api/groups/:id/members/:person", async (request) => {
-    manager.people.setRole(request.params.id, request.params.person, RoleBody.parse(request.body).role);
-    return membersFor(request, request.params.id);
-  });
-  routes.delete<{ Params: Params & { person: string } }>("/api/groups/:id/members/:person", async (request) => {
-
-    manager.people.remove(request.params.id, request.params.person);
-    return membersFor(request, request.params.id);
-  });
   routes.put("/api/groups/order", async (request) => manager.reorderGroups(ReorderGroupsInput.parse(request.body)));
   routes.patch<{ Params: Params }>("/api/groups/:id", async (request) =>
     manager.updateGroup(request.params.id, UpdateGroupInput.parse(request.body)),
@@ -1201,20 +1087,12 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.groupSpec(groupId);
       return manager.designSystem;
     },
-    whoAsks: (request) => {
-      const person = manager.people.person(personOf(request).id);
-      return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
-    },
   });
   // The Context center (context/): the context files the agents read in each conversation, their versions and proposals.
   registerContextRoutes(routes, {
     context: (groupId) => {
       manager.groupSpec(groupId);
       return manager.context;
-    },
-    whoAsks: (request) => {
-      const person = manager.people.person(personOf(request).id);
-      return { id: personOf(request).id, name: person ? personName(person) : "Owner" };
     },
     items: (groupId) => {
       manager.groupSpec(groupId);
@@ -1228,14 +1106,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       return manager.codemap;
     },
   });
-  // A workspace's export on a schedule into storage the company owns. Only an Owner sets it; agents have no tool for it.
+  // A workspace's export on a schedule into storage the company owns. Agents have no tool for it.
   routes.get<{ Params: Params }>("/api/groups/:id/export", async (request) => {
     manager.groupSpec(request.params.id);
     return manager.exports.view(request.params.id);
   });
   routes.put<{ Params: Params }>("/api/groups/:id/export", async (request) => {
     manager.groupSpec(request.params.id);
-    return manager.exports.save(request.params.id, request.body ?? {}, personOf(request).id);
+    return manager.exports.save(request.params.id, request.body ?? {}, OWNER.id);
   });
   routes.delete<{ Params: Params }>("/api/groups/:id/export", async (request) => {
     manager.groupSpec(request.params.id);
@@ -1246,18 +1124,18 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const made = await manager.exports.run(request.params.id);
     return { ...made, view: manager.exports.view(request.params.id) };
   });
-  // Every thread of the workspace's agents that this person may read, each with its state and requests (threads).
+  // Every thread of the workspace's agents, each with its state and requests (threads).
   routes.get<{ Params: Params }>("/api/groups/:id/threads", async (request, reply) => {
     manager.group(request.params.id);
     reply.header(THREAD_NEWS_HEADER, manager.newestThreadNews);
-    return { threads: manager.workspaceThreads(request.params.id, (agentId) => seesAgent(request, agentId)) };
+    return { threads: manager.workspaceThreads(request.params.id) };
   });
-  // The threads whose messages hold the words: of the agents of one workspace that this person sees, or of one agent.
+  // The threads whose messages hold the words: of the agents of one workspace, or of one agent.
   // `box` names the search box that asks, whose next search ends this one.
   routes.get<{ Params: Params }>("/api/groups/:id/messages/search", async (request) => {
     manager.group(request.params.id);
     const { words, box } = MessageSearchQuery.parse(request.query);
-    return { found: await manager.searchWorkspaceMessages(request.params.id, (agentId) => seesAgent(request, agentId), words, box) };
+    return { found: await manager.searchWorkspaceMessages(request.params.id, words, box) };
   });
   routes.get<{ Params: Params }>("/api/agents/:id/messages/search", async (request) => {
     const { words, box } = MessageSearchQuery.parse(request.query);
@@ -1290,11 +1168,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return manager.goOn(id, session);
   });
 
-  routes.get("/api/agents", async (request) => manager.list().filter((agent) => seesAgent(request, agent.id)));
+  routes.get("/api/agents", async () => manager.list());
 
   routes.post("/api/agents", async (request, reply) => {
     refuseOwnModelAccount(request.body);
-    const agent = await manager.create(CreateAgentInput.parse(request.body), { ownerId: personOf(request).id });
+    const agent = await manager.create(CreateAgentInput.parse(request.body));
     return reply.code(201).send(agent);
   });
 
@@ -1419,7 +1297,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       const body = PromptBody.parse(request.body);
       manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
       manager.notePersonMessage(request.params.id, request.params.session!, body.text);
-      await manager.prompt(request.params.id, request.params.session!, body.text, { personId: personOf(request).id }, body.uploads);
+      await manager.prompt(request.params.id, request.params.session!, body.text, body.uploads);
       return reply.code(202).send({ ok: true });
     },
   );
@@ -1432,7 +1310,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       const body = PromptBody.parse(request.body);
       manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
       manager.notePersonMessage(request.params.id, request.params.session!, body.text);
-      const outcome = await manager.steer(request.params.id, request.params.session!, body.text, { personId: personOf(request).id }, body.uploads);
+      const outcome = await manager.steer(request.params.id, request.params.session!, body.text, body.uploads);
       return reply.code(202).send({ ok: true, outcome });
     },
   );
@@ -1456,7 +1334,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     "/api/agents/:id/permissions/:permission",
     async (request) => {
       const body = PermissionBody.parse(request.body);
-      await manager.resolvePermission(request.params.id, request.params.permission!, body.optionId, body.note, { personId: personOf(request).id });
+      await manager.resolvePermission(request.params.id, request.params.permission!, body.optionId, body.note);
       return { ok: true };
     },
   );
@@ -1466,7 +1344,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     "/api/agents/:id/sessions/:session/questions/:question",
     async (request) => {
       const body = z.object({ answers: z.array(z.unknown()) }).parse(request.body);
-      await manager.answerChatQuestion(request.params.id, request.params.session!, request.params.question!, body.answers, { personId: personOf(request).id });
+      await manager.answerChatQuestion(request.params.id, request.params.session!, request.params.question!, body.answers);
       return { ok: true };
     },
   );
@@ -1487,10 +1365,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       };
       let terminal;
       try {
-        // Only an Owner opens a terminal in an agent's computer.
-        manager.rights.refuseLeaving(request.params.id);
-        const place = manager.rights.placeOfAgent(request.params.id);
-        if (place) manager.rights.check(personOfSocket(request).id, "terminal", place);
+        manager.callCheck.refuseLeaving(request.params.id);
         terminal = await manager.openTerminal(
           request.params.id,
           Number(request.query.cols) || 80,
@@ -1559,23 +1434,6 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // it gives none, it gets only new events, and is told the number they start
   // after, so that it can read the history it wants through the route above.
   app.get("/api/stream", { websocket: true }, (socket, upgrade) => {
-    // Each reader is sent only what its person may see: the workspaces they are in and the agents of those, and
-    // their own agents in no workspace. Whether they may see an agent is remembered for this reader until the agent
-    // or the people of a workspace change, which is asked afresh then, so a person removed from a workspace stops
-    // hearing of it at once. Before, it was asked for every event and every reader: one reply to 1,000 open
-    // dashboards read and parsed the agent 55,000 times (scaling study, step 5).
-    const personId = personOfSocket(upgrade).id;
-    const inGroup = (groupId: string | null) => groupId !== null && manager.people.roleIn(groupId, personId) !== undefined;
-    const sees = new Map<string, boolean>();
-    const seesAgentId = (agentId: string) => {
-      let yes = sees.get(agentId);
-      if (yes === undefined) {
-        const place = manager.rights.placeOfAgent(agentId);
-        yes = place !== null && manager.rights.may(personId, "converse", place);
-        sees.set(agentId, yes);
-      }
-      return yes;
-    };
     const subscribed = new Set<string>();
     const send = (message: unknown) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
@@ -1593,109 +1451,64 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       });
     };
     const onEvent = (agentId: string, stored: StoredEvent) => {
-      if (!subscribed.has(agentId) || !seesAgentId(agentId) || socket.readyState !== socket.OPEN) return;
+      if (!subscribed.has(agentId) || socket.readyState !== socket.OPEN) return;
       together();
       socket.send(eventFrame(agentId, stored));
     };
     const onAgent = (agent: AgentView, newsFollows?: boolean) => {
-      // A change to the agent, such as a move to another workspace, can change who may see it.
-      sees.delete(agent.id);
-      if (seesAgentId(agent.id)) send({ type: "agent", agent, ...(newsFollows && { newsFollows }) });
+      send({ type: "agent", agent, ...(newsFollows && { newsFollows }) });
     };
-    // Only the id of a deleted agent is sent, to every reader, because whose it was is gone with it.
     const onRemoved = (agentId: string) => {
       subscribed.delete(agentId);
-      sees.delete(agentId);
       send({ type: "removed", agentId });
     };
     manager.on("event", onEvent);
     manager.on("agent", onAgent);
     manager.on("removed", onRemoved);
-    const onGroups = (groups: GroupView[]) => {
-      sees.clear();
-      send({ type: "groups", groups: groups.filter((group) => inGroup(group.id)) });
-    };
+    const onGroups = (groups: GroupView[]) => send({ type: "groups", groups });
     manager.on("groups", onGroups);
     // What a workspace's agents spent changed: the dashboard reads it again where it shows it.
-    const onSpending = (groupId: string) => {
-      if (inGroup(groupId)) send({ type: "spending", groupId });
-    };
+    const onSpending = (groupId: string) => send({ type: "spending", groupId });
     manager.on("spending", onSpending);
     // A workspace's Model center changed, such as a key that reached its limit: the dashboard reads it again.
-    const onModelCenter = (groupId: string, agentId: string) => {
-      if (inGroup(groupId)) send({ type: "modelCenter", groupId, agentId });
-    };
+    const onModelCenter = (groupId: string, agentId: string) => send({ type: "modelCenter", groupId, agentId });
     manager.on("model-center", onModelCenter);
-    const onClaudeConnectors = (agentId: string) => {
-      if (seesAgentId(agentId)) send({ type: "claudeConnectors", agentId });
-    };
+    const onClaudeConnectors = (agentId: string) => send({ type: "claudeConnectors", agentId });
     manager.on("claude-connectors", onClaudeConnectors);
-    const onChatGptConnectors = (agentId: string) => {
-      if (seesAgentId(agentId)) send({ type: "chatgptConnectors", agentId });
-    };
+    const onChatGptConnectors = (agentId: string) => send({ type: "chatgptConnectors", agentId });
     manager.on("chatgpt-connectors", onChatGptConnectors);
     // An agent did something the workspace's record notes: the dashboard reads the record again if it shows it.
-    const onActivity = (groupId: string) => {
-      if (inGroup(groupId)) send({ type: "activity", groupId });
-    };
+    const onActivity = (groupId: string) => send({ type: "activity", groupId });
     manager.on("activity", onActivity);
     // A thread may have changed. It comes with the news as both lists of threads hold it, so that no dashboard reads
     // every thread of the workspace again.
-    const onThreads = (groupId: string, agentId: string, _sessionId: string, message: () => string) => {
-      if (inGroup(groupId) && seesAgentId(agentId) && socket.readyState === socket.OPEN) socket.send(message());
+    const onThreads = (_groupId: string, _agentId: string, _sessionId: string, message: () => string) => {
+      if (socket.readyState === socket.OPEN) socket.send(message());
     };
     manager.on("threads", onThreads);
     const onThreadsCheck = (groupId: string, agentId: string, message: () => string) => onThreads(groupId, agentId, "", message);
     manager.on("threads-check", onThreadsCheck);
     // A workspace's notices from Catervas changed: Waiting on you reads them again.
-    const onNotices = (groupId: string) => {
-      if (inGroup(groupId)) send({ type: "notices", groupId });
-    };
+    const onNotices = (groupId: string) => send({ type: "notices", groupId });
     manager.on("notices", onNotices);
     // A changed page or spreadsheet: only which one and its new revision. A page can hold up to 8 MB, and
     // sending it whole to every open dashboard of the workspace cost as much at 1000 dashboards as 1000 saves; only a
     // dashboard that has it open reads it again.
     // The item's entry in the sidebar goes with it, worked out once for every dashboard, so that a save no longer
     // sends the whole list of the workspace to each of them.
-    const onItem = (item: ItemChange) => {
-      if (inGroup(item.groupId)) send({ type: "itemChanged", groupId: item.groupId, id: item.id, revision: item.revision, entry: sidebarEntry(item) });
-    };
+    const onItem = (item: ItemChange) => send({ type: "itemChanged", groupId: item.groupId, id: item.id, revision: item.revision, entry: sidebarEntry(item) });
     manager.items.on("item", onItem);
-    const onJobs = (jobs: JobStatus[]) =>
-      send({ type: "jobs", jobs: jobs.filter((job) => (job.groupId ? inGroup(job.groupId) : job.agentId !== null && seesAgentId(job.agentId))) });
+    const onJobs = (jobs: JobStatus[]) => send({ type: "jobs", jobs });
     manager.jobs.on("jobs", onJobs);
-    const onGoal = (goal: GoalView) => {
-      if (inGroup(goal.groupId)) send({ type: "goal", goal });
-    };
+    const onGoal = (goal: GoalView) => send({ type: "goal", goal });
     manager.notices.on("goal", onGoal);
-    // The people of a workspace changed: its people are sent them, and every reader its list of workspaces
-    // again, so that a person who was removed loses the workspace at once and one who joined gains it.
-    const onPeople = (groupId: string) => {
-      sees.clear();
-      if (inGroup(groupId)) send({ type: "members", groupId, ...manager.people.members(groupId) });
-      send({ type: "groups", groups: manager.groups().filter((group) => inGroup(group.id)) });
-    };
-    manager.people.on("changed", onPeople);
-    // Someone opened, closed or began typing in a page of one of the reader's workspaces.
-    const onPresence = (itemId: string) => {
-      const place = manager.rights.placeOfItem(itemId);
-      if (place && inGroup(place.groupId)) send({ type: "presence", ...viewersOf(itemId) });
-    };
-    presence.on("changed", onPresence);
-    const onFirstUse = (firstUse: FirstUseView) => {
-      if (manager.rights.mayReachMachine(personId)) send({ type: "first-use", firstUse });
-    };
+    const onFirstUse = (firstUse: FirstUseView) => send({ type: "first-use", firstUse });
     options.firstUse.on("changed", onFirstUse);
     // A phone or a browser came to this computer for the first time. A phone's own stream leaves this out.
-    const onDevice = (device: DeviceNews) => {
-      if (manager.rights.mayReachMachine(personId)) send({ type: "new-device", device });
-    };
+    const onDevice = (device: DeviceNews) => send({ type: "new-device", device });
     const devices = options.phones();
     devices.on("device", onDevice);
     socket.on("close", () => {
-      manager.people.off("changed", onPeople);
-      presence.off("changed", onPresence);
-      presence.close(socket);
       manager.items.off("item", onItem);
       manager.jobs.off("jobs", onJobs);
       manager.notices.off("goal", onGoal);
@@ -1718,24 +1531,14 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       let request: z.infer<typeof Subscribe>;
       try {
         const message = JSON.parse(data.toString());
-        if (message?.type === "viewing") {
-          const viewing = Viewing.parse(message);
-          if (viewing.itemId !== null) {
-            const place = manager.rights.placeOfItem(viewing.itemId);
-            if (!place) throw new CatervasError(404, "There is no such page.");
-            manager.rights.check(personId, "write", place);
-          }
-          presence.show(socket, { personId, name: manager.people.nameOf(personId) }, viewing.itemId, viewing.writing ?? false);
-          return;
-        }
+        // The dashboard of an older release says which page it shows.
+        if (message?.type === "viewing") return;
         request = Subscribe.parse(message);
-      } catch (error) {
-        send({ type: "error", error: error instanceof CatervasError ? error.message : "The message was not understood." });
+      } catch {
+        send({ type: "error", error: "The message was not understood." });
         return;
       }
       try {
-        const place = manager.rights.placeOfAgent(request.agentId);
-        if (place) manager.rights.check(personId, "converse", place);
         // Replaying and subscribing happen in one uninterrupted step, so no
         // event can fall between the two.
         let after = request.after ?? manager.lastEventNumber(request.agentId);
@@ -1766,33 +1569,24 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.threads,
   );
   await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
-  registerPhoneSetup(routes, manager, personOf);
+  registerPhoneSetup(routes, manager);
   registerPhoneCommands(routes, manager);
   registerPhoneReading(routes, manager);
-  // What a person saves in a page or spreadsheet keeps their name, as an agent's change keeps the
-  // agent's. These routes save at once, before anything is waited for, which is all `asPerson` covers.
+  // What the person saves in a page or spreadsheet is written down as theirs, as an agent's change keeps the agent's name. These routes save at once, before anything is waited for, which is all `asPerson` covers.
   for (const route of routes.routes) {
     if (!route.path.startsWith("/api/items/") && !/^\/api\/groups\/:id\/(items|sheets)$/.test(route.path)) continue;
     if (route.method === "GET") continue;
     const handle = route.handle;
-    route.handle = (request, reply) => {
-      const id = personOf(request).id;
-      return manager.items.asPerson({ id, name: manager.people.nameOf(id) }, () => handle(request, reply));
-    };
+    route.handle = (request, reply) => manager.items.asPerson(OWNER, () => handle(request, reply));
   }
   // One check for every call: each route names who may call it, in ROUTE_ACCESS, and a call is refused before
-  // its route runs when its person may not make it. A route that names no one stops the daemon from starting.
+  // its route runs when the caller is not signed in. A route that names no one stops the daemon from starting.
   const unnamed = routes.routes.filter((route) => accessOf(route.method, route.path) === undefined);
   if (unnamed.length > 0) {
     throw new Error(`These routes do not say who may call them: ${unnamed.map((route) => `${route.method} ${route.path}`).join(", ")}.`);
   }
   routes.guardEvery(async (route, request) => {
-    const access = accessOf(route.method, route.path)!;
-    if (access.where !== "open" && access.where !== "agent-secret") {
-      const person = await caller(request.headers);
-      if (person) request.person = person;
-      manager.rights.checkCall(access, person?.id ?? null, request);
-    }
+    manager.callCheck.check(accessOf(route.method, route.path)!, signedIn(request.headers), request);
     // Right after its start Catervas possibly still looks for its agents. What it shows can be read, and the browser can
     // sign in. A call that changes something waits, or it would change an agent, a job or a page under that work.
     if (route.method !== "GET" && !route.path.startsWith("/api/auth")) await options.settled(TO_ONE_AGENT.test(route.path) ? request.params.id! : null);

@@ -811,7 +811,7 @@ export class AgentData {
       .prepare(
         `SELECT seq, session_id, ts, payload FROM events INDEXED BY events_session
          WHERE agent_id = ? AND session_id = ? AND seq > ? AND seq < ?
-           AND type IN ('message.delta', 'message.author', 'turn.start', 'turn.end', 'thought.delta', 'tool.call', 'plan.update', 'permission.request', 'error')
+           AND type IN ('message.delta', 'turn.start', 'turn.end', 'thought.delta', 'tool.call', 'plan.update', 'permission.request', 'error')
          ORDER BY seq LIMIT ?`,
       )
       .all(agentId, sessionId, after, before, limit) as EventRow[];
@@ -1154,32 +1154,6 @@ export class AgentData {
   teamConversations(agentId: string): Set<string> {
     const rows = this.db.prepare(`SELECT session_id FROM team_conversations WHERE agent_id = ?`).all(agentId) as { session_id: string }[];
     return new Set(rows.map((row) => row.session_id));
-  }
-
-  /**
-   * The person who wrote the last message in a conversation, when Catervas noted one just before it: the id in
-   * the `message.author` event that comes after the message before it. Null when the last message had no
-   * author noted, such as a teammate's message, a job's step, or any message in a workspace of one person.
-   */
-  lastPromptAuthor(agentId: string, sessionId: string): string | null {
-    const users = this.db
-      .prepare(
-        `SELECT seq FROM events INDEXED BY events_session_type
-          WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND json_extract(payload, '$.role') = 'user'
-         ORDER BY seq DESC LIMIT 2`,
-      )
-      .all(agentId, sessionId) as { seq: number }[];
-    const last = users[0]?.seq;
-    if (last === undefined) return null;
-    const before = users[1]?.seq ?? 0;
-    const author = this.db
-      .prepare(
-        `SELECT payload FROM events INDEXED BY events_session_type
-          WHERE agent_id = ? AND session_id = ? AND type = 'message.author' AND seq > ? AND seq < ?
-         ORDER BY seq DESC LIMIT 1`,
-      )
-      .get(agentId, sessionId, before, last) as { payload: string } | undefined;
-    return author ? (JSON.parse(author.payload) as { personId: string }).personId : null;
   }
 
   /** Whether the agent ever finished a reply, which it can do only when it has a model, wherever its sign-in is. */

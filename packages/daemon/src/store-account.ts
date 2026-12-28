@@ -1,16 +1,5 @@
-import {
-  DEFAULT_OWNER,
-  GroupSpec,
-  personName,
-  sameEmail,
-  type InvitationView,
-  type MemberView,
-  type PersonRecord,
-  type Role,
-} from "@catervas/core";
+import { DEFAULT_OWNER, GroupSpec } from "@catervas/core";
 import { checkedOnce } from "./checked-once.js";
-import { CatervasError } from "./errors.js";
-import { newId } from "./names.js";
 import type { SqlDatabase } from "./sql.js";
 import type { GitHubAccount } from "./github.js";
 import type {
@@ -109,7 +98,7 @@ export class AccountData {
     return row ? { spec: readSpec(row.spec), createdAt: row.created_at } : null;
   }
 
-  /** Save a group, new or changed. Whoever owns a new one is its first Owner. */
+  /** Save a group, new or changed. */
   saveGroup(spec: GroupSpec): void {
     const now = Date.now();
     this.db.transaction(() => {
@@ -121,7 +110,8 @@ export class AccountData {
         .run(spec.id, spec.ownerId, spec.name, JSON.stringify(spec), now);
       const members = this.db.prepare(`SELECT COUNT(*) AS n FROM memberships WHERE group_id = ?`).get(spec.id) as { n: number };
       if (members.n === 0) {
-        // An owner named as earlier builds wrote it, such as "local", is this Catervas's one owner.
+        // Nothing reads this row now. An earlier release shows a workspace only to its members, and an update can go
+        // back to that release. An owner named as earlier builds wrote it, such as "local", is this Catervas's one owner.
         const known = this.db.prepare(`SELECT id FROM people WHERE id = ?`).get(spec.ownerId) !== undefined;
         this.db
           .prepare(`INSERT INTO memberships (group_id, person_id, role, created_at) VALUES (?, ?, 'owner', ?)`)
@@ -144,189 +134,4 @@ export class AccountData {
   ownerOfGroup(groupId: string): string | undefined {
     return (this.db.prepare(`SELECT owner_id FROM groups WHERE id = ?`).get(groupId) as { owner_id: string } | undefined)?.owner_id;
   }
-
-  // People in a workspace.
-
-  /** A person by their id. */
-  person(id: string): PersonRecord | undefined {
-    const row = this.db.prepare(`SELECT * FROM people WHERE id = ?`).get(id) as PersonRow | undefined;
-    return row && personOf(row);
-  }
-
-  /**
-   * A person has made a call. A person not seen before is kept, and every invitation sent to their email address
-   * becomes a membership. Their name and email address are brought up to date when the call gives them.
-   */
-  arrive(person: { id: string; email?: string | null; name?: string | null }, at = Date.now()): PersonRecord {
-    const email = person.email ? sameEmail(person.email) : null;
-    return this.db.transaction(() => {
-      const known = this.db.prepare(`SELECT * FROM people WHERE id = ?`).get(person.id) as PersonRow | undefined;
-      if (!known) {
-        this.db
-          .prepare(`INSERT INTO people (id, email, name, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)`)
-          .run(person.id, email, person.name ?? null, at, at);
-      } else if ((email && email !== known.email) || (person.name && person.name !== known.name) || (known.last_seen_at ?? 0) < at - 60_000) {
-        // The last time seen is written at most once a minute, so that a busy dashboard does not write at every call.
-        this.db
-          .prepare(`UPDATE people SET email = COALESCE(?, email), name = COALESCE(?, name), last_seen_at = ? WHERE id = ?`)
-          .run(email, person.name ?? null, at, person.id);
-      }
-      if (email) {
-        const waiting = this.db.prepare(`SELECT * FROM invitations WHERE email = ?`).all(email) as InvitationRow[];
-        for (const invitation of waiting) {
-          const joined = this.db
-            .prepare(`INSERT OR IGNORE INTO memberships (group_id, person_id, role, created_at) VALUES (?, ?, ?, ?)`)
-            .run(invitation.group_id, person.id, invitation.role, at);
-          if (joined.changes > 0) this.keepInviter(invitation.group_id, person.id, invitation.invited_by);
-          this.db.prepare(`DELETE FROM invitations WHERE id = ?`).run(invitation.id);
-        }
-      }
-      return personOf(this.db.prepare(`SELECT * FROM people WHERE id = ?`).get(person.id) as PersonRow);
-    });
-  }
-
-  /** A person's role in a workspace, or undefined when they are not in it. */
-  roleIn(groupId: string, personId: string): Role | undefined {
-    const row = this.db
-      .prepare(`SELECT role FROM memberships WHERE group_id = ? AND person_id = ?`)
-      .get(groupId, personId) as { role: Role } | undefined;
-    return row?.role;
-  }
-
-  /** The workspaces a person belongs to, with their role in each. */
-  workspacesOf(personId: string): { groupId: string; role: Role }[] {
-    const rows = this.db.prepare(`SELECT group_id, role FROM memberships WHERE person_id = ?`).all(personId) as {
-      group_id: string;
-      role: Role;
-    }[];
-    return rows.map((row) => ({ groupId: row.group_id, role: row.role }));
-  }
-
-  /** The people in a workspace: the Owners first, then by when they joined. */
-  members(groupId: string): MemberView[] {
-    const rows = this.db
-      .prepare(
-        `SELECT p.id, p.email, p.name, p.last_seen_at, m.role, m.created_at, i.invited_by FROM memberships m
-         JOIN people p ON p.id = m.person_id
-         LEFT JOIN membership_inviters i ON i.group_id = m.group_id AND i.person_id = m.person_id
-         WHERE m.group_id = ? ORDER BY m.role = 'member', m.created_at, p.id`,
-      )
-      .all(groupId) as MemberRow[];
-    return rows.map((row) => ({
-      personId: row.id,
-      email: row.email,
-      name: personName(row, row.role),
-      role: row.role,
-      since: row.created_at,
-      lastSeenAt: row.last_seen_at,
-      invitedBy: row.invited_by,
-    }));
-  }
-
-  /** Keep who added a person to a workspace. */
-  private keepInviter(groupId: string, personId: string, invitedBy: string): void {
-    this.db
-      .prepare(`INSERT OR REPLACE INTO membership_inviters (group_id, person_id, invited_by) VALUES (?, ?, ?)`)
-      .run(groupId, personId, invitedBy);
-  }
-
-  /** The people asked to join a workspace who have not signed in yet, oldest first. */
-  invitations(groupId: string): InvitationView[] {
-    const rows = this.db.prepare(`SELECT * FROM invitations WHERE group_id = ? ORDER BY created_at, id`).all(groupId) as InvitationRow[];
-    return rows.map(invitationOf);
-  }
-
-  /**
-   * Ask someone to join a workspace. A person Catervas already knows by that address joins at once; anyone else is
-   * kept as an invitation until they first sign in. Asking again changes the role.
-   */
-  invite(groupId: string, email: string, role: Role, invitedBy: string, at = Date.now()): { joined: string } | { invitation: InvitationView } {
-    const address = sameEmail(email);
-    if (!/^[^\s@]+@[^\s@]+$/.test(address)) throw new CatervasError(400, "That is not an email address.");
-    return this.db.transaction(() => {
-      const known = this.db.prepare(`SELECT id FROM people WHERE email = ?`).get(address) as { id: string } | undefined;
-      if (known) {
-        if (this.roleIn(groupId, known.id) !== undefined) throw new CatervasError(409, `${address} is already in this workspace.`);
-        this.db.prepare(`INSERT INTO memberships (group_id, person_id, role, created_at) VALUES (?, ?, ?, ?)`).run(groupId, known.id, role, at);
-        this.keepInviter(groupId, known.id, invitedBy);
-        return { joined: known.id };
-      }
-      this.db
-        .prepare(
-          `INSERT INTO invitations (id, group_id, email, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT(group_id, email) DO UPDATE SET role = excluded.role`,
-        )
-        .run(newId("inv"), groupId, address, role, invitedBy, at);
-      const row = this.db.prepare(`SELECT * FROM invitations WHERE group_id = ? AND email = ?`).get(groupId, address) as InvitationRow;
-      return { invitation: invitationOf(row) };
-    });
-  }
-
-  /** Take back an invitation. False when there was none by that id in the workspace. */
-  cancelInvitation(groupId: string, id: string): boolean {
-    return this.db.prepare(`DELETE FROM invitations WHERE group_id = ? AND id = ?`).run(groupId, id).changes > 0;
-  }
-
-  /** Change a person's role. The last Owner of a workspace cannot be made a Member. */
-  setRole(groupId: string, personId: string, role: Role): void {
-    this.db.transaction(() => {
-      const now = this.roleIn(groupId, personId);
-      if (now === undefined) throw new CatervasError(404, "That person is not in this workspace.");
-      if (now === "owner" && role === "member" && this.ownerCount(groupId) === 1) {
-        throw new CatervasError(409, "This is the workspace's last Owner. Make someone else an Owner first.");
-      }
-      this.db.prepare(`UPDATE memberships SET role = ? WHERE group_id = ? AND person_id = ?`).run(role, groupId, personId);
-    });
-  }
-
-  /** Take a person out of a workspace. The last Owner cannot be removed. */
-  removeMember(groupId: string, personId: string): void {
-    this.db.transaction(() => {
-      const now = this.roleIn(groupId, personId);
-      if (now === undefined) throw new CatervasError(404, "That person is not in this workspace.");
-      if (now === "owner" && this.ownerCount(groupId) === 1) {
-        throw new CatervasError(409, "This is the workspace's last Owner, so they cannot be removed. Make someone else an Owner first.");
-      }
-      this.db.prepare(`DELETE FROM memberships WHERE group_id = ? AND person_id = ?`).run(groupId, personId);
-    });
-  }
-
-  private ownerCount(groupId: string): number {
-    return (this.db.prepare(`SELECT COUNT(*) AS n FROM memberships WHERE group_id = ? AND role = 'owner'`).get(groupId) as { n: number }).n;
-  }
-}
-
-interface PersonRow {
-  id: string;
-  email: string | null;
-  name: string | null;
-  created_at: number;
-  last_seen_at: number | null;
-}
-
-interface MemberRow {
-  id: string;
-  email: string | null;
-  name: string | null;
-  last_seen_at: number | null;
-  role: Role;
-  created_at: number;
-  invited_by: string | null;
-}
-
-interface InvitationRow {
-  id: string;
-  group_id: string;
-  email: string;
-  role: Role;
-  invited_by: string;
-  created_at: number;
-}
-
-function personOf(row: PersonRow): PersonRecord {
-  return { id: row.id, email: row.email, name: row.name, createdAt: row.created_at };
-}
-
-function invitationOf(row: InvitationRow): InvitationView {
-  return { id: row.id, email: row.email, role: row.role, invitedBy: row.invited_by, createdAt: row.created_at };
 }

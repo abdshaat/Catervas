@@ -1008,14 +1008,6 @@ export class PageStore {
     return new Map(rows.map((row) => [row.page_id, row.at]));
   }
 
-  /** The agents that read a page since a moment, by name, the latest reader first. */
-  agentReaders(pageId: string, since: number): { name: string; at: number }[] {
-    const rows = this.db
-      .prepare(`SELECT viewer, seen_at FROM page_seen WHERE page_id = ? AND viewer <> '' AND seen_at >= ? ORDER BY seen_at DESC`)
-      .all(pageId, since) as { viewer: string; seen_at: number }[];
-    return rows.map((row) => ({ name: row.viewer, at: row.seen_at }));
-  }
-
   /** The version of a page a person last saw, 0 when never. */
   seenVersion(pageId: string, viewer: string): number {
     const row = this.db.prepare(`SELECT version FROM page_seen WHERE page_id = ? AND viewer = ?`).get(pageId, viewer) as { version: number } | undefined;
