@@ -1,7 +1,7 @@
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
-import { listMark, readAttachmentNote, requestIsOpen, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
+import { listMark, readAttachmentNote, requestIsOpen, withMarksShown, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
 import { ChatMessageReader, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -119,7 +119,7 @@ import { DESIGN_SYSTEM_TOOL_NAMES, overviewSources, WORKSPACE_CONNECTOR, type Wo
 import { ARTIFACT_TOOL_NAMES, artifactCallIsForDesignSystem } from "./artifact-tools.js";
 import { addWaitingLessons, proposalOrigin } from "./context/proposals.js";
 import { ContextCleanup, workspaceRunner } from "./context/cleanup.js";
-import { ContextLearn } from "./context/learn.js";
+import { ContextLearn, learnReader } from "./context/learn.js";
 import { CodemapBuilder } from "./context/codemap/builder.js";
 import { githubSource } from "./context/codemap/github-source.js";
 import { CodemapCheck, githubTree } from "./context/codemap/check.js";
@@ -815,6 +815,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.contextLearn = new ContextLearn(this.context, {
       book: this.jobBook,
       runner: (groupId) => workspaceRunner(this.workspaces.members(groupId)),
+      reader: (groupId, conversations) => learnReader(this.workspaces.members(groupId), conversations, (agentId, conversation) => this.store.getSession(agentId, conversation) !== null),
       wakeupsFor: timerWakeups(this.store),
     });
     this.contextLearn.start();
@@ -4579,7 +4580,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const answer = new Promise<string | null>((resolve) => {
       this.ownerQuestions.set(id, { agentId, sessionId, resolve });
     });
-    this.append(agentId, sessionId, { type: "permission.request", id, tool: question, toolKind: kind, options });
+    this.append(agentId, sessionId, { type: "permission.request", id, tool: withMarksShown(question), toolKind: kind, options });
     if (signal) {
       if (signal.aborted) this.settleOwnerQuestion(id, null);
       else signal.addEventListener("abort", () => this.settleOwnerQuestion(id, null), { once: true });
@@ -7136,6 +7137,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // number of events Catervas has added to the history since the runner
     // started, so that the two never claim the same number.
     let event: AgentEvent = raw.event.type === "permission.request" && this.answerOfCatervas(agentId, raw.event) ? { ...raw.event, auto: true } : raw.event;
+    // The person must read a step in the order in which it runs. The check above reads the name as the program sent it.
+    if (event.type === "permission.request") event = { ...event, tool: withMarksShown(event.tool) };
     if (event.type === "message.delta" && event.role === "user" && event.parent === undefined && this.keepingQuestions.delete(`${agentId} ${sessionId}`)) {
       event = { ...event, keepsQuestions: true };
     }

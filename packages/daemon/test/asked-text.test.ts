@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vitest";
+import { askedText } from "../src/asked-text.js";
+import { askedInput } from "../src/manager-shared.js";
+
+describe("a step as Discord and Slack ask about it", () => {
+  it("is one message for a short one", () => {
+    expect(askedText({ tool: "run ls" })).toEqual({ before: null, tool: "run ls" });
+  });
+
+  it("tells what goes to a service", () => {
+    expect(askedText({ tool: "mail: send_email", toolKind: "other", ...askedInput({ input: { to: "ann@example.com" } }) })).toEqual({ before: null, tool: "mail: send_email\nTo: ann@example.com" });
+  });
+
+  it("goes whole before the question when it is long", () => {
+    const work = `hand work to alpha: ${"check the text. ".repeat(250)}and the end`;
+    const { before, tool } = askedText({ tool: work, toolKind: "other" });
+    expect(before).toBe(work);
+    expect(tool.length).toBeLessThan(300);
+    expect(tool).toContain("all of it is in the messages above");
+  });
+
+  it("says when only the start can be shown", () => {
+    const { before, tool } = askedText({ tool: "mail: send_email", toolKind: "other", ...askedInput({ input: { body: "x".repeat(50_000) } }) });
+    expect(before).toContain("Read the rest in Catervas");
+    expect(tool).toContain("mail: send_email");
+    expect(askedText({ tool: "x".repeat(40_000) }).before!.length).toBeLessThan(12_200);
+  });
+});

@@ -314,12 +314,19 @@ describe("running agents from Discord", () => {
 });
 
 describe("texts that are longer than Discord allows", () => {
-  it("shortens an approval question about a very long command, so that it still appears", async () => {
+  it("posts all of a very long command before its approval question, so that the person reads what they allow", async () => {
     await discord.say("billing-bot", "longtool 5000");
     await shows("billing-bot", "asks to use:");
-    const asked = discord.messages("billing-bot").find((each) => each.content.includes("asks to use:"))!;
+    const messages = discord.messages("billing-bot");
+    const asked = messages.find((each) => each.content.includes("asks to use:"))!;
     expect(asked.content.length).toBeLessThanOrEqual(2000);
-    expect(asked.content).toContain("shortened; the full text is in the dashboard");
+    expect(asked.content).toContain("all of it is in the messages above");
+    const first = messages.findIndex((each) => each.content.includes("asks for your approval of this step:"));
+    const step = messages.slice(first, messages.indexOf(asked)).map((each) => each.content);
+    expect(step.length).toBeGreaterThan(1);
+    expect(step.every((text) => text.length <= 2000)).toBe(true);
+    // The name is one long row of the same letter. All of it is there.
+    expect(step.join("").replace(/^.*step:\*\*\n/, "").replace(/\s/g, "").length).toBeGreaterThanOrEqual(5000);
     expect(asked.buttons.map((button) => button.label)).toEqual(["Allow", "Reject"]);
 
     expect(await discord.press("billing-bot", "Allow")).toBeNull();
