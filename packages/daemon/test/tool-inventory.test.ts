@@ -27,7 +27,12 @@ describe("the inventory of the system tools an agent is given", () => {
     expect(retired.find((entry) => entry.name === "create_spreadsheet")?.replacement).toContain("table in a page");
     // The tools of folders are no longer reserved: a call to one is answered as a call to any unknown tool.
     expect(retired.find((entry) => entry.name === "move_item")).toBeUndefined();
-    expect(retired.find((entry) => entry.name === "draw_diagram")?.replacement).toContain("plan in a page");
+    // Whiteboards now use Artifacts. Keep the old tools retired and guide saved calls to the new kind.
+    for (const name of ["list_whiteboards", "read_whiteboard", "create_whiteboard", "rename_whiteboard", "draw_diagram", "redraw_diagram", "remove_diagram"]) {
+      const advice = retired.find((entry) => entry.name === name)?.replacement;
+      expect(advice, name).toContain("create_artifact with kind whiteboard");
+      expect(advice, name).toContain("create_job");
+    }
     // The board's and the software factory's tools left with threads: retired, each sent to the thread tools.
     for (const gone of ["create_board_card", "move_board_card", "read_task_board", "create_epic", "record_evidence", "deliver_run"]) {
       expect(retired.find((entry) => entry.name === gone)?.replacement, gone).toContain("add_request");

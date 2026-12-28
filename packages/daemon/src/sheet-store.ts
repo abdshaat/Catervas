@@ -69,7 +69,7 @@ function stepBack(before: string, after: string): Step {
  */
 export class SnapshotStore<T> {
   private readonly table: string;
-  constructor(private readonly db: SqlDatabase, readonly kind: "sheet" | "whiteboard", readonly parse: (input:unknown, previous?:T)=>T) {
+  constructor(private readonly db: SqlDatabase, readonly kind: "sheet" | "whiteboard", readonly parse: (input: unknown, previous?: T) => T) {
     this.table = kind + "_versions";
   }
 

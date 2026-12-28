@@ -256,7 +256,7 @@ export const ARTIFACT_TOOLS = [
   {
     name: "artifact_versions",
     description:
-      'The versions of a document, a sheet or an item of a design system. For a whiteboard, restore with the current revision. For a sheet, read rows with "offset" and "limit". To restore a sheet, include its current "revision". Without more, it lists them, newest first, each with its number, when it was made and who made it (an agent\'s name, or the owner). With "version", it reads that version: its name and content as they were then. With "restore", it brings that version back as a new version; the versions after it are kept, and the documents inside stay where they are, so nothing is lost and nobody is asked. In a design system each item has versions of its own: give "item", or "section" for the notes and fields of a section. Without either, it lists the deleted items that can come back with "item" and "restore". Examples: {"artifact": "Launch plan", "restore": 3}; {"artifact": "Brand", "item": "Button"}.',
+      'The versions of a document, a sheet, a whiteboard or an item of a design system. For a whiteboard, restore with the current revision. For a sheet, read rows with "offset" and "limit". To restore a sheet, include its current "revision". Without more, it lists them, newest first, each with its number, when it was made and who made it (an agent\'s name, or the owner). With "version", it reads that version: its name and content as they were then. With "restore", it brings that version back as a new version; the versions after it are kept, and the documents inside stay where they are, so nothing is lost and nobody is asked. In a design system each item has versions of its own: give "item", or "section" for the notes and fields of a section. Without either, it lists the deleted items that can come back with "item" and "restore". Examples: {"artifact": "Launch plan", "restore": 3}; {"artifact": "Brand", "item": "Button"}.',
     inputSchema: {
       type: "object",
       properties: {
@@ -456,7 +456,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
   );
   const draws = Object.keys(drawing).some((key) => given(args, key));
   const boardAnswer = ({ id, name, revision, version, content }: WhiteboardItem, read = false) => {
-    const entry = items.artifactSummary(id);
+    const entry = items.summaryOne(id);
     return {
       kind: "whiteboard",
       id,
@@ -597,7 +597,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
         items.setPinned(record.id, true, groupId);
         return { ...answer, pinned: true };
       }
-      if (draws && record.kind !== "whiteboard") throw new CatervasError(400,"Only a whiteboard takes drawing data.");
+      if (draws && record.kind !== "whiteboard") throw new CatervasError(400, "Only a whiteboard takes drawing data.");
       const documentSteps = ["find", "replace", "append"].filter((key) => given(args, key));
       const systemSteps = ["section", "items", "fields", "notes", "remove"].filter((key) => given(args, key));
       if (record.kind === "whiteboard") {

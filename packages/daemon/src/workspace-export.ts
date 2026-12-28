@@ -36,7 +36,7 @@ import type { Store } from "./store.js";
 /** What an export is built from: the workspace's content, read as the dashboard reads it. Nothing secret is offered. */
 export interface ExportSource {
   workspace: { id: string; name: string };
-  whiteboards?: { name:string; svg:string; drawing:ReturnType<WorkspaceItems["readWhiteboard"]> }[];
+  whiteboards?: { name: string; svg: string; drawing: ReturnType<WorkspaceItems["readWhiteboard"]> }[];
   pages: { id: string; name: string; path: string; emoji: string | null; parentId: string | null; markdown: string; versions: { number: number; madeAt: number; madeBy: string | null; name: string; markdown: string }[] }[];
   /** Every thread of the workspace's agents with its requests (threads, 19 December 2026; before, the board). */
   threads: ExportThread[];
@@ -77,7 +77,9 @@ const TURN_MS = 10;
  */
 export async function exportSourceOf(parts: ExportParts, groupId: string, name: string, textLimit = Infinity): Promise<ExportSource> {
   const { store, items, jobBook } = parts;
-  const summaries = items.summaries(groupId);
+  // One snapshot for the whole export. Asking for the list twice would also read page history twice.
+  const summaries = items.artifacts(groupId, "", true);
+  const whiteboards: NonNullable<ExportSource["whiteboards"]> = [];
   /** A version's Markdown as the dashboard reads it: that version alone, which takes much longer. */
   const readAlone = (pageId: string, version: number): string => {
     try {
@@ -90,8 +92,18 @@ export async function exportSourceOf(parts: ExportParts, groupId: string, name: 
   const pages: ExportSource["pages"] = [];
   let size = 0;
   for (const item of summaries) {
+    if (item.kind !== "page" && item.kind !== "whiteboard") continue;
     await turn();
     if (store.getItem(item.id)?.groupId !== groupId) continue;
+    if (item.kind === "whiteboard") {
+      if (store.pages.isDeleted(item.id)) continue;
+      const drawing = items.readWhiteboard(item.id, groupId);
+      const svg = whiteboardSvg(drawing.content);
+      size += svg.length + JSON.stringify(drawing).length;
+      if (size > textLimit) throw tooMuchText();
+      whiteboards.push({ name: drawing.name, svg, drawing });
+      continue;
+    }
     const markdown = items.textOf(item.id);
     const history = items.history(item.id, groupId);
     size += pageTextSize({ markdown, versions: [] });
@@ -153,16 +165,6 @@ export async function exportSourceOf(parts: ExportParts, groupId: string, name: 
       return new Uint8Array(Buffer.concat(chunks));
     },
   }));
-  const whiteboards: NonNullable<ExportSource["whiteboards"]> = [];
-  for (const item of items.artifacts(groupId)) {
-    if (item.kind !== "whiteboard") continue;
-    const drawing = items.readWhiteboard(item.id, groupId);
-    const svg = whiteboardSvg(drawing.content);
-    size += svg.length + JSON.stringify(drawing).length;
-    if (size > textLimit) throw tooMuchText();
-    whiteboards.push({ name: item.name, svg, drawing });
-    await turn();
-  }
   return {
     workspace: { id: groupId, name },
     ...(whiteboards.length && { whiteboards }),
@@ -343,9 +345,10 @@ function textSize(source: ExportSource): number {
  * `textLimit` is refused before anything is built.
  */
 export async function clientExport(source: ExportSource, madeAt: Date, textLimit = CLIENT_EXPORT_TEXT_LIMIT): Promise<{ name: string; body: ReadableStream<Uint8Array> }> {
-  if (textSize(source) > textLimit) throw tooMuchText();
+  const size = textSize(source);
+  if (size > textLimit) throw tooMuchText();
   const fileBytes = source.files.reduce((sum, file) => sum + file.size, 0);
-  if (fileBytes + textSize(source) > ZIP_MOST_BYTES || source.files.length + source.pages.length + (source.whiteboards?.length??0) > ZIP_MOST_FILES) {
+  if (fileBytes + size > ZIP_MOST_BYTES || source.files.length + source.pages.length + (source.whiteboards?.length ?? 0) > ZIP_MOST_FILES) {
     throw new CatervasError(413, "This workspace holds more files than one zip file can hold. Delete files it no longer needs, and try again.");
   }
   const built = await buildExport(source, madeAt, { filesApart: true });
