@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fakeAdapter, registerAdapter } from "@catervas/adapters";
 import { agentPaths, SOUL, type AgentExport } from "@catervas/core";
 import type { AgentView, HarnessFileView } from "../src/index.js";
-import { BRIEFING_END, BRIEFING_START, briefing, withBriefing, withoutBriefing } from "../src/briefing.js";
+import { BRIEFING_END, BRIEFING_START, withBriefing, withoutBriefing } from "../src/briefing.js";
 import { DEFAULT_INSTRUCTIONS_PATH } from "../src/manager.js";
 import { Client, boot, tempHome } from "./helpers.js";
 

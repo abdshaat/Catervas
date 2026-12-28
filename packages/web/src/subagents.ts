@@ -164,13 +164,13 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
   const own = events.filter((stored) => stored.sessionId === sessionId);
   const calls = new Map<string, Call>();
   const marked = new Set<string>();
-  const childSteps = new Map<string, { count: number; latest: string | null; running: Set<string>; last: number; failed: boolean; said: boolean; report: string | null }>();
+  const childSteps = new Map<string, { count: number; latest: string | null; running: Set<string>; last: number; failed: boolean; report: string | null }>();
   const waits: { seq: number; ids: Set<string> }[] = [];
   for (const { event, seq, ts } of own) {
     const parent = "parent" in event ? event.parent : undefined;
     if (parent !== undefined) {
       marked.add(parent);
-      const child = childSteps.get(parent) ?? { count: 0, latest: null, running: new Set<string>(), last: ts, failed: false, said: false, report: null };
+      const child = childSteps.get(parent) ?? { count: 0, latest: null, running: new Set<string>(), last: ts, failed: false, report: null };
       child.last = ts;
       if (event.type === "tool.call" && isHandback(event.name)) {
         child.report = words(record(event.input).message) ?? child.report;
@@ -182,7 +182,7 @@ export function subagentsOf(events: StoredEvent[], sessionId: string, busy: bool
         if (event.name !== undefined && child.running.has(event.id)) child.latest = event.name;
         if (event.status !== "running") child.running.delete(event.id);
         child.failed = event.status === "failed";
-      } else if (event.type === "message.delta") child.said = true;
+      }
       childSteps.set(parent, child);
     }
     if (event.type === "turn.end") {

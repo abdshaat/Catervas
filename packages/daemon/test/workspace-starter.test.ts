@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
-import type { Store } from "../src/store.js";
 import { Client, tempHome } from "./helpers.js";
 
 /**

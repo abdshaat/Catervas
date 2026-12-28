@@ -121,12 +121,4 @@ describe("a skill's description", () => {
       "Folded over two lines.",
     );
   });
-
-  // On 2026-11-22 the cloud host could not be published: this file worked out a folder from its own address while
-  // loading, and a file has no address where the cloud host runs ("Invalid URL string").
-  it("asks for its own address only inside a function, so that the cloud host can load it", () => {
-    const source = fs.readFileSync(new URL("../src/catalog.ts", import.meta.url), "utf8");
-    const atLoad = source.split("\n").filter((line) => line.includes("import.meta.url") && !line.startsWith("  "));
-    expect(atLoad).toEqual([]);
-  });
 });

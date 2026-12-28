@@ -362,7 +362,7 @@ function more(names: string[]): string {
   return names.length === 1 ? names[0]! : `${names[0]} +${names.length - 1}`;
 }
 
-function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(true);
   return (
     <section className="border-b border-line py-3 first:pt-0 last:border-b-0">
@@ -376,7 +376,6 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
           {title}
           <ChevronDown size={14} aria-hidden className={`text-ink-3 transition-transform ${open ? "" : "-rotate-90"}`} />
         </button>
-        {action}
       </div>
       {open && <div className="mt-2">{children}</div>}
     </section>

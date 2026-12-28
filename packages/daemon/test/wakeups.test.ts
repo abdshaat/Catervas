@@ -106,14 +106,14 @@ describe("wake-ups kept in a table", () => {
   });
 });
 
-describe("the team engine and the job scheduler", () => {
-  it("keep when they next look at the clock in the table, and the team engine sets none while it has nothing to look at", async () => {
+describe("the notices and the job scheduler", () => {
+  it("keep when they next look at the clock in the table, and the notices set none while none waits", async () => {
     home = tempHome();
     const started = Date.now();
     const daemon = await startDaemon({ home, port: 0 });
     await daemon.close();
     const db = store();
-    expect(db.wakeups("team")).toEqual([]);
+    expect(db.wakeups("notices")).toEqual([]);
     expect(db.wakeups("jobs").map((row) => row.key)).toEqual(["tick"]);
     expect(db.wakeups("jobs")[0]!.at).toBeGreaterThan(started);
   });

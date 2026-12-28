@@ -56,7 +56,6 @@ export interface CheckpointsProps {
   activity?: string;
   /** Makes each row that `opens` a button. */
   onSelect?: (checkpoint: Checkpoint) => void;
-  className?: string;
 }
 
 const ROW = 30;
@@ -152,7 +151,7 @@ function HeadingMark() {
   );
 }
 
-export function Checkpoints({ task, checkpoints, cost, running, activity, onSelect, className = "" }: CheckpointsProps) {
+export function Checkpoints({ task, checkpoints, cost, running, activity, onSelect }: CheckpointsProps) {
   const working = Boolean(running && activity);
   const rail = layRail(checkpoints, working);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -184,7 +183,7 @@ export function Checkpoints({ task, checkpoints, cost, running, activity, onSele
   const rows = checkpoints.length + (working ? 1 : 0);
 
   return (
-    <section className={`rounded-lg border border-line bg-panel ${className}`} aria-label={task ? `Checkpoints: ${task}` : "Checkpoints"}>
+    <section className="rounded-lg border border-line bg-panel" aria-label={task ? `Checkpoints: ${task}` : "Checkpoints"}>
       <header className="flex h-11 items-center gap-2 px-4">
         <HeadingMark />
         <h3 className="shrink-0 text-[13px] font-semibold text-ink">Checkpoints</h3>

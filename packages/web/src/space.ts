@@ -36,8 +36,6 @@ interface SpaceState {
 interface PageState {
   page: string;
   workspaceTab: string;
-  /** The workspaces. */
-  groups?: GroupView[];
   /**
    * The place the person was in when the open page or Deleted list was opened, which it stays in.
    * Null when nothing was remembered, such as for an address opened in a new tab.
@@ -87,12 +85,10 @@ export function agentsOn(space: string | null, agents: AgentView[], groups: Grou
   return group ? agents.filter((agent) => group.members.includes(agent.id)) : [];
 }
 
-/** The place a page or the Deleted list opens in: the place the person is in (owner, 10 December 2026). */
-export function itemPlaceFor(state: PageState): Place | null {
-  return placeOf(state);
-}
-
-/** Which place on the rail the open page belongs to. */
+/**
+ * Which place on the rail the open page belongs to. A page or the Deleted list opens in this place too: the place the
+ * person is in (owner, 10 December 2026).
+ */
 export function placeOf(state: PageState): Place | null {
   switch (state.page) {
     case "home":

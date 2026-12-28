@@ -31,11 +31,6 @@ export function itemLabel(item: Pick<WorkspaceItemSummary, "kind">): string {
   return item.kind === "design_system" ? "Design system" : item.kind === "sheet" ? "Sheet" : "Page";
 }
 
-export const MAKE_PLACEHOLDER: Record<Makeable, string> = {
-  page: "Release notes, Plan…",
-  sheet: "Budget, Orders…",
-};
-
 /**
  * The artifacts changed most recently, newest change first, at most `limit` of them (owner, 20 December 2026). A new
  * artifact counts as changed when it was made, so it is listed too, and an old one that a person or an agent edited

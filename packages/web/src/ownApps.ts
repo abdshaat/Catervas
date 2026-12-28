@@ -24,8 +24,8 @@ export const PROVIDER_NAME: Record<AppProvider, string> = { github: "GitHub" };
 export const PROVIDER_USE: Record<AppProvider, string> = { github: "connecting your agents to GitHub" };
 
 /** True when the person must register an app with this service before signing in: they have none, and the relay is not ready for it. */
-export function needsOwnApp(offered: boolean, apps: OwnAppView[] | null, provider: AppProvider): boolean {
-  if (!offered || apps === null) return false;
+export function needsOwnApp(apps: OwnAppView[] | null, provider: AppProvider): boolean {
+  if (apps === null) return false;
   const app = apps.find((each) => each.provider === provider);
   return app !== undefined && !app.ready && !app.relay;
 }

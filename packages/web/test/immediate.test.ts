@@ -222,12 +222,14 @@ it("recovers text after reload as a draft without resending it", async () => {
 });
 
 it("starts the dashboard without waiting for an optional catalogue", async () => {
-  vi.stubGlobal("window", { location: { pathname: "/", search: "" } });
+  vi.stubGlobal("window", { location: { pathname: "/", search: "", protocol: "http:", host: "catervas.test" }, addEventListener() {} });
   vi.stubGlobal("history", { replaceState() {}, pushState() {} });
+  // The live connection never opens, and the question about a newer release is never answered.
+  vi.stubGlobal("WebSocket", class {});
   let release!: (result: Response) => void;
   const slow = new Promise<Response>(resolve => { release = resolve; });
   vi.stubGlobal("fetch", async (url: string) => {
-    if (url === "/api/host") return Response.json({ live: false, updates: false, ownApps: false });
+    if (url === "/api/update") return new Promise<Response>(() => {});
     if (url === "/api/skill-catalog") return slow;
     return Response.json([]);
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentView, GroupView } from "@catervas/daemon";
-import { agentsOn, homeAfterDeleting, itemPlaceFor, keptPlace, LOOSE_SPACE, placeOf, spaceOn, workspaceOnScreen } from "../src/space";
+import { agentsOn, homeAfterDeleting, keptPlace, LOOSE_SPACE, placeOf, spaceOn, workspaceOnScreen } from "../src/space";
 
 const agent = (id: string) => ({ id, name: id, pendingPermissions: [] }) as unknown as AgentView;
 const group = (id: string, members: string[]) => ({ id, name: id, members }) as unknown as GroupView;
@@ -78,28 +78,13 @@ describe("the place of the rail that is open", () => {
 });
 
 describe("a page opened from a place stays in that place (owner, 9 December 2026)", () => {
-  const pages = { id: "grp_a", name: "A", members: [], items: [{ id: "page_1", kind: "page", name: "Budget" }] } as unknown as GroupView;
-
   it("keeps the agent's place, so that its sidebar of agents stays", () => {
-    expect(itemPlaceFor({ page: "agents", workspaceTab: "overview" })).toBe("agents");
+    expect(placeOf({ page: "agents", workspaceTab: "overview" })).toBe("agents");
+    // Another page opened from that page keeps the place too.
     expect(placeOf({ page: "item", workspaceTab: "overview", itemPlace: "agents" })).toBe("agents");
-    expect(placeOf({ page: "item", workspaceTab: "overview", groups: [pages], itemPlace: "agents" })).toBe("agents");
-    expect(itemPlaceFor({ page: "agents", workspaceTab: "overview", groups: [pages] })).toBe("agents");
-  });
-
-  it("keeps Home, Settled and Waiting on you too", () => {
-    expect(itemPlaceFor({ page: "groups", workspaceTab: "overview" })).toBe("home");
-    expect(itemPlaceFor({ page: "groups", workspaceTab: "settled" })).toBe("settled");
-    expect(itemPlaceFor({ page: "waiting", workspaceTab: "overview" })).toBe("waiting");
-  });
-
-  it("keeps the place of the page that was open when another page is opened from it", () => {
-    expect(itemPlaceFor({ page: "item", workspaceTab: "overview", itemPlace: "agents" })).toBe("agents");
   });
 
   it("keeps Artifacts for a page opened there, and for one opened from a design system", () => {
-    expect(itemPlaceFor({ page: "groups", workspaceTab: "artifacts", groups: [pages] })).toBe("artifacts");
-    expect(itemPlaceFor({ page: "groups", workspaceTab: "design-system", groups: [pages] })).toBe("artifacts");
     expect(placeOf({ page: "item", workspaceTab: "overview", itemPlace: "artifacts" })).toBe("artifacts");
   });
 
@@ -117,17 +102,15 @@ describe("a page opened from a place stays in that place (owner, 9 December 2026
   });
 
   it("shows the workspace's sidebar, with its agents, for an item opened with nothing remembered (owner, 10 December 2026)", () => {
-    // Such as an address opened in a new tab, a bookmark, or a tab whose kept place is older than 9 December 2026.
+    // Such as an address opened in a new tab, a bookmark, or a tab whose kept place is older than 9 December 2026. The
+    // next page opened from that sidebar keeps it, rather than staying in Artifacts.
     expect(placeOf({ page: "item", workspaceTab: "overview", itemPlace: null })).toBe("home");
-    expect(placeOf({ page: "item", workspaceTab: "overview", groups: [pages] })).toBe("home");
-    // The next page opened from that sidebar keeps it, rather than staying in Artifacts.
-    expect(itemPlaceFor({ page: "item", workspaceTab: "overview", itemPlace: null })).toBe("home");
   });
 
   it("opens the Deleted list in the place the person is in, as a page opens", () => {
-    expect(itemPlaceFor({ page: "agents", workspaceTab: "overview" })).toBe("agents");
+    expect(placeOf({ page: "agents", workspaceTab: "overview" })).toBe("agents");
     expect(placeOf({ page: "deleted", workspaceTab: "overview", itemPlace: "agents" })).toBe("agents");
-    expect(itemPlaceFor({ page: "groups", workspaceTab: "artifacts" })).toBe("artifacts");
+    expect(placeOf({ page: "groups", workspaceTab: "artifacts" })).toBe("artifacts");
     expect(placeOf({ page: "deleted", workspaceTab: "overview", itemPlace: "artifacts" })).toBe("artifacts");
     expect(placeOf({ page: "deleted", workspaceTab: "overview" })).toBe("home");
   });

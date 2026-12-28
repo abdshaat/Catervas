@@ -12,8 +12,8 @@ import { MOCKUP_STATES, mockupState, type DesignEntry, type DesignSystemView, ty
  * a name, the search box, the downloads, the state of a mockup and the notices of what is missing.
  */
 
-/** A name or a value that a press copies. `label` is what a person sees, when it is shorter than what is copied. */
-export function Copyable({ value, label = value }: { value: string; label?: string }) {
+/** A name or a value that a press copies. */
+export function Copyable({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -32,7 +32,7 @@ export function Copyable({ value, label = value }: { value: string; label?: stri
         });
       }}
     >
-      <span className="min-w-0 truncate">{label}</span>
+      <span className="min-w-0 truncate">{value}</span>
       {copied ? <Check size={11} aria-hidden className="shrink-0 text-run-ink" /> : <Copy size={11} aria-hidden className="shrink-0 opacity-50" />}
     </button>
   );
@@ -176,11 +176,11 @@ export function DownloadButton({ view }: { view: DesignSystemView }) {
 }
 
 /** Opens the thread that a request went to. */
-export function ThreadLink({ agentId, threadId, children = "Open the thread" }: { agentId: string | null; threadId: string; children?: ReactNode }) {
+export function ThreadLink({ agentId, threadId }: { agentId: string | null; threadId: string }) {
   if (!agentId) return null;
   return (
     <button type="button" className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:no-underline" onClick={() => store.openConversation(agentId, threadId)}>
-      {children}
+      Open the thread
       <ArrowUpRight size={12} aria-hidden />
     </button>
   );

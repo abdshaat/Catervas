@@ -163,13 +163,12 @@ export function Welcome({
   const [asking, setAsking] = useState<string | null>(null);
   const [where, setWhere] = useState<Where | null>(null);
 
-  const { groups, firstUse, offers } = useCatervas();
+  const { groups, firstUse } = useCatervas();
   // The first agent always goes into a workspace, because an agent made outside one can never be
-  // moved into one, and so could never use pages, the board or jobs (owner's decision, 2026-11-19).
+  // moved into one, and so could never use pages or jobs (owner's decision, 2026-11-19).
   const firstWorkspace = groups[0] ?? null;
   const workspaceName = firstUse?.use ? choiceOf(firstUse.use).workspace : "My first workspace";
 
-  // Where the host runs the agents, nothing is installed on the person's computer, and the words say so.
   const words = startWords(found.length, firstWorkspace?.name ?? null, workspaceName, Boolean(firstUse?.use && !firstUse.hidden));
 
   async function begin(harnessId: string, place: Where, importContext: boolean) {
@@ -245,7 +244,7 @@ export function Welcome({
     <main className="fade-in flex h-full flex-col items-center overflow-y-auto px-4 py-[8vh] md:px-6">
       {/* The logo arrives piece by piece and the sections follow it in (styles.css). */}
       <div className="stagger w-full max-w-2xl">
-        <LogoLockup size={60} className="mb-12" arrive />
+        <LogoLockup size={60} className="mb-12" />
         <div className="pb-5">
           {/* The owner's headline of 27 November 2026, with the one sentence about Catervas under it (words.lead). */}
           <h1 className="text-[40px] leading-[1.02] font-bold text-balance md:text-[52px]">Every project gets its own agent.</h1>
@@ -349,14 +348,10 @@ export function Welcome({
           <Button variant="quiet" onClick={() => onPage("library")}>
             Catervas Skills
           </Button>
-          {offers.discord && (
-            <Button variant="quiet" onClick={() => onPage("discord")}>
-              Discord
-            </Button>
-          )}
-          {offers.settings && (
-            <Button variant="quiet" iconOnly aria-label="Settings" title="Settings" icon={<SettingsIcon size={15} aria-hidden />} onClick={() => onPage("settings")} />
-          )}
+          <Button variant="quiet" onClick={() => onPage("discord")}>
+            Discord
+          </Button>
+          <Button variant="quiet" iconOnly aria-label="Settings" title="Settings" icon={<SettingsIcon size={15} aria-hidden />} onClick={() => onPage("settings")} />
         </div>
         <ThemeChoiceControl className="mt-6 border-t border-line pt-3" />
       </div>

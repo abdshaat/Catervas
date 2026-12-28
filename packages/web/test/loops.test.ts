@@ -42,11 +42,8 @@ const run = (more: Partial<NonNullable<LoopView["run"]>> = {}): NonNullable<Loop
 });
 
 describe("the Loops tab", () => {
-  it("sits beside Skills where the host offers loops, and nowhere else", () => {
-    expect(agentTabsFor({ group: { id: "g" } }, { loops: true })).toEqual(["chat", "skills", "loops", "terminal", "customize"]);
-    expect(agentTabsFor({ group: null }, { loops: true }).at(-1)).toBe("jobs");
-    expect(agentTabsFor({ group: { id: "g" } }, { loops: false })).not.toContain("loops");
-    expect(agentTabsFor({ group: { id: "g" } })).not.toContain("loops");
+  it("sits beside Skills", () => {
+    expect(agentTabsFor({ group: { id: "g" } }).slice(1, 3)).toEqual(["skills", "loops"]);
   });
 
   it("saves a loop's words, and its own limits only when it has them", () => {

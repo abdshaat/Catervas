@@ -11,11 +11,11 @@ const COLUMNS = 8;
 const WIDTH = 328;
 
 /**
- * The emoji beside a page's title, in the place of the blue page symbol, and the chooser it opens: a search box,
+ * The large emoji above a page's title, and the chooser it opens: a search box,
  * the emojis that match, those used lately, and "Remove emoji". The arrow keys move through the emojis, Enter
  * chooses one, and Escape closes the chooser and gives the keyboard back to the emoji.
  */
-export function PageEmoji({ page, hero = false }: { page: WorkspaceItemSummary; hero?: boolean }) {
+export function PageEmoji({ page }: { page: WorkspaceItemSummary }) {
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const close = (refocus: boolean) => {
@@ -31,23 +31,21 @@ export function PageEmoji({ page, hero = false }: { page: WorkspaceItemSummary; 
         aria-haspopup="dialog"
         aria-expanded={at !== null}
         className={
-          !hero
-            ? "flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-hover max-sm:size-11"
-            : page.emoji
-              ? // At the top of a page the emoji is large, as Notion shows a page's icon above its title.
-                "-ml-1 flex size-[84px] shrink-0 items-center justify-center rounded-lg hover:bg-hover"
-              : // A page with no emoji offers one quietly, shown fully when the top of the page is pointed at.
-                "-ml-1.5 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[13px] text-ink-2 hover:bg-hover hover:text-ink"
+          page.emoji
+            ? // At the top of a page the emoji is large, as Notion shows a page's icon above its title.
+              "-ml-1 flex size-[84px] shrink-0 items-center justify-center rounded-lg hover:bg-hover"
+            : // A page with no emoji offers one quietly, shown fully when the top of the page is pointed at.
+              "-ml-1.5 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[13px] text-ink-2 hover:bg-hover hover:text-ink"
         }
         onClick={() => (at ? close(false) : setAt(anchorBelow(opener.current, WIDTH)))}
       >
-        {hero && !page.emoji ? (
+        {!page.emoji ? (
           <>
             <Smile size={15} aria-hidden />
             Add an emoji
           </>
         ) : (
-          <PageMark page={page} size={hero ? 72 : 22} />
+          <PageMark page={page} size={72} />
         )}
       </button>
       {at && <Chooser page={page} at={at} opener={opener} onClose={close} />}

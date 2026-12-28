@@ -25,7 +25,7 @@ export function PageHero({
 }) {
   return (
     <div className="group/hero catervas-page-hero">
-      <div className="flex min-h-7 items-end">{readOnly ? <StillEmoji page={page} /> : <PageEmoji page={page} hero />}</div>
+      <div className="flex min-h-7 items-end">{readOnly ? <StillEmoji page={page} /> : <PageEmoji page={page} />}</div>
       <PageTitle page={page} readOnly={readOnly} onEnter={onEnter} />
     </div>
   );

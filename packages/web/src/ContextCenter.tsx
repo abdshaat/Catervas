@@ -35,8 +35,7 @@ import { Button, EmptyNote, FIELD, ROW, rowTone, Switch } from "./ui";
  * /workspaces/:id/context. It shows the files the agents read in each conversation of the workspace: the project
  * description, the memory, the three workflows and the code map of each connected repository. The person edits a
  * file and saves it as a new version, reads its earlier versions, and approves or refuses the changes that agents and
- * the context jobs propose. Both hosts serve the same routes (daemon context/context-routes.ts and
- * context/codemap/routes.ts), so this screen is the same on both.
+ * the context jobs propose. The daemon serves its routes (context/context-routes.ts and context/codemap/routes.ts).
  *
  * A file opens as formatted text (owner, 22 December 2026), and Edit shows its Markdown as it is written.
  *

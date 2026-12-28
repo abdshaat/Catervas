@@ -5,8 +5,8 @@ import type { GlobalSection } from "./globalSettingsLogic";
 /**
  * Each place in the dashboard has an address of its own (decided 25 November 2026). Until then every screen was at
  * `/`, so a newcomer who pressed the browser's Back button to undo a step left Catervas altogether, and a screen could
- * not be bookmarked or sent as a link. Both hosts already answer any address that is not a file or under `/api/` with
- * the dashboard: the daemon's not-found handler in `api.ts`.
+ * not be bookmarked or sent as a link. The daemon already answers any address that is not a file or under `/api/` with
+ * the dashboard: its not-found handler in `api.ts`.
  *
  * | Place                              | Address                                         |
  * | ---------------------------------- | ----------------------------------------------- |
@@ -16,7 +16,7 @@ import type { GlobalSection } from "./globalSettingsLogic";
  * | Settings and one of its sections   | `/settings`, `/settings/backups`                |
  * | Every agent                        | `/agents`                                       |
  * | An agent, on a tab, in a chat      | `/agents/ag_1`, `/agents/ag_1/skills`, `?conversation=ses_1` |
- * | A workspace, on a tab              | `/workspaces/grp_1`, `/workspaces/grp_1/board`  |
+ * | A workspace, on a tab              | `/workspaces/grp_1`, `/workspaces/grp_1/jobs`   |
  * | The Artifacts place                | `/workspaces/grp_1/artifacts`                   |
  * | A design system                    | `/workspaces/grp_1/design-system/dsy_1`         |
  * | A page                             | `/workspaces/grp_1/items/page_1`                |

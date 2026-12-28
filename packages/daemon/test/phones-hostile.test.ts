@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ComputerLink, Initiator, PROLOGUE, fromBase64url, keyPairOf, makeKeyPair, pairWith, toBase64url, utf8, type Connect, type LinkState } from "@catervas/remote";
-import type { AgentView, PhonesView } from "../src/index.js";
+import type { PhonesView } from "../src/index.js";
 import { FakeAccounts } from "./fake-accounts.js";
 import { FakePhoneRelay } from "./fake-phone-relay.js";
 import { Client, boot, sleep, tempHome } from "./helpers.js";
@@ -14,7 +14,6 @@ const FRESH_MS = 400;
 let accounts: FakeAccounts;
 let relay: FakePhoneRelay;
 let client: Client;
-let agent: AgentView;
 let groupId: string;
 const links: ComputerLink[] = [];
 const connect: Connect = (address) => new WebSocket(address) as never;
@@ -47,7 +46,7 @@ beforeAll(async () => {
   relay = await new FakePhoneRelay(accounts).start();
   client = await boot(tempHome(), undefined, { accounts: accounts.origin, phoneRelay: relay.origin, phoneTimes: { waits: [50, 100], pingMs: 300, freshMs: FRESH_MS } });
   groupId = (await client.call<{ id: string }>("POST", "/api/groups", { name: "Hostile" })).id;
-  agent = await client.createAgent({ groupId });
+  await client.createAgent({ groupId });
   const { url } = await client.call<{ url: string }>("POST", "/api/account/sign-in");
   await fetch(accounts.confirm(url, "sam@example.com"));
   await until("connected", phones, (view) => view.online === true);

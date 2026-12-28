@@ -7,16 +7,15 @@ import { SETUP_STEPS } from "../src/OwnAppSetup";
 const github = (ready: boolean, relay = false): OwnAppView => ({ provider: "github", ready, clientId: ready ? "id" : null, fixed: false, relay });
 
 describe("the person's own app with GitHub", () => {
-  it("is asked for only where this Catervas asks for one, once it knows the app is missing", () => {
-    expect(needsOwnApp(true, [github(false)], "github")).toBe(true);
-    expect(needsOwnApp(true, [github(true)], "github")).toBe(false);
+  it("is asked for only once this Catervas knows that the app is missing", () => {
+    expect(needsOwnApp([github(false)], "github")).toBe(true);
+    expect(needsOwnApp([github(true)], "github")).toBe(false);
     // A list not read yet asks for nothing.
-    expect(needsOwnApp(false, [github(false)], "github")).toBe(false);
-    expect(needsOwnApp(true, null, "github")).toBe(false);
+    expect(needsOwnApp(null, "github")).toBe(false);
   });
 
   it("is not asked for where Catervas's sign-in relay at catervas.com is ready", () => {
-    expect(needsOwnApp(true, [github(false, true)], "github")).toBe(false);
+    expect(needsOwnApp([github(false, true)], "github")).toBe(false);
   });
 
   it("has short numbered steps, which ask for no secret", () => {

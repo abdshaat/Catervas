@@ -37,8 +37,8 @@ export interface SymbolProps {
 }
 
 /** A symbol of the dashboard made from one line drawing of the shared set. */
-export function lineSymbol(Icon: LucideIcon, defaultSize = 20) {
-  return function LineSymbol({ size = defaultSize, className }: SymbolProps) {
+export function lineSymbol(Icon: LucideIcon) {
+  return function LineSymbol({ size = 20, className }: SymbolProps) {
     return <Icon size={size} className={className} aria-hidden="true" />;
   };
 }

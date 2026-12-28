@@ -15,9 +15,4 @@ export class Once {
     this.underWay.set(name, started);
     return started;
   }
-
-  /** Whether the action of that name has been started and has not finished. */
-  has(name: string): boolean {
-    return this.underWay.has(name);
-  }
 }
