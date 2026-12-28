@@ -967,7 +967,7 @@ function Permission({
             <span className="font-medium">{agent.name}</span> is asking to{" "}
           </>
         )}
-        <span className="font-mono text-[12px] [overflow-wrap:anywhere]">{item.tool}</span>
+        <span className="font-mono text-[12px] whitespace-pre-wrap [overflow-wrap:anywhere]">{item.tool}</span>
       </p>
       {waiting && !item.changes && !item.detail && <AskedFields permission={waiting} />}
       {item.detail && (

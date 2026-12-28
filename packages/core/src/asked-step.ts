@@ -19,8 +19,8 @@ export interface AskedField {
   value: string;
 }
 
-/** The kinds of steps whose question names all that counts: the file, the address or the words to look for. */
-const SAYS_IT: ReadonlySet<ToolKind> = new Set<ToolKind>(["read", "edit", "delete", "move", "search", "fetch", "think", "switch_mode"]);
+/** The kinds of steps whose question names all that counts: the file or the words to look for. A change of a file shows in its thread. */
+const SAYS_IT: ReadonlySet<ToolKind> = new Set<ToolKind>(["read", "edit", "delete", "move", "search", "think", "switch_mode"]);
 const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 const words = (name: string) => {
   const spaced = name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
@@ -35,9 +35,19 @@ export function unsaidOf(asked: { tool: string; toolKind?: ToolKind | undefined;
   const { tool, toolKind, input } = asked;
   if (input === undefined || input.trim() === "" || (toolKind !== undefined && SAYS_IT.has(toolKind))) return [];
   const title = flat(tool);
-  const said = (value: string) => title.includes(flat(value));
+  // A line that the question lost can hide a second command, so a text of several lines has to be there as it is.
+  const said = (value: string) => title.includes(flat(value)) && (!value.trim().includes("\n") || tool.includes(value.trim()));
   const whole = () => (said(input) ? [] : [{ name: "", value: input }]);
-  if (asked.inputCut) return whole();
+  // Only the start of the input is here. A long command that the question holds begins with what the input begins with.
+  if (asked.inputCut) {
+    const start = toolKind === "execute" ? /^\s*\{\s*"command":\s*("(?:[^"\\]|\\.)*)/.exec(input)?.[1] : undefined;
+    try {
+      if (start !== undefined && tool.trim().startsWith((JSON.parse(`${start}"`) as string).trim())) return [];
+    } catch {
+      // It was cut inside a sign, so what is here is shown.
+    }
+    return whole();
+  }
   let given: unknown;
   try {
     given = JSON.parse(input);
@@ -45,15 +55,20 @@ export function unsaidOf(asked: { tool: string; toolKind?: ToolKind | undefined;
     return whole();
   }
   if (typeof given !== "object" || given === null || Array.isArray(given)) return whole();
-  const { command, ...others } = given as Record<string, unknown>;
-  if (typeof command === "string" || (Array.isArray(command) && command.every((each) => typeof each === "string"))) {
+  const fields = given as Record<string, unknown>;
+  // Claude Code names the address of a page in its question, and gives beside it what it wants to know of the page.
+  if (toolKind === "fetch" && typeof fields.url === "string" && said(fields.url)) return [];
+  const { command } = fields;
+  // Only of a command: the tool of a service can have a field of this name, beside others that count as much.
+  if (toolKind === "execute" && (typeof command === "string" || (Array.isArray(command) && command.every((each) => typeof each === "string")))) {
     // Codex gives a command as the words of a shell, with the command itself as the last one.
     const last = typeof command === "string" ? command : (command.at(-1) ?? "");
     const all = typeof command === "string" ? command : command.join(" ");
     return said(all) || (last !== "" && said(last) && /^\S*sh$/.test(command[0] ?? "")) ? [] : [{ name: "Command", value: all }];
   }
-  return Object.entries(others)
+  return Object.entries(fields)
     .filter(([, value]) => value !== undefined && value !== null && value !== "")
     .map(([name, value]) => ({ name: words(name), value: typeof value === "string" ? value : JSON.stringify(value, null, 2) }))
-    .filter(({ value }) => !said(value));
+    // A short value can be in the question by chance.
+    .filter(({ value }) => value.length < 8 || !said(value));
 }

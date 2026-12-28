@@ -40,8 +40,9 @@ export function AskedStep({ permission, className, children }: { permission: Ask
   return (
     <>
       <div ref={box} className={`overflow-y-auto ${className}`} {...(more && { tabIndex: 0, role: "group", "aria-label": "The whole step" })}>
-        <p className="text-[13px] [overflow-wrap:anywhere]">{children}</p>
+        <p className="text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</p>
         <AskedFields permission={permission} />
+        {permission.toolKind === "edit" && <p className="mt-1 text-[12px] text-ink-3">The conversation shows the lines that change.</p>}
       </div>
       {more && <p className="mt-1 text-[12px] text-ink-3">Scroll to read all of it.</p>}
     </>

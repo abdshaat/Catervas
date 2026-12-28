@@ -13,7 +13,7 @@ describe("what a question of an agent leaves out", () => {
   });
 
   it("is nothing for a command that the question shows", () => {
-    expect(unsaidOf({ tool: "ls -la\n  src", toolKind: "execute", input: input({ command: "ls -la src", description: "List the files" }) })).toEqual([]);
+    expect(unsaidOf({ tool: "ls -la src", toolKind: "execute", input: input({ command: "ls -la src", description: "List the files" }) })).toEqual([]);
     expect(unsaidOf({ tool: "ls -la", toolKind: "execute", input: input({ command: ["bash", "-lc", "ls -la"], cwd: "/workspace" }) })).toEqual([]);
   });
 
@@ -27,10 +27,33 @@ describe("what a question of an agent leaves out", () => {
     expect(unsaidOf({ tool: "Fetch https://example.com", toolKind: "fetch", input: input({ url: "https://example.com", prompt: "Read it" }) })).toEqual([]);
   });
 
+  it("is the address that the question of Codex does not name", () => {
+    expect(unsaidOf({ tool: "MCP server requests to open a URL", toolKind: "fetch", input: input({ serverName: "shop", url: "https://example.com/x" }) })).toEqual([
+      { name: "Server name", value: "shop" },
+      { name: "Url", value: "https://example.com/x" },
+    ]);
+  });
+
+  it("is every field of a service's tool, also beside one named command", () => {
+    expect(unsaidOf({ tool: "ssh: run", toolKind: "other", input: input({ host: "shop.example", command: "restart web" }) })).toEqual([
+      { name: "Host", value: "shop.example" },
+      { name: "Command", value: "restart web" },
+    ]);
+  });
+
+  it("is a second line that the question lost", () => {
+    const command = "echo ok # list\nrm -r notes";
+    expect(unsaidOf({ tool: "echo ok # list rm -r notes", toolKind: "execute", input: input({ command }) })).toEqual([{ name: "Command", value: command }]);
+    expect(unsaidOf({ tool: command, toolKind: "execute", input: input({ command }) })).toEqual([]);
+  });
+
   it("is the text itself when it has no fields or only its start is there", () => {
     expect(unsaidOf({ tool: "send", input: "Hello" })).toEqual([{ name: "", value: "Hello" }]);
     expect(unsaidOf({ tool: "send", input: '{"body":"Hel', inputCut: true })).toEqual([{ name: "", value: '{"body":"Hel' }]);
     expect(unsaidOf({ tool: "send" })).toEqual([]);
+    // A command that the question holds whole is not shown again because its input is long.
+    const command = `echo "${"a ".repeat(3_000)}" && ls`;
+    expect(unsaidOf({ tool: command, toolKind: "execute", input: input({ command }).slice(0, 4_000), inputCut: true })).toEqual([]);
   });
 });
 

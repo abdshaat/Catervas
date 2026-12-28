@@ -11,6 +11,10 @@ describe("a step as Discord and Slack ask about it", () => {
     expect(askedText({ tool: "mail: send_email", toolKind: "other", ...askedInput({ input: { to: "ann@example.com" } }) })).toEqual({ before: null, tool: "mail: send_email\nTo: ann@example.com" });
   });
 
+  it("says where the lines of a changed file are", () => {
+    expect(askedText({ tool: "Edit notes.md", toolKind: "edit" }).tool).toBe("Edit notes.md\n(Catervas shows the lines that change.)");
+  });
+
   it("goes whole before the question when it is long", () => {
     const work = `hand work to alpha: ${"check the text. ".repeat(250)}and the end`;
     const { before, tool } = askedText({ tool: work, toolKind: "other" });
@@ -23,6 +27,7 @@ describe("a step as Discord and Slack ask about it", () => {
     const { before, tool } = askedText({ tool: "mail: send_email", toolKind: "other", ...askedInput({ input: { body: "x".repeat(50_000) } }) });
     expect(before).toContain("Read the rest in Catervas");
     expect(tool).toContain("mail: send_email");
+    expect(tool).toContain("the start of it is in the messages above");
     expect(askedText({ tool: "x".repeat(40_000) }).before!.length).toBeLessThan(12_200);
   });
 });

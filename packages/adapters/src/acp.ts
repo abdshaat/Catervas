@@ -839,18 +839,22 @@ export class AcpConnection implements HarnessConnection {
       const params = message.params ?? {};
       const sessionId = typeof params.sessionId === "string" ? params.sessionId : null;
       const toolCall = params.toolCall ?? {};
+      // Codex asks about the tool of a service with the id of the call alone. What it calls, it said when the call began.
+      const callId = typeof toolCall.toolCallId === "string" ? toolCall.toolCallId : undefined;
+      const known = callId === undefined ? undefined : this.inputKnown.get(callId);
+      const input = toolCall.rawInput ?? (known !== undefined && toolKind(toolCall.kind) !== "edit" ? JSON.parse(known) : undefined);
       const permissionId = `perm_${this.nextPermission++}`;
       this.permissions.set(permissionId, { rpcId: id, sessionId });
       const options = Array.isArray(params.options) ? params.options : [];
       this.emit(sessionId, {
         type: "permission.request",
         id: permissionId,
-        tool: String(toolCall.title ?? toolCall.toolCallId ?? "tool"),
+        tool: String(toolCall.title ?? (callId !== undefined ? this.nameKnown.get(callId) : undefined) ?? toolCall.toolCallId ?? "tool"),
         // Claude Code shows a title made for reading and gives the tool's own name beside it.
         ...(typeof toolCall._meta?.claudeCode?.toolName === "string" && { toolName: toolCall._meta.claudeCode.toolName as string }),
         toolKind: toolKind(toolCall.kind),
-        toolCallId: typeof toolCall.toolCallId === "string" ? toolCall.toolCallId : undefined,
-        ...(toolCall.rawInput !== undefined && toolCall.rawInput !== null && { input: toolCall.rawInput }),
+        toolCallId: callId,
+        ...(input !== undefined && input !== null && { input }),
         options: options.map((option: any) => ({
           id: String(option.optionId),
           label: String(option.name ?? option.optionId),
@@ -1101,6 +1105,8 @@ export class AcpConnection implements HarnessConnection {
 
   /** The input last passed on for each tool call still going, so that the same input is not passed on with every update. */
   private inputKnown = new Map<string, string>();
+  /** The name last given to each tool call still going, for a question that gives only the call's id. */
+  private nameKnown = new Map<string, string>();
 
   /**
    * The status last passed on for each tool call. An update may leave its status out, which means it did not
@@ -1151,6 +1157,7 @@ export class AcpConnection implements HarnessConnection {
     const finished = status === "completed" || status === "failed";
     const known = this.inputKnown.get(id);
     const now = hasInput(input) ? JSON.stringify(input) : undefined;
+    if (finished) this.nameKnown.delete(id);
     if (finished) this.inputKnown.delete(id);
     else if (now !== undefined) this.inputKnown.set(id, now);
     return now === undefined || now === known ? undefined : input;
@@ -1177,6 +1184,7 @@ export class AcpConnection implements HarnessConnection {
         const id = String(update.toolCallId);
         this.saidRunning.delete(id);
         if (hasInput(update.rawInput)) this.inputKnown.set(id, JSON.stringify(update.rawInput));
+        if (typeof update.title === "string" && update.title !== "") this.nameKnown.set(id, update.title);
         const events: AgentEvent[] = [
           {
             type: "tool.call",
@@ -1194,6 +1202,7 @@ export class AcpConnection implements HarnessConnection {
         return events;
       }
       case "tool_call_update": {
+        if (typeof update.title === "string" && update.title !== "" && this.nameKnown.has(String(update.toolCallId))) this.nameKnown.set(String(update.toolCallId), update.title);
         const output =
           update.content !== undefined || update.rawOutput !== undefined
             ? { content: update.content, raw: update.rawOutput }
