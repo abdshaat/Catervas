@@ -140,7 +140,7 @@ export function parseInline(source: string, files?: FindFile): Inline[] {
  * the computer, so their captions stand in their place. A picture ends before the next one, so that each letter is read once.
  */
 export const pageText = (markdown: string): string =>
-  pageMarkdown(markdown.replace(/!\[([^[\]]*)\]\((?:(?!!\[)[^)])*\)/g, (_, caption: string) => `*Picture${caption.trim() ? `: ${caption.trim()}` : ""}*`));
+  pageMarkdown(markdown.replace(/!\[([^[\]]*)\]\([^)!]*(?:!(?!\[)[^)!]*)*\)/g, (_, caption: string) => `*Picture${caption.trim() ? `: ${caption.trim()}` : ""}*`));
 
 /** The pieces with each stand-in of pageMarkdown put back as its character. */
 function withCharacters(nodes: Inline[]): Inline[] {
@@ -182,7 +182,7 @@ function readInline(text: string, files?: FindFile): Inline[] {
 }
 
 /** The start of a block of code: its indent, its marks and its language. Words after the language, such as a title, are left out. */
-const FENCE = /^(\s*)(```+|~~~+)\s*([^\s`{]*)[^`]*$/;
+const FENCE = /^(\s*)(```+|~~~+(?!~))(?=[^`]*$)\s*([^\s`{]*)/;
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const BULLET = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;

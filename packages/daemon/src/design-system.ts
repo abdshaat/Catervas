@@ -152,7 +152,7 @@ const text = (max = TEXT_MAX) => z.string().trim().max(max).optional().nullable(
  */
 const pixels = (min: number, max: number) =>
   z.preprocess((value) => {
-    const size = typeof value === "string" ? Number(/^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(value)?.[1] ?? NaN) : value;
+    const size = typeof value === "string" ? Number(/^(\d+(?:\.\d+)?)\s*(?:px)?$/i.exec(value.trim())?.[1] ?? NaN) : value;
     return typeof size !== "number" ? size : Number.isFinite(size) && size > 0 ? Math.min(max, Math.max(min, size)) : undefined;
   }, z.number().optional().nullable());
 

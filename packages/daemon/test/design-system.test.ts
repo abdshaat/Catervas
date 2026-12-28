@@ -257,6 +257,10 @@ describe("the Design System's tools", () => {
     const { entries } = await client.call<DesignSystemView>("GET", base());
     expect(entries.find((each) => each.name === "Sized")!.data).toMatchObject({ width: 320, height: 40 });
     expect(entries.find((each) => each.name === "Wide")!.data).not.toHaveProperty("width");
+    // A long text in place of a number is read once.
+    const start = performance.now();
+    await tool("write_design_system", { section: "components", items: [{ name: "Wide", html: "<b>x</b>", width: `1${" ".repeat(300_000)}x` }] });
+    expect(performance.now() - start).toBeLessThan(10_000);
     await tool("write_design_system", { section: "components", remove: ["Sized", "Wide"] });
   });
 

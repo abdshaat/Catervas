@@ -31,6 +31,11 @@ describe("the words of a text, for the search", () => {
     for (const piece of ["[", "![", "[a](", "[a]("  + "b".repeat(9), "[[]", "[a]"]) plainWords(piece.repeat(Math.ceil(200_000 / piece.length)));
     expect(Date.now() - start).toBeLessThan(2_000);
   });
+
+  it("are read too when a link has a very long address", () => {
+    // Read sign by sign, such an address took more room than a program has for it.
+    expect(plainWords(`see [it](${"A".repeat(10_000_000)}) now`)).toBe("see it now");
+  });
 });
 
 describe("the messages of a chat, for the message tree", () => {
