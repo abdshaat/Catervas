@@ -9,12 +9,10 @@
  */
 
 /** How an integration talks to its provider. A new protocol joins this list with its own adapter. */
-export const MODEL_PROTOCOLS = ["anthropic-messages", "openai-chat", "openrouter", "google-gemini", "oauth-subscription", "openai-compatible-custom"] as const;
-export type ModelProtocol = (typeof MODEL_PROTOCOLS)[number];
+export type ModelProtocol = "anthropic-messages" | "openai-chat" | "openrouter" | "oauth-subscription";
 
 /** The four things that must be shown for an advertised integration. */
-export const CAPABILITY_CHECKS = ["authentication", "toolUse", "renewal", "isolation"] as const;
-export type CapabilityCheck = (typeof CAPABILITY_CHECKS)[number];
+export type CapabilityCheck = "authentication" | "toolUse" | "renewal" | "isolation";
 
 /**
  * passed: shown with a real call. failed: tried and refused. unsupported: the provider or its terms do not allow it
@@ -37,7 +35,7 @@ export interface CheckResult {
 export interface ModelCapability {
   version: 1;
   workspaceId: string;
-  /** The Model center source it describes (or the custom endpoint's id). */
+  /** The Model center source it describes. */
   sourceId: string;
   protocol: ModelProtocol;
   results: Record<CapabilityCheck, CheckResult>;

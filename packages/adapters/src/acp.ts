@@ -770,10 +770,6 @@ export class AcpConnection implements HarnessConnection {
     return true;
   }
 
-  pendingPermissions(): string[] {
-    return [...this.permissions.keys()];
-  }
-
   close(reason: string): void {
     if (this.closed) return;
     this.closed = true;

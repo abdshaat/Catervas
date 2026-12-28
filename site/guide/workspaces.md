@@ -98,7 +98,7 @@ Press your own row, at the foot of the sidebar, to open your menu. The menu hold
 
 Press **Settings** at the foot of the sidebar, or **Workspace settings** in the switcher's menu, to open the workspace's Settings. The sidebar then lists the parts of Settings in place of the places. To see the places again, press **Back to** and the workspace's name, at the top. The workspace has these parts:
 
-- **General**: the Model center, the options of the agent programs, email, and the workspace's name, colour and logo
+- **General**: the Model center, the options of the agent programs, and the workspace's name, colour and logo
 - **Goal**: the workspace's goal, which the section "Give the workspace's agent a goal" below describes
 - **Context**: the [Context center](/guide/context-center)
 - **Members**: the people of the workspace, only where several people share it

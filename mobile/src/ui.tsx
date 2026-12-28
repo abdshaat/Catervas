@@ -39,14 +39,14 @@ export function Heading({ children, mark, first }: { children: string; mark?: Re
   );
 }
 
-export function Button({ children, onPress, kind = "plain", icon, disabled, busy, label, left, style }: { children: string; onPress: () => void; kind?: "primary" | "plain" | "quiet" | "danger"; icon?: IconName; disabled?: boolean; busy?: boolean; label?: string; left?: boolean; style?: StyleProp<ViewStyle> }) {
+export function Button({ children, onPress, kind = "plain", icon, disabled, busy, left, style }: { children: string; onPress: () => void; kind?: "primary" | "plain" | "quiet" | "danger"; icon?: IconName; disabled?: boolean; busy?: boolean; left?: boolean; style?: StyleProp<ViewStyle> }) {
   const colours = useColours();
   const off = disabled === true && busy !== true;
   const ink = off && kind === "primary" ? "ink3" : kind === "primary" ? "primaryInk" : kind === "danger" ? "problem" : kind === "quiet" ? "ink2" : "ink";
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label ?? children}
+      accessibilityLabel={children}
       accessibilityState={{ disabled: disabled === true, busy: busy === true }}
       disabled={disabled || busy}
       onPress={onPress}
@@ -74,20 +74,18 @@ export function Button({ children, onPress, kind = "plain", icon, disabled, busy
 }
 
 /** A button that is only a symbol, with its words for a screen reader. */
-export function IconButton({ icon, label, onPress, tone = "ink", size = 22, disabled, children, ref }: { icon: IconName; label: string; onPress: () => void; tone?: keyof Colours; size?: number; disabled?: boolean; children?: ReactNode; ref?: Ref<ComponentRef<typeof View>> }) {
+export function IconButton({ icon, label, onPress, size = 22, children, ref }: { icon: IconName; label: string; onPress: () => void; size?: number; children?: ReactNode; ref?: Ref<ComponentRef<typeof View>> }) {
   const colours = useColours();
   return (
     <Pressable
       ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: disabled === true }}
-      disabled={disabled}
       hitSlop={4}
       onPress={onPress}
-      style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? colours.active : "transparent", opacity: disabled ? 0.4 : 1 })}
+      style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? colours.active : "transparent" })}
     >
-      <Icon name={icon} size={size} tone={tone} />
+      <Icon name={icon} size={size} tone="ink" />
       {children}
     </Pressable>
   );

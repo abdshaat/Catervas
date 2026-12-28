@@ -62,7 +62,7 @@ const mask = computed(() => `docs-symbol-${props.name}`);
       </g>
     </template>
 
-    <!-- Plan and track work: a cyan board with three cards of different lengths cut out, as in the dashboard. -->
+    <!-- Plan and track work: a cyan panel with a pale top and three bars of different lengths cut out. -->
     <template v-else-if="name === 'plan'">
       <defs>
         <mask :id="mask" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">

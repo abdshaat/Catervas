@@ -4,7 +4,6 @@ import { z } from "zod";
  * People in a workspace. A person has an id, an email address and a display
  * name. A membership joins a person to a workspace with a role. An invitation
  * is a membership that waits for its person to sign in for the first time.
- * See "People in a workspace" in the cloud hosting plan.
  */
 
 /** What a person may do in a workspace: everything, or everything but run the workspace itself. */
@@ -67,9 +66,8 @@ export function sameEmail(email: string): string {
 }
 
 /**
- * What a person may do. Each is a row of the rights table in "People in a workspace" of the cloud hosting plan,
- * except `machine`, which is the settings of a Catervas on a person's own machine, and `signed-in`, which any
- * signed-in person may do.
+ * What a person may do in a workspace. The words are shown when a Member is refused something that only an Owner
+ * may do.
  */
 export const RIGHTS = {
   /** Read and write in every conversation of the workspace's agents. */
@@ -88,10 +86,8 @@ export const RIGHTS = {
   terminal: "Open a terminal in an agent's computer",
   /** Invite and remove people, and change roles. */
   "manage-people": "Invite and remove people, and change roles",
-  /** Change the workspace's name, its team and the rules of its board. Not a row of the plan's table; chosen in the build. */
+  /** Change the workspace's name, its team and the rules of its board, which it no longer has. */
   settings: "Change the workspace's name, its team and the rules of its board",
-  /** Set the workspace's spending limit and an agent's computer size. */
-  "set-limits": "Set the workspace's spending limit and an agent's computer size",
   /** Delete the workspace. */
   "delete-workspace": "Delete the workspace",
 } as const;
@@ -114,11 +110,6 @@ export function personLine(name: string, role: Role): string {
 export const PEOPLE_NOTE_START = "(The people of the workspace";
 
 /**
- * The note Catervas adds under a person's first message in a conversation, in a workspace of several people:
- * who they are, how their messages are marked, and what "the person" means there. It goes in the message and not
- * in the note written when the agent starts, because people join and leave while an agent runs.
- */
-/**
  * How many Owners, and how many Members, the note on a workspace's people names. Past this, it gives a count of the
  * rest: at 1,000 members the whole list was 21,000 characters under each first message (scaling study, step 5).
  * Each message from a person opens with a line naming them, so the agent still knows who wrote it.
@@ -139,6 +130,11 @@ export function peopleList(people: { name: string; role: Role }[], limit = PEOPL
   return [...part("owner", "Owner", "Owners"), ...part("member", "Member", "Members")].join(", ");
 }
 
+/**
+ * The note Catervas adds under a person's first message in a conversation, in a workspace of several people:
+ * who they are, how their messages are marked, and what "the person" means there. It goes in the message and not
+ * in the note written when the agent starts, because people join and leave while an agent runs.
+ */
 export function peopleNote(workspace: string, people: { name: string; role: Role }[]): string {
   const named = peopleList(people);
   return [

@@ -44,13 +44,13 @@ const sections = [
   },
   {
     title: "Plan and track work",
-    text: "Threads, loops and pages.",
+    text: "Threads, loops and artifacts.",
     symbol: "plan",
     tint: "#2ec4e6",
     links: [
       ["Threads", "/guide/threads"],
       ["Loops", "/guide/loops"],
-      ["Pages", "/guide/pages"],
+      ["Artifacts", "/guide/artifacts"],
     ],
   },
   {

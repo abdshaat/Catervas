@@ -166,12 +166,13 @@ export const AgentEvent = z.discriminatedUnion("type", [
     /** The chosen option id, or null when the request was cancelled. */
     choice: z.string().nullable(),
   }),
+  /** The model that answered, as the agent program reports it: with its use of tokens, or when it moved to another. */
+  z.object({ type: z.literal("model.report"), model: z.string(), source: z.enum(["usage", "reroute"]) }),
   /**
    * What the conversation's model use has cost so far, in US dollars, as the agent program reports it at the end of
    * a reply, as Claude Code's bridge does from Claude Code's own result. A running total for the
    * conversation, which starts again when the program does; Catervas works out each reply's part.
    */
-  z.object({ type: z.literal("model.report"), model: z.string(), source: z.enum(["usage", "reroute"]) }),
   z.object({ type: z.literal("cost.total"), usd: z.number() }),
   z.object({
     type: z.literal("usage"),

@@ -24,7 +24,7 @@ An example:
 ```markdown
 ## New
 
-- The board can show cards in a list as well as in columns. Choose **List** at the top of the board.
+- The Artifacts place can show one kind of artifact at a time. Press **Sheets** at the top to see only sheets.
 
 ## Fixed
 

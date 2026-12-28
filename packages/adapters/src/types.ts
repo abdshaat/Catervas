@@ -88,34 +88,16 @@ export interface FormField {
 }
 
 /**
- * One kind of key a harness takes, told apart by how the key begins, such as Claude's long-lived sign-in
- * ("sk-ant-oat…") beside its pay-as-you-go key.
- */
-export interface HarnessKeyKind {
-  prefix: string;
-  /** The variable the key goes in. */
-  env: string;
-  /**
-   * Variables set beside this kind of key, in place of the harness's `keyExtraEnv`, such as the variable
-   * that names the service this kind of key belongs to.
-   */
-  extraEnv?: Record<string, string>;
-  /**
-   * Programs this kind of key needs beside the harness, which Catervas installs in its own folder with
-   * `ensureBridge` at the agent's start. The folder of each one's programs goes first on PATH, and `env`, when
-   * given, names a variable that is set to the path of its program.
-   */
-  helpers?: { package: string; version: string; optional?: boolean; setup?: string; env?: string }[];
-}
-
-/**
- * How one kind of key or subscription of a workspace's Model center reaches this harness at an agent's start. A key
- * goes in `env`, with `extraEnv` beside it and `helpers` installed as for `HarnessKeyKind`. A sign-in that the
- * harness keeps in a file of its own, such as a ChatGPT plan, names that sign-in in `signIn`: Catervas writes
- * the saved file into the agent's profile and sets the sign-in's own variables.
+ * How one kind of key or subscription of an agent's Model center reaches this harness at the agent's start. A key
+ * goes in `env`, with the variables of `extraEnv` beside it, such as one that names the service the key belongs to.
+ * `helpers` are programs the kind needs beside the harness, which Catervas installs in its own folder with
+ * `ensureBridge` at the agent's start. The folder of each one's programs goes first on PATH, and a helper's `env`,
+ * when given, names a variable that is set to the path of its program. A sign-in that the harness keeps in a file of
+ * its own, such as a ChatGPT plan, names that sign-in in `signIn`: Catervas writes the saved file into the agent's
+ * profile and sets the sign-in's own variables.
  */
 export type ModelKindLaunch = (
-  | { env: string; extraEnv?: Record<string, string>; helpers?: HarnessKeyKind["helpers"] }
+  | { env: string; extraEnv?: Record<string, string>; helpers?: { package: string; version: string; optional?: boolean; setup?: string; env?: string }[] }
   | { signIn: string }
 ) & {
   /**
@@ -202,11 +184,6 @@ export interface HarnessAdapter {
    */
   extraFilesDir?(paths: AgentPaths): string;
   /**
-   * Other variables for other kinds of key, told apart by how the key begins.
-   * A long-lived sign-in and a pay-as-you-go key often go in different variables.
-   */
-  keyEnvFor?: HarnessKeyKind[];
-  /**
    * The kinds of the workspace's Model center that this harness can think with, and how each reaches it. An agent
    * whose harness has none of these, or that has a key or sign-in of its own, does not use the Model center.
    */
@@ -229,13 +206,6 @@ export interface HarnessAdapter {
    * as long; such a variable makes it report the refusal at once.
    */
   fallbackEnv?: Record<string, string>;
-  /** A sentence telling a person where to get a key for this harness. */
-  keyHelp?: string;
-  /**
-   * Variables set beside a key, such as one that says which service the key is for. A kind of key
-   * in `keyEnvFor` with its own `extraEnv` gets those in place of these.
-   */
-  keyExtraEnv?: Record<string, string>;
   /**
    * The ways to sign in that Catervas offers for this harness, in place of the ones the harness lists itself, such as when
    * the harness lists only a setup in a terminal.
@@ -257,8 +227,6 @@ export interface HarnessAdapter {
    * the sign-in instead.
    */
   hideOptions?: string[];
-  /** The variable through which this harness accepts a key, for those who use one instead of signing in. */
-  keyEnv?: string;
   /**
    * The harness's own option that decides whether it asks before acting, and
    * the choice that makes it ask. Some harnesses decide by themselves unless
@@ -358,7 +326,6 @@ export interface HarnessConnection {
   rest(sessionId: string, gently?: boolean): Promise<RestOutcome>;
   /** Answer a pending permission request. Returns false if it is not pending. */
   resolvePermission(id: string, optionId: string | null): boolean;
-  pendingPermissions(): string[];
   /** The ways the harness offers to sign in to the account behind it. */
   signInMethods(): SignInMethod[];
   /** Sign in by one of those ways. Resolves once the harness says it is done. */
@@ -370,8 +337,8 @@ export interface HarnessConnection {
 /**
  * A way to sign a harness in that Catervas offers itself. "harness": Catervas sends the harness one request and the
  * harness runs the sign-in, opening a browser through the program in the BROWSER variable, which Catervas sets so
- * that the sign-in page reaches the dashboard. "openrouter": Catervas runs OpenRouter's own sign-in and saves the key
- * it gives as an account of this harness, which goes in through `keyEnv`.
+ * that the sign-in page reaches the dashboard. "openrouter" does nothing any more. It stays because a person's own
+ * manifest can still have it, and that manifest must load.
  */
 export type HarnessSignIn =
   | {

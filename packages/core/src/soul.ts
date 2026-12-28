@@ -1,7 +1,7 @@
 /**
  * The soul every agent Catervas runs is given: how it carries itself with the person it works for, and the writing
  * rules it must obey in every text a person reads. Catervas puts it in the note it writes at every start of an agent,
- * on a person's own computer and in the cloud, so that agents made before it existed take it at their next start too.
+ * so that agents made before it existed take it at their next start too.
  *
  * The first part is refined from the SOUL.md of Hermes Agent by Nous Research
  * (https://github.com/NousResearch/hermes-agent), under the MIT licence; the NOTICE file carries that licence's notice.

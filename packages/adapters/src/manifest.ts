@@ -10,7 +10,7 @@ import { NODE_COMMAND, type HarnessAdapter, type MaterializeContext } from "./ty
 
 /** The models a kind of model access offers in the chat's model list. See ModelKindLaunch.models. */
 const MODEL_CHOICES = z.array(z.object({ value: z.string(), name: z.string() })).optional();
-/** Programs a kind of key needs beside the harness. See HarnessKeyKind.helpers. */
+/** Programs a kind of key needs beside the harness. See ModelKindLaunch. */
 const HELPERS = z
   .array(
     z.object({
@@ -100,21 +100,6 @@ export const HarnessManifest = z.object({
   extraFilesDir: z.string().optional(),
   /** Arguments that make the harness say whether the person is signed in to it, with exit code 0 for yes. */
   signedInArgs: z.array(z.string()).optional(),
-  /** The variable through which the harness accepts a key, for those who use one. */
-  keyEnv: z.string().optional(),
-  /** Other variables for other kinds of key, told apart by how the key begins. */
-  keyEnvFor: z
-    .array(
-      z.object({
-        prefix: z.string(),
-        env: z.string(),
-        /** Variables set beside this kind of key, in place of keyExtraEnv. See HarnessKeyKind.extraEnv. */
-        extraEnv: z.record(z.string(), z.string()).optional(),
-        /** Programs this kind of key needs beside the harness. See HarnessKeyKind.helpers. */
-        helpers: HELPERS,
-      }),
-    )
-    .default([]),
   /** The kinds of a workspace's Model center that the harness can use. See HarnessAdapter.modelKinds. */
   modelKinds: z
     .partialRecord(
@@ -138,10 +123,6 @@ export const HarnessManifest = z.object({
   reopenOptions: z.record(z.string(), z.string()).optional(),
   /** Start variables when a fallback is ready. See HarnessAdapter.fallbackEnv. */
   fallbackEnv: z.record(z.string(), z.string()).optional(),
-  /** A sentence telling a person where to get a key for this harness. */
-  keyHelp: z.string().optional(),
-  /** Variables set beside a key. See HarnessAdapter.keyExtraEnv. */
-  keyExtraEnv: z.record(z.string(), z.string()).optional(),
   /** The harness's own options that the dashboard does not show. See HarnessAdapter.hideOptions. */
   hideOptions: z.array(z.string()).optional(),
   /** See HarnessAdapter.claudeAccount. */
@@ -306,14 +287,10 @@ export function manifestAdapter(input: HarnessManifestInput): HarnessAdapter {
     protocol: manifest.protocol,
     unsupported: manifest.unsupported,
     install: installFor(manifest.install, `${process.platform}-${process.arch}`),
-    keyEnv: manifest.keyEnv,
-    keyEnvFor: manifest.keyEnvFor,
-    keyHelp: manifest.keyHelp,
     ...(manifest.modelKinds && { modelKinds: manifest.modelKinds }),
     ...(manifest.modelEnv && { modelEnv: manifest.modelEnv }),
     ...(manifest.reopenOptions && { reopenOptions: manifest.reopenOptions }),
     ...(manifest.fallbackEnv && { fallbackEnv: manifest.fallbackEnv }),
-    ...(manifest.keyExtraEnv && { keyExtraEnv: manifest.keyExtraEnv }),
     ...(manifest.claudeAccount && { claudeAccount: true as const }),
     ...(manifest.chatgptAccount && { chatgptAccount: manifest.chatgptAccount }),
     ...(manifest.signIns && { signIns: manifest.signIns }),
