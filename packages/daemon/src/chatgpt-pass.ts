@@ -7,10 +7,10 @@
  * Catervas therefore keeps the only real sign-in, in the Model center, and renews it itself, once, before it
  * expires. The agent gets a file whose expiry lies far in the future and whose renewal token is worth nothing, so
  * that its program never renews. The file holds the real access token, and Catervas writes the new one into it after
- * each renewal. Codex's own file is written by codex-plan.ts.
+ * each renewal. codex-plan.ts writes that file.
  */
 
-/** The sign-in as the Model center keeps it, and as a program with a sign-in of its own (HarnessAdapter.signIns) reads it. */
+/** The sign-in as the Model center keeps it. */
 export interface ChatGptTokens {
   access_token: string;
   refresh_token: string;
@@ -24,8 +24,6 @@ export interface ChatGptTokens {
 export const CHATGPT_ISSUER = "https://auth.openai.com";
 export const CHATGPT_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 
-/** The expiry written in an agent's file, so that its program never renews by itself. */
-export const AGENT_EXPIRY = "2099-01-01T00:00:00Z";
 /** The renewal token written in an agent's file. OpenAI refuses it, so it signs nobody out. */
 export const AGENT_REFRESH = "catervas-shared-plan";
 
@@ -47,17 +45,6 @@ export function parseChatGptTokens(text: string): ChatGptTokens | null {
 export function needsRenewal(tokens: ChatGptTokens, now: number): boolean {
   const at = Date.parse(tokens.expires_at);
   return !Number.isFinite(at) || at - now < RENEW_BEFORE_MS;
-}
-
-/** Whether a file is one Catervas gave an agent, as opposed to a sign-in of the agent's own. */
-export function isAgentCopy(tokens: ChatGptTokens): boolean {
-  return tokens.refresh_token === AGENT_REFRESH;
-}
-
-/** The file an agent gets: the access token given (the real one, or a stand-in), an expiry far off, no renewal token. */
-export function agentChatGptFile(tokens: ChatGptTokens, accessToken = tokens.access_token): string {
-  const file: ChatGptTokens = { access_token: accessToken, refresh_token: AGENT_REFRESH, id_token: null, expires_at: AGENT_EXPIRY, account_id: tokens.account_id ?? null };
-  return JSON.stringify(file);
 }
 
 /** Why a renewal failed, so that the Model center can say that the plan must be signed in again. */

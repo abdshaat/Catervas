@@ -293,16 +293,9 @@ export class AcpConnection implements HarnessConnection {
     return this.methods;
   }
 
-  async signIn(methodId: string, request?: { method: string; params: Record<string, unknown> }): Promise<void> {
+  async signIn(methodId: string): Promise<void> {
     if (this.harnessId === "gemini") throw new Error("Use the Gemini API key in the Model center.");
-    if (!request) {
-      await this.request("authenticate", { methodId });
-      return;
-    }
-    // A harness's own sign-in request, which answers when the sign-in has ended. When the answer says that the
-    // service is not set up, the sign-in failed.
-    const answer = await this.request(request.method, request.params);
-    if (answer?.status?.isConfigured === false) throw new Error("The sign-in did not finish.");
+    await this.request("authenticate", { methodId });
   }
 
   canResume(): boolean {
@@ -410,7 +403,6 @@ export class AcpConnection implements HarnessConnection {
     cwd: string,
     settings: Record<string, string>,
     conversation?: string,
-    force: readonly string[] = [],
     titled = false,
   ): Promise<{ sessionId: string; options: HarnessOption[]; ownTitle?: true }> {
     if (titled) this.titled.add(sessionId);
@@ -444,7 +436,7 @@ export class AcpConnection implements HarnessConnection {
     this.opened.set(sessionId, { cwd, settings, ...(conversation !== undefined && { conversation }) });
     return {
       sessionId,
-      options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings, force)),
+      options: this.remember(sessionId, await this.applySettings(sessionId, result?.configOptions, settings)),
       ...(!titled && this.titled.has(sessionId) && { ownTitle: true as const }),
     };
   }
@@ -525,7 +517,6 @@ export class AcpConnection implements HarnessConnection {
     sessionId: string,
     reported: unknown,
     settings: Record<string, string>,
-    force: readonly string[] = [],
   ): Promise<HarnessOption[]> {
     let options = this.options(reported);
     this.checkModel(options, settings.model);
@@ -537,8 +528,7 @@ export class AcpConnection implements HarnessConnection {
       }
     }
     // Apply the agent's chosen options where the harness offers that choice. Each option is read again from the
-    // latest list, because one choice can change another's: model choices can follow a service, so a
-    // conversation moved to another service is given a model of that service.
+    // latest list, because one choice can change another's, such as the effort levels, which follow the model.
     for (const id of options.map((each) => each.id)) {
       const option = options.find((each) => each.id === id);
       if (!option) continue;
@@ -546,9 +536,7 @@ export class AcpConnection implements HarnessConnection {
       const wanted = saved === undefined ? undefined : this.modelValue(sessionId, option.id, saved);
       const model = option.category === "model" || option.id === "model";
       if (wanted === undefined || (!model && wanted === option.value)) continue;
-      // An option in `force` is given even a value it does not list: a conversation moved to another service takes
-      // that service's model, which the harness's own list may not hold.
-      if (!option.choices.some((choice) => choice.value === wanted) && !force.includes(option.id)) continue;
+      if (!option.choices.some((choice) => choice.value === wanted)) continue;
       try {
         const changed = await this.request("session/set_config_option", {
           sessionId,

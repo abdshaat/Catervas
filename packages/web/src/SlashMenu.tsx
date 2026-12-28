@@ -20,7 +20,7 @@ import {
 } from "./slashCommands";
 import { ago } from "./overview";
 import { store, useCatervas } from "./store";
-import { sameSource, threadChoices, type ThreadChoice } from "@catervas/core";
+import { threadChoices, type ThreadChoice } from "@catervas/core";
 import { exportName, replyToCopy, threadMarkdown } from "./threadExport";
 import { Button } from "./ui";
 
@@ -112,11 +112,7 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
   function valuesOf(own: OwnCommand | null): Value[] | null {
     const from = (choice: ThreadChoice | null): Value[] =>
       (choice?.choices ?? []).map((each) => ({ ...each, id: each.value, current: each.value === choice!.value, ...(each.neverAsks && { warning: NEVER_ASKS }) }));
-    if (own === "model") {
-      // Several keys can offer the same model. The one of the key in use comes first, so that Enter keeps the key.
-      const here = (each: Value) => (choices.model?.route.kind === "pick" && !sameSource(each.id, choices.model.value) ? 1 : 0);
-      return from(choices.model).sort((a, b) => here(a) - here(b));
-    }
+    if (own === "model") return from(choices.model);
     if (own === "effort") return from(choices.effort);
     if (own === "permissions") return from(choices.mode);
     if (own === "resume") {

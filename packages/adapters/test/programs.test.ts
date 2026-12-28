@@ -18,7 +18,7 @@ describe("the agent programs that come with Catervas", () => {
 });
 
 describe("a program file of a person's own", () => {
-  it("still loads with the key fields and the OpenRouter sign-in of earlier versions, which do nothing now", () => {
+  it("still loads with the settings of earlier versions, which do nothing now", () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-programs-"));
     try {
       const program = { id: "personal", displayName: "Personal", binaries: ["personal"], launch: { kind: "binary", args: [] } };
@@ -27,12 +27,27 @@ describe("a program file of a person's own", () => {
         keyEnvFor: [{ prefix: "x-", env: "X_KEY" }],
         keyHelp: "Paste a key.",
         keyExtraEnv: { SERVICE: "x" },
-        signIns: [{ id: "openrouter", name: "OpenRouter", description: "Sign in.", via: "openrouter" }],
+        signIns: [
+          { id: "openrouter", name: "OpenRouter", description: "Sign in.", via: "openrouter" },
+          { id: "chatgpt", name: "ChatGPT", description: "Sign in.", via: "harness", request: { method: "sign-in", params: {} }, pageOrigin: "https://example.com", signedInFile: "{{profile}}/x", env: {} },
+        ],
+        modelEnv: "MODEL",
+        reopenOptions: { provider: "SERVICE" },
+        fallbackEnv: { SKIP: "1" },
+        hideOptions: ["provider"],
+        modelKinds: {
+          openai: { env: "KEY", extraEnv: { SERVICE: "x" }, helpers: [{ package: "x", version: "1.0.0" }], models: [{ value: "m", name: "M" }], notWith: ["xai"] },
+          chatgpt: { signIn: "chatgpt", models: [{ value: "m", name: "M" }] },
+        },
+        install: { download: { binary: "x", assets: { "linux-x64": { url: "https://example.com/x.tar.gz", sha256: "a".repeat(64) } } }, docs: "https://example.com" },
       };
       fs.writeFileSync(path.join(folder, "personal.json"), JSON.stringify({ ...program, ...earlier }));
       const { adapters, problems } = loadManifests(folder);
       expect(problems).toEqual([]);
       expect(adapters.map((adapter) => adapter.id)).toEqual(["personal"]);
+      expect(adapters[0]!.modelKinds!.openai).toEqual({ env: "KEY" });
+      // An archive to download is no command to run, so the program gets no install button.
+      expect(adapters[0]!.install).toBeUndefined();
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
     }

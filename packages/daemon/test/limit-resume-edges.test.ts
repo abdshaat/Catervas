@@ -163,7 +163,7 @@ describe("Catervas is down when something happens", () => {
     await restartCatervas();
     manager().modelCenter.addKey(a.id, { key: "xai-next-after-boot" });
     await continueOnce([t]);
-    expect(await t.ask("env FAKE_SERVICE")).toBe("xai");
+    expect(await t.ask("service")).toBe("xai");
   });
 
   it("sends a continuation that Catervas took up and never sent, and repeats none that arrived", async () => {

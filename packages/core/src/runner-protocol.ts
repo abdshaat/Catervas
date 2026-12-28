@@ -72,7 +72,7 @@ export type RunnerRequest =
       /**
        * Pick up a conversation the harness holds from before it was restarted.
        */
-      params: { sessionId: string; cwd?: string; settings?: Record<string, string>; conversation?: string; /** Options given even a value the harness does not list, such as the model of a conversation moved to another service. */ force?: string[]; /** Whether an event `title.update` with `own` was saved for it. */ titled?: boolean };
+      params: { sessionId: string; cwd?: string; settings?: Record<string, string>; conversation?: string; /** Whether an event `title.update` with `own` was saved for it. */ titled?: boolean };
     }
   | { method: "session.prompt"; params: { sessionId: string; text: string; automatic?: AutomaticMessage } }
   /**
@@ -91,11 +91,7 @@ export type RunnerRequest =
   | { method: "session.cancel"; params: { sessionId: string } }
   | { method: "session.setOption"; params: { sessionId: string; configId: string; value: string } }
   | { method: "permission.resolve"; params: { id: string; optionId: string | null } }
-  | {
-      method: "harness.signIn";
-      /** With `request`, the harness is sent that request instead of ACP's authenticate (see HarnessAdapter.signIns). */
-      params: { methodId: string; request?: { method: string; params: Record<string, unknown> } };
-    }
+  | { method: "harness.signIn"; params: { methodId: string } }
   | { method: "status"; params: Record<string, never> }
   | { method: "shutdown"; params: Record<string, never> };
 

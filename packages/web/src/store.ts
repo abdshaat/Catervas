@@ -1440,16 +1440,6 @@ class Store {
     await this.loadSessions(agentId);
   }
 
-  /** Choose a model from the Model center's list under the chat's message box. A running agent starts again on it. */
-  async pickModel(agentId: string, value: string, sessionId?: string): Promise<boolean> {
-    // In an open thread the choice is that thread's: another model of the same key changes only it.
-    const route = sessionId ? `/api/agents/${agentId}/sessions/${sessionId}/model-pick` : `/api/agents/${agentId}/model-pick`;
-    const view = await this.attempt(() => call<AgentView>("PUT", route, { value }));
-    if (view) this.set({ agents: this.state.agents.map((other) => (other.id === agentId ? { ...other, ...view } : other)) });
-    if (sessionId) await this.loadSessions(agentId);
-    return view !== undefined;
-  }
-
   /** Change the model or the effort of one thread alone. True when the change was made. */
   async setSessionOption(agentId: string, sessionId: string, optionId: string, value: string): Promise<boolean> {
     const view = await this.edit("options:" + sessionId, state => ({
@@ -1487,7 +1477,7 @@ class Store {
     if (sessionId !== null && route.kind !== "agent") {
       const key = `${agentId} ${sessionId}`;
       if (this.sending.has(key) || this.state.submitting[key] || !freeFor(this.eventsOf(agentId), sessionId, this.sentAt.get(key) ?? null)) {
-        const same = (other: ChoiceRoute) => other.kind === route.kind && (other.kind !== "thread" || route.kind !== "thread" || other.option === route.option);
+        const same = (other: ChoiceRoute) => other.kind === route.kind && other.option === route.option;
         this.heldChoices.set(key, [...(this.heldChoices.get(key) ?? []).filter((each) => !same(each.route)), { route, value }]);
         return "held";
       }
@@ -1496,7 +1486,6 @@ class Store {
   }
 
   private giveChoice(agentId: string, sessionId: string | null, route: ChoiceRoute, value: string): Promise<boolean> {
-    if (route.kind === "pick") return this.pickModel(agentId, value, sessionId ?? undefined);
     if (route.kind === "thread" && sessionId !== null) return this.setSessionOption(agentId, sessionId, route.option, value);
     return this.setOption(agentId, route.option, value);
   }

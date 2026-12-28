@@ -156,8 +156,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Where>> = {
   "POST /api/agents/:id/duplicate": "agent",
   "GET /api/agents/:id/export": "agent",
   "PUT /api/agents/:id/options/:option": "agent",
-  "PUT /api/agents/:id/model-pick": "agent",
-  "PUT /api/agents/:id/sessions/:session/model-pick": "agent",
   "PUT /api/agents/:id/sessions/:session/options/:option": "agent",
   "PUT /api/agents/:id/files/:name": "agent",
   "POST /api/agents/:id/skills": "agent",

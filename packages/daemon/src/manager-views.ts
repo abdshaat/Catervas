@@ -25,8 +25,6 @@ export interface ViewsHost {
   /** The questions an agent asked inside its chats that wait for the person. */
   chatQuestions(agentId: string): OpenChatQuestion[];
   readonly workspaces: WorkspaceManager;
-  /** The chat's model list from the workspace's Model center, for an agent that thinks with it. */
-  modelPicks(spec: AgentRecord["spec"]): AgentView["modelPicks"];
   /** Whether the agent has the tab Claude Connectors. */
   offersClaudeConnectors(spec: AgentRecord["spec"]): boolean;
   /** Whether the agent has the tab ChatGPT Connectors. */
@@ -96,7 +94,6 @@ export class ManagerViews {
     const activity: AgentActivity = permissions.length > 0 ? "awaiting-approval" : writing || waits ? "busy" : "idle";
     const { spec } = record;
     const used = this.host.uses(spec);
-    const modelPicks = this.host.modelPicks(spec);
     const left = retiredProgram(spec.harness.id);
     return {
       id: spec.id,
@@ -123,13 +120,9 @@ export class ManagerViews {
       workspacePath: agentPaths(spec.id, this.catervasHome).workspace,
       prTemplate: spec.prTemplate,
       setup: running && live ? live.signInMethods.filter((method) => method.terminal) : [],
-      // What is shown as chosen is the agent's own choice where it made one.
       // What is shown as chosen is the agent's own choice where it made one,
       // unless the harness has since changed it by itself in this run.
-      // An agent on the Model center chooses its model from the Model center's list, which holds every model of every
-      // key and subscription, so the harness's own model choice, which lists one service's models, is not shown.
-      ...(modelPicks && { modelPicks }),
-      options: record.options.filter((option) => !getAdapter(spec.harness.id)?.hideOptions?.includes(option.id) && !(modelPicks && (option.category === "model" || option.id === "model"))).map((option) => {
+      options: record.options.map((option) => {
         const byHarness = running ? this.host.live.get(spec.id)?.changedByHarness.get(option.id) : undefined;
         const chosen = byHarness ?? spec.settings[option.id];
         const askMode = getAdapter(spec.harness.id)?.askMode;
@@ -176,9 +169,7 @@ export class ManagerViews {
     const working = writing || waits;
     const asked = writing && [...live!.permissions.values()].some((permission) => permission.sessionId === session.id);
     const pullRequests = pullsOf(session.remote).map(({ url, number, state }) => ({ url, number, state }));
-    // Only a thread's model and effort are its own; the program's hidden options stay hidden here too.
-    const hidden = getAdapter(record.spec.harness.id)?.hideOptions ?? [];
-    const reported = running && current ? live?.threadOptions.get(session.id)?.filter((option) => !hidden.includes(option.id)) : undefined;
+    const reported = running && current ? live?.threadOptions.get(session.id) : undefined;
     const threadOptions = reported && reported.length > 0 ? reported : undefined;
     const model = (threadOptions ?? record.options).find(option => option.category === "model" || option.id === "model");
     const pause = modelPause(choices, model);

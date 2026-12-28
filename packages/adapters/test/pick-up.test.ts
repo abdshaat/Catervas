@@ -71,7 +71,7 @@ describe("picking up a conversation of Codex", () => {
     const [resumed, loaded] = [program("codex"), program("codex", { resume: false })];
     const opened = await Promise.all([resumed, loaded].map(async ({ connection }) => {
       await connection.start();
-      return connection.loadSession("s1", "/tmp", { effort: "high" }, "conv1", [], true);
+      return connection.loadSession("s1", "/tmp", { effort: "high" }, "conv1", true);
     }));
     expect(resumed.ways()).toEqual(["resume"]);
     expect(loaded.ways()).toEqual(["load"]);
@@ -83,7 +83,7 @@ describe("picking up a conversation of Codex", () => {
   it.each(["refusal", "nothing"] as const)("loads as before when the answer is a %s", async (resumes) => {
     const { connection, ways, events } = program("codex", { resumes, history: [SAID] });
     await connection.start();
-    expect((await connection.loadSession("s1", "/tmp", {}, undefined, [], true)).options).toHaveLength(1);
+    expect((await connection.loadSession("s1", "/tmp", {}, undefined, true)).options).toHaveLength(1);
     expect(ways()).toEqual(["resume", "load"]);
     expect(events).toEqual([]);
   });
@@ -91,7 +91,7 @@ describe("picking up a conversation of Codex", () => {
   it("gives the load's own words for a conversation that the program does not know", async () => {
     const { connection } = program("codex", { resumes: "refusal", loads: "refusal" });
     await connection.start();
-    await expect(connection.loadSession("s1", "/tmp", {}, undefined, [], true)).rejects.toThrow("Resource not found: session/load");
+    await expect(connection.loadSession("s1", "/tmp", {}, undefined, true)).rejects.toThrow("Resource not found: session/load");
   });
 });
 

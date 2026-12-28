@@ -1,4 +1,3 @@
-import { modelPickValue } from "@catervas/core";
 import { describe, expect, it } from "vitest";
 import { ROUTE_ACCESS } from "../src/access.js";
 import { PHONE_ROUTES, phoneRoute } from "../src/phones/phone-routes.js";
@@ -75,7 +74,6 @@ describe("what a phone may ask", () => {
     ["GET", "/api/agents/ag_1/model-center"],
     // The model and the effort of one thread have a route of their own. The mode, and the whole agent, are for the computer.
     ["PUT", "/api/agents/ag_1/options/mode"],
-    ["PUT", "/api/agents/ag_1/model-pick"],
     ["PUT", "/api/agents/ag_1/sessions/ses_2/options/mode"],
     // Keys, and what a sign-in left behind, are for the computer only. So is everything that takes something away.
     ["POST", "/api/agents/ag_1/model-center/keys"],
@@ -272,13 +270,6 @@ describe("what a phone is shown", () => {
 describe("the / menu of a phone", () => {
   const option = (id: string, category: string, value: string, values: string[]) => ({ id, name: id, description: null, category, value, choices: values.map((each) => ({ value: each, name: each, description: null })) });
   const agent = (extra: object = {}) => ({ commands: [{ name: "compact", description: "x".repeat(900), hint: null, secret: "no" }], options: [option("mode", "mode", "auto", ["auto", "ask"]), option("effort", "thought_level", "low", ["low", "high"])], ...extra }) as never;
-
-  const PICKS = [["one", "opus", "Opus"], ["one", "haiku", "Haiku"], ["two", "opus", "Opus of another key"]].map(([source, model, name]) => ({ value: modelPickValue(source!, model!), name: name!, description: null }));
-
-  it("offers the models of the key in use only, because another key starts the whole agent again", () => {
-    const picks = { value: PICKS[0]!.value, choices: PICKS };
-    expect(phoneCommands(agent({ modelPicks: picks }), null).model!.choices.map((each) => each.name)).toEqual(["Opus", "Haiku"]);
-  });
 
   it("holds the names, a short description and the choices, and nothing of the agent's mode", () => {
     const read = phoneCommands(agent(), null);

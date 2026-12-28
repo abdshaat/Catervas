@@ -752,13 +752,11 @@ function PlanUnderWay({ agentId, signingIn }: { agentId: string; signingIn: Mode
           agentId={agentId}
           name="ChatGPT"
           signingIn={signingIn}
-          {...(signingIn.kind === "chatgpt" && { onUseCode: () => void store.stopPlanSignIn(agentId).then(() => store.addChatGptPlan(agentId, "code")) })}
+          onUseCode={() => void store.stopPlanSignIn(agentId).then(() => store.addChatGptPlan(agentId, "code"))}
         />
-        {signingIn.kind && (
-          <Button variant="quiet" dense className="mt-2 -ml-2" onClick={() => void store.stopPlanSignIn(agentId)}>
-            Cancel
-          </Button>
-        )}
+        <Button variant="quiet" dense className="mt-2 -ml-2" onClick={() => void store.stopPlanSignIn(agentId)}>
+          Cancel
+        </Button>
       </div>
     </div>
   );
