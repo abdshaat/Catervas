@@ -35,6 +35,7 @@ import type { LinkTimes } from "./phones/relay-link.js";
 import { SIGN_IN_RELAY_URL, SignInRelay } from "./sign-in-relay.js";
 import { LAYOUT, Store } from "./store.js";
 import { Vault } from "./vault.js";
+import { forgetLeftExportKeys } from "./workspace-exports.js";
 import { systemKeyStore, type KeyStore } from "./keychain.js";
 import { Voice } from "./voice.js";
 import { bootId } from "./boot-id.js";
@@ -376,6 +377,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     store,
     vault,
   );
+  forgetLeftExportKeys(vault, (groupId) => store.getGroup(groupId) !== null);
   const manager = new AgentManager({
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),

@@ -34,6 +34,20 @@ function recording(file: string): { db: SqlDatabase; seen: string[] } {
 }
 
 describe("the database behind the store", () => {
+  it("leaves no word of a deleted row in the file once its journal is empty", () => {
+    home = tempHome();
+    const file = path.join(home, "deleted.db");
+    const db = openSqliteFile(file);
+    db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, words TEXT)");
+    for (let id = 1; id <= 200; id++) db.prepare("INSERT INTO notes (id, words) VALUES (?, ?)").run(id, `secret-words ${"x".repeat(300)}`);
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    expect(fs.readFileSync(file).includes("secret-words")).toBe(true);
+    db.prepare("DELETE FROM notes").run();
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    expect(fs.readFileSync(file).includes("secret-words")).toBe(false);
+    db.close();
+  });
+
   it("does all of a transaction or none of it, and undoes only the inner part when that part fails", () => {
     home = tempHome();
     const db = openSqliteFile(path.join(home, "t.db"));

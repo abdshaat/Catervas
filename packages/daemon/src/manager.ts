@@ -195,6 +195,9 @@ export const FILE_SKILLS = ["pdf", "docx", "xlsx", "pptx"] as const;
 const FILE_SKILLS_GIVEN = ".catervas-file-skills";
 /** The most folders in one skills folder of an agent that are read as skills, by name. An agent can make very many. */
 const MOST_HOME_SKILLS = 500;
+/** How long after the last deletion of a thread or an agent the journal of the database is emptied. */
+const JOURNAL_AFTER_MS = 1_000;
+const JOURNAL_AGAIN_MS = 60_000;
 /** How long a restart to connect something waits for the agent's open turns to stop. */
 const TURN_END_WAIT_MS = 5_000;
 /** How long an agent program has to close a quiet thread. */
@@ -5408,6 +5411,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.store.setHostSetting(reopenOnlyKey(id), "[]");
       this.live.delete(id);
       this.store.deleteAgent(id);
+      this.emptyJournalSoon();
       this.jobs.onRemoved(id);
       // Its loops go with it, those kept by its workspace too.
       this.store.deleteLoopsOf(id);
@@ -5649,6 +5653,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.threadRest.close();
     this.threadPullRequests.close();
     this.threads.stop();
+    clearTimeout(this.journalTimer);
     this.contextLearn.close();
     this.contextCleanup.close();
     this.codemapCheck.close();
@@ -6238,6 +6243,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (permission.sessionId === sessionId) live.permissions.delete(id);
     }
     this.store.deleteSession(agentId, sessionId);
+    this.emptyJournalSoon();
     // The Schedule leads to the conversations of runs, so it must hear that this one is gone.
     this.jobs.refresh();
     this.openChatQuestions.delete(agentId);
@@ -6318,6 +6324,29 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.deletingOld.delete(key);
     }
     await giveWay();
+  }
+
+  private journalTimer: NodeJS.Timeout | undefined;
+
+  /**
+   * The words of a deleted thread stay in the journal beside the database until the journal is written into it. That
+   * happens a moment after the last of several deletions, once for all of them.
+   */
+  private emptyJournalSoon(after = JOURNAL_AFTER_MS): void {
+    clearTimeout(this.journalTimer);
+    // A deletion can end while Catervas closes.
+    if (this.detaching) return;
+    this.journalTimer = setTimeout(() => {
+      let done = false;
+      try {
+        done = this.store.emptyJournalNow();
+      } catch {
+        // The disk is full, for example. An error in a timer would end Catervas.
+      }
+      // Another program can read the database now, too. So it is tried again later.
+      if (!done) this.emptyJournalSoon(JOURNAL_AGAIN_MS);
+    }, after);
+    this.journalTimer.unref();
   }
 
   /** Give the room of deleted rows back to the disk, in small steps. Answers how many bytes stay free in the database. */

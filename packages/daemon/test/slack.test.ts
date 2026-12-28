@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { agentPaths } from "@catervas/core";
+import { agentPaths, daemonPaths } from "@catervas/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, type AgentView, type SlackStatus } from "../src/index.js";
 import { atSlack, slackSurface } from "../src/slack.js";
 import { toSlack } from "../src/slack-format.js";
+import { Vault } from "../src/vault.js";
 import { FakeSlack, type FakeApp } from "./slack-fake.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
@@ -318,6 +319,27 @@ describe("an agent's own Slack app", () => {
     expect((await connect(agent, app)).state).toBe("pairing");
     await client.call("DELETE", `/api/agents/${agent.id}`);
     await until(() => !slack.connected(app), "the connection to close after deleting");
+  });
+});
+
+describe("an agent that is deleted while its Slack app connects", () => {
+  it("leaves no token behind", async () => {
+    const agent = await client.createAgent({ name: "gone" });
+    const app = slack.addApp("gone");
+    let answer!: () => void;
+    slack.slow = new Promise((resolve) => (answer = resolve));
+    const connecting = connect(agent, app).then(
+      () => "connected",
+      () => "refused",
+    );
+    await until(() => slack.waiting > 0, "Slack to be asked");
+    await client.call("DELETE", `/api/agents/${agent.id}`);
+    slack.slow = null;
+    answer();
+    expect(await connecting).toBe("refused");
+    const { vault, vaultKey } = daemonPaths(home);
+    expect(new Vault(vault, vaultKey).names(`slack/${agent.id}/`)).toEqual([]);
+    expect(slack.connected(app)).toBe(false);
   });
 });
 

@@ -122,6 +122,9 @@ export class SlackLinks {
     await this.close(agentId);
     try {
       await this.open(agentId, appToken, botToken);
+      // Slack takes a moment. An agent that was deleted meanwhile must not leave its tokens here.
+      this.manager.get(agentId);
+      if (!this.links.has(agentId)) throw new Error("This agent's Slack app was disconnected while it connected.");
     } catch (error) {
       await this.close(agentId);
       throw new CatervasError(400, (error as Error).message);

@@ -2636,6 +2636,17 @@ export class Store {
     this.db.prepare(`PRAGMA wal_checkpoint(TRUNCATE)`).get();
   }
 
+  /** The same without a wait for another program that reads the database, such as a backup. Answers whether it was done. */
+  emptyJournalNow(): boolean {
+    const wait = this.db.prepare(`PRAGMA busy_timeout`).get() as { timeout: number };
+    this.db.exec(`PRAGMA busy_timeout = 0`);
+    try {
+      return (this.db.prepare(`PRAGMA wal_checkpoint(TRUNCATE)`).get() as { busy: number }).busy === 0;
+    } finally {
+      this.db.exec(`PRAGMA busy_timeout = ${wait.timeout}`);
+    }
+  }
+
   close(): void {
     this.db.close();
   }

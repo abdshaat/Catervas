@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { daemonPaths } from "@catervas/core";
 import { type GroupView } from "../src/index.js";
 import { S3Bucket, signingKey } from "../src/s3.js";
+import { Vault } from "../src/vault.js";
 import { buildExport, fileSafe, unlockExport, type ExportManifest, type ExportSource } from "../src/workspace-export.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
@@ -240,6 +241,36 @@ describe("the workspace export", () => {
     await expect(client.call("PUT", `/api/groups/${other.id}/export`, settings({ secretAccessKey: undefined }))).rejects.toMatchObject({ status: 400 });
     await expect(client.call("PUT", `/api/groups/${other.id}/export`, settings({ passphrase: "short" }))).rejects.toMatchObject({ status: 400 });
   });
+});
+
+it("forgets the storage key of a deleted workspace", async () => {
+  const kept = () => {
+    const { vault, vaultKey } = daemonPaths(home);
+    return new Vault(vault, vaultKey);
+  };
+  const gone = await client.call<GroupView>("POST", "/api/groups", { name: "Gone" });
+  await client.call("PUT", `/api/groups/${gone.id}/export`, settings());
+  await client.call("PUT", `/api/groups/${group.id}/export`, settings());
+  expect(kept().names(`export:${gone.id}:`)).toHaveLength(1);
+  await client.call("DELETE", `/api/groups/${gone.id}`);
+  expect(kept().names("export:")).toEqual([`export:${group.id}:secret`]);
+});
+
+it("forgets at its next start a storage key that an earlier version left, and no other", async () => {
+  const place = tempHome();
+  const { vault, vaultKey } = daemonPaths(place);
+  try {
+    const first = await boot(place);
+    const stays = await first.call<GroupView>("POST", "/api/groups", { name: "Stays" });
+    await first.daemon.close();
+    const kept = new Vault(vault, vaultKey);
+    kept.set(`export:${stays.id}:secret`, "used");
+    kept.set("export:grp_left:secret", "left");
+    await (await boot(place)).daemon.close();
+    expect(new Vault(vault, vaultKey).names("export:")).toEqual([`export:${stays.id}:secret`]);
+  } finally {
+    fs.rmSync(place, { recursive: true, force: true });
+  }
 });
 
 it("gives a page no name that leads to another folder", async () => {

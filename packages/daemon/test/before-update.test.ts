@@ -155,6 +155,16 @@ describe("the copy before an update", () => {
     expect(keepBeforeUpdate(home, "0.1.0", 0)).toBe(false);
   });
 
+  it("keeps no copy of the saved keys once the new version worked, because it would hold what the person deletes later", () => {
+    write("before");
+    fs.writeFileSync(path.join(home, "vault.enc"), "keys");
+    keepBeforeUpdate(home, "0.1.0", 1);
+    fs.writeFileSync(path.join(home, "vault.enc.before-update-first"), "keys of an earlier try");
+    confirmUpdate(home, "0.1.0");
+    expect(fs.readdirSync(home).filter((name) => name.startsWith("vault.enc"))).toEqual(["vault.enc"]);
+    expect(read(copy())).toBe("before");
+  });
+
   it("does not bring back anything once the new version worked", () => {
     write("before");
     keepBeforeUpdate(home, "0.2.0", 1);
