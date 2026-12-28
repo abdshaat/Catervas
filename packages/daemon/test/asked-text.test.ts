@@ -7,6 +7,12 @@ describe("a step as Discord and Slack ask about it", () => {
     expect(askedText({ tool: "run ls" })).toEqual({ before: null, tool: "run ls" });
   });
 
+  it("says that a long command runs outside the limits of its program", () => {
+    const command = `echo ${"x".repeat(6_000)}`;
+    const said = askedText({ tool: command, toolKind: "execute", ...askedInput({ toolKind: "execute", input: { command, dangerouslyDisableSandbox: true } }) });
+    expect(`${said.before}${said.tool}`).toContain("dangerouslyDisableSandbox");
+  });
+
   it("tells what goes to a service", () => {
     expect(askedText({ tool: "mail: send_email", toolKind: "other", ...askedInput({ input: { to: "ann@example.com" } }) })).toEqual({ before: null, tool: "mail: send_email\nTo: ann@example.com" });
   });

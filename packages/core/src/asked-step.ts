@@ -21,6 +21,8 @@ export interface AskedField {
 
 /** The kinds of steps whose question names all that counts: the file or the words to look for. A change of a file shows in its thread. */
 const SAYS_IT: ReadonlySet<ToolKind> = new Set<ToolKind>(["read", "edit", "delete", "move", "search", "think", "switch_mode"]);
+/** Claude Code's field for a command that runs outside its sandbox. */
+export const OUTSIDE = "dangerouslyDisableSandbox";
 const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 const words = (name: string) => {
   const spaced = name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
@@ -64,7 +66,12 @@ export function unsaidOf(asked: { tool: string; toolKind?: ToolKind | undefined;
     // Codex gives a command as the words of a shell, with the command itself as the last one.
     const last = typeof command === "string" ? command : (command.at(-1) ?? "");
     const all = typeof command === "string" ? command : command.join(" ");
-    return said(all) || (last !== "" && said(last) && /^\S*sh$/.test(command[0] ?? "")) ? [] : [{ name: "Command", value: all }];
+    const shown = said(all) || (last !== "" && said(last) && /^\S*sh$/.test(command[0] ?? ""));
+    return [
+      ...(shown ? [] : [{ name: "Command", value: all }]),
+      // Claude Code asks in this field to run the command outside the limits that the person set for its commands.
+      ...(fields[OUTSIDE] === true ? [{ name: words(OUTSIDE), value: "true" }] : []),
+    ];
   }
   return Object.entries(fields)
     .filter(([, value]) => value !== undefined && value !== null && value !== "")

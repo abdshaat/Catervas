@@ -22,6 +22,11 @@ describe("what a question of an agent leaves out", () => {
     expect(unsaidOf({ tool: "ls", toolKind: "execute", input: input({ command: ["rm", "-r", "ls"] }) })).toEqual([{ name: "Command", value: "rm -r ls" }]);
   });
 
+  it("is that a command runs outside the limits of its program", () => {
+    expect(unsaidOf({ tool: "ls", toolKind: "execute", input: input({ command: "ls", dangerouslyDisableSandbox: true }) })).toEqual([{ name: "Dangerously disable sandbox", value: "true" }]);
+    expect(unsaidOf({ tool: "ls", toolKind: "execute", input: input({ command: "ls", dangerouslyDisableSandbox: false }) })).toEqual([]);
+  });
+
   it("is nothing for a file, an address or a plan, which the question names", () => {
     expect(unsaidOf({ tool: "Edit notes.md", toolKind: "edit", input: input({ file_path: "notes.md", new_string: "x" }) })).toEqual([]);
     expect(unsaidOf({ tool: "Fetch https://example.com", toolKind: "fetch", input: input({ url: "https://example.com", prompt: "Read it" }) })).toEqual([]);
