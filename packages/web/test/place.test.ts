@@ -31,11 +31,11 @@ describe("a reload opens the place that was open", () => {
   });
 
   it("opens the same workspace on the same tab", () => {
-    const place = shownPlace(shown({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "members" }));
-    expect(placeToOpen(place, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "members" });
+    const place = shownPlace(shown({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "access" }));
+    expect(placeToOpen(place, known)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "access" });
   });
 
-  it("opens the workspace's Home from an old address to the Visibility tab", () => {
+  it("opens the workspace's Home from an old address to a tab that left", () => {
     // Visibility left Catervas on 13 December 2026, and its tab with it.
     const named = placeAt("/workspaces/grp_1/visibility");
     expect(named).toEqual({ page: "groups", groupId: "grp_1", tab: "visibility" });
@@ -43,6 +43,8 @@ describe("a reload opens the place that was open", () => {
     expect(opened).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
     // The overview tab is the workspace's Home on the rail.
     expect(placeOf({ page: "groups", workspaceTab: opened!.workspaceTab! })).toBe("home");
+    // The tab Members left on 28 December 2026.
+    expect(placeToOpen(placeAt("/workspaces/grp_1/members"), known)).toEqual(opened);
   });
 
   it("opens the goal from an address kept when it was on the tab of the team", () => {
