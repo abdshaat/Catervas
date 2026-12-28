@@ -1,3 +1,4 @@
+import { ownFetch } from "./pageKey";
 import type { GroupView, WorkspaceItemSummary } from "@catervas/daemon";
 import { ChevronDown, Clock, Layers, Pin as PinIcon, PinOff, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import { memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -90,6 +91,7 @@ const CHIPS: { id: ArtifactKindChoice; label: string }[] = [
   { id: "all", label: "All" },
   { id: "page", label: DOCUMENT_WORDS.many },
   { id: "sheet", label: "Sheets" },
+  { id: "whiteboard", label: "Whiteboards" },
   { id: "design_system", label: "Design systems" },
 ];
 
@@ -136,6 +138,9 @@ export function NewArtifactButton({ group }: { group: GroupView }) {
           </MenuItem>
           <MenuItem icon={<PageMark page={{ kind: "sheet" }} size={18} />} about="Data in rows and columns" onSelect={() => run(() => store.createItem(group.id, "sheet", "Untitled"))}>
             Sheet
+          </MenuItem>
+          <MenuItem icon={<PageMark page={{ kind: "whiteboard" }} size={18} />} about="Draw a system and trace its connections" onSelect={() => run(() => store.createItem(group.id, "whiteboard", "Untitled"))}>
+            Whiteboard
           </MenuItem>
           <MenuItem
             icon={<DesignSystemSymbol size={18} />}
@@ -195,7 +200,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
       const { page, selectedItem, groups } = store.snapshot();
       if (!field || !main || page !== "item" || selectedItem?.groupId !== group.id) return;
       const workspace = groups.find((entry) => entry.id === group.id);
-      if (workspace?.items?.some((entry) => entry.id === selectedItem.itemId && entry.kind === "sheet")) {
+      if (workspace?.items?.some((entry) => entry.id === selectedItem.itemId && (entry.kind === "sheet" || entry.kind === "whiteboard"))) {
         store.sheetReturn = { groupId: group.id, itemId: selectedItem.itemId, kind, query: field.value, top: main.scrollTop };
       }
     };
@@ -253,6 +258,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
               }`}
             >
               {chip.id === "page" && <PagesSymbol size={14} />}
+              {chip.id === "whiteboard" && <PageMark page={{ kind: "whiteboard" }} size={14} />}
               {chip.id === "sheet" && <PageMark page={{ kind: "sheet" }} size={14} />}
               {chip.id === "design_system" && <DesignSystemSymbol size={14} />}
               {chip.label}
@@ -270,7 +276,7 @@ export function PagesDashboard({ group, items }: { group: GroupView; items: Work
       {view.total === 0 ? (
         <Panel title="Artifacts" icon={<Layers size={14} aria-hidden />} count={0}>
           <PanelEmpty action={<NewArtifactButton group={group} />}>
-            {group.name} has nothing made yet. A page holds writing, such as notes, a plan or a report. A sheet holds data in rows and columns.
+            {group.name} has nothing made yet. A page holds writing, such as notes, a plan or a report. A sheet holds data in rows and columns. A whiteboard shows how parts of a system connect.
             A design system holds the colours, type and parts of a product. Agents in the workspace can make them too.
           </PanelEmpty>
         </Panel>
@@ -350,6 +356,7 @@ function metaWords(entry: DashboardPage, inside: number, now: number): string {
  * a design system its first five colours and "Aa" in its first font, with the names of its fonts.
  */
 function Preview({ page, lines, system }: { page: WorkspaceItemSummary; lines: string; system?: DesignSystemSummary }) {
+  if (page.kind === "whiteboard") return <BoardPreview id={page.id} version={page.version} />;
   if (page.kind === "sheet") {
     return (
       <span aria-hidden className="absolute inset-x-[22px] top-3.5 bottom-0 overflow-hidden rounded-t-md bg-raised ring-1 ring-line">
@@ -499,3 +506,33 @@ const ArtifactRow = memo(function ArtifactRow({
     </li>
   );
 });
+
+function BoardPreview({ id, version }: { id: string; version?: number }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const abort = new AbortController();
+    let src = "";
+    void ownFetch(`/api/items/${id}/whiteboard/svg?revision=${version}`, { signal: abort.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const blob = await response.blob();
+        if (abort.signal.aborted) return;
+        src = URL.createObjectURL(blob);
+        setUrl(src);
+      })
+      .catch(() => {
+        /* The card still opens if the preview fails. */
+      });
+    return () => {
+      abort.abort();
+      if (src) URL.revokeObjectURL(src);
+    };
+  }, [id, version]);
+  return url ? (
+    <img alt="" src={url} className="absolute inset-0 h-full w-full object-contain p-2 dark:invert" />
+  ) : (
+    <span className="absolute inset-0 grid place-items-center">
+      <PageMark page={{ kind: "whiteboard" }} size={28} />
+    </span>
+  );
+}

@@ -1,7 +1,7 @@
 import type { WorkspaceItemSummary } from "./workspaceItems";
 
 /** Pages, sheets and design systems share one tree for paths, search and moves. */
-export type PageSummary = WorkspaceItemSummary & { kind: "page" | "sheet" | "design_system" };
+export type PageSummary = WorkspaceItemSummary & { kind: "page" | "sheet" | "whiteboard" | "design_system" };
 
 /** One page of the tree, with the pages inside it in their order. */
 export interface PageNode {
@@ -23,7 +23,7 @@ export function indentFor(depth: number): number {
 
 /** The artifacts of a list; an entry of another kind, from an older Catervas, is left out. */
 export function pagesOf(items: WorkspaceItemSummary[]): PageSummary[] {
-  return items.filter((item): item is PageSummary => item.kind === "page" || item.kind === "sheet" || item.kind === "design_system");
+  return items.filter((item): item is PageSummary => item.kind === "page" || item.kind === "sheet" || item.kind === "whiteboard" || item.kind === "design_system");
 }
 
 /** The page a page sits inside, as far as this list knows: one it cannot find is taken as the top level. */

@@ -46,7 +46,7 @@ describe("sheets in the Artifacts place", () => {
     const items = artifactsOf(group);
     const options = { pins: [{ kind: "item" as const, id: sheet.id }], kind: "sheet" as const, query: "", agentNames: new Map(), myPersonId: null };
     const view = artifactsDashboard(items, options);
-    expect(view.counts).toEqual({ all: 2, page: 1, sheet: 1, design_system: 0 });
+    expect(view.counts).toEqual({ all: 2, page: 1, sheet: 1, whiteboard: 0, design_system: 0 });
     for (const list of [view.all, view.recent, view.pinned]) expect(list.map((entry) => entry.page)).toEqual([sheet]);
     expect(artifactsDashboard(items, { ...options, query: "plan / budget" }).counts.sheet).toBe(1);
     expect(cannotMoveInto(items, plan.id).has(sheet.id)).toBe(true);

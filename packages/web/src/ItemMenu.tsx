@@ -158,6 +158,12 @@ export function ItemMenu({
               }}>
                 New sheet inside
               </MenuItem>
+              <MenuItem icon={<PageMark page={{ kind: "whiteboard" }} size={14} />} onSelect={() => {
+                close(false);
+                void store.createItem(groupId, "whiteboard", "New whiteboard", item.id);
+              }}>
+                New whiteboard inside
+              </MenuItem>
               {/* A page moves among pages, in a dialog with the tree of pages. */}
               <MenuItem
                 icon={<FolderInput size={14} />}

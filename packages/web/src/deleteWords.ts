@@ -16,9 +16,11 @@ type Holding = Pick<GroupView, "items" | "skills" | "github">;
 /** The work a person made in a workspace: its pages and sheets. */
 export function workIn(group: Holding): string[] {
   const pages = (group.items ?? []).filter((item) => (item.kind as string) === "page").length;
+  const boards = (group.items ?? []).filter((item) => item.kind === "whiteboard").length;
   const sheets = (group.items ?? []).filter((item) => item.kind === "sheet").length;
   const work: string[] = [];
   if (pages > 0) work.push(counted(pages, "page", "pages"));
+  if (boards > 0) work.push(counted(boards, "whiteboard", "whiteboards"));
   if (sheets > 0) work.push(counted(sheets, "sheet", "sheets"));
   return work;
 }
