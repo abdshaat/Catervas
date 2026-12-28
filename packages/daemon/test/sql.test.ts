@@ -34,7 +34,7 @@ function recording(file: string): { db: SqlDatabase; seen: string[] } {
 }
 
 describe("the database behind the store", () => {
-  it("leaves no word of a deleted row in the file", () => {
+  it("leaves no word of a deleted row in the file once its journal is empty", () => {
     home = tempHome();
     const file = path.join(home, "deleted.db");
     const db = openSqliteFile(file);

@@ -8,7 +8,6 @@ import { daemonPaths } from "@catervas/core";
 import { type GroupView } from "../src/index.js";
 import { S3Bucket, signingKey } from "../src/s3.js";
 import { Vault } from "../src/vault.js";
-import { forgetLeftExportKeys } from "../src/workspace-exports.js";
 import { buildExport, fileSafe, unlockExport, type ExportManifest, type ExportSource } from "../src/workspace-export.js";
 import { Client, boot, tempHome } from "./helpers.js";
 
@@ -244,7 +243,7 @@ describe("the workspace export", () => {
   });
 });
 
-it("forgets the storage key of a deleted workspace, also of one that an earlier version left", async () => {
+it("forgets the storage key of a deleted workspace", async () => {
   const kept = () => {
     const { vault, vaultKey } = daemonPaths(home);
     return new Vault(vault, vaultKey);
@@ -255,11 +254,23 @@ it("forgets the storage key of a deleted workspace, also of one that an earlier 
   expect(kept().names(`export:${gone.id}:`)).toHaveLength(1);
   await client.call("DELETE", `/api/groups/${gone.id}`);
   expect(kept().names("export:")).toEqual([`export:${group.id}:secret`]);
+});
 
-  const old = kept();
-  old.set("export:grp_left:secret", "left");
-  forgetLeftExportKeys(old, (id) => id === group.id);
-  expect(old.names("export:")).toEqual([`export:${group.id}:secret`]);
+it("forgets at its next start a storage key that an earlier version left, and no other", async () => {
+  const place = tempHome();
+  const { vault, vaultKey } = daemonPaths(place);
+  try {
+    const first = await boot(place);
+    const stays = await first.call<GroupView>("POST", "/api/groups", { name: "Stays" });
+    await first.daemon.close();
+    const kept = new Vault(vault, vaultKey);
+    kept.set(`export:${stays.id}:secret`, "used");
+    kept.set("export:grp_left:secret", "left");
+    await (await boot(place)).daemon.close();
+    expect(new Vault(vault, vaultKey).names("export:")).toEqual([`export:${stays.id}:secret`]);
+  } finally {
+    fs.rmSync(place, { recursive: true, force: true });
+  }
 });
 
 it("gives a page no name that leads to another folder", async () => {

@@ -418,7 +418,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     store,
     vault,
   );
-  forgetLeftExportKeys(vault, (groupId) => store.getGroup(groupId) !== undefined);
+  forgetLeftExportKeys(vault, (groupId) => store.getGroup(groupId) !== null);
   const manager = new AgentManager({
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
     ...(options.ensureHelper && { ensureHelper: options.ensureHelper }),

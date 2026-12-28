@@ -364,6 +364,18 @@ describe("when Catervas renews a GitHub sign-in", () => {
     for (const { ended } of [removed, again]) expect(ended).toEqual([["ghu_new", "ghr_new"]]);
   });
 
+  it("keeps the renewal key of a new sign-in when GitHub refuses the old one", async () => {
+    const again = withSignIn(() => {
+      again.kept.set("account/acc_1/token", "ghu_signed_in_again");
+      again.kept.set("account/acc_1/refresh", "ghr_signed_in_again");
+      return fromGitHub({ error: "bad_refresh_token" });
+    });
+    again.clock.now = again.ends;
+    expect(await again.github.token("acc_1")).toBe("ghu_signed_in_again");
+    expect(again.kept.get("account/acc_1/refresh")).toBe("ghr_signed_in_again");
+    expect(again.ended).toEqual([]);
+  });
+
   it("keeps the sign-in and its key when catervas.com does not offer the app it was made with", async () => {
     const { github, clock, ends, calls, kept } = withSignIn(() => null);
     clock.now = ends + 60_000;

@@ -47,6 +47,15 @@ describe("the deletion of an agent", () => {
     db.close();
   });
 
+  it("leaves no word of its threads in the files of the database", async () => {
+    const agent = await client.createAgent({ start: false });
+    inDatabase(`INSERT INTO events (agent_id, seq, session_id, ts, type, payload) VALUES (?, 1000, NULL, 1, 'message.delta', '{"type":"message.delta","role":"user","text":"secret-words"}')`, agent.id);
+    const holds = () => [dbFile(home), `${dbFile(home)}-wal`].some((file) => fs.existsSync(file) && fs.readFileSync(file).includes("secret-words"));
+    expect(holds()).toBe(true);
+    await client.daemon.manager.destroy(agent.id);
+    await expect.poll(holds, { timeout: 10_000, interval: 200 }).toBe(false);
+  });
+
   /** Start the deletion of an agent with a history so long that others work between its parts. */
   const deleting = async () => {
     const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Shop" });
