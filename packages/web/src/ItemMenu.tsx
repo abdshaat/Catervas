@@ -1,6 +1,6 @@
 import { ArrowUpRight, Brain, FileDown, FilePlus, FileType, FolderInput, LayoutGrid, Lock, LockOpen, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { itemIsPinned } from "./pins";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
 import { UNNAMED } from "./newPage";
 import { PageMark } from "./PageMark";
@@ -91,14 +91,10 @@ export const ROW_MENU_SIZE = "size-6 max-sm:size-9";
 export function ItemMenu({
   groupId,
   item,
-  contextAt = null,
-  onContextClose,
   size = "row",
 }: {
   groupId: string;
   item: WorkspaceItemSummary;
-  contextAt?: { top: number; left: number } | null;
-  onContextClose?: () => void;
   size?: "row" | "header";
 }) {
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
@@ -106,10 +102,9 @@ export function ItemMenu({
   const [name, setName] = useState(item.name);
   const [movingPage, setMovingPage] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
-  const where = at ?? contextAt;
   // A list shows one closed menu for each artifact. Closed, it reads nothing: each change in Catervas would make every
   // one of them go through all the artifacts of the workspace.
-  const group = useCatervasWhile(where !== null || movingPage)?.groups.find((each) => each.id === groupId);
+  const group = useCatervasWhile(at !== null || movingPage)?.groups.find((each) => each.id === groupId);
   // A guide moves among the guides of the Context center, and an artifact among the artifacts.
   const items = group ? (item.guide ? guidesOf(group) : artifactsOf(group)) : [];
   const page = item.kind === "page";
@@ -117,13 +112,9 @@ export function ItemMenu({
   const workspace = item.guide ? "the Context center" : (group?.name ?? "the workspace");
   const close = (refocus: boolean) => {
     setAt(null);
-    onContextClose?.();
     setMode("menu");
     if (refocus) opener.current?.focus();
   };
-  useEffect(() => {
-    if (contextAt) setName(item.name);
-  }, [contextAt, item.name]);
   return (
     <>
       <button
@@ -131,20 +122,20 @@ export function ItemMenu({
         aria-label={`More for ${item.name}`}
         title="More"
         aria-haspopup="menu"
-        aria-expanded={where !== null}
+        aria-expanded={at !== null}
         className={`flex items-center justify-center rounded-md text-ink-3 hover:bg-hover hover:text-ink ${
           size === "header" ? "size-8 max-sm:size-11" : ROW_MENU_SIZE
         }`}
         onClick={() => {
-          if (where) return close(false);
+          if (at) return close(false);
           setName(item.name);
           setAt(anchorBelow(opener.current, 240));
         }}
       >
         <MoreHorizontal size={size === "header" ? 16 : 15} aria-hidden />
       </button>
-      {where && (
-        <FloatingMenu at={where} width={240} label={`More for ${item.name}`} onClose={close} opener={opener}>
+      {at && (
+        <FloatingMenu at={at} width={240} label={`More for ${item.name}`} onClose={close} opener={opener}>
           {mode === "menu" && (
             <>
               <MenuItem icon={<ArrowUpRight size={14} />} onSelect={() => { close(false); store.showItem(groupId, item.id); }}>

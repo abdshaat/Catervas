@@ -75,23 +75,17 @@ export function WorkspaceMark({
 }
 
 /**
- * The "⋯" on a workspace's row, also opened by right-clicking the row: open
- * it, rename it, or delete it once it is empty.
+ * The "⋯" at the top of a workspace's page: open the workspace, rename it, move it in the sidebar, or delete it once
+ * it is empty.
  */
 export function WorkspaceMenu({
   group,
   memberCount,
-  contextAt = null,
-  onContextClose,
-  size = "row",
   moveUp,
   moveDown,
 }: {
   group: GroupView;
   memberCount: number;
-  contextAt?: { top: number; left: number } | null;
-  onContextClose?: () => void;
-  size?: "row" | "header";
   /** Moves the workspace one place up in the sidebar; missing at the top, or outside the sidebar. */
   moveUp?: () => void;
   /** Moves the workspace one place down in the sidebar; missing at the bottom, or outside the sidebar. */
@@ -101,16 +95,11 @@ export function WorkspaceMenu({
   const [mode, setMode] = useState<"menu" | "rename" | "delete">("menu");
   const [name, setName] = useState(group.name);
   const opener = useRef<HTMLButtonElement>(null);
-  const where = at ?? contextAt;
   const close = (refocus: boolean) => {
     setAt(null);
-    onContextClose?.();
     setMode("menu");
     if (refocus) opener.current?.focus();
   };
-  useEffect(() => {
-    if (contextAt) setName(group.name);
-  }, [contextAt, group.name]);
   return (
     <>
       <button
@@ -118,20 +107,18 @@ export function WorkspaceMenu({
         aria-label={`More for ${group.name}`}
         title="More"
         aria-haspopup="menu"
-        aria-expanded={where !== null}
-        className={`flex items-center justify-center rounded-md text-ink-3 hover:bg-hover hover:text-ink ${
-          size === "header" ? "size-8 max-sm:size-11 pointer-coarse:size-11" : "size-6 max-sm:size-9 pointer-coarse:size-11"
-        }`}
+        aria-expanded={at !== null}
+        className="flex items-center justify-center rounded-md text-ink-3 hover:bg-hover hover:text-ink size-8 max-sm:size-11 pointer-coarse:size-11"
         onClick={() => {
-          if (where) return close(false);
+          if (at) return close(false);
           setName(group.name);
           setAt(anchorBelow(opener.current, 240));
         }}
       >
-        <MoreHorizontal size={size === "header" ? 16 : 15} aria-hidden />
+        <MoreHorizontal size={16} aria-hidden />
       </button>
-      {where && (
-        <FloatingMenu at={where} width={240} label={`More for ${group.name}`} onClose={close} opener={opener}>
+      {at && (
+        <FloatingMenu at={at} width={240} label={`More for ${group.name}`} onClose={close} opener={opener}>
           {mode === "menu" && (
             <>
               <MenuItem icon={<ArrowUpRight size={14} />} onSelect={() => { close(false); store.showGroup(group.id); }}>

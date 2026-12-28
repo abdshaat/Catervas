@@ -300,7 +300,7 @@ function Workspace({
               </span>
             )}
             {offers.github && <WorkspaceGitHubButton group={group} github={github} />}
-            <WorkspaceMenu group={group} memberCount={members.length} size="header" moveUp={moveWorkspace(-1)} moveDown={moveWorkspace(1)} />
+            <WorkspaceMenu group={group} memberCount={members.length} moveUp={moveWorkspace(-1)} moveDown={moveWorkspace(1)} />
           </span>
         </div>
       </header>
