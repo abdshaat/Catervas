@@ -56,10 +56,6 @@ export const ReportedOption = z.object({
   choices: z.array(z.object({ value: z.string(), name: z.string(), description: z.string().nullable() })),
 });
 
-/**
- * The one event format every harness is translated into. The dashboard and
- * Discord only ever see these, whatever harness produced them.
- */
 /** One thing a conversation waits on after the agent's reply ended. */
 export const WaitingItem = z.object({
   kind: z.enum(["command", "watch", "wakeup", "agent", "own-turn"]),
@@ -70,6 +66,10 @@ export const WaitingItem = z.object({
 });
 export type WaitingItem = z.infer<typeof WaitingItem>;
 
+/**
+ * The one event format every harness is translated into. The dashboard and
+ * Discord only ever see these, whatever harness produced them.
+ */
 export const AgentEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("message.delta"),

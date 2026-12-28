@@ -1260,10 +1260,10 @@ function Composer({
     });
   }
 
-  /** Put what was said into the message box, at the cursor, for the person to read before sending. */
   /** Where the words go: the message as it was when listening began, and the cursor or selection in it. */
   const base = useRef<{ text: string; start: number; end: number } | null>(null);
 
+  /** Put what was said into the message box, at the cursor, for the person to read before sending. */
   function place(spoken: string) {
     const element = box.current;
     // Words heard live replace what was shown while speaking; a recording goes in at the cursor now.

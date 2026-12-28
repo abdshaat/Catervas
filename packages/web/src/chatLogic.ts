@@ -110,11 +110,6 @@ export interface Transcript {
   busy: boolean;
 }
 
-/**
- * Turn a session's events into what the chat shows: pieces of a message are
- * joined into one message, a tool call and its later updates become one row,
- * and an approval request carries its answer.
- */
 /** Whether an error says the harness is not signed in. */
 export function isSignInError(message: string): boolean {
   return /authentication|not (signed|logged) in|log ?in/i.test(message);
@@ -134,6 +129,10 @@ export function needsSignIn(events: StoredEvent[]): boolean {
 }
 
 /**
+ * Turn a session's events into what the chat shows: pieces of a message are
+ * joined into one message, a tool call and its later updates become one row,
+ * and an approval request carries its answer.
+ *
  * With `subagent`, the thread of that subagent only: what it said and did, without the turns of the main agent, whose
  * end does not end a subagent that works in the background. Without it, the main conversation, which leaves out what
  * a subagent said and did; an approval a subagent needs stays here, where the person answers it.

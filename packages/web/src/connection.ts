@@ -62,16 +62,16 @@ export const ESSENTIAL = ["agents", "harnesses", "groups"] as const;
 
 export type Settled<T> = { [K in keyof T]: { ok: true; value: T[K] } | { ok: false; error: unknown } };
 
-/**
- * Put together what was read at the start. Gives the values to start with, the
- * names of the optional ones that could not be read, or the failure of an
- * essential one.
- */
 /** Whether Catervas answered that the caller may not do this, which a Member of a shared workspace hears for the machine's own settings. */
 function isRefused(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { status?: unknown }).status === 403;
 }
 
+/**
+ * Put together what was read at the start. Gives the values to start with, the
+ * names of the optional ones that could not be read, or the failure of an
+ * essential one.
+ */
 export function startWith<T extends Record<string, unknown>>(
   settled: Settled<T>,
   defaults: NoInfer<Partial<T>>,

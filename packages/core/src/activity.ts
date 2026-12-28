@@ -1,11 +1,11 @@
+/** "whiteboard" stays for the entries written while agents could still draw on whiteboards; no new entry has it. */
+export type ActivityKind = "item" | "card" | "job" | "question" | "file" | "knowledge" | "whiteboard" | "service" | "github";
+
 /**
  * One thing an agent of a workspace did, for the workspace's record of its agents' actions (suggestion 2 on "What
  * Linear, ClickUp and Notion teach us"). The record lets a person see, and show a client, that the workspace's agent
  * worked only with the workspace's own pages, cards, services and accounts.
  */
-/** "whiteboard" stays for the entries written while agents could still draw on whiteboards; no new entry has it. */
-export type ActivityKind = "item" | "card" | "job" | "question" | "file" | "knowledge" | "whiteboard" | "service" | "github";
-
 export interface WorkspaceActivity {
   id: number;
   /** When it happened, in milliseconds since 1970. */

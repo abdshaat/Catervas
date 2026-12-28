@@ -390,7 +390,6 @@ function keepSpace(space: string | null): void {
   }
 }
 
-/** Everything the dashboard knows, and the actions that change it. */
 /** News of the threads, for the notices (notices.ts). */
 export type ThreadSign =
   /** One or more threads of a workspace, as they are now. */
@@ -400,6 +399,7 @@ export type ThreadSign =
   /** The person stopped the work of a thread, or with no conversation named, the agent and all its work. */
   | { kind: "stopped"; agentId: string; sessionId: string | null };
 
+/** Everything the dashboard knows, and the actions that change it. */
 class Store {
   constructor() {
     // Before the first chat box reads its draft.
@@ -1462,7 +1462,6 @@ class Store {
     await this.loadSessions(agentId);
   }
 
-  /** Change one of the harness's options, such as the model, at once and for new conversations too. */
   /** Choose a model from the Model center's list under the chat's message box. A running agent starts again on it. */
   async pickModel(agentId: string, value: string, sessionId?: string): Promise<boolean> {
     // In an open thread the choice is that thread's: another model of the same key changes only it.
@@ -1490,6 +1489,7 @@ class Store {
     return view !== undefined;
   }
 
+  /** Change one of the harness's options, such as the model, at once and for new conversations too. */
   async setOption(agentId: string, optionId: string, value: string): Promise<boolean> {
     const done = await this.attempt(async () => {
       await call("PUT", `/api/agents/${agentId}/options/${encodeURIComponent(optionId)}`, { value });
@@ -2193,12 +2193,10 @@ class Store {
     );
   }
 
-  /** Answer a question. `note` says what to change, when a job's question is answered with Ask for changes. */
   /**
-   * Answer a question an agent asked. A question is answered once: a second
-   * click while the first answer is on its way is not sent, where it used to be
-   * refused with "That approval request is no longer waiting." although the
-   * first click had worked.
+   * Answer a question an agent asked. `note` says what to change, when a job's question is answered with Ask for
+   * changes. A question is answered once: a second click while the first answer is on its way is not sent, where it
+   * used to be refused with "That approval request is no longer waiting." although the first click had worked.
    */
   answer(agentId: string, permissionId: string, optionId: string | null, note?: string): Promise<void> {
     return this.once.run(`answer:${agentId}:${permissionId}`, async () => {
@@ -2587,7 +2585,6 @@ class Store {
     }
   }
 
-  /** Catervas's own look over this computer: what works and what needs attention. */
   /** Whether Catervas starts when the person signs in to this computer. */
   autostart(): Promise<AutostartView> {
     return call<AutostartView>("GET", "/api/autostart");
@@ -2597,6 +2594,7 @@ class Store {
     return call<AutostartView>("PUT", "/api/autostart", { on });
   }
 
+  /** Catervas's own look over this computer: what works and what needs attention. */
   setupCheck(): Promise<Finding[] | { error: string }> {
     return this.fetchForPage<Finding[]>("/api/doctor");
   }
@@ -3784,10 +3782,6 @@ class Store {
   }
 
   /**
-   * Save an open page. It says which revision it started
-   * from; when someone else saved since, this fails with status 409.
-   */
-  /**
    * Keep a person's unsaved version of a page as a new one
    * beside it, named "… (your version)". Used when they leave the page while an
    * agent's newer version is waiting for them to choose, so that what they typed
@@ -3809,6 +3803,10 @@ class Store {
     }
   }
 
+  /**
+   * Save an open page. It says which revision it started
+   * from; when someone else saved since, this fails with status 409.
+   */
   async saveItem(itemId: string, content: unknown, revision: number): Promise<WorkspaceItem> {
     return this.noteRevision(await call<WorkspaceItem>("PUT", `/api/items/${itemId}/content`, { content, revision }));
   }
@@ -3892,7 +3890,7 @@ class Store {
         firstAgent: withAgent,
         ...(withAgent && program !== undefined && { agentHarness: program }),
         ...(withAgent && !startAgent && { startAgent: false }),
-        // A ready-made space: its columns and pages, and on a person's computer its agent's ecosystem and job.
+        // A ready-made space: its pages, and on a person's computer its agent's ecosystem and job.
         ...(space !== null && { space }),
         // The colour the person chose on the New workspace card; left out, Catervas hands out the next one.
         ...(colour !== undefined && { colour }),

@@ -53,8 +53,10 @@ export type ThreadReason = "needs-you" | "working" | "merge" | "idle";
 
 export type ThreadState =
   | { settled: true }
-  /** `goOn`: a restart cut the thread's work short, and the person can press Go on to let the agent continue. */
-  /** `failed`: nothing goes on, and the last reply ended with a problem, so the person has to look at it. */
+  /**
+   * `goOn`: a restart cut the thread's work short, and the person can press Go on to let the agent continue.
+   * `failed`: nothing goes on, and the last reply ended with a problem, so the person has to look at it.
+   */
   | { settled: false; reason: ThreadReason; detail: string | null; goOn?: true; failed?: true };
 
 /** What the state of a thread is made from. */
