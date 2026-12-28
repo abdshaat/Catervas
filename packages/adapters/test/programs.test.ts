@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { builtinAdapters, getAdapter, manifestAdapter, registerAdapter, retiredProgram, retiredProgramWords } from "../src/index.js";
+import { builtinAdapters, getAdapter, loadManifests, manifestAdapter, registerAdapter, retiredProgram, retiredProgramWords } from "../src/index.js";
 
 describe("the agent programs that come with Catervas", () => {
   it("keep Claude Code first and offer Gemini after Codex", () => {
@@ -13,6 +14,28 @@ describe("the agent programs that come with Catervas", () => {
     expect(Object.keys(getAdapter("claude-code")!.modelKinds!).sort()).toEqual(["anthropic", "claude"]);
     expect(Object.keys(getAdapter("codex")!.modelKinds!)).toEqual(["chatgpt"]);
     expect(getAdapter("gemini")?.modelKinds).toEqual({ google: { env: "GEMINI_API_KEY", proxy: { hostEnv: "GOOGLE_GEMINI_BASE_URL", upstream: "https://generativelanguage.googleapis.com", auth: "x-goog-api-key", keyStart: "AIza" } } });
+  });
+});
+
+describe("a program file of a person's own", () => {
+  it("still loads with the key fields and the OpenRouter sign-in of earlier versions, which do nothing now", () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "catervas-programs-"));
+    try {
+      const program = { id: "personal", displayName: "Personal", binaries: ["personal"], launch: { kind: "binary", args: [] } };
+      const earlier = {
+        keyEnv: "KEY",
+        keyEnvFor: [{ prefix: "x-", env: "X_KEY" }],
+        keyHelp: "Paste a key.",
+        keyExtraEnv: { SERVICE: "x" },
+        signIns: [{ id: "openrouter", name: "OpenRouter", description: "Sign in.", via: "openrouter" }],
+      };
+      fs.writeFileSync(path.join(folder, "personal.json"), JSON.stringify({ ...program, ...earlier }));
+      const { adapters, problems } = loadManifests(folder);
+      expect(problems).toEqual([]);
+      expect(adapters.map((adapter) => adapter.id)).toEqual(["personal"]);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
 
