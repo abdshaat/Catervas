@@ -41,7 +41,7 @@ Each workspace keeps these things for its own project:
 - Talk to each agent in a chat window that looks the same for every agent program.
 - Approve each file change or command before the agent does it, or let the agent work without asking.
 - Answer your agents from Discord or Slack when you are away from your computer.
-- Open [Artifacts](/guide/artifacts) to share pages, sheets and design systems with your agent.
+- Open [Artifacts](/guide/artifacts) to share pages, sheets, whiteboards and design systems with your agent.
 - Make jobs: work that starts by itself on a schedule and asks you where it needs an answer.
 - Ask an agent for anything in a thread. The agent keeps a list of your requests, and Catervas follows each thread until every request is finished. A change to code is finished only when its pull request is merged.
 - See on **Waiting on you** every thread that still needs something, and on **Settled** what is finished.

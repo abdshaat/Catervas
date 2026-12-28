@@ -79,7 +79,7 @@ Move your finger from left to right, on any screen, and the sidebar opens. The b
 - **The name of the workspace** at the top. Press it to change to another workspace. A number beside a workspace says how many things wait on you there.
 - **Waiting on you** shows each question and each approval. You answer there. The work that goes on is below.
 - **Settled** shows the finished threads and what came of them.
-- **Artifacts** shows the documents and sheets of the workspace, to read.
+- **Artifacts** shows the documents, sheets and whiteboards of the workspace, to read.
 - **Schedule** shows each job, when it wakes up and how its last run ended.
 - **Agents** shows each agent with its five newest threads. Press **View more**, or the name of the agent, to see all of its threads.
 - **Your computer** at the bottom. Press it to change the computer, add one, or manage your account.
