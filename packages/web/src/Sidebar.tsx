@@ -320,7 +320,7 @@ function MainNav({
               <button type="button" className="rounded-md hover:text-ink" onClick={() => go("agents")}>
                 Agents
               </button>
-              {group && <NewAgent variant="row" agentOnly group={group} harnesses={harnesses} containers={containers} />}
+              {group && <NewAgent variant="row" group={group} harnesses={harnesses} containers={containers} />}
             </div>
             <ul aria-label="Agents" className="space-y-px">
               {members.map((agent) => (
