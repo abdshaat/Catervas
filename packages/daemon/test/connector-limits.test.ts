@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { workspaceInstructions, workspaceTools, type WorkspaceOffers } from "../src/workspace-mcp.js";
+import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { JOBS_TEXT } from "../src/jobs-mcp.js";
 
 /*
@@ -21,17 +21,8 @@ interface Connector {
   tools: readonly Tool[];
 }
 
-const OFFERS: WorkspaceOffers[] = [];
-for (const goal of [false, true]) OFFERS.push({ goal });
-// The largest a workspace connection gets: every part offered.
-OFFERS.push({ goal: true, threads: true, designSystem: true, context: true });
-
 const CONNECTORS: Connector[] = [
-  ...OFFERS.map((offers) => ({
-    label: `catervas-workspace (${Object.entries(offers).filter(([, on]) => on).map(([name]) => name).join(", ") || "base"})`,
-    instructions: workspaceInstructions(offers),
-    tools: workspaceTools(offers) as readonly Tool[],
-  })),
+  { label: "catervas-workspace", instructions: workspaceInstructions(), tools: workspaceTools() as readonly Tool[] },
   { label: "catervas-jobs", instructions: JOBS_TEXT.instructions(false), tools: JOBS_TEXT.tools(false) as readonly Tool[] },
   { label: "catervas-jobs (loops)", instructions: JOBS_TEXT.instructions(true), tools: JOBS_TEXT.tools(true) as readonly Tool[] },
 ];
@@ -63,40 +54,31 @@ describe("what each connector Catervas serves tells an agent", () => {
     expect(named.filter((word) => !known.has(word) && !elsewhere.has(word))).toEqual([]);
   });
 
-  it("send an agent in a workspace to the tools for every kind of request, even in the shortest form", () => {
-    const text = workspaceInstructions({ goal: true, threads: true });
+  it("send an agent in a workspace to the tools for every kind of request", () => {
+    const text = workspaceInstructions();
     // The artifact tools come first (plan "Artifacts", 19 December 2026), and the older page tools are named as still working.
     for (const tool of ["create_artifact", "read_artifact", "edit_artifact", "rewrite_artifact", "list_artifacts", "search_pages", "create_page", "edit_page", "give_file", "add_request", "settle_request", "ask_the_person", "ask_in_chat", "create_job", "read_goal", "report_goal"]) {
       expect(text).toContain(tool);
     }
-    const base = workspaceInstructions({ goal: false });
-    expect(base).not.toMatch(/goal/i);
   });
 
   // Owner, 25 December 2026: an agent asked to change a document sometimes made a second one, although every document
   // keeps its versions.
   it("send an agent that is asked to change a document to that same document, never to a new one", () => {
-    for (const offers of OFFERS) {
-      expect(workspaceInstructions(offers)).toContain("Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that.");
-      const tools = workspaceTools(offers) as readonly Tool[];
-      const create = tools.find((tool) => tool.name === "create_artifact")!.description;
-      expect(create).toContain("Never use it to change a document that exists: use edit_artifact or rewrite_artifact, which keep its earlier versions.");
-      const createPage = tools.find((tool) => tool.name === "create_page")!.description;
-      expect(createPage).toContain("Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions.");
-    }
+    expect(workspaceInstructions()).toContain("Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that.");
+    const tools = workspaceTools() as readonly Tool[];
+    const create = tools.find((tool) => tool.name === "create_artifact")!.description;
+    expect(create).toContain("Never use it to change a document that exists: use edit_artifact or rewrite_artifact, which keep its earlier versions.");
+    const createPage = tools.find((tool) => tool.name === "create_page")!.description;
+    expect(createPage).toContain("Never use it to change a page that exists: use edit_page or write_page, which keep its earlier versions.");
   });
 
-  it("send an agent to the artifact tools for a design system, where the Design System is offered", () => {
-    const text = workspaceInstructions({ goal: true, designSystem: true });
+  it("send an agent to the artifact tools for a design system", () => {
+    const text = workspaceInstructions();
     expect(text).toContain("- Before you design a site, app or screen: read its design system with read_artifact, and fill gaps with edit_artifact.");
-    // Where the host offers no Design System, the instructions name no design system at all.
-    expect(workspaceInstructions({ goal: true })).not.toMatch(/design system/i);
   });
 
-  it("explains how to keep a list in a page for each set of tools", () => {
-    for (const offers of OFFERS) {
-      const text = workspaceInstructions(offers);
-      expect(text).toContain("a table in a page");
-    }
+  it("explains how to keep a list in a page", () => {
+    expect(workspaceInstructions()).toContain("a table in a page");
   });
 });

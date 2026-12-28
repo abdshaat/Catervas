@@ -7,7 +7,7 @@ import type { Store } from "./store.js";
  * One check for every call: may this person do this in this workspace? Every web route names, in
  * `ROUTE_ACCESS`, the right it needs and where to find the workspace it acts in, and the daemon asks `may`
  * before the route runs. A route that names nothing is refused when the daemon starts, so a new route cannot
- * be added without saying who may call it. See "People in a workspace" in the cloud hosting plan.
+ * be added without saying who may call it.
  */
 
 /** Where a call acts: in a workspace, or among the agents in no workspace that one person owns. */

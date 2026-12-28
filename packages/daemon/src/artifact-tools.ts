@@ -245,8 +245,8 @@ export interface ArtifactDesignSystem {
 /** What a call of an artifact tool works with. */
 export interface ArtifactHost {
   items: WorkspaceItems;
-  /** The workspace's Design System, or undefined where the host offers none: then design systems are refused. */
-  designSystem: ArtifactDesignSystem | undefined;
+  /** The workspace's design systems. */
+  designSystem: ArtifactDesignSystem;
   groupId: string;
   agentName: string;
   /** Call one of the older page tools for a document, so that both give the same answer. */
@@ -380,10 +380,6 @@ export function artifactCallIsForDesignSystem(items: WorkspaceItems, groupId: st
 /** Do what one of the nine artifact tools asks. */
 export async function callArtifactTool(host: ArtifactHost, name: string, args: Args): Promise<unknown> {
   const { items, groupId, agentName } = host;
-  const designSystem = (): ArtifactDesignSystem => {
-    if (!host.designSystem) throw new CatervasError(409, "This Catervas has no Design System, so it cannot make, read or change design systems. Work with documents instead.");
-    return host.designSystem;
-  };
   const named = (key = "artifact"): ItemRecord => items.resolveArtifact(groupId, text(args, key));
   const openLink = (id: string, systemName: string) => `[Open ${systemName.replace(/[[\]]/g, "")} in the Design System](${openAddress(groupId, id)})`;
   /** A document as an agent is told of it after a change. */
@@ -487,7 +483,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
       }
       if (given(args, "markdown")) throw new CatervasError(400, 'A design system has no text, so it takes no "markdown". Make it without, then fill its sections with edit_artifact.');
       if (given(args, "emoji")) throw new CatervasError(400, 'A design system has no emoji; the sidebar draws its own symbol. Leave out "emoji".');
-      const made = designSystem().createSystem(groupId, { name: label }, { name: agentName, agent: true });
+      const made = host.designSystem.createSystem(groupId, { name: label }, { name: agentName, agent: true });
       if (inside !== null) items.move(made.id, inside, groupId, undefined, agentName);
       if (pinned) items.setPinned(made.id, true, groupId);
       return {
@@ -507,7 +503,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
         return { kind: "document", ...(inArtifactWords(read) as object) };
       }
       if (args.whole === true) throw new CatervasError(400, `"whole" is for a long document, and "${record.name}" is a design system. Read one section in full with "section".`);
-      const read = designSystem().forAgent(groupId, { system: record.id, section: args.section, item: args.item });
+      const read = host.designSystem.forAgent(groupId, { system: record.id, section: args.section, item: args.item });
       return { kind: "design system", ...(inArtifactWords(read) as object) };
     }
     case "edit_artifact": {
@@ -563,7 +559,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
       if (!given(args, "section")) throw new CatervasError(400, `Say which section of "${record.name}" to change with "section", one of: ${DESIGN_SECTIONS.join(", ")}.`);
       const step: Args = { system: record.id };
       for (const key of ["section", "items", "fields", "notes", "remove"]) if (args[key] !== undefined && args[key] !== null) step[key] = args[key];
-      const written = designSystem().writeForAgent(groupId, agentName, step);
+      const written = host.designSystem.writeForAgent(groupId, agentName, step);
       return { kind: "design system", id: record.id, ...(inArtifactWords(written) as object) };
     }
     case "rewrite_artifact": {
@@ -581,7 +577,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
       const label = text(args, "name");
       if (record.kind === "sheet") return sheetAnswer(items.renameSheet(record.id, label, groupId, agentName));
       if (record.kind === "page") return documentAnswer(items.rename(record.id, label, groupId, agentName));
-      designSystem().renameSystem(groupId, record.id, label);
+      host.designSystem.renameSystem(groupId, record.id, label);
       return systemAnswer(record.id);
     }
     case "move_artifact": {
@@ -622,7 +618,7 @@ export async function callArtifactTool(host: ArtifactHost, name: string, args: A
         return { kind: "sheet", id: record.id, name: record.name, versions: items.sheetVersions(record.id, groupId) };
       }
       if (record.kind !== "page") {
-        const answer = designSystem().versionsForAgent(groupId, agentName, { system: record.id, item: args.item, section: args.section, version, restore });
+        const answer = host.designSystem.versionsForAgent(groupId, agentName, { system: record.id, item: args.item, section: args.section, version, restore });
         return { kind: "design system", id: record.id, name: record.name, ...answer };
       }
       if (restore !== undefined) return { kind: "document", ...(inArtifactWords(await host.pageTool("restore_page_version", { page: record.id, version: restore })) as object) };

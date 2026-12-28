@@ -19,7 +19,7 @@ import {
 } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { DiskFileBytes, WorkspaceFiles } from "./files.js";
-import type { Sockets } from "./sockets.js";
+import type { Usage } from "./sockets.js";
 import type { GitHub, RepositoryCheck } from "./github.js";
 import { WorkspaceItems } from "./items.js";
 import { LoopBook } from "./loop-book.js";
@@ -37,15 +37,15 @@ import type { Secrets } from "./vault.js";
 /**
  * What a workspace asks of its agents: to start, stop and restart, to begin a conversation, to be sent a message
  * and to say whether they are busy or waiting for a person. Workspace data and its timers live with the workspace
- * and reach an agent only through these, which in the cloud are calls from the workspace's object to the agent's.
+ * and reach an agent only through these.
  */
 export interface WorkspaceAgents {
   /** Every thread of a workspace's agents with its requests, for its export (threads, 19 December 2026). */
-  threadsOf?(groupId: string): ExportThread[];
+  threadsOf(groupId: string): ExportThread[];
   /** A run's conversation opened or ended, for its one request (job-runs.ts runThread). */
-  runThread?(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped", words?: RunThreadWords): void;
+  runThread(agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped", words?: RunThreadWords): void;
   /** Open a new thread with an agent and send it the first message, starting a stopped agent first; gives the thread's id. */
-  startThread?(agentId: string, title: string, text: string): Promise<string>;
+  startThread(agentId: string, title: string, text: string): Promise<string>;
   start(agentId: string): Promise<unknown>;
   stop(agentId: string): Promise<unknown>;
   restart(agentId: string): Promise<unknown>;
@@ -55,28 +55,24 @@ export interface WorkspaceAgents {
   connecting(agentId: string): boolean;
   /** The conversations the agent is replying in right now, none when it is not running. */
   busy(agentId: string): string[];
-  /** The conversations that still wait on a result after the reply ended, none when the agent is not running. */
-  waiting(agentId: string): string[];
-  /** Whether the running agent is waiting for a person to answer one of its questions. */
-  asking(agentId: string): boolean;
   /** Whether this question of the agent's is still waiting for an answer. */
   hasQuestion(agentId: string, id: string): boolean;
   newSession(agentId: string, choices?: SessionChoices): Promise<{ id: string }>;
   /** The models the agent's program offers, as its last conversation said, or null while none has said. */
-  modelChoices?(agentId: string): { value: string; label: string }[] | null;
-  /** The skills on the shelf, which a job can be given; left out where there is no shelf. */
-  jobShelf?(): JobShelf;
-  /** The names of the skills on it that a workspace's agents are shown. Left out, all of them. */
-  jobShelfFor?(groupId: string): string[];
-  lendJobSkills?(agentId: string, runId: string, names: string[]): { name: string; path: string; description: string }[];
-  takeBackJobSkills?(agentId: string, runId: string): void;
-  /** Run a job's Run code step in the agent's own environment, with no conversation; left out where code cannot run yet. */
-  runJobCode?(agentId: string, code: string, options: { timeoutMs: number; outputLimit: number; signal: AbortSignal }): Promise<CodeResult>;
+  modelChoices(agentId: string): { value: string; label: string }[] | null;
+  /** The skills on the shelf, which a job can be given. */
+  jobShelf(): JobShelf;
+  /** The names of the skills on it that a workspace's agents are shown. */
+  jobShelfFor(groupId: string): string[];
+  lendJobSkills(agentId: string, runId: string, names: string[]): { name: string; path: string; description: string }[];
+  takeBackJobSkills(agentId: string, runId: string): void;
+  /** Run a job's Run code step in the agent's own environment, with no conversation. */
+  runJobCode(agentId: string, code: string, options: { timeoutMs: number; outputLimit: number; signal: AbortSignal }): Promise<CodeResult>;
   /** Forget every key a deleted job still holds, from when jobs had connectors of their own. */
-  forgetJobKeys?(jobId: string): void;
+  forgetJobKeys(jobId: string): void;
   prompt(agentId: string, sessionId: string, text: string): Promise<void>;
   /** How the agent stands after a job's run was refused at a usage limit (`runAfterLimit` in the manager). */
-  afterLimit?(agentId: string): Promise<AfterLimit>;
+  afterLimit(agentId: string): Promise<AfterLimit>;
   /**
    * Hand the agent notices from Catervas, named by their numbers, as one message in a conversation. The agent
    * keeps the numbers it accepted and ignores a hand-over of only numbers it has accepted before, so that
@@ -119,14 +115,13 @@ export interface WorkspaceManagerOptions {
   agents: WorkspaceAgents;
   jobs?: ManagerOptions["jobs"];
   notices?: ManagerOptions["notices"];
-  /** Whether a workspace may do something, and what happened that costs money. */
-  sockets: Pick<Sockets, "limits" | "usage">;
+  /** What happened that costs money. */
+  usage: Usage;
 }
 
 /**
- * What belongs to a workspace rather than to one agent: the workspaces themselves, their pages and files, the
- * board of cards, jobs and their schedules, and the goal. Each agent in no workspace has its own jobs, which are
- * kept here too. In the cloud this is the workspace's own object.
+ * What belongs to a workspace rather than to one agent: the workspaces themselves, their pages and files,
+ * jobs and their schedules, and the goal. Each agent in no workspace has its own jobs, which are kept here too.
  */
 export class WorkspaceManager {
   private readonly store: Store;
@@ -165,7 +160,7 @@ export class WorkspaceManager {
     const agents = options.agents;
     this.agentsHost = agents;
     this.saveMissingColours();
-    this.files = new WorkspaceFiles(this.store, new DiskFileBytes(daemonPaths(this.catervasHome).files), options.sockets);
+    this.files = new WorkspaceFiles(this.store, new DiskFileBytes(daemonPaths(this.catervasHome).files), options.usage);
     this.items = new WorkspaceItems(this.store);
     // The sidebar lists each workspace's pages and spreadsheets.
     this.items.on("list", () => this.host.emit("groups", this.host.views.groups()));
@@ -173,7 +168,7 @@ export class WorkspaceManager {
     this.exports.noticesChanged = (groupId) => this.host.emit("notices", groupId);
     this.designSystem = new DesignSystem(
       this.store,
-      agents.startThread ? (agentId, title, text) => agents.startThread!(agentId, title, text) : null,
+      (agentId, title, text) => agents.startThread(agentId, title, text),
       (groupId) => {
         const agent = chatAgentOf(this.members(groupId));
         return agent ? { id: agent.id, name: agent.name } : null;
@@ -201,18 +196,16 @@ export class WorkspaceManager {
           this.store.interruptedTurns(agentId, "catervas").some((turn) => turn.sessionId === sessionId),
         busy: (agentId) => agents.busy(agentId),
         newSession: (agentId, choices) => agents.newSession(agentId, choices),
-        ...(agents.lendJobSkills && { lendSkills: (agentId: string, runId: string, names: string[]) => agents.lendJobSkills!(agentId, runId, names) }),
-        ...(agents.takeBackJobSkills && { takeBackSkills: (agentId: string, runId: string) => agents.takeBackJobSkills!(agentId, runId) }),
-        ...(agents.runJobCode && {
-          runCode: (agentId: string, code: string, options: { timeoutMs: number; outputLimit: number; signal: AbortSignal }) => agents.runJobCode!(agentId, code, options),
-        }),
+        lendSkills: (agentId, runId, names) => agents.lendJobSkills(agentId, runId, names),
+        takeBackSkills: (agentId, runId) => agents.takeBackJobSkills(agentId, runId),
+        runCode: (agentId, code, options) => agents.runJobCode(agentId, code, options),
         titleSession: (agentId, sessionId, title) => {
           this.store.setSessionTitle(agentId, sessionId, title);
           agents.changed(agentId);
         },
-        ...(agents.runThread && { runThread: (agentId: string, sessionId: string, name: string, moment: "opened" | "done" | "stopped", words?: RunThreadWords) => agents.runThread!(agentId, sessionId, name, moment, words) }),
+        runThread: (agentId, sessionId, name, moment, words) => agents.runThread(agentId, sessionId, name, moment, words),
         prompt: (agentId, sessionId, text) => agents.prompt(agentId, sessionId, text),
-        ...(agents.afterLimit && { afterLimit: (agentId: string) => agents.afterLimit!(agentId) }),
+        afterLimit: (agentId) => agents.afterLimit(agentId),
         endTurn: (agentId, sessionId) => agents.endTurn(agentId, sessionId),
         say: (agentId, sessionId, message) => agents.append(agentId, sessionId, { type: "error", message }),
         ask: (agentId, sessionId, id, question, options) =>
@@ -250,12 +243,11 @@ export class WorkspaceManager {
         members: (groupId) => this.members(groupId).map(({ id, name, jobsOnly, runtime }) => ({ id, name, jobsOnly, container: runtime.type === "docker" })),
         agentName: (agentId) => this.store.getAgent(agentId)?.spec.name ?? null,
         efforts: (agentId) => agents.effortLevels(agentId),
-        ...(agents.modelChoices && { models: (agentId: string) => agents.modelChoices!(agentId) }),
-        ...(agents.jobShelf && { shelf: () => agents.jobShelf!() }),
-        ...(agents.jobShelfFor && { shelfFor: (groupId: string) => agents.jobShelfFor!(groupId) }),
-        ...(agents.forgetJobKeys && { forgetKeys: (jobId: string) => agents.forgetJobKeys!(jobId) }),
-        runsCode: agents.runJobCode !== undefined,
-        pullRequestRepositories: (groupId: string) => {
+        models: (agentId) => agents.modelChoices(agentId),
+        shelf: () => agents.jobShelf(),
+        shelfFor: (groupId) => agents.jobShelfFor(groupId),
+        forgetKeys: (jobId) => agents.forgetJobKeys(jobId),
+        pullRequestRepositories: (groupId) => {
           const spec = this.store.getGroup(groupId)?.spec;
           return spec?.github ? (spec.repositories ?? null) : null;
         },
@@ -429,10 +421,7 @@ export class WorkspaceManager {
     const spec = this.groupSpec(groupId);
     if (spec.github && spec.repositories === null) {
       const granted = await this.github.grantedRepositories(spec.github.accountId);
-      if (granted) {
-        const view = await this.repositoriesView(spec, granted.map(repositoryConnection));
-        return { ...view, fromInstallation: true };
-      }
+      if (granted) return this.repositoriesView(spec, granted.map(repositoryConnection));
     }
     const checks = spec.github ? await this.checkRepositories(spec.github.accountId, spec.repositories ?? []) : [];
     return this.repositoriesView(spec, checks);
@@ -560,10 +549,8 @@ export class WorkspaceManager {
 
   private groupHolder(spec: GroupSpec): Holder {
     return {
-      id: spec.id,
       name: spec.name,
       skills: spec.skills,
-      github: spec.github,
       skillsDir: this.groupSkillsDir(spec.id),
       save: (patch) => {
         this.store.saveGroup({ ...this.groupSpec(spec.id), ...patch });
@@ -579,12 +566,11 @@ export class WorkspaceManager {
   }
 
   /**
-   * What a workspace's export is built from: its content, read as the dashboard reads it (`exportSourceOf`, which the
-   * cloud's workspace object uses too). Nothing from the vault is read, so no key, password or sign-in can end up in it.
+   * What a workspace's export is built from: its content, read as the dashboard reads it (`exportSourceOf`). Nothing from the vault is read, so no key, password or sign-in can end up in it.
    */
   async exportSource(groupId: string, textLimit?: number): Promise<ExportSource> {
     const people = this.store.account.members(groupId).map((member) => ({ name: member.name, email: member.email ?? null, role: member.role }));
-    const parts = { store: this.store, items: this.items, threads: (id: string) => this.agentsHost.threadsOf?.(id) ?? [], jobBook: this.jobBook, files: this.files };
+    const parts = { store: this.store, items: this.items, threads: (id: string) => this.agentsHost.threadsOf(id), jobBook: this.jobBook, files: this.files };
     return exportSourceOf(parts, groupId, this.groupSpec(groupId).name, people, textLimit);
   }
 

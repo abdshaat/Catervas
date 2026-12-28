@@ -2,8 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { Store, TABLE_KINDS, type TableKind } from "../src/store.js";
-import { openSqliteFile } from "../src/sql.js";
+import { Store } from "../src/store.js";
 import { tempHome } from "./helpers.js";
 
 const src = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
@@ -14,15 +13,6 @@ afterEach(() => {
   if (home) fs.rmSync(home, { recursive: true, force: true });
   home = null;
 });
-
-/** Each file that holds the store's statements, and the one kind of data it may touch. */
-const FILES: [string, TableKind][] = [
-  ["store-account.ts", "account"],
-  ["store-workspace.ts", "workspace"],
-  ["store-agent.ts", "agent"],
-  ["page-store.ts", "workspace"],
-  ["context/context-data.ts", "workspace"],
-];
 
 /** The statements written in a file: its template strings that read or write a table. The changes to the layout are left out. */
 function statements(file: string): string[] {
@@ -41,31 +31,7 @@ function tablesIn(sql: string): string[] {
   return [...found];
 }
 
-describe("the store's three kinds of data", () => {
-  it("names a kind for every table the database has, and no table it lacks", () => {
-    home = tempHome();
-    const file = path.join(home, "catervas.db");
-    new Store(file).close();
-    const db = openSqliteFile(file);
-    const tables = (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).all() as { name: string }[]).map(
-      (row) => row.name,
-    );
-    db.close();
-    expect(tables.sort()).toEqual(Object.keys(TABLE_KINDS).sort());
-  });
-
-  it.each(FILES)("never reads or writes two kinds in one statement, in %s", (file, kind) => {
-    const found = statements(file);
-    expect(found.length).toBeGreaterThan(0);
-    for (const sql of found) {
-      const tables = tablesIn(sql);
-      for (const table of tables) expect(TABLE_KINDS[table], `${table} in ${sql}`).toBeDefined();
-      const kinds = new Set(tables.map((table) => TABLE_KINDS[table]));
-      expect(kinds.size, sql).toBe(1);
-      expect([...kinds][0], sql).toBe(kind);
-    }
-  });
-
+describe("the store's three parts", () => {
   it("leaves every statement to the parts, apart from the changes to the layout", () => {
     expect(statements("store.ts")).toEqual([]);
   });

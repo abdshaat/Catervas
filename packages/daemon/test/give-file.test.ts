@@ -7,7 +7,7 @@ import { attachmentNote } from "../src/attachments.js";
 import { downloadDisposition, MAX_FILE_BYTES } from "../src/files.js";
 import { isGiveFileToolName } from "../src/manager.js";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView, type SessionView } from "../src/index.js";
-import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { Client, tempHome } from "./helpers.js";
 
 let home: string;
@@ -75,8 +75,8 @@ describe("the conversation a call to the workspace connector comes from", () => 
 
 describe("give_file", () => {
   it("is offered to an agent in a workspace, and asks nobody", async () => {
-    expect(WORKSPACE_TEXT.tools().some((tool) => tool.name === "give_file")).toBe(true);
-    expect(WORKSPACE_TEXT.instructions()).toMatch(/give_file/);
+    expect(workspaceTools().some((tool) => tool.name === "give_file")).toBe(true);
+    expect(workspaceInstructions()).toMatch(/give_file/);
     expect(isGiveFileToolName("mcp__catervas-workspace__give_file")).toBe(true);
     expect(isGiveFileToolName("mcp__catervas-workspace__delete_item")).toBe(false);
     expect(isGiveFileToolName("mcp__other__give_file")).toBe(false);
@@ -143,7 +143,7 @@ describe("give_file", () => {
   });
 
   it("tells the agent every kind it can give, apart from second endings of one kind", () => {
-    const words = WORKSPACE_TEXT.tools().find((tool) => tool.name === "give_file")!.description;
+    const words = workspaceTools().find((tool) => tool.name === "give_file")!.description;
     for (const { extension } of ACCEPTED_ATTACHMENTS) if (![".jpeg", ".mpeg"].includes(extension)) expect(words).toContain(extension);
   });
 

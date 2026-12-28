@@ -4,7 +4,7 @@ import { CONVERSATION_HEADER } from "../src/mcp-server.js";
 import { decisionLine, KNOWLEDGE_LESSON_LIMITS, similarLines, withDecision, withLesson } from "../src/knowledge-base.js";
 import { holdsNothing as holdsNothingFor } from "../src/page-search.js";
 import { knowledgeLines, KNOWLEDGE_LIMITS } from "../src/workspace-context.js";
-import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
@@ -235,10 +235,10 @@ describe("add_knowledge", () => {
   });
 
   it("is named in the connector's instructions, within Claude Code's limits", () => {
-    const instructions = WORKSPACE_TEXT.instructions();
+    const instructions = workspaceInstructions();
     expect(instructions).toContain("add_knowledge");
     expect(instructions.length).toBeLessThanOrEqual(4096);
-    const tool = WORKSPACE_TEXT.tools().find((each) => each.name === "add_knowledge")!;
+    const tool = workspaceTools().find((each) => each.name === "add_knowledge")!;
     expect(tool.description.length).toBeLessThanOrEqual(2048);
   });
 });

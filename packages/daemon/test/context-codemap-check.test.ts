@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ContextFile } from "@catervas/core";
 import { startDaemon, type GitHubAccount, type GroupView, type SignInAttempt } from "../src/index.js";
 import type { ContextList } from "../src/context/context-center.js";
-import { compareLists, ownerOf, whyOld, type CodemapBuild, type CodemapCheckResult, type NoteBefore, type RepoTree } from "../src/context/codemap/index.js";
+import { compareLists, owners, whyOld, type CodemapBuild, type CodemapCheckResult, type NoteBefore, type RepoTree } from "../src/context/codemap/index.js";
 import { FakeGitHub } from "./fakes.js";
 import { Client, sleep, tempHome } from "./helpers.js";
 
@@ -94,22 +94,22 @@ afterAll(async () => {
 
 describe("which note a changed path belongs to", () => {
   it("gives a path to the deepest area folder that holds it", () => {
-    expect(ownerOf("packages/api/src/index.ts", ["packages/api", "packages/core", "tools"])).toBe("packages/api");
-    expect(ownerOf("tools/x/y.py", ["packages/api", "tools"])).toBe("tools");
+    expect(owners(["packages/api", "packages/core", "tools"])("packages/api/src/index.ts")).toBe("packages/api");
+    expect(owners(["packages/api", "tools"])("tools/x/y.py")).toBe("tools");
   });
 
   it("gives a divided folder's own area only the files directly in it", () => {
     const folders = ["packages", "packages/api"];
-    expect(ownerOf("packages/README.md", folders)).toBe("packages");
-    expect(ownerOf("packages/api/src/index.ts", folders)).toBe("packages/api");
+    expect(owners(folders)("packages/README.md")).toBe("packages");
+    expect(owners(folders)("packages/api/src/index.ts")).toBe("packages/api");
     // A folder with no area under a divided folder belongs to no note, not to the divided folder's own area.
-    expect(ownerOf("packages/docs/guide.md", folders)).toBeNull();
+    expect(owners(folders)("packages/docs/guide.md")).toBeNull();
   });
 
   it("gives root only the files at the top, and a folder left out for lack of room no note", () => {
-    expect(ownerOf("main.go", ["", "cmd"])).toBe("");
-    expect(ownerOf("docs/guide.md", ["", "cmd"])).toBeNull();
-    expect(ownerOf("tools/report.py", ["packages/api"], ["tools"])).toBeNull();
+    expect(owners(["", "cmd"])("main.go")).toBe("");
+    expect(owners(["", "cmd"])("docs/guide.md")).toBeNull();
+    expect(owners(["packages/api"], ["tools"])("tools/report.py")).toBeNull();
   });
 });
 

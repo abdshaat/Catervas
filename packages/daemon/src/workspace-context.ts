@@ -19,7 +19,6 @@ export function localTime(ms: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** The parts of a workspace the overview is made from. */
 /** A thread that is not settled, as the overview lists it (threads, 19 December 2026). */
 export interface OverviewThread {
   agentId: string;
@@ -30,6 +29,7 @@ export interface OverviewThread {
   open: string[];
 }
 
+/** The parts of a workspace the overview is made from. */
 export interface OverviewSources {
   /** The workspace's threads that are not settled, newest change first. */
   threads?: () => OverviewThread[];

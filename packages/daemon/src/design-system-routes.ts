@@ -2,9 +2,7 @@ import { FRAME_POLICY, type DesignAuthor, type DesignSystem } from "./design-sys
 import type { RouteRequest, RouteTable } from "./routes.js";
 
 /*
- * The Design System's routes, under each workspace (design-system.ts). They are kept apart from api.ts, so that
- * the cloud can serve the same ones. The rights each one
- * needs are in ROUTE_ACCESS (access.ts), checked before a route is reached.
+ * The Design System's routes, under each workspace (design-system.ts). The rights each one needs are in ROUTE_ACCESS (access.ts), checked before a route is reached.
  *
  * A workspace holds a library of design systems: `/design-systems` lists and makes them, and
  * everything of one design system sits under `/design-systems/:system`.
@@ -23,7 +21,7 @@ type InSystem = Params & { system: string };
 export function registerDesignSystemRoutes(routes: RouteTable, host: DesignSystemRoutesHost): void {
   const author = (request: RouteRequest): DesignAuthor => {
     const person = host.whoAsks(request);
-    return { name: person.name, agent: false, personId: person.id };
+    return { name: person.name, agent: false };
   };
   const body = (request: RouteRequest) => (request.body && typeof request.body === "object" ? (request.body as Record<string, unknown>) : {});
 

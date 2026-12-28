@@ -239,7 +239,7 @@ describe("Catervas after email left it", () => {
       const group = await client.call<GroupView>("POST", "/api/groups", { name: "Shop" });
       const agent = await client.createAgent({ groupId: group.id, start: false });
       await expect(client.call("GET", `/api/agents/${agent.id}/personal-mail`)).rejects.toMatchObject({ status: 404 });
-      expect(workspaceTools({ goal: true, threads: true, designSystem: true, context: true }).map((tool) => tool.name)).not.toContain("personal_mail");
+      expect(workspaceTools().map((tool) => tool.name)).not.toContain("personal_mail");
       expect(REMOVED_TOOLS.personal_mail).toContain("a connector of your own program");
     } finally {
       await client.destroyAll();

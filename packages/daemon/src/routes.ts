@@ -7,8 +7,7 @@ import { CatervasError, TooManySignIns } from "./errors.js";
  * serves them. A route is a method, a path such as `/api/groups/:id/files`, and
  * what to do with a call to it. `serveOnFastify` serves the routes on this
  * machine's web server, and `answerFetch` answers one call given in the web's
- * standard form, as a Cloudflare Worker is given it, so that another host can
- * serve the same routes without Fastify.
+ * standard form, so that phones and browsers get the same routes without Fastify.
  *
  * A route is written as it was for Fastify: it is given the call and a reply,
  * and gives back what to answer, or the reply after `send`.
