@@ -3,24 +3,21 @@ import type { ApprovalPolicy, SignInMethod } from "./agent.js";
 
 /**
  * Messages between the daemon and an agent's runner, one JSON object per line
- * over a Unix socket or a network port, or one in each message over a
- * WebSocket. The version lets a newer daemon talk to an older runner
- * that is still in the middle of a task.
+ * over a Unix socket or a network port. The version lets a newer daemon talk
+ * to an older runner that is still in the middle of a task.
  */
 export const RUNNER_PROTOCOL_VERSION = 1;
 
 /**
  * Where an agent's runner can be reached. A local agent uses a Unix socket. An
  * agent in a container uses a network port published to this machine only.
- * Whoever connects must present a secret first. A WebSocket is
- * guarded by a secret in the same way; it is for a host that can reach a
- * container only over the web. A Unix socket without a secret is one of a
- * runner that started before sockets asked for it, and still runs.
+ * Whoever connects must present a secret first. A Unix socket without a
+ * secret is one of a runner that started before sockets asked for it, and
+ * still runs.
  */
 export type RunnerAddress =
   | { kind: "unix"; path: string; token?: string }
-  | { kind: "tcp"; host: string; port: number; token: string }
-  | { kind: "ws"; host: string; port: number; token: string };
+  | { kind: "tcp"; host: string; port: number; token: string };
 
 /** An MCP server in the form ACP passes to a harness when a conversation opens. */
 export type McpServerSpec =
