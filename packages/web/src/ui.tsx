@@ -80,20 +80,18 @@ export function Logo({ size = 20, className = "" }: { size?: number; className?:
 
 /**
  * The full lockup, as at the top of the brand kit: the mark, a thin divider
- * and "Catervas".
+ * and "Catervas". The two pieces of the mark arrive one after the other.
  */
 export function LogoLockup({
   size = 64,
   className = "",
-  arrive = false,
 }: {
   size?: number;
   className?: string;
-  arrive?: boolean;
 }) {
   return (
     <span className={`inline-flex items-center ${className}`} style={{ fontSize: size }} title="Catervas">
-      <LogoMark size={size} className="text-ink" arrive={arrive} />
+      <LogoMark size={size} className="text-ink" arrive />
       <span aria-hidden className="mx-[0.3em] h-[1em] w-px bg-line-mid" />
       <span aria-hidden className="font-display text-[0.6em] leading-none font-bold tracking-[-0.02em] text-ink">
         Catervas

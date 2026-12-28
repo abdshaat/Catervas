@@ -477,7 +477,7 @@ function Notice({ title, body }: { title: string; body: string }) {
   return (
     <main className="fade-in flex h-full items-center justify-center px-6">
       <div className="max-w-md">
-        <LogoLockup size={44} className="mb-8" arrive />
+        <LogoLockup size={44} className="mb-8" />
         <h1 className="text-[28px] leading-9 font-bold">{title}</h1>
         <p className="mt-2 text-[15px] text-ink-2">{body}</p>
         <Button variant="primary" className="mt-6" onClick={() => void store.start()}>

@@ -124,7 +124,7 @@ export function FirstUseQuestion({ again = false, draft, onQuick }: { again?: bo
       >
         {first && (
           <div className="mb-10 flex flex-wrap items-center justify-between gap-3">
-            <LogoLockup size={48} arrive />
+            <LogoLockup size={48} />
             {onQuick && !made && (
               <Button variant="quiet" dense disabled={busy} icon={<ArrowLeft size={15} aria-hidden />} onClick={onQuick}>
                 Back to Quick Start

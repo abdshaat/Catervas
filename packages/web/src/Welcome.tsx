@@ -245,7 +245,7 @@ export function Welcome({
     <main className="fade-in flex h-full flex-col items-center overflow-y-auto px-4 py-[8vh] md:px-6">
       {/* The logo arrives piece by piece and the sections follow it in (styles.css). */}
       <div className="stagger w-full max-w-2xl">
-        <LogoLockup size={60} className="mb-12" arrive />
+        <LogoLockup size={60} className="mb-12" />
         <div className="pb-5">
           {/* The owner's headline of 27 November 2026, with the one sentence about Catervas under it (words.lead). */}
           <h1 className="text-[40px] leading-[1.02] font-bold text-balance md:text-[52px]">Every project gets its own agent.</h1>
