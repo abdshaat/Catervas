@@ -325,7 +325,8 @@ export const Part = memo(function Part({
   return (
     <g
       data-part={n.id}
-      className={"wb-part wb-" + t + (selected ? " is-selected" : highlight ? " is-lit" : "")}
+      data-part-type={t}
+      className={"wb-part" + (selected ? " is-selected" : highlight ? " is-lit" : "")}
       transform={`translate(${n.x} ${n.y})`}
       role="button"
       tabIndex={0}

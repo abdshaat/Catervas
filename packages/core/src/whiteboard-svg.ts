@@ -38,7 +38,7 @@ export function boardLines(node: BoardNode) {
       break;
     }
     const space = left.lastIndexOf(" ", end);
-    if (end < left.length && left[end] !== "\n" && space > end / 2) end = space;
+    if (end < left.length && left[end] !== "\n" && space > 0) end = space;
     lines.push(left.slice(0, end));
     left = left.slice(end).trimStart();
   }

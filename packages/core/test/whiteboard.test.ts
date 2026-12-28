@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardLines, changeWhiteboard, whiteboardRoutes, whiteboardSvg } from "../src/index.js";
+import { boardLines, changeWhiteboard, whiteboardRoutes, whiteboardSvg, whiteboardTypes } from "../src/index.js";
 
 const nodes = [
   { id: "a", type: "browser", label: "Gallery", x: 0, y: 0 },
@@ -270,4 +270,11 @@ it("wraps long automatic flows without overlaps or a change to manual positions"
   const placed = changeWhiteboard({ nodes: [{ id: "n1", x: -400, y: 108 }] }, b);
   expect(placed.nodes[1]).toMatchObject({ x: -400, y: 108 });
   expect(placed.nodes[2]).toEqual(b.nodes[2]);
+});
+
+it("keeps every default component name on whole words, both in the editor and in SVG", () => {
+  const nodes = Object.keys(whiteboardTypes).map((type) => ({ id: type, type }));
+  for (const n of changeWhiteboard({ nodes }).nodes) {
+    expect(boardLines(n).lines.join(" "), n.type).toBe(n.label);
+  }
 });

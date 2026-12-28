@@ -6,7 +6,9 @@ import { itemLabel } from "../src/workspaceItems";
 import { changeWhiteboard, whiteboardRoutes } from "@catervas/core";
 import { enclosed, translateBoard, duplicateParts, changesBetween, zoomAt, partNames, duringMove } from "../src/whiteboardActions";
 import { phoneConnections } from "../src/phonePlaces";
-import { libraryGroups } from "../src/WhiteboardParts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { libraryGroups, Part } from "../src/WhiteboardParts";
 
 it("finds a pinned whiteboard and prevents a move into its child", () => {
   const board = { id: "w", name: "Uploads", kind: "whiteboard" as const, createdAt: 1, updatedAt: 1, updatedBy: null };
@@ -133,5 +135,22 @@ it("places the exact component name before an alias or group name", () => {
     ["timeseries", "time-series"],
   ]) {
     expect(libraryGroups(query!, []).flatMap(([, items]) => items)[0]).toBe(key);
+  }
+});
+
+it("keeps the saved position of an alert or search index independent of dashboard controls", () => {
+  const { nodes } = changeWhiteboard({
+    nodes: [
+      { id: "a", type: "alert", x: 240, y: 96 },
+      { id: "s", type: "search", x: 500, y: 96 },
+    ],
+  });
+  for (const n of nodes) {
+    const markup = renderToStaticMarkup(
+      createElement("svg", null, createElement(Part, { node: n, selected: false, highlight: false, connect: false, zoom: 1 })),
+    );
+    expect(markup).toContain(`transform="translate(${n.x} ${n.y})"`);
+    expect(markup).not.toContain("wb-alert");
+    expect(markup).not.toContain("wb-search");
   }
 });

@@ -42,10 +42,10 @@
 .wb-part text:not(:first-child) {
   pointer-events: none;
 }
-.wb-part.wb-frame text {
+.wb-part[data-part-type="frame"] text {
   pointer-events: auto;
 }
-.wb-part.wb-frame {
+.wb-part[data-part-type="frame"] {
   cursor: grab;
 }
 .wb-part .wb-box {
@@ -53,20 +53,20 @@
   stroke: var(--wb-line);
   stroke-width: 1.4;
 }
-.wb-part.wb-text .wb-box {
+.wb-part[data-part-type="text"] .wb-box {
   fill: transparent;
   stroke: transparent;
 }
-.wb-part.wb-note .wb-box {
+.wb-part[data-part-type="note"] .wb-box {
   fill: color-mix(in srgb, var(--color-raised) 82%, #ffc23d);
 }
-.wb-part.wb-frame .wb-box {
+.wb-part[data-part-type="frame"] .wb-box {
   fill: var(--color-sunken);
   fill-opacity: 0.64;
   stroke-dasharray: 6 5;
   stroke-width: 1.5;
 }
-.wb-part.wb-frame text {
+.wb-part[data-part-type="frame"] text {
   fill: var(--color-ink-3);
 }
 .wb-part:hover .wb-box {
