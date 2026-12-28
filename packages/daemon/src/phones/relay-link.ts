@@ -56,13 +56,6 @@ export class RelayLink {
     else this.drop();
   }
 
-  /** Leave the connection and make a new one, such as after the account link changed. */
-  again(): void {
-    this.drop();
-    this.tries = 0;
-    if (this.wanted) this.open();
-  }
-
   /** Tell the relay of the code on the screen, or that there is none any more. */
   announcePairing(): void {
     const pairing = this.host.pairing();

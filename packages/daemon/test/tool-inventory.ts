@@ -30,8 +30,8 @@ const OWNERS: readonly [RegExp, string][] = [
   [/_request(s)?$|^hand_to_agent$/, "Threads"],
   // Documents and design systems, through one set of tools (plan "Artifacts", 19 December 2026).
   [/artifact/, "Artifacts"],
-  // Pages for agents, in the Context center (owner, 20 December 2026).
-  [/guide/, "Context center"],
+  // Pages and lessons for agents, in the Context center (owner, 20 December 2026).
+  [/guide|context_change/, "Context center"],
   [/design_system/, "Design System"],
   // What an agent made for other agents, on the shelf of the machine (owner, 23 December 2026).
   [/skill/, "Skills"],
@@ -77,7 +77,7 @@ export const PLANNED: Readonly<Record<string, { disposition: "combine" | "retire
 
 export function toolInventory(): ToolEntry[] {
   const exposed: { tool: McpTool; connection: ToolEntry["connection"] }[] = [
-    ...workspaceTools({ goal: true, threads: true, designSystem: true }).map((tool) => ({ tool, connection: "catervas-workspace" as const })),
+    ...workspaceTools().map((tool) => ({ tool, connection: "catervas-workspace" as const })),
     ...JOBS_TEXT.tools(true).map((tool) => ({ tool, connection: "catervas-jobs" as const })),
   ];
   return exposed.map(({ tool, connection }) => {

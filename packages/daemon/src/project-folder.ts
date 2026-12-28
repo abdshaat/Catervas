@@ -10,16 +10,15 @@ export interface ReadFile {
 }
 
 /**
- * Reads a file an agent names from its own project folder. This is the one place where the workspace's tools
- * (add_picture and give_file) reach into that folder. On a person's own computer it reads the disk; the cloud
- * gives a piece of its own, because there the folder is inside the agent's container.
+ * Reads a file an agent names from its own project folder. This is the one place where the workspace's tools,
+ * such as give_file, reach into that folder.
  */
 export interface ProjectFolder {
   /**
    * The file at `file`, a path the agent gave, absolute as the agent sees it or starting from its project folder.
    * Refused, with a sentence the agent can act on: a path that leads outside the project folder, also through a
    * link; anything that is not an ordinary file; and a file of more than `most` bytes, with `tooLarge`'s error.
-   * `what` names what the file is for in those sentences, such as "a picture".
+   * `what` names what the file is for in those sentences, such as "a file to give to the person".
    */
   read(file: string, options: { most: number; tooLarge: () => Error; what: string }): Promise<ReadFile>;
   /** The names of the ordinary files in a folder of the project, or none when the folder is not there or leads outside. */

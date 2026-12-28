@@ -149,16 +149,16 @@ describe("a workspace's pictures", () => {
   });
 });
 
-describe("a picture named by its path in an agent's project folder", () => {
-  it("copies a picture named by a path inside the project folder", async () => {
-    expect((await files.addFromPath(billing, "dot.png", new DiskProjectFolder(root), "alice"))).toMatchObject({ name: "dot.png", type: "image/png", addedBy: "alice" });
-    expect((await files.addFromPath(billing, path.join(root, "art", "dot.png"), new DiskProjectFolder(root), "alice")).name).toBe("dot.png");
+describe("a file named by its path in an agent's project folder", () => {
+  it("copies a file named by a path inside the project folder", async () => {
+    expect((await files.giveFromPath(billing, "dot.png", new DiskProjectFolder(root), "alice"))).toMatchObject({ name: "dot.png", type: "image/png", addedBy: "alice" });
+    expect((await files.giveFromPath(billing, path.join(root, "art", "dot.png"), new DiskProjectFolder(root), "alice")).name).toBe("dot.png");
   });
 
   it("refuses a path that leaves the project folder", async () => {
     const before = files.list(billing).length;
     for (const bad of ["../outside/dot.png", path.join(outside, "dot.png")]) {
-      const refused = await refusal(() => files.addFromPath(billing, bad, new DiskProjectFolder(root), "alice"));
+      const refused = await refusal(() => files.giveFromPath(billing, bad, new DiskProjectFolder(root), "alice"));
       expect(refused.status).toBe(403);
       expect(refused.message).toMatch(/inside your project folder/);
     }
@@ -169,42 +169,42 @@ describe("a picture named by its path in an agent's project folder", () => {
     fs.symlinkSync(path.join(outside, "dot.png"), path.join(root, "link.png"));
     fs.symlinkSync(outside, path.join(root, "linked-folder"));
     for (const bad of ["link.png", "linked-folder/dot.png"]) {
-      const refused = await refusal(() => files.addFromPath(billing, bad, new DiskProjectFolder(root), "alice"));
+      const refused = await refusal(() => files.giveFromPath(billing, bad, new DiskProjectFolder(root), "alice"));
       expect(refused.status).toBe(403);
       expect(refused.message).toMatch(/inside your project folder/);
     }
   });
 
   it("says so when there is no such file, or it is a folder", async () => {
-    expect((await refusal(() => files.addFromPath(billing, "missing.png", new DiskProjectFolder(root), "alice")))).toMatchObject({ status: 404 });
-    expect((await refusal(() => files.addFromPath(billing, "missing.png", new DiskProjectFolder(root), "alice"))).message).toMatch(/no file at/);
-    expect((await refusal(() => files.addFromPath(billing, "art", new DiskProjectFolder(root), "alice")))).toMatchObject({ status: 400 });
-    expect((await refusal(() => files.addFromPath(billing, "art", new DiskProjectFolder(root), "alice"))).message).toMatch(/is a folder/);
+    expect((await refusal(() => files.giveFromPath(billing, "missing.png", new DiskProjectFolder(root), "alice")))).toMatchObject({ status: 404 });
+    expect((await refusal(() => files.giveFromPath(billing, "missing.png", new DiskProjectFolder(root), "alice"))).message).toMatch(/no file at/);
+    expect((await refusal(() => files.giveFromPath(billing, "art", new DiskProjectFolder(root), "alice")))).toMatchObject({ status: 400 });
+    expect((await refusal(() => files.giveFromPath(billing, "art", new DiskProjectFolder(root), "alice"))).message).toMatch(/is a folder/);
   });
 
   it("copies a file whose name merely begins with two dots", async () => {
     fs.writeFileSync(path.join(root, "..draft.png"), PNG);
-    expect((await files.addFromPath(billing, "..draft.png", new DiskProjectFolder(root), "alice")).name).toBe("..draft.png");
+    expect((await files.giveFromPath(billing, "..draft.png", new DiskProjectFolder(root), "alice")).name).toBe("..draft.png");
   });
 
   // Windows has no such pipes in a folder.
   it.skipIf(process.platform === "win32")("refuses a pipe at once, where reading one would never end", async () => {
     execFileSync("mkfifo", [path.join(root, "pipe.png")]);
-    const refused = await refusal(() => files.addFromPath(billing, "pipe.png", new DiskProjectFolder(root), "alice"));
+    const refused = await refusal(() => files.giveFromPath(billing, "pipe.png", new DiskProjectFolder(root), "alice"));
     expect(refused.status).toBe(400);
     expect(refused.message).toMatch(/not an ordinary file/);
   });
 
   it("refuses a file over 20 MB", async () => {
     fs.writeFileSync(path.join(root, "huge.png"), Buffer.alloc(MAX_FILE_BYTES + 1));
-    const refused = await refusal(() => files.addFromPath(billing, "huge.png", new DiskProjectFolder(root), "alice"));
+    const refused = await refusal(() => files.giveFromPath(billing, "huge.png", new DiskProjectFolder(root), "alice"));
     expect(refused.status).toBe(413);
     expect(refused.message).toMatch(/20 MB/);
   });
 
-  it("refuses a file in the folder that is not a picture", async () => {
+  it("refuses a file in the folder that is not what its name says", async () => {
     fs.writeFileSync(path.join(root, "notes.png"), "just words");
-    expect((await refusal(() => files.addFromPath(billing, "notes.png", new DiskProjectFolder(root), "alice"))).status).toBe(415);
+    expect((await refusal(() => files.giveFromPath(billing, "notes.png", new DiskProjectFolder(root), "alice"))).status).toBe(415);
   });
 });
 

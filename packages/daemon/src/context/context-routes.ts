@@ -5,8 +5,8 @@ import type { WorkspaceItems } from "../items.js";
 import { CatervasError } from "../errors.js";
 
 /*
- * The Context center's routes, under each workspace. They are kept apart from api.ts, so that the cloud can serve
- * the same ones. The rights each one needs are in ROUTE_ACCESS (access.ts), checked before a route is reached.
+ * The Context center's routes, under each workspace. The rights each one needs are in
+ * ROUTE_ACCESS (access.ts), checked before a route is reached.
  * Every call names its workspace, and the service finds a file or a proposal only inside it.
  */
 

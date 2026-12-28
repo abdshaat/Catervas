@@ -74,13 +74,6 @@ export class S3Bucket {
     await this.call("PUT", key, {}, body, { "content-type": type });
   }
 
-  /** Read an object, or null when there is none. */
-  async get(key: string): Promise<Uint8Array | null> {
-    const response = await this.call("GET", key, {}, undefined, {}, [404]);
-    if (response.status === 404) return null;
-    return new Uint8Array(await response.arrayBuffer());
-  }
-
   async delete(key: string): Promise<void> {
     await this.call("DELETE", key, {}, undefined, {}, [404]);
   }

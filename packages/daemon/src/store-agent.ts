@@ -106,9 +106,7 @@ export interface UsagePart {
 
 /**
  * Agent data: what belongs to one agent. These are its record and state, its conversations and their events, why
- * it was last stopped and what was cut short, its Discord channel, and which of its conversations is kept for
- * each teammate and each design. On one machine it is kept in `catervas.db` with the rest; in the cloud each
- * agent keeps its own in its own object. See "Where the data lives" in section 16 of the page "Plan" in the Catervas workspace.
+ * it was last stopped and what was cut short, and its Discord channel.
  */
 export class AgentData {
   constructor(private readonly db: SqlDatabase) {}
@@ -983,7 +981,6 @@ export class AgentData {
     return { events, next: n < part ? null : last };
   }
 
-  /** The conversation in which an agent talks to one teammate, or to the team in general when the peer is empty. */
   /**
    * Take a conversation's running total of what its model use cost, as its program just reported it, and answer the
    * part that is new since the last report. A total below the last one means the program started counting again, as
@@ -1159,7 +1156,6 @@ export class AgentData {
     return new Set(rows.map((row) => row.session_id));
   }
 
-  /** Who owns an agent, or `undefined` when there is none by that id. */
   /**
    * The person who wrote the last message in a conversation, when Catervas noted one just before it: the id in
    * the `message.author` event that comes after the message before it. Null when the last message had no
@@ -1248,6 +1244,7 @@ export class AgentData {
     return event?.type === "commands.update" ? event.commands : [];
   }
 
+  /** Who owns an agent, or `undefined` when there is none by that id. */
   ownerOfAgent(agentId: string): string | undefined {
     return (this.db.prepare(`SELECT owner_id FROM agents WHERE id = ?`).get(agentId) as { owner_id: string } | undefined)?.owner_id;
   }

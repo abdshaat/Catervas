@@ -78,7 +78,6 @@ function loopForAgent(loop: LoopView): Record<string, unknown> {
   };
 }
 
-/** Serve the jobs connection. `authorise` checks the agent's own secret and gives back the agent's id. */
 /** What agents read of this connector, with loops or without: its instructions and its tools. Kept for the tests of their size. */
 export const JOBS_TEXT = {
   instructions: (loops: boolean) => (loops ? `${INSTRUCTIONS}\n${LOOP_INSTRUCTIONS}` : INSTRUCTIONS),

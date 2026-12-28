@@ -9,8 +9,6 @@ export class AgentQueue {
   constructor(
     /** What the work is, as the log names it when it meets an error, such as "A job run". */
     private readonly name: string,
-    /** Keeps the host awake until the work has ended. */
-    private readonly keepAlive: (work: Promise<unknown>) => void,
   ) {}
 
   /** Do this after the agent's earlier work. Gives what the work gave, or undefined when it failed or was left out. */
@@ -26,7 +24,6 @@ export class AgentQueue {
       }
     });
     this.last.set(agentId, next);
-    this.keepAlive(next);
     void next.then(() => {
       if (this.last.get(agentId) === next) this.last.delete(agentId);
     });

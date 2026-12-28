@@ -18,7 +18,7 @@ import { codemapPaths, mappedPath } from "./map.js";
  *   note current, so the check marks those notes again after its own build.
  *
  * When. A timer inside the daemon, never the model and never a Run code step: such a step is `sh -c` in an agent's
- * project folder and cannot reach the store, and the cloud refuses code steps. Every CHECK_EVERY_MS it reads the tip
+ * project folder and cannot reach the store. Every CHECK_EVERY_MS it reads the tip
  * of each mapped repository's base branch (one small call) and does the rest only when the tip moved. A merge is a new
  * tip, so this also takes a push straight to the base branch.
  *
@@ -104,11 +104,6 @@ export function changedPaths(before: RepoTree, after: RepoTree): string[] {
  * and the folders it left out for lack of room (which have no note, so they give null). A folder that holds another of
  * these folders is divided: its own area holds only the files directly in it. `root` ("") holds only the files at the top.
  */
-export function ownerOf(path: string, areaFolders: readonly string[], leftFolders: readonly string[] = []): string | null {
-  return owners(areaFolders, leftFolders)(path);
-}
-
-/** `ownerOf` for one build, with the divided folders worked out once. */
 export function owners(areaFolders: readonly string[], leftFolders: readonly string[] = []): (path: string) => string | null {
   const all = new Set([...areaFolders, ...leftFolders]);
   const areas = new Set(areaFolders);

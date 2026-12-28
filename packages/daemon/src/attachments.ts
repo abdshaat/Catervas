@@ -43,8 +43,7 @@ export interface SavedAttachment {
 
 /**
  * "Save these files as attachments for this agent." This is the one piece that writes a person's files into an
- * agent's project folder. On a person's own computer it writes the disk, with `FolderAttachments`; on the cloud,
- * where the agent's folder is inside a container, a channel into the container takes its place.
+ * agent's project folder. `FolderAttachments` writes the disk.
  */
 export interface AttachmentDrop {
   save(agentId: string, files: AttachmentFile[]): Promise<SavedAttachment[]>;

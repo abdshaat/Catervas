@@ -138,7 +138,7 @@ describe("the step that gives each design system its row among the artifacts", (
     const items = new WorkspaceItems(store);
     const designs = new DesignSystem(store, null, () => null, items);
     expect(designs.view("grp_old", "dsy_phone").entries.map((each) => each.name)).toEqual(["Carousel"]);
-    expect(designs.findSystem("grp_old", "Brand").id).toBe("dsy_grp_old");
+    expect(designs.view("grp_old", "dsy_grp_old").system.name).toBe("Brand");
     store.close();
   });
 });
@@ -268,7 +268,6 @@ describe("the Deleted list for design systems", () => {
 
     // Every way in refuses it, with words that name the Deleted list.
     expect(() => designs.view("grp_a", brand.id)).toThrow(/is in the Deleted list/);
-    expect(() => designs.findSystem("grp_a", "Brand")).toThrow(/is in the Deleted list/);
     expect(() => designs.forAgent("grp_a", { system: brand.id })).toThrow(/"Brand".*is in the Deleted list/);
     expect(() => designs.forAgent("grp_a", { system: "Brand" })).toThrow(/is in the Deleted list/);
     expect(() => designs.writeForAgent("grp_a", "alice", { system: "Brand", section: "colours", notes: "x" })).toThrow(/is in the Deleted list/);
@@ -350,7 +349,7 @@ describe("the Deleted list for design systems", () => {
     designs.createSystem("grp_a", { name: "brand" }, person);
     items.bringBack(brand.id);
     expect(store.getItem(brand.id)?.name).toBe("Brand 2");
-    expect(designs.findSystem("grp_a", brand.id).name).toBe("Brand 2");
+    expect(designs.view("grp_a", brand.id).system.name).toBe("Brand 2");
   });
 });
 

@@ -63,13 +63,11 @@ export interface ExportView {
 export interface ExportRecord {
   groupId: string;
   settings: ExportSettings;
-  setBy: string | null;
   failures: number;
   lastAttemptAt: number | null;
   lastSuccessAt: number | null;
   lastError: string | null;
   lastFolder: string | null;
-  noticeCard: string | null;
   createdAt: number;
 }
 

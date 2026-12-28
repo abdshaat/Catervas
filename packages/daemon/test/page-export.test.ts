@@ -7,7 +7,7 @@ import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type Daemon, type Gro
 import { workspaceToolGuide } from "../src/briefing.js";
 import { isGiveFileToolName } from "../src/manager.js";
 import { StandInPeople, STAND_IN_HEADER } from "../src/sockets.js";
-import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { Client, tempHome } from "./helpers.js";
 
 /**
@@ -426,8 +426,8 @@ describe("export_page", () => {
   const download = async (fileId: string) => (await fetchFile(`/api/groups/${group.id}/files/${fileId}?download`)).bytes;
 
   it("is offered to every agent in a workspace, named in its guide, and asks nobody", () => {
-    expect(WORKSPACE_TEXT.tools().some((tool) => tool.name === "export_page")).toBe(true);
-    expect(WORKSPACE_TEXT.instructions()).toContain("export_page");
+    expect(workspaceTools().some((tool) => tool.name === "export_page")).toBe(true);
+    expect(workspaceInstructions()).toContain("export_page");
     expect(workspaceToolGuide().join("\n")).toContain("export_page");
     // A harness set to ask is answered yes by Catervas for it, as for give_file.
     expect(isGiveFileToolName("mcp__catervas-workspace__export_page")).toBe(true);

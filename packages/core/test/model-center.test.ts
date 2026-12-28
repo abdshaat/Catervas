@@ -122,8 +122,6 @@ describe("the model chosen in the chat", () => {
     expect(pickModelSource(center, kinds, 9)?.id).toBe("b");
     expect(pickModelSource(center, kinds, 10, { prefer: "a" })?.id).toBe("a");
     expect(pickModelSource(center, kinds, 10, { prefer: "a", skip: new Set(["a"]) })?.id).toBe("b");
-    expect(pickModelSource(center, kinds, 10, { after: "b" })).toBeNull();
-    expect(pickModelSource(center, kinds, 10, { after: "missing" })?.id).toBe("a");
     expect(modelOrderProblem(center, ["a", "a"])).toMatch(/twice/);
     expect(modelOrderProblem(center, center.order)).toMatch(/not in/);
     expect(modelOrderProblem(center, ["b", "a"])).toBeNull();
