@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ChatMark, StoredEvent } from "@catervas/core";
+import { plainWords, type ChatMark, type StoredEvent } from "@catervas/core";
 import { Client, boot, tempHome } from "./helpers.js";
 
 let home: string;
@@ -19,6 +19,19 @@ afterEach(async () => {
 
 const marks = (agentId: string, sessionId: string, query = "") =>
   client.call<{ marks: ChatMark[] }>("GET", `/api/agents/${agentId}/sessions/${sessionId}/marks${query}`).then((read) => read.marks);
+
+describe("the words of a text, for the search", () => {
+  it("leaves out the marks of links, and keeps their words", () => {
+    expect(plainWords("## See [the plan](https://a.example/x) and ![a drawing](files/f_1.png), or [1] (later)")).toBe("See the plan and a drawing, or [1] (later)");
+  });
+
+  it("are read in a moment, whatever an agent wrote", () => {
+    // Each of these took from half a minute to several minutes, and Catervas answered nobody meanwhile.
+    const start = Date.now();
+    for (const piece of ["[", "![", "[a](", "[a]("  + "b".repeat(9), "[[]", "[a]"]) plainWords(piece.repeat(Math.ceil(200_000 / piece.length)));
+    expect(Date.now() - start).toBeLessThan(2_000);
+  });
+});
 
 describe("the messages of a chat, for the message tree", () => {
   it("gives every message of one conversation with its place, writer and first words", async () => {

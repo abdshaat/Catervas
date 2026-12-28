@@ -336,7 +336,9 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // A test's stand-in people are asked first; a call that names none is the owner's, by the secret.
   const severalPeople = options.identity !== undefined;
   const identity = options.identity instanceof StandInPeople ? options.identity.withOwner(owner) : (options.identity ?? owner);
-  const app = Fastify({ logger: false });
+  // A browser gives every program of 127.0.0.1 the same cookies. A page of another one, such as an agent's preview, must
+  // not lock the person out by making them longer than Node.js takes. A browser itself stops before this size.
+  const app = Fastify({ logger: false, http: { maxHeaderSize: 1024 * 1024 } });
   // Each route is described once in this table, apart from Fastify, and served on it below.
   const routes = new RouteTable();
   await app.register(websocket);
