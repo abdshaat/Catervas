@@ -107,10 +107,6 @@ export type DaemonFrame =
 
 export interface RunnerStatus {
   ready: boolean;
-  harnessPid: number | null;
-  lastSeq: number;
-  busySessions: string[];
-  pendingPermissions: string[];
   /** The ways the harness offers to sign in. */
   signInMethods: SignInMethod[];
   /** Whether the harness can pick up a conversation from before it was restarted. */
@@ -132,9 +128,6 @@ export type RunnerFrame =
       t: "hello";
       protocol: number;
       agentId: string;
-      runnerPid: number;
-      harnessPid: number | null;
-      lastSeq: number;
     }
   | ({ t: "event" } & StoredEvent)
   | { t: "res"; id: number; ok: true; result: unknown }

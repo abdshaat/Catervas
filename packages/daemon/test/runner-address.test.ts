@@ -106,8 +106,7 @@ describe("a runner reached over a network port", () => {
     startRunner(address);
     const events: StoredEvent[] = [];
     const client = await connectWhenListening(address, (event) => events.push(event));
-    const status = await client.request("status", {});
-    expect(status).toMatchObject({ ready: true, lastSeq: expect.any(Number) });
+    expect(await client.request("status", {})).toMatchObject({ ready: true });
     const { sessionId } = (await client.request("session.new", {})) as { sessionId: string };
     await client.request("session.prompt", { sessionId, text: "hello over a port" });
     const deadline = Date.now() + 10_000;

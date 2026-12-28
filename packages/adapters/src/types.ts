@@ -326,7 +326,6 @@ export interface HarnessConnection {
   rest(sessionId: string, gently?: boolean): Promise<RestOutcome>;
   /** Answer a pending permission request. Returns false if it is not pending. */
   resolvePermission(id: string, optionId: string | null): boolean;
-  pendingPermissions(): string[];
   /** The ways the harness offers to sign in to the account behind it. */
   signInMethods(): SignInMethod[];
   /** Sign in by one of those ways. Resolves once the harness says it is done. */

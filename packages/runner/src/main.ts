@@ -396,10 +396,6 @@ async function handleRequest(frame: Extract<DaemonFrame, { t: "req" }>): Promise
     case "status": {
       const status: RunnerStatus = {
         ready: (await ready) && !exiting,
-        harnessPid: child.pid ?? null,
-        lastSeq: seq,
-        busySessions: [...busy],
-        pendingPermissions: connection.pendingPermissions(),
         signInMethods: connection.signInMethods(),
         canResume: connection.canResume(),
         canSteer: connection.canSteer(),
@@ -436,9 +432,6 @@ function accept(link: Link): (text: string) => void {
       t: "hello",
       protocol: RUNNER_PROTOCOL_VERSION,
       agentId: launch.agentId,
-      runnerPid: process.pid,
-      harnessPid: child.pid ?? null,
-      lastSeq: seq,
     });
   if (trusted) greet();
   /** What arrives while a large journal goes out, which is dealt with after it, in its order. */
