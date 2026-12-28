@@ -19,7 +19,6 @@ import {
 } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { DiskFileBytes, WorkspaceFiles } from "./files.js";
-import type { Usage } from "./sockets.js";
 import type { GitHub, RepositoryCheck } from "./github.js";
 import { WorkspaceItems } from "./items.js";
 import { LoopBook } from "./loop-book.js";
@@ -115,8 +114,6 @@ export interface WorkspaceManagerOptions {
   agents: WorkspaceAgents;
   jobs?: ManagerOptions["jobs"];
   notices?: ManagerOptions["notices"];
-  /** What happened that costs money. */
-  usage: Usage;
 }
 
 /**
@@ -160,7 +157,7 @@ export class WorkspaceManager {
     const agents = options.agents;
     this.agentsHost = agents;
     this.saveMissingColours();
-    this.files = new WorkspaceFiles(this.store, new DiskFileBytes(daemonPaths(this.catervasHome).files), options.usage);
+    this.files = new WorkspaceFiles(this.store, new DiskFileBytes(daemonPaths(this.catervasHome).files));
     this.items = new WorkspaceItems(this.store);
     // The sidebar lists each workspace's pages and spreadsheets.
     this.items.on("list", () => this.host.emit("groups", this.host.views.groups()));

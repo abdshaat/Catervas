@@ -1,17 +1,13 @@
-import fs from "node:fs";
-import path from "node:path";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { DEFAULT_OWNER } from "@catervas/core";
 
 /**
- * The two sockets: places where another piece can be plugged in, as the tests do.
- * Each has a built-in piece here.
+ * The socket: a place where another piece can be plugged in, as the tests do. It has a built-in piece here.
  *
- * Identity says who is making a call. Usage hears what happened that costs money.
+ * Identity says who is making a call.
  */
 export interface Sockets {
   identity: Identity;
-  usage: Usage;
 }
 
 /** What Identity is shown of a web call: its headers and its cookies, by name, in lower case. */
@@ -31,21 +27,6 @@ export interface Person {
 export interface Identity {
   /** The person making the call, or null when the call shows no one Catervas knows. */
   who(call: Call): Promise<Person | null>;
-}
-
-/** Something that happened that may cost money. */
-export type UsageRecord =
-  /** An agent's reply ended. */
-  | { kind: "reply.end"; agentId: string; groupId: string | null; at: number }
-  /** A picture of this many bytes was kept for a workspace. */
-  | { kind: "file.add"; groupId: string; bytes: number; at: number }
-  /** An agent was started. */
-  | { kind: "agent.start"; agentId: string; groupId: string | null; at: number };
-
-/** What happened that costs money? */
-export interface Usage {
-  /** Hear one record. This must not fail or wait: a piece that saves records elsewhere does so on its own time. */
-  record(record: UsageRecord): void;
 }
 
 /** Whether two secrets are the same, taking as long whatever they hold. */
@@ -123,18 +104,5 @@ export class StandInPeople implements Identity {
       return person ? { id: named, email: person.email, name: person.name } : null;
     }
     return this.behind ? this.behind.who(call) : null;
-  }
-}
-
-/** The built-in Usage: each record is written as one line of the file `usage.log` in Catervas's folder of logs. */
-export class LoggedUsage implements Usage {
-  constructor(private readonly logDir: string) {}
-
-  record(record: UsageRecord): void {
-    try {
-      fs.appendFileSync(path.join(this.logDir, "usage.log"), JSON.stringify(record) + "\n", { mode: 0o600 });
-    } catch {
-      // A record that cannot be written is lost; what happened goes on.
-    }
   }
 }

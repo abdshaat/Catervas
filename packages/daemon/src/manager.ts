@@ -93,7 +93,6 @@ import {
   type ToolKind,
   type UpdateAgentInput,
   type UpdateGroupInput,
-  daemonPaths,
   type ConversationOverview,
   type ActivityPage,
   type WorkspaceActivity,
@@ -172,7 +171,7 @@ import { isThreadToolName } from "./thread-tools.js";
 import { mayAsk, ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
-import { LoggedUsage, sameToken, type Usage } from "./sockets.js";
+import { sameToken } from "./sockets.js";
 
 export { CatervasError };
 export type { AgentView, GroupView, HarnessFileView, HarnessView, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
@@ -420,8 +419,6 @@ export interface ManagerOptions {
   jobs?: { limits?: Partial<JobLimits>; now?: () => number };
   /** The limits on handing Catervas's notices to agents. Tests change them. */
   notices?: { limits?: Partial<NoticeLimits>; now?: () => number };
-  /** What happened that costs money. Left out, it is written to `usage.log` among the logs. */
-  usage?: Usage;
 }
 
 const DETECTION_TTL_MS = 30_000;
@@ -600,7 +597,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly library: Library;
   private readonly vault: Secrets;
   private readonly modelHttp: HttpFetch;
-  private readonly costs: Usage;
   private readonly github: GitHub;
   private readonly cloneUrl: string;
   private readonly credentialHelper: string;
@@ -651,7 +647,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.host = options.host;
     this.library = options.library;
     this.vault = options.vault;
-    this.costs = options.usage ?? new LoggedUsage(daemonPaths(options.catervasHome).logs);
     this.github = options.github;
     this.cloneUrl = options.cloneUrl;
     this.credentialHelper = options.credentialHelper;
@@ -742,7 +737,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       github: this.github,
       jobs: options.jobs,
       notices: options.notices,
-      usage: this.costs,
       host: {
         emit: ((event: "groups" | "notices", value: GroupView[] | string) =>
           event === "groups" ? this.emit("groups", value as GroupView[]) : this.emit("notices", value as string)) as WorkspaceHost["emit"],
@@ -5006,7 +5000,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       let { spec } = record;
       const runtime = this.runtime(spec);
       if (record.state === "running" && this.live.get(id)?.client) return this.get(id);
-      const groupId = spec.group?.groupId ?? null;
       if (spec.ports === null) {
         // An agent made before port ranges existed is given one now.
         spec = { ...spec, ports: await this.allocatePorts(spec.runtime.type) };
@@ -5123,7 +5116,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         }
         this.store.setStoppedBy(id, null);
         this.setState(id, "running");
-        this.costs.record({ kind: "agent.start", agentId: id, groupId, at: Date.now() });
         this.carryOn(id);
         this.jobs.onStarted(id);
         this.notices.onStarted(id);
@@ -7229,8 +7221,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       } else if (stored.event.type === "turn.end") {
         if (stored.event.reason === "done") this.limitResumes.clear(stored.sessionId);
         this.store.clearInterrupted(agentId, { sessionId: stored.sessionId, source: "person" });
-        const groupId = this.store.getAgent(agentId)?.spec.group?.groupId ?? null;
-        this.costs.record({ kind: "reply.end", agentId, groupId, at: stored.ts });
       }
     }
     this.emit("event", agentId, stored);

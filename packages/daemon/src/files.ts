@@ -6,7 +6,6 @@ import { DEFAULT_OWNER, fileKind, withArticle, wrongKindSentence } from "@caterv
 import { CatervasError } from "./errors.js";
 import { newId } from "./names.js";
 import type { ProjectFolder } from "./project-folder.js";
-import type { Usage } from "./sockets.js";
 import type { FileRecord, Store } from "./store.js";
 
 /** The kinds of picture a workspace keeps. */
@@ -178,8 +177,6 @@ export class WorkspaceFiles {
   constructor(
     private readonly store: Store,
     private readonly bytes: FileBytes,
-    /** Whether a workspace may keep another picture, and who hears that it did. Left out, every picture is kept and nobody hears. */
-    private readonly usage?: Usage,
   ) {}
 
   /** Keep a picture. Its kind is read from its bytes. */
@@ -234,9 +231,8 @@ export class WorkspaceFiles {
     const id = newId("file");
     // The bytes are kept before the picture is listed, so a listed picture always has its bytes.
     await this.bytes.write(groupId, id, bytes);
-    let kept: WorkspaceFileSummary;
     try {
-      kept = this.store.insertFile(
+      return this.store.insertFile(
         { id, groupId, name, type, bytes: bytes.length, width, height, addedBy },
         DEFAULT_OWNER,
       ) as WorkspaceFileSummary;
@@ -244,8 +240,6 @@ export class WorkspaceFiles {
       await this.bytes.remove(groupId, id).catch(() => undefined);
       throw error;
     }
-    this.usage?.record({ kind: "file.add", groupId, bytes: bytes.length, at: kept.createdAt });
-    return kept;
   }
 
   /** A workspace's files, pictures and given files alike, oldest first. */
