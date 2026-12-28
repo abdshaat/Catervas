@@ -15,7 +15,8 @@ import { push } from "./route";
 import { momentWords } from "./say";
 import { Leaving } from "./thread";
 import { Search, ThreadRow } from "./rows";
-import { pageText, Text } from "./text";
+import { pageText } from "../markdownLogic";
+import { Text } from "./text";
 
 /** All threads of one agent, newest first, and a box whose first message starts a new one. */
 export function AgentPage({ agent: id }: { agent: string }) {

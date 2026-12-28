@@ -4,6 +4,7 @@ import type { AgentView, GroupView } from "@catervas/daemon";
 import { PageMark } from "./PageMark";
 import { WaitingSymbol } from "./placeSymbols";
 import { forgetPin, newestPin, pinLink, pinnableUrl, shownPins, usePins } from "./pins";
+import { AskedStep } from "./AskedStep";
 import { artifactsOf, guidesOf } from "./workspaceItems";
 import { Panel, PanelEmpty } from "./Dashboard";
 import { isJobQuestion } from "./jobAnswers";
@@ -235,7 +236,7 @@ export function WaitingCard({ members, groupId }: { members: AgentView[]; groupI
             <li key={`${agent.id}-${permission.id}`} className="flex items-start gap-3 px-4 py-3">
               <Seal agent={agent} size={24} />
               <div className="min-w-0 flex-1">
-                <p className="line-clamp-2 text-[13px] [overflow-wrap:anywhere]">
+                <AskedStep permission={isJobQuestion(permission.id) ? { tool: "" } : permission} className="max-h-60">
                   <button className="font-medium underline-offset-2 hover:underline" onClick={() => void store.selectAgent(agent.id)}>
                     {agent.name}
                   </button>{" "}
@@ -246,7 +247,7 @@ export function WaitingCard({ members, groupId }: { members: AgentView[]; groupI
                       wants to <span className="font-mono text-[12px]">{permission.tool}</span>
                     </>
                   )}
-                </p>
+                </AskedStep>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {isJobQuestion(permission.id) ? (
                     <Button dense onClick={() => store.showPage("waiting")}>

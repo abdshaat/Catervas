@@ -51,6 +51,18 @@ describe("a hostile text does not stop Catervas", () => {
     expect(found[0]!.lines).toEqual([{ section: "words", text: "words" }]);
   });
 
+  it("in a line that names a page inside", async () => {
+    const store = new Store(":memory:");
+    store.saveGroup({ id: "grp_a", name: "A", ownerId: "owner", createdAt: 1 } as Parameters<Store["saveGroup"]>[0]);
+    const items = new WorkspaceItems(store);
+    const page = items.createPage("grp_a", "Plan", "Bot");
+    items.createPage("grp_a", "Design", "Bot", "", page.id);
+    await soon(() => items.writePage("grp_a", page.id, `Words.\n\n↳ x${many(" ")}y`, "Bot"));
+    // The lines that read_page gives, today and until 18 December 2026, are no text of the page.
+    items.writePage("grp_a", page.id, "Words.\n\n\t↳  Design \n\n↳ [[Design]]\n\n↳ [[Other]]", "Bot");
+    expect(items.get(page.id).content.markdown).toBe("Words.\n\n↳ Other");
+  });
+
   it("in the first line of a guide", async () => {
     expect(await soon(() => useWhenOf(`Use when: a${many("*")}b`))).toMatch(/^a\*+b$/);
     expect(await soon(() => useWhenOf(`Use when: a${many(" ")}b`))).toMatch(/^a +b$/);
@@ -79,14 +91,16 @@ describe("a hostile text does not stop Catervas", () => {
   });
 
   it("in the settings of a project", async () => {
-    const folder = {
-      read: async (file: string) => {
-        if (file !== "tsconfig.json") throw new CatervasError(404, "not there");
-        return { name: file, bytes: new TextEncoder().encode(many("/* ")) };
-      },
-      names: async () => [],
-    };
-    await soon(() => modulesOf("Card.tsx", "export default () => <b>Card</b>;", folder, () => false, null));
+    for (const settings of [many("/* "), many('"\\'), `${many('"\\\n')}`]) {
+      const folder = {
+        read: async (file: string) => {
+          if (file !== "tsconfig.json") throw new CatervasError(404, "not there");
+          return { name: file, bytes: new TextEncoder().encode(settings) };
+        },
+        names: async () => [],
+      };
+      await soon(() => modulesOf("Card.tsx", "export default () => <b>Card</b>;", folder, () => false, null));
+    }
     expect(await soon(() => tomlProblem(many("a.")))).toContain("line 1");
     expect(tomlProblem('a.b.c = 1\na . b = 2\na. b .c = 3\n"x y" = 4')).toBeNull();
   });

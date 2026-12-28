@@ -41,6 +41,11 @@ describe("answers from Catervas", () => {
     await client.daemon.close();
   });
 
+  it("come also when another program of this computer gave the browser very long cookies", async () => {
+    const cookie = Array.from({ length: 160 }, (_, at) => `c${at}=${"x".repeat(4_000)}`).join("; ");
+    expect((await fetch(`${client.daemon.url}/api/health`, { headers: { cookie } })).status).toBe(200);
+  });
+
   it("carry the protective headers, whether signed in or not", async () => {
     for (const route of ["/api/health", "/api/agents"]) {
       const response = await fetch(client.daemon.url + route);

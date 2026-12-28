@@ -298,7 +298,8 @@ function pageContent(record: ItemRecord, store: Store): PageContent {
 }
 
 /** A line read_page gives under a page's text for each page inside it, such as "↳ Design", and the line read back. */
-const INNER_LINE = /^[ \t]*↳[ \t]*(?:\[\[([^\]\n]+)\]\]|(.+?))[ \t]*$/;
+const INNER_LINE = /^[ \t]*↳(.+)$/;
+const OLD_INNER_NAME = /^\[\[([^\]\n]+)\]\]$/;
 
 /**
  * Markdown an agent wrote without the lines that name a page inside this one, such as "↳ Design", which read_page
@@ -320,8 +321,9 @@ function withoutInnerLines(markdown: string, inside: { id: string; name: string 
         return true;
       }
       if (fence !== null) return true;
-      const found = INNER_LINE.exec(line);
-      return !(found && names.has((found[1] ?? found[2] ?? "").trim()));
+      // The spaces go first, because a pattern that looks for their end reads a long row of them again for each one.
+      const name = INNER_LINE.exec(line)?.[1]?.trim();
+      return name === undefined || !names.has((OLD_INNER_NAME.exec(name)?.[1] ?? name).trim());
     })
     .join("\n");
 }

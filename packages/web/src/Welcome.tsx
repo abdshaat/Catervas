@@ -320,6 +320,7 @@ export function Welcome({
               <label className="inline-flex h-8 cursor-pointer items-center rounded-md px-3 text-[13px] font-medium text-ink-2 hover:bg-hover hover:text-ink focus-within:outline-2 focus-within:outline-focus">
                 Start from a saved file
                 <input
+                  aria-describedby="saved-file-trust"
                   type="file"
                   accept=".json,application/json"
                   className="sr-only"
@@ -329,6 +330,9 @@ export function Welcome({
                   }}
                 />
               </label>
+              <span id="saved-file-trust" className="text-[12px] text-ink-3">
+                Only open a file you trust: it can make the agent run programs.
+              </span>
               <Button
                 variant="quiet"
                 iconOnly

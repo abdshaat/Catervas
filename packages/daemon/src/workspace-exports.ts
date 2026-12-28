@@ -3,7 +3,7 @@ import { z } from "zod";
 import { CatervasError } from "./errors.js";
 import { S3Bucket, type S3Place } from "./s3.js";
 import type { Store } from "./store.js";
-import type { Secrets } from "./vault.js";
+import type { Secrets, Vault } from "./vault.js";
 import { buildExport, CLIENT_EXPORT_TEXT_LIMIT, clientExport, fileSafe, lockExport, lockFor, type ExportLock, type ExportSource } from "./workspace-export.js";
 
 /*
@@ -72,7 +72,13 @@ export interface ExportRecord {
 }
 
 const HOUR_MS = 60 * 60_000;
-const secretName = (groupId: string) => `export:${groupId}:secret`;
+const SECRETS = "export:";
+const secretName = (groupId: string) => `${SECRETS}${groupId}:secret`;
+
+/** Forget the storage keys of workspaces that are gone. Until 27 December 2026 a deleted workspace left its key here. */
+export function forgetLeftExportKeys(vault: Pick<Vault, "names" | "removePrefix">, exists: (groupId: string) => boolean): void {
+  for (const name of vault.names(SECRETS)) if (!exists(name.split(":")[1]!)) vault.removePrefix(name);
+}
 
 /** The id of the notice of an export that failed three times in a row. */
 export const EXPORT_NOTICE = "export-failed";

@@ -7,6 +7,8 @@ import { PHONE_CAN } from "./phone-reading.js";
 import { RelayLink } from "./relay-link.js";
 import { BrowserBook, type PairedPhone } from "./phone-book.js";
 
+const REVIEW_AGAIN_MS = 2_000;
+
 /** What Settings shows of the browsers that reach this computer. */
 export interface BrowsersView {
   /** Whether a browser can reach this computer through the account at all. */
@@ -30,6 +32,8 @@ export class DashboardHost {
   private closed = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private check: ReturnType<typeof setInterval> | undefined;
+  private reviewLater: ReturnType<typeof setTimeout> | undefined;
+  private reviewedAt = 0;
   constructor(
     private readonly options: PhonesOptions,
     private readonly calls: Pick<SessionHost, "answer" | "answerOnce" | "live"> & {
@@ -55,9 +59,7 @@ export class DashboardHost {
         refused: () => {
           void account.refresh();
         },
-        removed: () => {
-          void this.review();
-        },
+        removed: () => this.reviewSoon(),
         changed: () => {},
         session: (kind, out, end) => this.session(kind, out, end),
       },
@@ -146,7 +148,17 @@ export class DashboardHost {
     this.link.want(true);
     this.check = setInterval(() => void this.review(), 10000).unref();
   }
+  /** The relay is never trusted, so its word asks the account service at most once in two seconds. */
+  private reviewSoon(): void {
+    if (this.reviewLater || this.closed) return;
+    const wait = Math.max(0, this.reviewedAt + REVIEW_AGAIN_MS - Date.now());
+    this.reviewLater = setTimeout(() => {
+      this.reviewLater = undefined;
+      if (!this.closed) void this.review();
+    }, wait).unref();
+  }
   private async review() {
+    this.reviewedAt = Date.now();
     const active = this.link.connected();
     if (!active.length) return;
     const devices = await this.options.account.dashboardDevices().catch(() => null);
@@ -229,6 +241,8 @@ export class DashboardHost {
   private reset() {
     clearInterval(this.check);
     clearTimeout(this.timer);
+    clearTimeout(this.reviewLater);
+    this.reviewLater = undefined;
     this.link.want(false);
     this.relay = null;
   }

@@ -31,7 +31,7 @@ A message in the workspace's channel that does not tag the bot goes to no agent.
 
 Only chats that you start in Discord show in Discord. A conversation that you start in the dashboard stays in the dashboard. If you write in the dashboard in a chat that you started in Discord, the bot shows your message in the chat's thread.
 
-When an agent asks for your approval, the question shows with buttons in the thread of its chat. A question from a conversation that has no thread shows in the workspace's channel.
+When an agent asks for your approval, the question shows with buttons in the thread of its chat. A question from a conversation that has no thread shows in the workspace's channel. Before a long question, the bot posts the whole step in messages of its own, so that you can read all of what you allow.
 
 To open threads, the bot needs the permissions **Create Public Threads** and **Send Messages in Threads**. A bot that you invite with Catervas's link has them. A bot that you invited before December 2026 possibly does not. In that case, the bot says that it could not open a thread. To fix this problem, invite the bot again with the link on the **Discord** page, or give it the two permissions in your server's settings.
 

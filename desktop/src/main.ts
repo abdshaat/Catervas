@@ -345,6 +345,8 @@ async function main(): Promise<void> {
 
   /** The dashboard shows only itself. Everything else opens in the person's own browser. */
   function keepInside(contents: WebContents, window: BrowserWindow): void {
+    // The door carries no direct call of a page to another computer, so the window makes none (socks.ts).
+    contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
     contents.setWindowOpenHandler(({ url }) => {
       // The dashboard says that a sign-in in the browser is done.
       if (url === FRONT) {

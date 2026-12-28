@@ -1,3 +1,4 @@
+import { AskedFields } from "./AskedStep";
 import { AutomaticNotice } from "./AutomaticMessages";
 import { mailHistoryLine } from "./mailHistory";
 import { conversationNote } from "./agentWords";
@@ -944,7 +945,8 @@ function Permission({
     );
   }
   // In a shared workspace the request names the person it is put to first; anyone may still answer it.
-  const askFirst = shared ? agent.pendingPermissions.find((each) => each.id === item.id)?.askFirst : undefined;
+  const waiting = agent.pendingPermissions.find((each) => each.id === item.id);
+  const askFirst = shared ? waiting?.askFirst : undefined;
   return (
     <div role="group" aria-label={`Question from ${agent.name}`} data-question={item.id} className="notice pop-in px-3.5 py-3">
       {askFirst && agent.group && (
@@ -965,8 +967,9 @@ function Permission({
             <span className="font-medium">{agent.name}</span> is asking to{" "}
           </>
         )}
-        <span className="font-mono text-[12px] [overflow-wrap:anywhere]">{item.tool}</span>
+        <span className="font-mono text-[12px] whitespace-pre-wrap [overflow-wrap:anywhere]">{item.tool}</span>
       </p>
+      {waiting && !item.changes && !item.detail && <AskedFields permission={waiting} />}
       {item.detail && (
         <div className="mt-2 max-h-80 overflow-auto rounded-md bg-sunken px-3 py-2 text-[13px]">
           <Markdown text={item.detail} />

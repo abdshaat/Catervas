@@ -133,3 +133,14 @@ it("lists the records of an agent: threads, their sub-agents at any depth and th
   ]);
   expect(await recordFiles(home, "another")).toEqual([]);
 });
+
+it("gives others a turn while it looks at very many records", async () => {
+  for (let at = 0; at < 1_000; at += 1) write(`.claude/projects/-work/${THREAD}/subagents/agent-${at}.jsonl`, "");
+  let turns = 0;
+  let going = true;
+  const others = () => void (going && ((turns += 1), setImmediate(others)));
+  others();
+  expect(await recordFiles(home)).toHaveLength(1_000);
+  going = false;
+  expect(turns).toBeGreaterThan(4);
+});
