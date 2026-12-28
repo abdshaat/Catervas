@@ -35,6 +35,8 @@ describe("the words of a text, for the search", () => {
   it("are read too when a link has a very long address", () => {
     // Read sign by sign, such an address took more room than a program has for it.
     expect(plainWords(`see [it](${"A".repeat(10_000_000)}) now`)).toBe("see it now");
+    // Nor of one of only brackets, which stays as it is.
+    expect(() => plainWords(`[it](${"]".repeat(8_000_000)})`)).not.toThrow();
   });
 });
 

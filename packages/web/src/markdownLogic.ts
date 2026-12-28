@@ -138,9 +138,10 @@ export function parseInline(source: string, files?: FindFile): Inline[] {
 /**
  * A page's text for a reader away from the computer: the phone app and the dashboard in a browser. Its pictures stay on
  * the computer, so their captions stand in their place. A picture ends before the next one, so that each letter is read once.
+ * The marks inside an address have a limit, because each one costs memory.
  */
 export const pageText = (markdown: string): string =>
-  pageMarkdown(markdown.replace(/!\[([^[\]]*)\]\([^)!]*(?:!(?!\[)[^)!]*)*\)/g, (_, caption: string) => `*Picture${caption.trim() ? `: ${caption.trim()}` : ""}*`));
+  pageMarkdown(markdown.replace(/!\[([^[\]]*)\]\([^)!]*(?:!(?!\[)[^)!]*){0,10000}\)/g, (_, caption: string) => `*Picture${caption.trim() ? `: ${caption.trim()}` : ""}*`));
 
 /** The pieces with each stand-in of pageMarkdown put back as its character. */
 function withCharacters(nodes: Inline[]): Inline[] {
