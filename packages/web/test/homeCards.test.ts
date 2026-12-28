@@ -4,16 +4,12 @@ import { hasNewPin, hiddenCardsFrom, homeCardsFor } from "../src/HomeCards";
 import { recentActivity } from "../src/overview";
 
 describe("the cards on a workspace's Home", () => {
-  it("shows every card, in the owner's order, where everything is offered", () => {
-    expect(homeCardsFor({ agents: true, jobs: true, shelf: true }, true)).toEqual(["waiting", "brief", "recent", "pages", "jobs", "agents", "access", "pinned"]);
+  it("shows every card, in the owner's order", () => {
+    expect(homeCardsFor(true)).toEqual(["waiting", "brief", "recent", "pages", "jobs", "agents", "access", "pinned"]);
   });
 
-  it("leaves out what this Catervas does not offer", () => {
-    // Recent also lists pages, so a host without agents keeps it where the workspace has pages.
-    expect(homeCardsFor({ agents: false, jobs: false, shelf: false }, true)).toEqual(["brief", "recent", "pages", "agents", "pinned"]);
-    expect(homeCardsFor({ agents: false, jobs: false, shelf: false }, false)).not.toContain("recent");
-    expect(homeCardsFor({ agents: true, jobs: true, shelf: true }, false)).not.toContain("pages");
-    expect(homeCardsFor({ agents: true, jobs: true, shelf: true }, false)).not.toContain("pinned");
+  it("leaves out Artifacts and Pinned where the workspace's items cannot be read", () => {
+    expect(homeCardsFor(false)).toEqual(["waiting", "brief", "recent", "jobs", "agents", "access"]);
   });
 
   it("keeps only Waiting on you and Recent on Home at first", () => {
@@ -26,12 +22,6 @@ describe("the cards on a workspace's Home", () => {
     expect(hiddenCardsFrom(null, '["waiting","gone","jobs"]')).toEqual(["brief", "waiting", "jobs"]);
     expect(hiddenCardsFrom("[]", '["jobs"]')).toEqual([]);
     expect(hiddenCardsFrom(null, "invalid")).toEqual(hiddenCardsFrom(null));
-  });
-
-  it("offers Brief only where there is a source of changes", () => {
-    const offers = { agents: false, jobs: false, shelf: false };
-    expect(homeCardsFor(offers, false)).not.toContain("brief");
-    expect(homeCardsFor({ ...offers, agents: true }, false)).toContain("brief");
   });
 
   it("keeps what the person chose with Customise, and forgets cards that no longer exist", () => {

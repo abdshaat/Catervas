@@ -20,13 +20,13 @@ export const AGENT_TAB_LABELS: Record<AgentTab, string> = {
 /**
  * The tabs an agent's page shows. Only an agent in no workspace has a Jobs
  * tab: a workspace's jobs are on the workspace's own Schedule tab. Loops sit beside
- * Skills, where a host offers them (idea 7 on the page "Product Ideas"). Claude Connectors is for an agent whose
+ * Skills (idea 7 on the page "Product Ideas"). Claude Connectors is for an agent whose
  * program can use the person's own Claude account, and ChatGPT Connectors for one that can use their ChatGPT
  * account (owner, 22 December 2026).
  */
-export function agentTabsFor(agent: { group: unknown; claudeConnectors?: boolean | undefined; chatgptConnectors?: boolean | undefined }, offers: { loops?: boolean } = {}): AgentTab[] {
+export function agentTabsFor(agent: { group: unknown; claudeConnectors?: boolean | undefined; chatgptConnectors?: boolean | undefined }): AgentTab[] {
   // Customize sits beside Terminal: everything about the agent, from its instruction files to its permissions.
-  const tabs: AgentTab[] = ["chat", ...(agent.claudeConnectors ? (["claude-connectors"] as const) : []), ...(agent.chatgptConnectors ? (["chatgpt-connectors"] as const) : []), "skills", ...(offers.loops ? (["loops"] as const) : []), "terminal", "customize"];
+  const tabs: AgentTab[] = ["chat", ...(agent.claudeConnectors ? (["claude-connectors"] as const) : []), ...(agent.chatgptConnectors ? (["chatgpt-connectors"] as const) : []), "skills", "loops", "terminal", "customize"];
   return agent.group ? tabs : [...tabs, "jobs"];
 }
 

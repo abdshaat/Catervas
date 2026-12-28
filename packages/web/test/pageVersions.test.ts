@@ -19,7 +19,6 @@ const page = (id: string, parentId: string | null = null, changed = false): Work
   id,
   kind: "page",
   name: id,
-  folderId: null,
   parentId,
   emoji: null,
   position: 0,
@@ -133,6 +132,7 @@ describe("the words of deleting", () => {
   it("finds deleted pages by every word of their name or of the page they were inside", () => {
     const row = (name: string, inside: string | null) => ({
       id: name,
+      kind: "page" as const,
       name,
       emoji: null,
       rootId: name,

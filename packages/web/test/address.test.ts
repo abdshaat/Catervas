@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { GroupView } from "@catervas/daemon";
-import { EVERYTHING_OFFERED } from "@catervas/core";
 import { addressOf, addsStep, placeAt, showAddress, type AddressBar } from "../src/address";
 import { placeToOpen, questionShown, shownPlace, type Place, type Whereabouts } from "../src/place";
 
@@ -128,7 +127,7 @@ describe("what the dashboard shows is the place in the address", () => {
   });
 
   const group = { id: "grp_1", name: "Research", items: [{ id: "page_1", kind: "page" }] } as unknown as GroupView;
-  const known = { agents: [{ id: "ag_1", group: { id: "grp_1", name: "Research" } }, { id: "ag_2", group: null }], groups: [group], offers: EVERYTHING_OFFERED };
+  const known = { agents: [{ id: "ag_1", group: { id: "grp_1", name: "Research" } }, { id: "ag_2", group: null }], groups: [group] };
 
   it("opens an agent on the tab its address names, and on its chat where the agent has no such tab", () => {
     expect(placeToOpen(placeAt("/agents/ag_1/skills"), known as never)).toEqual({ page: "agents", selectedAgentId: "ag_1", agentTab: "skills" });
@@ -145,12 +144,6 @@ describe("what the dashboard shows is the place in the address", () => {
     expect(placeToOpen(placeAt("/workspaces/grp_1/calendar"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
     // The Email tab left on 13 December 2026, and email left Catervas on 16 December 2026.
     expect(placeToOpen(placeAt("/workspaces/grp_1/email"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
-  });
-
-  it("opens the overview from an old address to the Files tab or the Whiteboards tab", () => {
-    // Spreadsheets, whiteboards and folders left Catervas in December 2026.
-    expect(placeToOpen(placeAt("/workspaces/grp_1/files"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
-    expect(placeToOpen(placeAt("/workspaces/grp_1/whiteboards"), known as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 
   it("opens a section and an item of a design system, and the overview where the address names no section it has", () => {
@@ -180,11 +173,6 @@ describe("what the dashboard shows is the place in the address", () => {
     expect(open("/workspaces/grp_1/items/dsy_1")).toEqual(system);
     // A page keeps opening the page screen.
     expect(open("/workspaces/grp_1/items/page_1")).toEqual({ page: "item", selectedGroupId: "grp_1", selectedItem: { groupId: "grp_1", itemId: "page_1" } });
-    // Where design systems are not offered, the library's address opens the Artifacts place on every kind, and a
-    // design system's address the overview.
-    const noSystems = { ...withSystem, offers: { ...withSystem.offers, designSystem: false } };
-    expect(placeToOpen(placeAt("/workspaces/grp_1/design-system"), noSystems as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "artifacts" });
-    expect(placeToOpen(placeAt("/workspaces/grp_1/design-system/dsy_1"), noSystems as never)).toEqual({ page: "groups", selectedGroupId: "grp_1", workspaceTab: "overview" });
   });
 
   it("shows the Artifacts place's own address, never the old library's, once the state rests there", () => {

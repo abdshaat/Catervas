@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   addStep,
-  emptyDraft,
   dayChoice,
   jobLine,
   draftOf,
   duplicateStep,
   moveStep,
   placesFor,
-  placeWords,
   previewOf,
   routeSummary,
   problemsOf,
@@ -18,6 +16,7 @@ import {
   setExit,
   stepsToSave,
   targetOf,
+  valueOf,
   wakeToSave,
   type DraftSource,
 } from "../src/jobEdit";
@@ -34,6 +33,12 @@ const source: DraftSource = {
     { key: "fix", kind: "task", title: "Fix", instructions: "Fix it.", next: "find", repeat: ["next"] },
     { key: "s_end", kind: "end" },
   ],
+};
+
+/** The words that the step's drop-down shows for the place chosen for an answer. */
+const chosenPlace = (draft: ReturnType<typeof draftOf>, key: string, exit: Parameters<typeof placesFor>[2]) => {
+  const chosen = valueOf(draft.steps.find((step) => step.key === key)!.exits[exit]);
+  return placesFor(draft, key, exit).find((place) => place.value === chosen)?.label;
 };
 
 describe("a job as a list of steps", () => {
@@ -64,7 +69,7 @@ describe("a job as a list of steps", () => {
       "Go back to step 1 and repeat",
       "Go back to step 2 and repeat",
     ]);
-    expect(placeWords(draft, "fix", "next")).toBe("Go back to step 1 and repeat");
+    expect(chosenPlace(draft, "fix", "next")).toBe("Go back to step 1 and repeat");
   });
 
   it("keeps answers pointing at the same step when steps move, and a task's next step follows the order", () => {
@@ -72,11 +77,11 @@ describe("a job as a list of steps", () => {
     draft = setExit(draft, "any", "no", targetOf("go:find"));
     draft = moveStep(draft, 0, 2);
     expect(draft.steps.map((step) => step.key)).toEqual(["any", "fix", "find"]);
-    expect(placeWords(draft, "any", "no")).toBe("Go to step 3: Find");
-    expect(placeWords(draft, "any", "yes")).toBe("Go on to step 2 (the next step)");
+    expect(chosenPlace(draft, "any", "no")).toBe("Go to step 3: Find");
+    expect(chosenPlace(draft, "any", "yes")).toBe("Go on to step 2 (the next step)");
     // Moving "Fix" above the check: yes still leads to "Fix", now step 1, and the task "Fix" goes on to whatever follows it.
     draft = moveStep(draft, 1, 0);
-    expect(placeWords(draft, "any", "yes")).toBe("Go to step 1: Fix");
+    expect(chosenPlace(draft, "any", "yes")).toBe("Go to step 1: Fix");
   });
 
   it("says a problem on the step it concerns", () => {

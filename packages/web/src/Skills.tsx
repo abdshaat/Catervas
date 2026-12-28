@@ -8,7 +8,7 @@ import { pageOf } from "./paging";
 import type { Holder } from "./Settings";
 import { skillLibrary, type LibrarySkill } from "./skillLibrary";
 import { SkillCard } from "./SkillCard";
-import { store, useCatervas, type SkillSource } from "./store";
+import { store, type SkillSource } from "./store";
 import { Button, ConfirmButton, Pager, Switch } from "./ui";
 
 /**
@@ -366,9 +366,7 @@ function HeldSkill({
 
 /** Puts the agent's own skill in Catervas Skills, or its newer one in place of its older. */
 function ShareButton({ agent, home, onChanged, onShared, dense }: { agent: AgentView; home: HomeSkill; onChanged: () => Promise<void>; onShared?: () => void; dense?: boolean }) {
-  const { offers } = useCatervas();
   const [busy, setBusy] = useState(false);
-  if (!offers.shelf) return null;
   const share = async () => {
     setBusy(true);
     try {

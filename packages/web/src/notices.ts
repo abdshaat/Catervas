@@ -304,7 +304,7 @@ function start(open: RefObject<OpenThread>): () => void {
     const state = store.snapshot();
     if (state.phase !== "ready") return;
     for (const each of asks.fresh(state.agents)) ask(each);
-    if (state.offers.agents) for (const group of state.groups) if (!peeked.has(group.id)) void peek(group.id);
+    for (const group of state.groups) if (!peeked.has(group.id)) void peek(group.id);
     look();
   }
 

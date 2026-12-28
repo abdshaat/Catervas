@@ -264,7 +264,7 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
   }
   if (userText.trim() !== "") task = readAttachmentNote(userText).body.split("\n")[0]!.trim().slice(0, 120) || null;
   const start = reply[0]?.ts ?? 0;
-  const tools = new Map<string, { name: string; kind: string; status: string; at: number; order: number; changes?: FileChange[] }>();
+  const tools = new Map<string, { name: string; kind: string; status: string; at: number; changes?: FileChange[] }>();
   let busy = false;
   let cost = 0;
   for (const { event, ts } of reply) {
@@ -272,7 +272,7 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
     else if (event.type === "turn.end") busy = false;
     else if (event.type === "usage" && event.costUsd !== undefined) cost += event.costUsd;
     // A subagent's own steps are in its thread beside the chat; its Agent call is the main agent's step.
-    else if (event.type === "tool.call" && event.parent === undefined) tools.set(event.id, { name: event.name, kind: event.kind, status: "running", at: ts, order: tools.size });
+    else if (event.type === "tool.call" && event.parent === undefined) tools.set(event.id, { name: event.name, kind: event.kind, status: "running", at: ts });
     else if (event.type === "tool.update") {
       const tool = tools.get(event.id);
       if (!tool) continue;

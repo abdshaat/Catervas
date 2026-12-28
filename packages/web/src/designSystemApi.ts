@@ -247,8 +247,8 @@ export function barOf(value: string): { width: string; cut: boolean } {
 }
 
 /** How much a preview is shrunk: to the room it has, and to a height where one is given, but never made larger. */
-export function previewScale({ width, height, room, maxHeight, full = false }: { width: number; height: number; room: number | null; maxHeight?: number; full?: boolean }): number {
-  if (full || !room) return 1;
+export function previewScale({ width, height, room, maxHeight }: { width: number; height: number; room: number | null; maxHeight?: number }): number {
+  if (!room) return 1;
   return Math.min(1, room / width, maxHeight ? maxHeight / height : 1);
 }
 

@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { EVERYTHING_OFFERED } from "@catervas/core";
-import { sidebarPlaces } from "../src/Sidebar";
 import type { WorkspaceItemSummary } from "@catervas/daemon";
 import { artifactsDashboard, changedByWords, RECENT_COUNT } from "../src/pagesDashboardLogic";
-import { placeOf } from "../src/space";
 
 const page = (id: string, name: string, updatedAt: number, more: Partial<WorkspaceItemSummary> = {}): WorkspaceItemSummary =>
   ({ id, kind: "page", name, path: name, createdAt: 0, updatedAt, updatedBy: null, ...more }) as WorkspaceItemSummary;
@@ -43,12 +40,6 @@ describe("the pages of the Artifacts place", () => {
   it("says You for the person's own change and names an agent no longer listed plainly", () => {
     expect(changedByWords(page("x", "X", 1, { updatedByPerson: { id: "me", name: "Me" } }), agents, "me")).toBe("You");
     expect(changedByWords(page("x", "X", 1, { updatedBy: "ag_gone" }), agents, "me")).toBe("An agent");
-  });
-
-  it("belongs to the Artifacts place in the sidebar, as the old Pages place and All files tab did", () => {
-    expect(placeOf({ page: "groups", workspaceTab: "artifacts" })).toBe("artifacts");
-    expect(placeOf({ page: "groups", workspaceTab: "pages" })).toBe("artifacts");
-    expect(placeOf({ page: "groups", workspaceTab: "items" })).toBe("artifacts");
   });
 });
 
@@ -111,10 +102,6 @@ describe("the Artifacts place", () => {
 
 describe("the workspace's sidebar", () => {
   const sidebar = readFileSync(new URL("../src/Sidebar.tsx", import.meta.url), "utf8");
-
-  it("lists Home, Waiting on you, Settled, Artifacts and Schedule in order", () => {
-    expect(sidebarPlaces(EVERYTHING_OFFERED, true, true)).toEqual(["home", "waiting", "settled", "artifacts", "jobs"]);
-  });
 
   it("keeps Artifacts lit while a page, a design system or the Deleted list is open", () => {
     expect(sidebar).toMatch(/const inArtifacts =\s*onTab\("artifacts"\) \|\|\s*onTab\("design-system"\)/);

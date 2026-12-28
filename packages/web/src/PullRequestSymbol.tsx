@@ -25,9 +25,9 @@ export const PULL_REQUEST_TONE: Record<LinkedPullRequestState, string> = {
 };
 
 /** GitHub's symbol for a pull request in this state, in its colour. The colour sits on the symbol, so a link's hover colour leaves it. */
-export function PullRequestSymbol({ state, size = 14, className = "" }: { state: LinkedPullRequestState; size?: number; className?: string }) {
+export function PullRequestSymbol({ state, size = 14 }: { state: LinkedPullRequestState; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden className={`shrink-0 ${PULL_REQUEST_TONE[state]} ${className}`}>
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden className={`shrink-0 ${PULL_REQUEST_TONE[state]}`}>
       <path d={OCTICON[state]} />
     </svg>
   );

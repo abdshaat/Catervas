@@ -46,16 +46,15 @@ export function jobsHowTheyRun(timeZone?: string): string {
 }
 
 /** What only an Owner of a workspace may do, said the same way wherever a Member meets it. */
-export const OWNER_ONLY = {
+const OWNER_ONLY = {
   goal: "Only an Owner of this workspace can change the goal.",
-  board: "Only an Owner of this workspace can change the board's settings.",
 };
 
 /**
  * What a Member is told in place of a control that only an Owner of the workspace may use, or null for anyone
- * else. Catervas refuses a Member's change to the goal or to the board's settings, and the controls used to open
- * and then do nothing, without a word.
+ * else. Catervas refuses a Member's change to the goal, and the controls used to open and then do nothing, without a
+ * word.
  */
-export function ownerOnly(part: "goal" | "board", role: "owner" | "member" | null | undefined): string | null {
+export function ownerOnly(part: keyof typeof OWNER_ONLY, role: "owner" | "member" | null | undefined): string | null {
   return role === "member" ? OWNER_ONLY[part] : null;
 }

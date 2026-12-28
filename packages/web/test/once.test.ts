@@ -13,11 +13,9 @@ describe("running an action once at a time", () => {
     const first = once.run("duplicate:a", action);
     const second = once.run("duplicate:a", action);
     expect(started).toBe(1);
-    expect(once.has("duplicate:a")).toBe(true);
     finish("copy");
     expect(await first).toBe("copy");
     expect(await second).toBe("copy");
-    expect(once.has("duplicate:a")).toBe(false);
   });
 
   it("starts it again once the first has finished, and keeps other actions apart", async () => {
@@ -32,7 +30,6 @@ describe("running an action once at a time", () => {
   it("is free again after an action that failed", async () => {
     const once = new Once();
     await expect(once.run("delete:a", async () => Promise.reject(new Error("no")))).rejects.toThrow("no");
-    expect(once.has("delete:a")).toBe(false);
     expect(await once.run("delete:a", async () => "gone")).toBe("gone");
   });
 });

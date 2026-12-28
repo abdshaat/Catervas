@@ -12,9 +12,8 @@ import { call, type DesignLibraryView, type DesignSystemSummary } from "./design
  * An agent may be filling a design system while the person watches: ask every three seconds whether anything in the
  * library changed since `stamp`, and `load` it again only when it did. A hidden tab asks every fifteen.
  */
-export function useReadAgainOnChange(library: string, stamp: RefObject<number | null>, load: () => Promise<void>, wanted = true): void {
+export function useReadAgainOnChange(library: string, stamp: RefObject<number | null>, load: () => Promise<void>): void {
   useEffect(() => {
-    if (!wanted) return;
     let timer: ReturnType<typeof setTimeout>;
     const look = async () => {
       try {
@@ -27,11 +26,11 @@ export function useReadAgainOnChange(library: string, stamp: RefObject<number | 
     };
     timer = setTimeout(() => void look(), 3_000);
     return () => clearTimeout(timer);
-  }, [library, stamp, load, wanted]);
+  }, [library, stamp, load]);
 }
 
 /** The design systems of a workspace as Catervas lists them, kept up to date, or null until they are read. */
-export function useDesignLibrary(groupId: string, wanted = true): DesignLibraryView | null {
+export function useDesignLibrary(groupId: string): DesignLibraryView | null {
   const library = `/api/groups/${encodeURIComponent(groupId)}/design-systems`;
   const [view, setView] = useState<DesignLibraryView | null>(null);
   const stamp = useRef<number | null>(null);
@@ -47,10 +46,10 @@ export function useDesignLibrary(groupId: string, wanted = true): DesignLibraryV
   }, [library]);
 
   useEffect(() => {
-    if (wanted) void load();
-  }, [load, wanted]);
+    void load();
+  }, [load]);
 
-  useReadAgainOnChange(library, stamp, load, wanted);
+  useReadAgainOnChange(library, stamp, load);
 
   return view;
 }

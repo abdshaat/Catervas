@@ -3,7 +3,6 @@ import { SkillsSymbol } from "./placeSymbols";
 import {
   Clock,
   Info,
-  MessageSquare,
   TriangleAlert,
 } from "lucide-react";
 import { openQuestion } from "./needsYou";
@@ -53,8 +52,6 @@ export function Panel({
   action,
   footer,
   children,
-  className = "",
-  labelledBy,
 }: {
   title: string;
   icon?: ReactNode;
@@ -62,12 +59,10 @@ export function Panel({
   action?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
-  className?: string;
-  labelledBy?: string;
 }) {
-  const id = labelledBy ?? `panel-${title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
+  const id = `panel-${title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
   return (
-    <section aria-labelledby={id} className={`panel flex min-w-0 flex-col overflow-hidden ${className}`}>
+    <section aria-labelledby={id} className="panel flex min-w-0 flex-col overflow-hidden">
       <header className="flex min-h-11 items-center gap-2 border-b border-line px-4 py-2">
         {icon && <span className="text-ink-3">{icon}</span>}
         <h2 id={id} className="text-[13px] font-semibold">
@@ -158,7 +153,7 @@ export function JobsHowTheyRun({ timeZone }: { timeZone?: string }) {
 }
 
 /** The newest conversations, each with its agent and how long ago it began. */
-export function RecentList({ items, showAgent = true }: { items: RecentConversation[]; showAgent?: boolean }) {
+export function RecentList({ items }: { items: RecentConversation[] }) {
   return (
     <ul>
       {items.map(({ agent, session }) => (
@@ -170,18 +165,11 @@ export function RecentList({ items, showAgent = true }: { items: RecentConversat
             }}
             className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-hover"
           >
-            {showAgent ? (
-              <Seal agent={agent} size={24} />
-            ) : (
-              <span className="inline-flex size-6 shrink-0 items-center justify-center text-ink-3">
-                <MessageSquare size={14} aria-hidden />
-              </span>
-            )}
+            <Seal agent={agent} size={24} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px]">{session.title?.trim() || "Untitled conversation"}</span>
               <span className="block truncate text-[12px] text-ink-3">
-                {showAgent ? `${agent.name} · ` : ""}
-                {ago(session.createdAt)}
+                {agent.name} · {ago(session.createdAt)}
               </span>
             </span>
           </button>

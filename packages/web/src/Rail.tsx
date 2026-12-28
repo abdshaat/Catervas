@@ -1,18 +1,17 @@
 import { Chooser } from "./Chooser";
 import type { WorkspaceColour } from "@catervas/core";
-import { ArrowDown, ArrowUp, ArrowUpRight, FileText, MoreHorizontal, Pencil, Plus, Settings as SettingsIcon, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, MoreHorizontal, Pencil, Plus, Settings as SettingsIcon, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { GroupView, HarnessView } from "@catervas/daemon";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator, useDismiss } from "./Menu";
 import { store, useCatervas } from "./store";
 import { addAgentRefusal } from "./people";
 import { WorkspaceDeleteQuestion } from "./WorkspaceDelete";
-import { Button, Cato, FIELD } from "./ui";
+import { Button } from "./ui";
 import { HarnessLogo, InstallPrograms } from "./InstallPrograms";
 import { ImportQuestion, WhereQuestion, type Where } from "./Welcome";
 import { workspacePrograms } from "./workspaceProgramLogic";
 import { NameForm as RenameForm } from "./ItemMenu";
-import { itemsOf, MAKE_PLACEHOLDER, type Makeable } from "./workspaceItems";
 
 /*
  * What the old side list beside the dark rail shared with the rest of the dashboard: a workspace's mark, the menu of
@@ -76,23 +75,17 @@ export function WorkspaceMark({
 }
 
 /**
- * The "⋯" on a workspace's row, also opened by right-clicking the row: open
- * it, rename it, or delete it once it is empty.
+ * The "⋯" at the top of a workspace's page: open the workspace, rename it, move it in the sidebar, or delete it once
+ * it is empty.
  */
 export function WorkspaceMenu({
   group,
   memberCount,
-  contextAt = null,
-  onContextClose,
-  size = "row",
   moveUp,
   moveDown,
 }: {
   group: GroupView;
   memberCount: number;
-  contextAt?: { top: number; left: number } | null;
-  onContextClose?: () => void;
-  size?: "row" | "header";
   /** Moves the workspace one place up in the sidebar; missing at the top, or outside the sidebar. */
   moveUp?: () => void;
   /** Moves the workspace one place down in the sidebar; missing at the bottom, or outside the sidebar. */
@@ -102,16 +95,11 @@ export function WorkspaceMenu({
   const [mode, setMode] = useState<"menu" | "rename" | "delete">("menu");
   const [name, setName] = useState(group.name);
   const opener = useRef<HTMLButtonElement>(null);
-  const where = at ?? contextAt;
   const close = (refocus: boolean) => {
     setAt(null);
-    onContextClose?.();
     setMode("menu");
     if (refocus) opener.current?.focus();
   };
-  useEffect(() => {
-    if (contextAt) setName(group.name);
-  }, [contextAt, group.name]);
   return (
     <>
       <button
@@ -119,20 +107,18 @@ export function WorkspaceMenu({
         aria-label={`More for ${group.name}`}
         title="More"
         aria-haspopup="menu"
-        aria-expanded={where !== null}
-        className={`flex items-center justify-center rounded-md text-ink-3 hover:bg-hover hover:text-ink ${
-          size === "header" ? "size-8 max-sm:size-11 pointer-coarse:size-11" : "size-6 max-sm:size-9 pointer-coarse:size-11"
-        }`}
+        aria-expanded={at !== null}
+        className="flex items-center justify-center rounded-md text-ink-3 hover:bg-hover hover:text-ink size-8 max-sm:size-11 pointer-coarse:size-11"
         onClick={() => {
-          if (where) return close(false);
+          if (at) return close(false);
           setName(group.name);
           setAt(anchorBelow(opener.current, 240));
         }}
       >
-        <MoreHorizontal size={size === "header" ? 16 : 15} aria-hidden />
+        <MoreHorizontal size={16} aria-hidden />
       </button>
-      {where && (
-        <FloatingMenu at={where} width={240} label={`More for ${group.name}`} onClose={close} opener={opener}>
+      {at && (
+        <FloatingMenu at={at} width={240} label={`More for ${group.name}`} onClose={close} opener={opener}>
           {mode === "menu" && (
             <>
               <MenuItem icon={<ArrowUpRight size={14} />} onSelect={() => { close(false); store.showGroup(group.id); }}>
@@ -200,13 +186,6 @@ export function WorkspaceMenu({
   );
 }
 
-/**
- * The way to start an agent. A popover attached to its button: it closes on
- * Escape or a click outside, and gives focus back to the button.
- */
-const CHOICE =
-  "flex w-full items-start gap-2.5 rounded-md px-3 py-2 text-left text-[13px] transition-colors hover:bg-hover";
-
 /** The width of a workspace's New agent menu, w-72, in pixels. */
 const GROUP_MENU_WIDTH = 288;
 
@@ -216,23 +195,23 @@ export function opensToLeft(button: { left: number; right: number } | null, wind
   return button.left + GROUP_MENU_WIDTH > windowWidth - 8 && button.right - GROUP_MENU_WIDTH >= 8;
 }
 
+/**
+ * The way to start an agent. A popover attached to its button: it closes on
+ * Escape or a click outside, and gives focus back to the button.
+ */
 export function NewAgent({
   harnesses,
   containers,
   variant,
   groups = [],
   group,
-  agentOnly = false,
 }: {
-  /** Makes only an agent, as the "+" beside the sidebar's Agents heading does, never a page. */
-  agentOnly?: boolean;
   harnesses: HarnessView[];
   containers: boolean;
   /**
    * "button" is the main button on Home; "group" is the button on a workspace's
-   * page and "row" the small "+" on a workspace's row in the sidebar, both of
-   * which make the agent in that workspace. The sidebar's heading had a "+" of
-   * its own until 2026-11-26; it opened nothing, and the owner had it removed.
+   * page and "row" the small "+" beside the sidebar's Agents heading, both of
+   * which make the agent in that workspace.
    */
   variant: "button" | "group" | "row";
   /** The groups a new agent can be made in. */
@@ -241,12 +220,7 @@ export function NewAgent({
   group?: GroupView;
 }) {
   const [open, setOpen] = useState(false);
-  const { offers, people } = useCatervas();
-  // A workspace's "+" first asks what to make once Catervas keeps pages: an agent or a page.
-  const offersItems = !agentOnly && variant === "row" && group !== undefined && itemsOf(group) !== null;
-  const firstStep = offersItems ? "choose" : "agent";
-  const [making, setMaking] = useState<"choose" | "agent" | Makeable>(firstStep);
-  const [workspaceName, setWorkspaceName] = useState("");
+  const { people } = useCatervas();
   const [fixedAt, setFixedAt] = useState({ top: 0, left: 0 });
   // An agent's group is chosen here, when it is made, and at no later time.
   const [chosenGroup, setChosenGroup] = useState("");
@@ -271,8 +245,6 @@ export function NewAgent({
     setAsking(null);
     setWhere(null);
     setJobsOnly(false);
-    setMaking(firstStep);
-    setWorkspaceName("");
     if (refocus) opener.current?.focus();
   };
   const create = (harnessId: string, place: Where, importContext: boolean) => {
@@ -285,7 +257,7 @@ export function NewAgent({
   // Put the keyboard inside the list of choices as soon as it opens.
   useEffect(() => {
     if (open && !asking) menu.current?.querySelector<HTMLElement>("input, button, select, label")?.focus();
-  }, [open, asking, making]);
+  }, [open, asking]);
 
   const toggle = () => {
     if (open) return close(false);
@@ -304,16 +276,13 @@ export function NewAgent({
       : variant === "group"
         ? `absolute ${toLeft ? "right-0" : "left-0"} top-full mt-1 w-72`
         : "fixed z-30 w-80 max-w-[calc(100vw-1rem)]";
-  // Where agents are not offered, the buttons that only make an agent are not shown.
-  if (!offers.agents && (variant === "group" || variant === "button")) return null;
-  if (!offers.agents && variant === "row" && !offersItems) return null;
   return (
     <div className={variant === "row" ? "inline-flex" : "relative inline-block"}>
       {variant === "row" ? (
         <button
           ref={opener}
-          title={offersItems ? `Add to ${group?.name}` : `New agent in ${group?.name ?? "this workspace"}`}
-          aria-label={offersItems ? `Add to ${group?.name}` : `New agent in ${group?.name ?? "this workspace"}`}
+          title={`New agent in ${group?.name ?? "this workspace"}`}
+          aria-label={`New agent in ${group?.name ?? "this workspace"}`}
           aria-expanded={open}
           aria-haspopup="menu"
           className="flex size-6 items-center justify-center rounded-md text-ink-3 hover:bg-hover hover:text-ink max-sm:size-9 pointer-coarse:size-11"
@@ -345,50 +314,7 @@ export function NewAgent({
       )}
       {open && (
         <div ref={menu} className={`pop z-20 ${place}`} style={variant === "row" ? fixedAt : undefined}>
-          {making === "choose" && offersItems ? (
-            <div className="p-1" role="menu">
-              {offers.agents && <button role="menuitem" className={CHOICE} onClick={() => setMaking("agent")}>
-                <Cato program="brand" size={16} className="mt-0.5 shrink-0" />
-                <span>
-                  <span className="block font-medium">New agent</span>
-                </span>
-              </button>}
-              <button role="menuitem" className={CHOICE} onClick={() => setMaking("page")}>
-                <FileText size={16} aria-hidden className="mt-0.5" />
-                <span className="font-medium">New page</span>
-              </button>
-            </div>
-          ) : making === "page" && group ? (
-            <form
-              className="pop-in space-y-2 px-4 py-3"
-              onSubmit={async (event) => {
-                event.preventDefault();
-                if (workspaceName.trim() === "") return;
-                if (await store.createItem(group.id, making, workspaceName.trim())) close(false);
-              }}
-            >
-              <label htmlFor="new-item-name" className="block text-[13px] font-medium">
-                Name the {making}
-              </label>
-              <input
-                id="new-item-name"
-                value={workspaceName}
-                maxLength={120}
-                autoComplete="off"
-                placeholder={MAKE_PLACEHOLDER[making]}
-                className={FIELD}
-                onChange={(event) => setWorkspaceName(event.target.value)}
-              />
-              <div className="flex justify-end gap-1.5">
-                <Button variant="quiet" dense onClick={() => setMaking("choose")}>
-                  Back
-                </Button>
-                <Button type="submit" variant="primary" dense disabled={workspaceName.trim() === ""}>
-                  Make {making}
-                </Button>
-              </div>
-            </form>
-          ) : asking ? (
+          {asking ? (
             <div>
               {where === null ? (
                 <WhereQuestion

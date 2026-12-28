@@ -76,7 +76,8 @@ export type ChatItem =
   | { kind: "file"; key: number; groupId: string; fileId: string; name: string; bytes: number; note: string | null; picture: boolean }
   /**
    * A question the agent put on Waiting on you with ask_the_person from this conversation, shown here too under
-   * its reply. The board's card holds the question and its answer, so the chat reads the card as it is now.
+   * its reply. The board's card held the question and its answer; the board left, so an old conversation only says
+   * that a question was asked.
    */
   | { kind: "asked-card"; key: number; groupId: string; cardId: string }
   /**
@@ -474,17 +475,6 @@ function textOf(value: unknown): string | null {
     if (typeof text === "string" && text.trim() !== "") texts.push(text);
   }
   return texts.length > 0 ? texts.join("\n\n") : null;
-}
-
-/** Two letters and a hue that stay the same for an agent, so it is recognisable everywhere. */
-export function seal(name: string, id: string): { letters: string; hue: number } {
-  const words = name.split(/[^a-zA-Z0-9]+/).filter(Boolean);
-  const letters =
-    words.length >= 2 ? `${words[0]![0]}${words[1]![0]}` : (words[0] ?? name).slice(0, 2);
-  let hash = 0;
-  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  // Multiplying by the golden angle spreads similar ids across the colour wheel.
-  return { letters: letters.toUpperCase(), hue: Math.round((hash * 137.508) % 360) };
 }
 
 /** Conversations are listed under these headings, newest first. */

@@ -180,9 +180,6 @@ export function workspaceToWelcome<G extends { id: string }>(
   );
 }
 
-/** Who holds a card, as the board gives it. "owner" is the person of a one-person workspace, or the Owners of a shared one. */
-export type Holder = { kind: "owner" } | { kind: "agent"; id: string; name: string } | { kind: "person"; id: string; name: string } | null;
-
 /** A person who has a page open, as the live stream and `GET /api/items/:id/viewers` give them. */
 export interface PageViewer {
   personId: string;
