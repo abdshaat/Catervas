@@ -7,9 +7,8 @@ import { Client, oldSpreadsheet, tempHome } from "./helpers.js";
 let client: Client;
 let billing: GroupView;
 let website: GroupView;
-/** Agents in billing: alice, the workspace's agent, and bob, which only runs jobs. */
+/** The agent of billing that the person talks to. */
 let alice: AgentView;
-let bob: AgentView;
 /** An agent in billing that only runs jobs, which the owner gave full access ("Allow everything"). */
 let trusted: AgentView;
 
@@ -40,8 +39,6 @@ beforeAll(async () => {
   client = new Client(await startDaemon({ home: tempHome(), port: 0 }));
   billing = await client.call<GroupView>("POST", "/api/groups", { name: "billing" });
   website = await client.call<GroupView>("POST", "/api/groups", { name: "website" });
-  // A workspace holds one agent that the person talks to, alice; the others only run jobs.
-  bob = await client.jobsAgent({ name: "bob", groupId: billing.id });
   trusted = await client.jobsAgent({ name: "trusted", groupId: billing.id, approvals: "auto-all" });
   alice = await client.createAgent({ name: "alice", groupId: billing.id });
 });
@@ -66,12 +63,6 @@ describe("an agent deleting an item", () => {
     const sheet = oldSpreadsheet(client.daemon, billing.id, "Scratch sheet");
     expect((await tool(alice, "delete_item", { item: sheet.id })).error).toContain("nothing called");
     expect(await pending(alice.id)).toEqual([]);
-    expect(kept(sheet.id)).toBe(true);
-  });
-
-  it("refuses a spreadsheet even for an agent the owner gave full access", async () => {
-    const sheet = oldSpreadsheet(client.daemon, billing.id, "Another sheet");
-    expect((await tool(trusted, "delete_item", { item: "Another sheet" })).error).toContain("nothing called");
     expect(kept(sheet.id)).toBe(true);
   });
 

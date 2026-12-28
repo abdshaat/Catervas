@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AgentView } from "../src/index.js";
 import { Client, boot, tempHome } from "./helpers.js";

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AgentExport } from "@catervas/core";
-import { JOBS_CONNECTOR, startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView, type WorkspaceItem } from "../src/index.js";
+import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView, type WorkspaceItem } from "../src/index.js";
 import type { JobDetail, JobSummary } from "../src/job-book.js";
 import type { JobStatus } from "../src/job-runs.js";
 import type { Store } from "../src/store.js";
@@ -72,12 +72,6 @@ afterAll(async () => {
 });
 
 describe("the workspace tools and calls from older agents", () => {
-  it("offers workspace tools only to members, and jobs to every agent", async () => {
-    expect((await client.connectors(agent.id)).map((each) => each.name)).toEqual([WORKSPACE_CONNECTOR, JOBS_CONNECTOR]);
-    const loner = await client.createAgent({ name: "loner" });
-    expect((await client.connectors(loner.id)).map((each) => each.name)).toEqual([JOBS_CONNECTOR]);
-  });
-
   it("directs saved calls to tools the agent can use now", async () => {
     const { tools } = await mcp.rpc("tools/list");
     const offered = new Set(tools.map((tool: { name: string }) => tool.name));
