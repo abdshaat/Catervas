@@ -32,6 +32,9 @@ const TIMES: LinkTimes = { waits: [1_000, 2_000, 5_000, 15_000, 30_000, 60_000],
 const HELD_LIMIT = 32 * 1024 * 1024;
 /** The relay lets in fewer connections of phones than this. More come only from a relay that cheats. */
 const SESSIONS_LIMIT = 16;
+/** The same holds for this many new connections in ten seconds. Each one costs this computer an exchange of keys. */
+const OPENS_LIMIT = 120;
+const OPENS_MS = 10_000;
 
 export class RelayLink {
   private socket: WebSocket | null = null;
@@ -40,6 +43,7 @@ export class RelayLink {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pings: ReturnType<typeof setInterval> | null = null;
   private readonly sessions = new Map<number, PhoneSession>();
+  private opens = { since: 0, count: 0 };
   online = false;
 
   constructor(
@@ -139,6 +143,10 @@ export class RelayLink {
     if (message.type === "removed") return this.host.removed();
     if (typeof channel !== "number" || !Number.isInteger(channel) || channel < 0 || channel > 0xffffffff) return;
     if (message.type === "open" && (message.kind === "pair" || message.kind === "phone")) {
+      const now = Date.now();
+      if (now - this.opens.since > OPENS_MS) this.opens = { since: now, count: 0 };
+      // This ends the connection to the relay, and the next one waits longer each time.
+      if (++this.opens.count > OPENS_LIMIT) throw new Error("The relay opens too many connections.");
       this.sessions.get(channel)?.close();
       if (this.sessions.size >= SESSIONS_LIMIT) return this.tell({ type: "close", channel, code: CLOSED.tooMuch });
       const head = Buffer.alloc(4);

@@ -43,7 +43,10 @@ export function shownMessage(sent: string): { who: "person" | "catervas"; text: 
 /** A text without the marks of Markdown that the chat does not show. */
 export function plainWords(text: string): string {
   return text
-    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
+    // The words of a link end at the next bracket, and its address before the next link. So each letter is read once, also
+    // in a text of only brackets, which took minutes. The
+    // brackets inside an address have a limit, because each one costs memory.
+    .replace(/!?\[([^[\]\n]*)\]\([^)\n\]]*(?:\](?!\()[^)\n\]]*){0,10000}\)/g, "$1")
     .replace(/^[ \t]*(#{1,6}|>|[-*+])[ \t]+/gm, "")
     .replace(/\*+|`+|~~/g, "")
     .replace(/\s+/g, " ")

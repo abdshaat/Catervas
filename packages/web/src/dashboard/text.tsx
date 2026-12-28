@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from "react";
-import { listNumbers, pageMarkdown, parseBlocks, type Block, type Inline } from "../markdownLogic";
+import { listNumbers, parseBlocks, type Block, type Inline } from "../markdownLogic";
 import { Copy, Icon } from "./parts";
 
 /** What an agent wrote, in the sizes of the phone app (mobile/src/MarkdownText.tsx). It makes no HTML from the text. */
@@ -112,6 +112,3 @@ export const Text = memo(function Text({ text }: { text: string }) {
     </div>
   );
 });
-
-/** A page's text for the reader. Its pictures stay on the computer, so their captions stand in their place. */
-export const pageText = (markdown: string): string => pageMarkdown(markdown.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, caption: string) => `*Picture${caption.trim() ? `: ${caption.trim()}` : ""}*`));

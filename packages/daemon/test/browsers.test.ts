@@ -186,6 +186,26 @@ describe("Remove", () => {
   });
 });
 
+describe("a relay for browsers in the wrong hands", () => {
+  it("cannot make this computer ask the account service without end", async () => {
+    const chrome = browser();
+    await chrome.is("online");
+    const asked = () => accounts.requests.filter((each) => each.path === "/browser-access").length;
+    const before = asked();
+    for (let count = 0; count < 200; count++) relay.claimRemoved(chrome.id);
+    await sleep(600);
+    expect(asked() - before).toBeLessThanOrEqual(3);
+    expect(chrome.states.at(-1)).toBe("online");
+  });
+
+  it("cannot keep this computer busy with new connections, and the browsers come back", async () => {
+    const before = relay.arrivals.filter((each) => each === "/dashboard-host").length;
+    for (let count = 0; count < 400; count++) relay.forge(77_000, Buffer.alloc(96, count), "phone");
+    await until("the computer left the relay", () => relay.arrivals.filter((each) => each === "/dashboard-host").length, (now) => now > before);
+    await until("the computer is back", () => relay.online(), (online) => online === 1);
+  });
+});
+
 describe("a new device", () => {
   it("is told to the person at the computer once, connected or not", async () => {
     const heard: DeviceNews[] = [];
