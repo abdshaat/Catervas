@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
 import { PersonMark } from "./PersonMark";
 import { asksYouFirst, firstReaderLabel, isShared } from "./people";
+import { AskedStep } from "./AskedStep";
 import { store as dashboard, useCatervas } from "./store";
 import { isJobQuestion } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
@@ -312,10 +313,7 @@ export function WaitingOnYou({
           </div>
         ) : (
         <div className="min-w-0 flex-1">
-          <p
-            className="line-clamp-2 text-[13px] [overflow-wrap:anywhere]"
-            title={`${agent.name} wants to ${permission.tool}`}
-          >
+          <AskedStep permission={permission} className="max-h-96">
             <button
               className="font-medium underline-offset-2 hover:underline"
               onClick={() => onOpen(agent.id)}
@@ -323,7 +321,7 @@ export function WaitingOnYou({
               {agent.name}
             </button>{" "}
             wants to <span className="font-mono text-[12px]">{permission.tool}</span>
-          </p>
+          </AskedStep>
           {permission.askFirst && sharedHere(agent) && (
             <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
               <span

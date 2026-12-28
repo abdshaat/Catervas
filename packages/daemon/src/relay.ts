@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { catervasOpening, questionsInWords, readAttachmentNote, withoutWorkspaceNote, type PermissionOption, type StoredEvent } from "@catervas/core";
+import { askedText } from "./asked-text.js";
 import { givenFile, givenInstead, takeIncoming, type GivenEvent, type IncomingFile, type OutgoingFile } from "./bridge-files.js";
 import { updateLast } from "./bridge-retry.js";
 import { deliver, deliveryNote, WaitingMessages, type Delivery } from "./bridge-steer.js";
 import { CatervasError } from "./errors.js";
 import type { AgentManager, AgentView } from "./manager.js";
+import { askedInput, type PendingPermission } from "./manager-shared.js";
 
 /**
  * Carries one agent's conversation to and from one chat thread on a chat
@@ -153,7 +155,7 @@ export class Relay {
   /** Ask again the questions that were already waiting, as when the thread is first connected. */
   askWaiting(): void {
     for (const permission of this.manager.get(this.agentId).pendingPermissions) {
-      this.askApproval(permission.id, permission.tool, permission.options);
+      this.askApproval(permission);
     }
   }
 
@@ -177,7 +179,7 @@ export class Relay {
       }
       const timer = setTimeout(() => {
         this.approvalTimers.delete(event.id);
-        this.askApproval(event.id, event.tool, event.options);
+        this.askApproval({ id: event.id, tool: event.tool, toolKind: event.toolKind, options: event.options, ...askedInput(event) });
       }, APPROVAL_DELAY_MS);
       this.approvalTimers.set(event.id, timer);
       return;
@@ -293,11 +295,16 @@ export class Relay {
     });
   }
 
-  private askApproval(permissionId: string, tool: string, options: PermissionOption[]): void {
+  private askApproval(asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "options"> & { toolKind?: PendingPermission["toolKind"] | undefined }): void {
     this.finishDraft();
+    const { id: permissionId, options } = asked;
     // A harness may name a whole shell command here; a message that is too long would never appear.
-    tool = shorten(tool, "… (shortened; the full text is in the dashboard)", 1200);
+    const { before, tool } = askedText(asked);
     this.enqueue(async () => {
+      if (before !== null) {
+        const text = `${this.style.strong(`${shorten(this.name, "…", 200)} asks for your approval of this step:`)}\n${before}`;
+        for (const content of this.style.split(text, this.style.limit)) await this.send({ content });
+      }
       const messageId = await this.send({
         content: `${this.style.strong(`${shorten(this.name, "…", 200)} asks to use:`)} ${tool}${options.length === 0 ? OPEN_CATERVAS : ""}`,
         buttons: options.slice(0, 5).map((option, index) => ({

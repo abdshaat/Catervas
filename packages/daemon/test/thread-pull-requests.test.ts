@@ -194,7 +194,7 @@ describe("faults of threads (gap 2)", () => {
     threads.review("alice", "s1", request.id, "updated");
     const reopened = threads.reopen("alice", "s1", request.id);
     expect(threads.reviewStatus(reopened)).toBeUndefined();
-    expect(faults).toEqual([{ key: "reopened", text: 'The person opened the request "Write the notes" again. Its result was: Page: Notes' }]);
+    expect(faults).toEqual([{ key: "reopened", text: 'The request "Write the notes" was opened again. Its result was: Page: Notes' }]);
   });
 
   it("counts a code request whose pull requests all closed without a merge, once", async () => {

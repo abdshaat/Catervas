@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { catervasOpening, questionsInWords, readAttachmentNote, withoutWorkspaceNote, type PermissionOption, type StoredEvent } from "@catervas/core";
+import { askedText } from "./asked-text.js";
 import { givenFile, givenInstead, takeIncoming, type GivenEvent, type IncomingFile, type OutgoingFile } from "./bridge-files.js";
 import { reachAgainAfter, updateLast } from "./bridge-retry.js";
 import { deliver, deliveryNote, WaitingMessages, type Delivery } from "./bridge-steer.js";
@@ -7,6 +8,7 @@ import { OPEN_CATERVAS } from "./relay.js";
 import { MESSAGE_LIMIT, channelName, oneLine, quoteMessage, shorten, splitMessage } from "./discord-format.js";
 import { CatervasError } from "./errors.js";
 import type { AgentManager, AgentView } from "./manager.js";
+import { askedInput, type PendingPermission } from "./manager-shared.js";
 import type { Store } from "./store.js";
 import type { Secrets } from "./vault.js";
 
@@ -113,8 +115,6 @@ const SERVER_KEY = "discord/server";
  */
 const OWNER_KEY = "discord/server/owner";
 const NOBODY = "nobody";
-/** The note that ends a text that was cut short to fit in a message. */
-const SHORTENED_TOOL = "… (shortened; the full text is in the dashboard)";
 /** How often a reply that is still being written is updated in Discord. */
 const EDIT_INTERVAL_MS = 1500;
 /** How long a line about a tool call waits, in case a question about the same call follows. */
@@ -547,7 +547,7 @@ export class DiscordLink {
     }
     // Questions that were already waiting are asked again here.
     for (const permission of agent.pendingPermissions) {
-      this.askApproval(channel, agent.id, permission.id, permission.tool, permission.options);
+      this.askApproval(channel, agent.id, permission);
     }
   }
 
@@ -607,7 +607,7 @@ export class DiscordLink {
     if (!fresh) return;
     for (const permission of agent.pendingPermissions) {
       const place = (permission.sessionId === null ? null : this.threadOf(agent.id, permission.sessionId)) ?? channel;
-      this.askApproval(place, agent.id, permission.id, permission.tool, permission.options);
+      this.askApproval(place, agent.id, permission);
     }
   }
 
@@ -665,7 +665,7 @@ export class DiscordLink {
       }
       const timer = setTimeout(() => {
         channel.approvalTimers.delete(event.id);
-        this.askApproval(channel, agentId, event.id, event.tool, event.options);
+        this.askApproval(channel, agentId, { id: event.id, tool: event.tool, toolKind: event.toolKind, options: event.options, ...askedInput(event) });
       }, APPROVAL_DELAY_MS);
     channel.approvalTimers.set(event.id, timer);
   }
@@ -796,17 +796,19 @@ export class DiscordLink {
   private askApproval(
     channel: Channel,
     agentId: string,
-    permissionId: string,
-    tool: string,
-    options: PermissionOption[],
+    asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "options"> & { toolKind?: PendingPermission["toolKind"] | undefined },
   ): void {
     this.finishDraft(channel);
+    const { id: permissionId, options } = asked;
     // A harness may name a whole shell command here. Discord refuses a message
     // that is too long, and the agent would wait for a question that never appears.
-    tool = shorten(tool, SHORTENED_TOOL, 1200);
+    const { before, tool } = askedText(asked);
     // In a workspace's channel, the question may come from any agent of the workspace, so it names the one asking.
     const agentName = this.manager.list().find((agent) => agent.id === agentId)?.name ?? channel.name;
     this.enqueue(channel, async (surface) => {
+      if (before !== null) {
+        for (const content of splitMessage(`**${shorten(agentName, "…", 200)} asks for your approval of this step:**\n${before}`)) await surface.send(channel.channelId, { content });
+      }
       const messageId = await surface.send(channel.channelId, {
         content: `**${shorten(agentName, "…", 200)} asks to use:** ${tool}${options.length === 0 ? OPEN_CATERVAS : ""}`,
         buttons: options.slice(0, 5).map((option, index) => ({

@@ -1,4 +1,4 @@
-import type { ChatQuestion, FirstReader, ModelPicks, WorkspaceColour } from "@catervas/core";
+import { OUTSIDE, withMarksShown, type ChatQuestion, type FirstReader, type ModelPicks, type WorkspaceColour } from "@catervas/core";
 import type { WaitingItem, AgentSpec, GroupSpec, PermissionOption, SignInMethod, SlashCommand, ToolKind, AgentActivity, AgentState, HarnessOption } from "@catervas/core";
 import type { FormField } from "@catervas/adapters";
 import type { GitHubAccount } from "./github.js";
@@ -80,7 +80,10 @@ const INPUT_LIMIT = 4_000;
 /** What a call was given, as its question shows it. A plan is left out, because the thread shows it as a text. */
 export function askedInput(event: { input?: unknown; toolKind?: ToolKind | undefined }): Pick<PendingPermission, "input" | "inputCut"> {
   if (event.input === undefined || event.input === null || event.toolKind === "switch_mode") return {};
-  const text = typeof event.input === "string" ? event.input : JSON.stringify(event.input, null, 2);
+  const outside = (event.input as Record<string, unknown>)[OUTSIDE] === true;
+  // First, so that it is still there when the end of a long command is cut.
+  const input = outside ? { [OUTSIDE]: true, ...(event.input as object) } : event.input;
+  const text = withMarksShown(typeof input === "string" ? input : JSON.stringify(input, null, 2));
   return text.length > INPUT_LIMIT ? { input: text.slice(0, INPUT_LIMIT), inputCut: true } : { input: text };
 }
 

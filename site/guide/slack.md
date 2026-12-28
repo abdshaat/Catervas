@@ -26,7 +26,7 @@ The agent listens only to the person who sent the pairing code. Anyone else who 
 
 ## Talking to the agent in Slack
 
-Write to the bot in your direct message with it. Your messages go into the same conversation that the dashboard shows. When the agent needs permission, the question arrives with buttons.
+Write to the bot in your direct message with it. Your messages go into the same conversation that the dashboard shows. When the agent needs permission, the question arrives with buttons. Before a long question, the bot posts the whole step in messages of its own.
 
 The bot also understands these commands. They begin with `!`, because Slack keeps `/` for itself.
 

@@ -345,8 +345,8 @@ export class Threads {
     };
     this.store.updateThreadRequest(next);
     this.handled(agentId, sessionId);
-    // The person said that a finished request is wrong or not finished: the clearest sign that the work went wrong.
-    this.host.fault?.(agentId, sessionId, "reopened", `The person opened the request "${request.words}" again. Its result was: ${request.result ?? "none"}`);
+    // A finished request is wrong or not finished, as the agent understood the person: the clearest sign that the work went wrong.
+    this.host.fault?.(agentId, sessionId, "reopened", `The request "${request.words}" was opened again. Its result was: ${request.result ?? "none"}`);
     this.host.changed(agentId, sessionId);
     return next;
   }
