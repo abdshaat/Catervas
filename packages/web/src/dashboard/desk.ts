@@ -43,9 +43,9 @@ export interface DeskState {
   wanted: Record<string, Wanted>;
   /** The files in each message box, by its place. */
   files: Record<string, BoxFile[]>;
-  /** The newest change of each thread that the person saw, by the thread's id. */
   /** What the person began to write, by the name of the box. It never leaves the memory of this page. */
   drafts: Record<string, string>;
+  /** The newest change of each thread that the person saw, by the thread's id. */
   seen: Record<string, number>;
   /** The person's words and files on their way to a thread, shown there at once. */
   sending: { key: string; text: string; files: BoxFile[]; after: number } | null;

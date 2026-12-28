@@ -14,6 +14,7 @@ import { Client, boot, tempHome } from "./helpers.js";
  * Anthropic's page, and each connector stays off until the person switches it on for that agent. A stand-in program
  * plays Claude Code's own commands, so the tests need no account.
  */
+
 /** What Claude Code answers when it is asked for its state. */
 const stateOf = (mcpServers: object[]) => JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: "mcp_status", response: { mcpServers } } });
 

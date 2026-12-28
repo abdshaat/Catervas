@@ -48,7 +48,6 @@ export interface MaterializeContext {
   target?: { home: string; workspace: string; bin: string };
 }
 
-/** Everything Catervas knows about one harness. */
 /** One of a harness's own text files inside an agent's profile, which a person may read or change. */
 export interface HarnessFile {
   id: string;
@@ -138,6 +137,7 @@ export interface ModelChoice {
   name: string;
 }
 
+/** Everything Catervas knows about one harness. */
 export interface HarnessAdapter {
   id: string;
   displayName: string;
@@ -328,8 +328,10 @@ export interface HarnessConnection {
   resolvePermission(id: string, optionId: string | null): boolean;
   /** The ways the harness offers to sign in to the account behind it. */
   signInMethods(): SignInMethod[];
-  /** Sign in by one of those ways. Resolves once the harness says it is done. */
-  /** Sign in by one of the harness's ways, or, with `request`, by sending the harness that request of its own. */
+  /**
+   * Sign in by one of the harness's ways, or, with `request`, by sending the harness that request of its own. Resolves
+   * once the harness says it is done.
+   */
   signIn(methodId: string, request?: { method: string; params: Record<string, unknown> }): Promise<void>;
   close(reason: string): void;
 }

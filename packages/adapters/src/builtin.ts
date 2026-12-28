@@ -2,11 +2,6 @@ import { manifestAdapter, type HarnessManifestInput } from "./manifest.js";
 import type { HarnessAdapter } from "./types.js";
 import { PR_SIGNATURE } from "@catervas/core";
 
-/**
- * The harnesses Catervas knows out of the box. Each entry moves the harness's
- * config and state into the agent's own profile through the variable the
- * harness itself documents for that purpose.
- */
 /** Claude Code's effort levels, as its settings file and its "effort" option name them. */
 const CLAUDE_EFFORT = [
   { value: "low", label: "Low" },
@@ -15,8 +10,13 @@ const CLAUDE_EFFORT = [
   { value: "xhigh", label: "Extra high" },
 ];
 
+/**
+ * The harnesses Catervas knows out of the box. Each entry moves the harness's
+ * config and state into the agent's own profile through the variable the
+ * harness itself documents for that purpose.
+ */
 // Claude Code comes first: the first installed program in this list is the one a new workspace's agent runs on when
-// the person has no agent yet (owner, 21 December 2026: Catervas supports Claude Code and Codex were the first two programs).
+// the person has no agent yet (owner, 21 December 2026).
 const MANIFESTS: HarnessManifestInput[] = [
   {
     id: "claude-code",

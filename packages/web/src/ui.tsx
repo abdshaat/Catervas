@@ -153,7 +153,6 @@ export function Cato({
   );
 }
 
-/** Every agent's own colour, worked out once for all the agents Catervas knows. */
 /**
  * An agent's own mark: its Cato. It appears wherever that agent's things
  * appear, beside the agent's name. The body shows which program the agent runs
@@ -436,7 +435,6 @@ export function ConfirmButton({
   );
 }
 
-/** Text fields, selects and text areas all share this one look. Styled in styles.css. */
 /**
  * A line symbol on a small square tile: how the directory shows a skill's category and the Loops tab shows a loop
  * and its templates, so that both are drawn alike.
@@ -453,6 +451,7 @@ export function SymbolTile({ icon: Icon, size = 36 }: { icon: LucideIcon; size?:
   );
 }
 
+/** Text fields, selects and text areas all share this one look. Styled in styles.css. */
 export const FIELD = "field";
 
 /** A row in a list of places or conversations: 32px, with the open one on a soft raised pill. */

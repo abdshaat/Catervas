@@ -578,10 +578,6 @@ function DeletedItemPage({ group, page, onBack }: { group: GroupView; page: Dele
 }
 
 /**
- * An agent's settings, sliding over the page from the right. The page behind
- * stays where it was; Escape, the close button or a click outside closes it.
- */
-/**
  * The notice that something the person asked for failed. It stays until it is
  * dismissed or the same action works. It is drawn in the page, and inside the
  * Settings panel while that is open: the panel lies over the page, so a notice
