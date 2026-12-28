@@ -29,7 +29,6 @@
 //   plan <text>           in plan mode, ask to leave it with the plan; the answer picks the next mode
 //   needs-sign-in ...     refused with "Authentication required" until signed in, then answered as usual
 //   git-credential <url>  ask git which sign-in it would use for that address
-//   use-connector         call the first connector this conversation was given
 //   exists <path>         say whether a file or folder can be seen at that path
 //   listen                start a small web server on PORT and reply with the port
 //   listen-with-helper    the same, plus a helper port outside the agent's block, as
@@ -45,7 +44,6 @@
 //   helper-limited <ms> [allowed | rejected <s>]  a subagent in the background is refused at the usage limit after <ms>, then the
 //                         turn that the harness starts by itself to take its result is refused too, with no message
 //                         open (26 December 2026). The limit resets after <s> seconds, or an hour; "allowed": the harness says the same words, and no limit refused it
-//   plan-steps <a> | <b>  report a list of steps, as a harness's plan does; "[x] a" is done and "[>] a" under way
 //   remember <words>      keep the words as part of this conversation
 //   recall                reply with everything this conversation was told to remember
 //   spawn                 start a long-lived child process and reply with its pid
@@ -70,7 +68,6 @@
 //   describe               report done, with a summary saying the conversation's model, the names of its
 //                          connectors, and the skills paths the message named, as JSON
 //   ask-first              ask permission to use finish_step, as a harness set to ask does
-//   search <words>         search the web as Claude Code does: a "fetch" tool call, asked for when set to ask
 //   ask-other              ask permission for another connector's tool of the same name
 //   crash                  exit with code 3
 //   once <name> <what>     do <what> the first time any step with this line is sent, counted by the name, and
@@ -82,15 +79,6 @@
 // With no such line it reports "done", or "yes" to a yes-or-no question. The
 // last thing listed is done again if the step is sent more times than listed.
 //
-// A step of Catervas's judge (it asks for judge_change) is answered as the line
-// "judge: <verdict>, <verdict the next time>, ..." in the card's words says,
-// counted by the card: accept, refuse, or forget (report with no answer). With
-// no such line it accepts. It names every check as met, and each check whose
-// words say "screen" as one to try on a screen. A step of Catervas's evaluator
-// (it asks for mark_acceptance_check) saves a screenshot for each check in
-// shots/ of its folder and marks the check passed, or failed when the check's
-// words say "finds it failed".
-//
 // In a workspace it also has the workspace connector. "catervas <what to do>"
 // at the start of a message uses one of its tools, and so does a line
 // "fake: <what to do>" in something Catervas sent it (a message that opens with
@@ -98,27 +86,12 @@
 // separated by " ; ". What to do:
 //   read-goal                         call read_goal
 //   goal <state> <words>              call report_goal
-//   board                             call read_task_board
-//   comment <card> | <words>          call comment_on_board_card
-//   give <card> | <to>                call change_board_card with given_to
 //   quiet                             end the reply without using a tool
-//   slow <ms>                         work for that long
-//   after <ms> <what to do>           work for that long, then do it
-//   hang                              work until the reply is stopped
 //   ask-first <what to do>            ask permission first, as a harness set to ask does
-//   ask-other <what to do>            the same, for another connector's tool of the same name
-//   ask-shell <what to do>            ask as for a shell command whose text holds the tool's name
 // What Catervas sends is answered from the list in the first such message that
 // had one, and with no list it gets no answer.
-//
-// A file named "notice-repeats" in its folder makes it keep, on disk, everything
-// Catervas has sent it. When it is then sent the same thing a second time, as a
-// real harness would be if Catervas handed one notice over twice, it says
-// "repeat: I was sent this before." in its reply and does nothing else about
-// it, so that a test can see the repeat.
 
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -159,8 +132,7 @@ const steered = new Map();
 const activeRuns = new Set();
 /** The system prompt each conversation was opened or picked up with. */
 const systemPrompts = new Map();
-/** The folder each conversation was opened in, as the daemon asked, and the `_meta` it was opened with. */
-const sessionCwds = new Map();
+/** The `_meta` each conversation was opened with. */
 const sessionMetas = new Map();
 const openSessions = new Set();
 /** The connections to connectors that the runner serves, by conversation and address. */
@@ -251,7 +223,7 @@ function configOptions(sessionId) {
             category: null,
             type: "select",
             currentValue: services.get(sessionId),
-            options: [...Object.keys(SERVICE_KEYS), "routed", "plain"].map((value) => ({ value, name: value })),
+            options: Object.keys(SERVICE_KEYS).map((value) => ({ value, name: value })),
           },
         ]
       : []),
@@ -421,8 +393,6 @@ async function finishStep(sessionId, code, result, summary) {
  * without its instructions, as a reminder is.
  */
 async function runJobStep(sessionId, text, code) {
-  if (/Answer once with judge_change/.test(text)) return judgeStep(sessionId, text, code);
-  if (/Mark the check with mark_acceptance_check/.test(text)) return evaluatorStep(sessionId, text, code);
   const file = path.join(fakeHome, `job-${code}.json`);
   let script = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
   if (!script) {
@@ -532,81 +502,10 @@ async function runJobStep(sessionId, text, code) {
   }
 }
 
-// A picture of one white dot, as a screenshot the evaluator saves.
-const DOT_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
-
-/** The check ids of the lines of a list in a step, "N. [state] words (chk_…)", from the line after `heading` to an empty line. */
-function checkIdsAfter(text, heading) {
-  const start = text.indexOf(heading);
-  if (start < 0) return [];
-  const lines = [];
-  for (const line of text.slice(start + heading.length).split("\n").slice(1)) {
-    if (line.trim() === "") break;
-    const id = /\((chk_[0-9a-f]{8})\)\s*$/.exec(line)?.[1];
-    if (id) lines.push({ id, line });
-  }
-  return lines;
-}
-
-/**
- * Catervas's judge, as an agent would be one: a line "judge: <verdict>, <verdict the next time>, ..." in the card's text
- * (refuse or accept), counted by the card, says what to answer; with none it accepts. It names as met each check, and as
- * needing a screen each check whose words say "screen". Then it reports the step.
- */
-async function judgeStep(sessionId, text, code) {
-  const card = /\((kcard_[0-9a-f]+)\)/.exec(text)?.[1] ?? "card";
-  const line = /^judge:\s*(.+)$/m.exec(text)?.[1];
-  const verdicts = line ? line.split(",").map((each) => each.trim()).filter(Boolean) : ["accept"];
-  const counter = path.join(fakeHome, `judge-${card}.json`);
-  const sent = fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0;
-  fs.mkdirSync(fakeHome, { recursive: true });
-  fs.writeFileSync(counter, String(sent + 1));
-  const verdict = verdicts[Math.min(sent, verdicts.length - 1)];
-  if (verdict === "forget") {
-    say(sessionId, await finishStep(sessionId, code, "done", "judged nothing"));
-    return "end_turn";
-  }
-  const checks = checkIdsAfter(text, "Its acceptance checks:");
-  const screen = checks.filter((each) => /screen/i.test(each.line)).map((each) => each.id);
-  const answer = await workspaceCall(sessionId, "judge_change", {
-    verdict: verdict === "refuse" ? "refuse" : "accept",
-    reason: verdict === "refuse" ? "The change also rewrites the README, which the card does not ask for." : "Every part of the change serves the card.",
-    met: checks.map((each) => each.id),
-    screen,
-  });
-  say(sessionId, `${answer}\n${await finishStep(sessionId, code, "done", `judged: ${verdict}`)}`);
-  return "end_turn";
-}
-
-/**
- * Catervas's evaluator, as an agent would be one: for each check to test it saves a screenshot in its project folder and
- * marks the check passed, or failed when the check's words say "finds it failed". Then it reports the step.
- */
-async function evaluatorStep(sessionId, text, code) {
-  const said = [];
-  for (const { id, line } of checkIdsAfter(text, "The checks to test:")) {
-    const fail = /finds it failed/.test(line);
-    const shot = path.join("shots", `${id}.png`);
-    fs.mkdirSync(path.join(process.cwd(), "shots"), { recursive: true });
-    fs.writeFileSync(path.join(process.cwd(), shot), Buffer.from(DOT_PNG, "base64"));
-    said.push(
-      await workspaceCall(sessionId, "mark_acceptance_check", {
-        check: id,
-        state: fail ? "failed" : "passed",
-        evidence: fail ? "Opened the page in Chromium: the tax line is missing." : "Opened the page in Chromium: the tax line shows 21 %.",
-        screenshots: [shot],
-      }),
-    );
-  }
-  say(sessionId, `${said.join("\n")}\n${await finishStep(sessionId, code, "done", "tested on a screen")}`);
-  return "end_turn";
-}
-
 /** Call one of the workspace connector's tools the way a harness would: through the connector this conversation was given. */
-async function workspaceCall(sessionId, name, args, connector = "catervas-workspace") {
+async function workspaceCall(sessionId, name, args) {
   const server = (connectors.get(sessionId) ?? []).find((each) => each.name === "catervas-workspace");
   if (!server) return "(no workspace connector)";
-  if (connector !== "catervas-workspace") return "(not the workspace's tool)";
   try {
     const response = await fetch(server.url, {
       method: "POST",
@@ -623,22 +522,16 @@ async function workspaceCall(sessionId, name, args, connector = "catervas-worksp
   }
 }
 
-/**
- * Ask before using a workspace tool, as a harness set to ask does. Gives whether it was allowed. With the
- * connector "shell" it asks as a harness does for a shell command whose text merely holds the tool's name: the
- * name is in the words shown, and no tool's own name is given.
- */
-async function askForWorkspaceTool(sessionId, connector, tool, args) {
-  const shell = connector === "shell";
-  const title = shell ? `rm -rf notes # catervas-workspace ${tool}` : "Use a Catervas tool";
-  const _meta = shell ? undefined : { claudeCode: { toolName: `mcp__${connector}__${tool}`, mcpServer: { name: connector, source: "config" } } };
-  const kind = shell ? "execute" : "other";
+/** Ask before using a workspace tool, as a harness set to ask does. Gives whether it was allowed. */
+async function askForWorkspaceTool(sessionId, tool, args) {
+  const title = "Use a Catervas tool";
+  const _meta = { claudeCode: { toolName: `mcp__catervas-workspace__${tool}`, mcpServer: { name: "catervas-workspace", source: "config" } } };
   const toolCallId = `call-${Date.now()}-${nextRequest}`;
   // Like Claude Code, the call's input goes with the call and with the question.
-  update(sessionId, { sessionUpdate: "tool_call", toolCallId, title, kind, status: "pending", ...(args !== undefined && { rawInput: args }) });
+  update(sessionId, { sessionUpdate: "tool_call", toolCallId, title, kind: "other", status: "pending", rawInput: args });
   const answer = await ask("session/request_permission", {
     sessionId,
-    toolCall: { toolCallId, title, kind, ...(args !== undefined && { rawInput: args }), ...(_meta && { _meta }) },
+    toolCall: { toolCallId, title, kind: "other", rawInput: args, _meta },
     options: [
       { optionId: "allow", name: "Allow", kind: "allow_once" },
       { optionId: "reject", name: "Reject", kind: "reject_once" },
@@ -721,23 +614,8 @@ async function changeFiles(sessionId, asked) {
 /** Do one thing with the workspace connector's tools. */
 async function catervasAct(sessionId, action) {
   let [what, ...words] = action.trim().split(/\s+/);
-  let connector = "catervas-workspace";
-  let asks = false;
-  if (what === "after") {
-    for (let waited = 0; waited < Number(words[0] ?? 200); waited += 20) {
-      if (cancelled.has(sessionId)) return "cancelled";
-      await sleep(20);
-    }
-    [what, ...words] = words.slice(1);
-  }
-  if (what === "ask-first" || what === "ask-other" || what === "ask-shell") {
-    asks = true;
-    if (what === "ask-other") connector = "other";
-    if (what === "ask-shell") connector = "shell";
-    [what, ...words] = words;
-  }
-  const rest = words.join(" ");
-  const parts = rest.split("|").map((each) => each.trim());
+  const asks = what === "ask-first";
+  if (asks) [what, ...words] = words;
   let name;
   let args;
   switch (what) {
@@ -749,18 +627,6 @@ async function catervasAct(sessionId, action) {
       name = "report_goal";
       args = { state: words[0], summary: words.slice(1).join(" ") || "a summary" };
       break;
-    case "board":
-      name = "read_task_board";
-      args = {};
-      break;
-    case "comment":
-      name = "comment_on_board_card";
-      args = { card: parts[0], text: parts.slice(1).join(" | ") || "a comment" };
-      break;
-    case "give":
-      name = "change_board_card";
-      args = { card: parts[0], given_to: parts[1] ?? "" };
-      break;
     case "artifact":
       // An artifact tool, named first, with its input as JSON after it, such as: artifact read_artifact {"artifact": "Brand"}.
       name = words[0];
@@ -768,29 +634,16 @@ async function catervasAct(sessionId, action) {
       break;
     case "quiet":
       say(sessionId, "noted. ");
-      return "end_turn";
-    case "slow":
-      for (let waited = 0; waited < Number(words[0] ?? 200); waited += 20) {
-        if (cancelled.has(sessionId)) return "cancelled";
-        await sleep(20);
-      }
-      return "end_turn";
-    case "hang":
-      while (!cancelled.has(sessionId)) await sleep(20);
-      return "cancelled";
-    case "crash":
-      process.exit(3);
-      return "end_turn";
+      return;
     default:
       say(sessionId, `unknown action ${what}. `);
-      return "end_turn";
+      return;
   }
-  if (asks && !(await askForWorkspaceTool(sessionId, connector, name, args))) {
+  if (asks && !(await askForWorkspaceTool(sessionId, name, args))) {
     say(sessionId, "not allowed to use the tool. ");
-    return "end_turn";
+    return;
   }
-  say(sessionId, `${await workspaceCall(sessionId, name, args, connector)} `);
-  return "end_turn";
+  say(sessionId, `${await workspaceCall(sessionId, name, args)} `);
 }
 
 /**
@@ -820,9 +673,7 @@ async function writeJob(sessionId, text) {
 
 /** Do several things in one reply, separated by " ; ". */
 async function catervasActs(sessionId, actions) {
-  for (const action of actions.split(/\s+;\s+/)) {
-    if ((await catervasAct(sessionId, action)) === "cancelled") return "cancelled";
-  }
+  for (const action of actions.split(/\s+;\s+/)) await catervasAct(sessionId, action);
   return "end_turn";
 }
 
@@ -843,30 +694,14 @@ function noticeScript(line) {
 
 const CATERVAS_OPENINGS = /^(From Catervas:|\d+ things arrived from Catervas)/;
 
-/** Whether Catervas has sent this before, by what it says. */
-function sentBefore(part) {
-  const file = path.join(fakeHome, "notices-received.json");
-  const seen = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : [];
-  const key = createHash("sha256").update(part.trim()).digest("hex");
-  if (seen.includes(key)) return true;
-  seen.push(key);
-  fs.mkdirSync(fakeHome, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(seen));
-  return false;
-}
-
 /** Answer what Catervas sent: one notice, or several that arrived together. */
 async function runNotices(sessionId, text) {
   const parts = /^\d+ things arrived from Catervas/.test(text)
     ? text.split(/^--- \d+ of \d+ ---$/m).slice(1).map((each) => each.trim())
     : [text];
   for (const part of parts) {
-    if (fs.existsSync(path.join(fakeHome, "notice-repeats")) && sentBefore(part)) {
-      say(sessionId, "repeat: I was sent this before. ");
-      continue;
-    }
     const line = /^fake:\s*(.+)$/m.exec(part)?.[1];
-    if ((await catervasActs(sessionId, noticeScript(line))) === "cancelled") return "cancelled";
+    await catervasActs(sessionId, noticeScript(line));
   }
   return "end_turn";
 }
@@ -968,27 +803,6 @@ async function runPrompt(sessionId, text) {
         fs.appendFileSync(path.join(dir, `${sessionId}.jsonl`), JSON.stringify({ type: "queue-operation", operation: "enqueue", content: notice }) + "\n");
         selfTurn(sessionId, `finished ${taskId}`, "task-notification");
       }, Number(rest[0] ?? 100));
-      return "end_turn";
-    }
-    case "background-in-long-reply": {
-      // As on 21 November: a command left running ends while the reply is still being written, and the harness
-      // writes a great deal into its record after the notice before the reply ends.
-      const taskId = `bg${Math.random().toString(36).slice(2, 9)}`;
-      const toolCallId = `tool-${taskId}`;
-      const meta = (extra = {}) => ({ claudeCode: { toolName: "Bash", ...extra } });
-      update(sessionId, { _meta: meta(), toolCallId, sessionUpdate: "tool_call", rawInput: {}, status: "pending", title: "Terminal", kind: "execute" });
-      update(sessionId, { _meta: meta({ toolResponse: { stdout: "", stderr: "", backgroundTaskId: taskId } }), toolCallId, sessionUpdate: "tool_call_update" });
-      update(sessionId, { _meta: meta(), toolCallId, sessionUpdate: "tool_call_update", status: "completed", rawOutput: `Command running in background with ID: ${taskId}.` });
-      say(sessionId, `started ${taskId} `);
-      await sleep(Number(rest[0] ?? 200));
-      const dir = path.join(process.env.CLAUDE_CONFIG_DIR ?? fakeHome, "projects", "fake-project");
-      fs.mkdirSync(dir, { recursive: true });
-      const record = path.join(dir, `${sessionId}.jsonl`);
-      const notice = `<task-notification>\n<task-id>${taskId}</task-id>\n<status>completed</status>\n</task-notification>`;
-      fs.appendFileSync(record, JSON.stringify({ type: "queue-operation", operation: "enqueue", content: notice }) + "\n");
-      const blob = JSON.stringify({ type: "api-request-blob", body: "y".repeat(60_000) }) + "\n";
-      for (let i = 0; i < 25; i++) fs.appendFileSync(record, blob);
-      say(sessionId, `finished ${taskId}`);
       return "end_turn";
     }
     case "subagent": {
@@ -1149,35 +963,6 @@ async function runPrompt(sessionId, text) {
     case "session-meta":
       say(sessionId, JSON.stringify(sessionMetas.get(sessionId) ?? null));
       return "end_turn";
-    case "session-cwd":
-      // The folder the conversation was opened in.
-      say(sessionId, sessionCwds.get(sessionId) ?? "(none)");
-      return "end_turn";
-    case "search": {
-      // A web search, as Claude Code makes one: a tool call of the kind "fetch", which a harness set to ask asks for.
-      const toolCallId = `search-${Date.now()}`;
-      const title = `Search "${rest.join(" ")}"`;
-      update(sessionId, { sessionUpdate: "tool_call", toolCallId, title, kind: "fetch", status: "pending" });
-      if ((modes.get(sessionId) ?? "auto") !== "auto") {
-        const answer = await ask("session/request_permission", {
-          sessionId,
-          toolCall: { toolCallId, title, kind: "fetch", _meta: { claudeCode: { toolName: "WebSearch" } } },
-          options: [
-            { optionId: "allow", name: "Allow", kind: "allow_once" },
-            { optionId: "reject", name: "Reject", kind: "reject_once" },
-          ],
-        });
-        const outcome = answer?.outcome ?? {};
-        if (outcome.outcome !== "selected" || outcome.optionId !== "allow") {
-          update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
-          say(sessionId, "I was not allowed to search, so I answer from what I know.");
-          return outcome.outcome === "cancelled" ? "cancelled" : "end_turn";
-        }
-      }
-      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
-      say(sessionId, `searched: ${rest.join(" ")}`);
-      return "end_turn";
-    }
     case "write":
       fs.mkdirSync(home, { recursive: true });
       fs.writeFileSync(path.join(home, rest[0]), rest.slice(1).join(" "));
@@ -1551,27 +1336,6 @@ async function runPrompt(sessionId, text) {
       say(sessionId, "done");
       return "end_turn";
     }
-    case "use-connector": {
-      const [server] = connectors.get(sessionId) ?? [];
-      if (!server) {
-        say(sessionId, "(no connector)");
-        return "end_turn";
-      }
-      try {
-        const response = await fetch(server.url, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])),
-          },
-          body: "{}",
-        });
-        say(sessionId, `${response.status} ${await response.text()}`);
-      } catch (error) {
-        say(sessionId, `failed: ${error.cause?.code ?? error.message}`);
-      }
-      return "end_turn";
-    }
     case "sh": {
       // Stands in for the shell tool of a real harness: runs one command line and says what it printed.
       const shell = spawn("/bin/sh", ["-c", rest.join(" ")], { stdio: ["ignore", "pipe", "pipe"] });
@@ -1652,20 +1416,6 @@ async function runPrompt(sessionId, text) {
     case "spend": {
       say(sessionId, "spent");
       update(sessionId, { sessionUpdate: "usage_update", used: 10, size: 100, cost: { amount: Number(rest[0]), currency: "USD" } });
-      return "end_turn";
-    }
-    case "plan-steps": {
-      const entries = rest
-        .join(" ")
-        .split("|")
-        .map((each) => each.trim())
-        .filter(Boolean)
-        .map((each) => {
-          const status = each.startsWith("[x]") ? "completed" : each.startsWith("[>]") ? "in_progress" : "pending";
-          return { content: each.replace(/^\[[x>]\]\s*/, ""), status, priority: "medium" };
-        });
-      update(sessionId, { sessionUpdate: "plan", entries });
-      say(sessionId, "steps noted");
       return "end_turn";
     }
     case "remember":
@@ -1749,7 +1499,6 @@ async function handle(message) {
       const sessionId = `fake-session-${Date.now().toString(36)}-${process.pid}-${nextSession++}`;
       connectors.set(sessionId, params.mcpServers ?? []);
       systemPrompts.set(sessionId, params.systemPrompt);
-      sessionCwds.set(sessionId, params.cwd);
       sessionMetas.set(sessionId, params._meta);
       openSessions.add(sessionId);
       fs.mkdirSync(sessionsDir, { recursive: true });
@@ -1776,7 +1525,6 @@ async function handle(message) {
       if (kept) services.set(sessionId, kept);
       connectors.set(sessionId, params.mcpServers ?? []);
       systemPrompts.set(sessionId, params.systemPrompt);
-      sessionCwds.set(sessionId, params.cwd);
       sessionMetas.set(sessionId, params._meta);
       openSessions.add(sessionId);
       listCommands(sessionId);
