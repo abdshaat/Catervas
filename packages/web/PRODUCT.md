@@ -48,7 +48,6 @@ Separation is the product: every product in its own workspace, with its own GitH
 ## Evidence on Hand
 
 - Brand kit and logo files: `docs/brand/`.
-- Prior audits and specs: `docs/ui-audit.md` (2026-11-11 polish pass).
 - There are no real users, customers, testimonials or usage numbers yet. Do not invent them.
 
 ## Product Principles

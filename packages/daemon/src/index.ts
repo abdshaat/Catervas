@@ -176,10 +176,7 @@ export interface DaemonOptions {
   updates?: Partial<UpdateCheckOptions>;
   /** The limits on handing Catervas's notices to agents. Tests change them. */
   notices?: { limits?: Partial<NoticeLimits>; now?: () => number };
-  /**
-   * The pieces plugged into the two sockets: who is calling, and what happened
-   * that costs money. Each left out is the built-in piece.
-   */
+  /** The piece plugged into the socket: who is calling. Left out, it is the built-in piece. */
   sockets?: Partial<Sockets>;
   /** The version that starts, for the copy of the data before an update. Tests give their own. */
   version?: string;
@@ -400,7 +397,6 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     loadTimeoutMs: options.loadTimeoutMs,
     jobs: options.jobs,
     notices: options.notices,
-    usage: options.sockets?.usage,
   });
   if (!(await manager.boot(waitMs))) late = true;
   const discord = new DiscordLink(manager, store, vault, options.discord ?? discordSurface);

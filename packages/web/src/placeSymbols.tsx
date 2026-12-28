@@ -8,8 +8,6 @@ import {
   FileText,
   House,
   Info,
-  Kanban,
-  LayoutGrid,
   Library,
   Palette,
   Plug,
@@ -61,17 +59,11 @@ export const ArtifactsSymbol = lineSymbol(Copy);
 /** Library: books on a shelf. */
 export const LibrarySymbol = lineSymbol(Library);
 
-/** Board: columns of cards. */
-export const BoardSymbol = lineSymbol(Kanban);
-
 /** Schedule, and a job: a stopwatch. */
 export const ScheduleSymbol = lineSymbol(Timer);
 
 /** Design System: a painter's palette, for a project's look and voice. */
 export const DesignSystemSymbol = lineSymbol(Palette);
-
-/** Apps: four squares. */
-export const AppsSymbol = lineSymbol(LayoutGrid);
 
 /** Connectors, and an agent's Access: a plug. */
 export const ConnectorsSymbol = lineSymbol(Plug);
