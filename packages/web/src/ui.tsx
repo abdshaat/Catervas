@@ -267,7 +267,7 @@ export function StatusPill({ status, label }: { status: Status; label?: string }
 
 /**
  * The button ladder, used the same way on every screen:
- * primary (the sage accent fill) for the one main action of a view or panel, plain for
+ * primary (the strongest contrast on the page) for the one main action of a view or panel, plain for
  * ordinary actions beside it, quiet for low-weight actions in rows and menus,
  * danger for actions that destroy something.
  */
