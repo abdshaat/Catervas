@@ -61,7 +61,6 @@ describe("the database of an installed Catervas", () => {
     add.run(4, "turn.start", JSON.stringify({ type: "turn.start" }));
     agents.eventsAfter("a", 0, 10, "s");
     expect(agents.historyBefore("a", "s", null, 1, 1500).events.map((stored) => stored.seq)).toEqual([3, 4]);
-    agents.lastPromptAuthor("a", "s");
     agents.userMessageAfter("a", "s", 0);
     agents.hasUserMessage("a", "s");
     // 26 December 2026: each deletion of a conversation read every event of its agent.

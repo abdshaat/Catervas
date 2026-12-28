@@ -22,7 +22,6 @@ describe("what the search found inside messages", () => {
 
   it("says who wrote the message", () => {
     expect(hitLine(hit("a"), "Scout")).toBe("You: the rye bread");
-    expect(hitLine(hit("a", { name: "Maya" }), "Scout")).toBe("Maya: the rye bread");
     expect(hitLine(hit("a", { who: "agent" }), "Scout")).toBe("Scout: the rye bread");
   });
 });

@@ -6,7 +6,6 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { DB_NAME, type StoredEvent } from "@catervas/core";
 import { startDaemon, type AgentView, type BackupInfo, type BackupState, type Daemon, type SessionView } from "../src/index.js";
-import { STAND_IN_HEADER } from "../src/sockets.js";
 import { Store } from "../src/store.js";
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -62,23 +61,20 @@ export interface Connector {
 
 /** A small client for the daemon's HTTP API, the way the dashboard will use it. */
 export class Client {
-  /**
-   * `person` names a stand-in person the calls come from, for a daemon started with `StandInPeople`. Left out,
-   * the calls are the one owner's, by the daemon's secret.
-   */
+  /** `token` is the secret that signs the calls in, or null for calls of someone who is not signed in. */
   constructor(
     readonly daemon: Daemon,
-    readonly person: string | null = null,
+    readonly token: string | null = daemon.token,
   ) {}
 
-  /** The same daemon, with calls from the stand-in person of this id, such as "ada". */
-  as(person: string): Client {
-    return new Client(this.daemon, person);
+  /** The same daemon, with the calls of someone who is not signed in. */
+  signedOut(): Client {
+    return new Client(this.daemon, null);
   }
 
   async call<T>(method: string, route: string, body?: unknown): Promise<T> {
     const response = await send(this.daemon.url + route, method, {
-      ...(this.person === null ? { authorization: `Bearer ${this.daemon.token}` } : { [STAND_IN_HEADER]: this.person }),
+      ...(this.token !== null && { authorization: `Bearer ${this.token}` }),
       ...(body !== undefined && { "content-type": "application/json" }),
     }, body === undefined ? undefined : JSON.stringify(body));
     const text = response.text;

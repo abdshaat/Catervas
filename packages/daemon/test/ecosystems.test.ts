@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ECOSYSTEMS, startDaemon, type AgentView, type Daemon, type Ecosystem, type EcosystemAdded, type GroupView } from "../src/index.js";
 import { skillCatalogEntries } from "../src/catalog.js";
 import { FILE_SKILLS } from "../src/manager.js";
-import { StandInPeople } from "../src/sockets.js";
 import { Client, tempHome } from "./helpers.js";
 
 describe("the ecosystems", () => {
@@ -31,7 +30,6 @@ describe("adding an ecosystem to an agent", () => {
   let home: string;
   let daemon: Daemon;
   let client: Client;
-  let omar: Client;
   const writing = ECOSYSTEMS.find((each) => each.id === "writing")!;
   const core = (ecosystem: Ecosystem) => ({
     id: ecosystem.id,
@@ -44,14 +42,8 @@ describe("adding an ecosystem to an agent", () => {
 
   beforeAll(async () => {
     home = tempHome();
-    daemon = await startDaemon({
-      home,
-      port: 0,
-      keyStore: null,
-      sockets: { identity: new StandInPeople({ omar: { email: "omar@example.com", name: "Omar" } }) },
-    });
+    daemon = await startDaemon({ home, port: 0, keyStore: null });
     client = new Client(daemon);
-    omar = client.as("omar");
   });
 
   afterAll(async () => {
@@ -124,28 +116,18 @@ describe("adding an ecosystem to an agent", () => {
     expect(added.agent.inheritedSkills).toContain("teach");
   });
 
-  it("never puts anything on the shelf, and needs the right to change agents", async () => {
-    const workspace = await client.call<GroupView>("POST", "/api/groups", { name: "Omar's workspace" });
-    await client.call("POST", `/api/groups/${workspace.id}/invitations`, { email: "omar@example.com", role: "owner" });
-    await omar.call("GET", "/api/me");
+  it("never puts anything on the shelf", async () => {
+    const workspace = await client.call<GroupView>("POST", "/api/groups", { name: "Researchers" });
     const agent = await client.createAgent({ groupId: workspace.id, start: false });
     const shelfBefore = (await client.call<{ name: string }[]>("GET", "/api/skills")).map((each) => each.name).sort();
 
-    // Omar, an Owner of the workspace but not of this Catervas, may not fill its shelf himself.
-    await expect(omar.call("POST", "/api/skills/from-catalog", { name: "doublecheck" })).rejects.toMatchObject({ status: 403 });
-    const added = await omar.call<EcosystemAdded>("POST", `/api/agents/${agent.id}/ecosystems`, {
+    const added = await client.call<EcosystemAdded>("POST", `/api/agents/${agent.id}/ecosystems`, {
       id: "research",
       skills: ["doublecheck"],
     });
     expect(added.agent.skills).toContain("doublecheck");
     // The shelf is as it was.
     expect((await client.call<{ name: string }[]>("GET", "/api/skills")).map((each) => each.name).sort()).toEqual(shelfBefore);
-
-    // As a Member, Omar may not add a bundle at all.
-    await client.call("PUT", `/api/groups/${workspace.id}/members/omar`, { role: "member" });
-    await expect(
-      omar.call("POST", `/api/agents/${agent.id}/ecosystems`, { id: "writing", skills: ["bluf"] }),
-    ).rejects.toMatchObject({ status: 403 });
   });
 
   it("refuses what the ecosystem does not offer and an unknown ecosystem", async () => {

@@ -26,9 +26,9 @@ describe("questions in the chat", () => {
     expect(canSendAnswers([colour, pages], [{ picked: ["Blue"], own: "" }, { picked: [], own: "   " }])).toBe(false);
   });
 
-  it("says what an answered card asked, and who answered in a shared workspace", () => {
+  it("says what an answered card asked", () => {
     expect(answeredWords([colour])).toBe("Answered: Which colour?");
-    expect(answeredWords([colour, pages], "Sam")).toBe("Sam answered 2 questions");
+    expect(answeredWords([colour, pages])).toBe("Answered 2 questions");
   });
 
   it("shows the card under the agent's reply, and marks it answered", () => {
@@ -41,10 +41,10 @@ describe("questions in the chat", () => {
     const open = buildTranscript(events, "s1").items;
     expect(open.map((item) => item.kind)).toEqual(["assistant", "questions"]);
     const answered = buildTranscript(
-      [...events, at(5, { type: "question.answered", id: "chatq-1", answers: [{ picked: ["Blue"], own: null }], personId: "p1", name: "Sam" })],
+      [...events, at(5, { type: "question.answered", id: "chatq-1", answers: [{ picked: ["Blue"], own: null }], personId: "owner", name: null })],
       "s1",
     ).items.find((item) => item.kind === "questions");
-    expect(answered).toMatchObject({ answers: [{ picked: ["Blue"], own: null }], answeredBy: "Sam" });
+    expect(answered).toMatchObject({ answers: [{ picked: ["Blue"], own: null }] });
   });
 
   it("shows a question asked on Waiting on you under the reply too, by its card", () => {

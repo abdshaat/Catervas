@@ -3,7 +3,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { startDaemon } from "../src/index.js";
 import { WorkspaceItems, type SheetItem } from "../src/items.js";
-import { StandInPeople } from "../src/sockets.js";
 import { Store } from "../src/store.js";
 import { Client, tempHome } from "./helpers.js";
 
@@ -76,14 +75,9 @@ describe("sheets as workspace artifacts", () => {
     }
   });
 
-  it("limits sheet routes to the workspace and downloads only the requested current revision", async () => {
+  it("limits sheet routes to the signed-in person and downloads only the requested current revision", async () => {
     const home = tempHome();
-    const daemon = await startDaemon({
-      home,
-      port: 0,
-      keyStore: null,
-      sockets: { identity: new StandInPeople({ outsider: { email: "outside@example.com", name: "Outside" } }) },
-    });
+    const daemon = await startDaemon({ home, port: 0, keyStore: null });
     const client = new Client(daemon);
     try {
       const group = await client.call<{ id: string }>("POST", "/api/groups", { name: "Market" });
@@ -92,11 +86,11 @@ describe("sheets as workspace artifacts", () => {
       const item = `/api/items/${first.id}`;
       const route = `${item}/sheet`;
       expect(await client.call("GET", route)).toEqual(first);
-      const other = client.as("outsider");
-      await expect(other.call("POST", create, { name: "No" })).rejects.toMatchObject({ status: 403 });
+      const other = client.signedOut();
+      await expect(other.call("POST", create, { name: "No" })).rejects.toMatchObject({ status: 401 });
       for (const suffix of ["", "/versions", "/excel?revision=1"])
-        await expect(other.call("GET", route + suffix)).rejects.toMatchObject({ status: 403 });
-      await expect(other.call("PUT", route, { revision: 1, changes: data })).rejects.toMatchObject({ status: 403 });
+        await expect(other.call("GET", route + suffix)).rejects.toMatchObject({ status: 401 });
+      await expect(other.call("PUT", route, { revision: 1, changes: data })).rejects.toMatchObject({ status: 401 });
       await expect(client.call("PUT", route, { changes: data })).rejects.toMatchObject({ status: 400 });
       expect(await client.call("PUT", route, { revision: 1, changes: data })).toMatchObject({ revision: 2, version: 2 });
       await expect(client.call("PUT", route, { revision: 2, changes: { rows: [{ id: "r1", cells: { cost: "abc" } }] } })).rejects.toMatchObject({

@@ -67,13 +67,12 @@ describe("an open page that is saved", () => {
     await close();
   });
 
-  it("still has the person's own text to show and copy when the save is refused for a newer version", async () => {
+  it("keeps a copy of the person's own text when the save is refused for a newer version", async () => {
     vi.spyOn(store, "saveItem").mockRejectedValue(new HttpError(409, "Someone saved a newer version."));
     vi.mocked(store.loadItem).mockResolvedValue(page(5));
     await act(async () => sync.changed((forSaving) => pageContent(editorWith(BLOCKS), forSaving)));
     await act(async () => vi.advanceTimersByTimeAsync(800));
     expect(sync.notice).toEqual({ kind: "conflict", by: "Fern" });
-    expect(sync.mine()).toEqual({ markdown: "What I typed\n", blocks: BLOCKS });
     const kept = vi.spyOn(store, "keepCopy").mockResolvedValue(undefined);
     await close();
     expect(kept).toHaveBeenCalledWith(expect.objectContaining({ revision: 5 }), { markdown: "What I typed\n", blocks: BLOCKS });
@@ -83,9 +82,9 @@ describe("an open page that is saved", () => {
     const save = vi.spyOn(store, "saveItem");
     await act(async () => sync.changed((forSaving) => pageContent(editorWith(BLOCKS), forSaving)));
     await act(async () => arrive(page(3)));
-    expect(sync.mine()).toEqual({ markdown: "What I typed\n", blocks: BLOCKS });
     expect(save).not.toHaveBeenCalled();
-    vi.spyOn(store, "keepCopy").mockResolvedValue(undefined);
+    const kept = vi.spyOn(store, "keepCopy").mockResolvedValue(undefined);
     await close();
+    expect(kept).toHaveBeenCalledWith(expect.objectContaining({ revision: 3 }), { markdown: "What I typed\n", blocks: BLOCKS });
   });
 });
