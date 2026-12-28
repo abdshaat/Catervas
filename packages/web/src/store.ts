@@ -5,7 +5,7 @@ import { firstMessageAgents, takeFirstMessage, withFirstMessage } from "./firstM
 import { localThread, recoverLocal, recoverWaiting, rememberLocal, rememberWaiting } from "./localThreads";
 import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
-import { homeAfterDeleting, itemPlaceFor, LOOSE_SPACE, workspaceOnScreen, type Place as RailPlace } from "./space";
+import { homeAfterDeleting, LOOSE_SPACE, placeOf as railPlaceOf, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
 import { joinSession, joinThread, ListNews, newsNumber } from "./threadNews";
 import { EVERYTHING_OFFERED, listMark, type ActivityPage, type ConversationOverview, type ChatAnswer, type HostOffers, type ReadyMadeSpaceId, type StoredEvent, type UpdateAgentInput, type WorkspaceColour } from "@catervas/core";
@@ -630,7 +630,7 @@ class Store {
     } else {
       const { askingFirstUse: _asking, ...rest } = back;
       // A page the person opens from a link, such as one in a chat, stays in the place they are in, as `showItem` does.
-      const stays = this.byItself === 0 && (place.page === "item" || place.page === "deleted") ? { itemPlace: itemPlaceFor(this.state) } : {};
+      const stays = this.byItself === 0 && (place.page === "item" || place.page === "deleted") ? { itemPlace: railPlaceOf(this.state) } : {};
       this.set({ ...leaving, ...(rest as Partial<State>), ...stays });
     }
     return true;
@@ -2738,14 +2738,14 @@ class Store {
   }
 
   /**
-   * Open one design system of the workspace on screen, or with null leave it for the Artifacts place, on its chip
-   * "Design systems". With `replace`, as after a delete or a link to a design system that is gone, the address is
-   * replaced instead of adding a step, so that Back never returns to a design system that is no longer there.
+   * Leave the open design system for the Artifacts place, on its chip "Design systems". With `replace`, as after a
+   * delete or a link to a design system that is gone, the address is replaced instead of adding a step, so that Back
+   * never returns to a design system that is no longer there.
    */
-  openDesignSystem(systemId: string | null, replace = false): void {
-    if (this.state.openDesignSystem === systemId) return;
-    if (systemId === null) setArtifactKind("design_system");
-    const change: Partial<State> = systemId === null ? { workspaceTab: "artifacts", openDesignSystem: null } : { workspaceTab: "design-system", openDesignSystem: systemId, designSection: "overview", designItem: null };
+  leaveDesignSystem(replace: boolean): void {
+    if (this.state.openDesignSystem === null) return;
+    setArtifactKind("design_system");
+    const change: Partial<State> = { workspaceTab: "artifacts", openDesignSystem: null };
     if (replace) this.byItselfDo(() => this.set(change));
     else this.set(change);
   }
@@ -3484,7 +3484,7 @@ class Store {
   showItem(groupId: string, itemId: string): void {
     const group = this.state.groups.find((each) => each.id === groupId);
     if (group && artifactsOf(group).some((each) => each.id === itemId && each.kind === "design_system")) return this.showDesignSystem(groupId, itemId);
-    this.set({ page: "item", selectedItem: { groupId, itemId }, itemPlace: itemPlaceFor(this.state), selectedGroupId: groupId, settingsPanel: null, viewingVersion: null });
+    this.set({ page: "item", selectedItem: { groupId, itemId }, itemPlace: railPlaceOf(this.state), selectedGroupId: groupId, settingsPanel: null, viewingVersion: null });
   }
 
   /** Open the new item immediately. Only the service can supply its saved id. */
@@ -3735,7 +3735,7 @@ class Store {
 
   /** Open a workspace's Deleted list, in the place the person is in, as a page opens. */
   showDeleted(groupId: string): void {
-    this.set({ page: "deleted", selectedGroupId: groupId, selectedItem: null, itemPlace: itemPlaceFor(this.state), settingsPanel: null });
+    this.set({ page: "deleted", selectedGroupId: groupId, selectedItem: null, itemPlace: railPlaceOf(this.state), settingsPanel: null });
     void call("POST", `/api/groups/${groupId}/deleted-pages/seen`).catch(() => undefined);
   }
 
@@ -3756,7 +3756,7 @@ class Store {
     const open = this.state.selectedItem;
     if (this.state.page === "item" && open && pageIds.includes(open.itemId)) this.byItselfDo(() => this.showGroup(open.groupId));
     // A design system deleted from its row while it is open leaves its screen for the Artifacts place.
-    if (this.state.page === "groups" && this.state.openDesignSystem !== null && pageIds.includes(this.state.openDesignSystem)) this.openDesignSystem(null, true);
+    if (this.state.page === "groups" && this.state.openDesignSystem !== null && pageIds.includes(this.state.openDesignSystem)) this.leaveDesignSystem(true);
     this.tell(
       deletedWords(names, inside, "artifact"),
       () => {
