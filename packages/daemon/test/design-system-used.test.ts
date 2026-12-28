@@ -65,6 +65,17 @@ describe("the pictures and fonts that a preview of a design system holds", () =>
     expect(held(code)).toEqual(names);
   });
 
+  it.each([
+    ["names of values", "ds-"],
+    ["the word font", "font "],
+    ["signs written as a number", "\\1 "],
+  ])("are found quickly in a long text of %s", (_, piece) => {
+    const started = performance.now();
+    held(piece.repeat(400_000 / piece.length));
+    // Reading on to the end of the text for each piece took more than a minute.
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
   it("are all fonts when a type style takes its font from another value", () => {
     expect(held("<p>", [...system, item("typography", "Note", { family: "var(--ds-font-body-family)", size: "12px" })])).toEqual(FONTS);
   });
