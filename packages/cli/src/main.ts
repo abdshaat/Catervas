@@ -239,6 +239,29 @@ async function agentsAtWork(port: number): Promise<number | null> {
   }
 }
 
+/**
+ * For scripts/stop.sh, which stops the agents before the service. It asks through `readInfo`, because after a crash
+ * another program can have the port, and the script used to hand that program the secret of the dashboard.
+ * Each stopped agent is a line on the standard output, and nothing else is.
+ */
+async function stopAgents(): Promise<void> {
+  const info = readInfo();
+  if (!info) return;
+  try {
+    const headers = { authorization: `Bearer ${token()}` };
+    const base = `http://127.0.0.1:${info.port}/api/agents`;
+    for (const agent of (await (await fetch(base, { headers })).json()) as { id: string; name: string; state: string }[]) {
+      if (agent.state !== "running") continue;
+      // "closing": work that breaks off now waits under Needs you after the next start.
+      const answer = await fetch(`${base}/${agent.id}/stop`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ closing: true }) });
+      if (answer.ok) console.log(`  stopped ${agent.name}`);
+      else console.error(`  could not stop ${agent.name}`);
+    }
+  } catch {
+    console.error("  Catervas did not answer, so no agent was asked to stop.");
+  }
+}
+
 /** Stop Catervas, and say whether it is stopped at the end. */
 async function stop(seconds = 10): Promise<boolean> {
   const info = readInfo();
@@ -560,6 +583,10 @@ switch (command) {
   }
   case "stop":
     await stop();
+    break;
+  // For scripts/stop.sh only.
+  case "stop-agents":
+    await stopAgents();
     break;
   case "autostart":
     await autostart(flags[0]);

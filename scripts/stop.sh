@@ -10,36 +10,17 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.."
 source scripts/use-node.sh
-home="${CATERVAS_HOME:-$HOME/.catervas}"
 
 stopped=""
-if [ -f "$home/daemon.json" ] && [ -f "$home/auth.json" ] && [ -f packages/cli/dist/main.js ]; then
+if [ -f packages/cli/dist/main.js ]; then
   echo "Stopping agents..."
-  stopped="$(CATERVAS_HOME_DIR="$home" node --input-type=module -e '
-    import fs from "node:fs";
-    import path from "node:path";
-    const home = process.env.CATERVAS_HOME_DIR;
-    try {
-      const { port } = JSON.parse(fs.readFileSync(path.join(home, "daemon.json"), "utf8"));
-      const { token } = JSON.parse(fs.readFileSync(path.join(home, "auth.json"), "utf8"));
-      const headers = { authorization: `Bearer ${token}` };
-      const base = `http://127.0.0.1:${port}/api/agents`;
-      const agents = await (await fetch(base, { headers })).json();
-      for (const agent of agents) {
-        if (agent.state !== "running") continue;
-        // "closing": work that breaks off now waits under Needs you after the next start.
-        const answer = await fetch(`${base}/${agent.id}/stop`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ closing: true }) });
-        if (!answer.ok) console.error(`  could not stop ${agent.name}`);
-        else console.log(`  stopped ${agent.name}`);
-      }
-    } catch {
-      console.error("  Catervas did not answer, so no agent was asked to stop.");
-    }
-  ')"
-  if [ -n "$stopped" ]; then echo "$stopped"; else echo "  no agent was running"; fi
+  # The command sends the secret of the dashboard only to a program that it knows as Catervas.
+  if ! stopped="$(node packages/cli/dist/main.js stop-agents)"; then
+    stopped=""
+    echo "  This copy of Catervas is older than this script, so agents on this computer keep running."
+  elif [ -n "$stopped" ]; then echo "$stopped"; else echo "  no agent was running"; fi
+  node packages/cli/dist/main.js stop
 fi
-
-[ -f packages/cli/dist/main.js ] && node packages/cli/dist/main.js stop
 
 next_start() {
   if [ -n "$stopped" ]; then
