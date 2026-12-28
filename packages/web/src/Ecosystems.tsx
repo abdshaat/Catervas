@@ -41,12 +41,6 @@ export function AddEcosystem({
         <p>
           {agent?.name ?? "The agent"} now has the {ecosystem.title} ready-made set.
         </p>
-        {added.nextWaking && (
-          <p>
-            {agent?.name ?? "The agent"} is awake now and carries on as it was. It sleeps after a few minutes without
-            work, and uses all of this from the next time it wakes.
-          </p>
-        )}
         {added.instructions === "no-room" && (
           <p>
             Its instructions file has no room left, so the ready-made set's lines were not added to it. You can add them

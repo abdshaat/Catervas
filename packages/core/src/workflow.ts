@@ -15,9 +15,8 @@ const Size = z.number().finite().min(8).max(8000);
 /**
  * The kinds of step. "code" (Run code) is a piece of code that Catervas runs by itself in the agent's own
  * environment, with no conversation and no model, so that it runs even when the person has no model credit left.
- * "health" (Check health) is a health check of a maintained application, which Catervas also runs by itself with no
- * model. Only Catervas makes such a step, from a maintenance policy a person approved; its `instructions` hold the
- * application's id.
+ * "health" (Check health) was a health check of a maintained application. It left on 19 December 2026, and stays here
+ * so that the jobs and runs an older version saved can still be read. Catervas takes it out of each job when it starts.
  */
 export const StepKind = z.enum(["wake", "task", "check", "ask", "end", "note", "code", "health"]);
 export type StepKind = z.infer<typeof StepKind>;

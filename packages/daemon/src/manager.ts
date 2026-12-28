@@ -172,7 +172,7 @@ import { isThreadToolName } from "./thread-tools.js";
 import { mayAsk, ThreadPullRequests, threadBranch } from "./thread-pull-requests.js";
 import { DEFAULT_JOB_EFFORT, newJobId, type AgentRecord, type InterruptSource, type SessionRecord, type Store } from "./store.js";
 import type { Secrets } from "./vault.js";
-import { LoggedUsage, noLimits, sameToken, type Limits, type Usage } from "./sockets.js";
+import { LoggedUsage, sameToken, type Usage } from "./sockets.js";
 
 export { CatervasError };
 export type { AgentView, GroupView, HarnessFileView, HarnessView, OpenChatQuestion, PendingPermission, SessionView } from "./manager-shared.js";
@@ -354,7 +354,6 @@ interface ManagerEvents {
   removed: [agentId: string];
   /** What a workspace's agents spent on model use changed. */
   spending: [groupId: string];
-  /** A workspace's Model center changed: a key added, moved or resting at its limit. */
   /** An agent's Model center changed: its workspace, for the dashboards that show it, and the agent. */
   "model-center": [groupId: string, agentId: string];
   /** The Claude account of an agent, its connectors or a sign-in under way changed. */
@@ -377,8 +376,6 @@ export interface EcosystemAdded {
   skills: string[];
   /** Whether the instructions were written, were there already, found no room, or the agent's program has no such file. */
   instructions: "written" | "already" | "no-room" | "no-file";
-  /** True where the agent was awake and takes what was given when it next wakes, as an agent in the cloud does. */
-  nextWaking?: boolean;
 }
 
 export interface ManagerOptions {
@@ -420,8 +417,6 @@ export interface ManagerOptions {
   jobs?: { limits?: Partial<JobLimits>; now?: () => number };
   /** The limits on handing Catervas's notices to agents. Tests change them. */
   notices?: { limits?: Partial<NoticeLimits>; now?: () => number };
-  /** Whether a workspace may do something. Left out, everything is allowed. */
-  limits?: Limits;
   /** What happened that costs money. Left out, it is written to `usage.log` among the logs. */
   usage?: Usage;
 }
@@ -528,7 +523,6 @@ interface ModelRefusal {
   inUse: ModelInUse;
 }
 
-/** Owns every agent's lifecycle. Each agent moves through it independently of the others. */
 /**
  * When a rest at a limit ends, in words on this computer's clock, where the person reads it: "4:05 PM", with the day
  * when it is not today, such as "Mon 9:05 AM".
@@ -558,6 +552,7 @@ function modelOptionOf(adapter: HarnessAdapter | undefined): string | undefined 
   return Object.entries(adapter.reopenOptions).find(([, variable]) => variable === adapter.modelEnv)?.[0];
 }
 
+/** Owns every agent's lifecycle. Each agent moves through it independently of the others. */
 export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly portBase: number;
   private readonly store: Store;
@@ -602,7 +597,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly library: Library;
   private readonly vault: Secrets;
   private readonly modelHttp: HttpFetch;
-  private readonly limits: Limits;
   private readonly costs: Usage;
   private readonly github: GitHub;
   private readonly cloneUrl: string;
@@ -619,9 +613,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private readonly accountRestarts = new Map<string, ReturnType<typeof setTimeout>>();
   readonly limitResumes: LimitResumes;
   private checkingLimitResumes = false;
-  /** The Model center source each running agent was started with, by agent. */
   /** The look every few minutes at the shared ChatGPT plans in use. */
   private readonly planRenewal: ReturnType<typeof setInterval>;
+  /** The Model center source each running agent was started with, by agent. */
   private readonly modelInUse = new Map<string, ModelInUse>();
   /** Agents that are being moved to the next source, so that one refusal moves them once. */
   private readonly modelMoving = new Set<string>();
@@ -654,7 +648,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.host = options.host;
     this.library = options.library;
     this.vault = options.vault;
-    this.limits = options.limits ?? noLimits;
     this.costs = options.usage ?? new LoggedUsage(daemonPaths(options.catervasHome).logs);
     this.github = options.github;
     this.cloneUrl = options.cloneUrl;
@@ -746,7 +739,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       github: this.github,
       jobs: options.jobs,
       notices: options.notices,
-      sockets: { limits: this.limits, usage: this.costs },
+      usage: this.costs,
       host: {
         emit: ((event: "groups" | "notices", value: GroupView[] | string) =>
           event === "groups" ? this.emit("groups", value as GroupView[]) : this.emit("notices", value as string)) as WorkspaceHost["emit"],
@@ -768,8 +761,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         settled: (agentId) => this.locked(agentId, async () => undefined),
         connecting: (agentId) => this.connectionRestarts.has(agentId),
         busy: (agentId) => (this.store.getAgent(agentId)?.state === "running" ? [...this.liveState(agentId).busy] : []),
-        waiting: (agentId) => (this.store.getAgent(agentId)?.state === "running" ? waitingSessions(this.liveState(agentId), Date.now()) : []),
-        asking: (agentId) => this.store.getAgent(agentId)?.state === "running" && this.liveState(agentId).permissions.size > 0,
         hasQuestion: (agentId, id) => this.liveState(agentId).permissions.has(id),
         newSession: (agentId, choices) => this.newSession(agentId, choices),
         prompt: (agentId, sessionId, text) => this.prompt(agentId, sessionId, text),
@@ -1611,7 +1602,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         },
       }),
       prTemplate: spec.prTemplate ?? DEFAULT_PR_TEMPLATE,
-      ...(uses.group && { notices: true }),
     });
   }
 
@@ -1727,10 +1717,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   private agentHolder(spec: AgentSpec): Holder {
     return {
-      id: spec.id,
       name: spec.name,
       skills: spec.skills,
-      github: spec.github,
       skillsDir: agentPaths(spec.id, this.catervasHome).skills,
       save: (patch) => {
         this.store.updateSpec({ ...this.record(spec.id).spec, ...patch });
@@ -1777,10 +1765,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   group(id: string): GroupView {
     return this.views.group(id);
-  }
-
-  createGroup(input: CreateGroupInput, ownerId: string = DEFAULT_OWNER): GroupView {
-    return this.workspaces.createGroup(input, ownerId);
   }
 
   /**
@@ -2537,7 +2521,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   // ---- the workspace's Model center ----------------------------------------------
 
-  /** The kinds of a Model center that this harness can think with. */
   /**
    * Put a Model center key into an agent's start. Where its kind says how, the agent gets only a stand-in, made from
    * its own secret, and Catervas's address, which names the source: Catervas puts the real key on each call (owner,
@@ -2600,7 +2583,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // plain folder.
     if (spec.runtime.type !== "local") kinds.delete("chatgpt");
     const chosen = readModelPick(spec.settings[MODEL_PICK_SETTING]);
-    return this.modelCenter.pick(spec.id, kinds, undefined, prefer ?? this.neededClaudeSource(spec) ?? this.neededChatGptSource(spec) ?? chosen?.sourceId, orResting);
+    return this.modelCenter.pick(spec.id, kinds, prefer ?? this.neededClaudeSource(spec) ?? this.neededChatGptSource(spec) ?? chosen?.sourceId, orResting);
   }
 
   /**
@@ -4297,7 +4280,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       askInChat: this.chatAsker(agentId, conversation),
       askPerson: (question) => this.askPerson(agentId, conversation, question),
       addSkill: this.skillAdder(agentId),
-      showAskedCard: this.askedCardShower(agentId, conversation),
       showItemChanged: this.itemChangeShower(agentId, conversation),
       showItem: this.itemShower(agentId, conversation),
       book: this.jobBook,
@@ -4309,7 +4291,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       projectContext: () => this.projectContext(spec, groupId),
       guideReads: this.contextSession(agentId, this.currentConversation(agentId, conversation) ?? "").guides,
       inRun: conversation !== undefined && this.store.runSession(agentId, conversation) !== null,
-      run: conversation === undefined ? null : (this.store.runSession(agentId, conversation)?.runId ?? null),
       // propose_context_change: a thread with a code request, or a plain one whose newest message asks to remember something.
       proposalOrigin: () =>
         proposalOrigin({
@@ -4372,18 +4353,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.append(agentId, session.id, { type: "question.asked", id, questions });
       return id;
     };
-  }
-
-  /**
-   * How a question the agent put on Waiting on you with ask_the_person is also shown in the conversation it was
-   * asked from, as for give_file. Nothing is shown where Catervas cannot tell that conversation; the question is on
-   * Waiting on you either way.
-   */
-  private askedCardShower(agentId: string, conversation: string | undefined): ((groupId: string, cardId: string) => void) | undefined {
-    const record = this.record(agentId);
-    const session = conversation ? this.store.getSession(agentId, conversation) : undefined;
-    if (!session || session.epoch !== record.epoch) return undefined;
-    return (groupId, cardId) => this.append(agentId, session.id, { type: "card.asked", groupId, cardId });
   }
 
   /**
@@ -4561,7 +4530,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * Ask the owner a question of Catervas's own with these answers. Resolves with the chosen answer's id, or null
-   * when the question is withdrawn, as it is when `signal` fires first. The question shows in the conversation
+   * when the question is withdrawn. The question shows in the conversation
    * named, or the one that is working right now.
    */
   private askOwnerChoice(
@@ -4570,7 +4539,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     question: string,
     kind: ToolKind,
     options: PermissionOption[],
-    signal?: AbortSignal,
   ): Promise<string | null> {
     const id = `${OWNER_QUESTION}${randomBytes(6).toString("hex")}`;
     const live = this.liveState(agentId);
@@ -4580,10 +4548,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.ownerQuestions.set(id, { agentId, sessionId, resolve });
     });
     this.append(agentId, sessionId, { type: "permission.request", id, tool: question, toolKind: kind, options });
-    if (signal) {
-      if (signal.aborted) this.settleOwnerQuestion(id, null);
-      else signal.addEventListener("abort", () => this.settleOwnerQuestion(id, null), { once: true });
-    }
     return answer;
   }
 
@@ -5039,8 +5003,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       const runtime = this.runtime(spec);
       if (record.state === "running" && this.live.get(id)?.client) return this.get(id);
       const groupId = spec.group?.groupId ?? null;
-      const verdict = await this.limits.check({ kind: "agent.start", agentId: id, groupId });
-      if (!verdict.allowed) throw new CatervasError(403, verdict.reason);
       if (spec.ports === null) {
         // An agent made before port ranges existed is given one now.
         spec = { ...spec, ports: await this.allocatePorts(spec.runtime.type) };
@@ -5740,10 +5702,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return settings;
   }
 
-  /**
-   * Set the harness's own effort choice to this level, where it offers one
-   * with it. Claude Code's is the option of the kind "thought_level".
-   */
   /** Put a choice of this category, such as a model, in a new conversation's settings, where the harness offers it. */
   private withChoice(record: AgentRecord, settings: Record<string, string>, category: string, value: string): boolean {
     const option = record.options.find((each) => each.category === category && each.choices.some((choice) => choice.value === value));
@@ -5751,6 +5709,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return option !== undefined;
   }
 
+  /**
+   * Set the harness's own effort choice to this level, where it offers one
+   * with it. Claude Code's is the option of the kind "thought_level".
+   */
   private withEffort(record: AgentRecord, settings: Record<string, string>, effort: string): boolean {
     const option = record.options.find(
       (each) => each.category === "thought_level" && each.choices.some((choice) => choice.value === effort),
@@ -7107,7 +7069,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     }
   }
 
-  /** Store one event from a runner, under Catervas's own session id. */
   /**
    * Whether an event is one that only Catervas makes, such as the answer of a person or one of its own questions. A
    * runner sends none. An agent in a container that writes one tries to show something that did not happen.
@@ -7316,11 +7277,6 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.commit(agentId, this.liveState(agentId), stored);
   }
 
-  /**
-   * After a runner has gone: take in whatever its journal still holds, then
-   * close any turn or approval request it left open, so the history never shows
-   * something as still in progress when nothing is running.
-   */
   /**
    * Take in what the agent left behind and close what it had open. Gives the
    * conversations whose turn was cut short: the ones closed here, and the ones

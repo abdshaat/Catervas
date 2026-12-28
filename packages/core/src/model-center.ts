@@ -252,8 +252,8 @@ export interface ModelCenterOrder {
 }
 
 /**
- * The source an agent uses: the first in the order whose kind it takes and that is not resting at its limit, after
- * the one given in `after` when there is one, and leaving out the ids in `skip`. Null when there is none. Both a
+ * The source an agent uses: the first in the order whose kind it takes and that is not resting at its limit,
+ * leaving out the ids in `skip`. Null when there is none. Both a
  * person's computer and the dashboard pick this way, so that they agree.
  *
  * With `orResting`, when every source it can take rests, the one whose rest ends first is given instead of none.
@@ -265,20 +265,15 @@ export function pickModelSource(
   center: ModelCenterOrder,
   kinds: ReadonlySet<ModelSourceKind>,
   now: number,
-  options: { after?: string; skip?: ReadonlySet<string>; prefer?: string; orResting?: boolean } = {},
+  options: { skip?: ReadonlySet<string>; prefer?: string; orResting?: boolean } = {},
 ): ModelSource | null {
   // The source the agent's person chose in the chat comes first while it is ready. At its limit the order decides.
-  if (options.prefer !== undefined && options.after === undefined && !options.skip?.has(options.prefer) && center.order.includes(options.prefer)) {
+  if (options.prefer !== undefined && !options.skip?.has(options.prefer) && center.order.includes(options.prefer)) {
     const chosen = center.sources.find((each) => each.id === options.prefer);
     if (chosen && kinds.has(chosen.kind) && (chosen.limitedUntil === null || chosen.limitedUntil <= now)) return chosen;
   }
-  let order = center.order;
-  if (options.after !== undefined) {
-    const at = order.indexOf(options.after);
-    order = at === -1 ? order : order.slice(at + 1);
-  }
   let resting: ModelSource | null = null;
-  for (const id of order) {
+  for (const id of center.order) {
     if (options.skip?.has(id)) continue;
     const source = center.sources.find((each) => each.id === id);
     if (!source || !kinds.has(source.kind)) continue;

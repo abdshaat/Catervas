@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentPaths } from "@catervas/core";
 import type { AgentView, GroupView } from "../src/index.js";
 import { StandInPeople } from "../src/sockets.js";
-import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { Client, PNG, boot, tempHome } from "./helpers.js";
 
 /*
@@ -242,8 +242,8 @@ describe("add_skill", () => {
   });
 
   it("is offered to agents, and their instructions name it", () => {
-    expect(WORKSPACE_TEXT.tools().some((tool) => tool.name === "add_skill")).toBe(true);
-    expect(WORKSPACE_TEXT.instructions()).toMatch(/add_skill/);
+    expect(workspaceTools().some((tool) => tool.name === "add_skill")).toBe(true);
+    expect(workspaceInstructions()).toMatch(/add_skill/);
   });
 
   it("puts a skill of the agent's home folder on the shelf, and gives it to nobody", async () => {

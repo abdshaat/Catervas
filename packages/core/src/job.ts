@@ -53,7 +53,7 @@ const JobKey = z.string().trim().min(1, "Every step needs a key.").max(40);
 
 export const JobStepInput = z.object({
   key: JobKey,
-  /** "health" (Check health) is made only by Catervas, from a maintenance policy; a job sent with one is refused. */
+  /** "health" (Check health) left Catervas on 19 December 2026; a job sent with one is refused. */
   kind: z.enum(["task", "check", "ask", "end", "note", "code", "health"]),
   title: z.string().max(200).optional(),
   /** What the agent is told or asked; for Run code, the code itself, which a shell runs in the project folder. */

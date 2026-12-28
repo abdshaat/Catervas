@@ -45,7 +45,6 @@ export interface ExportSource {
   people: { name: string; email: string | null; role: string }[];
 }
 
-/** The parts of a workspace an export reads, which the daemon's manager and the cloud's workspace object both hold. */
 /** A thread as an export holds it. */
 export interface ExportThread {
   agentName: string;
@@ -69,7 +68,7 @@ const TURN_MS = 10;
 
 /**
  * What a workspace's export is built from, read through the same calls the dashboard uses. The people are given by
- * the host, which keeps them: the daemon in its account tables, the cloud in its account database.
+ * the caller, which reads them from the account tables.
  *
  * Other work gets its turn between two pages and inside a page with a long history, so the workspace can change
  * meanwhile. The export holds the pages there were when it began, each as it was at one moment, without those removed
@@ -316,8 +315,7 @@ function textSize(source: ExportSource): number {
 /**
  * The whole workspace as one zip file for its client, when the work ends: the same files as the export, sent as the
  * zip is made. The workspace's own files are read one at a time, after the rest, so that a workspace with many large
- * files never has them all in memory at once, which matters in the cloud, where a workspace's object has little
- * memory. The manifest, with every file's size and checksum, comes last. A workspace whose text alone is larger than
+ * files never has them all in memory at once. The manifest, with every file's size and checksum, comes last. A workspace whose text alone is larger than
  * `textLimit` is refused before anything is built.
  */
 export async function clientExport(source: ExportSource, madeAt: Date, textLimit = CLIENT_EXPORT_TEXT_LIMIT): Promise<{ name: string; body: ReadableStream<Uint8Array> }> {

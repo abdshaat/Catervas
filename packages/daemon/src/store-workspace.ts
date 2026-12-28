@@ -39,13 +39,11 @@ const MOST_ITEMS = 10_000;
 interface WorkspaceExportRow {
   group_id: string;
   settings: string;
-  set_by: string | null;
   failures: number;
   last_attempt_at: number | null;
   last_success_at: number | null;
   last_error: string | null;
   last_folder: string | null;
-  notice_card: string | null;
   created_at: number;
 }
 
@@ -53,13 +51,11 @@ function toWorkspaceExport(row: WorkspaceExportRow): ExportRecord {
   return {
     groupId: row.group_id,
     settings: JSON.parse(row.settings) as ExportSettings,
-    setBy: row.set_by,
     failures: row.failures,
     lastAttemptAt: row.last_attempt_at,
     lastSuccessAt: row.last_success_at,
     lastError: row.last_error,
     lastFolder: row.last_folder,
-    noticeCard: row.notice_card,
     createdAt: row.created_at,
   };
 }
@@ -204,13 +200,6 @@ function toTeamMessage(row: TeamMessageRow): TeamMessageRecord {
   };
 }
 
-/**
- * Workspace data: what one workspace keeps and its agents share. These are its whiteboards, jobs and their runs,
- * pictures and uploads, pages, spreadsheets and folders, the board of cards and the team's messages, tasks and
- * state. An agent in no workspace keeps its own whiteboard and jobs here too. On one machine it is kept in
- * `catervas.db` with the rest; in the cloud each workspace keeps its own in its own object.
- * See "Where the data lives" in section 16 of the page "Plan" in the Catervas workspace.
- */
 /** How many entries of each workspace's record of its agents' actions are kept. */
 export const ACTIVITY_KEEP = 5000;
 
@@ -232,6 +221,10 @@ const RUN_OF_SESSION = `SELECT id, name, json_type(progress, '$.effort') AS kind
 
 const toRunOfSession = (row: RunOfSessionRow): RunOfSession => ({ runId: row.id, name: row.name, effort: row.kind === null ? undefined : row.effort });
 
+/**
+ * Workspace data: what one workspace keeps and its agents share. These are its jobs and their runs, pictures and
+ * uploads, documents, and the notices for its agents. An agent in no workspace keeps its own jobs here too.
+ */
 export class WorkspaceData {
   /** The person whose change is being saved, while `Store.asPerson` runs it; null for an agent or Catervas itself. */
   acting: { id: string; name: string } | null = null;
@@ -1021,11 +1014,6 @@ export class WorkspaceData {
     return row && toFile(row);
   }
 
-  /** Forget a file's line. Its bytes are removed by whoever keeps them. */
-  deleteFile(id: string): void {
-    this.db.prepare(`DELETE FROM workspace_files WHERE id = ?`).run(id);
-  }
-
   insertFile(file: Omit<FileRecord, "createdAt">, ownerId: string): FileRecord {
     this.db
       .prepare(
@@ -1036,7 +1024,6 @@ export class WorkspaceData {
     return this.getFile(file.id)!;
   }
 
-  /** Write a line of a card's history. */
   /** Add what an agent of a workspace spent on model use to its month, as "YYYY-MM". */
   addSpending(groupId: string, agent: { id: string; name: string }, month: string, usd: number): void {
     this.db
@@ -1267,42 +1254,22 @@ export class WorkspaceData {
       | undefined;
     return {
       groupId,
-      paused: row?.paused === 1,
-      pausedReason: row?.paused_reason ?? null,
       goalState: (row?.goal_state ?? "not-started") as GoalState,
       goalSummary: row?.goal_summary ?? "",
       goalReportedAt: row?.goal_reported_at ?? null,
       goalStartedAt: row?.goal_started_at ?? null,
-      quiet: row?.quiet === 1,
-      quietNotices: row?.quiet_notices ?? 0,
-      countedFrom: row?.counted_from ?? 0,
-      taskCounter: row?.task_counter ?? 0,
     };
   }
 
   saveTeamState(state: TeamStateRecord): void {
     this.db
       .prepare(
-        `INSERT INTO team_state (group_id, paused, paused_reason, goal_state, goal_summary, goal_reported_at, goal_started_at, quiet, quiet_notices, counted_from, task_counter)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(group_id) DO UPDATE SET paused = excluded.paused, paused_reason = excluded.paused_reason,
-           goal_state = excluded.goal_state, goal_summary = excluded.goal_summary, goal_reported_at = excluded.goal_reported_at,
-           goal_started_at = excluded.goal_started_at, quiet = excluded.quiet, quiet_notices = excluded.quiet_notices,
-           counted_from = excluded.counted_from, task_counter = excluded.task_counter`,
+        `INSERT INTO team_state (group_id, goal_state, goal_summary, goal_reported_at, goal_started_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(group_id) DO UPDATE SET goal_state = excluded.goal_state, goal_summary = excluded.goal_summary,
+           goal_reported_at = excluded.goal_reported_at, goal_started_at = excluded.goal_started_at`,
       )
-      .run(
-        state.groupId,
-        state.paused ? 1 : 0,
-        state.pausedReason,
-        state.goalState,
-        state.goalSummary,
-        state.goalReportedAt,
-        state.goalStartedAt,
-        state.quiet ? 1 : 0,
-        state.quietNotices,
-        state.countedFrom,
-        state.taskCounter,
-      );
+      .run(state.groupId, state.goalState, state.goalSummary, state.goalReportedAt, state.goalStartedAt);
   }
 
   insertTeamMessage(
@@ -1393,11 +1360,7 @@ export class WorkspaceData {
     return this.db.prepare(`SELECT key, at FROM wakeups WHERE scope = ? ORDER BY at, key`).all(scope) as { key: string; at: number }[];
   }
 
-  // ---- what the team engine would otherwise keep only in memory -----------
-
-  dropTeamTurnsOf(agentId: string): void {
-    this.db.prepare(`DELETE FROM team_turns WHERE agent_id = ?`).run(agentId);
-  }
+  // ---- what the notices would otherwise keep only in memory ---------------
 
   /** Note that a message is being handed over by one running team engine, named by `hub`. */
   setTeamHandover(messageId: number, hub: string, at: number): void {

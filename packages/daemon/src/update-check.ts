@@ -69,9 +69,6 @@ export interface UpdateNews {
   run?: Omit<UpdateRun, "pid" | "boot"> | null;
 }
 
-/** What is said where nothing is known about updates, such as a host that does not check. */
-export const NO_UPDATE_NEWS: UpdateNews = { current: null, checks: false, checkedAt: null, latest: null, command: "catervas update" };
-
 const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
 /**

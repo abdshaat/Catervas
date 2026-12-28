@@ -3,7 +3,8 @@ import type { AgentEvent, StoredEvent } from "@catervas/core";
 import { ActivityNotes } from "../src/activity-notes.js";
 
 /*
- * The reading of an agent's events for the workspace's record, which the daemon and the cloud's agent objects share.
+ * The reading of an agent's events for the workspace's record. The manager notes pushes to GitHub itself
+ * (workspace-activity.test.ts).
  */
 let seq = 0;
 const stored = (event: AgentEvent): StoredEvent => ({ seq: ++seq, sessionId: "ses_1", ts: Date.now(), event });
@@ -35,34 +36,5 @@ describe("the reading of an agent's events for the workspace's record", () => {
     expect(
       notes.read(stored({ type: "item.changed", itemId: "itm_1", groupId: "grp_1", kind: "page", name: "Plan", made: false, versionBefore: 3 } as AgentEvent)),
     ).toEqual({ kind: "item", what: 'Changed the page "Plan"', itemId: "itm_1", versionBefore: 3 });
-  });
-
-  it("reads a call's start from the kept events when it is not in memory, as after a cloud agent's object was put away", () => {
-    const notes = new ActivityNotes((callId) => (callId === "c9" ? { name: "mcp__catervas-workspace__create_job", input: { name: "Ship" } } : null));
-    expect(notes.read(stored({ type: "tool.update", id: "c9", status: "ok" }))).toEqual({ kind: "job", what: 'Made the job "Ship"' });
-  });
-
-  it("notes a push and a pull request opened only when asked to, as the cloud's agent objects do", () => {
-    const plain = new ActivityNotes();
-    plain.read(stored({ type: "tool.call", id: "p0", name: "Terminal", kind: "execute", input: { command: "git push origin main" } }));
-    expect(plain.read(stored({ type: "tool.update", id: "p0", status: "ok" }))).toBeNull();
-
-    const notes = new ActivityNotes(undefined, { gitHub: true });
-    notes.read(stored({ type: "tool.call", id: "p1", name: "Terminal", kind: "execute", input: { command: "git push -u origin fix" } }));
-    expect(notes.read(stored({ type: "tool.update", id: "p1", status: "ok" }))).toEqual({ kind: "github", what: "Pushed commits to GitHub", service: "GitHub", link: null });
-    notes.read(stored({ type: "tool.call", id: "p2", name: "Terminal", kind: "execute", input: { command: "gh pr create --fill" } }));
-    expect(notes.read(stored({ type: "tool.update", id: "p2", status: "ok", output: "https://github.com/catervas/site/pull/7\n" }))).toEqual({
-      kind: "github",
-      what: "Opened a pull request on GitHub",
-      service: "GitHub",
-      link: "https://github.com/catervas/site/pull/7",
-    });
-    // A refused push, "git stash push" and a command that only reads are left out.
-    notes.read(stored({ type: "tool.call", id: "p3", name: "Terminal", kind: "execute", input: { command: "git push" } }));
-    expect(notes.read(stored({ type: "tool.update", id: "p3", status: "failed" }))).toBeNull();
-    notes.read(stored({ type: "tool.call", id: "p4", name: "Terminal", kind: "execute", input: { command: "git stash push -m x" } }));
-    expect(notes.read(stored({ type: "tool.update", id: "p4", status: "ok" }))).toBeNull();
-    notes.read(stored({ type: "tool.call", id: "p5", name: "Terminal", kind: "read", input: { command: "git push" } }));
-    expect(notes.read(stored({ type: "tool.update", id: "p5", status: "ok" }))).toBeNull();
   });
 });
