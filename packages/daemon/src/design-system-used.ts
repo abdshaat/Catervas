@@ -11,9 +11,9 @@ import { designCss, fontFamilyName, type DesignEntry } from "./design-system.js"
 const READS_PAGE = /styleSheets|cssRules|computedStyleMap|document\.(?:fonts|head)|documentElement\.(?:inner|outer)HTML|["'`][^"'`\n]{0,80}\bstyle\\?["'`]|\bstyle\s*\[/;
 /**
  * The start of a name that other code goes on with, or a sign in a name that CSS writes as a number. The last part
- * looks back from the sign, so that a long text full of names is read once and not once for each name.
+ * finds the sign first and then looks back, so that a long text full of names is read once and not once for each name.
  */
-const HIDDEN_NAME = /--ds(?!-)|\\?["'`]ds\\?["'`]|--\\?["'`$]|(?<=\bds-[a-z0-9-]*)\\{1,2}[0-9a-f]/i;
+const HIDDEN_NAME = /--ds(?!-)|\\?["'`]ds\\?["'`]|--\\?["'`$]|(?=\\)(?<=\bds-[a-z0-9-]*)\\{1,2}[0-9a-f]/i;
 /** A letter written as a number, in a script or in HTML. */
 const HIDDEN_LETTER = /\\(?:u00|u\{|x)[4-7]|&#(?:x[4-7]|[6-9]\d|1[0-2]\d)/i;
 /** The name of a font that code can write in one way only. An apostrophe, an accent or a sign has several. */

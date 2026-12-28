@@ -21,8 +21,12 @@ const CHANGES = /update|edit|append|insert|replace|patch/i;
 
 /** The connector and tool of a tool's name as a harness gives it, such as "mcp__notion__notion-create-pages". */
 export function connectorTool(name: string): { connector: string; tool: string } | null {
-  const claude = /^mcp__([^_].*?)__(.+)$/.exec(name);
-  if (claude) return { connector: claude[1]!, tool: claude[2]! };
+  // Looked for by hand and not with a pattern, because a long command can be the name of a step and a pattern reads a
+  // long row of "_" again from each sign. A name of more than one line is not a connector's tool.
+  if (name.startsWith("mcp__") && name[5] !== "_" && !/[\n\r\u2028\u2029]/.test(name.slice(6))) {
+    const mark = name.indexOf("__", 6);
+    if (mark > 0 && mark + 2 < name.length) return { connector: name.slice(5, mark), tool: name.slice(mark + 2) };
+  }
   // Other harnesses write "connector.tool" or "connector/tool".
   const dotted = /^([\w-]+)[./]([\w-]+)$/.exec(name.trim());
   return dotted ? { connector: dotted[1]!, tool: dotted[2]! } : null;
