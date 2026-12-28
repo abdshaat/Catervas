@@ -37,17 +37,6 @@ export const fakeAdapter: HarnessAdapter = {
     },
   ],
   docker: { install: () => [], bin: "node" },
-  keyEnv: "FAKE_API_KEY",
-  keyEnvFor: [
-    { prefix: "long-", env: "FAKE_LONG_SIGN_IN" },
-    // A kind of key with everything a kind can have: its own variable, its own service in place of keyExtraEnv's, and a helper program.
-    {
-      prefix: "routed-",
-      env: "FAKE_ROUTED_KEY",
-      extraEnv: { FAKE_SERVICE: "routed", FAKE_SERVICE_HOME: "{{profile}}/.routed" },
-      helpers: [{ package: "@catervas/fake-helper", version: "1.0.0", env: "FAKE_HELPER" }],
-    },
-  ],
   // The kinds of an agent's Model center: each its own variable and service.
   modelKinds: {
     anthropic: {
@@ -72,9 +61,6 @@ export const fakeAdapter: HarnessAdapter = {
   reopenOptions: { provider: "FAKE_SERVICE", model: "FAKE_MODEL" },
   hideOptions: ["provider"],
   fallbackEnv: { FAKE_SKIP_WAIT: "1" },
-  // Set beside any key that no kind above takes.
-  keyExtraEnv: { FAKE_SERVICE: "plain" },
-  keyHelp: "Any text will do.",
   // As its "effort" option offers them; "high" only with the large model, as Claude Code's levels follow its model.
   effort: [
     { value: "low", label: "Low" },
