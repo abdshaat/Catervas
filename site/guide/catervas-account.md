@@ -54,7 +54,7 @@ To see everything else, press the two lines at the top, or move your finger from
 - **Your workspaces.** Press the name at the top to change the workspace. A pink dot means that something waits for you.
 - **Waiting on you.** Answer an approval or a question here, or open its thread.
 - **Settled.** These threads are complete.
-- **Artifacts.** Read the documents and sheets of the workspace. To change one, use the main computer or ask an agent.
+- **Artifacts.** Read the documents, sheets and whiteboards of the workspace. To change one, use the main computer or ask an agent.
 - **Schedule.** Switch a job on or off, or run it now.
 - **Your agents and their latest threads.** A blue dot means that a thread has something new. Press an agent to see all of its threads, or to start or stop it.
 - **Your main computer**, at the bottom. It opens **Devices and account**. There you can name the computer, remove a browser, choose light or dark, open your passkey and sign out.

@@ -107,7 +107,7 @@ These things always stay, however old they are:
 
 - the newest backup
 - each conversation that waits for you or holds open work
-- pages, sheets and design systems
+- pages, sheets, whiteboards and design systems
 - keys and sign-ins
 - project folders.
 
@@ -131,6 +131,7 @@ You prepare the export in the workspace's **Settings**, under **General**, in th
 Each export is a folder. The name of the folder is the moment that Catervas made the export. The folder holds these items:
 
 - each page as a text file in Markdown, and every earlier version in `pages/history.json`
+- each current whiteboard as an SVG file in `whiteboards/`, plus its editable data in `catervas.json`
 - the threads in `threads.md`, with their requests, the state of each request and its results
 - the jobs
 - the pictures and attached files without changes, and the owner of the workspace in `people.csv`

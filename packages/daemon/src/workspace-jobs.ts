@@ -384,15 +384,15 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
 export { scheduleWords };
 
 /**
- * Whiteboards left Catervas, so a job is drawn nowhere. A call that still asks to draw one, or to take a drawing off,
+ * Jobs are separate from whiteboard artifacts. A call that still asks to draw one, or to take a drawing off,
  * is refused before anything is saved, so that the agent never believes the person sees the job on a whiteboard.
  */
 function refuseDrawing(args: Args): void {
   if (args.draw_on !== undefined && args.draw_on !== null && args.draw_on !== "") {
-    throw new CatervasError(400, 'Whiteboards left Catervas, so a job is drawn nowhere. Leave out "draw_on": the person sees every job in Catervas\'s list of jobs.');
+    throw new CatervasError(400, 'Jobs are separate from whiteboards. Omit "draw_on". The person sees every job in Schedule.');
   }
   if (args.remove_drawing === true) {
-    throw new CatervasError(400, 'Whiteboards left Catervas, so a job is drawn nowhere and has no drawing to remove. Leave out "remove_drawing".');
+    throw new CatervasError(400, 'Jobs are separate from whiteboards. There is no drawing to remove. Omit "remove_drawing".');
   }
 }
 

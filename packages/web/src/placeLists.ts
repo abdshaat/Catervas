@@ -22,7 +22,7 @@ function useShared<T>(read: () => T): T {
  * Which kind of artifact the chips of the Artifacts place show: every kind, the pages, the sheets or the design
  * systems. It is shared, so that an old address of the Design System's library can open the place on its chip.
  */
-export type ArtifactKindChoice = "all" | "page" | "sheet" | "design_system";
+export type ArtifactKindChoice = "all" | "page" | "sheet" | "whiteboard" | "design_system";
 
 let artifactKind: ArtifactKindChoice = "all";
 

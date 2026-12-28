@@ -76,6 +76,7 @@ export function catervasToolSentence(tool: string, input: Record<string, unknown
     case "give_file":
       return { kind: "file", what: `Gave you the file ${say("path") ?? say("name") ?? ""}`.trim() };
     case "export_page":
+      if (input.format === "svg") return { kind: "file", what: `Gave you ${say("page") ?? "a whiteboard"} as an SVG file` };
       if (input.format === "xlsx") return { kind: "file", what: `Gave you ${say("page") ?? "a sheet"} as an Excel file` };
       return { kind: "file", what: `Gave you ${say("page") ?? "a page"} as a ${input.format === "pdf" ? "PDF" : "Word"} file` };
     case "add_knowledge":

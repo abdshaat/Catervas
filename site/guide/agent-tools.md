@@ -14,6 +14,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | --- | --- |
 | A document | `create_artifact` |
 | A change to a document that exists | The same document, with `edit_artifact` or `rewrite_artifact`. Catervas keeps the earlier versions |
+| A system diagram | `create_artifact` and `edit_artifact` for a whiteboard |
 | A sheet for data in rows | `create_artifact` and `edit_artifact` |
 | A website, an app or a screen | The design system: the agent reads it with `read_artifact` first, and fills it with `edit_artifact` |
 | Slides or a deck | A PowerPoint file, made with the `pptx` skill and given with `give_file` |
@@ -36,21 +37,21 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `ask_in_chat` | Asks the person one to four short questions as a card in the open chat. |
 | `give_file` | Gives the person a file from the project files, with a download button in the chat. |
 
-### Documents, sheets and design systems
+### Documents, sheets, whiteboards and design systems
 
-The Artifacts place holds documents, sheets and design systems. The agent names an artifact by its id, by its name when only one artifact has it, or by its path through the artifacts that it sits inside, such as `Plan/Brand`. Catervas reads the kind from the artifact itself.
+The Artifacts place holds documents, sheets, whiteboards and design systems. The agent names an artifact by its id, by its name when only one artifact has it, or by its path through the artifacts that it sits inside, such as `Plan/Brand`. Catervas reads the kind from the artifact itself.
 
 | Tool | What it does |
 | --- | --- |
-| `list_artifacts` | Lists the documents, sheets and design systems of the workspace, with the kind, name, path and place of each. It can list one kind only, or only those whose name holds given words. |
-| `create_artifact` | Makes a document, a sheet or a design system, at the top level or inside another artifact. A new design system is empty. With `pinned`, it also pins the artifact, when the person asks for that. |
-| `read_artifact` | Reads a document as Markdown, or one part of it. Reads the columns, rows and revision of a sheet. Reads a design system in short, or one section or item in full. |
-| `edit_artifact` | Changes part of an artifact. In a document, it replaces one exact passage or adds text at the end. In a sheet, it uses the current revision to change cells, rows or columns. In a design system, it changes one section. With `pinned`, it pins an artifact or takes its pin away. |
+| `list_artifacts` | Lists the documents, sheets, whiteboards and design systems of the workspace, with the kind, name, path and place of each. It can list one kind only, or only those whose name holds given words. |
+| `create_artifact` | Makes a document, a sheet, a whiteboard or a design system, at the top level or inside another artifact. A new design system is empty. With `pinned`, it also pins the artifact, when the person asks for that. |
+| `read_artifact` | Reads a document as Markdown, or one part of it. Reads the columns, rows and revision of a sheet. Reads the parts, arrows, pen strokes and revision of a whiteboard. Reads a design system in short, or one section or item in full. |
+| `edit_artifact` | Changes part of an artifact. In a document, it replaces one exact passage or adds text at the end. In a sheet, it uses the current revision to change cells, rows or columns. In a whiteboard, it changes parts, arrows or pen strokes by ID. In a design system, it changes one section. With `pinned`, it pins an artifact or takes its pin away. |
 | `rewrite_artifact` | Replaces the whole text of a document. A design system has no whole text, so the agent changes it with `edit_artifact`. |
-| `rename_artifact` | Gives a document, a sheet or a design system a new name. |
+| `rename_artifact` | Gives a document, a sheet, a whiteboard or a design system a new name. |
 | `move_artifact` | Puts an artifact inside another artifact, or at the top level. A document can sit inside a design system, and a design system inside a document. |
-| `delete_artifact` | Puts a document, a sheet or a design system in the Deleted list, with everything inside it. With `restore`, it brings one back. |
-| `artifact_versions` | Lists, reads or brings back the earlier versions of a document, a sheet or one item of a design system. It also brings back an item that someone deleted. |
+| `delete_artifact` | Puts a document, a sheet, a whiteboard or a design system in the Deleted list, with everything inside it. With `restore`, it brings one back. |
+| `artifact_versions` | Lists, reads or brings back the earlier versions of a document, a sheet, a whiteboard or one item of a design system. It also brings back an item that someone deleted. |
 
 ### Other tools for documents
 
@@ -94,7 +95,31 @@ Use `read_artifact` for the current revision. Use `edit_artifact` on the same sh
 
 For structural edits, use a separate call. Use `rows` and `columns` to add or update entries by ID. Use `removeRows` or `removeColumns` to delete entries. To insert or move entries, list each final ID once in `rowOrder` or `columnOrder`. Read all pages before you reorder rows.
 
-The old spreadsheet and whiteboard tools are no longer available.
+### Whiteboards in Artifacts
+
+Use `create_artifact` to draw a system. Each part in `nodes` needs its own ID. An arrow in `edges` names its source and destination by ID. Catervas places new parts if you omit `x` and `y`.
+
+```json
+{
+  "kind": "whiteboard",
+  "name": "Catalog",
+  "nodes": [
+    { "id": "web", "type": "browser", "label": "Reader" },
+    { "id": "api", "type": "service", "label": "Catalog API" },
+    { "id": "db", "type": "database", "label": "Books" }
+  ],
+  "edges": [
+    { "id": "request", "from": "web", "to": "api", "label": "GET /books" },
+    { "id": "query", "from": "api", "to": "db", "label": "SELECT" }
+  ]
+}
+```
+
+Use `read_artifact` for the current revision and the IDs. Give `edit_artifact` the whiteboard ID in `artifact`, the `revision` and only the changes. For example, `"nodes":[{"id":"api","label":"Search API"}]` changes a name and keeps the position and arrows. Use `removeIds` to delete parts, arrows or strokes. If you remove a part, its arrows go too.
+
+To restore a version, give `artifact_versions` the current revision and the earlier version number in `restore`. To send the drawing in chat, give `export_page` the whiteboard ID in `page` and `"format":"svg"`.
+
+The old spreadsheet and whiteboard tools stay separate from Artifacts. Use the job tools for jobs.
 
 ### Links between pages
 

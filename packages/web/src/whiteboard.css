@@ -1,0 +1,534 @@
+.wb {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: 13px;
+  container: diagram / inline-size;
+  isolation: isolate;
+  user-select: none;
+  --wb-line: color-mix(in srgb, var(--color-ink) 19%, transparent);
+  --wb-dot: color-mix(in srgb, var(--color-ink) 14%, transparent);
+  --wb-float: 0 0 0 1px var(--color-line), 0 2px 5px rgb(0 0 0 / 0.045), 0 10px 24px -10px rgb(0 0 0 / 0.13);
+}
+.wb-canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+  background-image: radial-gradient(circle, var(--wb-dot) 0.85px, transparent 1px);
+  cursor: grab;
+}
+.wb-canvas:active {
+  cursor: grabbing;
+}
+.wb-canvas.tool-text {
+  cursor: text;
+}
+.wb-canvas:is(.tool-connect, .tool-pen, .tool-frame),
+.wb-canvas.tool-connect .wb-part {
+  cursor: crosshair;
+}
+.wb-part {
+  cursor: move;
+  fill: var(--color-ink);
+}
+.wb-part text:not(:first-child) {
+  pointer-events: none;
+}
+.wb-part[data-part-type="frame"] text {
+  pointer-events: auto;
+}
+.wb-part[data-part-type="frame"] {
+  cursor: grab;
+}
+.wb-part .wb-box {
+  fill: var(--color-raised);
+  stroke: var(--wb-line);
+  stroke-width: 1.4;
+}
+.wb-part[data-part-type="text"] .wb-box {
+  fill: transparent;
+  stroke: transparent;
+}
+.wb-part[data-part-type="note"] .wb-box {
+  fill: color-mix(in srgb, var(--color-raised) 82%, #ffc23d);
+}
+.wb-part[data-part-type="frame"] .wb-box {
+  fill: var(--color-sunken);
+  fill-opacity: 0.64;
+  stroke-dasharray: 6 5;
+  stroke-width: 1.5;
+}
+.wb-part[data-part-type="frame"] text {
+  fill: var(--color-ink-3);
+}
+.wb-part:hover .wb-box {
+  stroke: var(--color-line-strong);
+}
+.wb-part:is(.is-selected, .is-lit, :focus-visible) .wb-box {
+  stroke: var(--color-focus);
+  stroke-width: 2.2;
+}
+.wb-part.is-selected .wb-box {
+  fill: color-mix(in srgb, var(--color-raised) 96%, var(--color-focus));
+}
+.wb-ports {
+  opacity: 0;
+  cursor: crosshair;
+  pointer-events: none;
+}
+.wb-part.is-selected .wb-ports {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .wb-part:hover .wb-ports {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.wb-ports g:hover circle + circle {
+  fill: var(--color-focus);
+}
+.wb-edge {
+  cursor: pointer;
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.wb-clear {
+  stroke: var(--color-canvas);
+  pointer-events: none;
+}
+.wb-edge-highlight {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wb-ends {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  width: 100%;
+  padding: 4px;
+}
+.wb-panel .wb-ends button {
+  display: block;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  font-size: 12px;
+  max-height: 74px;
+  overflow: auto;
+}
+.wb-wire {
+  stroke: var(--color-ink-3);
+}
+.wb-edge:is(:hover, :focus-visible, .is-lit, .is-selected) .wb-wire {
+  stroke: var(--color-focus);
+}
+.wb-edge:is(:hover, :focus-visible) .wb-wire {
+  stroke-width: 3;
+}
+.wb-edge:focus-visible {
+  outline: none;
+}
+.wb-edge:focus-visible .wb-clear {
+  stroke: color-mix(in srgb, var(--color-focus) 22%, var(--color-canvas));
+  stroke-width: 10;
+}
+.wb-edge.is-selected .wb-clear {
+  stroke: color-mix(in srgb, var(--color-focus) 15%, var(--color-canvas));
+  stroke-width: 9;
+}
+.wb-label {
+  cursor: pointer;
+  fill: var(--color-ink-2);
+  font: 500 12px var(--font-mono);
+}
+.wb-label text {
+  pointer-events: fill;
+  paint-order: stroke;
+  stroke: var(--color-canvas);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+.wb-label:hover,
+.wb-label.is-selected {
+  fill: var(--color-focus);
+}
+.wb-label circle {
+  fill: var(--color-raised);
+  stroke: var(--color-focus);
+  cursor: move;
+}
+.wb-stroke {
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.wb-outline {
+  stroke: var(--color-focus);
+  stroke-dasharray: 6 4;
+  fill: var(--color-focus);
+  fill-opacity: 0.06;
+}
+.wb-top,
+.wb-bottom {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+  gap: 10px;
+}
+.wb-top {
+  top: 16px;
+}
+.wb-bottom {
+  bottom: 16px;
+}
+.wb-panel,
+.wb-alert {
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  pointer-events: auto;
+  background: var(--color-raised);
+  box-shadow: var(--wb-float);
+  color: var(--color-ink-2);
+}
+.wb-panel button,
+.wb-alert button,
+.wb-empty button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  min-width: 33px;
+  min-height: 32px;
+  font-weight: 500;
+  border-radius: 7px;
+  padding: 5px;
+}
+.wb-panel button:has(span),
+.wb-alert button {
+  padding-inline: 10px;
+}
+.wb-panel button:not(:disabled):hover,
+.wb-empty button:hover,
+.wb-alert button:hover {
+  background: var(--color-hover);
+}
+.wb-panel button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-ink) 9%, transparent);
+  color: var(--color-ink);
+}
+.wb button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.wb button:focus-visible,
+.wb input:focus-visible,
+.wb g[tabindex]:not(.wb-edge):focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+.wb-tools {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 5px;
+}
+.wb-status {
+  font-size: 12px;
+  color: var(--color-ink-3);
+  padding: 0 10px 0 8px;
+  border-right: 1px solid var(--color-line);
+}
+.wb-view {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.wb-view button:nth-child(2) {
+  min-width: 50px;
+}
+.wb-view button:last-child,
+.wb-left button:last-child {
+  margin-left: 3px;
+}
+.wb-view button:last-child:before,
+.wb-left button:last-child:before {
+  content: "";
+  width: 1px;
+  height: 16px;
+  background: var(--color-line);
+  margin-left: -6px;
+  margin-right: 1px;
+}
+.wb-context {
+  min-width: 0;
+  padding-left: 12px;
+}
+.wb-context span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 8px;
+}
+.wb-context .wb-route {
+  font-weight: 550;
+  color: var(--color-focus);
+}
+.wb-empty {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  transform: translate(-50%, -50%);
+  width: min(92%, 440px);
+  text-align: center;
+  background: radial-gradient(ellipse closest-side, var(--color-canvas) 68%, transparent 145%);
+  pointer-events: none;
+}
+.wb-empty h2 {
+  font-weight: 600;
+  font-size: 22px;
+  letter-spacing: -0.04em;
+  line-height: 1.3;
+}
+.wb-empty p {
+  margin: 6px 0 19px;
+  color: var(--color-ink-3);
+  font-size: 14px;
+}
+.wb-empty > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.wb-empty button {
+  pointer-events: auto;
+  padding: 8px 12px;
+  background: var(--color-raised);
+  box-shadow: var(--wb-float);
+}
+.wb-example {
+  margin-bottom: 22px;
+  color: var(--color-ink-3);
+}
+.wb-example svg:nth-child(odd) {
+  width: 49px;
+  height: 44px;
+  padding: 10px;
+  stroke-width: 1.55;
+  border-radius: 10px;
+  background: var(--color-raised);
+  box-shadow: var(--wb-float);
+  color: var(--color-ink-2);
+}
+.wb-library,
+.wb-history,
+.wb-find,
+.wb-trace {
+  position: absolute;
+  top: 66px;
+  left: 18px;
+  flex-direction: column;
+  width: min(320px, calc(100% - 36px));
+  max-height: calc(100% - 140px);
+  align-items: stretch;
+  z-index: 3;
+}
+.wb-history {
+  left: auto;
+  right: 18px;
+}
+.wb-trace {
+  top: auto;
+  bottom: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.wb-search {
+  display: flex;
+  align-items: center;
+  padding: 4px 4px 7px 10px;
+  gap: 9px;
+  border-bottom: 1px solid var(--color-line);
+  justify-content: space-between;
+}
+.wb-search strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb input {
+  min-width: 0;
+  flex: 1;
+  background: none;
+  padding: 6px;
+  border-radius: 5px;
+}
+.wb-catalog {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+.wb-catalog h3 {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--color-ink-3);
+  padding: 10px 8px 4px;
+}
+.wb-catalog button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 7px 9px;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.wb-catalog p {
+  padding: 12px;
+}
+.wb-restore {
+  padding: 4px;
+  background: var(--color-sunken);
+  border-radius: 8px;
+}
+.wb-restore button,
+.wb-alert button {
+  color: var(--color-focus);
+}
+.wb-alert {
+  position: absolute;
+  top: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 95%;
+  width: max-content;
+  z-index: 4;
+  padding: 6px 12px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wb-edit {
+  position: absolute;
+  width: min(300px, 95%);
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  margin: 0;
+}
+.wb-edit input {
+  font-size: 14px;
+}
+@container diagram (max-width:850px) {
+  .wb-right span,
+  .wb-left span,
+  .wb-view span {
+    display: none;
+  }
+  .wb-panel button:has(span) {
+    padding: 5px;
+  }
+  .wb-context {
+    position: absolute;
+    bottom: 50px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .wb-context span {
+    max-width: 100%;
+    max-height: 60px;
+    overflow: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .wb-context .wb-route {
+    flex-basis: 100%;
+    text-align: center;
+  }
+  .wb-trace {
+    bottom: 125px;
+  }
+}
+@container diagram (max-width:540px) {
+  .wb-top,
+  .wb-bottom {
+    left: 10px;
+    right: 10px;
+  }
+  .wb-top {
+    top: 10px;
+  }
+  .wb-bottom {
+    bottom: 10px;
+  }
+  .wb-tools {
+    top: 52px;
+  }
+  .wb-left span,
+  .wb-right button:last-child span {
+    display: inline;
+  }
+  .wb-library,
+  .wb-find,
+  .wb-history,
+  .wb-trace {
+    left: 10px;
+    right: 10px;
+    top: 62px;
+    bottom: auto;
+    transform: none;
+    width: auto;
+    max-height: calc(100% - 122px);
+  }
+  .wb-alert {
+    top: 110px;
+  }
+  .wb-panel button,
+  .wb-empty button {
+    min-height: 37px;
+    min-width: 36px;
+  }
+  .wb-view button:nth-child(2) {
+    min-width: 41px;
+  }
+  .wb-empty h2 {
+    font-size: 19px;
+  }
+  .wb-empty p {
+    font-size: 12px;
+  }
+  .wb-edit {
+    left: 50% !important;
+    top: 45% !important;
+  }
+}
+@media (pointer: coarse) {
+  .wb-panel button,
+  .wb-catalog button {
+    min-height: 42px;
+    min-width: 40px;
+  }
+}

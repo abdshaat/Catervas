@@ -103,6 +103,10 @@ beforeAll(async () => {
   const page = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Plan" });
   const read = await client.call<{ revision: number }>("GET", `/api/items/${page.id}`);
   await client.call("PUT", `/api/items/${page.id}/content`, { content: { markdown: "# Plan\n\nOpen the shop in March.", blocks: null }, revision: read.revision });
+  await client.call("POST", `/api/groups/${group.id}/whiteboards`, {
+    name: "Checkout flow",
+    content: { nodes: [{ id: "cart", type: "service", label: "Cart" }, { id: "db", type: "database", label: "Orders" }], edges: [{ id: "save", from: "cart", to: "db", label: "Save order" }] },
+  });
   // A thread with two requests, one settled with its result.
   const agent = await client.createAgent({ name: "packer", groupId: group.id });
   const session = await client.newSession(agent.id);
@@ -150,6 +154,8 @@ describe("the workspace export", () => {
     expect(textOf("threads.md")).toContain("- **Count the old ones**: settled\n  > Ask two suppliers.");
     expect(textOf("files/quote.txt")).toBe("Quote: 120 boxes.");
     const machine = JSON.parse(textOf("catervas.json")) as Record<string, unknown>;
+    expect(textOf("whiteboards/Checkout flow.svg")).toContain("Save order");
+    expect(machine.whiteboards).toMatchObject([{ name: "Checkout flow", content: { edges: [{ from: "cart", to: "db" }] } }]);
     expect(machine.threads).toEqual([expect.objectContaining({ title: "Order the boxes", settled: false })]);
     // The manifest lists every other file with its size.
     const manifest = JSON.parse(textOf("manifest.json")) as ExportManifest;

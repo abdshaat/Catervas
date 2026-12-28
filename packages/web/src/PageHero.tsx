@@ -154,7 +154,7 @@ export function PageTitle({ page, readOnly, onEnter }: { page: WorkspaceItemSumm
     <h1
       ref={title}
       role={readOnly ? undefined : "textbox"}
-      aria-label={readOnly ? undefined : page.kind === "sheet" ? "The sheet's name" : "The page's name"}
+      aria-label={readOnly ? undefined : page.kind === "whiteboard" ? "The whiteboard's name" : page.kind === "sheet" ? "The sheet's name" : "The page's name"}
       contentEditable={readOnly ? false : "plaintext-only"}
       suppressContentEditableWarning
       spellCheck={false}
@@ -185,7 +185,7 @@ export function PageTitle({ page, readOnly, onEnter }: { page: WorkspaceItemSumm
         }
       }}
       onBlur={finish}
-      className={page.kind === "sheet"
+      className={page.kind === "whiteboard" || page.kind === "sheet"
         ? "min-w-0 flex-1 truncate rounded-sm text-[14px] font-semibold text-ink outline-none focus-visible:bg-hover"
         : "catervas-page-title mt-2 rounded-sm break-words outline-none focus-visible:bg-hover"}
     />

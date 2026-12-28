@@ -9,8 +9,8 @@ import type { ItemRecord, Store } from "./store.js";
 import type { PageChange, VersionInfo } from "./page-store.js";
 import { blocksToMarkdown, INNER_PAGE_MARK, keepUnchanged, markdownToBlocks, standAlone, type PageBlock } from "./page-markdown.js";
 import { DESIGN_SYSTEMS_MAX, designSystemSearchText, openAddress, unusedDesignSystemName } from "./design-system.js";
-import { sheetContent, sheetSearchText, type SheetItem, type SheetVersion } from "./sheet-store.js";
-export type { SheetItem, SheetVersion } from "./sheet-store.js";
+import { type SnapshotStore, type Snapshot, type WhiteboardItem, sheetSearchText, type SheetItem, type SheetVersion } from "./sheet-store.js";
+export type { WhiteboardItem, SheetItem, SheetVersion } from "./sheet-store.js";
 
 /**
  * What a workspace holds besides its board of cards: documents, sheets and design systems (plan "Artifacts",
@@ -25,12 +25,12 @@ export type { SheetItem, SheetVersion } from "./sheet-store.js";
  * from the id: some pages have ids that start with "doc_", and a workspace's first design system has "dsy_" and the
  * workspace's id.
  */
-export type ItemKind = "page" | "design_system" | "sheet";
+export type ItemKind = "page" | "design_system" | "sheet" | "whiteboard";
 export type ItemChange = Pick<WorkspaceItem, "groupId" | "id" | "revision">;
 
 /** The kinds of row that are artifacts. */
 function isArtifact(record: Pick<ItemRecord, "kind"> | undefined): record is ItemRecord {
-  return record !== undefined && (record.kind === "page" || record.kind === "design_system" || record.kind === "sheet");
+  return record !== undefined && (record.kind === "page" || record.kind === "design_system" || record.kind === "sheet" || record.kind === "whiteboard");
 }
 
 /**
@@ -422,9 +422,9 @@ export class WorkspaceItems extends EventEmitter<{
   summaryOne(id: string): WorkspaceItemSummary | null {
     const record = this.artifactRow(id);
     if (!record) return null;
-    if (record.kind === "sheet") {
+    if (record.kind === "sheet" || record.kind === "whiteboard") {
       if (this.store.pages.isDeleted(id)) return null;
-      return { ...summary(record, pageFacts(this.store, record)), kind: "sheet", version: record.revision };
+      return { ...summary(record, pageFacts(this.store, record)), kind: record.kind, version: record.revision };
     }
     return this.summaries(record.groupId).find((each) => each.id === id) ?? null;
   }
@@ -478,8 +478,8 @@ export class WorkspaceItems extends EventEmitter<{
         const facts = tree.facts(record.id);
         return {
           id: record.id,
-          kind: record.kind === "sheet" ? "sheet" : "design_system",
-          ...(record.kind === "sheet" && { version: record.revision }),
+          kind: record.kind === "whiteboard" ? "whiteboard" : record.kind === "sheet" ? "sheet" : "design_system",
+          ...(record.kind !== "design_system" && { version: record.revision }),
           name: record.name,
           emoji: null,
           parentId: facts?.parentId ?? null,
@@ -488,7 +488,7 @@ export class WorkspaceItems extends EventEmitter<{
           ...(facts && facts.pinned !== null && { pinned: facts.pinned }),
           createdAt: record.createdAt,
           updatedAt: Math.max(record.updatedAt, changed.get(record.id) ?? 0),
-          updatedBy: record.kind === "sheet" ? record.updatedBy : null,
+          updatedBy: record.kind === "design_system" ? null : record.updatedBy,
         };
       });
     // A guide belongs to the Context center, not to the Artifacts tree. The dashboard asks for them too, each marked as
@@ -700,69 +700,105 @@ export class WorkspaceItems extends EventEmitter<{
       .sort((a, b) => (positions.get(a) ?? 0) - (positions.get(b) ?? 0));
   }
 
-  createSheet(groupId: string, name: string, data: unknown, by: string | null, parentId: string | null = null): SheetItem {
+  private createSnapshot<T>(store: SnapshotStore<T>, groupId: string, name: string, data: unknown, by: string | null, parentId: string | null = null): Snapshot<T> {
     const clean = cleanName(name);
     if (parentId !== null) this.artifactRecord(parentId, groupId);
-    // A sheet is an artifact, so one asked for inside a guide of the Context center goes to the top of the artifacts.
+    // A snapshot is an artifact, so one asked for inside a guide of the Context center goes to the top of the artifacts.
     if (parentId !== null && this.isGuide(parentId)) parentId = null;
-    const content = sheetContent(data);
-    const id = newId("sheet");
+    const content = store.parse(data);
+    const id = newId(store.kind);
     const item = this.store.inTransaction(() => {
-      const record = this.store.insertItem({ id, groupId, kind: "sheet", name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
+      const record = this.store.insertItem({ id, groupId, kind: store.kind, name: clean, content: "", updatedBy: by }, DEFAULT_OWNER);
       if (parentId === null) this.store.pages.placeAtEnd(id);
       else this.store.pages.place(id, parentId, by);
-      return this.store.sheets.save(record, content);
+      return store.save(record, content);
     });
     this.emit("list", groupId);
     return item;
   }
 
-  private sheetRecord(id: string, groupId?: string, revision?: number): ItemRecord {
+  private snapshotRecord(kind: "sheet" | "whiteboard", id: string, groupId?: string, revision?: number): ItemRecord {
     const record = this.artifactRecord(id, groupId);
-    if (record.kind !== "sheet") throw new CatervasError(404, "This artifact is not a sheet.");
+    if (record.kind !== kind) throw new CatervasError(404, `This artifact is not a ${kind}.`);
     if (revision !== undefined && record.revision !== revision) throw stale(record);
     return record;
   }
 
-  readSheet(id: string, groupId?: string, version?: number): SheetItem {
-    return this.store.sheets.read(this.sheetRecord(id, groupId), version);
-  }
-
-  sheetVersions(id: string, groupId?: string): SheetVersion[] {
-    return this.store.sheets.versions(this.sheetRecord(id, groupId).id);
-  }
-
-  editSheet(id: string, revision: number, changes: unknown, by: string | null, groupId?: string): SheetItem {
-    const record = this.sheetRecord(id, groupId, revision);
-    const content = sheetContent(changes, this.store.sheets.read(record).content);
-    return this.saveSheet(record, content, record.name, by);
-  }
-
-  renameSheet(id: string, name: string, groupId?: string, by: string | null = null): SheetItem {
-    const record = this.sheetRecord(id, groupId);
-    const clean = cleanName(name);
-    const current = this.store.sheets.read(record);
-    return clean === record.name ? current : this.saveSheet(record, current.content, clean, by);
-  }
-
-  restoreSheet(id: string, version: number, revision: number, by: string | null, groupId?: string): SheetItem {
-    const record = this.sheetRecord(id, groupId, revision);
-    if (version === record.revision) throw new CatervasError(409, `Version ${version} is the current version.`);
-    const earlier = this.store.sheets.read(record, version);
-    return this.saveSheet(record, earlier.content, earlier.name, by);
-  }
-
-  private saveSheet(record: ItemRecord, content: SheetItem["content"], name: string, by: string | null): SheetItem {
+  private saveSnapshot<T>(store: SnapshotStore<T>, record: ItemRecord, content: T, name: string, by: string | null): Snapshot<T> {
     const { id, groupId } = record;
     const item = this.store.inTransaction(() => {
       const saved = this.store.saveItemContent(id, "", by, record.revision);
-      if (!saved) throw stale(this.sheetRecord(id, groupId));
+      if (!saved) throw stale(this.artifactRecord(id, groupId));
       if (name !== record.name) this.store.renameItem(id, name);
-      return this.store.sheets.save({ ...saved, name }, content);
+      return store.save({ ...saved, name }, content);
     });
     if (name !== record.name) this.emit("list", groupId);
     this.emit("item", { id, groupId, revision: item.revision });
     return item;
+  }
+
+  createSheet(groupId: string, name: string, data: unknown, by: string | null, parentId: string | null = null): SheetItem {
+    return this.createSnapshot(this.store.sheets, groupId, name, data, by, parentId);
+  }
+
+  readSheet(id: string, groupId?: string, version?: number): SheetItem {
+    return this.store.sheets.read(this.snapshotRecord("sheet", id, groupId), version);
+  }
+
+  sheetVersions(id: string, groupId?: string): SheetVersion[] {
+    return this.store.sheets.versions(this.snapshotRecord("sheet", id, groupId).id);
+  }
+
+  editSheet(id: string, revision: number, changes: unknown, by: string | null, groupId?: string): SheetItem {
+    const record = this.snapshotRecord("sheet", id, groupId, revision);
+    const content = this.store.sheets.parse(changes, this.store.sheets.read(record).content);
+    return this.saveSnapshot(this.store.sheets, record, content, record.name, by);
+  }
+
+  renameSheet(id: string, name: string, groupId?: string, by: string | null = null): SheetItem {
+    const record = this.snapshotRecord("sheet", id, groupId);
+    const clean = cleanName(name);
+    const current = this.store.sheets.read(record);
+    return clean === record.name ? current : this.saveSnapshot(this.store.sheets, record, current.content, clean, by);
+  }
+
+  restoreSheet(id: string, version: number, revision: number, by: string | null, groupId?: string): SheetItem {
+    const record = this.snapshotRecord("sheet", id, groupId, revision);
+    if (version === record.revision) throw new CatervasError(409, `Version ${version} is the current version.`);
+    const earlier = this.store.sheets.read(record, version);
+    return this.saveSnapshot(this.store.sheets, record, earlier.content, earlier.name, by);
+  }
+
+  createWhiteboard(groupId: string, name: string, data: unknown, by: string | null, parentId: string | null = null): WhiteboardItem {
+    return this.createSnapshot(this.store.whiteboards, groupId, name, data, by, parentId);
+  }
+
+  readWhiteboard(id: string, groupId?: string, version?: number): WhiteboardItem {
+    return this.store.whiteboards.read(this.snapshotRecord("whiteboard", id, groupId), version);
+  }
+
+  whiteboardVersions(id: string, groupId?: string): SheetVersion[] {
+    return this.store.whiteboards.versions(this.snapshotRecord("whiteboard", id, groupId).id);
+  }
+
+  editWhiteboard(id: string, revision: number, changes: unknown, by: string | null, groupId?: string): WhiteboardItem {
+    const record = this.snapshotRecord("whiteboard", id, groupId, revision);
+    const content = this.store.whiteboards.parse(changes, this.store.whiteboards.read(record).content);
+    return this.saveSnapshot(this.store.whiteboards, record, content, record.name, by);
+  }
+
+  renameWhiteboard(id: string, name: string, groupId?: string, by: string | null = null): WhiteboardItem {
+    const record = this.snapshotRecord("whiteboard", id, groupId);
+    const clean = cleanName(name);
+    const current = this.store.whiteboards.read(record);
+    return clean === record.name ? current : this.saveSnapshot(this.store.whiteboards, record, current.content, clean, by);
+  }
+
+  restoreWhiteboard(id: string, version: number, revision: number, by: string | null, groupId?: string): WhiteboardItem {
+    const record = this.snapshotRecord("whiteboard", id, groupId, revision);
+    if (version === record.revision) throw new CatervasError(409, `Version ${version} is the current version.`);
+    const earlier = this.store.whiteboards.read(record, version);
+    return this.saveSnapshot(this.store.whiteboards, record, earlier.content, earlier.name, by);
   }
 
   /**
@@ -1040,13 +1076,13 @@ export class WorkspaceItems extends EventEmitter<{
     if (parentId !== null) {
       const parent = this.artifactRecord(parentId, record.groupId);
       if (parent.id === id || this.pagesInside(id).includes(parent.id)) {
-        const target = parent.kind === "sheet" ? "sheet" : "page or design system";
+        const target = parent.kind === "whiteboard" ? "whiteboard" : parent.kind === "sheet" ? "sheet" : "page or design system";
         throw new CatervasError(400, `"${record.name}" cannot go inside itself or inside a ${target} that is inside it.`);
       }
       const parentIsGuide = this.isGuide(parent.id);
       if (parentIsGuide !== this.isGuide(id)) toGuide = parentIsGuide;
       if (toGuide === true && record.kind !== "page") {
-        const word = record.kind === "sheet" ? "a sheet" : "a design system";
+        const word = record.kind === "whiteboard" ? "a whiteboard" : record.kind === "sheet" ? "a sheet" : "a design system";
         throw new CatervasError(400, `"${record.name}" is ${word}, so it cannot go inside a guide of the Context center.`);
       }
     }
@@ -1509,8 +1545,9 @@ export class WorkspaceItems extends EventEmitter<{
     const holdsLower = (text: string) => words.some((word) => text.includes(word));
     const holds = (text: string) => holdsLower(text.toLowerCase());
     const sheets = new Set<string>();
+    const boards = new Set<string>();
     const systems = new Set<string>();
-    const { pages: store, sheets: sheetStore } = this.store;
+    const { pages: store, sheets: sheetStore, whiteboards } = this.store;
     const all = new Set(records.map((record) => record.id));
     // Something can go away between two steps, or hold what cannot be written. The others are still found.
     const ifAny = (id: string, read: () => string) => this.markdownIfAny(id, read);
@@ -1521,7 +1558,15 @@ export class WorkspaceItems extends EventEmitter<{
         yield null;
         const { id, name } = record;
         const path = tree.facts(id)?.path ?? name;
-        if (record.kind === "sheet") {
+        if (record.kind === "whiteboard") {
+          const markdown = ifAny(id, () => {
+            const { nodes, edges } = whiteboards.read(record).content;
+            return [...nodes.map(n => n.label + " " + n.type), ...edges.map(e => e.label)].join("\n");
+          });
+          if (markdown === null || (!holds(path) && !holds(markdown))) continue;
+          boards.add(id);
+          yield { id, name, path, markdown };
+        } else if (record.kind === "sheet") {
           const markdown = ifAny(id, () => sheetSearchText(sheetStore.read(record).content));
           if (markdown === null || (!holds(path) && !holds(markdown))) continue;
           sheets.add(id);
@@ -1548,6 +1593,7 @@ export class WorkspaceItems extends EventEmitter<{
     return {
       words: result.words,
       found: result.found.map((each) => {
+        if (boards.has(each.id)) return { ...each, kind: "whiteboard" };
         if (sheets.has(each.id)) return { ...each, kind: "sheet" };
         if (systems.has(each.id)) return { ...each, kind: "design_system", open: openAddress(groupId, each.id) };
         return guides.has(each.id) ? { ...each, guide: true } : each;

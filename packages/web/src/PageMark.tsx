@@ -11,6 +11,7 @@ import type { WorkspaceItemSummary } from "./workspaceItems";
 /** A page's emoji, or the blue page symbol when it has none; a design system's coloured symbol. */
 export function PageMark({ page, size = 15 }: { page: Pick<WorkspaceItemSummary, "emoji"> & Partial<Pick<WorkspaceItemSummary, "kind">>; size?: number }) {
   if (page.kind === "design_system") return <DesignSystemSymbol size={size} />;
+  if (page.kind === "whiteboard") return <MAKE_ICON.whiteboard size={size} aria-hidden />;
   if (page.kind === "sheet") return <MAKE_ICON.sheet size={size} aria-hidden />;
   if (page.emoji) {
     return (

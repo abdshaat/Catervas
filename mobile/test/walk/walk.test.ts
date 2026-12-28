@@ -95,6 +95,13 @@ beforeAll(async () => {
   await client.createAgent({ name: "Bakery-agent", groupId: group.id, settings: { mode: "ask" } });
   await client.createAgent({ name: "Bakery-writer", groupId: group.id });
   // What the workspace made, and its schedule.
+  await client.call("POST", `/api/groups/${group.id}/whiteboards`, {
+    name: "Online orders",
+    content: {
+      nodes: [{ id: "client", type: "browser", label: "Shop" }, { id: "orders", type: "service", label: "Orders" }],
+      edges: [{ id: "buy", from: "client", to: "orders", label: "Order bread" }],
+    },
+  });
   const page = await client.call<{ id: string; revision: number }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Opening plan", emoji: "🥐" });
   await client.call("PUT", `/api/items/${page.id}/content`, { content: { markdown: "We open on **1 March**.\n\n- [x] Paint the door\n\n| Part | Days |\n| --- | --- |\n| Oven | 4 |", blocks: null }, revision: page.revision });
   await client.call("POST", `/api/groups/${group.id}/jobs`, { name: "Weekly flour order", runner: (await client.call<{ id: string }[]>("GET", "/api/agents"))[0]!.id, schedule: { days: [1], time: "09:00" }, steps: [{ key: "one", kind: "task", title: "Order", instructions: "Order the flour." }] });
@@ -282,6 +289,10 @@ it("goes from the sign-in on the phone to a conversation, and ends with the phon
   await phone.getByRole("button", { name: "Opening plan" }).click();
   await phone.getByText("Paint the door").waitFor();
   await shot(phone, "phone-page");
+  await place(/^Artifacts$/);
+  await phone.getByRole("button", { name: "Online orders" }).click();
+  await phone.getByText("Shop → Order bread → Orders").waitFor();
+  await shot(phone, "phone-whiteboard");
   await place(/^Schedule$/);
   const job = phone.getByRole("switch", { name: "Weekly flour order is on" });
   await job.click();

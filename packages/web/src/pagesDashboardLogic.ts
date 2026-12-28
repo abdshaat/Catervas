@@ -83,12 +83,13 @@ export function artifactsDashboard(
   },
 ): ArtifactsView {
   const entries = items
-    .filter((item) => item.kind === "page" || item.kind === "sheet" || item.kind === "design_system")
+    .filter((item) => item.kind === "page" || item.kind === "sheet" || item.kind === "whiteboard" || item.kind === "design_system")
     .map((item) => entryOf(item, options.agentNames));
   const matching = entries.filter((entry) => matchesQuery(entry, options.query));
   const counts: Record<ArtifactKindChoice, number> = {
     all: matching.length,
     page: matching.filter((entry) => entry.page.kind === "page").length,
+    whiteboard: matching.filter((entry) => entry.page.kind === "whiteboard").length,
     sheet: matching.filter((entry) => entry.page.kind === "sheet").length,
     design_system: matching.filter((entry) => entry.page.kind === "design_system").length,
   };

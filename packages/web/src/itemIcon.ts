@@ -1,4 +1,4 @@
-import { FileText, Table2, type LucideIcon } from "lucide-react";
+import { FileText, Presentation, Table2, type LucideIcon } from "lucide-react";
 import { type Makeable } from "./workspaceItems";
 
 /*
@@ -11,4 +11,5 @@ import { type Makeable } from "./workspaceItems";
 export const MAKE_ICON: Record<Makeable, LucideIcon> = {
   page: FileText,
   sheet: Table2,
+  whiteboard: Presentation,
 };
