@@ -476,17 +476,6 @@ function textOf(value: unknown): string | null {
   return texts.length > 0 ? texts.join("\n\n") : null;
 }
 
-/** Two letters and a hue that stay the same for an agent, so it is recognisable everywhere. */
-export function seal(name: string, id: string): { letters: string; hue: number } {
-  const words = name.split(/[^a-zA-Z0-9]+/).filter(Boolean);
-  const letters =
-    words.length >= 2 ? `${words[0]![0]}${words[1]![0]}` : (words[0] ?? name).slice(0, 2);
-  let hash = 0;
-  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  // Multiplying by the golden angle spreads similar ids across the colour wheel.
-  return { letters: letters.toUpperCase(), hue: Math.round((hash * 137.508) % 360) };
-}
-
 /** Conversations are listed under these headings, newest first. */
 export const BANDS = ["Today", "Yesterday", "This week", "Earlier"] as const;
 

@@ -104,21 +104,6 @@ export function LogoLockup({
 }
 
 /**
- * A small label above a heading: the mark and a few words in monospace capitals
- * inside a thin pill, the way the brand kit's editorial pages open a section.
- */
-export function Eyebrow({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return (
-    <p
-      className={`inline-flex h-7 items-center gap-2 rounded-full border border-line-mid px-3 font-mono text-[11px] font-medium tracking-[0.08em] text-ink-3 uppercase ${className}`}
-    >
-      <LogoMark size={10} className="text-ink-3" />
-      {children}
-    </p>
-  );
-}
-
-/**
  * Cato: the small square of the logo with two eyes. Its body takes the colour
  * of the agent program (`program`), the tuft on its head the colour of the
  * agent's workspace (`workspaceColour`), or for an agent in no workspace its

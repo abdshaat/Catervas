@@ -453,7 +453,7 @@ An 8px pink circle on the corner of a folded workspace or a tile in the hidden s
 - **Don't** give Cato a body colour other than its program's, or a tuft colour other than its workspace's. Never make a workspace yellow.
 - **Don't** put a shadow on a panel, a row or a button; the pop shadow is for floating layers only.
 - **Don't** add a colour accent, a shadow or an outline to the logo mark, and don't stretch, rotate or redraw it; the small square is always Catervas yellow. The one exception is the thin dark amber edge (`brand-edge`, `#9A6600`) drawn inside the small square on light pages, so that it stands out 4.5 to 1 from Paper; it is not drawn on dark.
-- **Don't** put small uppercase tracked labels above headings inside the app; section names are 12px sentence case in `ink-3`. The first-run screen no longer opens with the `Eyebrow` pill either: since the brand change of 1 December 2026 its headline stands alone.
+- **Don't** put small uppercase tracked labels above headings inside the app; section names are 12px sentence case in `ink-3`. The headline of the first-run screen stands alone too.
 - **Don't** let "Always allow" look like the default; only the one-time yes is primary.
 
 ## Voice

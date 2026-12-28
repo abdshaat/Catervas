@@ -3883,17 +3883,6 @@ class Store {
     return data as UploadAnswer;
   }
 
-  /** Delete a page for good. If it was open, its workspace's page opens instead. */
-  async removeItem(itemId: string): Promise<void> {
-    const done = await this.attempt(async () => {
-      await call("DELETE", `/api/items/${itemId}`);
-      return true;
-    });
-    const open = this.state.selectedItem;
-    if (done && open?.itemId === itemId) this.showGroup(open.groupId);
-  }
-
-  /** Make an empty group and open it. Returns true when it worked, so the form knows whether to clear itself. */
   /**
    * Make a workspace with its Welcome page. Unless `firstAgent` is false, Catervas also makes its first agent, named
    * after it and set up like the person's most recent agent; the first screen says false, because there the person
@@ -4057,12 +4046,6 @@ class Store {
 
   private async reloadLibrary(): Promise<void> {
     this.set({ skills: await call<SkillInfo[]>("GET", "/api/skills") });
-  }
-
-  /** Put one of the ready-made skills that ship with Catervas on the shelf. */
-  async addCatalogSkill(name: string): Promise<void> {
-    await this.attempt(() => call("POST", "/api/skills/from-catalog", { name }));
-    await this.reloadLibrary();
   }
 
   /** Returns true when it worked, so a form knows whether to clear itself. */
