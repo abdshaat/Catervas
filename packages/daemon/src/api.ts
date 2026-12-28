@@ -38,7 +38,7 @@ import { MAX_RECORDING_BYTES, type Voice } from "./voice.js";
 import { FIRST_USES, type FirstUse, type FirstUseView } from "./first-use.js";
 import { Autostart } from "./autostart.js";
 import { runChecks } from "./doctor.js";
-import { NO_UPDATE_NEWS, type UpdateCheck } from "./update-check.js";
+import type { UpdateCheck } from "./update-check.js";
 import { securityHeaders } from "./security-headers.js";
 import { RouteTable, answerError, type RouteReply, type RouteRequest } from "./routes.js";
 import { accessOf } from "./access.js";
@@ -104,20 +104,20 @@ export interface ApiOptions {
   /** What Catervas keeps on this computer, and the deletion of what is old. */
   storage: Storage;
   usage: Usage;
-  /** Whether a newer release of Catervas exists. Left out, nothing is said about updates. */
-  updates?: UpdateCheck;
-  /** The apps the person registered with each service, where they can register them from the dashboard. */
-  ownApps?: OwnApps;
+  /** Whether a newer release of Catervas exists. */
+  updates: UpdateCheck;
+  /** The apps the person registered with each service. */
+  ownApps: OwnApps;
   /** Catervas's sign-in relay, which signs people in with Catervas's own apps where they registered none. */
   signInRelay?: SignInRelay;
-  /** The optional Catervas account of this copy. Left out, no account is offered. */
-  account?: CatervasAccount;
+  /** The optional Catervas account of this copy. */
+  account: CatervasAccount;
   /** The phones that reach this computer. Asked at each call, because they begin after the routes. */
-  phones?: () => Phones;
+  phones: () => Phones;
   /** Where the account service sends the browser back to, on this computer. */
-  accountReturn?: () => string;
+  accountReturn: () => string;
   /** The name this computer is known by on the person's account page. */
-  computerName?: () => string;
+  computerName: () => string;
 }
 
 const PromptBody = z
@@ -260,14 +260,14 @@ function callOf(given: Record<string, string | string[] | undefined>): Call {
   return { headers, cookies: cookies(headers.cookie) };
 }
 
-type Params = { id: string; session?: string; permission?: string; name?: string; column?: string; card?: string; event?: string };
+type Params = { id: string; session?: string; permission?: string; name?: string };
 
 /** The web server, and the same routes answered without it. */
 export interface Api {
   app: FastifyInstance;
   /**
-   * Answer one call given in the web's standard form, as a Cloudflare Worker is
-   * given it, with the same routes and the same check that the caller is signed
+   * Answer one call given in the web's standard form, as phones and
+   * browsers away from this computer send it, with the same routes and the same check that the caller is signed
    * in. The checks of the address a call came to and from are this machine's
    * own, and are left to the server in front.
    */
@@ -496,16 +496,15 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   );
   routes.get("/api/runtimes", async () => manager.runtimeTypes());
 
-  routes.get("/api/doctor", async () => runChecks(manager, github, options.discord, options.webDir !== null, options.updates?.news()));
+  routes.get("/api/doctor", async () => runChecks(manager, github, options.discord, options.webDir !== null, options.updates.news()));
   // "Start with this computer" (autostart.ts).
   const autostart = () => new Autostart({ home: options.home, port: options.port() });
   routes.get("/api/autostart", async () => autostart().view());
   routes.put("/api/autostart", async (request) => autostart().set(z.strictObject({ on: z.boolean() }).parse(request.body).on));
   // What Catervas last learned about a newer release. It never asks GitHub here: the daily check does.
-  routes.get("/api/update", async () => options.updates?.news() ?? NO_UPDATE_NEWS);
+  routes.get("/api/update", async () => options.updates.news());
   // The Update button. The update is a program of its own that stops this Catervas, so this answers at once.
   routes.post("/api/update", async (_request, reply) => {
-    if (!options.updates) throw new CatervasError(404, "This copy of Catervas does not update itself.");
     if (options.backups.state().phase === "running") throw new CatervasError(409, "Catervas makes a backup now. Update Catervas when it is finished.");
     if (options.storage.cleaning()) throw new CatervasError(409, "Catervas deletes old data now. Update Catervas when it is finished.");
     return reply.code(202).send(options.updates.begin(options.port()));
@@ -583,25 +582,20 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     return options.voice.transcribe(request.body, type);
   });
 
-  routes.get("/api/github", async () => ({ available: github.offered, accounts: github.accounts() }));
+  routes.get("/api/github", async () => ({ available: true, accounts: github.accounts() }));
 
   // The optional Catervas account (owner, 21 December 2026). Reading it calls nothing: `view` knows only what this
   // computer keeps. Only Sign in, a refresh of a linked copy and Sign out reach the account service.
-  const NO_ACCOUNT = { offered: false, linked: false, email: null, computer: null, page: null, problem: null };
-  routes.get("/api/account", async () => options.account?.view() ?? NO_ACCOUNT);
+  routes.get("/api/account", async () => options.account.view());
   routes.post("/api/account/sign-in", async (request) => {
-    if (!options.account || !options.accountReturn) throw new CatervasError(404, "A Catervas account is not available in this copy of Catervas.");
     const { replace } = z.object({ replace: z.boolean().optional() }).parse(request.body ?? {});
-    return options.account.begin(options.accountReturn(), options.computerName?.() ?? "This computer", replace);
+    return options.account.begin(options.accountReturn(), options.computerName(), replace);
   });
-  routes.post("/api/account/skip", async () => options.account?.skipWelcome() ?? NO_ACCOUNT);
-  routes.post("/api/account/refresh", async () => (await options.account?.refresh()) ?? NO_ACCOUNT);
-  routes.post("/api/account/sign-out", async () => (await options.account?.signOut()) ?? NO_ACCOUNT);
+  routes.post("/api/account/skip", async () => options.account.skipWelcome());
+  routes.post("/api/account/refresh", async () => options.account.refresh());
+  routes.post("/api/account/sign-out", async () => options.account.signOut());
   // The phones and browsers that control this computer from elsewhere (phones/phones.ts).
-  const phones = (): Phones => {
-    if (!options.phones) throw new CatervasError(404, "Phones are not available in this copy of Catervas.");
-    return options.phones();
-  };
+  const phones = options.phones;
   routes.get("/api/phones", async () => phones().view());
   routes.put("/api/phones", async (request) => phones().choose(z.object({ on: z.boolean().optional(), askFirst: z.boolean().optional(), browsers: z.boolean().optional() }).parse(request.body)));
   // The code on the screen holds a secret, so no browser keeps the answer.
@@ -621,11 +615,11 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   routes.get<{ Querystring: { code?: string; state?: string; remote?: string } }>("/api/account/callback", async (request, reply) => {
     const { code, state } = request.query;
     try {
-      if (request.query.remote === "yes" && typeof state === "string" && options.account) {
+      if (request.query.remote === "yes" && typeof state === "string") {
         const dashboard = options.account.openRemote(state);
         return reply.code(303).header("cache-control", "no-store").header("referrer-policy", "no-referrer").header("location", dashboard).send();
       }
-      if (!options.account || typeof code !== "string" || typeof state !== "string")
+      if (typeof code !== "string" || typeof state !== "string")
         throw new CatervasError(400, "The link was not complete. Go back to Catervas and select Sign in again.");
       await options.account.finish(code, state);
     } catch (error) {
@@ -638,7 +632,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
         openCatervas,
       );
     }
-    if (options.account?.view().dashboard)
+    if (options.account.view().dashboard)
       return signInResultPage(
         reply,
         "This is your main computer",
@@ -650,22 +644,18 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   });
 
   // The app the person registered with GitHub, for this copy of Catervas only.
-  const ownApps = (): OwnApps => {
-    if (!options.ownApps) throw new CatervasError(404, "This copy of Catervas keeps its own apps with each service.");
-    return options.ownApps;
-  };
   const appProvider = (name: string): AppProvider => {
     if (!isAppProvider(name)) throw new CatervasError(404, "There is no such service.");
     return name;
   };
-  routes.get("/api/own-apps", async () => ownApps().view(await options.signInRelay?.apps()));
+  routes.get("/api/own-apps", async () => options.ownApps.view(await options.signInRelay?.apps()));
   routes.put<{ Params: { provider: string } }>("/api/own-apps/:provider", async (request) => {
     const provider = appProvider(request.params.provider);
-    ownApps().save(provider, (request.body ?? {}) as { clientId?: unknown });
-    return ownApps().view(await options.signInRelay?.apps()).find((entry) => entry.provider === provider);
+    options.ownApps.save(provider, (request.body ?? {}) as { clientId?: unknown });
+    return options.ownApps.view(await options.signInRelay?.apps()).find((entry) => entry.provider === provider);
   });
   routes.delete<{ Params: { provider: string } }>("/api/own-apps/:provider", async (request, reply) => {
-    ownApps().remove(appProvider(request.params.provider));
+    options.ownApps.remove(appProvider(request.params.provider));
     return reply.code(204).send();
   });
   routes.post("/api/github/sign-in", async (request, reply) =>
@@ -843,7 +833,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       name: person ? personName(person) : "Owner",
       ownsThisCatervas: manager.rights.mayReachMachine(personOf(request).id),
       // Whether more than one person can sign in to this Catervas: false for the built-in piece, which knows only
-      // the one owner by the daemon's secret, and true for any other, such as Cloudflare Access.
+      // the one owner by the daemon's secret, and true for any other.
       severalPeople,
       workspaces: manager.people.workspacesOf(personOf(request).id),
     };
@@ -1675,8 +1665,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     const onDevice = (device: DeviceNews) => {
       if (manager.rights.mayReachMachine(personId)) send({ type: "new-device", device });
     };
-    const devices = options.phones?.();
-    devices?.on("device", onDevice);
+    const devices = options.phones();
+    devices.on("device", onDevice);
     socket.on("close", () => {
       manager.people.off("changed", onPeople);
       presence.off("changed", onPresence);
@@ -1685,7 +1675,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
       manager.jobs.off("jobs", onJobs);
       manager.notices.off("goal", onGoal);
       options.firstUse.off("changed", onFirstUse);
-      devices?.off("device", onDevice);
+      devices.off("device", onDevice);
       manager.off("groups", onGroups);
       manager.off("spending", onSpending);
       manager.off("model-center", onModelCenter);

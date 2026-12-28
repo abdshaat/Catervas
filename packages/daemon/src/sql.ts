@@ -7,8 +7,7 @@ import path from "node:path";
  * rows, and do several changes as one. Everything here is synchronous, so that the store's methods keep their
  * shape whichever database is behind it.
  *
- * On a person's own machine it is a SQLite file opened with `better-sqlite3` ({@link openSqliteFile}). The
- * cloud host of the hosting plan gives the store a Durable Object's own SQLite through the same interface.
+ * It is a SQLite file opened with `better-sqlite3` ({@link openSqliteFile}).
  * Nothing outside this file names `better-sqlite3` for the store's sake.
  */
 export interface SqlDatabase {

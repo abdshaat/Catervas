@@ -112,7 +112,6 @@ const RULES = [
   "- At the end, report the step with finish_step. In its summary, list each trap you proposed and the runs behind it, or say that no fault repeats.",
 ].join("\n");
 
-/** The step's text: the rules, the runs and their faults, and what the context already holds. */
 /** The most characters of a job step (WORKFLOW_LIMITS.text, with room to spare). */
 const STEP_LIMIT = 9_800;
 
@@ -179,11 +178,6 @@ export class ContextLearn {
 
   close(): void {
     this.wakeups.close();
-  }
-
-  /** Whether a look at the workspace is set. */
-  armed(groupId: string): boolean {
-    return this.wakeups.has(groupId);
   }
 
   /** A week after the last run, or a week from now before the first. */

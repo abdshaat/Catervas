@@ -457,7 +457,7 @@ export function problemsOf(draft: Draft, members: string[] | null): DraftProblem
   try {
     const workflow = buildWorkflow(
       { name: draft.name, ...wakeToSave(draft), steps: stepsToSave(draft) },
-      { id: "draft", x: 0, y: 0, runnerId: draft.runner },
+      { id: "draft", runnerId: draft.runner },
       (prefix) => (prefix === "s" ? (order[made++] ?? `__extra${made}`) : `__link${links++}`),
     );
     const fromOf = new Map(workflow.links.map((link) => [link.id, link.from]));

@@ -9,23 +9,16 @@ import type { RunnerClient } from "./runner-client.js";
 // What the three parts of the manager share: the agent part in manager.ts, the workspace part in
 // manager-workspaces.ts and the views that web calls are sent, in manager-views.ts.
 
-export function isGroupId(id: string): boolean {
-  return id.startsWith("grp_");
-}
-
 export function harnessKeyKey(agentId: string): string {
   return `agent/${agentId}/harness-key`;
 }
 
 /**
- * Whoever holds a set of skills and a GitHub account: one agent, or a group of
- * agents that share them.
+ * Whoever holds a set of skills: one agent, or a group of agents that share them.
  */
 export interface Holder {
-  id: string;
   name: string;
   skills: string[];
-  github: AgentSpec["github"];
   /** The folder with the holder's own copies of its skills. */
   skillsDir: string;
   /** Save a change to what it holds, and tell the dashboard. */
@@ -332,6 +325,4 @@ export interface WorkspaceRepositories {
   repositories: RepositoryConnection[];
   /** Where on github.com Catervas's app is given more repositories, when the account signed in through it. */
   appSettingsUrl: string | null;
-  /** The list reflects GitHub grants without a narrower workspace selection. */
-  fromInstallation?: boolean;
 }

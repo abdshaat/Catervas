@@ -43,13 +43,6 @@ export interface BriefingFacts {
   pages?: { styleInInstructions: boolean; style: string };
   /** What to put in each pull request the agent opens. Empty when it has no template. */
   prTemplate: string;
-  /**
-   * True for an agent in a workspace, which is told how Catervas hands it work:
-   * each conversation is a thread, and the goal the person sets. The note leaves out the
-   * goal itself, because it can change while the agent runs and the note is
-   * only written when it starts; the agent reads it with the read_goal tool.
-   */
-  notices?: boolean;
 }
 
 export const BRIEFING_START = "<!-- catervas:briefing -->";
@@ -58,10 +51,9 @@ export const BRIEFING_END = "<!-- /catervas:briefing -->";
 /**
  * Which of Catervas's own tools goes with which kind of request, for an agent in a workspace. It is the part of the
  * briefing that is always in front of the agent: how each tool works is in its description, which the agent reads when
- * it looks the tool up, and the connector's instructions repeat the same map in fewer words. Shared with the cloud's
- * briefing, so that an agent there is sent to the same tools.
+ * it looks the tool up, and the connector's instructions repeat the same map in fewer words.
  */
-export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): string[] {
+export function workspaceToolGuide(): string[] {
   return [
     "- These tools are in the connection called catervas-workspace, and the person sees what they make in",
     "  Catervas. Use them rather than files in your project folder, a scheduler of your own or of this",
@@ -98,16 +90,12 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
     "- Anything that should happen on a schedule: a job, with create_job.",
     "  If the person has not said when it wakes up or what it does, ask first; then say when it first wakes.",
     // Every agent designs from the workspace's Design System by default (owner, 7 December 2026).
-    ...(offers.designSystem
-      ? [
-          "- A website, an app, a screen or anything else people will see: read the design system with",
-          "  read_artifact before you design or build it, and follow it. list_artifacts with \"kind\" \"design",
-          "  system\" finds the workspace's design systems. If it is empty or lacks what you need, fill it first",
-          "  with edit_artifact, from what the person and the workspace's documents say, and make the new parts",
-          "  as components and mockups there; with none yet, make one with create_artifact. Then give the",
-          "  person its link. The person asked for the design system to be kept this way.",
-        ]
-      : []),
+    "- A website, an app, a screen or anything else people will see: read the design system with",
+    "  read_artifact before you design or build it, and follow it. list_artifacts with \"kind\" \"design",
+    "  system\" finds the workspace's design systems. If it is empty or lacks what you need, fill it first",
+    "  with edit_artifact, from what the person and the workspace's documents say, and make the new parts",
+    "  as components and mockups there; with none yet, make one with create_artifact. Then give the",
+    "  person its link. The person asked for the design system to be kept this way.",
     "- A skill you made that other agents can use too: add_skill, which puts it with all its files in",
     "  Catervas Skills, where the person can give it to other agents.",
     "- A question, a decision or something only the person can do: ask_the_person, one question per call,",
@@ -117,7 +105,7 @@ export function workspaceToolGuide(offers: { designSystem?: boolean } = {}): str
   ];
 }
 
-/** How an agent in a workspace finds what the workspace knows, and how it adds to it. Shared with the cloud's briefing. */
+/** How an agent in a workspace finds what the workspace knows, and how it adds to it. */
 export const WORKSPACE_KNOWLEDGE_GUIDE: readonly string[] = [
   "- The first message of each conversation ends with a note from Catervas between <catervas-workspace>",
   "  marks: what is going on in the workspace as the conversation opens, and the guides of its Context",
@@ -253,7 +241,7 @@ export function briefing(facts: BriefingFacts): string {
   }
   add(...nativeConnectionGuide(facts.program, facts.container), ...formerConnectionLines(facts.formerConnections ?? []));
 
-  if (facts.notices && facts.group) {
+  if (facts.group) {
     add(
       "",
       "## Work Catervas hands you",
@@ -272,7 +260,7 @@ export function briefing(facts: BriefingFacts): string {
   }
 
   if (facts.pages) {
-    add("", "## Catervas's own tools for the person's work", "", ...workspaceToolGuide({ designSystem: true }));
+    add("", "## Catervas's own tools for the person's work", "", ...workspaceToolGuide());
     add(
       facts.pages.styleInInstructions
         ? "- Write every page for the person in Catervas's way of writing, set out in the section \"How to\n  write to the person you work for\" of your instructions."

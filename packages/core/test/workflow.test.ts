@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  BoardDoc,
   JobInput,
   Workflow,
   buildWorkflow,
@@ -126,11 +125,6 @@ describe("the spec's three workflows", () => {
     expect(checkWorkflow(tickets(), agentBoard)).toEqual([]);
     expect(checkWorkflow(blog(), agentBoard)).toEqual([]);
     expect(checkWorkflow(social(), agentBoard)).toEqual([]);
-  });
-
-  it("fit on a board, which keeps them", () => {
-    const doc = BoardDoc.parse({ workflows: [tickets()] });
-    expect(doc.workflows[0]!.links).toHaveLength(13);
   });
 });
 
@@ -309,29 +303,10 @@ describe("what stops a workflow from being ready", () => {
   });
 });
 
-describe("which arrows can be drawn", () => {
-  const flow = () => {
-    const ticket = tickets();
-    ticket.steps.push({ ...ticket.steps[1]!, id: "note", kind: "note" });
-    return ticket;
-  };
-
-  it("refuses, on a board, an arrow between a note and a step, and a workflow arrow that leaves its workflow", () => {
-    const note = { id: "n", kind: "note", x: 0, y: 0, width: 100, height: 100 };
-    expect(BoardDoc.safeParse({ items: [note], arrows: [{ id: "x", from: "n", to: "find" }], workflows: [tickets()] }).success).toBe(false);
-    const other = { ...blog(), id: "w2", steps: blog().steps.map((step) => ({ ...step, id: `2${step.id}` })), links: [] };
-    const leaving = tickets();
-    leaving.links.push({ id: "out", from: "merge", to: "2done", exit: "next", repeat: false });
-    expect(BoardDoc.safeParse({ workflows: [leaving, other] }).success).toBe(false);
-    // Two workflows copied on one board must not share ids.
-    expect(BoardDoc.safeParse({ workflows: [tickets(), { ...tickets(), id: "w2" }] }).success).toBe(false);
-  });
-});
-
 describe("Run code steps", () => {
   const job = (steps: unknown[], schedule: Record<string, unknown> = { days: "every day", time: "09:00" }) => {
     let n = 0;
-    return buildWorkflow(JobInput.parse({ name: "Code", schedule, steps }), { id: "w", x: 0, y: 0, runnerId: null }, (prefix) => `${prefix}${++n}`);
+    return buildWorkflow(JobInput.parse({ name: "Code", schedule, steps }), { id: "w", runnerId: null }, (prefix) => `${prefix}${++n}`);
   };
 
   it("needs code, and keeps the code's own spacing", () => {

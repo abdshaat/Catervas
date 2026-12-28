@@ -24,19 +24,6 @@ import { CONTEXT_TOOL_NAMES, CONTEXT_TOOLS, proposeContextChange, type ProposalO
 /** The name under which every agent in a workspace is given this connector. No other connector may use it. */
 export const WORKSPACE_CONNECTOR = "catervas-workspace";
 
-/** Which of the workspace's places a host offers, and so which of them the instructions name. */
-export interface WorkspaceOffers {
-  goal: boolean;
-  /** The tools of threads: the person's requests in each conversation (thread-tools.ts). */
-  threads?: boolean;
-  /** The Design System under Apps, read and changed with the design system tools. */
-  designSystem?: boolean;
-  /**
-   * The Context center's propose_context_change, with which a thread proposes what later ones must know.
-   */
-  context?: boolean;
-}
-
 /**
  * What the connection tells an agent when it connects: what the workspace holds, which tools go with which kind of
  * request, and the few rules that hold for all of them. Claude Code cuts a connection's instructions at 4,096
@@ -44,44 +31,37 @@ export interface WorkspaceOffers {
  * 29 November 2026 everything after the paragraph on spreadsheets was lost, the board and jobs
  * included. So this is only a map: how each tool works is in its own description, which is read when it is looked up.
  */
-export function workspaceInstructions(offers: WorkspaceOffers): string {
-  const listed = offers.designSystem ? "its documents, sheets, design systems, threads and jobs" : "its documents, sheets, threads and jobs";
+export function workspaceInstructions(): string {
   return [
-    `This connector is your Catervas workspace: ${listed}. The people of the workspace see the same things, so what you make here is what they read. Look these tools up whenever a request touches one of them, and use them rather than files in your project folder, a scheduler of your own or another service, unless the person asks for that.`,
+    `This connector is your Catervas workspace: its documents, sheets, design systems, threads and jobs. The people of the workspace see the same things, so what you make here is what they read. Look these tools up whenever a request touches one of them, and use them rather than files in your project folder, a scheduler of your own or another service, unless the person asks for that.`,
     "",
     "Which tools for which request:",
     // The artifact tools come first (plan "Artifacts", 19 December 2026); the older page tools still work.
     "- Documents: make one with create_artifact, find what documents say with search_pages, read one with read_artifact (one part with \"section\"), change one with edit_artifact or rewrite_artifact, and see them all with list_artifacts. Asked to change a document: change that same one, never make a new one or a copy, unless the person asks for that. A document as a Word or PDF file: export_page. Write it for the person: the takeaway first, plain words, every technical term explained, whole sentences.",
     // Agent-facing text goes to the Context center (owner, 20 December 2026), not to the artifacts.
     "- Text for agents, such as a code map, rules, a runbook, a decision log, or a plan or spec agents build from: a guide of the Context center, never an artifact. See them with list_guides, make one with create_guide, move one with move_guide. read_artifact and edit_artifact read and change a guide by its id.",
-    // Where the Context center is offered, a lesson about the code goes there and add_knowledge keeps the workspace's
-    // facts (owner, 15 December 2026): with both named for every lesson, agents took add_knowledge, which asks no one.
-    offers.context
-      ? "- A fact about the workspace or the person, such as where something is or how they like things done: add_knowledge, then say so in one sentence. Do not ask first."
-      : "- Something you learned that a later conversation would need, such as how the person likes things done, where something is or why something failed: write it down with add_knowledge, then say so in one short sentence. Do not ask first.",
+    // A lesson about the code goes to the Context center and add_knowledge keeps the workspace's facts (owner,
+    // 15 December 2026): with both named for every lesson, agents took add_knowledge, which asks no one.
+    "- A fact about the workspace or the person, such as where something is or how they like things done: add_knowledge, then say so in one sentence. Do not ask first.",
     "- For data in rows, use create_artifact with kind sheet. Read the revision before edit_artifact. For Excel use export_page with format xlsx. Use a table in a page for a short example.",
     "- A file the person asked for, or sent and asked you to change, slides and decks too: save it in your project folder and hand it over with give_file. Make slides as a PowerPoint file with the pptx skill.",
-    ...(offers.threads ? [`- ${THREAD_INSTRUCTIONS}`] : []),
+    `- ${THREAD_INSTRUCTIONS}`,
     // The questions' line went with the board's instructions on 19 December 2026 by mistake; ask_the_person stays.
-    offers.threads
-      ? "- Questions for the person go on Waiting on you, never inside a page. A decision, a question, or something only they can do: ask_the_person, one question per call, then end your reply. A quick question while they are talking with you in this chat: ask_in_chat."
-      : "- A quick question for the person while they are talking with you in this chat, never inside a page: ask_in_chat.",
+    "- Questions for the person go on Waiting on you, never inside a page. A decision, a question, or something only they can do: ask_the_person, one question per call, then end your reply. A quick question while they are talking with you in this chat: ask_in_chat.",
     "- A skill you made that other agents can use too: add_skill.",
     "- Anything that should happen on a schedule, cron jobs too: a job, with create_job. Change one with update_job.",
-    ...(offers.goal ? ["- The goal the person set for the workspace: read_goal, and report_goal to say how it stands."] : []),
-    ...(offers.designSystem
-      ? ["- Before you design a site, app or screen: read its design system with read_artifact, and fill gaps with edit_artifact. A design system is an artifact too: list_artifacts with \"kind\" finds them, and create_artifact makes one."]
-      : []),
-    ...(offers.context ? ["- A lesson about the code, tests or repository: propose_context_change, not add_knowledge."] : []),
+    "- The goal the person set for the workspace: read_goal, and report_goal to say how it stands.",
+    "- Before you design a site, app or screen: read its design system with read_artifact, and fill gaps with edit_artifact. A design system is an artifact too: list_artifacts with \"kind\" finds them, and create_artifact makes one.",
+    "- A lesson about the code, tests or repository: propose_context_change, not add_knowledge.",
     "- What is going on in the workspace now, before you plan: read_workspace_overview.",
     "",
     "For all of these tools:",
-    `- Name ${offers.designSystem ? "a document, sheet or design system" : "a document or sheet"} by its id, by its name when only one artifact has it, or by its path through the artifacts it sits inside, such as "${offers.designSystem ? "Plan/Brand" : "Plan/Costs"}", and a card or a column by its id, title or name.`,
+    '- Name a document, sheet or design system by its id, by its name when only one artifact has it, or by its path through the artifacts it sits inside, such as "Plan/Brand", and a card or a column by its id, title or name.',
     "- Every document stands alone, so that it exports on its own: name another in plain words. There are no links between documents.",
     "- Documents and sheets keep every version. You can restore any deleted artifact. Deleting a job asks the owner first.",
-    `- The older page tools, such as create_page and edit_page, still work${offers.designSystem ? ", and so do the older design system tools" : ""}; use the artifact tools.`,
+    "- The older page tools, such as create_page and edit_page, still work, and so do the older design system tools; use the artifact tools.",
     "- Each tool's description says how it works. Read it before you first use the tool.",
-    `- Something Catervas tells you${offers.goal ? ", such as news about the workspace's goal," : ""} may come at the end of any of these tools' answers, under the words "arrived for you while you were working". Deal with it in the same reply.`,
+    '- Something Catervas tells you, such as news about the workspace\'s goal, may come at the end of any of these tools\' answers, under the words "arrived for you while you were working". Deal with it in the same reply.',
   ].join("\n");
 }
 
@@ -423,7 +403,7 @@ const GOAL_TOOLS = [
 ] as const;
 
 /**
- * The Design System's tools (design-system.ts), which only a host with the Design System answers.
+ * The Design System's tools (design-system.ts).
  */
 const CHANGED_STEP =
   "The files in changedInProject are not as this design system has them. When the project is what people use now, bring the design system up to date: write each item again with the same files.";
@@ -692,13 +672,11 @@ export interface WorkspaceCaller {
    * Put a question of ask_the_person in the thread this call came from, or in a new thread when Catervas cannot tell
    * it (threads, 19 December 2026). Left out where the host cannot.
    */
-  askPerson?: (question: ChatQuestion) => Promise<{ id: string; thread: "this" | "new" }>;
-  /** Give work to another agent of the workspace in a new thread (hand_to_agent). Left out where the host cannot. */
-  handToAgent?: (to: string, words: string) => Promise<HandedOver>;
-  /** Put a skill the agent made on this Catervas's shelf, with add_skill. Left out where there is no shelf. */
-  addSkill?: (skill: string) => SkillInfo;
-  /** Show a question asked with ask_the_person in the conversation this call came from too. Left out where it cannot. */
-  showAskedCard?: (groupId: string, cardId: string) => void;
+  askPerson: (question: ChatQuestion) => Promise<{ id: string; thread: "this" | "new" }>;
+  /** Give work to another agent of the workspace in a new thread (hand_to_agent). */
+  handToAgent: (to: string, words: string) => Promise<HandedOver>;
+  /** Put a skill the agent made on this Catervas's shelf, with add_skill. */
+  addSkill: (skill: string) => SkillInfo;
   /**
    * Show a page the agent made or changed in the conversation this call came from,
    * as a card that opens it. Left out where Catervas cannot tell that conversation; the tool works either way.
@@ -721,8 +699,6 @@ export interface WorkspaceCaller {
   thread?: string | null;
   /** True when that conversation is a run of a job or a loop, which nobody reads as it goes. */
   inRun?: boolean;
-  /** The run of a job that conversation belongs to, or null: the proof that a judge's or evaluator's call is its own. */
-  run?: string | null;
   /**
    * Where a call to propose_context_change came from: a card's conversation, a plain one whose newest message asks to
    * remember something, or a refusal (context/proposals.ts proposalOrigin). Left out where the host cannot tell, and
@@ -888,7 +864,7 @@ async function callTool(
   caller: WorkspaceCaller,
   name: string,
   args: Args,
-  designSystem?: WorkspaceDesignSystem,
+  designSystem: WorkspaceDesignSystem,
 ): Promise<unknown> {
   const { groupId, agentName } = caller;
   if (ARTIFACT_TOOL_NAMES.has(name)) {
@@ -980,7 +956,6 @@ async function callTool(
       return `The person sees ${questions.length === 1 ? "the question" : "the questions"} as a card in the chat. End your reply now. Their answers come as their next message in this conversation.`;
     }
     case "add_skill": {
-      if (!caller.addSkill) throw new CatervasError(409, "This Catervas keeps no skills to share. Tell the person where the skill is in your project folder instead.");
       const skill = text(args, "skill")?.trim();
       if (!skill) throw new CatervasError(400, 'Give "skill": the name of a skill in your home folder, or the path of the skill\'s folder.');
       let added: SkillInfo;
@@ -1232,33 +1207,19 @@ async function callTool(
   }
 }
 
-/**
- * The workspace's pages, board of cards and jobs, served to the agents of that
- * workspace as an MCP server over HTTP. Each request carries the agent's own
- * secret; `authorise` checks it and says which workspace the agent is in.
- */
-/**
- * What agents read of this connector on a Catervas that offers the goal, as one on a
- * person's own computer does: its instructions and its tools. Kept for the tests that check their words.
- */
-export const WORKSPACE_TEXT = {
-  instructions: () => workspaceInstructions({ goal: true, threads: true, designSystem: true, context: true }),
-  tools: () => workspaceTools({ goal: true, threads: true, designSystem: true, context: true }),
-};
-
 /** What the workspace's overview is made from, as this connector has it. */
 export function overviewSources(
   items: WorkspaceItems,
   groupId: string,
   book: JobBook,
-  goal: (() => unknown) | undefined,
+  goal: () => unknown,
   threads?: () => OverviewThread[],
 ): OverviewSources {
   return {
     ...(threads && { threads }),
     book,
     knowledge: () => items.knowledgePages(groupId),
-    ...(goal && { goal: () => goal() as { goal: string | null; state?: string; lastReport?: string | null } }),
+    goal: () => goal() as { goal: string | null; state?: string; lastReport?: string | null },
   };
 }
 
@@ -1316,37 +1277,36 @@ export function requiredGuidesUnread(items: WorkspaceItems, groupId: string, rea
   return changed.length === 0 ? null : `${changed.map((each) => each.text).join("\n\n")}\n\nNothing was done yet. Follow the rules as they are now, then retry ${name}.`;
 }
 
-/** The tools a host offers its agents, from what it offers. */
-export function workspaceTools(offers: WorkspaceOffers): readonly McpTool[] {
-  return [...BASE_TOOLS, ...(offers.threads ? [...THREAD_TOOLS, ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL] : []), ...(offers.goal ? GOAL_TOOLS : []), ...(offers.designSystem ? DESIGN_SYSTEM_TOOLS : []), ...(offers.context ? CONTEXT_TOOLS : [])];
+/** The tools of the agents of a workspace. */
+export function workspaceTools(): readonly McpTool[] {
+  return [...BASE_TOOLS, ...THREAD_TOOLS, ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, ...GOAL_TOOLS, ...DESIGN_SYSTEM_TOOLS, ...CONTEXT_TOOLS];
 }
 
+/**
+ * The workspace's pages, threads and jobs, served to the agents of that
+ * workspace as an MCP server over HTTP. Each request carries the agent's own
+ * secret; `authorise` checks it and says which workspace the agent is in.
+ */
 export async function registerWorkspaceMcp(
   app: RouteTable,
   items: WorkspaceItems,
   files: WorkspaceFiles,
   authorise: (agentId: string, secret: string | undefined, conversation: string | undefined) => WorkspaceCaller,
-  /** The goal's tools, and what arrived for the agent while it worked. Without them, the goal's tools are left out. */
-  notices?: WorkspaceNotices,
-  /** Each workspace's Design System, where the host offers it. Without it, its tools are left out. */
-  designSystem?: WorkspaceDesignSystem,
-  /** The workspace's Context center, where the host offers it. Without it, propose_context_change is left out. */
-  context?: ContextCenter,
-  /** The person's requests in each thread, where the host keeps them. Without them, the thread tools are left out. */
-  threads?: Threads,
+  /** The goal's tools, and what arrived for the agent while it worked. */
+  notices: WorkspaceNotices,
+  /** Each workspace's design systems. */
+  designSystem: WorkspaceDesignSystem,
+  /** The workspace's Context center. */
+  context: ContextCenter,
+  /** The person's requests in each thread. */
+  threads: Threads,
 ): Promise<void> {
-  const offers: WorkspaceOffers = {
-    goal: notices !== undefined,
-    threads: threads !== undefined,
-    designSystem: designSystem !== undefined,
-    context: context !== undefined,
-  };
   await registerMcpServer(app, {
     path: "/agent/:agentId/workspace",
     name: WORKSPACE_CONNECTOR,
     title: "Catervas workspace pages, threads and jobs",
-    instructions: workspaceInstructions(offers),
-    tools: () => workspaceTools(offers),
+    instructions: workspaceInstructions(),
+    tools: workspaceTools,
     removed: REMOVED_TOOLS,
     authorise,
     waits: new Set([ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job"]),
@@ -1359,7 +1319,7 @@ export async function registerWorkspaceMcp(
       }
       const readBefore = caller.guideReads && !caller.inRun && changesItem(name, args) ? guidesReadNow(items, caller.groupId, caller.guideReads) : null;
       const before = pageBefore(items, caller, name, args);
-      if (designSystem && (name === "write_design_system" || name === "edit_artifact")) {
+      if (name === "write_design_system" || name === "edit_artifact") {
         if (Array.isArray(args.items)) args = { ...args, items: await itemsFromFiles(args.section, args.items, caller.folder, (item) => designSystem.importsOf(caller.groupId, args.system ?? args.artifact, args.section, item)) };
         if (args.fields !== undefined) {
           args = { ...args, fields: await fieldsFromFiles(args.section, args.fields, caller.folder) };
@@ -1368,26 +1328,26 @@ export async function registerWorkspaceMcp(
         await designSystem.ready(caller.groupId, null, null, args.items);
       }
       const result =
-        name === ASK_PERSON_TOOL.name && caller.askPerson
+        name === ASK_PERSON_TOOL.name
           ? await callAskPerson(caller.askPerson, args)
-          : name === HAND_TO_AGENT_TOOL.name && caller.handToAgent
+          : name === HAND_TO_AGENT_TOOL.name
           ? await callHandToAgent(caller.handToAgent, args)
-          : threads && THREAD_TOOL_NAMES.has(name)
+          : THREAD_TOOL_NAMES.has(name)
           ? callThreadTool(threads, caller, name, args)
-          : context && CONTEXT_TOOL_NAMES.has(name)
+          : CONTEXT_TOOL_NAMES.has(name)
           ? proposeContextChange(context, caller.groupId, caller.proposalOrigin ? await caller.proposalOrigin() : { refused: "This Catervas cannot tell where the call came from, so it cannot propose a context change." }, args)
-          : notices && name === "read_goal"
+          : name === "read_goal"
           ? notices.readGoal(caller)
-          : notices && name === "report_goal"
+          : name === "report_goal"
             ? notices.reportGoal(caller, { state: args.state, summary: args.summary })
-            : designSystem && name === "read_design_system"
+            : name === "read_design_system"
               ? designSystem.forAgent(caller.groupId, { system: args.system, section: args.section, item: args.item })
-              : designSystem && name === "write_design_system"
+              : name === "write_design_system"
                 ? counted(() => designSystem.writeForAgent(caller.groupId, caller.agentName, args))
-                : designSystem && name === "comment_on_design_system"
+                : name === "comment_on_design_system"
                   ? designSystem.commentForAgent(caller.groupId, caller.agentName, args)
             : name === "read_workspace_overview"
-              ? workspaceOverview({ ...overviewSources(items, caller.groupId, caller.book, notices && (() => notices.readGoal(caller)), caller.unsettledThreads), projectContext: caller.projectContext }, caller)
+              ? workspaceOverview({ ...overviewSources(items, caller.groupId, caller.book, () => notices.readGoal(caller), caller.unsettledThreads), projectContext: caller.projectContext }, caller)
               : await counted(() => callTool(items, files, caller, name, args, designSystem));
       if ((name === "read_page" || name === "read_artifact") && caller.guideReads) {
         const read = result as Args;
@@ -1396,7 +1356,7 @@ export async function registerWorkspaceMcp(
           caller.guideReads.set(read.id, read.version);
         }
       }
-      if (designSystem && (name === "read_design_system" || name === "read_artifact")) {
+      if (name === "read_design_system" || name === "read_artifact") {
         const read = result as Args;
         const system = read.system as { id?: unknown } | undefined;
         if (typeof system?.id === "string") {
@@ -1404,7 +1364,7 @@ export async function registerWorkspaceMcp(
           if (changed.length > 0) Object.assign(read, { changedInProject: changed, nextStep: [CHANGED_STEP, read.nextStep].filter(Boolean).join(" ") });
         }
       }
-      if (designSystem && (name === "write_design_system" || name === "edit_artifact") && args.section === "components" && Array.isArray(args.items)) {
+      if ((name === "write_design_system" || name === "edit_artifact") && args.section === "components" && Array.isArray(args.items)) {
         const wrote = result as Args;
         const system = wrote.system as { id?: unknown } | undefined;
         const left = typeof system?.id === "string" ? await componentsLeft(designSystem.componentFiles(caller.groupId, system.id), caller.folder) : [];
@@ -1416,7 +1376,7 @@ export async function registerWorkspaceMcp(
       }
       showChange(items, caller, name, args, result, before);
       // Whatever arrived for the agent while it was working comes with the answer, so that it need not wait for the reply to end.
-      const arrived = notices?.arrived(caller) ?? "";
+      const arrived = notices.arrived(caller);
       if (arrived === "") return result;
       return `${typeof result === "string" ? result : JSON.stringify(result, null, 1)}${arrived}`;
     },

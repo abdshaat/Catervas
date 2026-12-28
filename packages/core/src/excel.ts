@@ -1,29 +1,21 @@
-import { displayValue, visibleRecords, type CellValue, type Field, type Table, type TableBook } from "./table.js";
+import type { SheetColumn, SheetData } from "./sheet.js";
 
 /**
- * Turning a spreadsheet into an Excel file (.xlsx), in the browser and in the workspace export. An Excel
- * file is a zip of a few XML files: one worksheet for each table, a list of the
- * worksheets, and the cell styles. Every table goes in whole, with every field
- * and every record, because a filter or a hidden field left out of the file
- * would lose data without anyone noticing. Records keep the view's sort order,
- * which leaves nothing out.
+ * Turning a sheet into an Excel file (.xlsx). An Excel file is a zip of a few XML files: one worksheet, a list of the
+ * worksheets, and the cell styles. The sheet goes in whole, with every column and every row in its saved order.
  *
  * Text is written into each cell (inline strings), so a cell that starts with
  * "=" stays text in Excel and is never run as a formula.
  */
 
-/** The most characters Excel keeps in one cell; a spreadsheet cell here can hold more. */
+/** The most characters Excel keeps in one cell. */
 export const EXCEL_CELL_LIMIT = 32_767;
 
 // Cell styles, by their place in styles.xml's list.
 const STYLE_HEADER = 1;
 const STYLE_DATE = 2;
-const STYLE_WRAP = 3;
-/** A number with `p` places after the decimal point uses style STYLE_NUMBER + p. */
-const STYLE_NUMBER = 4;
-const MOST_PLACES = 8;
 
-/** Drop characters that cannot survive in a workbook, before comparing sheet names. */
+/** Drop characters that cannot survive in a workbook. */
 function xmlCharacters(text: string): string {
   return text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "");
 }
@@ -46,27 +38,6 @@ export function columnName(index: number): string {
   return name;
 }
 
-/**
- * The worksheets' names. Excel refuses a name longer than 31 characters, one with any of : \ / ? * [ ],
- * one that starts or ends with an apostrophe, the name "History", and two names that differ only in capitals.
- */
-export function sheetNames(names: string[]): string[] {
-  const taken = new Set<string>();
-  return names.map((raw, index) => {
-    let base = xmlCharacters(raw).replace(/[:\\/?*[\]]/g, " ").replace(/\s+/g, " ").trim();
-    // A cut can expose an apostrophe or split the last character.
-    base = xmlCharacters(base.replace(/^[\s']+/, "").slice(0, 31)).replace(/[\s']+$/, "");
-    if (base === "" || base.toLowerCase() === "history") base = base === "" ? `Table ${index + 1}` : `${base} table`;
-    let name = base;
-    for (let n = 2; taken.has(name.toLowerCase()); n++) {
-      const end = ` (${n})`;
-      name = xmlCharacters(base.slice(0, 31 - end.length)).trimEnd() + end;
-    }
-    taken.add(name.toLowerCase());
-    return name;
-  });
-}
-
 /** Days since 30 December 1899, the way Excel counts dates, or null when the text is not a date Excel can hold. */
 export function excelDate(text: string): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
@@ -84,55 +55,35 @@ function textCell(ref: string, text: string, style = 0): string {
   return `<c r="${ref}" t="inlineStr"${style ? ` s="${style}"` : ""}><is><t xml:space="preserve">${xmlText(kept)}</t></is></c>`;
 }
 
-function cell(ref: string, field: Field, value: CellValue | undefined): string {
-  if (value === undefined) return "";
-  switch (field.type) {
-    case "checkbox":
-      return `<c r="${ref}" t="b"><v>${value === true ? 1 : 0}</v></c>`;
-    case "number":
-      if (typeof value === "number") {
-        const places = field.precision === undefined ? "" : ` s="${STYLE_NUMBER + Math.min(field.precision, MOST_PLACES)}"`;
-        return `<c r="${ref}"${places}><v>${value}</v></c>`;
-      }
-      break;
-    case "date":
-      if (typeof value === "string") {
-        const days = excelDate(value);
-        if (days !== null) return `<c r="${ref}" s="${STYLE_DATE}"><v>${days}</v></c>`;
-      }
-      break;
-    case "longText":
-      if (value === undefined || value === "") return "";
-      return textCell(ref, displayValue(field, value), STYLE_WRAP);
+function cell(ref: string, type: SheetColumn["type"], value: string | number | boolean | null | undefined): string {
+  if (value === undefined || value === null || value === "") return "";
+  if (type === "checkbox") return `<c r="${ref}" t="b"><v>${value === true ? 1 : 0}</v></c>`;
+  if (type === "number" && typeof value === "number") return `<c r="${ref}"><v>${value}</v></c>`;
+  if (type === "date" && typeof value === "string") {
+    const days = excelDate(value);
+    if (days !== null) return `<c r="${ref}" s="${STYLE_DATE}"><v>${days}</v></c>`;
   }
-  const text = displayValue(field, value);
-  return text === "" ? "" : textCell(ref, text);
+  return textCell(ref, String(value));
 }
 
 /** Excel measures a column in widths of a digit; a digit is about seven pixels wide on the screen. */
-function columnWidth(table: Table, field: Field, primary: boolean): number {
-  const pixels = table.view.widths[field.id] ?? (primary ? 220 : field.type === "checkbox" ? 110 : field.type === "number" ? 130 : 180);
+function columnWidth(pixels = 180): number {
   return Math.max(8, Math.min(100, Math.round(pixels / 7)));
 }
 
-function worksheet(table: Table, selected: boolean): string {
-  const fields = table.fields;
-  // Every record, in the order the view sorts them: the filters only decide what is shown on the screen.
-  const records = visibleRecords({ ...table, view: { ...table.view, filters: [] } });
+function worksheet({ columns, rows: records }: SheetData): string {
   const rows: string[] = [];
-  rows.push(`<row r="1">${fields.map((field, col) => textCell(`${columnName(col)}1`, field.name, STYLE_HEADER)).join("")}</row>`);
+  rows.push(`<row r="1">${columns.map((column, col) => textCell(`${columnName(col)}1`, column.name, STYLE_HEADER)).join("")}</row>`);
   for (const [index, record] of records.entries()) {
     const r = index + 2;
-    rows.push(`<row r="${r}">${fields.map((field, col) => cell(`${columnName(col)}${r}`, field, record.cells[field.id])).join("")}</row>`);
+    rows.push(`<row r="${r}">${columns.map((column, col) => cell(`${columnName(col)}${r}`, column.type, record.cells[column.id])).join("")}</row>`);
   }
-  const cols = fields
-    .map((field, col) => `<col min="${col + 1}" max="${col + 1}" width="${columnWidth(table, field, col === 0)}" customWidth="1"/>`)
-    .join("");
+  const cols = columns.map((column, col) => `<col min="${col + 1}" max="${col + 1}" width="${columnWidth(column.width)}" customWidth="1"/>`).join("");
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
     `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-    // The names of the fields stay in sight while the records scroll, as they do in Catervas.
-    `<sheetViews><sheetView workbookViewId="0"${selected ? ` tabSelected="1"` : ""}><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+    // The names of the columns stay in sight while the rows scroll, as they do in Catervas.
+    `<sheetViews><sheetView workbookViewId="0" tabSelected="1"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
     `<cols>${cols}</cols>` +
     `<sheetData>${rows.join("")}</sheetData>` +
     `</worksheet>`
@@ -140,23 +91,15 @@ function worksheet(table: Table, selected: boolean): string {
 }
 
 function styles(): string {
-  const formats = [`<numFmt numFmtId="164" formatCode="yyyy-mm-dd"/>`];
-  for (let places = 0; places <= MOST_PLACES; places++) {
-    formats.push(`<numFmt numFmtId="${165 + places}" formatCode="${places === 0 ? "0" : `0.${"0".repeat(places)}`}"/>`);
-  }
   const xfs = [
     `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>`,
     `<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>`,
     `<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`,
-    `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>`,
   ];
-  for (let places = 0; places <= MOST_PLACES; places++) {
-    xfs.push(`<xf numFmtId="${165 + places}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`);
-  }
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
     `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-    `<numFmts count="${formats.length}">${formats.join("")}</numFmts>` +
+    `<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts>` +
     `<fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts>` +
     // Excel expects these two fills first.
     `<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>` +
@@ -168,14 +111,9 @@ function styles(): string {
   );
 }
 
-/**
- * The files inside the .xlsx file of a spreadsheet, by their paths, for whoever zips them: the dashboard with its zip
- * library, the workspace export with `zipFiles`. The table with id `openOn` is the one Excel shows first.
- */
-export function excelParts(book: TableBook, openOn?: string): Record<string, Uint8Array> {
+/** The files inside the .xlsx file of a sheet, by their paths, for whoever zips them. */
+export function excelParts(sheet: SheetData): Record<string, Uint8Array> {
   const encoder = new TextEncoder();
-  const names = sheetNames(book.tables.map((table) => table.name));
-  const active = Math.max(0, book.tables.findIndex((table) => table.id === openOn));
   const files: Record<string, Uint8Array> = {};
   const put = (path: string, text: string) => (files[path] = encoder.encode(text));
   const head = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n`;
@@ -188,9 +126,7 @@ export function excelParts(book: TableBook, openOn?: string): Record<string, Uin
       `<Default Extension="xml" ContentType="application/xml"/>` +
       `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
       `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
-      book.tables
-        .map((_, index) => `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`)
-        .join("") +
+      `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
       `</Types>`,
   );
   put(
@@ -204,21 +140,19 @@ export function excelParts(book: TableBook, openOn?: string): Record<string, Uin
     "xl/workbook.xml",
     head +
       `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
-      `<bookViews><workbookView activeTab="${active}"/></bookViews>` +
-      `<sheets>${names.map((name, index) => `<sheet name="${xmlText(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join("")}</sheets>` +
+      `<bookViews><workbookView activeTab="0"/></bookViews>` +
+      `<sheets><sheet name="Sheet" sheetId="1" r:id="rId1"/></sheets>` +
       `</workbook>`,
   );
   put(
     "xl/_rels/workbook.xml.rels",
     head +
       `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-      book.tables
-        .map((_, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`)
-        .join("") +
-      `<Relationship Id="rId${book.tables.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+      `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
+      `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
       `</Relationships>`,
   );
   put("xl/styles.xml", styles());
-  for (const [index, table] of book.tables.entries()) put(`xl/worksheets/sheet${index + 1}.xml`, worksheet(table, index === active));
+  put("xl/worksheets/sheet1.xml", worksheet(sheet));
   return files;
 }

@@ -12,8 +12,7 @@ export interface MembersView {
 
 /**
  * The people of each workspace: who they are, in what role, and who has been asked to join. On a person's own
- * machine there is one, the owner, who is the Owner of every workspace. See "People in a workspace" in the cloud
- * hosting plan.
+ * machine there is one, the owner, who is the Owner of every workspace.
  */
 export class People extends EventEmitter<{ changed: [groupId: string] }> {
   constructor(private readonly store: Store) {

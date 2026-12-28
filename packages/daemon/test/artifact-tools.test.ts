@@ -5,7 +5,7 @@ import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from
 import { artifactToolOf } from "../src/manager.js";
 import { markdownToBlocks } from "../src/page-markdown.js";
 import type { Store } from "../src/store.js";
-import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { workspaceTools } from "../src/workspace-mcp.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
@@ -76,7 +76,7 @@ afterAll(async () => {
 
 describe("the nine artifact tools", () => {
   it("are offered before the older page tools, and the older tools say which artifact tool they are the same as", () => {
-    const tools = WORKSPACE_TEXT.tools();
+    const tools = workspaceTools();
     const names = tools.map((tool) => tool.name);
     for (const name of NINE) expect(names, name).toContain(name);
     expect(names.indexOf("artifact_versions")).toBeLessThan(names.indexOf("list_items"));

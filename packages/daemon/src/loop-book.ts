@@ -310,7 +310,7 @@ export class LoopBook {
     const job = this.loop(agentId, loopId);
     const going = this.runner.goingRun(job.id);
     if (going) await this.runner.stopRun(going.id).catch(() => undefined);
-    this.store.deleteJob(job.id, this.now());
+    this.store.deleteJob(job.id);
     this.runner.refresh();
   }
 
@@ -436,14 +436,14 @@ export class LoopBook {
         {
           name: input.name,
           // A loop never wakes up by itself: it is never switched on, and the scheduler leaves loops out. A job's
-          // drawing needs a schedule all the same.
+          // workflow needs a schedule all the same.
           schedule: { days: [0, 1, 2, 3, 4, 5, 6], time: "00:00" },
           steps: [
             { key: WORK_KEY, kind: "task", title: "Do the work", instructions: input.work },
             { key: CHECK_KEY, kind: "check", title: "Go on?", instructions: input.goOn, yes: WORK_KEY, no: "end", repeat: ["yes"] },
           ],
         },
-        { id, x: 0, y: 0, runnerId },
+        { id, runnerId },
         (prefix) => `${prefix}_${randomBytes(6).toString("hex")}`,
       );
     } catch (error) {

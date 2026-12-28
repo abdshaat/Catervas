@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, WORKSPACE_CONNECTOR, type AgentView, type GroupView } from "../src/index.js";
 import { WorkspaceItems } from "../src/items.js";
 import { Store } from "../src/store.js";
-import { WORKSPACE_TEXT } from "../src/workspace-mcp.js";
+import { workspaceInstructions, workspaceTools } from "../src/workspace-mcp.js";
 import { Client, tempHome } from "./helpers.js";
 
 /*
@@ -241,12 +241,12 @@ describe("the agents' tools, as the requirements name them", () => {
   });
 
   it("lists the page and artifact tools and explains which tools support versions", async () => {
-    const known = WORKSPACE_TEXT.tools() as readonly { name: string; description: string; inputSchema: unknown }[];
+    const known = workspaceTools() as readonly { name: string; description: string; inputSchema: unknown }[];
     // The workspace's agent is served the goal's tools too (owner, 26 November 2026), so their words are checked as well.
     const tools = (await mcp.rpc("tools/list")).tools as { name: string; description: string; inputSchema: unknown }[];
     expect(tools.map((tool) => tool.name).sort()).toEqual(known.map((tool) => tool.name).sort());
     expect(known.map((tool) => tool.name)).toEqual(expect.arrayContaining(["read_goal", "report_goal"]));
-    const instructions = WORKSPACE_TEXT.instructions();
+    const instructions = workspaceInstructions();
     const initialized = await mcp.rpc("initialize", { protocolVersion: "2025-06-18" });
     expect(initialized.instructions).toBe(instructions);
     // Since the plan "Artifacts" (owner, 19 December 2026) pages and design systems are artifacts, and a page is an

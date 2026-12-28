@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { AgentSpec, GroupSpec } from "@catervas/core";
-import { TABLE_KINDS } from "../../src/store.js";
 import type { TestHost } from "./host.js";
 import { places } from "./places.js";
 
@@ -23,16 +22,6 @@ export const agent = (id: string, name: string, groupId: string | null) =>
 export function describeStore(host: TestHost): void {
   describe(`${host.name}: the store`, () => {
     const opened = places(host);
-
-    it("makes every table of its layout, and names the kind of each", () => {
-      const { store } = opened.open();
-      const tables = (store as unknown as { db: { prepare(sql: string): { all(): unknown[] } } }).db
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'")
-        .all()
-        .map((row) => (row as { name: string }).name)
-        .sort();
-      expect(tables).toEqual(Object.keys(TABLE_KINDS).sort());
-    });
 
     it("keeps workspaces, agents, conversations and events when it is opened again", () => {
       const { store, reopen } = opened.open();

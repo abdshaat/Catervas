@@ -3,9 +3,7 @@ import type { ActivityKind, ActivityPage, WorkspaceActivity } from "@catervas/co
 import { DEFAULT_OWNER } from "@catervas/core";
 import fs from "node:fs";
 import {
-  BoardDoc,
   Workflow,
-  type BoardScope,
   type GoalState,
 } from "@catervas/core";
 import { CatervasError } from "./errors.js";
@@ -14,8 +12,6 @@ import type { ExportRecord, ExportSettings } from "./workspace-exports.js";
 import type { DesignCommentRow, DesignEntryRow, DesignSectionRow, DesignSystemRow } from "./design-system.js";
 import type { DesignVersionRow } from "./design-system-versions.js";
 import type {
-  BoardEntry,
-  BoardRecord,
   FileRecord,
   FileRow,
   ItemRecord,
@@ -43,13 +39,11 @@ const MOST_ITEMS = 10_000;
 interface WorkspaceExportRow {
   group_id: string;
   settings: string;
-  set_by: string | null;
   failures: number;
   last_attempt_at: number | null;
   last_success_at: number | null;
   last_error: string | null;
   last_folder: string | null;
-  notice_card: string | null;
   created_at: number;
 }
 
@@ -57,23 +51,13 @@ function toWorkspaceExport(row: WorkspaceExportRow): ExportRecord {
   return {
     groupId: row.group_id,
     settings: JSON.parse(row.settings) as ExportSettings,
-    setBy: row.set_by,
     failures: row.failures,
     lastAttemptAt: row.last_attempt_at,
     lastSuccessAt: row.last_success_at,
     lastError: row.last_error,
     lastFolder: row.last_folder,
-    noticeCard: row.notice_card,
     createdAt: row.created_at,
   };
-}
-
-/**
- * The row a board is kept in. A workspace's board is named by its row id
- * itself; an agent's own board by "agent:" and the agent's id.
- */
-function boardId(scope: BoardScope): string {
-  return scope.kind === "board" ? scope.id : `agent:${scope.id}`;
 }
 
 function toFile(row: FileRow): FileRecord {
@@ -128,12 +112,9 @@ function toRun(row: JobRunRow): JobRunRecord {
 
 const JOB_COLUMNS = `SELECT jobs.id, jobs.owner_id, jobs.group_id, jobs.agent_id, jobs.spec, jobs.effort, jobs.enabled,
           jobs.checked_at, jobs.version, jobs.created_at, jobs.updated_at,
-          job_drawings.board_id AS board_id, boards.name AS board_name, boards.agent_id AS board_agent,
           job_extras.model AS extra_model, job_extras.skills AS extra_skills,
           job_loops.agent_id AS loop_agent, job_loops.rounds AS loop_rounds, job_loops.minutes AS loop_minutes, job_loop_choices.conversations AS loop_conversations
-   FROM jobs LEFT JOIN job_drawings ON job_drawings.job_id = jobs.id
-   LEFT JOIN boards ON boards.id = job_drawings.board_id
-   LEFT JOIN job_extras ON job_extras.job_id = jobs.id
+   FROM jobs LEFT JOIN job_extras ON job_extras.job_id = jobs.id
    LEFT JOIN job_loops ON job_loops.job_id = jobs.id
    LEFT JOIN job_loop_choices ON job_loop_choices.job_id = jobs.id`;
 
@@ -150,14 +131,6 @@ function toJob(row: JobSqlRow): JobRow {
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    drawing:
-      row.board_id === null
-        ? null
-        : {
-            scope: row.board_agent !== null ? { kind: "agent", id: row.board_agent } : { kind: "board", id: row.board_id },
-            boardId: row.board_id,
-            boardName: row.board_agent !== null ? "Whiteboard" : (row.board_name ?? "Whiteboard"),
-          },
     extras: {
       model: row.extra_model ?? null,
       skills: row.extra_skills ? (JSON.parse(row.extra_skills) as string[]) : [],
@@ -227,13 +200,6 @@ function toTeamMessage(row: TeamMessageRow): TeamMessageRecord {
   };
 }
 
-/**
- * Workspace data: what one workspace keeps and its agents share. These are its whiteboards, jobs and their runs,
- * pictures and uploads, pages, spreadsheets and folders, the board of cards and the team's messages, tasks and
- * state. An agent in no workspace keeps its own whiteboard and jobs here too. On one machine it is kept in
- * `catervas.db` with the rest; in the cloud each workspace keeps its own in its own object.
- * See "Where the data lives" in section 16 of the page "Plan" in the Catervas workspace.
- */
 /** How many entries of each workspace's record of its agents' actions are kept. */
 export const ACTIVITY_KEEP = 5000;
 
@@ -255,6 +221,10 @@ const RUN_OF_SESSION = `SELECT id, name, json_type(progress, '$.effort') AS kind
 
 const toRunOfSession = (row: RunOfSessionRow): RunOfSession => ({ runId: row.id, name: row.name, effort: row.kind === null ? undefined : row.effort });
 
+/**
+ * Workspace data: what one workspace keeps and its agents share. These are its jobs and their runs, pictures and
+ * uploads, documents, and the notices for its agents. An agent in no workspace keeps its own jobs here too.
+ */
 export class WorkspaceData {
   /** The person whose change is being saved, while `Store.asPerson` runs it; null for an agent or Catervas itself. */
   acting: { id: string; name: string } | null = null;
@@ -707,7 +677,7 @@ export class WorkspaceData {
     return this.db.prepare(`SELECT 1 FROM jobs WHERE id = ?`).get(id) !== undefined;
   }
 
-  /** Keep a new job. It is drawn nowhere until drawJob says where. */
+  /** Keep a new job. */
   insertJob(job: {
     id: string;
     ownerId: string;
@@ -740,10 +710,7 @@ export class WorkspaceData {
     if (job.extras) this.writeJobExtras(job.id, job.extras);
   }
 
-  /**
-   * Change a job's steps, name and agent, or its effort. A job that is drawn changes on its whiteboard with
-   * it, so the whiteboard's version goes up too, and a tab holding the older drawing cannot save over it.
-   */
+  /** Change a job's steps, name and agent, or its effort. */
   updateJob(id: string, change: { workflow?: Workflow; effort?: string; extras?: JobExtras }, now: number): void {
     this.db.transaction(() => {
       const row = this.db.prepare(`SELECT spec, effort FROM jobs WHERE id = ?`).get(id) as { spec: string; effort: string } | undefined;
@@ -753,7 +720,6 @@ export class WorkspaceData {
       const extrasChanged = change.extras !== undefined && this.writeJobExtras(id, change.extras);
       if (spec === row.spec && effort === row.effort && !extrasChanged) return;
       this.db.prepare(`UPDATE jobs SET spec = ?, effort = ?, version = version + 1, updated_at = ? WHERE id = ?`).run(spec, effort, now, id);
-      if (spec !== row.spec) this.touchBoardOf(id, now);
     });
   }
 
@@ -775,54 +741,9 @@ export class WorkspaceData {
     return true;
   }
 
-  /** Delete a job for good, and its drawing with it. Its past runs are kept, as they were for a deleted workflow. */
-  deleteJob(id: string, now: number): void {
-    this.db.transaction(() => {
-      this.touchBoardOf(id, now);
-      this.db.prepare(`DELETE FROM jobs WHERE id = ?`).run(id);
-    });
-  }
-
-  /**
-   * Draw a job on a whiteboard, after what is drawn there already, with its frame where `workflow` puts it.
-   * A job is drawn on one whiteboard at most, so one drawn elsewhere moves. An agent's own whiteboard gets its
-   * row here when it has none yet.
-   */
-  drawJob(id: string, scope: BoardScope, workflow: Workflow, now: number): void {
-    const board = boardId(scope);
-    this.db.transaction(() => {
-      const job = this.db.prepare(`SELECT owner_id FROM jobs WHERE id = ?`).get(id) as { owner_id: string } | undefined;
-      if (!job) return;
-      if (scope.kind === "agent") this.ensureAgentBoard(scope.id, job.owner_id, now);
-      this.touchBoardOf(id, now);
-      this.db.prepare(`UPDATE jobs SET spec = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify({ ...workflow, id }), now, id);
-      const drawn = this.db.prepare(`SELECT board_id FROM job_drawings WHERE job_id = ?`).get(id) as { board_id: string } | undefined;
-      if (drawn?.board_id === board) return;
-      const last = this.db.prepare(`SELECT MAX(position) AS position FROM job_drawings WHERE board_id = ?`).get(board) as { position: number | null };
-      this.db
-        .prepare(
-          `INSERT INTO job_drawings (job_id, board_id, position) VALUES (?, ?, ?)
-           ON CONFLICT(job_id) DO UPDATE SET board_id = excluded.board_id, position = excluded.position`,
-        )
-        .run(id, board, (last.position ?? -1) + 1);
-      this.touchBoardOf(id, now);
-    });
-  }
-
-  /** Move up the version of the whiteboard a job is drawn on, because what it shows has changed. */
-  private touchBoardOf(jobId: string, now: number): void {
-    this.db
-      .prepare(`UPDATE boards SET version = version + 1, updated_at = ? WHERE id = (SELECT board_id FROM job_drawings WHERE job_id = ?)`)
-      .run(now, jobId);
-  }
-
-  private ensureAgentBoard(agentId: string, ownerId: string, now: number): void {
-    this.db
-      .prepare(
-        `INSERT INTO boards (id, owner_id, group_id, agent_id, doc, version, updated_at, name, created_at)
-         VALUES (?, ?, NULL, ?, '{"items":[],"arrows":[]}', 0, ?, 'Whiteboard', ?) ON CONFLICT(id) DO NOTHING`,
-      )
-      .run(boardId({ kind: "agent", id: agentId }), ownerId, agentId, now, now);
+  /** Delete a job for good. Its past runs are kept, as they were for a deleted workflow. */
+  deleteJob(id: string): void {
+    this.db.prepare(`DELETE FROM jobs WHERE id = ?`).run(id);
   }
 
   /** Switch a job on or off. Switching it on starts its schedule from `now`, so nothing from before is caught up on. */
@@ -1080,70 +1001,6 @@ export class WorkspaceData {
     return row ? toRunOfSession(row) : null;
   }
 
-  /** A workspace's whiteboards, oldest first. */
-  listBoards(groupId?: string): BoardEntry[] {
-    const rows = this.db
-      .prepare(
-        `SELECT boards.id, boards.group_id, boards.name, boards.created_at,
-           (SELECT COUNT(*) FROM job_drawings WHERE job_drawings.board_id = boards.id) AS workflows
-         FROM boards WHERE boards.group_id IS NOT NULL ${groupId === undefined ? "" : "AND boards.group_id = ?"}
-         ORDER BY boards.created_at, boards.id`,
-      )
-      .all(...(groupId === undefined ? [] : [groupId])) as {
-      id: string;
-      group_id: string;
-      name: string;
-      created_at: number;
-      workflows: number;
-    }[];
-    return rows.map((row) => ({
-      id: row.id,
-      groupId: row.group_id,
-      name: row.name,
-      workflows: row.workflows,
-      createdAt: row.created_at,
-    }));
-  }
-
-  /** One of a workspace's whiteboards, or null if there is none with that id. */
-  boardEntry(id: string): BoardEntry | null {
-    return this.listBoards().find((entry) => entry.id === id) ?? null;
-  }
-
-  /** Make a new, empty whiteboard in a workspace. */
-  createBoard(id: string, groupId: string, ownerId: string, name: string): void {
-    const now = Date.now();
-    this.db
-      .prepare(
-        `INSERT INTO boards (id, owner_id, group_id, agent_id, doc, version, updated_at, name, created_at)
-         VALUES (?, ?, ?, NULL, '{"items":[],"arrows":[]}', 0, ?, ?, ?)`,
-      )
-      .run(id, ownerId, groupId, now, name, now);
-  }
-
-  /** A whiteboard, with its workflows, or null if there is no row for it. */
-  getBoard(scope: BoardScope): BoardRecord | null {
-    const id = boardId(scope);
-    const row = this.db
-      .prepare(`SELECT doc, version, updated_at FROM boards WHERE id = ?`)
-      .get(id) as { doc: string; version: number; updated_at: number } | undefined;
-    if (!row) return null;
-    const workflows = (
-      this.db
-        .prepare(
-          `SELECT jobs.id, jobs.spec FROM job_drawings JOIN jobs ON jobs.id = job_drawings.job_id
-           WHERE job_drawings.board_id = ? ORDER BY job_drawings.position, jobs.rowid`,
-        )
-        .all(id) as { id: string; spec: string }[]
-    ).map((each) => ({ ...(JSON.parse(each.spec) as object), id: each.id }));
-    return {
-      scope,
-      doc: BoardDoc.parse({ ...JSON.parse(row.doc), workflows }),
-      version: row.version,
-      updatedAt: row.updated_at,
-    };
-  }
-
   /** A workspace's pictures, oldest first. */
   listFiles(groupId: string): FileRecord[] {
     const rows = this.db
@@ -1157,11 +1014,6 @@ export class WorkspaceData {
     return row && toFile(row);
   }
 
-  /** Forget a file's line. Its bytes are removed by whoever keeps them. */
-  deleteFile(id: string): void {
-    this.db.prepare(`DELETE FROM workspace_files WHERE id = ?`).run(id);
-  }
-
   insertFile(file: Omit<FileRecord, "createdAt">, ownerId: string): FileRecord {
     this.db
       .prepare(
@@ -1172,7 +1024,6 @@ export class WorkspaceData {
     return this.getFile(file.id)!;
   }
 
-  /** Write a line of a card's history. */
   /** Add what an agent of a workspace spent on model use to its month, as "YYYY-MM". */
   addSpending(groupId: string, agent: { id: string; name: string }, month: string, usd: number): void {
     this.db
@@ -1403,42 +1254,22 @@ export class WorkspaceData {
       | undefined;
     return {
       groupId,
-      paused: row?.paused === 1,
-      pausedReason: row?.paused_reason ?? null,
       goalState: (row?.goal_state ?? "not-started") as GoalState,
       goalSummary: row?.goal_summary ?? "",
       goalReportedAt: row?.goal_reported_at ?? null,
       goalStartedAt: row?.goal_started_at ?? null,
-      quiet: row?.quiet === 1,
-      quietNotices: row?.quiet_notices ?? 0,
-      countedFrom: row?.counted_from ?? 0,
-      taskCounter: row?.task_counter ?? 0,
     };
   }
 
   saveTeamState(state: TeamStateRecord): void {
     this.db
       .prepare(
-        `INSERT INTO team_state (group_id, paused, paused_reason, goal_state, goal_summary, goal_reported_at, goal_started_at, quiet, quiet_notices, counted_from, task_counter)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(group_id) DO UPDATE SET paused = excluded.paused, paused_reason = excluded.paused_reason,
-           goal_state = excluded.goal_state, goal_summary = excluded.goal_summary, goal_reported_at = excluded.goal_reported_at,
-           goal_started_at = excluded.goal_started_at, quiet = excluded.quiet, quiet_notices = excluded.quiet_notices,
-           counted_from = excluded.counted_from, task_counter = excluded.task_counter`,
+        `INSERT INTO team_state (group_id, goal_state, goal_summary, goal_reported_at, goal_started_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(group_id) DO UPDATE SET goal_state = excluded.goal_state, goal_summary = excluded.goal_summary,
+           goal_reported_at = excluded.goal_reported_at, goal_started_at = excluded.goal_started_at`,
       )
-      .run(
-        state.groupId,
-        state.paused ? 1 : 0,
-        state.pausedReason,
-        state.goalState,
-        state.goalSummary,
-        state.goalReportedAt,
-        state.goalStartedAt,
-        state.quiet ? 1 : 0,
-        state.quietNotices,
-        state.countedFrom,
-        state.taskCounter,
-      );
+      .run(state.groupId, state.goalState, state.goalSummary, state.goalReportedAt, state.goalStartedAt);
   }
 
   insertTeamMessage(
@@ -1529,11 +1360,7 @@ export class WorkspaceData {
     return this.db.prepare(`SELECT key, at FROM wakeups WHERE scope = ? ORDER BY at, key`).all(scope) as { key: string; at: number }[];
   }
 
-  // ---- what the team engine would otherwise keep only in memory -----------
-
-  dropTeamTurnsOf(agentId: string): void {
-    this.db.prepare(`DELETE FROM team_turns WHERE agent_id = ?`).run(agentId);
-  }
+  // ---- what the notices would otherwise keep only in memory ---------------
 
   /** Note that a message is being handed over by one running team engine, named by `hub`. */
   setTeamHandover(messageId: number, hub: string, at: number): void {

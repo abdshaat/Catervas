@@ -43,7 +43,6 @@ import { codeMark } from "./code-mark.js";
 import { ownInstall, UpdateCheck, type Install, type UpdateCheckOptions } from "./update-check.js";
 import { FirstUse } from "./first-use.js";
 
-export { AgentManager, CatervasError } from "./manager.js";
 export type {
   AgentView,
   EcosystemAdded,
@@ -60,84 +59,48 @@ export type { DeviceNews, PhoneView, PhonesView } from "./phones/phones.js";
 export type { WorkspaceNotice } from "./store-workspace.js";
 export type { RepositoryConnection, WorkspaceRepositories } from "./manager-shared.js";
 export type { SkillCatalogEntry } from "./catalog.js";
-export { ECOSYSTEMS, chosenEcosystem, ecosystemHeading, type Ecosystem } from "./ecosystems.js";
-export { READY_MADE_SPACES, layOutSpace, readyMadeSpace, type ReadyMadeSpace } from "./ready-made-spaces.js";
-export { Store, type HarnessAccount } from "./store.js";
-export {
-  LoggedUsage,
-  OwnerToken,
-  sessionValueFor,
-  noLimits,
-  type Action,
-  type Call,
-  type Identity,
-  type Limits,
-  type Person,
-  type Sockets,
-  type Usage,
-  type UsageRecord,
-  type Verdict,
-} from "./sockets.js";
+export { ECOSYSTEMS, type Ecosystem } from "./ecosystems.js";
+export { READY_MADE_SPACES } from "./ready-made-spaces.js";
+export type { HarnessAccount } from "./store.js";
 export type { SlackStatus } from "./slack-bridge.js";
-export type { ChatKeyView, OutsideChatView, OutsideMessage } from "./outside-chat.js";
-export type { DeletedPage, PageContent, PageVersion, ItemKind, WorkspaceItem, WorkspaceItemSummary } from "./items.js";
+export type { ChatKeyView, OutsideChatView } from "./outside-chat.js";
+export type { DeletedPage, PageContent, PageVersion, WorkspaceItem, WorkspaceItemSummary } from "./items.js";
 export type { PageChange, VersionInfo } from "./page-store.js";
 export type { PageTextHit } from "./page-search.js";
-export type { PictureType, WorkspaceFileSummary } from "./files.js";
+export type { WorkspaceFileSummary } from "./files.js";
 export { WORKSPACE_CONNECTOR } from "./workspace-mcp.js";
-export { type DesignChecks } from "./design-system-check.js";
 export { type DesignDeleted, type DesignVersion } from "./design-system-versions.js";
 export { type DesignComment, type DesignEntry, type DesignLibraryView, type DesignSection, type DesignSystemSummary, type DesignSystemView } from "./design-system.js";
-export { JOBS_CONNECTOR, JOB_QUESTION, JOB_LIMITS, type JobLimits, type JobRunView, type JobStatus, type EffortLevels } from "./job-runs.js";
-export { JobSave, RUN_RESULT_WORDS, type JobDetail, type JobRunBrief, type JobRunEntry, type JobSummary, type RunResult } from "./job-book.js";
-export { LOOP_DEFAULTS, LOOP_MAX, type LoopRunView, type LoopSettings, type LoopState, type LoopView } from "./loop-book.js";
-export { BUILT_IN_LOOP_TEMPLATES, LOOP_SYMBOLS, type LoopSymbol, type LoopTemplateQuestion, type LoopTemplateView } from "./loop-templates.js";
-export type { JobDrawing } from "./store.js";
-export type { JobRunState, JobRunTrigger, JobStepReport } from "./store.js";
-export {
-  NOTICE_LIMITS,
-  chatAgentOf,
-  type GoalView,
-  type NoticeLimits,
-} from "./notices.js";
-export type { VoiceService, VoiceStatus } from "./voice.js";
-export { FIRST_USES, type FirstUseChoice, type FirstUseView } from "./first-use.js";
-export { OLD_DAYS, type OldDays, type OldKind, type OldThings, type StoragePart, type StorageView } from "./storage.js";
-export { USAGE_DAYS, type UsageByKind, type UsageDays, type UsageThread, type UsageThreadView, type UsageTotals, type UsageView } from "./usage.js";
+export { JOBS_CONNECTOR, type JobRunView, type JobStatus } from "./job-runs.js";
+export { JobSave, type JobDetail, type JobRunBrief, type JobRunEntry, type JobSummary } from "./job-book.js";
+export type { LoopRunView, LoopSettings, LoopView } from "./loop-book.js";
+export { LOOP_SYMBOLS, type LoopSymbol, type LoopTemplateView } from "./loop-templates.js";
+export type { GoalView } from "./notices.js";
+export type { VoiceStatus } from "./voice.js";
+export type { FirstUseChoice, FirstUseView } from "./first-use.js";
+export type { OldDays, OldKind, OldThings, StoragePart, StorageView } from "./storage.js";
+export type { UsageByKind, UsageDays, UsageThread, UsageThreadView, UsageTotals, UsageView } from "./usage.js";
 export type { UsageKind } from "./usage-records.js";
 export type { AutostartView } from "./autostart.js";
-export { bringBack, copyBeforeUpdate, roomForUpdate, unprovenUpdate, workedVersion, type UnprovenUpdate } from "./before-update.js";
-export { createBackup, listBackups, restoreBackup, type BackupInfo, type BackupProgress, type BackupState } from "./backup.js";
-export { systemKeyStore, type KeyStore } from "./keychain.js";
+export { bringBack, unprovenUpdate } from "./before-update.js";
+export { createBackup, listBackups, restoreBackup, type BackupInfo, type BackupState } from "./backup.js";
 export type { Finding } from "./doctor.js";
 export {
   UpdateCheck,
   compareVersions,
-  fetchLatestRelease,
-  ownCommand,
   ownInstall,
   updateLine,
   type Install,
   type Release,
-  type UpdateCheckOptions,
   type UpdateNews,
 } from "./update-check.js";
 export { codeMark } from "./code-mark.js";
-export { bootId } from "./boot-id.js";
-export { readUpdateRun, updateLog, updateUnderWay, writeUpdateRun, type UpdatePhase, type UpdateRun } from "./update-run.js";
 export type { SkillInfo } from "./library.js";
-export type { SkillContents, SkillFile } from "./skill-files.js";
+export type { SkillContents } from "./skill-files.js";
 export type { ProjectFileView } from "./project-file.js";
 export type { GitHubAccount, ListedRepository, SignInAttempt } from "./github.js";
 export type { AgentUsage } from "@catervas/runtimes";
-export type {
-  DiscordServer,
-  DiscordStatus,
-  Outgoing,
-  Surface,
-  SurfaceFactory,
-  SurfaceHandlers,
-} from "./discord-bridge.js";
+export type { DiscordServer, DiscordStatus, SurfaceFactory, SurfaceHandlers } from "./discord-bridge.js";
 
 export { DEFAULT_PORT };
 
@@ -166,7 +129,6 @@ export interface DaemonOptions {
   portBase?: number;
   /** The real user's home folder, where their own harness setups live. Overridable for tests. */
   hostHome?: string;
-  /** Stand-ins for GitHub's addresses, for tests. */
   /**
    * The address of Catervas's sign-in relay, such as a test's stand-in, or null for none. Left out, the setting
    * CATERVAS_SIGN_IN_RELAY, or else catervas.com's.
@@ -207,8 +169,6 @@ export interface DaemonOptions {
   pullRequestCheckMs?: number;
   /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
   threadContinueMs?: number;
-  /** How often Catervas asks GitHub about the pull requests of threads' code requests. Two minutes when left out. */
-  threadPullRequestCheckMs?: number;
   /** False to leave old tool output whole, for tests that read it; Catervas shortens it after 30 days otherwise. */
   historyTrim?: boolean;
   /** How Catervas asks whether a newer release exists. Tests give a stand-in for GitHub and a clock. */
@@ -216,8 +176,8 @@ export interface DaemonOptions {
   /** The limits on handing Catervas's notices to agents. Tests change them. */
   notices?: { limits?: Partial<NoticeLimits>; now?: () => number };
   /**
-   * The pieces plugged into the three sockets: who is calling, what a workspace
-   * may do, and what happened that costs money. Each left out is the built-in piece.
+   * The pieces plugged into the two sockets: who is calling, and what happened
+   * that costs money. Each left out is the built-in piece.
    */
   sockets?: Partial<Sockets>;
   /** The version that starts, for the copy of the data before an update. Tests give their own. */
@@ -262,7 +222,7 @@ export interface Daemon {
   manager: AgentManager;
   /**
    * Answer one call to the daemon's routes given in the web's standard form,
-   * without its web server, as another host such as a Cloudflare Worker would.
+   * without its web server. Phones and browsers away from this computer come in this way.
    */
   answer(call: Request): Promise<Response>;
   /** Every route the daemon serves, by its method and path, as `ROUTE_ACCESS` in `access.ts` names them. */
@@ -401,7 +361,6 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
       refresh: async () => {
         if (!ownApps.get("github")) await signInRelay?.apps();
       },
-      settable: true,
       relayed: signInRelay !== null,
       // Without an app of the person's own, the sign-in uses Catervas's, which everyone shares.
       sharedApp: () => !ownApps.get("github"),
@@ -439,7 +398,6 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     loadTimeoutMs: options.loadTimeoutMs,
     jobs: options.jobs,
     notices: options.notices,
-    limits: options.sockets?.limits,
     usage: options.sockets?.usage,
   });
   if (!(await manager.boot(waitMs))) late = true;
@@ -617,7 +575,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
     // Jobs that wake for pull request comments: Catervas asks GitHub once a minute for new comments.
     manager.workspaces.pullRequestComments.start(options.pullRequestCheckMs);
     // Code requests of threads: Catervas asks GitHub every two minutes for their pull requests, and settles merged ones.
-    manager.threadPullRequests.start(options.threadPullRequestCheckMs);
+    manager.threadPullRequests.start();
     // Conversations unused for 30 days keep only the start and the end of each long tool output, looked at once a day.
     if (options.historyTrim !== false) manager.historyTrim.start();
     // Notices that were waiting when Catervas went down are handed over now.

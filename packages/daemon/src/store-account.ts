@@ -21,9 +21,7 @@ const readSpec = checkedOnce((value) => GroupSpec.parse(value));
 
 /**
  * Account data: what belongs to the person and lists their workspaces, rather than to one workspace or one
- * agent. These are the named accounts, and the workspaces themselves. On one machine it
- * is kept in `catervas.db` with the rest; in the cloud it is the one database shared by every workspace.
- * See "Where the data lives" in section 16 of the page "Plan" in the Catervas workspace.
+ * agent. These are the named accounts, and the workspaces themselves.
  */
 export class AccountData {
   constructor(private readonly db: SqlDatabase) {}
@@ -147,7 +145,7 @@ export class AccountData {
     return (this.db.prepare(`SELECT owner_id FROM groups WHERE id = ?`).get(groupId) as { owner_id: string } | undefined)?.owner_id;
   }
 
-  // People in a workspace. See "People in a workspace" in the cloud hosting plan.
+  // People in a workspace.
 
   /** A person by their id. */
   person(id: string): PersonRecord | undefined {

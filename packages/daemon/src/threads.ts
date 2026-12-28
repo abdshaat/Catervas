@@ -5,7 +5,6 @@ import {
   threadState,
   type LinkedPullRequest,
   type ThreadFacts,
-  type ThreadReason,
   type ThreadRequest,
   type ThreadState,
 } from "@catervas/core";
@@ -497,9 +496,6 @@ export function withPullRequests(
   }
   return next;
 }
-
-/** The order of the reasons on Waiting on you. */
-export const REASON_ORDER: readonly ThreadReason[] = ["needs-you", "idle", "merge", "working"];
 
 /** The words a tool answers with for one request. */
 export function requestLine(request: ThreadRequest): string {

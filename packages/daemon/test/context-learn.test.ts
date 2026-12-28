@@ -191,7 +191,7 @@ describe("context-learn on the installed version", () => {
     expect(() => client.daemon.manager.context.recordFault(group.id, { fault: " ", conversation: "sess_x" })).toThrow();
     expect(client.daemon.manager.context.faultRecords(group.id, 0)).toHaveLength(2);
     // The first fault set the weekly look of the daemon's own learning job.
-    expect(client.daemon.manager.contextLearn.armed(group.id)).toBe(true);
+    expect(client.daemon.manager.store.wakeups("context-learn").some((look) => look.key === group.id)).toBe(true);
   });
 
   it("finished check 13: after a week with two failed runs of the same fault, it proposes one trap item with both runs as evidence", async () => {
