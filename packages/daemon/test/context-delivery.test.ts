@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DEFAULT_WORKFLOWS, WORKFLOW_NAMES, agentPaths, baseBranchOf, namedBaseBranch, repositoryBranches, type ContextFile } from "@catervas/core";
+import { DEFAULT_WORKFLOWS, WORKFLOW_NAMES, agentPaths, baseBranchOf, namedBaseBranch, repositoryBranches } from "@catervas/core";
 import type { ContextList } from "../src/context/context-center.js";
 import { CONTEXT_FOLDER, LESSON_LIMITS, baseBranchWords, codemapNotePath, codemapText, lessonLines, workflowFilePath, workflowFileText, writeContextFolder } from "../src/context/delivery.js";
 import { Client, boot, tempHome } from "./helpers.js";

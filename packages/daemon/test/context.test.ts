@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fakeAgentPath } from "@catervas/adapters";
 import { agentPaths } from "@catervas/core";
-import type { AgentView, HarnessView } from "../src/index.js";
+import type { HarnessView } from "../src/index.js";
 import { withoutBriefing } from "../src/briefing.js";
 import { DEFAULT_INSTRUCTIONS_PATH } from "../src/manager.js";
 import { Client, boot, tempHome } from "./helpers.js";

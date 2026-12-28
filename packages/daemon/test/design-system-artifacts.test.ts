@@ -251,7 +251,7 @@ describe("the Deleted list for design systems", () => {
     const comment = designs.comment("grp_a", brand.id, { target: "section:colours", text: "Warmer?" }, person);
     const later = items.createPage("grp_a", "Later", null, "", plan.id);
     items.move(brand.id, plan.id, undefined, later.id);
-    const inner = items.createPage("grp_a", "Inner", null, "", brand.id);
+    items.createPage("grp_a", "Inner", null, "", brand.id);
     const button = designs.findEntry("grp_a", brand.id, "Button");
 
     expect(designs.deleteSystem("grp_a", brand.id)).toEqual({ inside: 1 });
