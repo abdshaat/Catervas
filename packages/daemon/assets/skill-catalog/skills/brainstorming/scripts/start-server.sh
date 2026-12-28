@@ -127,7 +127,11 @@ if [[ -n "$PROJECT_DIR" ]]; then
   export BRAINSTORM_PORT_FILE="${PROJECT_DIR}/.superpowers/brainstorm/.last-port"
   export BRAINSTORM_TOKEN_FILE="${PROJECT_DIR}/.superpowers/brainstorm/.last-token"
 else
-  SESSION_DIR="/tmp/brainstorm-${SESSION_ID}"
+  # A new folder that only this user can open. Another user can guess and prepare a name of number and time.
+  if ! SESSION_DIR="$(mktemp -d "/tmp/brainstorm-${SESSION_ID}-XXXXXXXXXX")"; then
+    echo "{\"error\": \"Cannot create a private folder in /tmp\"}"
+    exit 1
+  fi
 fi
 
 STATE_DIR="${SESSION_DIR}/state"
