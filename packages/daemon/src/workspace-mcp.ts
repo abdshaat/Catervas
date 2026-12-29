@@ -211,7 +211,7 @@ const BASE_TOOLS = [
       type: "object",
       properties: {
         name: { type: "string", description: "The page's title." },
-        markdown: { type: "string", description: "Its first text, in Markdown. It may be left out." },
+        markdown: { type: "string", description: "Its first text, in Markdown, without its title as a heading, as the title already stands above the text. It may be left out." },
         inside: { ...pageRef, description: `The page to make it inside, named as for any page, such as "Board". Leave it out for the top level.` },
         emoji: { ...emoji, description: "One emoji for the page, such as 📘. It may be left out." },
       },

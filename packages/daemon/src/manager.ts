@@ -102,7 +102,7 @@ import { fewAtOnce } from "./asker.js";
 import { afterCommand, pullRequestsIn, pullsOf, RemoteCommands, samePull, type PullRequestMark } from "./remote.js";
 import { RepositoryFolders } from "./repository-folders.js";
 import { WorkspaceFiles } from "./files.js";
-import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
+import { ABOUT_PAGE_NAME, WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, aboutHeading, welcomeOpening, welcomePageMarkdown } from "./welcome-page.js";
 import { KeptOverviews } from "./kept-overviews.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
 import { WorkspaceItems } from "./items.js";
@@ -1158,8 +1158,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private noteSpending(agentId: string, sessionId: string, total: number): void {
     try {
       const added = this.store.takeSessionCost(agentId, sessionId, total);
-      if (added > 0) this.store.addUsageCost(agentId, dayOf(Date.now()), added);
       const record = this.store.getAgent(agentId);
+      // The program works a cost out from the makers' prices, which say nothing about a model at an own address.
+      if (record && added > 0 && this.callsOwnAddress(record.spec)) return;
+      if (added > 0) this.store.addUsageCost(agentId, dayOf(Date.now()), added);
       const groupId = record?.spec.group?.groupId;
       if (!record || !groupId || added <= 0) return;
       this.store.addSpending(groupId, { id: agentId, name: record.spec.name }, monthOf(Date.now()), added);
@@ -1168,6 +1170,29 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       // The record of spending must never stop an agent's work.
       console.error(`The workspace's spending could not be written: ${(error as Error).message}`);
     }
+  }
+
+  /** Whether the agent's own settings send its program to another address than the model's maker, such as a model on this computer. */
+  private callsOwnAddress(spec: AgentSpec): boolean {
+    const adapter = getAdapter(spec.harness.id);
+    const makers = new Map(Object.values(adapter?.modelKinds ?? {}).flatMap((kind) => (kind && "proxy" in kind && kind.proxy ? [[kind.proxy.hostEnv, kind.proxy.upstream] as const] : [])));
+    if (makers.size === 0) return false;
+    const paths = agentPaths(spec.id, this.catervasHome);
+    const set: Record<string, unknown> = {};
+    for (const file of adapter?.files?.(paths) ?? []) {
+      if (file.format !== "json") continue;
+      try {
+        const settings = JSON.parse(this.harnessFileText(paths.home, file.path, "") || "{}") as { env?: unknown };
+        if (settings.env && typeof settings.env === "object") Object.assign(set, settings.env);
+      } catch {
+        // A file that cannot be read says nothing.
+      }
+    }
+    return [...makers].some(([name, maker]) => {
+      const address = set[name];
+      if (typeof address !== "string" || address.trim() === "") return false;
+      return !URL.canParse(address) || new URL(address).host !== new URL(maker).host;
+    });
   }
 
   /** An agent's threads, as Usage in Settings lists them (usage.ts). */
@@ -1888,7 +1913,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   updateGroup(id: string, input: UpdateGroupInput): GroupView {
+    const before = this.workspaces.groupSpec(id).name;
     const group = this.workspaces.updateGroup(id, input);
+    if (group.name !== before) {
+      this.items.replaceOwnWords(id, WELCOME_PAGE_NAME, welcomeOpening(before), welcomeOpening(group.name));
+      this.items.replaceOwnWords(id, ABOUT_PAGE_NAME, aboutHeading(before), aboutHeading(group.name));
+    }
     if (input.resumeAfterReset === false) {
       for (const agentId of group.members) this.limitResumes.clearAgent(agentId);
     }

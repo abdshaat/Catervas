@@ -6,7 +6,7 @@ import { store, useCatervas } from "./store";
 import { Button, EmptyNote } from "./ui";
 
 /**
- * The workspace's record of what its agents did, and as which account: the pages and cards they
+ * The workspace's record of what its agents did, and as which account: the pages they
  * changed, the services they used, and their pushes and pull requests on GitHub. A person can show it to a client, as
  * proof that the workspace's agent worked only with this workspace's own things.
  */
@@ -49,7 +49,7 @@ export function ActivityView({ group }: { group: GroupView }) {
         What the agents of {group.name} did, newest first, with the account they used on each outside service.
       </p>
       {entries.length === 0 ? (
-        <EmptyNote>Nothing yet. When an agent of this workspace changes a page, moves a card or uses a service, it shows here.</EmptyNote>
+        <EmptyNote>Nothing yet. When an agent of this workspace changes a page, uses a service or opens a pull request, it shows here.</EmptyNote>
       ) : (
         <ol className="panel divide-y divide-line">
           {entries.map((entry) => (

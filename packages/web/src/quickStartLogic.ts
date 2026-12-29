@@ -69,6 +69,9 @@ export type StartStep = "prepare" | "approve" | "start";
 export const QUICK_WORDS = {
   title: "What should your agent do first?",
   placeholder: "For example: build a one-page website for my bakery",
+  projectName: "Project name",
+  /** Only a hint, so it says what an empty field does: a bare "My project" looked like a name already typed. */
+  projectHint: `Leave empty for “${START_NAME}”`,
   /** A program that is not on the computer is installed only by a button that says so. */
   button: (program: StartProgram) => (program.prepare === "install" ? `Install ${program.program} and connect` : `Connect ${program.name}`),
   /** Under the button, before it is pressed. */

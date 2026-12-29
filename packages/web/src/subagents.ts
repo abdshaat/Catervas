@@ -64,7 +64,8 @@ export function subagentLetter(at: number): string {
 
 /** A model's name in plain words: "claude-haiku-5-5" is "Claude Haiku 5.5", and Claude Code's "haiku" is "Haiku". */
 export function modelWords(model: string): string {
-  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?(?:-\d{8})?$/i.exec(model);
+  // After the version can come the day it was made, such as "-20250514", and Claude Code's mark of a large context, "[1m]".
+  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[\w+\])?$/i.exec(model);
   if (claude) return `Claude ${claude[1]![0]!.toUpperCase()}${claude[1]!.slice(1)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
   if (/^(haiku|sonnet|opus|fable)$/i.test(model)) return model[0]!.toUpperCase() + model.slice(1).toLowerCase();
   const slash = model.lastIndexOf("/");

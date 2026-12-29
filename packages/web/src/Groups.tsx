@@ -12,7 +12,7 @@ import type {
   SkillCatalogEntry,
   SkillInfo,
 } from "@catervas/daemon";
-import { GoalPanel } from "./GoalPanel";
+import { GoalLine, GoalPanel } from "./GoalPanel";
 import { NewWorkspaceCard } from "./NewWorkspaceCard";
 import { Panel, PanelEmpty, SharedAccess, StateBar, usePeek } from "./Dashboard";
 import { AgentListRow } from "./Home";
@@ -327,6 +327,9 @@ function Workspace({
             {/* The first-use checklist sits under the message box, on the Home of the workspace it is about. */}
             <div className="mb-4 empty:hidden">
               <Checklist groupId={group.id} />
+            </div>
+            <div className="mb-4 empty:hidden">
+              <GoalLine groupId={group.id} onOpen={() => setTab("goal")} />
             </div>
             <div className="mb-3 flex items-center justify-end gap-1">
               <CustomiseCards offered={offeredCards} hidden={hiddenCards} onChange={setHiddenCards} />

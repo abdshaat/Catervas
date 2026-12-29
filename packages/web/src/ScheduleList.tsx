@@ -172,7 +172,7 @@ function Group({ tone, title, count, aside, folds = false, children }: { tone: s
     <>
       <span aria-hidden className={`size-2 rounded-full ${tone}`} />
       {title}
-      <span className="text-ink-3/75 tabular">{count}</span>
+      <span className="text-ink-3 tabular">{count}</span>
     </>
   );
   return (

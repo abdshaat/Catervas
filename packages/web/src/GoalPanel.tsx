@@ -4,9 +4,40 @@ import { GOAL_LIMIT } from "@catervas/core";
 import type { GoalView, GroupView } from "@catervas/daemon";
 import { Panel } from "./Dashboard";
 import { ago } from "./overview";
-import { goalWords } from "./goal";
+import { goalStanding, type GoalStanding } from "./goal";
 import { store, useCatervas } from "./store";
 import { Button, FIELD, StatusPill, type Status } from "./ui";
+
+/** The goal of a workspace, read when it is not here yet: a workspace that was made a moment ago may have none. */
+function useGoal(groupId: string): GoalView | undefined {
+  const goal = useCatervas().goals[groupId];
+  const missing = goal === undefined;
+  useEffect(() => {
+    if (missing) void store.loadGoal(groupId);
+  }, [missing, groupId]);
+  return goal;
+}
+
+/** How the goal stands, with what happens in its thread. */
+function useStanding(goal: GoalView | undefined): GoalStanding | null {
+  const { sessions } = useCatervas();
+  return goal ? goalStanding(goal, goal.agent ? sessions[goal.agent.id] : undefined) : null;
+}
+
+/** The goal in one line on the workspace's Home, once one is set. It opens the goal's own place. */
+export function GoalLine({ groupId, onOpen }: { groupId: string; onOpen: () => void }) {
+  const goal = useGoal(groupId);
+  const standing = useStanding(goal);
+  if (!goal || !standing || goal.text === "") return null;
+  return (
+    <button type="button" className="panel flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[13px] hover:bg-hover" onClick={onOpen}>
+      <Target size={14} aria-hidden className="shrink-0 text-ink-3" />
+      <span className="shrink-0 font-medium">Goal</span>
+      <span className="min-w-0 flex-1 truncate text-ink-2">{goal.text.split("\n")[0]}</span>
+      <StatusPill status={pill(standing)} />
+    </button>
+  );
+}
 
 const pill = (words: { words: string; tone: Status["tone"] }): Status => ({ label: words.words, tone: words.tone, pulse: false });
 
@@ -17,13 +48,7 @@ const pill = (words: { words: string; tone: Status["tone"] }): Status => ({ labe
  * which then works on it and reports back.
  */
 export function GoalPanel({ group }: { group: GroupView }) {
-  const { goals } = useCatervas();
-  const goal = goals[group.id];
-  // A workspace that was made a moment ago may have no goal here yet. It is read, and shown when it arrives.
-  const missing = goal === undefined;
-  useEffect(() => {
-    if (missing) void store.loadGoal(group.id);
-  }, [missing, group.id]);
+  const goal = useGoal(group.id);
   return (
     <Panel title="Goal" icon={<Target size={14} aria-hidden />}>
       {goal ? (
@@ -38,6 +63,7 @@ export function GoalPanel({ group }: { group: GroupView }) {
 /** The goal: what it says, how it stands, what the agent last reported, and the ways to set it and hand it over. */
 function Goal({ group, goal }: { group: GroupView; goal: GoalView }) {
   const agent = goal.agent;
+  const standing = useStanding(goal)!;
   const set = goal.text !== "";
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(goal.text);
@@ -123,15 +149,19 @@ function Goal({ group, goal }: { group: GroupView; goal: GoalView }) {
     );
   }
 
-  const words = goalWords(goal.state);
   const long = goal.text.length > 280 || goal.text.split("\n").length > 4;
   return (
     <div className="space-y-2.5 px-4 py-3.5">
       <div className="flex flex-wrap items-center gap-2">
-        <StatusPill status={pill(words)} />
+        <StatusPill status={pill(standing)} />
         {goal.startedAt !== null && goal.state !== "not-started" && <span className="text-[12px] text-ink-3">Handed over {ago(goal.startedAt)}</span>}
         <span className="ml-auto flex items-center gap-1">
-          {agent && goal.state !== "working" && (
+          {agent && goal.sessionId !== null && (
+            <Button dense onClick={() => store.openConversation(agent.id, goal.sessionId!)}>
+              Open the thread
+            </Button>
+          )}
+          {agent && (goal.state !== "working" || standing.ended) && (
             <Button variant={goal.state === "not-started" ? "primary" : "plain"} dense disabled={busy} onClick={() => void handOver()}>
               {goal.state === "not-started" ? `Hand it to ${agent.name}` : `Hand it to ${agent.name} again`}
             </Button>
@@ -156,8 +186,15 @@ function Goal({ group, goal }: { group: GroupView; goal: GoalView }) {
           <p className="mt-0.5 text-[13px] text-pretty whitespace-pre-wrap [overflow-wrap:anywhere]">{goal.summary}</p>
         </div>
       )}
-      {agent && goal.state === "working" && goal.summary === "" && (
-        <p className="text-[12px] text-ink-3">{agent.name} works on it. Its report will show here.</p>
+      {agent && standing.ended && (
+        <p className="text-[12px] text-ink-3">
+          {agent.name} ended its work and did not report that the goal is reached. Read its answer in the thread, or hand the goal to it again.
+        </p>
+      )}
+      {agent && goal.state === "working" && !standing.ended && goal.summary === "" && (
+        <p className="text-[12px] text-ink-3">
+          {standing.tone === "wait" ? `${agent.name} asks you something in the thread.` : `${agent.name} works on it. Its report will show here.`}
+        </p>
       )}
       {!agent && noAgent}
     </div>
