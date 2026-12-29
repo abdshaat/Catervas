@@ -394,6 +394,7 @@ describe("a message that waits for the agent", () => {
 
   it("comes back to the box of its thread with all its words, before what is written there", async () => {
     const { desk, online, posts } = computer({ "GET /api/agents": () => [{ ...AGENT, waitingMessages: [waiting] }], [`POST ${at}`]: () => ({ text: "And the footer", files: waiting.files, choices: [] }) });
+    desk.start();
     online();
     await settled();
     desk.write(chatKey("ag_1", "ses_1"), "typed since");
@@ -407,6 +408,7 @@ describe("a message that waits for the agent", () => {
 
   it("stays when the computer sent it in the meantime", async () => {
     const { desk, online } = computer({ [`POST ${at}`]: () => { throw new RemoteError(409, "The message is on its way."); } });
+    desk.start();
     online();
     await settled();
     await (desk as unknown as { takeBackWaiting?: (agent: string, thread: string, id: string) => Promise<void> }).takeBackWaiting?.("ag_1", "ses_1", "m1");
