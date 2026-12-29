@@ -19,3 +19,6 @@ export const withOwnPart = (own: string, builtIn: string): string => (own.trim()
 /** Whether unsaved writing changes the text of Catervas itself, so that it is the whole file and not the own words alone. */
 export const changesBuiltIn = (draft: string | null, builtIn: string | undefined): boolean =>
   draft !== null && builtIn !== undefined && !draft.includes(builtIn) && draft.includes(builtIn.slice(0, builtIn.indexOf("\n")));
+
+/** The text of Catervas as a person reads it: without its marks, and with each paragraph on one line. */
+export const forReading = (builtIn: string): string => builtIn.replace(/<!--.*?-->\n?/g, "").replace(/(\S)\n {0,2}(?=[^\s#|>*-])/g, "$1 ");

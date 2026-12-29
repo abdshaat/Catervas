@@ -53,7 +53,7 @@ import { Markdown } from "./Markdown";
 import { skillLibrary } from "./skillLibrary";
 import { OpenedSkill, SkillLibrary } from "./Skills";
 import { choiceWarning, modeOf, modeWords } from "./modeWords";
-import { changesBuiltIn, ownPart, withOwnPart } from "./ownInstructions";
+import { changesBuiltIn, forReading, ownPart, withOwnPart } from "./ownInstructions";
 import { parseSettings, preApproves, withSetting, type FormValue } from "./settingsForm";
 import { Terminal } from "./Terminal";
 import { addedFileName, addedFileProblem } from "./addedFiles";
@@ -1298,7 +1298,7 @@ function InstructionsCard({
             <details className="mt-3 text-[13px]">
               <summary className="cursor-pointer text-ink-2">Catervas also tells it how to write to you</summary>
               <div className="mt-2 max-h-80 overflow-y-auto rounded-md border border-line px-3.5 py-3">
-                <Markdown text={builtIn} />
+                <Markdown text={forReading(builtIn)} />
               </div>
               <Button
                 variant="quiet"
