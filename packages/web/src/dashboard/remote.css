@@ -2197,7 +2197,8 @@ a.d-made {
 /* The lines after the first one of a long command stand a little further in. */
 .d-command-line {
   display: inline-block;
-  max-width: 100%;
+  /* From its words alone it gets too narrow, because the indent takes from them. */
+  width: 100%;
   padding-left: 1.6em;
   text-indent: -1.6em;
   vertical-align: top;
@@ -2375,7 +2376,8 @@ a.d-made {
 /* A long command goes under them, softly. */
 .d-answers[data-stays] {
   position: sticky;
-  bottom: 0;
+  /* The edge of the thread is soft for the last points. */
+  bottom: 6px;
   z-index: 1;
   margin: 14px -1px -8px;
   padding: 0 1px 8px;
@@ -2393,6 +2395,23 @@ a.d-made {
 }
 .d-answers[data-stays] + .d-answers {
   margin-top: 8px;
+}
+/* What the person says yes to comes first. With a keyboard there is no room for both, so the answers stand under it. */
+:root[data-keyboard] .d-answers[data-stays] {
+  position: relative;
+  bottom: 0;
+}
+@media (max-height: 479px) {
+  .d-answers[data-stays] {
+    position: relative;
+    bottom: 0;
+  }
+}
+@media (max-height: 540px) {
+  .d-thread:has(+ .d-box > [data-open]) .d-answers[data-stays] {
+    position: relative;
+    bottom: 0;
+  }
 }
 .d-answers[data-stays] + .d-answers > .d-button {
   z-index: 0;

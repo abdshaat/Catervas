@@ -29,13 +29,15 @@ function Printed({ title, text, command }: { title: string; text: string; comman
     <section className="d-printed">
       <header>
         <h3>{title}</h3>
-        <Copy text={text} label={`Copy: ${title}`} />
+        <Copy text={text} label={command ? "Copy: Command" : `Copy: ${title}`} />
       </header>
       <pre>{command ? <Command text={text} /> : text}</pre>
     </section>
   );
 }
 
+/** The longest description that stands over its command. */
+const LONGEST_WHY = 120;
 /** How many lines of one file show before the person asks for the rest. */
 const LINES_SHOWN = 400;
 
@@ -94,11 +96,13 @@ export function Lines({ added, removed, deleted }: { added: number; removed: num
 
 /** What went into a step, with every field that it was given. */
 export function GivenParts({ given, all }: { given: Given; all?: boolean }) {
+  // The agent's own words for a command stand over it, so that the person reads first what it is for.
+  const why = given.command === null ? undefined : given.others.find(([name, value]) => name === "description" && value.length <= LONGEST_WHY && !value.includes("\n"));
   return (
     <>
-      {given.command !== null && <Printed title="Command" text={given.command} command />}
+      {given.command !== null && <Printed title={why?.[1] ?? "Command"} text={given.command} command />}
       <Changes changes={given.changes} {...(all && { all })} />
-      {given.others.map(([name, value]) =>
+      {given.others.filter((each) => each !== why).map(([name, value]) =>
         value.length <= 200 && !value.includes("\n") ? (
           <p key={name} className="d-field">
             {name && <span>{fieldWords(name)}</span>}

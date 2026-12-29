@@ -16,7 +16,7 @@ import { useSlash } from "./slash";
 export const fits = (name: string): boolean => name.length <= Math.min(20, Math.floor((innerWidth - 152) / 8.6) - 10);
 
 /** Whether Enter ends the message. On a screen keyboard it makes a new line, because Send is under the thumb. */
-const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
+export const hasKeyboard = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 
 const NO_FILES: BoxFile[] = [];
 const NO_ITEMS: ChatItem[] = [];

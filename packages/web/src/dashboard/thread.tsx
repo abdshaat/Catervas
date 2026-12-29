@@ -4,7 +4,7 @@ import { buildTranscript, sameItem, type ChatItem } from "../chatLogic";
 import type { SymbolName } from "../phoneSymbols";
 import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, withSteps, type Shown, type ToolItem } from "../phoneWords";
 import { Approval, AskCard, Questions } from "./asked";
-import { fits, giveBack, MessageBox, useDraft } from "./composer";
+import { fits, giveBack, hasKeyboard, MessageBox, useDraft } from "./composer";
 import { useAway, useDeskOf, useShared } from "./context";
 import { chatKey, useDesk } from "./desk";
 import { Away, AwayNote, Bar, Connection, Problem } from "./frame";
@@ -332,6 +332,9 @@ function useReading(key: string, first: number | undefined, asks: string, works:
   useLayoutEffect(() => {
     const isNew = asks !== "" && !seen.current.includes(asks);
     seen.current = asks;
+    // The keyboard of the phone goes away from an empty box, so that the person sees what they are asked.
+    const at = document.activeElement;
+    if (isNew && !hasKeyboard() && at instanceof HTMLTextAreaElement && at.value === "" && at.closest(".d-box")) at.blur();
     if (field && isNew && stays.current !== null) field.scrollTop = rest();
   }, [asks, field]);
   useLayoutEffect(() => {
