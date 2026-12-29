@@ -103,7 +103,7 @@ export function GivenParts({ given, all }: { given: Given; all?: boolean }) {
       {given.command !== null && <Printed title={why?.[1] ?? "Command"} text={given.command} command />}
       <Changes changes={given.changes} {...(all && { all })} />
       {given.others.filter((each) => each !== why).map(([name, value]) =>
-        value.length <= 200 && !value.includes("\n") ? (
+        name === "description" || (value.length <= 200 && !value.includes("\n")) ? (
           <p key={name} className="d-field">
             {name && <span>{fieldWords(name)}</span>}
             {value}

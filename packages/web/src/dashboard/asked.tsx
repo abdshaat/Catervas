@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { plainPageNames } from "../markdownLogic";
@@ -8,7 +8,7 @@ import { useDeskOf, useShared } from "./context";
 import { useDesk } from "./desk";
 import type { FileChange } from "../fileChangesLogic";
 import { Changes, GivenParts } from "./look";
-import { Button, Dot, Spinner } from "./parts";
+import { Button, Dot, Icon, Spinner } from "./parts";
 import { askedGiven, readStep } from "./reading";
 import { Text } from "./text";
 
@@ -127,11 +127,45 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid, onNo
       {permission.inputCut && <p className="d-ask-words">This is only the start. Read the rest on {computer} to say yes there. You can say no here.</p>}
       {plan ? <Text text={plan} /> : null}
       {options.length === 0 && <p className="d-ask-words">Answer this on {computer}.</p>}
-      {/* The answers for this time stay in sight while the person reads a long command. */}
-      <div className="d-answers" data-stays>
-        {options.filter((option) => !option.kind.endsWith("always")).map(button)}
-      </div>
+      <StayingAnswers>{options.filter((option) => !option.kind.endsWith("always")).map(button)}</StayingAnswers>
       <div className="d-answers">{options.filter((option) => option.kind.endsWith("always")).map(button)}</div>
+    </>
+  );
+}
+
+/**
+ * The answers for this time, which stay in sight while the person reads a long command. While its end is still under
+ * them, words above them say so.
+ */
+function StayingAnswers({ children }: { children: ReactNode }) {
+  const end = useRef<HTMLSpanElement>(null);
+  const answers = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const field = answers.current!.closest(".d-scroll");
+    if (!field) return;
+    // The two stand together, unless the answers left their place to stay in sight.
+    const look = () => setMore(answers.current!.getBoundingClientRect().top < end.current!.getBoundingClientRect().bottom - 2);
+    const sizes = new ResizeObserver(look);
+    sizes.observe(field);
+    sizes.observe(answers.current!.parentElement!);
+    field.addEventListener("scroll", look, { passive: true });
+    look();
+    return () => {
+      sizes.disconnect();
+      field.removeEventListener("scroll", look);
+    };
+  }, []);
+  return (
+    <>
+      <span ref={end} className="d-asked-end" aria-hidden />
+      <div ref={answers} className="d-answers" data-stays data-more={more || undefined}>
+        <p className="d-more-below" aria-hidden>
+          <Icon name="down" size={16} />
+          More below
+        </p>
+        {children}
+      </div>
     </>
   );
 }

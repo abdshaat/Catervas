@@ -1500,12 +1500,11 @@ html[data-keyboard] .desk {
   -webkit-user-select: text;
 }
 .d-printed pre {
-  max-height: 60vh;
-  overflow-y: auto;
   padding: 12px 14px;
 }
 .d-field {
   margin-bottom: 14px;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 .d-field > span {
@@ -2395,6 +2394,37 @@ a.d-made {
 }
 .d-answers[data-stays] + .d-answers {
   margin-top: 8px;
+}
+/* Where the answers stand when nothing moves them. */
+.d-asked-end {
+  display: block;
+}
+/* The end of a long command is still under the answers. The words say so, because a soft edge alone is easy to miss. */
+.d-more-below {
+  display: none;
+}
+.d-answers[data-more] {
+  box-shadow: 0 6px 0 var(--color-raised);
+}
+.d-answers[data-more]::before {
+  height: 58px;
+  background: linear-gradient(transparent, var(--color-raised) 62%);
+}
+.d-answers[data-more] > .d-more-below {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding-bottom: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--color-ink-2);
+  pointer-events: none;
 }
 /* What the person says yes to comes first. With a keyboard there is no room for both, so the answers stand under it. */
 :root[data-keyboard] .d-answers[data-stays] {
