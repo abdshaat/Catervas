@@ -32,6 +32,11 @@ describe("the programs of the start page", () => {
   });
 });
 
+it("asks for the name of the project in words that no person takes for a filled field", () => {
+  expect(QUICK_WORDS.projectName).toBe("Project name");
+  expect(QUICK_WORDS.projectHint).toBe("Leave empty for “My project”");
+});
+
 it("installs a program only by a button that says so", () => {
   const [claude] = startPrograms([harness("claude-code")], {});
   const [missing] = startPrograms([harness("claude-code", { installed: false })], {});

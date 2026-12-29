@@ -44,7 +44,10 @@ describe("the message box on Home", () => {
   });
 
   it("greets by the hour of the day", () => {
-    expect(greetingFor(3)).toBe("Good evening");
+    // Before five it is not yet morning, and "Good evening" was wrong for somebody who had just got up.
+    expect(greetingFor(0)).toBe("Hello");
+    expect(greetingFor(4)).toBe("Hello");
+    expect(greetingFor(5)).toBe("Good morning");
     expect(greetingFor(9)).toBe("Good morning");
     expect(greetingFor(14)).toBe("Good afternoon");
     expect(greetingFor(20)).toBe("Good evening");
