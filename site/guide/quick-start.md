@@ -46,7 +46,7 @@ On **Welcome to Catervas**, choose **Sign in or create an account** or **Continu
 On **What should your agent do first?**, give your agent a task.
 
 1. Type a task, such as "Write a page that lists the tasks of this project". Or press one of the ideas under the box.
-2. Beside **Project**, type the name of one product or one client. If you leave it empty, the project is called **My project**.
+2. Beside **Project name**, type the name of one product or one client. If you leave it empty, the project is called **My project**.
 3. Choose **Claude**, **ChatGPT** or **Gemini**. Catervas offers first the one that you use on this computer.
 
 If Claude Code or Codex is not on your computer, the button says **Install Claude Code and connect** or **Install Codex and connect**. Catervas downloads it from its makers into your own folder when you press the button. That can take a few minutes, and Catervas needs no administrator password for it. If the installation fails, the page says why and shows a command that you can paste in a terminal.
