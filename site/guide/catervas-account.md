@@ -76,7 +76,7 @@ To see everything else, press the two lines at the top, or move your finger from
 
 If the agent works, you can still send a message, with files too. The agent reads it at its next pause. The square button stops the reply.
 
-If an approval waits, it shows the whole command or the changed lines. **More below** stands above the answers while the end is still under them. **Allow** and **Reject** are for this one time. The answers below them hold for later too.
+If an approval waits, it shows the whole command or the changed lines. **More below** stands above the answers while the end is still under them. **Allow** and **Reject** are for this one time. The answers below them hold for later too. After an answer, the other approvals are dim for a moment, so that two quick presses never answer two of them.
 
 To make a workspace, change the settings, or change what an agent does without a question, use Catervas on the main computer.
 

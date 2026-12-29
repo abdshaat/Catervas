@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { phone } from "./app";
 import { plainPageNames } from "../../packages/web/src/markdownLogic";
+import { rests } from "../../packages/web/src/phoneRest";
 import { Markdown } from "./MarkdownText";
 import { FONT, useColours } from "./theme";
 import { Button, Dot, Words } from "./ui";
@@ -31,13 +32,43 @@ function Asks({ children }: { children: string }) {
   );
 }
 
+/** Whether a card still rests after an answer to another one, and whether it takes an answer now. */
+function useRests() {
+  const [drawnAt] = useState(Date.now);
+  const [dim, setDim] = useState(() => rests.left(Number.NEGATIVE_INFINITY) > 0);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      clearTimeout(timer);
+      const left = rests.left(Number.NEGATIVE_INFINITY);
+      setDim(left > 0);
+      if (left > 0) timer = setTimeout(look, left);
+    };
+    look();
+    const gone = rests.heard(look);
+    return () => {
+      clearTimeout(timer);
+      gone();
+    };
+  }, []);
+  return { dim, takes: () => rests.left(drawnAt) === 0 };
+}
+
 /** An action that waits for the person's yes. The agent's program gives the answers and their words. */
 export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentId: string; permission: PhonePermission; /** The agent's plan, where this approval is about one and its thread is on the screen. */ plan?: string | null; onOpen?: () => void; onSaid?: (words: string, no: boolean) => void }) {
   const colours = useColours();
   const [busy, setBusy] = useState<string | null>(null);
+  // The next card comes up under the finger that just pressed, so its answers wait for a moment.
+  const { dim, takes } = useRests();
   const choose = async (option: PhonePermission["options"][number]) => {
+    if (!takes()) return;
+    rests.given();
     setBusy(option.id);
-    if (await phone.approve(agentId, permission.id, option.id)) onSaid?.(saidWords(option.kind), option.kind.startsWith("reject"));
+    if (await phone.approve(agentId, permission.id, option.id)) {
+      // The card leaves now, and the next one takes its place.
+      rests.given();
+      onSaid?.(saidWords(option.kind), option.kind.startsWith("reject"));
+    }
     setBusy(null);
   };
   // Nobody says yes to a plan that they cannot see. It is part of the thread, so the list only leads there.
@@ -58,7 +89,7 @@ export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentI
   }
   const options = orderedOptions(permission);
   const button = (option: PhonePermission["options"][number], style?: object) => (
-    <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} left={option.kind.endsWith("always")} busy={busy === option.id} disabled={busy !== null || !mayChoose(permission, option.kind)} onPress={() => void choose(option)} style={style}>
+    <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} left={option.kind.endsWith("always")} busy={busy === option.id} disabled={dim || busy !== null || !mayChoose(permission, option.kind)} onPress={() => void choose(option)} style={style}>
       {option.label}
     </Button>
   );
@@ -111,7 +142,10 @@ export function Questions({ agentId, sessionId, id, questions, onSaid }: { agent
   const send = async () => {
     setBusy(true);
     const given = answers.map((each) => ({ picked: each.picked, own: each.own?.trim() || null }));
-    if (await phone.answer(agentId, sessionId, id, given)) onSaid?.(answeredWords(given), false);
+    if (await phone.answer(agentId, sessionId, id, given)) {
+      rests.given();
+      onSaid?.(answeredWords(given), false);
+    }
     setBusy(false);
   };
   return (

@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { plainPageNames } from "../markdownLogic";
 import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords, type ToolItem } from "../phoneWords";
+import { rests } from "../phoneRest";
 import { stepLine } from "../phoneSteps";
 import { useDeskOf, useShared } from "./context";
 import { useDesk } from "./desk";
@@ -29,8 +30,27 @@ const Asks = ({ children }: { children: string }) => (
   </p>
 );
 
-/** How long a card is there before it takes an answer. */
-const RESTS_MS = 500;
+/** Whether a card still rests after an answer to another one, and whether it takes an answer now. */
+function useRests() {
+  const [drawnAt] = useState(Date.now);
+  const [dim, setDim] = useState(() => rests.left(Number.NEGATIVE_INFINITY) > 0);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      clearTimeout(timer);
+      const left = rests.left(Number.NEGATIVE_INFINITY);
+      setDim(left > 0);
+      if (left > 0) timer = setTimeout(look, left);
+    };
+    look();
+    const gone = rests.heard(look);
+    return () => {
+      clearTimeout(timer);
+      gone();
+    };
+  }, []);
+  return { dim, takes: () => rests.left(drawnAt) === 0 };
+}
 
 /** The answer in words, whether it was a no, and the command or the file that it was about. */
 type OnSaid = (words: string, no: boolean, about?: string) => void;
@@ -61,17 +81,16 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid, onNo
     return () => void (here = false);
   }, [desk, asksStep, online, agentId, session, step]);
   // A card can come up under a finger that goes to something else, so its answers wait for a moment.
-  const [rests, setRests] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setRests(true), RESTS_MS);
-    return () => clearTimeout(timer);
-  }, []);
+  const { dim, takes } = useRests();
   const choose = async (option: PhonePermission["options"][number]) => {
-    if (!rests) return;
+    if (!takes()) return;
+    rests.given();
     // At once, because a phone opens its keyboard only for the press itself.
     if (option.kind.startsWith("reject") && asksWhat(option.label)) onNo?.();
     setBusy(option.id);
     if (await desk.approve(agentId, permission.id, option.id)) {
+      // The card leaves now, and the next one takes its place.
+      rests.given();
       const { words, exact } = stepLine({ name: permission.tool, toolKind: (permission.toolKind ?? "execute") as ToolItem["toolKind"] });
       onSaid?.(saidWords(option.kind), option.kind.startsWith("reject"), exact ?? words);
     }
@@ -93,7 +112,7 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid, onNo
   }
   const options = orderedOptions(permission);
   const button = (option: PhonePermission["options"][number]) => (
-    <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} data-long={option.label.length > 16 || undefined} data-lasting={option.kind.endsWith("always") || undefined} busy={busy === option.id} disabled={!online || busy !== null || !mayChoose(permission, option.kind) || (comes && !option.kind.startsWith("reject"))} onClick={() => void choose(option)}>
+    <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} data-long={option.label.length > 16 || undefined} data-lasting={option.kind.endsWith("always") || undefined} busy={busy === option.id} disabled={!online || dim || busy !== null || !mayChoose(permission, option.kind) || (comes && !option.kind.startsWith("reject"))} onClick={() => void choose(option)}>
       {option.label}
     </Button>
   );
@@ -133,22 +152,39 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid, onNo
   );
 }
 
+/** How much of what is asked must be in sight above answers that stay: the title and about three lines. */
+const FIRST_LINES = 120;
+/** How far the answers stay above the soft edge of the page (remote.css). */
+const SOFT_EDGE = 6;
+
 /**
  * The answers for this time, which stay in sight while the person reads a long command. While its end is still under
- * them, words above them say so.
+ * them, words above them say so. Where there is no room for the beginning of the command too, such as with a keyboard
+ * or while the card only comes in, they stand under the command.
  */
 function StayingAnswers({ children }: { children: ReactNode }) {
   const end = useRef<HTMLSpanElement>(null);
   const answers = useRef<HTMLDivElement>(null);
+  const [stays, setStays] = useState(false);
   const [more, setMore] = useState(false);
-  useEffect(() => {
-    const field = answers.current!.closest(".d-scroll");
+  useLayoutEffect(() => {
+    const card = answers.current!.parentElement!;
+    const field = card.closest(".d-scroll");
     if (!field) return;
-    // The two stand together, unless the answers left their place to stay in sight.
-    const look = () => setMore(answers.current!.getBoundingClientRect().top < end.current!.getBoundingClientRect().bottom - 2);
+    const look = () => {
+      if (!end.current || !answers.current) return;
+      const top = (card.querySelector(":scope > .d-asked, :scope > .d-command") ?? end.current).getBoundingClientRect().top;
+      const seen = field.getBoundingClientRect();
+      const stay = seen.bottom - SOFT_EDGE - answers.current.offsetHeight;
+      const roomy = stay - Math.max(top, seen.top) >= FIRST_LINES;
+      setStays(roomy);
+      setMore(roomy && end.current.getBoundingClientRect().bottom > stay);
+    };
     const sizes = new ResizeObserver(look);
     sizes.observe(field);
-    sizes.observe(answers.current!.parentElement!);
+    sizes.observe(card);
+    // What stands above the card moves it, such as an answer to the card before it.
+    sizes.observe(card.closest(".d-ask")!.parentElement!);
     field.addEventListener("scroll", look, { passive: true });
     look();
     return () => {
@@ -159,7 +195,7 @@ function StayingAnswers({ children }: { children: ReactNode }) {
   return (
     <>
       <span ref={end} className="d-asked-end" aria-hidden />
-      <div ref={answers} className="d-answers" data-stays data-more={more || undefined}>
+      <div ref={answers} className="d-answers" data-now data-stays={stays || undefined} data-more={more || undefined}>
         <p className="d-more-below" aria-hidden>
           <Icon name="down" size={16} />
           More below
@@ -190,6 +226,7 @@ export function Questions({ agentId, sessionId, id, questions, onSaid }: { agent
     const given = answers.map((each) => ({ picked: each.picked, own: each.own?.trim() || null }));
     if (await desk.answer(agentId, sessionId, id, given)) {
       desk.answers.delete(id);
+      rests.given();
       onSaid?.(answeredWords(given), false);
     }
     setBusy(false);

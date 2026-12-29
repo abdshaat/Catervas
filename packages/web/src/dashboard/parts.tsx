@@ -1,4 +1,4 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import type { WorkspaceColour } from "@catervas/core";
 import { programOf } from "../cato";
 import { SYMBOLS, type SymbolName } from "../phoneSymbols";
@@ -137,8 +137,11 @@ export function Row({ title, before, detail, after, label, onPress }: { title: s
 
 /** What the person answered, in the place where the question was. */
 export function Done({ children, no }: { children: ReactNode; no?: boolean }) {
+  const line = useRef<HTMLDivElement>(null);
+  // It is much lower than the card that it stands for. It stays in sight, so that the next card shows from its beginning.
+  useLayoutEffect(() => line.current!.scrollIntoView({ block: "nearest" }), []);
   return (
-    <div role="status" className="d-done" data-no={no || undefined}>
+    <div ref={line} role="status" className="d-done" data-no={no || undefined}>
       <Icon name={no ? "no" : "ok"} />
       <span>{children}</span>
     </div>

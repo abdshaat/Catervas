@@ -628,6 +628,7 @@ html[data-keyboard] .desk {
   color: var(--color-ink-3);
 }
 .d-done {
+  scroll-margin: 14px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2372,14 +2373,21 @@ a.d-made {
   gap: 8px;
   margin-top: 14px;
 }
+/* The same height in both forms, so that nothing moves when they begin to stay. */
+.d-answers[data-now] {
+  position: relative;
+  margin: 14px -1px -8px;
+  padding: 0 1px 8px;
+}
+.d-answers[data-now] + .d-answers {
+  margin-top: 8px;
+}
 /* A long command goes under them, softly. */
 .d-answers[data-stays] {
   position: sticky;
-  /* The edge of the thread is soft for the last points. */
+  /* The edge of the thread is soft for the last points (SOFT_EDGE in asked.tsx). */
   bottom: 6px;
   z-index: 1;
-  margin: 14px -1px -8px;
-  padding: 0 1px 8px;
   background: var(--color-raised);
 }
 .d-answers[data-stays]::before {
@@ -2391,9 +2399,6 @@ a.d-made {
   height: 14px;
   background: linear-gradient(transparent, var(--color-raised));
   pointer-events: none;
-}
-.d-answers[data-stays] + .d-answers {
-  margin-top: 8px;
 }
 /* Where the answers stand when nothing moves them. */
 .d-asked-end {
@@ -2426,24 +2431,7 @@ a.d-made {
   color: var(--color-ink-2);
   pointer-events: none;
 }
-/* What the person says yes to comes first. With a keyboard there is no room for both, so the answers stand under it. */
-:root[data-keyboard] .d-answers[data-stays] {
-  position: relative;
-  bottom: 0;
-}
-@media (max-height: 479px) {
-  .d-answers[data-stays] {
-    position: relative;
-    bottom: 0;
-  }
-}
-@media (max-height: 540px) {
-  .d-thread:has(+ .d-box > [data-open]) .d-answers[data-stays] {
-    position: relative;
-    bottom: 0;
-  }
-}
-.d-answers[data-stays] + .d-answers > .d-button {
+.d-answers[data-now] + .d-answers > .d-button {
   z-index: 0;
 }
 .d-answers:empty {
