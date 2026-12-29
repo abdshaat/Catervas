@@ -51,4 +51,13 @@ describe("a conversation whose agent starts subagents", () => {
     expect(waits.some((wait) => wait.items.some((item) => item.id === launch.task))).toBe(true);
     expect(waits.at(-1)!.items.some((item) => item.id === launch.task)).toBe(false);
   });
+
+  it("says which subagents a restart stopped", async () => {
+    const session = await client.newSession(agent.id);
+    await client.ask(agent.id, session.id, "subagent-background 60000");
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    const events = (await client.events(agent.id)).filter((stored) => stored.sessionId === session.id).map((stored) => stored.event);
+    const launch = events.find((event) => event.type === "tool.update" && event.task !== undefined) as { task: string };
+    expect(events.filter((event) => event.type === "waiting.update").at(-1)).toMatchObject({ items: [], unfinished: [launch.task] });
+  });
 });
