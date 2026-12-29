@@ -39,7 +39,18 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe("a model or an effort chosen with a command", () => {
+describe("a model or an effort chosen in the chat", () => {
+  it("shows the latest pending choice only in its thread until the reply ends", async () => {
+    start();
+    await store.makeChoice("a", "s", model, "haiku");
+    await store.makeChoice("a", "s", model, "sonnet");
+    expect(store.snapshot().heldChoices).toEqual({ "a s": [{ route: model, value: "sonnet" }] });
+    expect(changes()).toEqual([]);
+    end();
+    await vi.waitFor(() => expect(changes()).toEqual([`PUT ${list}/s/options/model`]));
+    expect(store.snapshot().heldChoices).toEqual({});
+  });
+
   it("changes at once in a thread that is free", async () => {
     expect(await store.makeChoice("a", "s", model, "haiku")).toBe("done");
     expect(changes()).toEqual([`PUT ${list}/s/options/model`]);

@@ -530,7 +530,9 @@ Every agent has the soul, for every agent program. An agent that already runs ta
 
 Each agent program has its own options, such as which mode to work in. They show in the workspace's **Settings**, under the name of each agent, after the agent opens its first conversation. The keys and plans come from each agent's Model center, so these options hold no key and no account. You can also choose the mode, the model and the effort under the message box in the chat. Click one to see its choices, each with a short description. Then click the one that you want. The arrow keys and Enter work too.
 
-New Claude Code threads start on **Opus 5.6**. New Codex threads start on **GPT-6.3-Astra**. If your account does not offer that model, Catervas keeps the usual choice. Existing threads and jobs that specify a model keep their choices.
+On **Home**, use `/model` to choose the model for new threads of that agent. Existing threads and jobs that specify a model keep their choices.
+
+If you did not choose a model, new Claude Code threads start on **Opus 5.6**. New Codex threads start on **GPT-6.3-Astra**. If your account does not offer that model, Catervas keeps the usual choice.
 
 New Astra threads use **Persistent** effort when Codex offers it. You can change the effort under the message box. Jobs keep their own effort settings.
 
@@ -540,9 +542,9 @@ The reply shows the model identifier if the program supplies one. **Model unveri
 
 Choose **Retry** to keep your choice or **Use** to accept the reported model for this thread. You can also select another model from the menu. A choice releases queued messages. **Cancel** removes queued messages and leaves the thread paused. Your draft stays in the message box.
 
-Each conversation keeps its own model and effort. For example, one conversation can use Opus while a research conversation uses Sonnet. In an open conversation, a change of the model or the effort applies only to that conversation, from its next message. The other conversations do not change, and the agent does not start again. In a new chat, the model and the effort that you choose are what new conversations start on. A new conversation starts on the program's own default until you choose one. Two agents on the same program can also use two different models.
+Each thread keeps its own model and effort. For example, one thread can use Opus while a research thread uses Sonnet. A change under the message box applies only to that thread from its next message. The agent does not restart.
 
-If the reply in a conversation is still being written, Catervas refuses a change of its model or effort. Choose again when the reply is finished. The mode is different: it applies to the whole agent.
+If the agent still writes a reply, the menu marks your choice **(next message)**. Keep the tab open until the reply ends. Catervas applies your last choice before it sends the next message in the queue. A mode change applies to the whole agent.
 
 If the model provider still refuses the chosen model, the agent's answer says so in a plain sentence. Then do one of these steps:
 
