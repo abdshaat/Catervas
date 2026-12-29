@@ -11,6 +11,7 @@ import {
   SkillsSymbol,
 } from "./placeSymbols";
 import {
+  Bot,
   Box,
   ChevronRight,
   Copy,
@@ -199,6 +200,16 @@ export function Settings({
           </div>
         )}
         {show("details") && <Details agent={agent} />}
+
+        {show("general") && agent.made && (
+        <Section title="Made for one job" icon={<Bot size={15} aria-hidden />}>
+          <p className="text-[13px]">{agent.made.purpose}</p>
+          <p className="mt-1.5 text-[12px] text-ink-2">
+            {agent.made.by} made it on {new Date(agent.made.at).toLocaleDateString()}. You can read and change its role under
+            Instructions, in {agent.harness.id === "codex" ? "its settings file, as developer_instructions" : "the file Role"}.
+          </p>
+        </Section>
+        )}
 
         {show("general") && <>
         <Section
@@ -408,6 +419,29 @@ export function Settings({
             />
             Start automatically
           </label>
+        </Section>
+        )}
+
+        {show("safety") && agent.group && !agent.retired && (
+        <Section
+          title="Can make agents"
+          icon={<Bot size={15} aria-hidden />}
+          hint="Applies on the next start."
+          info="Each agent it makes is for one job and has its own chat, folder and sign-ins. None of them can make agents by itself, and none gets more rights than this agent has. You delete them, start their loops and sign them in."
+        >
+          <label className="flex cursor-pointer items-center gap-2.5 text-[13px]">
+            <input
+              type="checkbox"
+              checked={agent.makesAgents === true}
+              onChange={(event) => void store.update(agent.id, { makesAgents: event.target.checked })}
+            />
+            Let it make and set up other agents in {agent.group.name}
+          </label>
+          <p className="mt-1.5 text-[12px] text-ink-2">
+            {agent.approvals === "auto-all"
+              ? "It does this without asking you, because it has full access. It still asks before it makes an agent with full access."
+              : "It asks you each time, and shows what the new agent is and what it can reach."}
+          </p>
         </Section>
         )}
 

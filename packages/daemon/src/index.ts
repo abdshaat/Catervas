@@ -168,6 +168,8 @@ export interface DaemonOptions {
   pullRequestCheckMs?: number;
   /** How long after a reply ends Catervas looks whether to send "Continue" in its thread. Three seconds when left out. */
   threadContinueMs?: number;
+  /** How long save_agent waits for the person before it lets its agent go on. For tests. */
+  agentAnswerWaitMs?: number;
   /** False to leave old tool output whole, for tests that read it; Catervas shortens it after 30 days otherwise. */
   historyTrim?: boolean;
   /** How Catervas asks whether a newer release exists. Tests give a stand-in for GitHub and a clock. */
@@ -373,6 +375,7 @@ export async function openDaemon(options: DaemonOptions = {}): Promise<OpenedDae
   forgetLeftExportKeys(vault, (groupId) => store.getGroup(groupId) !== null);
   const manager = new AgentManager({
     ...(options.threadContinueMs !== undefined && { threadContinueMs: options.threadContinueMs }),
+    ...(options.agentAnswerWaitMs !== undefined && { agentAnswerWaitMs: options.agentAnswerWaitMs }),
     ...(options.threadRest && { threadRest: options.threadRest }),
     ...(options.modelHttp && { modelHttp: options.modelHttp }),
     catervasHome: home,

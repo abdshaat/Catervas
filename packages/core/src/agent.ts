@@ -249,6 +249,35 @@ export const ConnectorConfig = z.discriminatedUnion("kind", [
 ]);
 export type ConnectorConfig = z.infer<typeof ConnectorConfig>;
 
+/** The kinds of tools that an agent made for one job can go without. */
+export const AGENT_WITHOUT = ["commands", "file-changes", "web", "subagents"] as const;
+export type AgentWithout = (typeof AGENT_WITHOUT)[number];
+
+/**
+ * A service that an agent was connected to when another agent made it, as its own program is told of it. It never holds
+ * a key: the person signs in to the service through the agent.
+ */
+export const MadeConnector = z.union([
+  z.object({ name: z.string(), url: z.string() }),
+  z.object({ name: z.string(), command: z.string(), args: z.array(z.string()) }),
+]);
+export type MadeConnector = z.infer<typeof MadeConnector>;
+
+/** What is kept of an agent that another agent made for one job. */
+export const MadeAgent = z.object({
+  /** The agent that made it, and its name then. */
+  byId: z.string(),
+  by: z.string(),
+  at: z.number(),
+  purpose: z.string(),
+  role: z.string(),
+  connectors: z.array(MadeConnector).default([]),
+  without: z.array(z.enum(AGENT_WITHOUT)).default([]),
+  /** The loop it was given, by id. */
+  loopId: z.string().nullable().default(null),
+});
+export type MadeAgent = z.infer<typeof MadeAgent>;
+
 export const AgentSpec = z.object({
   id: z.string(),
   ownerId: z.string(),
@@ -297,6 +326,10 @@ export const AgentSpec = z.object({
   jobsOnly: z.boolean().default(false),
   /** The levels of access to those connectors, kept only for an earlier release. */
   access: z.record(z.string(), z.unknown()).default({}),
+  /** Whether it can make and set up other agents of its workspace. Only the person switches this on, for one agent at a time. */
+  makesAgents: z.boolean().default(false),
+  /** Set for an agent that another agent made. */
+  made: MadeAgent.nullable().default(null),
 });
 export type AgentSpec = z.infer<typeof AgentSpec>;
 
@@ -499,6 +532,8 @@ export const UpdateAgentInput = z.object({
   prTemplate: PrTemplate.nullable().optional(),
   /** Whether the agent only runs jobs. Switching it on stops the agent when no run of it is going. */
   jobsOnly: z.boolean().optional(),
+  /** Whether it can make and set up other agents of its workspace. A change reaches it the next time it starts. */
+  makesAgents: z.boolean().optional(),
   /**
    * For an agent in a container: the most processor time and memory it may
    * use. null removes a limit. A change takes effect the next time it starts.

@@ -92,3 +92,48 @@ Type in the box at the bottom of the chat and press Enter. The agent's replies, 
 ::: warning Only open saved files you trust
 Warning: Open a saved agent file only if you trust it. A saved agent can include connectors that are programs, and the agent runs them when it starts.
 :::
+
+## Let an agent make other agents
+
+An agent can make other agents for you, each for one job, such as a sales researcher or a tester. The new agent is not a subagent. It appears in the sidebar and has its own chat, folder and sign-ins.
+
+1. Open the agent that must make the others.
+2. Press **Customize**, then **Safety**.
+3. Select the box under **Can make agents**.
+4. Restart the agent.
+5. Tell the agent which job the new agent must do.
+
+The agent can choose the program (Claude Code, Codex or Gemini), the role, an ecosystem, skills, connectors, a loop, the model and the effort. It can also take kinds of tools away, because an agent with fewer tools reads less text in each request.
+
+Catervas then asks you, and the question shows the full role and each connector with its address or command. Nothing is made before you press **Yes**. An agent with **Allow everything** does not ask, except when the new agent also gets **Allow everything**.
+
+These limits always apply:
+
+- The new agent never gets more rights than the agent that makes it.
+- The new agent cannot make agents, unless you switch that on for it yourself.
+- An agent changes only agents that were made this way. It never changes an agent that you made.
+- An agent makes no agent in a run of a job or a loop, or in a thread that another agent handed over.
+- A workspace holds at most 10 agents that were made this way.
+- An agent in a container makes agents that run in a container too.
+
+These steps stay with you:
+
+- Give the new agent a model in its Model center. Catervas never copies a sign-in or a key.
+- Sign in to each service that asks for it.
+- Start its loop on the **Loops** tab. Catervas saves a loop stopped.
+- Delete an agent that you do not need.
+
+Not every program can go without each kind of tool:
+
+| Kind of tool | Claude Code | Codex | Gemini |
+| --- | --- | --- | --- |
+| Commands | Yes | No | Yes |
+| Changes of files | Yes, together with commands | No | Yes, together with commands |
+| Web pages and search | Yes | Yes | No |
+| Subagents | Yes | Yes | No |
+
+::: warning This choice is not a wall
+Caution: Do not use this choice to protect your files from an agent. It keeps the agent to its job, but it does not separate the agent from your files. [Where agents run](/guide/where-agents-run) explains what does.
+:::
+
+To read or change the role, open the new agent, press **Customize**, then **Instructions**. For Claude Code and Gemini the role has its own box, **Role**. For Codex it is the line `developer_instructions` in the settings file.
