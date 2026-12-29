@@ -4,7 +4,7 @@
  * that it can be tested without a browser.
  */
 import { nextWake } from "@catervas/core";
-import type { AgentView, JobRunBrief, JobSummary } from "@catervas/daemon";
+import type { AgentView, JobRunBrief, JobSummary, SessionView } from "@catervas/daemon";
 
 /** How many bars a job row shows. The daemon sends at most as many runs (RECENT_RUNS). */
 export const BARS = 10;
@@ -209,4 +209,34 @@ export function runStats(runs: { result: string; state?: string; durationMs: num
   const lengths = done.map((run) => run.durationMs).filter((ms): ms is number => ms !== null).sort((a, b) => a - b);
   const usualMs = lengths.length === 0 ? null : lengths[Math.floor((lengths.length - 1) / 2)]!;
   return { done: done.length, counted: counted.length, usualMs };
+}
+
+/** Where a run stands or ended, under its result: the step it is at. Null for a run that is done, or that reached no step. */
+export function runStepWords(run: Pick<JobRunBrief, "result" | "atStep">): string | null {
+  if (!run.atStep || run.result === "done") return null;
+  const step = `step ${run.atStep.number}: ${run.atStep.label}`;
+  if (run.result === "running") return `Now at ${step}`;
+  if (run.result === "waiting-for-you") return `Waits for you at ${step}`;
+  return `Ended at ${step}`;
+}
+
+/** How many of the finished runs ended well, such as "3 of 4". Null while no run has finished. */
+export function finishedWords(stats: { done: number; counted: number }): string | null {
+  return stats.counted === 0 ? null : `${stats.done} of ${stats.counted}`;
+}
+
+/** A conversation in which an agent writes a job or a loop that is not made yet. */
+export interface InMaking {
+  agentId: string;
+  agentName: string;
+  sessionId: string;
+  status: SessionView["status"];
+}
+
+/** The conversations in which these agents write a job, or a loop, that is not made yet, the newest first. */
+export function makingOf(kind: "job" | "loop", agents: readonly Pick<AgentView, "id" | "name">[], sessions: Record<string, SessionView[] | undefined>): InMaking[] {
+  return agents
+    .flatMap((agent) => (sessions[agent.id] ?? []).filter((session) => session.making === kind).map((session) => ({ agent, session })))
+    .sort((a, b) => b.session.createdAt - a.session.createdAt)
+    .map(({ agent, session }) => ({ agentId: agent.id, agentName: agent.name, sessionId: session.id, status: session.status }));
 }

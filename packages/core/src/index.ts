@@ -9,6 +9,7 @@ export * from "./logos.js";
 export * from "./job.js";
 export * from "./refusal.js";
 export * from "./goal.js";
+export * from "./run-message.js";
 export * from "./workspace-note.js";
 export * from "./commands.js";
 export * from "./attachments.js";

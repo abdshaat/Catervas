@@ -1,11 +1,12 @@
 import { CalendarDays, ChevronRight, Clock, Eye, History, MessageSquare, MoreHorizontal, Play, Plus, Repeat, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AgentView, JobSummary } from "@catervas/daemon";
+import type { AgentView, JobRunEntry, JobSummary } from "@catervas/daemon";
 import { AsksFirstLine } from "./AsksFirstLine";
 import { isJobQuestion } from "./jobAnswers";
-import { showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
+import { RunDetails, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { JobQuestion } from "./JobQuestion";
 import { FloatingMenu, MenuItem, anchorBelow } from "./Menu";
+import { jobWritingWords } from "./newJobChatLogic";
 import { ago, wakeWords } from "./overview";
 import { ScheduleSymbol } from "./placeSymbols";
 import {
@@ -17,9 +18,11 @@ import {
   groupJobs,
   inWords,
   lengthWords,
+  makingOf,
   newestRun,
   todayOf,
   type Bar,
+  type InMaking,
   questionOf,
   type Need,
   type Today,
@@ -81,7 +84,14 @@ export function ScheduleList({
   askWho: string;
 }) {
   const now = useNow();
-  const { jobStatuses } = useCatervas();
+  const { jobStatuses, sessions } = useCatervas();
+  const members = agents.filter((agent) => owner.members.includes(agent.id));
+  const making = makingOf("job", members, sessions);
+  // The conversations of an agent that the person did not open yet are not read, and one of them possibly writes a job.
+  const unread = members.filter((agent) => !sessions[agent.id]).map((agent) => agent.id).join(" ");
+  useEffect(() => {
+    if (unread) void store.peek(unread.split(" "));
+  }, [unread]);
   const [everyRun, setEveryRun] = useState(false);
   const groups = useMemo(() => (jobs ? groupJobs(jobs) : null), [jobs]);
   const today = useMemo(() => (jobs ? todayOf(jobs, now) : null), [jobs, now]);
@@ -114,7 +124,14 @@ export function ScheduleList({
       </div>
       {problem && <EmptyNote>The jobs could not be read: {problem}</EmptyNote>}
       {!problem && jobs === null && <p className="text-[13px] text-ink-3">Reading the jobs.</p>}
-      {jobs !== null && jobs.length === 0 && (
+      {making.length > 0 && (
+        <ul aria-label="Jobs that an agent writes" className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-raised">
+          {making.map((each) => (
+            <MakingRow key={each.sessionId} making={each} />
+          ))}
+        </ul>
+      )}
+      {jobs !== null && jobs.length === 0 && making.length === 0 && (
         <div className="rounded-xl border border-line bg-raised px-6 py-10 text-center">
           <span className="mx-auto block w-fit">
             <ScheduleSymbol size={22} />
@@ -125,7 +142,7 @@ export function ScheduleList({
           </p>
         </div>
       )}
-      {everyRun && jobs !== null && <EveryRun jobs={jobs} onClose={() => setEveryRun(false)} />}
+      {everyRun && jobs !== null && <EveryRun jobs={jobs} agents={agents} onClose={() => setEveryRun(false)} />}
       {jobs !== null && jobs.length > 0 && today && groups && (
         <>
           <AsksFirstLine agents={agents.filter((agent) => jobs.some((job) => job.agent?.id === agent.id && !job.codeOnly))} what="job" />
@@ -161,6 +178,31 @@ export function ScheduleList({
         </>
       )}
     </section>
+  );
+}
+
+/** A job that an agent writes from New job, until it is made: how the agent stands, and the way to its conversation. */
+function MakingRow({ making }: { making: InMaking }) {
+  const said = jobWritingWords(making.agentName, making.status);
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 pr-3 pl-3.5 text-[13px]">
+      <span className={`grid size-8 shrink-0 place-items-center rounded-lg bg-sunken ${said.failed ? "text-fail" : "text-ink-2"}`}>
+        {said.failed ? <TriangleAlert size={15} aria-hidden /> : <Clock size={15} aria-hidden />}
+      </span>
+      <p role="status" className="min-w-48 flex-1 text-ink-2">
+        {said.text}
+      </p>
+      <span className="flex gap-1.5">
+        <Button dense onClick={() => openChat(making.agentId, making.sessionId)}>
+          Open the conversation
+        </Button>
+        {said.failed && (
+          <Button dense variant="quiet" onClick={() => void store.settleThread(making.agentId, making.sessionId)}>
+            Dismiss
+          </Button>
+        )}
+      </span>
+    </li>
   );
 }
 
@@ -478,8 +520,19 @@ function QuestionBox({ job, agents }: { job: JobSummary; agents: AgentView[] }) 
   );
 }
 
-/** The newest runs of every job together, newest first, from what the list already holds. */
-function EveryRun({ jobs, onClose }: { jobs: JobSummary[]; onClose: () => void }) {
+/**
+ * The newest runs of every job together, newest first, from what the list already holds. A run without a conversation,
+ * such as one of code steps, opens in place, as it does in Runs of its job.
+ */
+export function EveryRun({ jobs, agents = [], onClose }: { jobs: JobSummary[]; agents?: AgentView[]; onClose: () => void }) {
+  // `run` is undefined while it is read, and null when it could not be read.
+  const [shown, setShown] = useState<{ runId: string; run?: JobRunEntry | null } | null>(null);
+  const show = async (jobId: string, runId: string) => {
+    if (shown?.runId === runId) return setShown(null);
+    setShown({ runId });
+    const run = (await store.jobRunsById(jobId)).find((each) => each.id === runId) ?? null;
+    setShown((now) => (now?.runId === runId ? { runId, run } : now));
+  };
   const runs = jobs
     .flatMap((job) => job.recentRuns.map((run) => ({ job, run })))
     .sort((a, b) => b.run.at - a.run.at)
@@ -500,17 +553,26 @@ function EveryRun({ jobs, onClose }: { jobs: JobSummary[]; onClose: () => void }
             <li key={run.runId}>
               <button
                 type="button"
-                disabled={!run.sessionId || !run.agentId}
-                onClick={() => run.sessionId && run.agentId && openChat(run.agentId, run.sessionId)}
-                className="flex w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left text-[13px] hover:bg-hover disabled:hover:bg-transparent"
+                aria-expanded={run.sessionId && run.agentId ? undefined : shown?.runId === run.runId}
+                onClick={() => (run.sessionId && run.agentId ? openChat(run.agentId, run.sessionId) : void show(job.id, run.runId))}
+                className="flex w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left text-[13px] hover:bg-hover"
               >
                 <i aria-hidden className={`size-2 shrink-0 rounded-full ${MARK_TONE[bar]}`} />
-                <span className="w-24 shrink-0 text-ink-2">{BAR_WORDS[bar]}</span>
+                <span className="w-20 shrink-0 text-ink-2 sm:w-24">{BAR_WORDS[bar]}</span>
                 <span className="min-w-0 flex-1 truncate font-medium">{job.name}</span>
                 {run.chatDeleted && <span className="shrink-0 text-[12px] text-ink-3">Conversation deleted</span>}
                 <span className="tabular shrink-0 text-[12px] text-ink-3">{wakeWords(new Date(run.at))}</span>
-                <span className="tabular w-24 shrink-0 text-right text-[12px] text-ink-3">{run.durationMs !== null ? lengthWords(run.durationMs) : ""}</span>
+                <span className="tabular hidden w-24 shrink-0 text-right text-[12px] text-ink-3 sm:block">{run.durationMs !== null ? lengthWords(run.durationMs) : ""}</span>
               </button>
+              {shown?.runId === run.runId && (
+                <div className="px-1.5 pt-1 pb-2.5 sm:pl-6">
+                  {shown.run ? (
+                    <RunDetails run={shown.run} folder={agents.find((agent) => agent.id === run.agentId)?.workspacePath ?? null} />
+                  ) : (
+                    <p className="text-[12px] text-ink-3">{shown.run === undefined ? "Reading the run." : "This run could not be read."}</p>
+                  )}
+                </div>
+              )}
             </li>
           );
         })}

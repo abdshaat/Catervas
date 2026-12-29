@@ -6,8 +6,8 @@ import type { AgentView, JobDetail } from "@catervas/daemon";
 import { Chat } from "./Chat";
 import { modelChoices } from "./JobExtras";
 import { BackToJobs, EFFORT_HELP, KindLabel, showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
-import { DAY_CHOICES, dayChoice, draftOf, jobLine, numbers, previewOf, routeSummary, SHORT_DAYS } from "./jobEdit";
-import { finishedCalls, jobMadeIn, newJobMessage, settingsFix, firstRunner, writerFor, type JobChatSettings } from "./newJobChatLogic";
+import { DAY_CHOICES, dayChoice, draftOf, jobLine, numbers, ownCommentWords, previewOf, routeSummary, SHORT_DAYS } from "./jobEdit";
+import { finishedCalls, jobMadeIn, jobWritingWords, newJobMessage, settingsFix, firstRunner, writerFor, wroteAgain, type JobChatSettings } from "./newJobChatLogic";
 import { PlanWarning } from "./PlanWarning";
 import { store, useCatervas } from "./store";
 import { Button } from "./ui";
@@ -320,7 +320,8 @@ function JobConversation({
       if (!current) return;
       if (!fixed.current) {
         fixed.current = true;
-        const fix = settingsFix(read, started.settings);
+        // After a later message the agent possibly follows newer words than these settings, so the job stays as it made it.
+        const fix = wroteAgain(events, started.sessionId) ? null : settingsFix(read, started.settings);
         if (fix) {
           try {
             // Shown even when the page has moved on to a newer read meanwhile: this is the job as it now is.
@@ -339,6 +340,13 @@ function JobConversation({
     };
   }, [jobId, calls, state.jobStatuses, started.settings]);
 
+  // Between the moment that the job is made and the moment that it is read here, the agent possibly ended already.
+  const session = sessions.find((each) => each.id === started.sessionId);
+  const writing =
+    session?.status === "done" && !session.making
+      ? { text: `${agent?.name} finished. A job that it made appears here.`, failed: false }
+      : jobWritingWords(agent?.name ?? "The agent", session?.status ?? null);
+
   if (!agent) return <p className="text-[13px] text-ink-2">The agent this conversation was with is not here any more.</p>;
   return (
     <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
@@ -351,7 +359,7 @@ function JobConversation({
           embedded
         />
       </section>
-      <JobSteps owner={owner} members={members} detail={detail} settings={started.settings} problem={fixProblem} fixed={fixedNote} />
+      <JobSteps owner={owner} members={members} detail={detail} settings={started.settings} writing={writing} problem={fixProblem} fixed={fixedNote} />
     </div>
   );
 }
@@ -362,6 +370,7 @@ function JobSteps({
   members,
   detail,
   settings,
+  writing,
   problem,
   fixed,
 }: {
@@ -369,10 +378,13 @@ function JobSteps({
   members: AgentView[];
   detail: JobDetail | null;
   settings: JobChatSettings;
+  /** How the agent stands with the job while it is not made. */
+  writing: { text: string; failed: boolean };
   problem: string | null;
   /** Whether the page put the person's settings onto the job, because the agent had not used them all. */
   fixed: boolean;
 }) {
+  const login = useCatervas().groups.find((group) => group.id === owner.id)?.github?.login ?? null;
   const runnerName = members.find((agent) => agent.id === settings.runner)?.name ?? "the agent";
   if (!detail) {
     return (
@@ -381,7 +393,9 @@ function JobSteps({
           <ListOrdered size={15} aria-hidden className="text-ink-3" />
           The job
         </h3>
-        <p className="text-ink-2">The agent is writing the job's steps. They show here as soon as it is made.</p>
+        <p role="status" className={writing.failed ? "text-fail-ink" : "text-ink-2"}>
+          {writing.text}
+        </p>
         <p className="text-ink-3">
           When it runs: {wakesWords({ days: settings.days, time: settings.time })}, as {runnerName}.
         </p>
@@ -412,7 +426,12 @@ function JobSteps({
           </Button>
         )}
       </div>
-      {detail.pullRequestComment && <PlanWarning warning={PLAN_WARNINGS.otherPeople} />}
+      {detail.pullRequestComment && (
+        <>
+          <p className="text-[12px] text-ink-2">{ownCommentWords(login)}</p>
+          <PlanWarning warning={PLAN_WARNINGS.otherPeople} />
+        </>
+      )}
       {!detail.on && <p className="text-[12px] text-ink-3">It stays switched off until you switch it on, so it does not run before you have checked its steps.</p>}
       {fixed && <p className="text-[12px] text-ink-3">The agent did not use all of your settings, so Catervas set the job to the ones you chose.</p>}
       {problem && <p className="text-[12px] text-fail-ink">{problem}</p>}

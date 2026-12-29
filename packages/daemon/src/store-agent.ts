@@ -6,6 +6,7 @@ import {
   type AgentState,
   type HarnessOption,
   type LinkedPullRequest,
+  type NewJobSettings,
   type RequestState,
   type SlashCommand,
   type StoredEvent,
@@ -24,6 +25,12 @@ import type {
   SessionRecord,
   SessionRow,
 } from "./store.js";
+
+/** What an agent writes in a thread from the person's words, with the settings that the person chose for a job. */
+export interface Making {
+  kind: "job" | "loop";
+  settings: NewJobSettings | null;
+}
 
 /** Each agent with who last stopped it, which is kept in a table of its own. */
 const AGENTS_WITH_STOPS = `SELECT agents.*, agent_stops.stopped_by AS stopped_by, agent_counters.jobs_epoch AS jobs_epoch
@@ -424,7 +431,24 @@ export class AgentData {
       this.db.prepare(`DELETE FROM thread_settles WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM session_choices WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.forgetGuidesRead(agentId, id);
+      this.setMaking(agentId, id, null);
     });
+  }
+
+  /** Note that an agent writes a job or a loop in a thread. Null: it is made, or the person does not want it any more. */
+  setMaking(agentId: string, sessionId: string, making: Making | null): void {
+    if (making === null) this.db.prepare(`DELETE FROM session_making WHERE agent_id = ? AND session_id = ?`).run(agentId, sessionId);
+    else {
+      this.db
+        .prepare(`INSERT OR REPLACE INTO session_making (agent_id, session_id, kind, settings) VALUES (?, ?, ?, ?)`)
+        .run(agentId, sessionId, making.kind, making.settings ? JSON.stringify(making.settings) : null);
+    }
+  }
+
+  /** The threads in which an agent writes a job or a loop that is not made yet, by Catervas's id for the thread. */
+  makings(agentId: string): Map<string, Making> {
+    const rows = this.db.prepare(`SELECT session_id, kind, settings FROM session_making WHERE agent_id = ?`).all(agentId) as { session_id: string; kind: Making["kind"]; settings: string | null }[];
+    return new Map(rows.map((row) => [row.session_id, { kind: row.kind, settings: row.settings === null ? null : (JSON.parse(row.settings) as NewJobSettings) }]));
   }
 
   /** The guides a thread has read, each with the version it read. */

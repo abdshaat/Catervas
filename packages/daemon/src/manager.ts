@@ -65,6 +65,8 @@ import {
   DEFAULT_OWNER,
   OWNER,
   DEFAULT_PR_TEMPLATE,
+  NEW_JOB_OPENING,
+  newJobSettings,
   isUpkeepCommand,
   takesWorkspaceNote,
   withWorkspaceNote,
@@ -120,7 +122,8 @@ import { CodemapCheck, githubTree } from "./context/codemap/check.js";
 import { timerWakeups } from "./wakeups.js";
 import { placeInProject } from "./asked-text.js";
 import { readAskedFile, readProjectFile, type MissingFile, type ProjectFileView } from "./project-file.js";
-import { askedJob } from "./workspace-jobs.js";
+import { askedJob, type AskedNewJob } from "./workspace-jobs.js";
+import type { JobsCaller } from "./jobs-mcp.js";
 import { DiskProjectFolder, type ReadFile } from "./project-folder.js";
 import type { LoopBook } from "./loop-book.js";
 import { AgentMaker, type AgentMakerHost } from "./agent-maker.js";
@@ -165,7 +168,7 @@ import {
 import { REST_TIMES, ThreadRest, type Memory, type OpenThread, type RestTimes } from "./thread-rest.js";
 import { otherPullRequests, Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
 import { ThreadNews } from "./thread-news.js";
-import type { ThreadMarks } from "./store-agent.js";
+import type { Making, ThreadMarks } from "./store-agent.js";
 import type { WorkspaceNotice } from "./store-workspace.js";
 import { isThreadToolName } from "./thread-tools.js";
 import { runMayUse } from "./run-tools.js";
@@ -1039,7 +1042,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const fromRuns = this.store.runSessions(agentId);
     const fromCatervas = record.spec.group ? this.store.teamConversations(agentId) : new Set<string>();
     const choices = this.store.allSessionChoices(agentId);
-    return sessions.map((session) => this.views.sessionView(record, session, fromRuns.get(session.id) ?? null, fromCatervas, choices.get(session.id) ?? {}));
+    const makings = this.store.makings(agentId);
+    return sessions.map((session) => this.views.sessionView(record, session, fromRuns.get(session.id) ?? null, fromCatervas, choices.get(session.id) ?? {}, makings.get(session.id)));
   }
 
   /** The repository that Catervas puts into the empty project folder of an agent (project-repository.ts). */
@@ -4108,6 +4112,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       showItemChanged: this.itemChangeShower(agentId, conversation),
       showItem: this.itemShower(agentId, conversation),
       book: this.jobBook,
+      newJob: () => this.newJobOf(agentId, conversation),
+      jobMade: () => this.wasMade(agentId, conversation, "job"),
       // "Allow everything" is the owner giving the agent full access; anything less asks first.
       fullAccess: spec.approvals === "auto-all",
       ask: (question, kind, timeout) => this.askOwner(agentId, question, kind, timeout, conversation),
@@ -4330,12 +4336,33 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Check that a request to the jobs connector is the agent's own, and give back the agent's id. */
-  jobsCaller(agentId: string, presentedSecret: string | undefined): string {
+  jobsCaller(agentId: string, presentedSecret: string | undefined, conversation?: string): JobsCaller {
     const expected = this.vault.get(proxySecretKey(agentId));
     if (expected === undefined || !sameToken(presentedSecret, expected)) {
       throw new CatervasError(401, "This request did not come from the agent it claims to be.");
     }
-    return this.record(agentId).spec.id;
+    return { agentId: this.record(agentId).spec.id, loopSaved: () => this.wasMade(agentId, conversation, "loop") };
+  }
+
+  /**
+   * The job or the loop that an agent wrote from the person's words is made, so its thread does not say any more that it
+   * is still to come. A call that names no conversation is of an agent that got its connectors before they named it.
+   */
+  private wasMade(agentId: string, conversation: string | undefined, kind: Making["kind"]): void {
+    const named = this.currentConversation(agentId, conversation);
+    for (const [sessionId, making] of this.store.makings(agentId)) {
+      if (making.kind !== kind || (conversation !== undefined && sessionId !== named)) continue;
+      this.store.setMaking(agentId, sessionId, null);
+      this.tellThreads(agentId, sessionId);
+    }
+  }
+
+  /** What the person chose on New job for the job that this conversation is about, until that job is made. */
+  private newJobOf(agentId: string, conversation: string | undefined): AskedNewJob | null {
+    const sessionId = this.currentConversation(agentId, conversation);
+    const settings = sessionId === null ? null : this.store.makings(agentId).get(sessionId)?.settings;
+    if (!settings) return null;
+    return { settings, saidMore: this.store.lastUserMessage(agentId, sessionId!)?.startsWith(NEW_JOB_OPENING) !== true };
   }
 
   /**
@@ -4420,7 +4447,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       type: "http",
       name: JOBS_CONNECTOR,
       url: `${this.daemonUrlFor(spec)}/agent/${spec.id}/jobs`,
-      headers: [{ name: "Authorization", value: `Bearer ${this.proxySecret(spec.id)}` }],
+      headers: [
+        { name: "Authorization", value: `Bearer ${this.proxySecret(spec.id)}` },
+        // So that Catervas knows in which conversation a loop was saved.
+        { name: "X-Catervas-Conversation", value: CONVERSATION_PLACEHOLDER },
+      ],
     };
     // Only an agent that the person let make agents is given the tools for it, so that they cost no other agent a token.
     const agents: McpServerSpec[] =
@@ -6866,7 +6897,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   notePersonMessage(agentId: string, sessionId: string, text = ""): void {
     if (isUpkeepCommand(text)) return;
-    if (this.store.getSession(agentId, sessionId)) this.threads.personMessage(agentId, sessionId);
+    if (!this.store.getSession(agentId, sessionId)) return;
+    const settings = this.record(agentId).spec.group ? newJobSettings(text) : null;
+    if (settings) this.store.setMaking(agentId, sessionId, { kind: "job", settings });
+    this.threads.personMessage(agentId, sessionId);
   }
 
   /** The workspace's threads that are not settled, for the workspace's overview, newest change first, but `except`. */
@@ -6920,6 +6954,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.limitResumes.clear(sessionId);
     // Work that a restart cut short is no longer wanted.
     this.store.clearInterrupted(agentId, { sessionId });
+    // A job or a loop that the agent did not make in it is not wanted either.
+    this.store.setMaking(agentId, sessionId, null);
     this.tellThreads(agentId, sessionId);
     return this.threads.view(agentId, sessionId);
   }
