@@ -127,8 +127,8 @@ describe("a new agent", () => {
     expect(CONNECT_WORDS.otherWayWhy("Baker")).toBe("Choose this if you signed in with the program itself, such as in Baker's terminal.");
   });
 
-  it("does not get the heavy type of the heading that its menu hangs on", () => {
-    expect(source("Rail.tsx")).toMatch(/<div ref=\{menu\} className=\{`pop [^`]*\bfont-normal\b/);
+  it("does not get the heavy type or the pale colour of the heading that its menu hangs on", () => {
+    expect(source("Rail.tsx")).toMatch(/<div ref=\{menu\} className=\{`pop [^`]*\bfont-normal text-ink /);
   });
 });
 

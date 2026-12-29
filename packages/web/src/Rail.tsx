@@ -315,7 +315,7 @@ export function NewAgent({
         </Button>
       )}
       {open && (
-        <div ref={menu} className={`pop z-20 font-normal ${place}`} style={variant === "row" ? fixedAt : undefined}>
+        <div ref={menu} className={`pop z-20 font-normal text-ink ${place}`} style={variant === "row" ? fixedAt : undefined}>
           {asking ? (
             <div>
               {where === null ? (
