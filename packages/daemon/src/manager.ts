@@ -1251,7 +1251,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /**
    * What the message tree shows of one conversation before event number `before`: the person's messages, questions to
-   * them, files and new documents, and every pull request of the conversation, also a later one, because only the
+   * them, files and new artifacts, and every pull request of the conversation, also a later one, because only the
    * service knows when each was opened. With `words`, it is every message that holds them. A long conversation is read
    * in parts, so that other work goes on between them.
    */

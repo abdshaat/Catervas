@@ -33,9 +33,10 @@ interface Pull {
 
 /**
  * A few short lines at the left edge of a chat, in the middle of its height: one for each important point, which is a
- * message of the person, a pull request, a question, a file or a new document (owner, 29 December 2026). A pointer on
- * the lines opens the list of these points in words. It covers the whole chat, also the part that is not loaded, and
- * searches it. While it searches, the lines and the list are the messages that hold the words.
+ * message of the person, a pull request, a question, a file or a new artifact (owner, 29 December 2026). A pointer on
+ * the lines opens the list of these points in words. It covers the whole chat, also the part that is not loaded. The
+ * magnifier at the top, beside the list of threads, searches the chat (owner, 29 December 2026). While it searches, the
+ * lines and the list are the messages that hold the words.
  */
 export function MessageTree({
   agentId,
@@ -197,6 +198,7 @@ export function MessageTree({
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const magnifier = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const soon = (to: boolean, wait: number) => {
@@ -251,8 +253,7 @@ export function MessageTree({
     setSearching(false);
     setWords("");
     setChosen(null);
-    // The lines can be away while no message matches, and they come back with this drawing.
-    setTimeout(() => opener.current?.focus());
+    magnifier.current?.focus();
   };
   const step = (by: 1 | -1) => {
     const to = nextMatch((matches ?? []).map((mark) => mark.key), chosen, reading, by);
@@ -266,8 +267,19 @@ export function MessageTree({
   return (
     // It stands in the margin of the chat, so it takes no width from the text. A phone has no room for it.
     <nav aria-label="Important points of this chat" className="pointer-events-none absolute inset-y-0 left-0 z-10 flex w-6 items-center max-md:hidden">
+      <button
+        ref={magnifier}
+        type="button"
+        className="side-icon pointer-events-auto absolute top-2 left-0 !size-6"
+        title="Search this chat"
+        aria-label="Search this chat"
+        aria-expanded={searching}
+        onClick={() => (searching ? close() : setSearching(true))}
+      >
+        <Search size={14} aria-hidden />
+      </button>
       {searching && (
-        <div className="pointer-events-auto absolute top-2 left-1 flex w-64 flex-col gap-1 rounded-lg border border-line-mid bg-raised p-1.5 shadow-pop">
+        <div className="pointer-events-auto absolute top-2 left-7 flex w-64 flex-col gap-1 rounded-lg border border-line-mid bg-raised p-1.5 shadow-pop">
           <div className="flex items-center gap-1">
             <input
               autoFocus
@@ -340,19 +352,6 @@ export function MessageTree({
           {open && (
             // It covers the lines, so the pointer is in it at once.
             <div className="pop-in absolute inset-y-0 left-1 my-auto flex h-fit max-h-[min(60%,420px)] min-h-0 w-72 flex-col rounded-lg border border-line-mid bg-raised shadow-pop">
-              {!searching && (
-                <button
-                  type="button"
-                  className="m-1 mb-0 flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-[13px] text-ink-3 -outline-offset-2 hover:bg-hover hover:text-ink"
-                  onClick={() => {
-                    show(false);
-                    setSearching(true);
-                  }}
-                >
-                  <Search size={14} aria-hidden />
-                  Search this chat
-                </button>
-              )}
               <div ref={list} data-marks className="relative min-h-0 flex-1 overflow-y-auto p-1" onKeyDown={arrows}>
                 {marks.map((mark) => (
                   <Point
@@ -380,14 +379,14 @@ const KIND_WORDS: Record<Exclude<ChatMarkKind, "person" | "agent" | "catervas">,
   pull: "Pull request",
   question: "Question for you",
   file: "File",
-  document: "New document",
+  artifact: "New artifact",
 };
 
 /** The plain grey symbol of a point. The person's messages, and those that the search found, have none. */
 function KindSymbol({ kind }: { kind: ChatMarkKind }) {
   if (kind === "question") return <MessageCircleQuestion size={13} aria-hidden className="shrink-0" />;
   if (kind === "file") return <Paperclip size={13} aria-hidden className="shrink-0" />;
-  if (kind === "document") return <FileText size={13} aria-hidden className="shrink-0" />;
+  if (kind === "artifact") return <FileText size={13} aria-hidden className="shrink-0" />;
   return null;
 }
 

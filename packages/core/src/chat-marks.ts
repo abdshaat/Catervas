@@ -19,7 +19,7 @@ export interface ChatMessage {
 }
 
 /** What a line of the message tree stands for: a message, or something important that happened in the chat. */
-export type ChatMarkKind = ChatWriter | "pull" | "question" | "file" | "document";
+export type ChatMarkKind = ChatWriter | "pull" | "question" | "file" | "artifact";
 
 /** One line of the message tree: its place, what it stands for and its first words. */
 export interface ChatMark {
@@ -61,7 +61,7 @@ export function firstWords(text: string): string {
   return plain.length > FIRST_WORDS ? `${plain.slice(0, FIRST_WORDS).trimEnd()}…` : plain;
 }
 
-/** The mark of an event that is important by itself: a question to the person, a file for them, or a new document. */
+/** The mark of an event that is important by itself: a question to the person, a file for them, or a new artifact. */
 export function eventMark({ seq, event }: StoredEvent): ChatMark | null {
   switch (event.type) {
     case "question.asked":
@@ -69,7 +69,7 @@ export function eventMark({ seq, event }: StoredEvent): ChatMark | null {
     case "file.given":
       return { key: seq, kind: "file", words: event.name };
     case "item.changed":
-      return event.made ? { key: seq, kind: "document", words: event.name } : null;
+      return event.made ? { key: seq, kind: "artifact", words: event.name } : null;
     default:
       return null;
   }

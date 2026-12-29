@@ -89,12 +89,12 @@ const REPLY: AgentEvent[] = [
 const mark = (key: number, kind: ChatMark["kind"] = "person"): ChatMark => ({ key, kind, words: `${kind} ${key}` });
 
 describe("the important points of a chat", () => {
-  it("are the person's messages, the questions, the files and the new documents, without the agent's replies", () => {
+  it("are the person's messages, the questions, the files and the new artifacts, without the agent's replies", () => {
     const marks = itemMarks(buildTranscript(history(REPLY), "s1").items);
     expect(marks.map((each) => [each.kind, each.words])).toEqual([
       ["person", "Make the price list"],
       ["file", "prices.pdf"],
-      ["document", "Prices"],
+      ["artifact", "Prices"],
       ["question", "Which currency?"],
       ["person", "Euro"],
     ]);
@@ -122,7 +122,7 @@ describe("the important points of a chat", () => {
 
   it("show a pull request before anything else that shares its line", () => {
     expect(leadOf([mark(1), mark(2, "file"), mark(3, "pull"), mark(4, "question")]).kind).toBe("pull");
-    expect(leadOf([mark(1), mark(2, "document")]).kind).toBe("document");
+    expect(leadOf([mark(1), mark(2, "artifact")]).kind).toBe("artifact");
     expect(leadOf([mark(1), mark(2)]).key).toBe(1);
   });
 

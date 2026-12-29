@@ -38,7 +38,7 @@ export function itemMarks(items: readonly ChatItem[]): ChatMark[] {
   for (const item of items) {
     if (item.kind === "questions") marks.push({ key: item.key, kind: "question", words: firstWords(item.questions[0]?.question ?? "") });
     else if (item.kind === "file") marks.push({ key: item.key, kind: "file", words: item.name });
-    else if (item.kind === "item" && item.made) marks.push({ key: item.key, kind: "document", words: item.name });
+    else if (item.kind === "item" && item.made) marks.push({ key: item.key, kind: "artifact", words: item.name });
   }
   return marks.sort((a, b) => a.key - b.key);
 }
@@ -53,7 +53,7 @@ export function linesOf(marks: readonly ChatMark[], most: number): ChatMark[][] 
   return Array.from({ length: count }, (_, line) => marks.slice(from(line), from(line + 1)));
 }
 
-const LEADS: ChatMarkKind[] = ["pull", "question", "file", "document", "person", "catervas", "agent"];
+const LEADS: ChatMarkKind[] = ["pull", "question", "file", "artifact", "person", "catervas", "agent"];
 
 /** The point that gives a line its look, when several share it: the rarest kind, and the first one of that kind. */
 export function leadOf(line: readonly ChatMark[]): ChatMark {

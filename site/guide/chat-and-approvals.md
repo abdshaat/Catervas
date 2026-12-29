@@ -145,13 +145,13 @@ A few short lines stand at the left edge of the chat, in the middle of its heigh
 - a pull request that the agent opened, shown as a dot in the colour of its state,
 - a question for you,
 - a file that the agent gave you,
-- a new document, sheet or whiteboard.
+- a new page, sheet or whiteboard.
 
 The agent's replies have no line. The dark line shows where you are in the chat. The lines cover the whole chat, also the part that is not on the page yet. A long chat has more points than lines, so one line then stands for several points.
 
 Rest the pointer on the lines to open the list of these points. Press a point to go to it. With the keyboard, press **Tab** to reach the lines and **Enter** to open the list. Then move with the arrow keys and press **Enter**. Press **Escape** to close the list.
 
-To search the chat, open the list, press **Search this chat** and type. The search also reads the agent's replies. The lines now show only the messages that hold your words, and a count shows how many there are. Press **Enter** to go to the next one, and **Shift+Enter** to go to the one before. Press **Escape** to close the search. The search of your browser (**Ctrl+F**) stays as it was, and it reads only the messages on the page.
+To search the chat, press the small magnifier at the top left of the chat, beside the list of threads, and type. The search also reads the agent's replies. The lines now show only the messages that hold your words, and a count shows how many there are. Press **Enter** to go to the next one, and **Shift+Enter** to go to the one before. Press **Escape** to close the search. The search of your browser (**Ctrl+F**) stays as it was, and it reads only the messages on the page.
 
 The lines show for a chat with four messages or more. A screen as narrow as a phone does not show them. A browser that you connect from another device shows lines only for the part that it has loaded, and no pull requests.
 
