@@ -41,7 +41,7 @@ describe("the words of a text, for the search", () => {
 });
 
 describe("the messages of a chat, for the message tree", () => {
-  it("gives every message of one conversation with its place, writer and first words", async () => {
+  it("gives the person's messages of one conversation, and every message that holds the words of a search", async () => {
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);
     const other = await client.newSession(agent.id);
@@ -49,18 +49,29 @@ describe("the messages of a chat, for the message tree", () => {
     for (let turn = 1; turn <= 12; turn += 1) await client.ask(agent.id, session.id, `/echo answer ${turn}`);
 
     const all = await marks(agent.id, session.id);
-    expect(all.map((each) => [each.who, each.words])).toEqual(
-      Array.from({ length: 12 }, (_, at) => [
-        ["person", `/echo answer ${at + 1}`],
-        ["agent", `answer ${at + 1}`],
-      ]).flat(),
-    );
+    expect(all.map((each) => [each.kind, each.words])).toEqual(Array.from({ length: 12 }, (_, at) => ["person", `/echo answer ${at + 1}`]));
     const places = all.map((each) => each.key);
     expect(places).toEqual([...places].sort((a, b) => a - b));
     // Only what is before a place, and only the messages that hold the words.
     expect(await marks(agent.id, session.id, `?before=${places[4]}`)).toEqual(all.slice(0, 4));
-    expect((await marks(agent.id, session.id, "?words=ANSWER%2012")).map((each) => each.words)).toEqual(["/echo answer 12", "answer 12"]);
+    expect((await marks(agent.id, session.id, "?words=ANSWER%2012")).map((each) => [each.kind, each.words])).toEqual([
+      ["person", "/echo answer 12"],
+      ["agent", "answer 12"],
+    ]);
     expect(await marks(agent.id, session.id, "?words=not%20in%20this%20chat")).toEqual([]);
+  });
+
+  it("gives the pull requests that the conversation opened at their places, also those after the messages asked for", async () => {
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    await client.ask(agent.id, session.id, "first message");
+    await client.ask(agent.id, session.id, "shell gh pr create --fill => https://github.com/catervas/site/pull/12");
+    await client.ask(agent.id, session.id, "last message");
+    const all = await marks(agent.id, session.id);
+    expect(all.map((each) => each.kind)).toEqual(["person", "person", "pull", "person"]);
+    expect(all[2]).toMatchObject({ words: "Pull request #12", url: "https://github.com/catervas/site/pull/12" });
+    expect((await marks(agent.id, session.id, `?before=${all[1]!.key}`)).map((each) => each.kind)).toEqual(["person", "pull"]);
+    expect((await marks(agent.id, session.id, "?words=github")).map((each) => each.kind)).not.toContain("pull");
   });
 
   it("gives the history from a message on in one part", async () => {

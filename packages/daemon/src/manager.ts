@@ -3,7 +3,7 @@ import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, 
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
 import { listMark, readAttachmentNote, requestIsOpen, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
-import { ChatMessageReader, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
+import { ChatMessageReader, eventMark, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
 import { ContextCenter } from "./context/context-center.js";
@@ -1253,23 +1253,41 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * The messages of one conversation before event number `before`, for the message tree: each with its place, writer
-   * and first words. With `words`, only the messages that hold them. A long conversation is read in parts, so that
-   * other work goes on between them.
+   * What the message tree shows of one conversation before event number `before`: the person's messages, questions to
+   * them, files and new artifacts, and every pull request of the conversation, also a later one, because only the
+   * service knows when each was opened. With `words`, it is every message that holds them. A long conversation is read
+   * in parts, so that other work goes on between them.
    */
   async marks(agentId: string, sessionId: string, before: number | null, words: string | null): Promise<ChatMark[]> {
     this.record(agentId);
+    const end = before ?? Number.MAX_SAFE_INTEGER;
+    const pulls = words === null ? pullsOf(this.store.getSession(agentId, sessionId)?.remote).filter((pull) => pull.openedAt !== undefined) : [];
+    const newestPull = Math.max(0, ...pulls.map((pull) => pull.openedAt!));
+    /** By address, the last thing that happened before the pull request was opened. */
+    const places = new Map<string, number>();
     const reader = new ChatMessageReader();
+    const others: ChatMark[] = [];
     let after = 0;
     for (;;) {
-      const part = this.store.messageEvents(agentId, sessionId, after, before ?? Number.MAX_SAFE_INTEGER, MARK_EVENTS);
-      for (const stored of part) reader.add(stored);
-      if (part.length < MARK_EVENTS) break;
-      after = part[part.length - 1]!.seq;
+      const part = this.store.messageEvents(agentId, sessionId, after, pulls.length > 0 ? Number.MAX_SAFE_INTEGER : end, MARK_EVENTS);
+      for (const stored of part) {
+        for (const pull of pulls) if (stored.ts <= pull.openedAt!) places.set(pull.url, stored.seq);
+        if (stored.seq >= end) continue;
+        reader.add(stored);
+        const other = words === null ? eventMark(stored) : null;
+        if (other) others.push(other);
+      }
+      const last = part[part.length - 1];
+      if (!last || part.length < MARK_EVENTS || (last.seq >= end && last.ts > newestPull)) break;
+      after = last.seq;
       await new Promise((resolve) => setImmediate(resolve));
     }
-    const found = words === null ? reader.messages : reader.messages.filter((message) => holdsWords(message.text, words));
-    return found.map(({ text, ...message }) => ({ ...message, words: firstWords(text) }));
+    const messages = reader.messages.filter((message) => (words === null ? message.who !== "agent" : holdsWords(message.text, words)));
+    return [
+      ...messages.map(({ key, who, text }): ChatMark => ({ key, kind: who, words: firstWords(text) })),
+      ...others,
+      ...pulls.flatMap(({ url, number }): ChatMark[] => (places.has(url) ? [{ key: places.get(url)!, kind: "pull", words: `Pull request #${number}`, url }] : [])),
+    ].sort((a, b) => a.key - b.key);
   }
 
   /** The threads of a workspace whose messages hold the words, the thread with the newest change first. */

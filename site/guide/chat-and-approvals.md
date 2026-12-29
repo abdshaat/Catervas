@@ -139,13 +139,21 @@ Catervas opens only files inside the agent's project folder. The same lines show
 
 ### Finding a message in a long chat
 
-A narrow column of short lines stands at the left edge of the chat, beside the list of threads. Each line is one message: one of yours, or one of the agent's replies. Your lines are a little longer. The line of the message on your screen is darker. The column covers the whole chat, also the messages that are not on the page yet.
+A few short lines stand at the left edge of the chat, in the middle of its height. Each line marks an important point:
 
-Point at a line to see who wrote the message and its first words. Press the line to go to that message. With the keyboard, press **Tab** to reach the column, then move with the arrow keys and press **Enter**. A long chat has more lines than fit, so the column scrolls by itself.
+- a message that you wrote,
+- a pull request that the agent opened, shown as a dot in the colour of its state,
+- a question for you,
+- a file that the agent gave you,
+- a new page, sheet or whiteboard.
 
-To search the chat, press the search symbol at the top of the column and type. The lines of the messages that hold your words turn blue, and a count shows how many there are. Press **Enter** to go to the next one, and **Shift+Enter** to go to the one before. Press **Escape** to close the search. The search of your browser (**Ctrl+F**) stays as it was, and it reads only the messages on the page.
+The agent's replies have no line. The dark line shows where you are in the chat. The lines cover the whole chat, also the part that is not on the page yet. A long chat has more points than lines, so one line then stands for several points.
 
-The column shows for a chat with four messages or more. A screen as narrow as a phone does not show it. A browser that you connect from another device shows lines only for the messages that it has loaded.
+Rest the pointer on the lines to open the list of these points. Press a point to go to it. With the keyboard, press **Tab** to reach the lines and **Enter** to open the list. Then move with the arrow keys and press **Enter**. Press **Escape** to close the list.
+
+To search the chat, press the small magnifier at the top left of the chat, beside the list of threads, and type. The search also reads the agent's replies. The lines now show only the messages that hold your words, and a count shows how many there are. Press **Enter** to go to the next one, and **Shift+Enter** to go to the one before. Press **Escape** to close the search. The search of your browser (**Ctrl+F**) stays as it was, and it reads only the messages on the page.
+
+The lines show for a chat with four messages or more. A screen as narrow as a phone does not show them. A browser that you connect from another device shows lines only for the part that it has loaded, and no pull requests.
 
 ### Finding a conversation
 

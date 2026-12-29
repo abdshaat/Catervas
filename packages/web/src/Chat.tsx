@@ -15,7 +15,7 @@ import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
 import { outputText, subagentsOf, type Subagent } from "./subagents";
-import { threadOf as findThread } from "./threadsLogic";
+import { conversationPulls, threadOf as findThread } from "./threadsLogic";
 import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePanelChoice } from "./chatPanelChoice";
 import type { AgentView, SessionView } from "@catervas/daemon";
 import {
@@ -35,6 +35,7 @@ import { threadEvents } from "./arrivedEvents";
 import { historyKey } from "./history";
 import { useLatestRows } from "./latestRows";
 import { messageRow, MessageTree, roomAtTop } from "./MessageTree";
+import { hasRow, rowOf } from "./messageTreeLogic";
 import { takeSuggestion } from "./firstUseLogic";
 import { boxTextFor, chatDraftKey, keepChatDraft, readChatDraft, type BoxText } from "./chatDrafts";
 import { firstMessage, keepFirstMessage } from "./firstMessage";
@@ -80,6 +81,7 @@ export function Chat({
   const requestThread = findThread(agent.group ? threadLists[agent.group.id] : undefined, agent.id, sessionId);
   // A conversation with a request opens the panel even before a step; an empty one keeps the width for its welcome.
   const showPanel = !embedded && sessionId !== null && (panelHasContent(transcript.items, overview) || (requestThread?.requests.length ?? 0) > 0);
+  const pulls = useMemo(() => (session ? conversationPulls(requestThread, session) : []), [requestThread, session]);
   const panel = usePanelChoice();
   // The subagents the agent started, and the one whose thread is open beside the chat (owner, 15 December 2026).
   const subagents = useMemo(
@@ -268,7 +270,8 @@ export function Chat({
     const element = scroller.current;
     if (!element || !jump) return;
     if (jump.sessionId !== sessionId) return setJump(null);
-    const index = transcript.items.findIndex((item) => item.key === jump.key);
+    const oldest = transcript.items[0]?.key ?? Infinity;
+    const index = jump.key < oldest && held?.more ? -1 : rowOf(transcript.items, jump.key);
     if (index === -1) {
       // Each part is asked for once, so that one that does not come ends the jump.
       if (!held || held.loading) return;
@@ -278,7 +281,7 @@ export function Chat({
       return;
     }
     if (index < start) return showFrom(index);
-    const row = messageRow(element, jump.key);
+    const row = messageRow(element, transcript.items[index]!.key);
     if (row) {
       element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - roomAtTop(element) - 8;
       // This move is not the reader going up, so it must not fetch earlier turns.
@@ -335,7 +338,7 @@ export function Chat({
         </div>
       )}
       {!embedded && sessionId !== null && !firstPartComing && (
-        <MessageTree key={`${agent.id}:${sessionId}`} agentId={agent.id} agentName={agent.name} sessionId={sessionId} items={transcript.items} more={held?.more ?? false} scroller={scroller} find={find} onGo={goTo} />
+        <MessageTree key={`${agent.id}:${sessionId}`} agentId={agent.id} agentName={agent.name} sessionId={sessionId} pulls={pulls} items={transcript.items} more={held?.more ?? false} scroller={scroller} find={find} onGo={goTo} />
       )}
       <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div
@@ -381,8 +384,8 @@ export function Chat({
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
               const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
               const drawnItem = <Item key={item.key} item={item} agent={agent} sessionId={sessionId} asker={asker} />;
-              // A message has a box of its own, which the message tree goes to. It changes nothing in the layout.
-              if (item.kind !== "assistant" && (item.kind !== "user" || item.automatic)) return drawnItem;
+              // What the message tree goes to has a box of its own. It changes nothing in the layout.
+              if (!hasRow(item)) return drawnItem;
               return (
                 <div key={item.key} data-message={item.key} className="flex flex-col">
                   {drawnItem}
