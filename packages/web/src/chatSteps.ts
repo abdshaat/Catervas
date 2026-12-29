@@ -1,6 +1,7 @@
-import { connectorTool, conversationOverview, readAttachmentNote, stepWords, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
+import { askedWords, connectorTool, conversationOverview, readAttachmentNote, stepWords, type ConversationOutput, type ConversationOverview, type StoredEvent } from "@catervas/core";
 import type { ChatItem } from "./chatLogic";
 import { changesIn, joined, type FileChange } from "./fileChangesLogic";
+import { shortCommand } from "./phoneText";
 import { subagentsOf } from "./subagents";
 
 export { stepWords };
@@ -59,6 +60,8 @@ export interface CheckpointStep {
   /** What changed in them, when the agent's program told it. */
   changes?: FileChange[];
   failed: boolean;
+  /** The person said no to it. It did not happen, and it is no failure. */
+  refused?: true;
 }
 
 export interface ReplyCheckpoints {
@@ -76,11 +79,13 @@ export interface ReplyCheckpoints {
 const DOING: Record<string, string> = {
   Made: "Making", Changed: "Changing", Read: "Reading", Ran: "Running", Searched: "Searching", Added: "Adding",
   Used: "Using", Asked: "Asking", Looked: "Looking", Moved: "Moving", Gave: "Giving", Rewrote: "Rewriting",
-  Deleted: "Deleting", Drew: "Drawing", Renamed: "Renaming", Commented: "Commenting", Brought: "Bringing",
+  Began: "Beginning", Deleted: "Deleting", Drew: "Drawing", Renamed: "Renaming", Commented: "Commenting", Brought: "Bringing",
   Took: "Taking", Prepared: "Preparing", Finished: "Finishing", Write: "Writing", Edit: "Changing",
 };
 
 export function doingWords(words: string): string {
+  // This step can take minutes in which nothing else shows.
+  if (words.startsWith("Shortened the conversation")) return `${words.replace("Shortened", "Shortening")}, which can take some minutes`;
   const [first, ...rest] = words.split(" ");
   const doing = DOING[first!];
   return doing ? [doing, ...rest].join(" ") : words;
@@ -102,9 +107,25 @@ function runOf(name: string, kind: string): string | null {
   return null;
 }
 
+/** A text with each file of the project named by its place in it. A path that goes up stays whole. */
+export const inProject = (text: string, project: string): string => (text.split(/[/\s]/).includes("..") ? text : text.replaceAll(`${project}/`, ""));
+
+/** What a step that did not happen was about, such as "Run this command" and the command. It is never told as done. */
+export function notDoneLine(tool: Pick<ToolItem, "name" | "toolKind">): { words: string; exact: string | null } {
+  const asked = askedWords({ tool: tool.name, toolKind: tool.toolKind });
+  return asked ? { words: asked.does.charAt(0).toUpperCase() + asked.does.slice(1), exact: asked.exact } : { words: doingWords(stepWords(tool)), exact: null };
+}
+const wordsOf = ({ words, exact }: { words: string; exact: string | null }) => (exact === null ? words : `${words}: ${exact.replace(/\s+/g, " ")}`);
+
+/** The commands of a step or of a run, such as "Ran 2 commands: npm test, git status". */
+function ranWords(commands: readonly string[]): string {
+  const told = commands.map(shortCommand).filter((each) => each !== "" && !/^(terminal|bash)$/i.test(each));
+  if (commands.length === 1) return told.length === 1 ? `Ran ${told[0]}` : "Ran a command";
+  return `Ran ${commands.length} commands${told.length > 0 ? `: ${told.join(", ")}` : ""}`;
+}
+
 const RUN_WORDS: Record<string, (n: number) => string> = {
   read: (n) => `Read ${n} files`,
-  execute: (n) => `Ran ${n} commands`,
   edit: (n) => `Changed ${n} ${n === 1 ? "file" : "files"}`,
   search: (n) => `Searched the web ${n} times`,
 };
@@ -115,7 +136,9 @@ const RUN_WORDS: Record<string, (n: number) => string> = {
  * is doing now. Only what the conversation's events say is shown: Catervas cannot tell an attempt that was thrown
  * away, so none is marked.
  */
-export function replyCheckpoints(events: StoredEvent[], sessionId: string): ReplyCheckpoints {
+export function replyCheckpoints(events: StoredEvent[], sessionId: string, project?: string): ReplyCheckpoints {
+  // A command stays whole. The name of any other step is shortened before it is cut to its length.
+  const named = (name: string, kind: string) => (project === undefined || kind === "execute" ? name : inProject(name, project));
   const own = events.filter((stored) => stored.sessionId === sessionId);
   // The reply begins with the person's last message; its clock starts there. A message sent into the agent's work
   // is part of the reply it arrived in, and begins none of its own.
@@ -140,16 +163,20 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
   const tools = new Map<string, { name: string; kind: string; status: string; at: number; changes?: FileChange[] }>();
   let busy = false;
   let cost = 0;
+  const asks = new Map<string, { call: string; yes: string[] }>();
+  const saidNo = new Set<string>();
   for (const { event, ts } of reply) {
     if (event.type === "turn.start") busy = true;
     else if (event.type === "turn.end") busy = false;
+    else if (event.type === "permission.request" && event.toolCallId !== undefined) asks.set(event.id, { call: event.toolCallId, yes: event.options.flatMap((option) => (option.kind.startsWith("allow") ? [option.id] : [])) });
+    else if (event.type === "permission.resolved" && event.choice !== null && asks.get(event.id)?.yes.includes(event.choice) === false) saidNo.add(asks.get(event.id)!.call);
     else if (event.type === "usage" && event.costUsd !== undefined) cost += event.costUsd;
     // A subagent's own steps are in its thread beside the chat; its Agent call is the main agent's step.
-    else if (event.type === "tool.call" && event.parent === undefined) tools.set(event.id, { name: event.name, kind: event.kind, status: "running", at: ts });
+    else if (event.type === "tool.call" && event.parent === undefined) tools.set(event.id, { name: named(event.name, event.kind), kind: event.kind, status: "running", at: ts });
     else if (event.type === "tool.update") {
       const tool = tools.get(event.id);
       if (!tool) continue;
-      if (event.name !== undefined) tool.name = event.name;
+      if (event.name !== undefined) tool.name = named(event.name, tool.kind);
       tool.status = event.status;
       tool.changes = changesIn(event.output) ?? tool.changes;
       if (event.status !== "running") tool.at = ts;
@@ -162,35 +189,42 @@ export function replyCheckpoints(events: StoredEvent[], sessionId: string): Repl
   const finished = [...tools.entries()].filter(([, tool]) => tool.status === "ok" || tool.status === "failed" || !busy);
   const steps: CheckpointStep[] = [];
   // `untold`: the steps of the run whose change the program did not tell. Each counts as one file.
-  let run: { key: string; count: number; untold: number; step: CheckpointStep } | null = null;
+  let run: { key: string; count: number; untold: number; names: string[]; step: CheckpointStep } | null = null;
   for (const [id, tool] of finished) {
-    const failed = tool.status === "failed" || (tool.status === "running" && !busy);
-    const key = failed ? null : runOf(tool.name, tool.kind);
+    const refused = tool.status !== "ok" && saidNo.has(id);
+    const failed = !refused && (tool.status === "failed" || (tool.status === "running" && !busy));
+    const key = failed || refused ? null : runOf(tool.name, tool.kind);
     if (key && run && run.key === key) {
       run.count += 1;
       run.step.at = clockOf(tool.at - start);
       if (tool.changes) run.step.changes = joined([...(run.step.changes ?? []), ...tool.changes]);
       else run.untold += 1;
       if (key === "edit") run.step.files = (run.step.changes?.length ?? 0) + run.untold;
-      run.step.title = RUN_WORDS[key]!(run.step.files ?? run.count);
+      run.names.push(tool.name);
+      run.step.title = key === "execute" ? ranWords(run.names) : RUN_WORDS[key]!(run.step.files ?? run.count);
       continue;
     }
-    const named = connectorTool(tool.name);
+    const service = connectorTool(tool.name);
     const step: CheckpointStep = {
       id,
       title: subagentNamed.has(id)
         ? `Subagent ${subagentNamed.get(id)!.letter}: ${subagentNamed.get(id)!.name}`
         : subagentIds.has(id)
           ? `Subagent: ${tool.name}`
-          : stepWords({ name: tool.name, toolKind: tool.kind as ToolItem["toolKind"] }),
-      mark: named && !named.connector.startsWith("catervas-") ? { connector: named.connector } : { kind: tool.kind, ...(named && { tool: named.tool }) },
+          : refused
+            ? wordsOf(notDoneLine({ name: tool.name, toolKind: tool.kind as ToolItem["toolKind"] }))
+            : tool.kind === "execute"
+              ? ranWords([tool.name])
+              : stepWords({ name: tool.name, toolKind: tool.kind as ToolItem["toolKind"] }),
+      mark: service && !service.connector.startsWith("catervas-") ? { connector: service.connector } : { kind: tool.kind, ...(service && { tool: service.tool }) },
       at: clockOf(tool.at - start),
       ...(key === "edit" && { files: tool.changes?.length ?? 1 }),
       ...(tool.changes && { changes: tool.changes }),
       failed,
+      ...(refused && { refused }),
     };
     steps.push(step);
-    run = key ? { key, count: 1, untold: tool.changes ? 0 : 1, step } : null;
+    run = key ? { key, count: 1, untold: tool.changes ? 0 : 1, names: [tool.name], step } : null;
   }
   const going = busy ? [...tools.values()].filter((tool) => tool.status === "running" || tool.status === "waiting").at(-1) : undefined;
   const activity = busy ? (going ? doingWords(stepWords({ name: going.name, toolKind: going.kind as ToolItem["toolKind"] })) : "Thinking") : null;

@@ -83,11 +83,16 @@ export interface PendingPermission {
 const INPUT_LIMIT = 4_000;
 /** What a call was given, as its question shows it. A plan is left out, because the thread shows it as a text. */
 export function askedInput(event: { input?: unknown; inWords?: string | undefined; toolKind?: ToolKind | undefined }): Pick<PendingPermission, "input" | "inputCut"> {
-  if (event.input === undefined || event.input === null || event.toolKind === "switch_mode") return {};
+  if (event.toolKind === "switch_mode") return {};
+  if (event.inWords !== undefined) return shown(event.inWords);
+  if (event.input === undefined || event.input === null) return {};
   const outside = (event.input as Record<string, unknown>)[OUTSIDE] === true;
   // First, so that it is still there when the end of a long command is cut.
   const input = outside ? { [OUTSIDE]: true, ...(event.input as object) } : event.input;
-  const text = withMarksShown(typeof input === "string" ? input : JSON.stringify(input, null, 2));
+  return shown(typeof input === "string" ? input : JSON.stringify(input, null, 2));
+}
+function shown(input: string): Pick<PendingPermission, "input" | "inputCut"> {
+  const text = withMarksShown(input);
   return text.length > INPUT_LIMIT ? { input: text.slice(0, INPUT_LIMIT), inputCut: true } : { input: text };
 }
 

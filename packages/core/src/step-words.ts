@@ -95,6 +95,40 @@ const OWN_TOOL_WORDS: Record<string, string> = {
   finish_step: "Finished a step of the job",
 };
 
+/** The first word of what a tool did, as it asks to do it: "Made a page" is "make a page". */
+const TO_DO: Record<string, string> = {
+  Looked: "look", Made: "make", Read: "read", Changed: "change", Rewrote: "rewrite", Renamed: "rename", Moved: "move", Added: "add",
+  Gave: "give", Deleted: "delete", Showed: "show", Asked: "ask", Shared: "share", Commented: "comment", Drew: "draw", Recorded: "record", Settled: "settle",
+  Closed: "close", Opened: "open", Linked: "link", Went: "go", Wrote: "write", Kept: "keep", Proposed: "propose", Said: "say", Searched: "search",
+  Finished: "finish", Brought: "bring", Took: "take",
+};
+/** Where that is not enough: the person must know that the job is there already, and what a yes deletes. */
+const ASKS_TO: Record<string, string> = {
+  update_job: "change a job that exists already",
+  delete_job: "delete a job",
+  delete_artifact: "delete or bring back something in the workspace",
+};
+
+/** What a tool of Catervas asks to do, such as "make a page", or null for one that this table does not know. */
+function ownToDo(tool: string): string | null {
+  if (Object.hasOwn(ASKS_TO, tool)) return ASKS_TO[tool]!;
+  if (!Object.hasOwn(OWN_TOOL_WORDS, tool)) return null;
+  const [first, ...rest] = OWN_TOOL_WORDS[tool]!.split(" ");
+  return [TO_DO[first!] ?? first!.toLowerCase(), ...rest].join(" ");
+}
+
+/** The connectors of Catervas itself. Another one can have a name that begins the same. */
+const OWN = new Set(["catervas-workspace", "catervas-jobs"]);
+
+/** The name of a tool of Catervas, from the name that the program gives or shows, or null for any other step. */
+export function ownTool(name: string): string | null {
+  const named = connectorTool(name);
+  return named !== null && OWN.has(named.connector) ? named.tool : null;
+}
+
+/** Whether a tool of Catervas only reads. */
+export const onlyReads = (tool: string): boolean => /^(?:list|read|search)_/.test(tool) || tool === "artifact_versions";
+
 /** "notion-create-pages" of the connector "notion" is "Notion: create pages". */
 function connectorWords(connector: string, tool: string): string {
   const title = connector.replace(/[-_]+/g, " ").replace(/^\w/, (letter) => letter.toUpperCase());
@@ -127,6 +161,8 @@ export function stepWords(tool: { name: string; toolKind: ToolKind }): string {
     }
   }
   if (tool.toolKind === "execute") return "Ran a command";
+  if (name === "Compact conversation") return "Shortened the conversation to make room";
+  if (tool.toolKind === "switch_mode") return /^EnterPlanMode$/.test(name) ? "Began a plan" : /^(Approve Plan|Exited Plan Mode)$/.test(name) ? "Began the work of its plan" : name;
   if (/^(Task|Agent)$/.test(name)) return "Asked a helper";
   if (/^ToolSearch$/.test(name)) return "Looked up a tool";
   if (/^Preparing/.test(name)) return "Prepared a file";
@@ -141,8 +177,36 @@ export interface AskedWords {
 }
 
 /** What the agent asks to do, after "wants to". Null when the program's own words say it. */
-export function askedWords(_asked: { tool: string; toolKind?: ToolKind | undefined }): AskedWords | null {
-  return null;
+export function askedWords({ tool, toolKind }: { tool: string; toolKind?: ToolKind | undefined }): AskedWords | null {
+  const name = tool.trim();
+  // First, because a command can have any words, those of a tool too. It is never shortened.
+  if (toolKind === "execute") return { does: "run this command", exact: tool };
+  const own = ownTool(name);
+  if (own !== null) {
+    const does = ownToDo(own);
+    return does === null ? { does: "use a tool of Catervas", exact: own.replace(/_/g, " ") } : { does, exact: null };
+  }
+  const named = connectorTool(name);
+  if (named) return { does: "use the service", exact: connectorWords(named.connector, named.tool) };
+  const [, first = "", rest = ""] = /^(\S+)\s+(\S[^]*)$/.exec(name) ?? [];
+  switch (toolKind) {
+    case "switch_mode":
+      return name === "Approve Plan" ? { does: "begin the work of its plan", exact: null } : name === "EnterPlanMode" ? { does: "write a plan before it changes anything", exact: null } : null;
+    case "edit":
+      if (/^(?:edit|editing|change|update) files$/i.test(name)) return { does: "change files", exact: null };
+      if (/^(?:write|create)$/i.test(first)) return { does: "write the file", exact: rest };
+      return /^(?:edit|update|change)$/i.test(first) ? { does: "change the file", exact: rest } : null;
+    case "read":
+      return /^read$/i.test(first) ? { does: "read the file", exact: rest } : null;
+    case "search":
+      return { does: "search in files", exact: name };
+    case "fetch":
+      return /^fetch$/i.test(first) ? { does: "read the web page", exact: rest } : /^search$/i.test(first) ? { does: "search the web for", exact: rest } : null;
+  }
+  const skill = /^(?:Load skill|Skill):\s*(.+)$/i.exec(name);
+  if (skill) return { does: "use the skill", exact: skill[1]! };
+  // The name of a tool alone, such as "ToolSearch" or "web_run".
+  return /^\w+$/.test(name) && /[A-Z_]/.test(name.slice(1)) ? { does: "use the tool", exact: name } : null;
 }
 
 /** The same in one text, for a place without a second style of letters. */
@@ -151,7 +215,25 @@ export function askedLine(asked: { tool: string; toolKind?: ToolKind | undefined
   return words === null ? asked.tool : words.exact === null ? words.does : `${words.does}: ${words.exact}`;
 }
 
+/** What Claude Code calls the ways to work after a plan, and what each one lets the agent do. */
+const AFTER_PLAN: Record<string, string> = {
+  "use auto mode": "Claude decides when to ask me",
+  "bypass permissions": "never ask me again",
+  "auto-accept edits": "change files without a question",
+  "manually approve edits": "ask me before each change",
+};
+
 /** The answers of the agent's program in plain words. What each one allows stays the same. */
-export function plainAnswers<T extends { label: string; kind: string }>(options: readonly T[], _asked: { tool: string; toolName?: string | undefined; toolKind?: ToolKind | undefined }): T[] {
-  return [...options];
+export function plainAnswers<T extends { label: string; kind: string }>(options: readonly T[], asked: { tool: string; toolName?: string | undefined; toolKind?: ToolKind | undefined }): T[] {
+  const words = (label: string): string => {
+    if (asked.toolKind === "switch_mode") {
+      const [, clears, used = "", way = ""] = /^Yes,(?: (clear context)( \([^)]*\))? and| and)? (.+)$/.exec(label) ?? [];
+      const plain = AFTER_PLAN[way];
+      return plain === undefined ? label : clears ? `Yes, forget the conversation so far${used}, and ${plain}` : `Yes, and ${plain}`;
+    }
+    const own = asked.toolKind === "execute" ? null : (ownTool(asked.toolName ?? "") ?? ownTool(asked.tool));
+    const does = own === null ? null : ownToDo(own);
+    return does !== null && /^Yes, and don't ask again for .+ commands$/.test(label) ? `Yes, and don't ask again when it wants to ${does}` : label;
+  };
+  return options.map((option) => ({ ...option, label: words(option.label) }));
 }

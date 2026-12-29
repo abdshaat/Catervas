@@ -135,7 +135,7 @@ const ChatGptAllowedBody = z.object({ id: z.string().min(1).max(300), on: z.bool
 const SlackBody = z.object({ appToken: z.string().min(1), botToken: z.string().min(1) });
 const PermissionBody = z.object({
   optionId: z.string().nullable(),
-  /** For a job's question answered with Ask for changes: what to change. */
+  /** What to change, for a job's question answered with Ask for changes, or what to do instead, beside a no to a step. */
   note: z.string().max(4000).optional(),
 });
 const JobSwitchBody = z.object({ on: z.boolean() });
@@ -223,7 +223,7 @@ const Subscribe = z.object({
   /** Left out by a reader that wants only what happens from now on. */
   after: z.number().int().min(0).optional(),
 });
-const ProjectFileQuery = z.object({ path: z.string(), download: z.string().optional() });
+const ProjectFileQuery = z.object({ path: z.string(), download: z.string().optional(), asked: z.string().optional() });
 const HistoryQuery = z.object({ before: z.coerce.number().int().min(1).optional(), from: z.coerce.number().int().min(1).optional() });
 const MarksQuery = z.object({ before: z.coerce.number().int().min(1).optional(), words: z.string().max(200).optional() });
 const MessageSearchQuery = z.object({ words: z.string().max(200), box: z.string().max(64).optional() });
@@ -1444,6 +1444,8 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // A file that a thread tells of, as it is now in the agent's project: what to show of it, or with `download` the file.
   routes.get<{ Params: Params }>("/api/agents/:id/sessions/:session/file", async (request, reply) => {
     const query = ProjectFileQuery.parse(request.query);
+    // Of a file that waits to be written, "it is not there" is an answer and no error, which the browser would log.
+    if (query.asked !== undefined) return manager.askedFile(request.params.id, request.params.session!, query.path);
     const file = await manager.projectFile(request.params.id, request.params.session!, query.path);
     reply.header("Cache-Control", "no-store");
     if (query.download === undefined) return viewOfFile(file);

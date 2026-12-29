@@ -2373,6 +2373,9 @@ a.d-made {
   overflow-wrap: anywhere;
   color: var(--color-ink-2);
 }
+.d-command pre:first-child {
+  margin-top: 0;
+}
 .d-ask-body > .d-md {
   margin-top: 14px;
 }

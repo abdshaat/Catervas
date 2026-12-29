@@ -23,7 +23,7 @@ export function phoneAgent(agent: AgentView): PhoneAgent {
     jobsOnly: agent.jobsOnly,
     retired: agent.retired?.why ?? null,
     canSteer: agent.canSteer === true,
-    pendingPermissions: agent.pendingPermissions.map(({ id, sessionId, tool, toolKind, input, inputCut, warnings, options, askedAt }) => ({
+    pendingPermissions: agent.pendingPermissions.map(({ id, sessionId, tool, toolKind, input, inputCut, warnings, options, askedAt, askedBy }) => ({
       id,
       sessionId,
       tool,
@@ -32,6 +32,7 @@ export function phoneAgent(agent: AgentView): PhoneAgent {
       ...(inputCut && { inputCut }),
       ...(warnings && { warnings }),
       options,
+      ...(askedBy !== undefined && { askedBy }),
       ...(askedAt !== undefined && { askedAt }),
     })),
     chatQuestions: agent.chatQuestions ?? [],

@@ -7,7 +7,9 @@ import { Answers } from "../src/Answers";
 import { AskedStep } from "../src/AskedStep";
 import { Permission, Tool } from "../src/Chat";
 import { answeredBy, buildTranscript, type ChatItem } from "../src/chatLogic";
+import { inProject, replyCheckpoints } from "../src/chatSteps";
 import { fieldsOf } from "../src/phoneWords";
+import { rowLine } from "../src/stepRow";
 import { Working } from "../src/Working";
 
 /* The approvals and the steps of the chat, after the user test of 29 December 2026. */
@@ -58,7 +60,7 @@ describe("an answered step", () => {
     expect(found(yes.items, "permission").told).toBe(true);
     expect(row(found(yes.items, "tool"))).toBe("Done Ran npm test You allowed it");
     const no = read(...step("no"));
-    expect(row(found(no.items, "tool"))).toBe("You said no run this command npm test");
+    expect(row(found(no.items, "tool"))).toBe("You said no Run this command npm test");
   });
 
   it("keeps its own line where the chat has no row of the step, and where nobody answered", () => {
@@ -104,4 +106,32 @@ describe("an approval outside the thread", () => {
     // The lines of a change are only in what was given.
     expect(fieldsOf({ tool: "Edit a.txt", toolKind: "edit", input: '{"new_string":"x"}' })).toEqual([{ name: "", value: '{"new_string":"x"}' }]);
   });
+});
+
+describe("the files of a step", () => {
+  const project = "/home/ann/agents/ag_1/workspace";
+
+  it("go by their place in the project, and outside of it by their whole path", () => {
+    expect(inProject(`Write ${project}/notes/prices.md`, project)).toBe("Write notes/prices.md");
+    expect(inProject(`Write ${project}/../secret.txt`, project)).toBe(`Write ${project}/../secret.txt`);
+    expect(inProject("Write /tmp/note.txt", project)).toBe("Write /tmp/note.txt");
+  });
+
+  it("have the short name in Checkpoints too, where a long name is cut", () => {
+    const deep = `${project}/${"a-long-folder/".repeat(5)}`;
+    const { steps } = replyCheckpoints(at([{ type: "message.delta", role: "user", text: "Go" }, { type: "turn.start" }, { type: "tool.call", id: "t1", name: `Write ${deep}prices.md`, kind: "edit" }, { type: "tool.update", id: "t1", status: "ok" }]), "s1", deep.slice(0, -1));
+    expect(steps[0]!.title).toBe("Write prices.md");
+  });
+
+  it("are only counted as files when the program names none of them", () => {
+    expect(rowLine({ name: "Editing files", toolKind: "edit", status: "running" }, project)).toEqual({ words: "Changing files", exact: null });
+    expect(rowLine({ name: `cat ${project}/a.txt`, toolKind: "execute", status: "ok" }, project)).toEqual({ words: "Ran", exact: `cat ${project}/a.txt` });
+  });
+});
+
+it("shows a long answer whole, because its end says what it allows", () => {
+  const label = "Yes, and don't ask again when it wants to change a job that exists already";
+  const html = renderToStaticMarkup(createElement(Answers, { agent, permission: { id: "p1", sessionId: "s1", options: [{ id: "always", label, kind: "allow_always" as const }, ...options] } }));
+  expect(words(html)).toContain(label);
+  expect(html).not.toContain("truncate");
 });

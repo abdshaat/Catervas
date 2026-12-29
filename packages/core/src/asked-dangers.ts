@@ -36,6 +36,7 @@ const SAYS = {
   database: "This deletes data from a database.",
   disk: "This writes over a whole disk.",
   power: "This turns off or restarts the whole computer.",
+  search: "This looks in a folder outside the project folder of the agent. Check the place before you say yes.",
   file: "This file is outside the project folder of the agent. Check the path before you say yes.",
 } as const;
 
@@ -328,7 +329,7 @@ function filesOf(tool: string, input: unknown): string[] {
 }
 
 /** What a person must know before they allow a step, in plain sentences, each once. Empty when Catervas knows of no danger. */
-export function dangersOf(asked: { tool: string; toolKind?: ToolKind | undefined; input?: unknown }, places: AskedPlaces): string[] {
+export function dangersOf(asked: { tool: string; toolKind?: ToolKind | undefined; input?: unknown; /** The files that the program names beside its question. */ files?: readonly string[] | undefined }, places: AskedPlaces): string[] {
   const found = new Set<string>();
   const say = (danger: keyof typeof SAYS) => void found.add(SAYS[danger]);
   if (asked.toolKind === "execute") {
@@ -336,11 +337,11 @@ export function dangersOf(asked: { tool: string; toolKind?: ToolKind | undefined
     if (typeof given === "string") commandDangers(commandsIn(given), places, say);
     // A command as a list of words was already divided, so nothing in one word is a second command.
     else if (Array.isArray(given) && given.every((each) => typeof each === "string")) commandDangers([{ words: given, before: [] }], places, say);
-  } else if (asked.toolKind === "edit" || asked.toolKind === "read" || asked.toolKind === "delete" || asked.toolKind === "move") {
+  } else if (asked.toolKind === "edit" || asked.toolKind === "read" || asked.toolKind === "delete" || asked.toolKind === "move" || asked.toolKind === "search") {
     const [folder, home] = [flatPath(places.folder), flatPath(places.home)];
-    for (const file of filesOf(asked.tool, asked.input)) {
+    for (const file of [...filesOf(asked.tool, asked.input), ...(asked.files ?? [])]) {
       const place = placeOf(file, folder, home);
-      if (place !== null && ![folder, home, ...(places.also ?? []).map(flatPath), ...TEMPORARY].some((each) => within(place, each))) say("file");
+      if (place !== null && ![folder, home, ...(places.also ?? []).map(flatPath), ...TEMPORARY].some((each) => within(place, each))) say(asked.toolKind === "search" ? "search" : "file");
     }
   }
   return [...found];

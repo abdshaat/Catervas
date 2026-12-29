@@ -34,7 +34,8 @@ const OWN_CONNECTOR = /^catervas-/;
 export function toolUse(name: string, kind: string): { search: true } | { page: true } | { skill: string } | { connector: string } | null {
   const skill = /^(?:Load skill|Skill):\s*(.+)$/i.exec(name.trim());
   if (skill) return { skill: skill[1]!.trim() };
-  const named = connectorTool(name);
+  // A subagent goes by its task, whose words can have the form of a connector's tool.
+  const named = kind === "think" ? null : connectorTool(name);
   if (named) return OWN_CONNECTOR.test(named.connector) ? null : { connector: named.connector };
   if (kind === "fetch") return /^(web search|search\b)/i.test(name.trim()) ? { search: true } : { page: true };
   return null;
