@@ -145,7 +145,7 @@ function ReviewRules({ group, agents }: { group: GroupView; agents: AgentView[] 
               "GitHub runs reviews after you merge the workflow. Anyone who can read the workflow can read the agent name, model and review instructions." :
               "Catervas uses the agent’s API key from Model center. Personal subscriptions do not cover reviews. Reviews wait while this computer is offline. The GitHub App needs write access to Checks and Pull requests."}</p>
             {actions && <p className={hint}>Add <code className="break-all">CATERVAS_{provider.toUpperCase()}_KEY</code> to the repository’s Actions secrets before the merge. GitHub can charge for runner time.</p>}
-            <p className={hint}>Warning: Check the cost before you enable reviews. Each change, even from a fork, can send code to the model provider and incur charges.</p>
+            <p className={hint}>Warning: Check what you share and the cost. Both locations send code, pull request text and linked issue excerpts to the model provider. Each review can cost money, even for a fork.</p>
           </fieldset>
           {duplicate && <p className={hint}>This branch already has a rule.</p>}
           <Button type="submit" variant="primary" disabled={busy || !agent || !branch.trim() || !model.trim() || duplicate}>

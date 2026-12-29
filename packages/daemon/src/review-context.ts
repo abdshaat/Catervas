@@ -140,6 +140,11 @@ export function reviewContext(hash: typeof createHash) {
 
     const excerpts: Excerpt[] = [];
     const dependencies = new Set<string>();
+    for (const file of files) {
+      if (file.status !== "added") continue;
+      const source = file.patch.split("\n").filter(line => line.startsWith("+")).map(line => line.slice(1)).join("\n");
+      for (const path of importsFor(file, source, "", tree)) dependencies.add(path);
+    }
     const modified = files.filter(f => f.status !== "added" && f.status !== "removed").slice(0, 12);
     let budget = 32000;
     for (const [i, file] of modified.entries()) {

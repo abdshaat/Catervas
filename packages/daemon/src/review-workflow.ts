@@ -52,10 +52,12 @@ export function reviewWorkflow(profile: ReviewProfile): string {
     "        env:",
     "          GH_TOKEN: ${{ github.token }}",
     "          MODEL_KEY: ${{ secrets.CATERVAS_" + profile.provider.toUpperCase() + "_KEY }}",
+    // GitHub limits the run command to 21,000 characters. Pass the trusted program to
+    // Node on stdin, keeping it readable in the proposal and out of shell expansion.
+    "          CATERVAS_PROGRAM: |",
+    ...program.split("\n").map(line => "            " + line),
     "        run: |",
-    "          node --input-type=commonjs <<'CATERVAS_REVIEW'",
-    ...program.split("\n").map(line => "          " + line),
-    "          CATERVAS_REVIEW",
+    '          printf "%s\\n" "$CATERVAS_PROGRAM" | node --input-type=commonjs',
     "",
   ].join("\n");
 }

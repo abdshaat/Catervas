@@ -1,8 +1,10 @@
 import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
 import { runReview, type ReviewProfile } from "../src/review-engine.js";
 import { reviewWorkflow } from "../src/review-workflow.js";
+import { hostedReviewProgram } from "./hosted-review.js";
 
 const profile: ReviewProfile = {
   agent: "Willow", repository: "catervas/store", branch: "dev/store", provider: "openai", model: "gpt-5-mini", instructions: "",
@@ -154,7 +156,7 @@ it("uses the same purpose, issue and code excerpts in the generated Actions prog
   const f = trial();
   await runReview(profile, 8, head, f.api, f.ask);
   const workflow = reviewWorkflow(profile);
-  const program = workflow.split("<<'CATERVAS_REVIEW'\n")[1]!.split("\n          CATERVAS_REVIEW")[0]!;
+  const program = hostedReviewProgram(workflow);
   const env = { GH_TOKEN: "github", MODEL_KEY: "model", GITHUB_API_URL: "https://api.github.com", GITHUB_REPOSITORY: profile.repository };
   const requireNode = createRequire(import.meta.url);
   const done = runInNewContext(program, {
@@ -177,4 +179,8 @@ it("keeps the runner command within GitHub's 21,000 character limit even with lo
   const workflow = reviewWorkflow({ ...profile, instructions: "界".repeat(2000) });
   const command = workflow.split("        run: |\n")[1]!.replace(/^ {10}/gm, "");
   expect(command.length).toBeLessThanOrEqual(21000);
+  const output = execFileSync("bash", ["-c", command], {
+    env: { PATH: process.env.PATH, CATERVAS_PROGRAM: 'console.log("$MODEL_KEY")', MODEL_KEY: "private" }, encoding: "utf8",
+  });
+  expect(output.trim()).toBe("$MODEL_KEY");
 });
