@@ -95,6 +95,19 @@ describe("what a pull request of a thread changes", () => {
     expect(changes.files[130]).toMatchObject({ path: "src/part-129.js", patch: expect.stringContaining("+new") });
   });
 
+  it.each([
+    [5, null, ""],
+    [6, "  \n", ""],
+    [7, "/tmp/pr-body.md", "/tmp/pr-body.md"],
+    [8, "pr-body.md\n", "pr-body.md"],
+    [10, "Adds the tax for France, see docs/tax.md", undefined],
+    [11, "https://example.com/issues/4", undefined],
+  ])("says that the description of PR %i is empty or only the name of a file", async (number, body, description) => {
+    github.setPull("reader/site", number, "open");
+    github.setChanges("reader/site", number, { ...about, body }, [file("a.js")]);
+    expect((await changesOf(await threadThatOpened(url(number)), url(number))).noDescription).toBe(description);
+  });
+
   it("refuses a pull request that the thread did not open, and a repository that the workspace may not use", async () => {
     github.setPull("reader/site", 3, "open");
     github.setChanges("reader/site", 3, about, [file("a.js")]);

@@ -49,6 +49,13 @@ describe("the threads of an agent in the sidebar", () => {
     expect(recentThreads([...list, thread("y", "other", 99)], "x").map((each) => each.sessionId)).toEqual(["s7", "s6", "s5", "s3", "s2"]);
   });
 
+  it("leave out one in which nobody wrote, but not one that works or failed", () => {
+    const empty = { ...thread("x", "empty", 9), title: null };
+    const works = { ...empty, sessionId: "works", state: { settled: false, reason: "working" } as PhoneThread["state"] };
+    const failed = { ...empty, sessionId: "failed", state: { settled: false, reason: "idle", failed: true } as PhoneThread["state"] };
+    expect(recentThreads([empty, works, failed, thread("x", "named", 1)], "x").map((each) => each.sessionId)).toEqual(["works", "failed", "named"]);
+  });
+
   it("stand under the day of their last change", () => {
     const now = new Date(2026, 11, 22, 12).getTime();
     const day = 24 * 60 * 60_000;

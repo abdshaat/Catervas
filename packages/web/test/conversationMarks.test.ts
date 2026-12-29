@@ -33,4 +33,12 @@ describe("the marks beside a conversation", () => {
     expect(remoteMark({ pushed: true, pullRequest: several[2]!, pullRequests: several })).toEqual({ kind: "open", url: `${url}2`, label: "3 pull requests: #71 open, #72 open, #73 merged" });
     expect(remoteMark({ pushed: true, pullRequest: { url, number: 7, state: "merged" } })?.label).toBe("Pull request #7: merged");
   });
+
+  it("never calls a pull request open that Catervas cannot see", () => {
+    const url = "https://github.com/catervas/site/pull/";
+    const pull = { url: `${url}5`, number: 5, state: "open" as const, unseen: true as const };
+    expect(remoteMark({ pushed: true, pullRequest: pull })).toEqual({ kind: "unseen", label: "Pull request #5: Catervas cannot see it", url: `${url}5` });
+    const seen = { url: `${url}6`, number: 6, state: "open" as const };
+    expect(remoteMark({ pushed: true, pullRequest: seen, pullRequests: [pull, seen] })).toEqual({ kind: "open", label: "2 pull requests: #5 Catervas cannot see it, #6 open", url: `${url}6` });
+  });
 });

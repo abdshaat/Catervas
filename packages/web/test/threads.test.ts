@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ThreadCard } from "../src/Threads";
+import { readFileSync } from "node:fs";
+import { RequestRow, ThreadCard } from "../src/Threads";
 import { describe, expect, it } from "vitest";
 import type { ThreadRequest, ThreadState } from "@catervas/core";
 import type { GroupView, WorkspaceThread } from "@catervas/daemon";
@@ -283,7 +284,7 @@ describe("Settled cards", () => {
     for (const requests of [[], [request("a", { state: "closed" })]]) {
       const html = render(requests);
       expect(html).toContain(requests.length ? "Closed by you" : "No requests");
-      expect(html).toMatch(/<button[^>]*disabled[^>]*>Show more<\/button>/);
+      for (const control of ["Previous", "Show more", "1 of 1", "0 of 0"]) expect(html).not.toContain(control);
     }
   });
 });
@@ -310,5 +311,43 @@ describe("the first line of Waiting on you", () => {
     expect(logic.waitingLine(2, 0)).toBe("2 things are waiting for you.");
     expect(logic.waitingLine(1, 3)).toBe("1 thing is waiting for you. 3 threads wait for a merge.");
     expect(logic.waitingLine(0, 1)).toBe("No question is waiting for you. 1 thread waits for a merge.");
+  });
+});
+
+describe("a pull request that Catervas cannot see", () => {
+  const pull = (number: number, more: object = {}) => ({ url: `https://github.com/catervas/site/pull/${number}`, repo: "catervas/site", number, state: "open" as const, title: null, checkedAt: 0, ...more });
+  const waits = request("a", { code: true, state: "merge", pullRequests: [pull(2, { unseen: true })] });
+
+  it("is not called open or waiting for its merge", () => {
+    expect(requestMark(waits).label).toBe("Catervas cannot see its pull request");
+    expect(requestMark({ ...waits, pullRequests: [pull(1)] }).label).toBe("Waiting for merge");
+    expect(pullRequestWords(waits)).toBe("PR 2 not visible to Catervas");
+    expect(pullRequestWords({ pullRequests: [pull(1), pull(2, { unseen: true })] })).toBe("PR 1 open, PR 2 not visible to Catervas");
+  });
+
+  it("says so on the card, also for one that no request holds, and the card can be settled", () => {
+    const state = unsettled("idle", "Catervas cannot see PR 2. Settle the thread when it is merged or closed.");
+    const other = { url: "https://github.com/catervas/site/pull/3", repo: "catervas/site", number: 3, state: "open" as const, unseen: true as const };
+    const html = renderToStaticMarkup(createElement(ThreadCard, { thread: thread("s", state, 1, { requests: [waits], otherPullRequests: [other] }), onOpen: () => {}, settle: true }));
+    expect(html).toContain("PR 2 not visible to Catervas");
+    expect(html).toContain("not visible to Catervas</span>");
+    expect(html).not.toContain("text-pr-open");
+    expect(html).toContain("Settle the thread “");
+  });
+});
+
+it("asks before it closes a request, and says what goes on", () => {
+  const html = renderToStaticMarkup(createElement(RequestRow, { request: request("a") }));
+  expect(html).toContain("Close the request “Request a”");
+  const source = readFileSync(new URL("../src/Threads.tsx", import.meta.url), "utf8");
+  expect(source).toMatch(/<ConfirmButton[\s\S]*?question="[^"]*Work that runs now goes on\."[\s\S]*?confirmLabel="Close the request"/);
+});
+
+describe("the Settle button of a thread", () => {
+  it("is offered beside the chat for a thread that is not settled and in which nothing goes on", () => {
+    for (const reason of ["merge", "idle"] as const) expect(logic.canSettle(unsettled(reason))).toBe(true);
+    for (const state of [SETTLED, unsettled("working"), unsettled("needs-you")]) expect(logic.canSettle(state)).toBe(false);
+    // Catervas waits for the person to look, and no question is open.
+    expect(logic.canSettle(unsettled("needs-you", "PR 7 was closed without a merge."))).toBe(true);
   });
 });

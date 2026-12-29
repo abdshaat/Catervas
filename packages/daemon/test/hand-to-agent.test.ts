@@ -56,6 +56,15 @@ describe("hand_to_agent", () => {
     expect((back?.event as { text: string }).text).toContain("- Check the invoice totals: The totals match.");
   });
 
+  it("keeps the name that says which agent handed the work over", async () => {
+    const mine = await client.newSession(ada.id);
+    await tool(ada.id, mine.id, "hand_to_agent", { agent: "bob", request: "Count the chairs" });
+    const handed = async () => (await threadsOf(bob.id)).find((thread) => thread.requests.some((each) => each.words === "Count the chairs"))!;
+    const { sessionId } = await handed();
+    await client.ask(bob.id, sessionId, "titled Automatic messaging system");
+    expect((await handed()).title).toBe("From ada: Count the chairs");
+  });
+
   it("refuses to hand work to itself, to an agent that is not there, and on from a handed thread", async () => {
     const mine = await client.newSession(ada.id);
     expect(await tool(ada.id, mine.id, "hand_to_agent", { agent: "ada", request: "Do it" })).toMatch(/cannot hand work to itself/);

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { NEW_JOB_CLOSING, NEW_JOB_OPENING } from "@catervas/core";
 import { startDaemon, type AgentView, type GitHubAccount, type SessionView, type SignInAttempt } from "../src/index.js";
 import { afterCommand, pullRequestIn, readCommand } from "../src/remote.js";
 import { FakeGitHub } from "./fakes.js";
@@ -131,6 +132,34 @@ describe("what the list of conversations says about each one", () => {
     const session = await client.newSession(agent.id);
     await client.ask(agent.id, session.id, "titled Which sheets are here? <catervas-workspace> What is going on");
     expect((await one(session.id)).title).toBe("Which sheets are here?");
+  });
+
+  it("names a thread that New job starts after the person's words, and never after Catervas's own", async () => {
+    const session = await client.newSession(agent.id);
+    const words = "/echo Check the open pull requests every morning";
+    await client.ask(agent.id, session.id, `${NEW_JOB_OPENING}, for what I describe below.\n- When: every day\n${NEW_JOB_CLOSING}\n\n${words}`);
+    expect((await one(session.id)).title).toBe(`New job: ${words}`);
+    await client.ask(agent.id, session.id, `titled ${NEW_JOB_OPENING}, for what I describe below.`);
+    expect((await one(session.id)).title).toBe(`New job: ${words}`);
+    await client.ask(agent.id, session.id, "titled Pull request check");
+    expect((await one(session.id)).title).toBe("Pull request check");
+  });
+
+  it("shows a name kept from before without Catervas's own words", async () => {
+    const session = await client.newSession(agent.id);
+    const store = (client.daemon as unknown as { manager: { store: { setSessionTitle: Function } } }).manager.store;
+    store.setSessionTitle(agent.id, session.id, "Which sheets are here? <catervas-workspace> What is…");
+    expect((await one(session.id)).title).toBe("Which sheets are here?");
+    store.setSessionTitle(agent.id, session.id, `${NEW_JOB_OPENING}, for what I desc…`);
+    expect((await one(session.id)).title).toBe("New job");
+  });
+
+  it("marks a pull request that Catervas cannot ask GitHub about, so that nobody reads it as open for ever", async () => {
+    const other = await client.createAgent();
+    const session = await client.newSession(other.id);
+    await client.ask(other.id, session.id, "shell gh pr create --fill => https://github.com/catervas/site/pull/9");
+    const view = (await client.call<SessionView[]>("GET", `/api/agents/${other.id}/sessions`)).find((each) => each.id === session.id)!;
+    expect(view.pullRequest).toEqual({ url: "https://github.com/catervas/site/pull/9", number: 9, state: "open", unseen: true });
   });
 
   it("says a conversation is done once the agent has answered", async () => {

@@ -151,11 +151,11 @@ describe("a job waking up on its schedule", () => {
       ["two", "yes", "it is"],
       ["three", "done", "last thing"],
     ]);
-    // One conversation for the pass, named after the job, the date and the pass, and marked as the job's.
+    // One conversation for the pass, named after the job, the date and the time, and marked as the job's.
     expect(run.sessionIds).toHaveLength(1);
     const sessions = await client.call<SessionView[]>("GET", `/api/agents/${job.agent.id}/sessions`);
     const session = sessions.find((each) => each.id === run.sessionIds[0])!;
-    expect(session.title).toMatch(/^Job \d+ · \d+ [A-Z][a-z]{2} · 1$/);
+    expect(session.title).toMatch(/^Job \d+ · \d+ [A-Z][a-z]{2}, \d\d:\d\d$/);
     expect(session.job).toMatchObject({ runId: run.id });
     // Every step was sent in it, the first with what the conversation is.
     const messages = await sent(job.agent.id, session.id);

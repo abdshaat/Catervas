@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLOSED_BY_AGENT, mergedResult, stateAfterPullRequests, threadState, type LinkedPullRequest, type ThreadFacts, type ThreadRequest } from "../src/thread-state.js";
+import { cannotSeeMerge, CLOSED_BY_AGENT, mergedResult, stateAfterPullRequests, threadState, type LinkedPullRequest, type ThreadFacts, type ThreadRequest } from "../src/thread-state.js";
 
 const pull = (number: number, state: LinkedPullRequest["state"]): LinkedPullRequest => ({
   url: `https://github.com/catervas/site/pull/${number}`,
@@ -123,6 +123,43 @@ describe("threadState", () => {
     const closed = request({ code: true, pullRequests: [pull(7, "closed")] });
     expect(threadState({ ...quiet, requests: [closed] })).toEqual({ settled: false, reason: "needs-you", detail: "PR 7 was closed without a merge." });
   });
+});
+
+// A pull request of a repository that the workspace does not use stayed "Waiting for the merge" for ever (29 December 2026).
+describe("a pull request that Catervas cannot see", () => {
+  const unseen = (number: number) => ({ ...pull(number, "open"), unseen: true as const });
+  const waits = (...pullRequests: LinkedPullRequest[]) => request({ code: true, state: "merge", pullRequests });
+
+  it("is not waited for: the thread says what Catervas cannot see, and lets the person settle it", () => {
+    expect(threadState({ ...quiet, requests: [waits(unseen(2))] })).toEqual({ settled: false, reason: "idle", detail: "Catervas cannot see PR 2. Settle the thread when it is merged or closed." });
+    expect(threadState({ ...quiet, requests: [waits(unseen(2), unseen(3)), waits(unseen(5))] })).toMatchObject({
+      reason: "idle",
+      detail: "Catervas cannot see PR 2, PR 3 and PR 5. Settle the thread when they are merged or closed.",
+    });
+    expect(threadState({ ...quiet, requests: [request({ state: "settled" })], waitingPullRequests: [{ number: 4, unseen: true }] })).toMatchObject({ reason: "idle", detail: expect.stringContaining("cannot see PR 4") });
+  });
+
+  it("stands beside one that Catervas can see, and beside open work", () => {
+    expect(threadState({ ...quiet, requests: [waits(pull(1, "open"), unseen(2))] })).toEqual({
+      settled: false,
+      reason: "merge",
+      detail: "Waiting for the merge of PR 1. Catervas cannot see PR 2. Settle the thread when it is merged or closed.",
+    });
+    expect(threadState({ ...quiet, requests: [waits(unseen(2))], unhandledMessage: true })).toMatchObject({ reason: "idle", detail: expect.stringMatching(/cannot see PR 2.*A message has no request yet\.$/) });
+    expect(threadState({ ...quiet, requests: [waits(unseen(2)), request()] })).toMatchObject({ reason: "idle", detail: expect.stringContaining("cannot see PR 2") });
+  });
+
+  it("makes its request one whose merge Catervas cannot see, only when no other one waits", () => {
+    expect(cannotSeeMerge(waits(unseen(2), pull(1, "merged")))).toBe(true);
+    expect(cannotSeeMerge(waits(unseen(2), pull(1, "open")))).toBe(false);
+    expect(cannotSeeMerge(waits(pull(1, "open")))).toBe(false);
+    expect(cannotSeeMerge(request({ code: true, state: "settled", pullRequests: [unseen(2)] }))).toBe(false);
+  });
+});
+
+it("names a pull request one time, also when several requests hold it, and leaves out a closed one", () => {
+  const same = request({ code: true, state: "merge", pullRequests: [pull(1, "open"), pull(2, "closed")] });
+  expect(threadState({ ...quiet, requests: [same, { ...same, id: "req_2" }, { ...same, id: "req_3" }] })).toMatchObject({ detail: "Waiting for the merge of PR 1." });
 });
 
 describe("a thread settled by the person", () => {

@@ -326,7 +326,8 @@ it("gives the client's copy the sheets and the design systems too, without those
 });
 
 it("leaves the workspace's note out of a thread's title, also when the title was cut in the middle of its mark", () => {
-  const thread = { agentName: "packer", createdAt: 0, settled: false, requests: [] };
+  const requests = [{ words: "Look", state: "settled", code: false, result: null, pullRequests: [] }] as unknown as Parameters<typeof threadsText>[0][number]["requests"];
+  const thread = { agentName: "packer", createdAt: 0, settled: false, requests };
   const written = threadsText([
     { ...thread, title: "Which artifacts are here? <catervas-workspace> What is…" },
     { ...thread, title: "Which sheets are here? <catervas-wor…" },
@@ -334,6 +335,17 @@ it("leaves the workspace's note out of a thread's title, also when the title was
     { ...thread, title: "<catervas-workspace> What is…" },
   ]);
   expect(written.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## Which artifacts are here?", "## Which sheets are here?", "## Is 3 < 4…", "## New thread"]);
+});
+
+it("lists only the threads that have a request, and says how many others there are", () => {
+  const thread = { agentName: "packer", createdAt: 0, settled: false, requests: [] };
+  const requests = [{ words: "Write the menu", state: "settled", code: false, result: "Done.", pullRequests: [] }] as unknown as Parameters<typeof threadsText>[0][number]["requests"];
+  const written = threadsText([{ ...thread, title: "hello" }, { ...thread, title: "The menu", requests }, { ...thread, title: null }]);
+  expect(written.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## The menu"]);
+  expect(written).not.toContain("No requests");
+  expect(written).toContain("2 more threads hold no request.");
+  expect(threadsText([{ ...thread, title: "hello" }])).toContain("1 thread holds no request.");
+  expect(threadsText([])).toContain("No threads.");
 });
 
 it("sends an export without encryption only to a storage in the same home or office", () => {

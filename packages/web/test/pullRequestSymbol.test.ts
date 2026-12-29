@@ -35,14 +35,23 @@ describe("PullRequestSymbol", () => {
     const sidebar = source("Sidebar.tsx");
     expect(sidebar).toMatch(/<ConversationPulls agent=\{agent\} session=\{session\}/);
     const pulls = source("ConversationPulls.tsx");
-    expect(pulls).toMatch(/<PullRequestSymbol state=\{first\.state\}/);
+    expect(pulls).toMatch(/<PullRequestSymbol state=\{pullState\(first\)\}/);
     expect(pulls).toMatch(/<PullRequestSymbol state=\{shownPullState\(pulls\)\}/);
-    expect(pulls).toMatch(/<PullRequestSymbol state=\{pull\.state\}/);
+    expect(pulls).toMatch(/<PullRequestSymbol state=\{pullState\(pull\)\}/);
     expect(sidebar).not.toMatch(/\bGitMerge\b/);
     const menu = source("Conversations.tsx");
     expect(menu).not.toMatch(/\b(GitMerge|GitPullRequest|GitPullRequestDraft|GitPullRequestClosed)\b/);
     expect(menu).toMatch(/PullRequestSymbol/);
   });
+});
+
+it("draws a pull request that Catervas cannot see with a grey symbol, and never with the green one of an open one", () => {
+  const html = renderToStaticMarkup(createElement(PullRequestSymbol, { state: "unseen" }));
+  expect(html).toContain(`d="${OCTICON_START.open}`);
+  expect(html).toContain("text-ink-3");
+  expect(html).not.toContain("text-pr-open");
+  expect(shownPullState([{ state: "open", unseen: true }, { state: "merged" }])).toBe("unseen");
+  expect(shownPullState([{ state: "open", unseen: true }, { state: "closed" }])).toBe("closed");
 });
 
 describe("shownPullState", () => {
