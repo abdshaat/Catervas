@@ -71,13 +71,16 @@ export async function runReview(
   try {
     const marker = "<!-- catervas-review:" + number + ":" + sha + ":" + pull.base.sha + " -->";
     // A timeout after GitHub accepted the review must not cause another copy on retry.
-    const reviews = await api(path + "/reviews?per_page=100");
-    const posted = reviews.find((r: any) => r.commit_id === sha && r.body?.endsWith(marker) &&
-      actor && r.user?.login === actor);
-    if (posted) {
-      const title = posted.body.split("\n")[0];
-      await finish(title === "No confirmed issues" ? "success" : "failure", title, "See the review on this pull request.");
-      return title;
+    for (let page = 1; actor; page++) {
+      const reviews = await api(path + "/reviews?per_page=100&page=" + page);
+      const posted = reviews.find((r: any) => r.commit_id === sha && r.user?.login === actor && r.body?.endsWith(marker));
+      if (posted) {
+        if (!current(await api(path))) return await cancel();
+        const title = posted.body.split("\n")[0];
+        await finish(title === "No confirmed issues" ? "success" : "failure", title, "See the review on this pull request.");
+        return title;
+      }
+      if (reviews.length < 100) break;
     }
     if (!pull.changed_files || pull.changed_files > 100) throw Error("Review needs 1 to 100 files.");
     const files = await api(path + "/files?per_page=100");
