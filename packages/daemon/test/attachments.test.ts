@@ -70,6 +70,7 @@ describe("a file attached to a message", () => {
     expect(new Uint8Array(fs.readFileSync(found![2]!))).toEqual(bytes);
     expect(reply).toContain("Summarise this");
     expect(reply).toContain("Never overwrite the file the person sent.");
+    expect(reply).toContain("Git ignores this file where it is.");
     // The waiting copy is gone once the message has been sent.
     expect(fs.readdirSync(uploadsFolder()).filter((name) => name.startsWith(uploaded.id))).toEqual([]);
   });
