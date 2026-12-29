@@ -76,6 +76,16 @@ describe("a reply in which a tool of Catervas failed", () => {
     expect(lines(reply(...raw("r3", "catervas-workspace.add_skill", "other", {}, { content: [{ type: "text", text: "No such skill." }] })))).toEqual(["Not done: the skill was not shared. Catervas answered: “No such skill.”"]);
   });
 
+  it("keeps the name of a command that its program gave, and leaves out one that says nothing", () => {
+    const ended = (name: string, input?: unknown): AgentEvent[] => [
+      { type: "tool.call", id: "n", name, kind: "execute", ...(input !== undefined && { input }) },
+      { type: "tool.update", id: "n", status: "failed" },
+    ];
+    expect(lines(reply(...ended("cat notes.md", { command: "cat /home/ann/notes.md" })))).toEqual(["The last command of this reply did not succeed: cat notes.md"]);
+    // A phone gets no input.
+    expect(lines(reply(...ended("Terminal")))).toEqual(["The last command of this reply did not succeed."]);
+  });
+
   it("does not name a command that the person refused", () => {
     const [asked, ended] = call("rm -r build", "failed", "User refused permission to run tool", "execute");
     const id = (asked as { id: string }).id;

@@ -49,6 +49,16 @@ export interface EndedStep {
   refused: boolean;
 }
 
+/**
+ * A command as the chat names it: by the step's own name. Some programs name every command "Terminal" and give the
+ * command only as its input, which a phone does not get. There the name says nothing, so it is left out.
+ */
+export function commandName(name: string, input: unknown): string {
+  if (!/^(?:terminal|bash|shell)$/i.test(name.trim())) return name;
+  const given = (input as { command?: unknown } | null | undefined)?.command;
+  return typeof given === "string" ? given : "";
+}
+
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
 
 /** The first sentence of a tool's answer, without the marks of a block of code around it. */
@@ -77,7 +87,10 @@ export function notDone(steps: readonly EndedStep[]): string[] {
     const why = firstSentence(step.answer);
     return `Not done: ${work}.${why && ` Catervas answered: “${why}”`}`;
   });
-  if (command && !command.ok && !command.refused) lines.push(`The last command of this reply did not succeed: ${cut(command.name.split("\n")[0]!.trim(), 120)}`);
+  if (command && !command.ok && !command.refused) {
+    const name = cut(command.name.split("\n")[0]!.trim(), 120);
+    lines.push(`The last command of this reply did not succeed${name ? `: ${name}` : "."}`);
+  }
   return lines;
 }
 

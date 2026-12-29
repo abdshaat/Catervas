@@ -1,5 +1,5 @@
 import { catervasOpening, isCommandText, withoutWorkspaceNote, notionLinks, type AutomaticMessage, type OutsideLink, type CatervasOpening, type ChatAnswer, type ChatQuestion, readAttachmentNote, type NotedAttachment, type PermissionOption, type PlanStep, type StoredEvent, type ToolKind } from "@catervas/core";
-import { notDone, resultMissing, savedBy, type EndedStep } from "./failedTools";
+import { commandName, notDone, resultMissing, savedBy, type EndedStep } from "./failedTools";
 import { changesIn, type FileChange } from "./fileChangesLogic";
 import { readNewJobMessage } from "./newJobChatLogic";
 
@@ -241,9 +241,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           const own = event.status === "ok" ? savedBy(tool.name) : null;
           if (own) saved.add(own);
           const command = tool.toolKind === "execute";
-          // Some programs name each command "Terminal", and give the command itself only as its input.
-          const given = command ? (tool.input as { command?: unknown } | null | undefined)?.command : undefined;
-          ended.push({ name: typeof given === "string" && given.trim() !== "" ? given : tool.name, command, ok: event.status === "ok", answer: answerOf(tool.output), refused: refused.has(event.id) });
+          ended.push({ name: command ? commandName(tool.name, tool.input) : tool.name, command, ok: event.status === "ok", answer: answerOf(tool.output), refused: refused.has(event.id) });
         }
         // A Notion page the call made or changed is shown under the reply, as a Catervas page is.
         if (event.status === "ok" && event.output !== undefined) {
