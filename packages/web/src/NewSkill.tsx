@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Modal } from "./Directory";
 import { skillNameFrom } from "./skillLibrary";
 import { store } from "./store";
@@ -26,6 +26,9 @@ export function NewSkill({ intro, onAdded, onClose }: { intro: string; onAdded?:
   const [body, setBody] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const first = useRef<HTMLInputElement>(null);
+  // An open window puts the focus on Close, where the first space that the person types would close it.
+  useEffect(() => first.current?.focus(), []);
   const name = skillNameFrom(typed);
   const nameless = typed.trim() !== "" && name === "";
   const aboutName = nameless ? "Write a name with letters or digits." : problem !== null && /\bnamed?\b/i.test(problem) ? problem : null;
@@ -57,6 +60,7 @@ export function NewSkill({ intro, onAdded, onClose }: { intro: string; onAdded?:
       >
         <Field id="skill-name" label="Name">
           <input
+            ref={first}
             id="skill-name"
             value={typed}
             required
