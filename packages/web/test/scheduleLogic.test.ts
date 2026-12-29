@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JobRunBrief, JobSummary } from "@catervas/daemon";
-import { barsOf, failuresInARow, groupJobs, inWords, needOf, runStats, todayOf, wakesBetween } from "../src/scheduleLogic.js";
+import { barsOf, failuresInARow, groupJobs, inWords, needOf, questionOf, runStats, todayOf, wakesBetween } from "../src/scheduleLogic.js";
 
 /** A day to test with: Friday 19 December 2026, at 13:20 in the computer's own time. */
 const NOW = new Date(2026, 11, 19, 13, 20).getTime();
@@ -68,6 +68,18 @@ describe("the groups of the Schedule list", () => {
     expect(groups.needs.map(({ job: each, need }) => [each.name, need])).toEqual([["Pull requests", "question"]]);
     expect(groups.running).toEqual([]);
     expect(barsOf(waits).at(-1)).toBe("asks");
+  });
+
+  // Each agent's program counts its questions from 1, so two agents can ask with the same number at the same time. The
+  // job of one agent then showed the question of the other, and the person's Yes went to that other agent.
+  it("shows the question of the agent that runs the job, and never one of another agent with the same number", () => {
+    const asks = (id: string, tool: string) => ({ id, name: id, pendingPermissions: [{ id: "perm-1", sessionId: null, tool, toolKind: "execute", options: [] }] });
+    const agents = [asks("baker", "gh pr list"), asks("miller", "npm test")];
+    const waits = job({ agent: { id: "miller", name: "Miller" }, questionId: "perm-1", recentRuns: [run("running", at(13), { result: "waiting-for-you", agentId: "miller" })] });
+    expect(questionOf(waits, agents)).toMatchObject({ agent: { id: "miller" }, question: { tool: "npm test" } });
+    // A run keeps its agent when the job is given to another one.
+    expect(questionOf({ ...waits, agent: { id: "baker", name: "Baker" } }, agents)).toMatchObject({ agent: { id: "miller" } });
+    expect(questionOf(waits, agents.slice(0, 1))).toBeNull();
   });
 
   it("orders Scheduled by the next wake-up, with jobs woken by a comment last", () => {

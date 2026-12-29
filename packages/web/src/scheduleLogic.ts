@@ -4,7 +4,7 @@
  * that it can be tested without a browser.
  */
 import { nextWake } from "@catervas/core";
-import type { JobRunBrief, JobSummary } from "@catervas/daemon";
+import type { AgentView, JobRunBrief, JobSummary } from "@catervas/daemon";
 
 /** How many bars a job row shows. The daemon sends at most as many runs (RECENT_RUNS). */
 export const BARS = 10;
@@ -25,6 +25,11 @@ export interface ScheduleGroups {
 /** The newest of a job's last runs, or null when it never ran. */
 export function newestRun(job: JobSummary): JobRunBrief | null {
   return job.recentRuns.at(-1) ?? null;
+}
+
+/** The question that a job's run asks now, with the agent that asks it, or null when it is not there. */
+export function questionOf<Agent extends Pick<AgentView, "id" | "pendingPermissions">>(job: JobSummary, agents: readonly Agent[]): { agent: Agent; question: Agent["pendingPermissions"][number] } | null {
+  return agents.flatMap((agent) => agent.pendingPermissions.map((question) => ({ agent, question }))).find((each) => each.question.id === job.questionId) ?? null;
 }
 
 /** What a switched-on job needs from the person. A switched-off job needs nothing: it waits in Switched off. */

@@ -20,6 +20,7 @@ import {
   newestRun,
   todayOf,
   type Bar,
+  questionOf,
   type Need,
   type Today,
 } from "./scheduleLogic";
@@ -452,7 +453,7 @@ function WhenWords({ job, now, need }: { job: JobSummary; now: number; need?: Ne
 /** What a job's run asks, answered in place: a question of the job, or a step of its agent that waits for a Yes. */
 function QuestionBox({ job, agents }: { job: JobSummary; agents: AgentView[] }) {
   const newest = newestRun(job);
-  const found = agents.flatMap((agent) => agent.pendingPermissions.map((question) => ({ agent, question }))).find((each) => each.question.id === job.questionId);
+  const found = questionOf(job, agents);
   return (
     <div className="mx-3.5 mb-3 rounded-lg bg-sunken px-3 py-2.5 shadow-[inset_3px_0_0_var(--color-wait)] sm:ml-[58px]">
       {!found ? (
