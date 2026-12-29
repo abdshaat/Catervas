@@ -326,7 +326,7 @@ const Item = memo(function Item({ item }: { item: Shown }) {
         </Line>
       );
     case "notice":
-      return <Line>{item.text}</Line>;
+      return item.warn ? <Line icon="alert">{item.text}</Line> : <Line>{item.text}</Line>;
     case "file":
       return <Made title={item.name} detail="A file. Open it on your computer." />;
     case "item":

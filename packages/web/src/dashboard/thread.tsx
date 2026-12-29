@@ -670,7 +670,7 @@ const Item = memo(
           </Line>
         );
       case "notice":
-        return <Line>{item.text}</Line>;
+        return item.warn ? <Line icon="alert">{item.text}</Line> : <Line>{item.text}</Line>;
       case "file":
         return <GivenFile groupId={item.groupId} fileId={item.fileId} name={item.name} bytes={item.bytes} note={item.note} />;
       case "item":
