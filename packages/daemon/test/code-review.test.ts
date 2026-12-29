@@ -64,7 +64,7 @@ it("proposes a hosted workflow only once and keeps it active until removal merge
   const request = vi.spyOn(github, "reviewRequest").mockImplementation(async (_account, path, method, data) => {
     const tail = path.slice(("/repos/" + rule.repository).length);
     if (tail === "") return { default_branch: "main" };
-    if (tail === "/branches/development") return {};
+    if (tail === "/branches/development") return { name: "development" };
     if (tail === "/commits/main") return { sha: "a".repeat(40) };
     if (tail === "/git/refs") return {};
     if (tail.startsWith("/contents/")) {
@@ -110,7 +110,7 @@ it("requires Checks write, uses the assigned agent's key and reviews only new re
       if (path.endsWith("/reviews")) reviews.push(body.commit_id);
       return { id: 23 };
     }
-    if (path.includes("/branches/")) return {};
+    if (path.includes("/branches/")) return { name: rule.branch };
     if (path.includes("/pulls?")) return [pull];
     if (path.endsWith("/pulls/23")) return pull;
     if (path.includes("/files?")) return [{ filename: "index.ts", patch: "@@ -0,0 +1 @@\n+export const total = 1;", additions: 1, deletions: 0 }];
@@ -140,12 +140,9 @@ it("requires Checks write, uses the assigned agent's key and reviews only new re
   }
 });
 
-it("lets an agent select separate development branches and keeps identical pull numbers and commits apart", async () => {
-  const second = "catervas-agent/billing";
-  const group = route.slice(0, route.lastIndexOf("/"));
-  await client.call("PUT", group + "/repositories", { repositories: [rule.repository, second] });
+async function reviewTools(agentId: string) {
   const connector = (await client.connectors(agentId)).find(c => c.name === "catervas-workspace")!;
-  const tool = async (name: string, args: object = {}) => {
+  return async (name: string, args: object = {}) => {
     const response = await fetch(connector.url, {
       method: "POST", headers: { "content-type": "application/json", accept: "application/json",
         authorization: connector.headers.find(h => h.name === "Authorization")!.value },
@@ -155,6 +152,13 @@ it("lets an agent select separate development branches and keeps identical pull 
     if (result.isError) throw Error(result.content[0].text);
     return JSON.parse(result.content[0].text);
   };
+}
+
+it("lets an agent select separate development branches and keeps identical pull numbers and commits apart", async () => {
+  const second = "catervas-agent/billing";
+  const group = route.slice(0, route.lastIndexOf("/"));
+  await client.call("PUT", group + "/repositories", { repositories: [rule.repository, second] });
+  const tool = await reviewTools(agentId);
   const manager = client.daemon.manager;
   const { github } = manager as unknown as { github: import("../src/github.js").GitHub };
   if (!manager.modelCenter.read(agentId).sources.length) manager.modelCenter.addKey(agentId, { key: "sk-stand-in-for-review" });
@@ -170,7 +174,8 @@ it("lets an agent select separate development branches and keeps identical pull 
       if (path.endsWith("/reviews")) writes.push(path);
       return { id: 33 };
     }
-    if (path.endsWith("/branches/" + encodeURIComponent(target))) return {};
+    if (path.endsWith("/branches/" + encodeURIComponent(target))) return { name: target };
+    if (path.endsWith("/branches?per_page=100&page=1")) return [{ name: "main" }, { name: target }];
     if (path.includes("/pulls?")) {
       if (!path.includes("base=" + encodeURIComponent(target))) throw Error("Wrong target");
       return [pull, { ...pull, number: 8, base: { ref: "main" } }];
@@ -186,6 +191,10 @@ it("lets an agent select separate development branches and keeps identical pull 
     const initial = await tool("list_code_reviews");
     expect(initial.repositories.sort()).toEqual([second, rule.repository]);
     expect(initial.agents).toContainEqual({ id: agentId, name: "Reviewer" });
+    expect(await tool("list_code_reviews", { repository: second })).toMatchObject({ branches: ["main", "dev/billing"] });
+    expect(await tool("list_code_reviews", { repository: rule.repository })).toMatchObject({ branches: ["main", "development"] });
+    await expect(tool("list_code_reviews", { repository: "someone/unconnected" })).rejects.toThrow(/connected/);
+    await expect(tool("list_code_reviews", { repository: second, page: -1 })).rejects.toThrow(/page/);
     const input = { ...rule, mode: "local", agentId };
     await expect(tool("save_code_review", { ...input, repository: "someone/unconnected" })).rejects.toThrow(/connected/);
     await expect(tool("save_code_review", { ...input, agentId: "foreign-agent" })).rejects.toThrow(/workspace/);
@@ -211,12 +220,34 @@ it("lets an agent select separate development branches and keeps identical pull 
   }
 });
 
+it("does not contact GitHub for a rule when the person declines an agent's request", async () => {
+  const groupId = route.split("/")[3]!;
+  const caller = await client.createAgent({ groupId, name: "Helper", approvals: "ask" });
+  const tool = await reviewTools(caller.id);
+  const { github } = client.daemon.manager as unknown as { github: import("../src/github.js").GitHub };
+  const request = vi.spyOn(github, "reviewRequest").mockRejectedValue(new Error("Unexpected request"));
+  try {
+    const saving = expect(tool("save_code_review", { ...rule, agentId, instructions: "Check totals." })).rejects.toThrow(/did not approve/);
+    await vi.waitFor(async () => expect((await client.agent(caller.id)).pendingPermissions).toHaveLength(1));
+    const [permission] = (await client.agent(caller.id)).pendingPermissions;
+    expect(permission!.tool).toContain(rule.repository);
+    expect(permission!.tool).toContain(rule.branch);
+    expect(permission!.tool).toContain("Check totals.");
+    await client.call("POST", "/api/agents/" + caller.id + "/permissions/" + permission!.id, { optionId: "reject" });
+    await saving;
+    expect(request).not.toHaveBeenCalled();
+    expect((await tool("list_code_reviews")).rules).toEqual([]);
+  } finally {
+    request.mockRestore();
+  }
+});
+
 it("allows independent rules to start together but refuses two changes to the same target", async () => {
   const manager = client.daemon.manager;
   const group = route.split("/")[3]!;
   const { github } = manager as unknown as { github: import("../src/github.js").GitHub };
   const request = vi.spyOn(github, "reviewRequest").mockImplementation(async (_account, path) => {
-    if (path.endsWith("/branches/development") || path.endsWith("/branches/release")) return {};
+    if (path.endsWith("/branches/development") || path.endsWith("/branches/release")) return { name: path.split("/").pop() };
     if (path.endsWith("/docs")) return { default_branch: "main" };
     if (path.endsWith("/commits/main")) return { sha: "a".repeat(40) };
     if (path.endsWith("/pulls")) return { number: 20, html_url: "https://github.com/catervas-agent/docs/pull/20" };
@@ -224,6 +255,7 @@ it("allows independent rules to start together but refuses two changes to the sa
   });
   try {
     const input = { ...rule, mode: "actions" as const, provider: "openai" as const, instructions: "", agentId };
+    await expect(manager.codeReview.add(group, { ...input, branch: "wrong-branch" })).rejects.toThrow(/exact target branch/);
     const results = await Promise.allSettled([input, { ...input, branch: "release" }, input].map(value =>
       manager.codeReview.add(group, value)));
     expect(results.map(r => r.status)).toEqual(["fulfilled", "fulfilled", "rejected"]);

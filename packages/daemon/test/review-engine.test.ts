@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { runReview, type ReviewProfile } from "../src/review-engine.js";
 
-const profile = { repository: "catervas/site", agent: "Willow", branch: "main", model: "gpt-5-mini", provider: "openai", instructions: "" } as const;
+const profile: ReviewProfile = { repository: "catervas/site", agent: "Willow", branch: "main", model: "gpt-5-mini", provider: "openai", instructions: "" };
 const finding = { path: "src/total.ts", line: 12, severity: "high", cause: "The loop skips the first item.",
   impact: "A single item gives zero.", fix: "Start at index zero." };
 
@@ -108,7 +108,7 @@ it("keeps hosted reviews on the selected repository and its exact development br
   const { reviewWorkflow } = await import("../src/review-workflow.js");
   const { runInNewContext } = await import("node:vm");
   for (const [repository, branch] of [["catervas/site", "development"], ["catervas/docs", "dev/docs"]] as const) {
-    const workflow = reviewWorkflow({ ...profile, repository, branch } as ReviewProfile);
+    const workflow = reviewWorkflow({ ...profile, repository, branch });
     const program = workflow.split("<<'CATERVAS_REVIEW'\n")[1]!.split("\n          CATERVAS_REVIEW")[0]!;
     expect(workflow).toContain("base.ref == '" + branch + "'");
     for (const [repo, target] of [["other/copy", branch], [repository, "main"], [repository, branch.toUpperCase()]] as const) {

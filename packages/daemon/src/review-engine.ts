@@ -2,6 +2,7 @@ import type { HttpFetch } from "@catervas/core";
 
 export interface ReviewProfile {
   agent: string;
+  repository: string;
   branch: string;
   provider: "openai" | "anthropic" | "google";
   model: string;
@@ -49,6 +50,7 @@ export async function runReview(
   const path = "/pulls/" + number;
   const pull = await api(path);
   const current = (p: any) => active() && p.state === "open" && p.base.ref === profile.branch &&
+    (!p.base.repo?.full_name || p.base.repo.full_name.toLowerCase() === profile.repository.toLowerCase()) &&
     p.head.sha === sha && p.base.sha === pull.base.sha;
   if (!current(pull)) return "Skipped an older revision.";
   const name = "Catervas review · #" + number + " → " + profile.branch;
@@ -170,11 +172,11 @@ export async function runReview(
     if (!Array.isArray(result?.findings) || result.findings.length > 50) throw Error("Invalid review.");
     const candidates: Finding[] = result.findings.filter((f: Finding) => f?.severity !== "low");
     for (const f of candidates) {
-        if (!lines.has(f?.path) || !Number.isInteger(f.line) || (f.line !== 0 && !lines.get(f.path)!.has(f.line)) ||
-            !["high", "medium"].includes(f.severity) ||
-            [f.cause, f.impact, f.fix].some(s => typeof s !== "string" || !s.trim() || s.length > 1200)) {
-          throw Error("The model returned an invalid finding.");
-        }
+      if (!lines.has(f?.path) || !Number.isInteger(f.line) || (f.line !== 0 && !lines.get(f.path)!.has(f.line)) ||
+          !["high", "medium"].includes(f.severity) ||
+          [f.cause, f.impact, f.fix].some(s => typeof s !== "string" || !s.trim() || s.length > 1200)) {
+        throw Error("The model returned an invalid finding.");
+      }
     }
     if (!current(await api(path))) return await cancel();
     // A second pass can reject a claim, but cannot rewrite one or introduce a new claim.

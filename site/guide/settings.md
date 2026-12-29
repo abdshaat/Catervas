@@ -74,6 +74,8 @@ Catervas measures Claude Code only. It does not count Codex or Gemini tokens. Th
 
 A rule assigns an agent to pull requests into one branch. For example, a rule for `development` covers a pull request from `feature` into `development`. It leaves a pull request from `development` into `main` alone.
 
+Each repository has its own rules. For example, select `development` for `catervas/website` and `dev/docs` for `catervas/docs`. Each rule can use a different agent. The form keeps the branch and instructions separate for each repository.
+
 Warning: Check the repository and model costs before you add a rule. Each new revision can send code to your model provider and incur charges. This includes drafts and contributions from forks.
 
 1. In **Settings**, select **Code review**.
@@ -85,6 +87,8 @@ Warning: Check the repository and model costs before you add a rule. Each new re
 7. Choose **This computer** or **GitHub Actions**.
 
 The agent uses a separate review profile. It reads code as text and cannot run commands from the pull request. Reviews do not use the agent’s chat history, connected services or personal subscriptions.
+
+You can also ask an agent in a conversation. Name each repository and target branch, the reviewer, the provider and the model. For example, “Assign Willow to review pull requests into `development` in `catervas/website` and `dev/docs` in `catervas/docs`. Use OpenAI and `gpt-5-mini` on this computer.” Unless you gave the agent full access, Catervas asks for approval for each rule.
 
 ### This computer
 
@@ -112,9 +116,13 @@ Warning: Keep private information out of the review instructions. Anyone who can
 
 The workflow starts on the next pull request event for the target branch. It reads changes through GitHub and never checks out the proposed code. The workflow runs independently of the workspace. A change to the local agent does not change the workflow.
 
+Each workflow contains the review code from the day you added the rule. To use new review code, remove the GitHub Actions rule and merge the removal pull request. Then add the rule again.
+
 ### Results and removal
 
 The pull request shows a check for the reviewed commit. A completed review also gives a summary and comments beside the affected lines. The agent checks suspected bugs, security issues and poor practices against the code before it posts a comment. People decide whether to merge.
+
+The reviewer skips minor suggestions and style preferences. A second pass can reject a report, but it cannot add a new one. Each review shows at most three distinct issues, with the most serious first. If the reviewer confirms more, the summary gives the total.
 
 A failed check reports confirmed issues. A successful check means that the reviewer confirmed no issues in the code it saw. The reviewer reads the changes and selected context. It can also read excerpts from up to four tests on the target branch that match the changed file names. It does not run tests.
 

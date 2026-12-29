@@ -162,8 +162,11 @@ const BASE_TOOLS = [
   {
     name: "list_code_reviews",
     annotations: READS,
-    description: "List this workspace’s connected GitHub repositories, available reviewers and code review rules. A target branch belongs to one repository. Never assume that two repositories use the same development branch.",
-    inputSchema: { type: "object", properties: {} },
+    description: "List this workspace’s connected GitHub repositories, available reviewers and code review rules. Give one repository to also see its branches. Use nextPage for more. Never assume that two repositories use the same development branch.",
+    inputSchema: { type: "object", properties: {
+      repository: { type: "string", description: "The connected owner/repository whose branches you want." },
+      page: { type: "integer", minimum: 1 },
+    } },
   },
   {
     name: "save_code_review",
@@ -720,7 +723,7 @@ export interface WorkspaceCaller {
   /** True when the owner lets this agent do everything without asking. */
   fullAccess: boolean;
   /** Ask the owner to approve something. Resolves true when they allow it. */
-  ask: (question: string, kind: ToolKind) => Promise<boolean>;
+  ask: (question: string, kind: ToolKind, timeout?: number) => Promise<boolean>;
   /** The conversation the call said it came from, if any. Checked before it is used for anything. */
   conversation?: string | null;
   /** That conversation once checked: one of this agent's, in its current run. Null when Catervas cannot tell. */
@@ -929,7 +932,10 @@ async function callTool(
     case "save_code_review": {
       const reviews = caller.codeReview;
       if (!reviews) throw new CatervasError(409, "This workspace does not offer code review.");
-      if (name === "list_code_reviews") return reviews.forAgent(groupId);
+      if (name === "list_code_reviews") {
+        const choices = reviews.forAgent(groupId);
+        return args.repository === undefined ? choices : { ...choices, ...await reviews.branches(groupId, args.repository, args.page) };
+      }
       if (caller.inRun) throw new CatervasError(403, "Create a review rule in a conversation, outside a job.");
       const parsed = ReviewInput.safeParse(args);
       if (!parsed.success) throw new CatervasError(400, "Choose a repository, target branch, reviewer, provider and model.");
@@ -943,11 +949,9 @@ async function callTool(
       if (!caller.fullAccess) {
         const where = input.mode === "actions" ? "open a GitHub Actions workflow pull request that includes the review instructions" :
           "start local reviews of open and future pull requests";
-        const allowed = await Promise.race([
-          caller.ask(where + " for " + input.repository + " into " + input.branch + " with " + reviewer.name +
-            " (" + input.provider + ", " + input.model + "). The provider receives code and can charge for each review", "other"),
-          new Promise<false>(resolve => setTimeout(() => resolve(false), 30_000).unref()),
-        ]);
+        const allowed = await caller.ask(where + " for " + input.repository + " into " + input.branch + " with " + reviewer.name +
+          " (" + input.provider + ", " + input.model + "). The provider receives code and can charge for each review." +
+          (input.instructions ? "\nReview instructions: " + input.instructions : ""), "other", 50_000);
         if (!allowed) throw new CatervasError(403, "The owner did not approve this rule. No review started.");
       }
       if (account !== reviews.accountId(groupId)) throw new CatervasError(409, "The GitHub account changed. Check the repository again.");

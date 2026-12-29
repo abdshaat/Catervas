@@ -1,3 +1,4 @@
+import { retiredProgram } from "@catervas/adapters";
 import type { HttpFetch } from "@catervas/core";
 import { z } from "zod";
 import { CatervasError } from "./errors.js";
@@ -85,9 +86,22 @@ export class CodeReview {
 
   forAgent(group: string) {
     const { repositories, rules } = this.settings(group);
-    const agents = this.store.listAgents().filter(a => a.spec.group?.groupId === group)
+    const agents = this.store.agentsIn(group).filter(a => retiredProgram(a.spec.harness.id) === null)
       .map(({ spec }) => ({ id: spec.id, name: spec.name }));
     return { repositories, agents, rules: rules.map(({ instructions: _private, ...rule }) => rule) };
+  }
+
+  async branches(group: string, repository: unknown, page: unknown = 1) {
+    const spec = this.store.getGroup(group)?.spec;
+    if (!spec?.github || typeof repository !== "string" || !spec.repositories?.includes(repository)) {
+      throw new CatervasError(400, "Choose a connected repository in this workspace.");
+    }
+    if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 1) {
+      throw new CatervasError(400, "Choose a page number of 1 or more.");
+    }
+    const rows = await this.github.reviewRequest(spec.github.accountId,
+      "/repos/" + repository + "/branches?per_page=100&page=" + page);
+    return { repository, branches: rows.map((row: { name: string }) => row.name), nextPage: rows.length === 100 ? page + 1 : null };
   }
 
   private context(group: string, rule: Rule) {
@@ -96,9 +110,12 @@ export class CodeReview {
       throw new CatervasError(400, "Choose a connected repository in this workspace.");
     }
     const agent = this.store.getAgent(rule.agentId)?.spec;
-    if (agent?.group?.groupId !== group) throw new CatervasError(400, "Choose an agent in this workspace.");
+    if (agent?.group?.groupId !== group || retiredProgram(agent.harness.id) !== null) {
+      throw new CatervasError(400, "Choose an agent in this workspace.");
+    }
     const profile: ReviewProfile = {
-      agent: agent.name, provider: rule.provider, branch: rule.branch, model: rule.model, instructions: rule.instructions,
+      agent: agent.name, repository: rule.repository, provider: rule.provider, branch: rule.branch,
+      model: rule.model, instructions: rule.instructions,
     };
     const api: ReviewApi = (path, method, data) =>
       this.github.reviewRequest(rule.accountId, "/repos/" + rule.repository + path, method, data);
@@ -125,8 +142,9 @@ export class CodeReview {
   }
 
   async add(group: string, input: z.infer<typeof ReviewInput>) {
-    if (this.changing.has(group)) throw problem("Another rule change is in progress.");
-    this.changing.add(group);
+    const target = JSON.stringify([group, input.repository.toLowerCase(), input.branch]);
+    if (this.changing.has(target)) throw problem("Another rule change for this branch is in progress.");
+    this.changing.add(target);
     try {
       const rule: Rule = { ...input, id: newId("review"), accountId: this.store.getGroup(group)?.spec.github?.accountId ?? "",
         agent: "", status: "Waiting for the first review.", reviewed: {} };
@@ -136,7 +154,8 @@ export class CodeReview {
         throw problem("This branch already has a rule. Remove that rule first.");
       }
       if (rule.mode === "local") await this.checkLocal(rule);
-      await api("/branches/" + encodeURIComponent(rule.branch));
+      const branch = await api("/branches/" + encodeURIComponent(rule.branch));
+      if (branch.name !== rule.branch) throw problem("Choose the exact target branch in this repository.");
       this.context(group, rule);
       if (rule.mode === "actions") {
         rule.proposal = await proposeWorkflow(api, rule.id, profile, false);
@@ -146,7 +165,7 @@ export class CodeReview {
       if (rule.mode === "local") void this.tick(group, rule);
       return this.settings(group);
     } finally {
-      this.changing.delete(group);
+      this.changing.delete(target);
     }
   }
 
