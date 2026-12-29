@@ -68,6 +68,14 @@ describe("a reply that says that something was done", () => {
     expect(lines(turn("Is the login right?", "I read `login.js`, and it is correct.", ...step("Read login.js", "read")))).toEqual([]);
   });
 
+  it("does not take the notes that Catervas keeps for work", () => {
+    const quiet = "The agent ran no command and changed no file in this reply.";
+    expect(lines(turn("Fix the login", "I fixed the bug in `login.js`.", ...step("catervas-workspace: add_request"), ...step("Read login.js", "read"), ...step("catervas-workspace: settle_request")))).toEqual([quiet]);
+    // The words of another agent count as the words that were asked. Those of Catervas do not.
+    const handed = "ada, another agent of this workspace, hands you this work with hand_to_agent. Catervas recorded it as this thread's request.\n\nRun the tests.\n\nDo it, and settle the request with settle_request and its result when it is finished.";
+    expect(lines(turn(handed, "All tests pass."))).toEqual([NO_STEP]);
+  });
+
   it("does not doubt an answer about earlier work, and says where another claim can come from", () => {
     const before = turn("Fix the login", "I fixed the bug in `login.js`.", ...step("Edit login.js", "edit"));
     expect(lines([...before, ...turn("What did you change?", "I changed the file `login.js`.")])).toEqual([]);
