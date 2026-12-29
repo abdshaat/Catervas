@@ -41,6 +41,8 @@ describe("a model address of the agent's own", () => {
     expect(usesOwnAddress("claude-code", files({ ".claude/settings.json": { env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:8080" } } }))).toBe(true);
     expect(usesOwnAddress("claude-code", files({ ".claude/settings.json": { env: {} } }))).toBe(false);
     expect(usesOwnAddress("codex", files({}))).toBe(false);
+    // The maker's own address, written out, is no address of the agent's own.
+    expect(usesOwnAddress("claude-code", files({ ".claude/settings.json": { env: { ANTHROPIC_BASE_URL: "https://api.anthropic.com/" } } }))).toBe(false);
   });
 });
 

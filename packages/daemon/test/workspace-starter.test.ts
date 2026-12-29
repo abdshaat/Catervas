@@ -64,6 +64,20 @@ describe("a new workspace's agent and Welcome page", () => {
     expect(page.markdown).toContain("Catervas does not provide the AI");
   });
 
+  it("follows a new name of the workspace in the texts it wrote, and leaves the person's own words alone", async () => {
+    const group = await newWorkspace({ name: "My & project", welcomePage: true });
+    const reader = await client.createAgent({ name: "Rename-reader", groupId: group.id });
+    const text = async (page: string) => (await workspaceTool(reader, "read_page", { page })).markdown as string;
+    await client.call("PATCH", `/api/groups/${group.id}`, { name: "Harbour Bakery" });
+    expect(await text("Welcome")).toContain("This is **Harbour Bakery**, a workspace of its own.");
+    expect(await text("Knowledge base/About this workspace")).toContain("# About Harbour Bakery");
+
+    await workspaceTool(reader, "edit_page", { page: "Welcome", find: "a workspace of its own.", replace: "our shop in the harbour." });
+    await client.call("PATCH", `/api/groups/${group.id}`, { name: "Harbour Bakery Two" });
+    expect(await text("Welcome")).toContain("This is **Harbour Bakery**, our shop in the harbour.");
+    expect(await text("Knowledge base/About this workspace")).toContain("# About Harbour Bakery Two");
+  });
+
   it("uses the program that the person chose for the first agent", async () => {
     await client.createAgent({ name: "chosen-earlier", start: false });
     const group = await newWorkspace({ name: "Chosen", welcomePage: true, firstAgent: true, agentHarness: "fake" });

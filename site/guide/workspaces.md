@@ -122,7 +122,7 @@ The **General** part of the workspace's **Settings** also holds the Model center
 
 Open **Settings** in the sidebar, then **General**. You can also choose **Settings** in the workspace's **⋯** menu, at the right end of the bar at the top.
 
-- **Name**: type the new name and press **Save**. The sidebar, the switcher and the workspace's agent use the new name from then on. **Rename** in the workspace's **⋯** menu does the same.
+- **Name**: type the new name and press **Save**. The sidebar, the switcher and the workspace's agent use the new name from then on. The first lines that Catervas wrote on the pages **Welcome** and **About this workspace** take the new name too, unless you changed them. **Rename** in the workspace's **⋯** menu does the same.
 - **Colour**: Catervas gives every workspace one of eight colours when it makes the workspace: Teal, Violet, Moss, Plum, Indigo, Ochre, Slate or Clay, in that order. So two workspaces only share a colour when you have more than eight. The colours show as small squares. Point at a square to see its name, and press it to change the colour.
 
   The colour fills the workspace's tile, with its first letter in white. It also colours the tuft on the head of its agents' Cato. So you can tell at a glance which project a thread or a question belongs to. The workspace's name always shows beside its colour, so you can tell workspaces apart without the colours.
@@ -131,9 +131,9 @@ Open **Settings** in the sidebar, then **General**. You can also choose **Settin
 
 ## What the workspace's agents spent this month
 
-On the workspace's **Home**, the bar at the top shows what its agents spent on model use this month, such as "$4.12 model use this month". Press the amount to see each agent's part, and the months before. A freelancer can put this sum on the client's invoice.
+On the workspace's **Home**, the bar at the top shows what its agents spent on model use this month, such as "$4.12 model use this month (estimate)". Nothing shows there before the first model use. Press the amount to see each agent's part, and the months before. A freelancer can put this sum on the client's invoice.
 
-The amount comes from the agent programs themselves. Claude Code reports what each conversation cost, with the model maker's prices, and Catervas adds up each reply's part. Codex does not report a cost, so a Codex agent adds nothing. Catervas only shows the amount and never charges it, because you pay the model's maker directly. If you use a subscription, such as a ChatGPT or Claude plan, you pay the subscription instead, and the amount shows what the same use would cost. A program that does not report its cost adds nothing. Catervas counts from the day that you install this version, by the month on your computer's clock.
+The amount comes from the agent programs themselves. Claude Code reports what each conversation cost, with the model maker's prices, and Catervas adds up each reply's part. Codex does not report a cost, so a Codex agent adds nothing. The amount is an estimate. Catervas only shows it and never charges it, because you pay the model's maker directly. If you use a subscription, such as a ChatGPT or Claude plan, you pay the subscription instead, and the amount shows what the same use would cost. A program that does not report its cost adds nothing. An agent whose own settings name another address for its model, such as a model on your computer, adds nothing either. Catervas counts from the day that you install this version, by the month on your computer's clock.
 
 ## Putting workspaces in order
 
@@ -224,7 +224,9 @@ The **Home** page gives the same kind of overview for everything at once. Anythi
 
 A **goal** is a larger piece of work that you want the workspace's agent to reach. An example is "a sign-up page on our website that sends each new customer a welcome email". To write the goal, open **Settings** in the sidebar, then **Goal**. Say what must exist when the work is done. Also say where the agent must put it, such as a repository on GitHub.
 
-The written goal does not start any work by itself, because work uses the model account behind the agent. The work starts when you hand the goal to the workspace's agent. To do this, press **Save and hand to** or **Hand it to**. The agent's name follows the words on each button. The agent then works on the goal in a conversation of its own, called **Goal ·** followed by the goal's first line. As a result, each goal starts without the history of the one before.
+The written goal does not start any work by itself, because work uses the model account behind the agent. The work starts when you hand the goal to the workspace's agent. To do this, press **Save and hand to** or **Hand it to**. The agent's name follows the words on each button. The agent then works on the goal in a conversation of its own, called **Goal ·** followed by the goal's first line. As a result, each goal starts without the history of the one before. **Open the thread** opens that conversation.
+
+Once you set a goal, the workspace's **Home** shows it in one line under the message box, with how it stands. Press the line to open **Goal**.
 
 While it works, the agent reports how the goal stands. You read its report in **Goal**, in the workspace's Settings:
 
@@ -233,6 +235,8 @@ While it works, the agent reports how the goal stands. You read its report in **
 | Working | The agent works on the goal, and its last report says how far it is |
 | Done | The goal is reached. The report says what the agent made, where it is and how to try it |
 | Blocked | The agent cannot go on without you, and the report says what it needs |
+
+The agent can also end its work without a report that the goal is reached. **Goal** then says **Not worked on now**. Read the agent's answer in the thread, or press **Hand it to** again. While the agent asks you something in that thread, **Goal** says **Needs you**.
 
 To change the goal, press the pencil button beside it. If you change the goal's text, the goal goes back to not started. Then hand it to the agent again when you are ready. When a workspace holds more than one agent that you talk to, the goal goes to the oldest of them.
 

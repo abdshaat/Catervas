@@ -5,6 +5,8 @@
  */
 
 import path from "node:path";
+import { getAdapter } from "@catervas/adapters";
+import type { AgentPaths } from "@catervas/core";
 
 /** The text of a file by its place in the agent's home folder or, for a file of its project folder, by its whole path. */
 type Read = (place: string) => string | null;
@@ -46,7 +48,16 @@ export function namedModel(program: string, read: Read): string | undefined {
 
 /** Whether the agent's own settings send its program to an address that is not the one of the model's maker. */
 export function usesOwnAddress(program: string, read: Read): boolean {
-  return program === "claude-code" && words(objectIn(readSettings(read(CLAUDE_SETTINGS)), "env").ANTHROPIC_BASE_URL) !== undefined;
+  const adapter = getAdapter(program);
+  // The places are read from inside the agent's home folder, so it does not matter which folder that is.
+  const home = "/home";
+  const files = adapter?.files?.({ home, workspace: "/workspace" } as AgentPaths) ?? [];
+  const env: Json = Object.assign({}, ...files.filter((file) => file.format === "json").map((file) => objectIn(readSettings(read(path.relative(home, file.path))), "env")));
+  return Object.values(adapter?.modelKinds ?? {}).some((kind) => {
+    const proxy = kind && "proxy" in kind ? kind.proxy : undefined;
+    const address = proxy && words(env[proxy.hostEnv]);
+    return address !== undefined && (!URL.canParse(address) || new URL(address).host !== new URL(proxy!.upstream).host);
+  });
 }
 
 // ---- The permissions that ask no more -------------------------------------------

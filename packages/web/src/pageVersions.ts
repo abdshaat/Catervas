@@ -39,6 +39,11 @@ export function earlierBand(version: { number: number; madeBy: string | null; ma
   return `Version ${version.number}, made by ${who(version.madeBy, false)} ${when(version.madeAt, now)}. This is an earlier version, so it can't be changed here.`;
 }
 
+/** What the red lines in an earlier version mean, or nothing when it has none. */
+export function goneWords(count: number): string {
+  return count === 0 ? "" : "A red line marks text that the current version no longer has.";
+}
+
 /** The notice after restoring: "Version 11 was restored as version 15. Versions 12 to 14 are kept." */
 export function restoredWords(restored: number, as: number): string {
   const first = restored + 1;
