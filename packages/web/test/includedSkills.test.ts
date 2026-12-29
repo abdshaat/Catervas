@@ -12,7 +12,7 @@ function included(count: number) {
     inheritedSkills: ["team-skill"],
     group: { name: "Team" },
   } as AgentView;
-  return renderToStaticMarkup(createElement(SkillsPage, { agent, catalog: [], shelf: [], restartWaiting: false }))
+  return renderToStaticMarkup(createElement(SkillsPage, { agent, catalog: [], shelf: [] }))
     .split("</section>")[0]!;
 }
 

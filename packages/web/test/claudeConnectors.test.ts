@@ -15,7 +15,7 @@ import { placeAt } from "../src/address";
 import { store } from "../src/store";
 
 /** The tab Claude Connectors of an agent on Claude Code (owner, 22 December 2026). */
-const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, claudeConnectors: true, state: "running" } as unknown as AgentView;
+const agent = { id: "ag_1", name: "Rosa", group: { id: "grp_1", name: "Shop" }, claudeConnectors: true, state: "running", runtime: { type: "local" } } as unknown as AgentView;
 const base: ClaudeConnectorsView = { account: null, connectors: [], removed: [], checkedAt: null, checking: false, signingIn: null, problem: null, justAdded: [], nothingNew: false, otherKey: false, limitedUntil: null };
 type Row = ClaudeConnectorsView["connectors"][number];
 const row = (name: string, more: Partial<Row> = {}): Row => ({ id: `srv_${name}`, name, service: name, address: null, state: "ready", on: false, usedBy: null, ...more });

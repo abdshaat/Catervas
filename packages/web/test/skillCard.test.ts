@@ -110,7 +110,7 @@ describe("the Skills tab", () => {
   const agent = { id: "ada", name: "Ada", skills: ["house-style"], inheritedSkills: [], group: null } as unknown as AgentView;
 
   it("opens each skill from its row", () => {
-    const html = renderToStaticMarkup(createElement(SkillsPage, { agent, catalog: [], shelf: [], restartWaiting: false }));
+    const html = renderToStaticMarkup(createElement(SkillsPage, { agent, catalog: [], shelf: [] }));
     expect(html).toMatch(/<button[^>]*aria-haspopup="dialog"[^>]*>(?:(?!<\/button>).)*house-style/);
     expect(html).toContain('aria-label="Switch off house-style"');
   });

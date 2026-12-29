@@ -130,6 +130,9 @@ export function ConnectModel({
           <p className="mt-0.5 text-[12px] text-pretty text-ink-2 [overflow-wrap:anywhere]">
             {WORDS.lead(agent.name)} {WORDS.shared(agent.name)}
           </p>
+          {agent.runtime.type === "local" && (
+            <p className="mt-1 text-[12px] text-pretty text-ink-3 [overflow-wrap:anywhere]">{WORDS.here(agent.name)}</p>
+          )}
         </div>
       </header>
 
@@ -242,6 +245,7 @@ export function ConnectModel({
         >
           {WORDS.otherWay}
         </Button>
+        <p className="px-2 text-[12px] text-pretty text-ink-3 [overflow-wrap:anywhere]">{WORDS.otherWayWhy(agent.name)}</p>
       </div>}
     </section>
   );

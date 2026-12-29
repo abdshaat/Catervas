@@ -12,7 +12,7 @@ import { store } from "../src/store";
 vi.mock("../src/ui", async (original) => ({ ...(await original<typeof import("../src/ui")>()), Seal: () => null }));
 
 const group = { id: "demo", name: "Demo" } as GroupView;
-const agent = { id: "agt-1", name: "Coder", state: "stopped", group: { id: group.id }, harness: { id: "codex" } } as unknown as AgentView;
+const agent = { id: "agt-1", name: "Coder", state: "stopped", group: { id: group.id }, harness: { id: "codex" }, runtime: { type: "local" } } as unknown as AgentView;
 /** Text as the markup writes it, where an apostrophe is a code. */
 const written = (text: string) => renderToStaticMarkup(createElement("i", null, text)).slice(3, -4);
 const source = (id: string, kind: ModelSourceKind, more: Partial<ModelSource> = {}): ModelSource => ({ id, kind, label: id, end: "HHHH", addedAt: 0, limitedUntil: null, lastProblem: null, ...more });

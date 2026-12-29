@@ -456,7 +456,7 @@ export class Relay {
         const open = this.manager.sessions(this.agentId).find((each) => each.id === sessionId);
         if (open?.live) throw error;
         this.post({ content: this.style.note("The earlier conversation could not be picked up again, so this message begins a new one.") });
-        delivery = await send((await this.manager.newSession(this.agentId)).id);
+        delivery = await send((await this.manager.newSession(this.agentId, { inPlaceOf: sessionId })).id);
       }
       const note = deliveryNote(delivery, agent.name);
       return [note === null ? null : this.style.note(note), refusals].filter((line) => line !== null).join("\n") || null;

@@ -177,16 +177,23 @@ describe("a thread at rest", () => {
     expect(await client.call<SessionView[]>("GET", `/api/agents/${agent.id}/sessions`)).toEqual([]);
   });
 
-  it("takes the agent's new mode at its next message, and does not stop the change for the others", async () => {
+  it("keeps its mode while it rests, and takes one that is chosen meanwhile", async () => {
     await start(50);
-    const agent = await client.createAgent();
-    const session = await client.newSession(agent.id);
-    await client.ask(agent.id, session.id, "remember white");
-    await untilRest(agent.id, session.id);
-    const open = await client.newSession(agent.id);
-    await client.call("PUT", `/api/agents/${agent.id}/options/mode`, { value: "ask" });
-    expect(await client.ask(agent.id, open.id, "mode")).toContain("ask");
-    expect(await client.ask(agent.id, session.id, "mode")).toContain("ask");
+    const agent = await client.createAgent({ settings: { mode: "auto" } });
+    const setMode = (id: string, value: string) =>
+      client.call<SessionView>("PUT", `/api/agents/${agent.id}/sessions/${id}/options/mode`, { value }).then((view) => view.choices?.mode, (error: Error) => error.message);
+    const kept = await client.newSession(agent.id);
+    expect(await setMode(kept.id, "plan")).toBe("plan");
+    await client.ask(agent.id, kept.id, "remember white");
+    const changed = await client.newSession(agent.id);
+    await client.ask(agent.id, changed.id, "remember grey");
+    await untilRest(agent.id, kept.id);
+    await untilRest(agent.id, changed.id);
+    expect(await setMode(changed.id, "ask")).toBe("ask");
+    // The agent's own mode is for new threads, and wakes nobody up in a freer one.
+    await client.call("PUT", `/api/agents/${agent.id}/options/mode`, { value: "auto" });
+    expect(await client.ask(agent.id, kept.id, "mode")).toBe("plan");
+    expect(await client.ask(agent.id, changed.id, "mode")).toBe("ask");
   });
 
   it("takes an effort that only its own model offers", async () => {
