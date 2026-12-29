@@ -272,6 +272,7 @@ export class WorkspaceManager {
           if (record && record.state !== "running") await agents.start(agentId);
           const session = await agents.newSession(agentId);
           this.store.setSessionTitle(agentId, session.id, title);
+          this.store.setMaking(agentId, session.id, { kind: "loop", settings: null });
           agents.changed(agentId);
           await agents.prompt(agentId, session.id, text);
           return session.id;

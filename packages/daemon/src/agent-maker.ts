@@ -349,7 +349,7 @@ export class AgentMaker {
       ...say("For", input.purpose),
       ...say("Approvals", APPROVAL_WORDS[plan.approvals]),
       ...say("Connected to", input.connectors && list(input.connectors.map((each) => `${each.name} (${where(each)})`))),
-      ...say("Ecosystem", input.ecosystem),
+      ...say("Ready-made set", input.ecosystem),
       ...say("Skills", plan.skills ? list(plan.skills) : undefined),
       ...say("Goes without", input.without && list(input.without)),
       ...say("Model", input.model),

@@ -82,7 +82,7 @@ Your conversations stay as they were.
 
 ### A thread pauses after a model change
 
-If a reply names a different model, Catervas pauses the next message. Choose **Retry** to keep your choice or **Use** to accept the other model for this thread. **Cancel** removes the messages in the queue. See [Model choices](/guide/chat-and-approvals#the-agent-program-s-own-options).
+If a reply names a different model, a card above the message box asks you to choose. Press **Use** beside the model that you want, or **Let the program choose**. Your next message goes after your choice. See [Model choices](/guide/chat-and-approvals#the-agent-program-s-own-options).
 
 ### Gemini does not start
 

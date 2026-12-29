@@ -109,3 +109,42 @@ describe("the first hello", () => {
     expect(turn(firstUse, "Hello.", "done")).toBeGreaterThan(0);
   });
 });
+
+describe("the step about where agents ask", () => {
+  const checklist = (use: string | null = "other") => {
+    const saved = new Map([["first-use", JSON.stringify({ use, asked: true })]]);
+    const vault = { get: (key: string) => saved.get(key) ?? null, set: (key: string, value: string) => saved.set(key, value) };
+    const firstUse = new FirstUse(vault as never);
+    const see = (agentId: string, event: Record<string, unknown>) => firstUse.observe(agentId, { sessionId: "ses_1", event } as never);
+    return { see, ticked: () => firstUse.view().ticks["waiting-on-you"] };
+  };
+
+  it("is done once the person answered an agent, wherever they answered", () => {
+    const { see, ticked } = checklist();
+    see("ag_1", { type: "permission.request", id: "1", tool: "npm test" });
+    expect(ticked()).toBeUndefined();
+    see("ag_1", { type: "permission.resolved", id: "1", choice: "allow" });
+    expect(ticked()).toBeGreaterThan(0);
+
+    const other = checklist();
+    other.see("ag_1", { type: "question.answered", id: "q1", answers: [], personId: null, name: null });
+    expect(other.ticked()).toBeGreaterThan(0);
+  });
+
+  it("stays open for a request that nobody answered, that Catervas answered, or that another agent has", () => {
+    const { see, ticked } = checklist();
+    see("ag_1", { type: "permission.request", id: "1", tool: "npm test" });
+    see("ag_1", { type: "permission.resolved", id: "1", choice: null });
+    see("ag_1", { type: "permission.request", id: "2", tool: "report_goal", auto: true });
+    see("ag_1", { type: "permission.resolved", id: "2", choice: "allow" });
+    see("ag_1", { type: "permission.request", id: "3", tool: "npm test" });
+    see("ag_2", { type: "permission.resolved", id: "3", choice: "allow" });
+    expect(ticked()).toBeUndefined();
+  });
+
+  it("writes nothing when the person chose no kind of project", () => {
+    const { see, ticked } = checklist(null);
+    see("ag_1", { type: "question.answered", id: "q1", answers: [], personId: null, name: null });
+    expect(ticked()).toBeUndefined();
+  });
+});

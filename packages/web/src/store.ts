@@ -41,6 +41,7 @@ import type {
   WorkspaceSpending,
   WorkspaceThread,
   WorkspaceNotice,
+  WaitingMessageView,
 } from "@catervas/daemon";
 import type {
   AgentUsage,
@@ -79,7 +80,7 @@ import { ArrivedEvents, isHeldAway, withoutAway, type ArrivedEvent } from "./arr
 import type { ChatMark, MessageHit } from "@catervas/core";
 import { historyKey, mergeEvents, type HistoryPart, type HistoryState } from "./history";
 import type { Attached, UploadAnswer } from "./attach";
-import { followConversation, freeFor, lastSeq, type WaitingMessage } from "./waitingLogic";
+import { followConversation, freeFor, lastSeq, type WaitingCard, type WaitingMessage } from "./waitingLogic";
 import { namedOrKept, placeToOpen, readPlace, shownPlace, writePlace, type Place } from "./place";
 import { addsStep, placeAt, showAddress } from "./address";
 import type { DesignSection } from "./designSystemApi";
@@ -297,8 +298,10 @@ export function fileNameOf(disposition: string | null, fallback: string): string
 
 /** The answer to a message for a conversation that works on another one, possibly from a second window. */
 const STILL_WORKING = 423;
-/** How long such a message waits before the next try. */
-const TAKEN_WAIT_MS = 1_000;
+/** How long until the page asks again whether the service has a waiting message, after a lost answer. */
+const HAND_AGAIN_MS = 3_000;
+/** What the card of a message says that went out without an answer, or that Catervas did not take. */
+const NOT_GONE = "This possibly did not go. Read the end of the thread, then send it now or take it back.";
 
 /** Why an agent program could not be installed. */
 export interface InstallProblem {
@@ -332,6 +335,11 @@ export class HttpError extends Error {
  */
 function isSignedOut(error: unknown): boolean {
   return error instanceof HttpError && error.signedOut;
+}
+
+/** Whether Catervas answered that it did not do it. Without an answer (status 0), and after a fault, it possibly did. */
+function isRefusal(error: unknown): error is HttpError {
+  return error instanceof HttpError && error.status >= 400 && error.status < 500;
 }
 
 /** Where a skill's files are read from: the shelf, the ready-made ones, or an agent or a workspace that has it. */
@@ -1520,11 +1528,18 @@ class Store {
     const key = chatDraftKey(agentId, sessionId);
     const change = (this.modeChanges.get(key) ?? Promise.resolve(true)).then(() => this.setSessionOption(agentId, sessionId, route.option, value));
     this.modeChanges.set(key, change);
+    let done = false;
     try {
-      return (await change) ? "done" : "failed";
+      done = await change;
     } finally {
       if (this.modeChanges.get(key) === change) this.modeChanges.delete(key);
     }
+    if (done && this.state.waiting[key]) {
+      // A message that waited for a mode goes on.
+      this.setWaiting(key, this.triedAgain(key));
+      this.sendWaiting(agentId, sessionId);
+    }
+    return done ? "done" : "failed";
   }
 
   /**
@@ -1542,11 +1557,23 @@ class Store {
       if (this.sending.has(key) || this.state.submitting[key] || !freeFor(this.eventsOf(agentId), sessionId, this.sentAt.get(key) ?? null)) {
         const held = this.state.heldChoices;
         const others = (held[key] ?? []).filter(each => each.route.option !== route.option);
+        if (await this.chooseAtService(agentId, sessionId, route.option, value)) return "held";
         this.set({ heldChoices: { ...held, [key]: [...others, { route, value }] } });
         return "held";
       }
     }
     return (await this.giveChoice(agentId, sessionId, route, value)) ? "done" : "failed";
+  }
+
+  /** Give a choice to the message that waits at the service. False when none waits there any more. */
+  private async chooseAtService(agentId: string, sessionId: string, option: string, value: string): Promise<boolean> {
+    if (!this.atService(agentId, sessionId).some((message) => !message.sending)) return false;
+    try {
+      await call("PUT", `/api/agents/${agentId}/sessions/${sessionId}/waiting/choices`, { option, value });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private giveChoice(agentId: string, sessionId: string | null, route: ChoiceRoute, value: string): Promise<boolean> {
@@ -1938,6 +1965,8 @@ class Store {
       } else if (waits && error instanceof HttpError && error.status === STILL_WORKING) {
         this.taken.add(chatDraftKey(agentId, target));
       } else {
+        // Without an answer the agent possibly has the message, so only the person sends it again.
+        if (waits && !isRefusal(error)) this.unsure.add(chatDraftKey(agentId, target));
         this.raise((error as Error).message, "send");
       }
     }
@@ -1946,16 +1975,32 @@ class Store {
   }
 
   /**
-   * Conversations whose last message was not taken because the agent works on one from another window. That reply can
-   * end before the refusal arrives, and then no news of its end comes any more to send the message on.
+   * Conversations whose last message was not taken because the agent works on one from another window. The service knows
+   * when that reply ends, so it takes the message.
    */
   private taken = new Set<string>();
+  /** Conversations to which a message went without an answer. */
+  private unsure = new Set<string>();
+
+  /** The messages of a thread that wait at the service, whichever page or phone wrote them. */
+  private atService(agentId: string, sessionId: string): WaitingMessageView[] {
+    return (this.state.agents.find((agent) => agent.id === agentId)?.waitingMessages ?? []).filter((message) => message.sessionId === sessionId);
+  }
+
+  /** Every message that waits in a thread: those at the service, and then those that this page still holds. */
+  waitingIn(agentId: string, sessionId: string): WaitingCard[] {
+    const kept = this.atService(agentId, sessionId);
+    const known = new Set(kept.map((message) => message.id));
+    return [
+      ...kept.map(({ id, text, files, problem, sending }) => ({ id, text, files, problem, sending: sending === true })),
+      ...(this.state.waiting[`${agentId} ${sessionId}`] ?? []).flatMap(({ id, text, attachments, refused }) => (known.has(id) ? [] : [{ id, text, files: attachments ?? [], problem: refused === true ? NOT_GONE : (refused ?? null), sending: false }])),
+    ];
+  }
 
   /** When a waiting message was last sent to a conversation, until the agent has finished with it. */
   private sentAt = new Map<string, number>();
   /** Conversations with a waiting message on its way, so that two are never sent at once. */
   private sending = new Set<string>();
-  private nextWaitingId = 1;
 
   private clearSentAt(agentId: string): void {
     for (const key of [...this.sentAt.keys()]) if (key.startsWith(`${agentId} `)) this.sentAt.delete(key);
@@ -2103,8 +2148,9 @@ class Store {
   /** Keep a message until the agent is free in this conversation, then send it. */
   wait(agentId: string, sessionId: string, text: string, attachments: Attached[] = []): void {
     const key = `${agentId} ${sessionId}`;
-    const message: WaitingMessage = { id: this.nextWaitingId++, text, ...(attachments.length > 0 && { attachments }) };
-    this.set({ waiting: { ...this.state.waiting, [key]: [...(this.state.waiting[key] ?? []), message] } });
+    const message: WaitingMessage = { id: crypto.randomUUID(), text, ...(attachments.length > 0 && { attachments }) };
+    // With a new message the person says to go on, so one that the service refused is tried again.
+    this.setWaiting(key, [...this.triedAgain(key), message]);
     if (this.isLocal(sessionId)) void this.retryThread(agentId, sessionId);
     else this.sendWaiting(agentId, sessionId);
   }
@@ -2115,13 +2161,18 @@ class Store {
    * cannot, waits for the end of the turn instead, at the front of the waiting messages. When the turn had already
    * ended, the daemon sent it as an ordinary message, and the waiting messages wait for the reply to it.
    */
-  async steer(agentId: string, sessionId: string, text: string): Promise<void> {
+  async steer(agentId: string, sessionId: string, text: string, attachments: Attached[] = []): Promise<void> {
+    const uploads = attachments.flatMap((each) => (each.id === null ? [] : [each.id]));
     const key = `${agentId} ${sessionId}`;
+    let unsure = false;
     const answer = await this.attempt(() =>
-      call<{ outcome: "steered" | "sent" }>("POST", `/api/agents/${agentId}/sessions/${sessionId}/steer`, { text }),
+      call<{ outcome: "steered" | "sent" }>("POST", `/api/agents/${agentId}/sessions/${sessionId}/steer`, { text, ...(uploads.length > 0 && { uploads }) }).catch((error: unknown) => {
+        unsure = !isRefusal(error);
+        throw error;
+      }),
     );
     if (answer === undefined) {
-      const message: WaitingMessage = { id: this.nextWaitingId++, text };
+      const message: WaitingMessage = { id: crypto.randomUUID(), text, ...(attachments.length > 0 && { attachments }), ...(unsure ? { refused: true } : {}) };
       this.setWaiting(key, [message, ...(this.state.waiting[key] ?? [])]);
       this.sendWaiting(agentId, sessionId);
       return;
@@ -2129,14 +2180,42 @@ class Store {
     if (answer.outcome === "sent") this.sentAt.set(key, lastSeq(this.eventsOf(agentId)));
   }
 
-  /** Send a waiting message into the agent's work now, out of its turn in the list. */
-  steerWaiting(agentId: string, sessionId: string, id: number): void {
+  /** Send a waiting message now, out of its turn in the list: into the agent's work, or to an agent that is free. */
+  steerWaiting(agentId: string, sessionId: string, id: string): void {
+    if (this.atService(agentId, sessionId).some((message) => message.id === id)) {
+      void this.attempt(() => call("POST", `/api/agents/${agentId}/sessions/${sessionId}/waiting/${id}/now`));
+      return;
+    }
     const taken = this.unwait(agentId, sessionId, id);
-    if (taken !== null) void this.steer(agentId, sessionId, taken.text);
+    if (taken !== null) void this.steer(agentId, sessionId, taken.text, taken.attachments);
   }
 
-  /** Take a waiting message back, so that it is never sent. Gives its words, for editing. */
-  unwait(agentId: string, sessionId: string, id: number): WaitingMessage | null {
+  /**
+   * Take a waiting message back, so that it is never sent. Gives its words and files, to change them, or null when the
+   * agent has it already.
+   */
+  async takeBack(agentId: string, sessionId: string, id: string): Promise<{ text: string; attachments: Attached[] } | null> {
+    const here = (this.state.waiting[`${agentId} ${sessionId}`] ?? []).find((message) => message.id === id);
+    const mine = () => {
+      const taken = this.unwait(agentId, sessionId, id);
+      return taken && { text: taken.text, attachments: taken.attachments ?? [] };
+    };
+    if (here && !here.handed && !this.atService(agentId, sessionId).some((message) => message.id === id)) return mine();
+    try {
+      const back = await call<{ text: string; files: WaitingMessageView["files"] }>("POST", `/api/agents/${agentId}/sessions/${sessionId}/waiting/${id}/take-back`);
+      this.unwait(agentId, sessionId, id);
+      return { text: back.text, attachments: back.files.map((file) => ({ key: file.id, ...file })) };
+    } catch (error) {
+      // The service never had it, and takes it no more.
+      if (here && error instanceof HttpError && error.status === 404) return mine();
+      if (isSignedOut(error)) this.set({ phase: "signed-out" });
+      else this.raise((error as Error).message, "takeBack");
+      return null;
+    }
+  }
+
+  /** Take a message that this page still holds from its list. */
+  private unwait(agentId: string, sessionId: string, id: string): WaitingMessage | null {
     const key = `${agentId} ${sessionId}`;
     const list = this.state.waiting[key] ?? [];
     const message = list.find((each) => each.id === id);
@@ -2145,23 +2224,93 @@ class Store {
     return message;
   }
 
+  /** The messages of a thread without the reasons why they did not go. One that possibly arrived is only for the person to send again. */
+  private triedAgain(key: string): WaitingMessage[] {
+    return (this.state.waiting[key] ?? []).map(({ refused, ...each }) => (refused === true ? { ...each, refused } : each));
+  }
+
   private setWaiting(key: string, list: WaitingMessage[]): void {
     const { [key]: _old, ...rest } = this.state.waiting;
     this.set({ waiting: list.length > 0 ? { ...rest, [key]: list } : rest });
   }
 
-  /** Send the first waiting message of a conversation if the agent is free there. */
+  private changeWaiting(key: string, id: string, change: Partial<WaitingMessage>): void {
+    const list = this.state.waiting[key];
+    if (list?.some((each) => each.id === id)) this.setWaiting(key, list.map((each) => (each.id === id ? { ...each, ...change } : each)));
+  }
+
+  /**
+   * Give the service a message that cannot go now. It keeps the message with its files and sends it when the agent is
+   * free, whether this page is open or not. After a lost answer the page asks again with the same id, and never sends
+   * the message by another way, because the service possibly has it.
+   */
+  private async handOver(agentId: string, sessionId: string, message: WaitingMessage): Promise<void> {
+    const key = `${agentId} ${sessionId}`;
+    this.sending.add(key);
+    // A mode that is on its way goes first. When it does not arrive, the person decides again.
+    const changing = this.modeChanges.get(key);
+    if (changing && !(await changing)) {
+      this.changeWaiting(key, message.id, { refused: "The mode of this thread did not change. Choose a mode again, and the message goes on." });
+      this.sending.delete(key);
+      return;
+    }
+    // The person can take it back in between.
+    if (!this.state.waiting[key]?.some((each) => each.id === message.id)) {
+      this.sending.delete(key);
+      this.sendWaiting(agentId, sessionId);
+      return;
+    }
+    this.changeWaiting(key, message.id, { handed: true });
+    const held = this.state.heldChoices[key] ?? [];
+    const uploads = message.attachments?.flatMap((each) => (each.id === null ? [] : [each.id])) ?? [];
+    let again = false;
+    try {
+      await call("POST", `/api/agents/${agentId}/sessions/${sessionId}/waiting`, {
+        id: message.id,
+        text: message.text,
+        ...(uploads.length > 0 && { uploads }),
+        ...(held.length > 0 && { choices: held.map((each) => ({ option: each.route.option, value: each.value })) }),
+      });
+      this.unwait(agentId, sessionId, message.id);
+      const { [key]: now, ...others } = this.state.heldChoices;
+      const left = now?.filter((each) => !held.includes(each)) ?? [];
+      if (held.length > 0) this.set({ heldChoices: left.length > 0 ? { ...others, [key]: left } : others });
+      this.settle("send");
+    } catch (error) {
+      if (isSignedOut(error)) this.set({ phase: "signed-out" });
+      else if (isRefusal(error)) {
+        this.changeWaiting(key, message.id, { handed: false, refused: error.message });
+        this.raise(error.message, "send");
+      } else again = true;
+    } finally {
+      this.sending.delete(key);
+    }
+    if (again) setTimeout(() => this.sendWaiting(agentId, sessionId), HAND_AGAIN_MS);
+    else this.sendWaiting(agentId, sessionId);
+  }
+
+  /**
+   * Send the first message that this page holds for a conversation, if the agent is free there. Otherwise the service
+   * takes it (handOver).
+   */
   private sendWaiting(agentId: string, sessionId: string): void {
     const key = `${agentId} ${sessionId}`;
     if (this.isLocal(sessionId) || this.deleting.has(sessionId)) return;
-    if (this.state.sessions[agentId]?.find(row => row.id === sessionId)?.modelPause) return;
-    const first = this.state.waiting[key]?.[0];
+    // Read before anything else: it takes in events that just arrived, which can come back here and send the message.
+    const events = this.eventsOf(agentId);
+    const thread = this.state.sessions[agentId]?.find(row => row.id === sessionId);
+    const first = this.state.waiting[key]?.find((message) => message.refused !== true);
     const held = this.state.heldChoices[key];
     if ((!first && !held) || this.sending.has(key) || this.state.submitting[key]) return;
     if (this.state.agents.find((agent) => agent.id === agentId)?.state !== "running") return;
     if (this.waking.has(agentId)) return;
-    const events = this.eventsOf(agentId);
-    if (!freeFor(events, sessionId, this.sentAt.get(key) ?? null)) return;
+    const free = freeFor(events, sessionId, this.sentAt.get(key) ?? null);
+    if (first?.refused) return;
+    if (first && (thread?.live || thread?.resumable) && (first.handed || !free || thread.modelPause || this.atService(agentId, sessionId).length > 0)) {
+      void this.handOver(agentId, sessionId, first);
+      return;
+    }
+    if (!free || thread?.modelPause) return;
     if (held) {
       this.sending.add(key);
       // A choice that is refused shows why, and holds no message back.
@@ -2200,8 +2349,10 @@ class Store {
       // waits until the person sends something again or the agent starts again.
       this.sentAt.delete(key);
       if (!this.state.sessions[agentId]?.some(row => row.id === sessionId) && !this.deleting.has(sessionId)) return;
-      this.setWaiting(key, [first, ...(this.state.waiting[key] ?? [])]);
-      if (this.taken.delete(key)) setTimeout(() => this.sendWaiting(agentId, sessionId), TAKEN_WAIT_MS);
+      const taken = this.taken.delete(key);
+      const unsure = this.unsure.delete(key);
+      this.setWaiting(key, [{ ...first, ...(taken && { handed: true }), ...(unsure && { refused: true }) }, ...(this.state.waiting[key] ?? [])]);
+      if (taken) this.sendWaiting(agentId, sessionId);
     });
   }
 
@@ -4030,10 +4181,23 @@ class Store {
     this.set({ skills: await call<SkillInfo[]>("GET", "/api/skills") });
   }
 
-  /** Returns true when it worked, so a form knows whether to clear itself. */
-  async addSkill(skill: { name: string; description: string; body: string }): Promise<boolean> {
-    const added = await this.attempt(() => call("POST", "/api/skills", skill));
-    if (added) await this.reloadLibrary();
+  /** Null when it worked. Otherwise what is wrong, for the window that asked: the page's own notice would be behind it. */
+  async addSkill(skill: { name: string; description: string; body: string }): Promise<{ problem: string } | null> {
+    try {
+      await call("POST", "/api/skills", skill);
+    } catch (error) {
+      if (isSignedOut(error)) this.set({ phase: "signed-out" });
+      return { problem: (error as Error).message };
+    }
+    await this.refreshShelf();
+    return null;
+  }
+
+  /** Put a ready-made skill on the shelf, when it is not there yet. True when it is there. */
+  async shelveCatalogSkill(name: string): Promise<boolean> {
+    if (this.state.skills.some((skill) => skill.name === name)) return true;
+    const added = await this.attempt(() => call("POST", "/api/skills/from-catalog", { name }));
+    await this.refreshShelf();
     return added !== undefined;
   }
 
@@ -4086,12 +4250,7 @@ class Store {
 
   /** Give one agent or group a ready-made skill, putting it on the shelf first if it is not there. */
   async giveCatalogSkill(agentId: string, name: string): Promise<void> {
-    if (!this.state.skills.some((skill) => skill.name === name)) {
-      const added = await this.attempt(() => call("POST", "/api/skills/from-catalog", { name }));
-      await this.reloadLibrary();
-      if (!added) return;
-    }
-    await this.attachSkill(agentId, name);
+    if (await this.shelveCatalogSkill(name)) await this.attachSkill(agentId, name);
   }
 
   /** The ready-made bundles of skills, or nothing where they cannot be read. */

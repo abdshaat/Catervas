@@ -397,6 +397,57 @@ describe("what a thread keeps, as GitHub tells it", () => {
     expect(view.otherPullRequests.map((pull) => pull.number)).toEqual([3]);
   });
 
+  it("gives a pull request to none of several open code requests, so that its merge settles none of them", async () => {
+    for (let each = 1; each <= 8; each++) world.threads.add("alice", s, `Group ${each}`, true);
+    world.now += 1000;
+    world.open(20, `catervas/${s}`);
+    world.open(21, `catervas/${s}-docs`);
+    world.open(22, "catervas/helper");
+    world.threads.linkFromSession("alice", s, url(22), "open");
+    await world.look();
+    let view = world.threads.view("alice", s);
+    expect(view.requests.flatMap((request) => request.pullRequests)).toEqual([]);
+    expect(view.otherPullRequests.map((pull) => pull.number)).toEqual([20, 21]);
+    for (const number of [20, 21, 22]) world.change(number, "merged");
+    await world.look();
+    view = world.threads.view("alice", s);
+    expect(view.requests.map((request) => request.state)).toEqual(Array(8).fill("open"));
+  });
+
+  it("gives a pull request on the thread's branch to no second request, when one holds it already", async () => {
+    const first = world.threads.add("alice", s, "Add the tax", true);
+    world.threads.add("alice", s, "Show the prices", true);
+    world.now += 1000;
+    world.open(23, `catervas/${s}`);
+    world.threads.linkPullRequest("alice", s, first.id, url(23));
+    world.change(23, "merged");
+    await world.look();
+    expect(world.threads.view("alice", s).requests.map((request) => [request.state, request.pullRequests.length])).toEqual([["settled", 1], ["open", 0]]);
+  });
+
+  it("gives a pull request to the newest code request, when each earlier one has its own", async () => {
+    const first = world.threads.add("alice", s, "Add the tax", true);
+    world.threads.linkPullRequest("alice", s, first.id, url(24));
+    world.now += 1000;
+    world.threads.add("alice", s, "Show the prices", true);
+    world.now += 1000;
+    world.open(24, "tax");
+    world.open(25, `catervas/${s}`);
+    await world.look();
+    expect(world.threads.view("alice", s).requests.map((request) => request.pullRequests.map((pull) => pull.number))).toEqual([[24], [25]]);
+  });
+
+  it("lets the agent say which pull request belongs to a request, and adds no other one to it", async () => {
+    const first = world.threads.add("alice", s, "Add the tax", true);
+    world.threads.add("alice", s, "Show the prices", true);
+    world.now += 1000;
+    world.open(26, `catervas/${s}`);
+    world.open(27, `catervas/${s}-prices`);
+    await world.look();
+    expect(() => world.threads.settle("alice", s, first.id, "Added.")).toThrow(/no request holds PR 26 and PR 27 yet/);
+    expect(world.threads.settle("alice", s, first.id, "Added.", [url(26)]).pullRequests.map((pull) => pull.number)).toEqual([26]);
+  });
+
   it("does not give an earlier pull request to a later request", async () => {
     world.open(4, `catervas/${s}-x`);
     world.now += 60_000;

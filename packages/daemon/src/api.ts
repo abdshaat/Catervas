@@ -118,13 +118,17 @@ export interface ApiOptions {
   computerName: () => string;
 }
 
-const PromptBody = z
-  .object({
-    text: z.string(),
-    /** The files the person attached, by the ids their uploads were given. */
-    uploads: z.array(z.string().max(64)).max(MAX_ATTACHMENTS).optional(),
-  })
-  .refine((body) => body.text.trim() !== "" || (body.uploads?.length ?? 0) > 0, { message: "Write a message first." });
+const Message = z.object({
+  text: z.string(),
+  /** The files the person attached, by the ids their uploads were given. */
+  uploads: z.array(z.string().max(64)).max(MAX_ATTACHMENTS).optional(),
+});
+const saysSomething = (body: z.infer<typeof Message>) => body.text.trim() !== "" || (body.uploads?.length ?? 0) > 0;
+const PromptBody = Message.refine(saysSomething, { message: "Write a message first." });
+/** The name that the page gives a waiting message. */
+const WaitingId = z.string().regex(/^[\w-]{1,64}$/);
+const WaitingChoiceBody = z.object({ option: z.string().min(1).max(200), value: z.string().min(1).max(200) });
+const WaitingBody = Message.extend({ id: WaitingId, choices: z.array(WaitingChoiceBody).max(10).optional() }).refine(saysSomething, { message: "Write a message first." });
 
 /** The name of a file being uploaded, given in the address because the body is the file itself. */
 const UploadQuery = z.object({ name: z.string().min(1).max(300) });
@@ -1020,7 +1024,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // A page's versions, newest first; one version's text; and restoring one as a new version.
   routes.get<{ Params: Params }>("/api/items/:id/versions", async (request) => manager.items.versions(request.params.id));
   routes.get<{ Params: Params & { number: string } }>("/api/items/:id/versions/:number", async (request) =>
-    manager.items.readVersion(request.params.id, Number(request.params.number)),
+    manager.items.versionBesideCurrent(request.params.id, Number(request.params.number)),
   );
   routes.post<{ Params: Params & { number: string } }>("/api/items/:id/versions/:number/restore", async (request) =>
     manager.items.restoreVersion(request.params.id, Number(request.params.number)),
@@ -1363,6 +1367,28 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     },
   );
 
+  // A message for an agent that works. Catervas keeps it, with its files, and sends it when the agent is free, whether a
+  // page is open or not. The page names it, so that it can ask again after a lost answer without sending it twice.
+  routes.post<{ Params: Params }>("/api/agents/:id/sessions/:session/waiting", async (request, reply) => {
+    const body = WaitingBody.parse(request.body);
+    manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
+    manager.waitWithMessage(request.params.id, request.params.session!, { id: body.id, text: body.text, uploads: body.uploads ?? [], choices: body.choices ?? [] });
+    return reply.code(202).send({ ok: true });
+  });
+  // A model or an effort for the message that goes next, chosen while it waits.
+  routes.put<{ Params: Params }>("/api/agents/:id/sessions/:session/waiting/choices", async (request) => {
+    manager.chooseForWaitingMessage(request.params.id, request.params.session!, WaitingChoiceBody.parse(request.body));
+    return { ok: true };
+  });
+  routes.post<{ Params: Params & { message?: string } }>("/api/agents/:id/sessions/:session/waiting/:message/take-back", async (request) =>
+    manager.takeWaitingMessageBack(request.params.id, request.params.session!, WaitingId.parse(request.params.message)),
+  );
+  routes.post<{ Params: Params & { message?: string } }>("/api/agents/:id/sessions/:session/waiting/:message/now", async (request, reply) => {
+    manager.refuseChatOfJobsOnly(request.params.id, request.params.session!);
+    const outcome = await manager.sendWaitingMessageNow(request.params.id, request.params.session!, WaitingId.parse(request.params.message));
+    return reply.code(202).send({ ok: true, outcome });
+  });
+
   // A file for a message the person is writing, sent on its own as raw bytes. The answer is the id the message
   // names it by. The file is checked now, so that a refusal is shown while the message is still being written.
   routes.post<{ Params: Params }>("/api/agents/:id/uploads", async (request, reply) => {
@@ -1625,7 +1651,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.context,
     manager.threads,
   );
-  await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
+  await registerJobsMcp(routes, manager.jobs, (agentId, secret, conversation) => manager.jobsCaller(agentId, secret, conversation), manager.loops);
   await registerAgentsMcp(routes, (agentId, secret, conversation) => manager.agentsCaller(agentId, secret, conversation));
   registerPhoneSetup(routes, manager);
   registerPhoneCommands(routes, manager);

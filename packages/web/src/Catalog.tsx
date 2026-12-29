@@ -40,6 +40,8 @@ export interface PickerEntry {
   title: string;
   category: string;
   description: string;
+  /** Its author's words to the agent, which a search finds too. */
+  toAgent?: string;
   /** What the person has to have or to enter, when the card should say so. */
   note?: string;
   /** The licence of something that is copied or fetched, when there is one to state. */
@@ -85,7 +87,7 @@ export function CatalogPicker<T extends PickerEntry>({
       (category === null || entry.category === category) &&
       (!filtered || filter.test(entry)) &&
       (wanted === "" ||
-        [entry.title, entry.name, entry.category, entry.description].some((text) =>
+        [entry.title, entry.name, entry.category, entry.description, entry.toAgent ?? ""].some((text) =>
           text.toLowerCase().includes(wanted),
         )),
   );

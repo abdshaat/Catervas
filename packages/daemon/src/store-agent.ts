@@ -7,6 +7,7 @@ import {
   type AgentState,
   type HarnessOption,
   type LinkedPullRequest,
+  type NewJobSettings,
   type RequestState,
   type SlashCommand,
   type StoredEvent,
@@ -16,6 +17,7 @@ import { checkedOnce } from "./checked-once.js";
 import type { SqlDatabase } from "./sql.js";
 import { KEEP_CHARS, shortenValue } from "./history-trim.js";
 import type { SessionRemote } from "./remote.js";
+import type { WaitingRow } from "./waiting-messages.js";
 import type {
   AgentRecord,
   AgentRow,
@@ -25,6 +27,12 @@ import type {
   SessionRecord,
   SessionRow,
 } from "./store.js";
+
+/** What an agent writes in a thread from the person's words, with the settings that the person chose for a job. */
+export interface Making {
+  kind: "job" | "loop";
+  settings: NewJobSettings | null;
+}
 
 /** Each agent with who last stopped it, which is kept in a table of its own. */
 const AGENTS_WITH_STOPS = `SELECT agents.*, agent_stops.stopped_by AS stopped_by, agent_counters.jobs_epoch AS jobs_epoch
@@ -47,6 +55,34 @@ function toAgent(row: AgentRow): AgentRecord {
     jobsEpoch: row.jobs_epoch ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+interface WaitingTableRow {
+  agent_id: string;
+  id: string;
+  session_id: string;
+  text: string;
+  files: string;
+  choices: string;
+  state: string;
+  claimed_seq: number | null;
+  problem: string | null;
+  created_at: number;
+}
+
+function toWaiting(row: WaitingTableRow): WaitingRow {
+  return {
+    id: row.id,
+    agentId: row.agent_id,
+    sessionId: row.session_id,
+    text: row.text,
+    files: JSON.parse(row.files) as WaitingRow["files"],
+    choices: JSON.parse(row.choices) as WaitingRow["choices"],
+    state: row.state as WaitingRow["state"],
+    claimedSeq: row.claimed_seq,
+    problem: row.problem,
+    at: row.created_at,
   };
 }
 
@@ -425,7 +461,25 @@ export class AgentData {
       this.db.prepare(`DELETE FROM thread_settles WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.db.prepare(`DELETE FROM session_choices WHERE agent_id = ? AND session_id = ?`).run(agentId, id);
       this.forgetGuidesRead(agentId, id);
+      this.setMaking(agentId, id, null);
+      this.deleteWaitingMessages(agentId, id);
     });
+  }
+
+  /** Note that an agent writes a job or a loop in a thread. Null: it is made, or the person does not want it any more. */
+  setMaking(agentId: string, sessionId: string, making: Making | null): void {
+    if (making === null) this.db.prepare(`DELETE FROM session_making WHERE agent_id = ? AND session_id = ?`).run(agentId, sessionId);
+    else {
+      this.db
+        .prepare(`INSERT OR REPLACE INTO session_making (agent_id, session_id, kind, settings) VALUES (?, ?, ?, ?)`)
+        .run(agentId, sessionId, making.kind, making.settings ? JSON.stringify(making.settings) : null);
+    }
+  }
+
+  /** The threads in which an agent writes a job or a loop that is not made yet, by Catervas's id for the thread. */
+  makings(agentId: string): Map<string, Making> {
+    const rows = this.db.prepare(`SELECT session_id, kind, settings FROM session_making WHERE agent_id = ?`).all(agentId) as { session_id: string; kind: Making["kind"]; settings: string | null }[];
+    return new Map(rows.map((row) => [row.session_id, { kind: row.kind, settings: row.settings === null ? null : (JSON.parse(row.settings) as NewJobSettings) }]));
   }
 
   /** The guides a thread has read, each with the version it read. */
@@ -472,6 +526,86 @@ export class AgentData {
          ON CONFLICT (agent_id, session_id, option_id) DO UPDATE SET value = excluded.value`,
       )
       .run(agentId, sessionId, optionId, value);
+  }
+
+  // ---- messages that wait for the agent (waiting-messages.ts) ----
+
+  /** What waits for an agent, or in one of its threads, oldest first, with what is on its way. */
+  waitingMessages(agentId: string, sessionId?: string): WaitingRow[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM waiting_messages WHERE agent_id = ? AND state IN ('waiting', 'sending') ${sessionId === undefined ? "" : "AND session_id = ?"} ORDER BY rowid`)
+      .all(agentId, ...(sessionId === undefined ? [] : [sessionId])) as WaitingTableRow[];
+    return rows.map(toWaiting);
+  }
+
+  /** One message, also when it went or was taken back. */
+  waitingMessage(agentId: string, id: string): WaitingRow | null {
+    const row = this.db.prepare(`SELECT * FROM waiting_messages WHERE agent_id = ? AND id = ?`).get(agentId, id) as WaitingTableRow | undefined;
+    return row ? toWaiting(row) : null;
+  }
+
+  addWaitingMessage(row: WaitingRow): void {
+    this.db
+      .prepare(`INSERT INTO waiting_messages (agent_id, id, session_id, text, files, choices, state, claimed_seq, problem, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(row.agentId, row.id, row.sessionId, row.text, JSON.stringify(row.files), JSON.stringify(row.choices), row.state, row.claimedSeq, row.problem, row.at);
+  }
+
+  changeWaitingMessage(agentId: string, id: string, change: Partial<Pick<WaitingRow, "state" | "claimedSeq" | "problem" | "choices">>): void {
+    const row = this.waitingMessage(agentId, id);
+    if (!row) return;
+    const next = { ...row, ...change };
+    this.db
+      .prepare(`UPDATE waiting_messages SET state = ?, claimed_seq = ?, problem = ?, choices = ? WHERE agent_id = ? AND id = ?`)
+      .run(next.state, next.claimedSeq, next.problem, JSON.stringify(next.choices), agentId, id);
+  }
+
+  /** A message went, or the person took it back. Only its id stays, and a choice that still has to be made. */
+  endWaitingMessage(agentId: string, id: string, state: "sent" | "removed", owed: WaitingRow["choices"] = []): void {
+    this.db
+      .prepare(`UPDATE waiting_messages SET state = ?, text = '', files = '[]', choices = ?, problem = NULL, claimed_seq = NULL WHERE agent_id = ? AND id = ?`)
+      .run(state, JSON.stringify(owed), agentId, id);
+  }
+
+  /** Choices that the person made for a message that went into work that was going on. */
+  choicesOwed(agentId: string, sessionId: string): WaitingRow["choices"] {
+    const rows = this.db
+      .prepare(`SELECT choices FROM waiting_messages WHERE agent_id = ? AND session_id = ? AND state = 'sent' AND choices <> '[]' ORDER BY rowid`)
+      .all(agentId, sessionId) as { choices: string }[];
+    return rows.flatMap((row) => JSON.parse(row.choices) as WaitingRow["choices"]);
+  }
+
+  clearChoicesOwed(agentId: string, sessionId: string): void {
+    this.db.prepare(`UPDATE waiting_messages SET choices = '[]' WHERE agent_id = ? AND session_id = ? AND state = 'sent'`).run(agentId, sessionId);
+  }
+
+  threadsWithWaitingMessages(): { agentId: string; sessionId: string }[] {
+    return this.db.prepare(`SELECT DISTINCT agent_id AS agentId, session_id AS sessionId FROM waiting_messages WHERE state IN ('waiting', 'sending')`).all() as { agentId: string; sessionId: string }[];
+  }
+
+  filesOfWaitingMessages(): string[] {
+    const rows = this.db.prepare(`SELECT files FROM waiting_messages WHERE state IN ('waiting', 'sending') AND files <> '[]'`).all() as { files: string }[];
+    return rows.flatMap((row) => (JSON.parse(row.files) as WaitingRow["files"]).map((file) => file.id));
+  }
+
+  deleteWaitingMessages(agentId: string, sessionId?: string): void {
+    if (sessionId === undefined) this.db.prepare(`DELETE FROM waiting_messages WHERE agent_id = ?`).run(agentId);
+    else this.db.prepare(`DELETE FROM waiting_messages WHERE agent_id = ? AND session_id = ?`).run(agentId, sessionId);
+  }
+
+  /** Forget the messages from before a moment that went or were taken back. */
+  forgetWaitingMessages(before: number): void {
+    this.db.prepare(`DELETE FROM waiting_messages WHERE state IN ('sent', 'removed') AND created_at < ?`).run(before);
+  }
+
+  /** What was written to the agent in a conversation after an event, as it was sent. */
+  personWordsAfter(agentId: string, sessionId: string, seq: number): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT json_extract(payload, '$.text') AS text FROM events INDEXED BY events_session_type
+          WHERE agent_id = ? AND session_id = ? AND type = 'message.delta' AND seq > ? AND json_extract(payload, '$.role') = 'user'`,
+      )
+      .all(agentId, sessionId, seq) as { text: string }[];
+    return rows.map((row) => row.text);
   }
 
   // ---- threads: the person's requests in each conversation, and the marks of whether it is settled ----
@@ -607,6 +741,18 @@ export class AgentData {
         .prepare(`SELECT agent_id, session_id, reported FROM thread_marks WHERE from_agent IS NOT NULL AND agent_id IN (${agentIds.map(() => "?").join(", ")})`)
         .all(...agentIds) as { agent_id: string; session_id: string; reported: number }[]
     ).map((row) => ({ agentId: row.agent_id, sessionId: row.session_id, reported: row.reported === 1 }));
+  }
+
+  /** The threads that opened when this agent handed work over, oldest first, each with the thread that gave it. */
+  threadsHandedBy(agentId: string): { fromSession: string; agentId: string; sessionId: string }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT m.from_session, m.agent_id, m.session_id FROM thread_marks m JOIN sessions s ON s.agent_id = m.agent_id AND s.id = m.session_id
+           WHERE m.from_agent = ? AND m.from_session IS NOT NULL ORDER BY s.created_at`,
+        )
+        .all(agentId) as { from_session: string; agent_id: string; session_id: string }[]
+    ).map((row) => ({ fromSession: row.from_session, agentId: row.agent_id, sessionId: row.session_id }));
   }
 
   /**

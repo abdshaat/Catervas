@@ -1,15 +1,31 @@
-import type { StoredEvent } from "@catervas/core";
+import type { AttachmentGroup, StoredEvent } from "@catervas/core";
 import type { Attached } from "./attach";
 
 /**
- * Messages written while the agent is busy wait in the dashboard and go to the
- * agent one at a time, each once it has finished with the one before.
+ * A message that this page holds until it can go. One for a busy agent goes to the service at once, which keeps it with
+ * its files until the agent is free. Only one for a thread that still opens, or for an agent that still starts, stays here.
  */
 export interface WaitingMessage {
-  id: number;
+  /** Under this id the service takes the message once, however often the page asks. */
+  id: string;
   text: string;
   /** The documents that go with the message. */
   attachments?: Attached[];
+  /** The service was asked to take it and gave no answer yet, so it possibly has it. */
+  handed?: boolean;
+  /** Why the service did not take it, until the person sends something again. True for one that possibly arrived. */
+  refused?: string | true;
+}
+
+/** A waiting message as the chat shows it, wherever it waits. */
+export interface WaitingCard {
+  id: string;
+  text: string;
+  files: { name: string; bytes: number; group: AttachmentGroup }[];
+  /** Why it did not go. */
+  problem: string | null;
+  /** It is on its way to the agent. */
+  sending: boolean;
 }
 
 /** The number of the last event held, so that what comes after a moment can be told apart. */

@@ -45,4 +45,21 @@ describe("what a workspace's agents spent on model use", () => {
     // Another workspace's month holds none of it.
     expect((await read(other.id)).months).toEqual([{ month: spent.month, usd: 0, agents: [] }]);
   });
+
+  it("counts nothing for a model at an own address, which the makers' prices say nothing about", async () => {
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: "Own model" });
+    const ada = await client.createAgent({ name: "Local", groupId: group.id, approvals: "auto-all" });
+    const session = await client.newSession(ada.id);
+    const read = async () => (await client.call<WorkspaceSpending>("GET", `/api/groups/${group.id}/spending-by-month`)).months[0]!.usd;
+    const address = (host: string) => client.call("PUT", `/api/agents/${ada.id}/files/settings`, { content: JSON.stringify({ env: { FAKE_ANTHROPIC_HOST: host } }) });
+
+    await address("http://127.0.0.1:11434");
+    await client.ask(ada.id, session.id, "spend 0.25");
+    expect(await read()).toBe(0);
+
+    // Back at the maker's address, only what is new since then counts.
+    await address("https://api.anthropic.example/");
+    await client.ask(ada.id, session.id, "spend 0.40");
+    expect(await read()).toBeCloseTo(0.15, 6);
+  });
 });

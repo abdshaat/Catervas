@@ -40,6 +40,7 @@ describe("what a phone may ask", () => {
       "POST /api/agents/:id/sessions/:session/questions/:question",
       "POST /api/agents/:id/sessions/:session/settle",
       "POST /api/agents/:id/sessions/:session/steer",
+      "POST /api/agents/:id/sessions/:session/waiting/:message/take-back",
       "POST /api/agents/:id/start",
       "POST /api/agents/:id/stop",
       "POST /api/jobs/:id/run",
@@ -259,6 +260,12 @@ describe("what a phone is shown", () => {
     expect(askedInput({ input: { plan: "Do it" }, toolKind: "switch_mode" })).toEqual({});
   });
 
+  it("gets the messages that wait for the agent, with the names of their files and no place on this computer", () => {
+    const waiting = { id: "m1", sessionId: "s", text: "And the footer", files: [{ id: "0123456789abcdef01234567", name: "footer.png", bytes: 12, group: "picture" }], at: 5, problem: null, choices: [{ option: "model", value: "x" }] };
+    const view = phoneAgent({ harness: { id: "claude-code" }, pendingPermissions: [], waitingMessages: [waiting] } as never) as { waitingMessages?: unknown };
+    expect(view.waitingMessages).toEqual([{ id: "m1", sessionId: "s", text: "And the footer", files: [{ name: "footer.png", bytes: 12 }], problem: null }]);
+  });
+
   it("hears only the kinds of change its screens use", () => {
     for (const type of ["first-use", "new-device", "spending", "chatgptConnectors", undefined]) expect(phoneLive({ type })).toBeNull();
     expect(phoneLive({ type: "removed", agentId: "ag_1", secret: "x" })).toEqual({ type: "removed", agentId: "ag_1" });
@@ -297,6 +304,7 @@ it("grants a browser the threads, artifacts and jobs of the main computer, and n
     "POST /api/agents/:id/sessions",
     "POST /api/agents/:id/sessions/:session/prompt",
     "POST /api/agents/:id/sessions/:session/steer",
+    "POST /api/agents/:id/sessions/:session/waiting/:message/take-back",
     "POST /api/agents/:id/sessions/:session/cancel",
     "POST /api/agents/:id/sessions/:session/settle",
     "POST /api/agents/:id/sessions/:session/questions/:question",

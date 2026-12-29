@@ -2,7 +2,7 @@ import type { PageChange, VersionInfo } from "@catervas/daemon";
 import { ChevronDown, History } from "lucide-react";
 import { Fragment, useRef, useState } from "react";
 import { anchorBelow, FloatingMenu } from "./Menu";
-import { changedLine, earlierBand, offersSeenVersion, when, who } from "./pageVersions";
+import { changedLine, earlierBand, goneWords, offersSeenVersion, when, who } from "./pageVersions";
 import { store } from "./store";
 import { Button } from "./ui";
 
@@ -106,13 +106,13 @@ export function EarlierVersionBand({
   onRestore,
   onBack,
 }: {
-  version: { number: number; madeBy: string | null; madeAt: number };
+  version: { number: number; madeBy: string | null; madeAt: number; goneBlocks?: string[] };
   onRestore: () => void;
   onBack: () => void;
 }) {
   return (
     <div role="status" className="flex flex-wrap items-center gap-3 border-b border-line bg-active px-4 py-2 text-[13px] text-ink-2 md:px-6">
-      <span className="min-w-0 flex-1 max-sm:basis-full">{earlierBand(version)}</span>
+      <span className="min-w-0 flex-1 max-sm:basis-full">{`${earlierBand(version)} ${goneWords(version.goneBlocks?.length ?? 0)}`.trim()}</span>
       <Button variant="primary" dense onClick={onRestore}>
         Restore this version
       </Button>

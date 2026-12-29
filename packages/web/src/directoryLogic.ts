@@ -89,7 +89,10 @@ export interface DirectoryItem {
   key: string;
   name: string;
   title: string;
+  /** What it does, in words for the person. */
   description: string;
+  /** For a ready-made skill, its author's words to the agent, which a search finds too. */
+  toAgent?: string;
   category: DirectoryCategoryId;
   license?: string | null;
   source?: string;
@@ -117,7 +120,8 @@ export function directoryItems({
       key: `skill:${entry.name}`,
       name: entry.name,
       title: entry.title,
-      description: entry.description,
+      description: entry.about,
+      toAgent: entry.description,
       category: directoryCategory({ name: entry.name, heading: entry.category }),
       license: entry.license,
       source: entry.source,
@@ -244,13 +248,13 @@ export function pick(items: DirectoryItem[], keys: readonly string[]): Directory
   return keys.map((key) => byKey.get(key)).filter((item): item is DirectoryItem => item !== undefined);
 }
 
-/** The items whose title, name, description or category hold every word typed, best matches first. */
+/** The items whose title, name, description, words to the agent or category hold every word typed, best matches first. */
 export function searchDirectory(items: DirectoryItem[], typed: string): DirectoryItem[] {
   const words = typed.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const titleOf = (id: DirectoryCategoryId) => DIRECTORY_CATEGORIES.find((each) => each.id === id)?.title ?? "";
   const found = items.filter((item) => {
-    const text = `${item.title} ${item.name} ${item.description} ${titleOf(item.category)}`.toLowerCase();
+    const text = `${item.title} ${item.name} ${item.description} ${item.toAgent ?? ""} ${titleOf(item.category)}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
   // A title that starts with what was typed comes first, then one that holds it, then the rest.

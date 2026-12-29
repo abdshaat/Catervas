@@ -73,6 +73,8 @@ Some requests change the code of a project, such as a new feature or a bug fix. 
 
 Each thread has its own branch on GitHub, named `catervas/` and then the thread's id. Every two minutes, Catervas asks GitHub about the thread's pull requests. It finds a new pull request by itself and links it to the request, also when the agent made it with the `gh` command. Catervas waits for all open pull requests to merge. It then settles the request and includes the links in the result.
 
+If several requests that change code are open at the same time, Catervas does not guess which one a new pull request belongs to. It shows the pull request under **More pull requests of this thread**, and the agent links it to the correct request. There is one exception. If only the newest of these requests has no pull request yet, Catervas links the new one to it.
+
 An agent can open more pull requests after the merge of the first one settled the request. It can also open a pull request without a recorded request. The panel beside the chat lists such pull requests under **More pull requests of this thread**, or **Pull requests of this thread**. The thread then waits on **Waiting on you**, in **Waiting for merge**, until each of them is merged or closed. A new message of yours does not change this.
 
 If someone closes the pull request without a merge, the request is open again. The thread then shows **Needs you**, because only you can say what happens next. For example, you can ask the agent for a new pull request, or close the request.
@@ -164,6 +166,8 @@ An agent can give part of the work to a helper agent, called a subagent. A subag
 ## Work that one agent gives another
 
 A workspace can hold several agents, each set up for its own kind of work. An agent can give a piece of work to another agent of the workspace. Catervas then opens a new thread in that agent, named "From" and the first agent's name, with the work as its request. When the new thread is settled, Catervas gives its result back to the first thread, and the first agent goes on.
+
+The two threads name each other. In the first thread, a line says which agent got the work, how it stands and what came of it. Click the line to open the other thread. The first message of the new thread stands under "Work from" and the first agent's name, with a button that opens the thread that it came from.
 
 Both threads show on Waiting on you while they are not settled, so you see the whole chain. A thread that came from another agent cannot pass the work on again, and at most five such threads can be open in a workspace at the same time.
 

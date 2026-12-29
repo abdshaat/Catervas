@@ -239,6 +239,8 @@ export interface JobRunView {
   asks?: string;
   /** The conversations it opened, one for each pass, oldest first. */
   sessionIds: string[];
+  /** The files that its agent changed, by their full paths, as the agent's program told of them. Left out when there are none. */
+  files?: string[];
   /** What its steps reported. Left empty in what open dashboards are told at each change; see `JobRunner.news`. */
   reports: JobStepReport[];
 }
@@ -278,6 +280,21 @@ interface Going {
   asksSince: number | null;
   /** The last error line in the run's conversation during the reply now open, if any. */
   lastError: string | null;
+  /** The files that each step of work still going is about to change, by the id of that step. */
+  changing: Map<string, string[]>;
+}
+
+/** The most files that a run names. A run that changes more is one of code, whose pull request shows them. */
+const MOST_FILES = 50;
+
+/** The files that a step of the agent's work changes, from what its program says about it ("diff" of the Agent Client Protocol). */
+function changedFiles(output: unknown): string[] {
+  const { content } = (output ?? {}) as { content?: unknown };
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((block) => {
+    const { type, path } = (block ?? {}) as { type?: unknown; path?: unknown };
+    return type === "diff" && typeof path === "string" ? [path] : [];
+  });
 }
 
 /**
@@ -318,6 +335,11 @@ function stoppedByPerson(agent: AgentRecord): boolean {
 /** Whether a refusal that `modelRefusal` found is a usage limit, which ends by itself, and not a wrong key. */
 function isUsageLimit(message: string): boolean {
   return !/API Error:\s*(?!429)\d{3}\b/.test(message) && isLimitRefusal(message);
+}
+
+/** Whether an error line says that a usage limit ended the reply, so that the next message would end the same way. */
+export function saysUsageLimit(message: string): boolean {
+  return modelRefusal(message) !== null && isUsageLimit(message);
 }
 
 /** A moment in words on this computer's clock, such as "3:25 PM", with the day when it is not today. */
@@ -1003,6 +1025,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
       step: step ? { id: step.id, label: stepLabel(step) } : null,
       ...(asks !== null && { asks }),
       sessionIds: chats,
+      ...(chats.length > 0 && run.progress.files && { files: run.progress.files }),
       // What the agent said in a deleted conversation goes with it. What code printed was never said in one.
       reports:
         chats.length > 0 || run.progress.sessionIds.length === 0
@@ -1127,6 +1150,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   /** Every event of every agent passes through here. */
   onEvent(agentId: string, stored: StoredEvent): void {
     const { event, sessionId } = stored;
+    if (event.type === "tool.update") return this.noteFiles(agentId, sessionId, event);
     if (event.type !== "turn.end" && event.type !== "turn.start" && event.type !== "permission.request" && event.type !== "permission.resolved" && event.type !== "error") return;
     const run = this.current(agentId);
     if (event.type === "permission.resolved" || (event.type === "permission.request" && event.auto !== true)) {
@@ -1174,6 +1198,22 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     }
     const allow = this.answerToFinishStep(agentId, sessionId, event);
     if (allow) void this.host.resolvePermission(agentId, event.id, allow.id).catch(() => undefined);
+  }
+
+  /** Keep the names of the files that a step of the agent's work changed in a run. Its program names them before it is done. */
+  private noteFiles(agentId: string, sessionId: string | null, event: Extract<StoredEvent["event"], { type: "tool.update" }>): void {
+    const run = this.current(agentId);
+    if (!run || sessionId === null || sessionId !== run.progress.sessionId) return;
+    const { changing } = this.memory(run);
+    const named = changedFiles(event.output);
+    if (named.length > 0) changing.set(event.id, named);
+    if (event.status === "running") return;
+    const had = run.progress.files ?? [];
+    const files = [...new Set([...had, ...(event.status === "ok" ? (changing.get(event.id) ?? []) : [])])].slice(0, MOST_FILES);
+    changing.delete(event.id);
+    if (files.length === had.length) return;
+    run.progress.files = files;
+    this.store.saveRun(run);
   }
 
   /**
@@ -1243,7 +1283,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
   private memory(run: JobRunRecord): Going {
     let memory = this.going.get(run.id);
     if (!memory) {
-      memory = { turnOpen: false, turn: 0, pending: null, turnStartedAt: this.now(), asksSince: null, lastError: null };
+      memory = { turnOpen: false, turn: 0, pending: null, turnStartedAt: this.now(), asksSince: null, lastError: null, changing: new Map() };
       this.going.set(run.id, memory);
     }
     return memory;
@@ -1474,7 +1514,10 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
     return lines.join("\n");
   }
 
-  /** What opens the conversation of a pass: what this is, and what earlier passes did. */
+  /**
+   * What opens the conversation of a pass: what this is, and what earlier passes did. The chat reads the first words of
+   * this message, of a step's message and of a reminder back for the person (run-message.ts in core).
+   */
   private preamble(run: JobRunRecord): string {
     if (run.progress.loop) return this.loopPreamble(run);
     const why =
@@ -1488,7 +1531,7 @@ export class JobRunner extends EventEmitter<{ jobs: [statuses: JobStatus[]] }> {
                 ? "because someone commented on a pull request"
                 : "on its schedule";
     const lines = [
-      `This conversation is a run of the job "${run.name}", which Catervas started ${why}. Catervas sends you the job's steps one at a time. Nobody may be reading along, so do not stop to ask a question: do each step as far as you can and report it with the finish_step tool. Do only what the step says, and nothing that a later step may be waiting for a person to approve.`,
+      `This conversation is a run of the job "${run.name}", which Catervas started ${why}. Catervas sends you the job's steps one at a time. Nobody may be reading along, so do not stop to ask a question: do each step as far as you can and report it with the finish_step tool. Do only what the step says, and nothing that a later step may be waiting for a person to approve. Remove the files that you made only for your own work, and name in your summary each file that you leave for the person.`,
     ];
     const commented = run.progress.pullRequestComment;
     if (commented) {

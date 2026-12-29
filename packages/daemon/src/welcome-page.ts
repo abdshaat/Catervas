@@ -7,6 +7,10 @@
 export const WELCOME_PAGE_NAME = "Welcome";
 export const WELCOME_PAGE_EMOJI = "👋";
 
+/** The page's first passage. It holds the workspace's name, so it follows a new name (`Manager.updateGroup`). */
+export const welcomeOpening = (workspaceName: string): string =>
+  `This is **${workspaceName}**, a workspace of its own. Everything you and its agent make here stays here: other workspaces never see it.`;
+
 /**
  * The page's text. It names the workspace's agent when the agent was made with the workspace. The dashboard's first
  * screen makes the agent a moment after the workspace, with the program the person picked, so there it is not named.
@@ -16,7 +20,7 @@ export function welcomePageMarkdown(workspaceName: string, agentName: string | n
     agentName === null
       ? "This workspace's agent is listed in the sidebar. It is an AI assistant that works for you, with its own name, its own files and its own accounts, and it works only inside this workspace. If there is none yet, add one from the workspace's Home."
       : `**${agentName}** is this workspace's agent. It is an AI assistant that works for you, with its own name, its own files and its own accounts, and it works only inside this workspace.`;
-  return `This is **${workspaceName}**, a workspace of its own. Everything you and its agent make here stays here: other workspaces never see it.
+  return `${welcomeOpening(workspaceName)}
 
 ## Who works here
 
@@ -52,6 +56,9 @@ You can change or delete this page whenever you like.
 export const ABOUT_PAGE_NAME = "About this workspace";
 export const ABOUT_PAGE_EMOJI = "📌";
 
+/** The heading of its text, which follows a new name of the workspace too. */
+export const aboutHeading = (workspaceName: string): string => `# About ${workspaceName}`;
+
 /**
  * Its text: a first line that makes it a knowledge page, and a few headings for the person to fill in. An agent is told
  * of it at the start of each conversation and reads it when a task fits.
@@ -59,7 +66,7 @@ export const ABOUT_PAGE_EMOJI = "📌";
 export function aboutPageMarkdown(workspaceName: string): string {
   return `Use when: starting any work in this workspace, to learn what it is for and how its people like things done.
 
-# About ${workspaceName}
+${aboutHeading(workspaceName)}
 
 *Write here what every agent in this workspace should know. Keep the first line: it tells the agents when to read this page.*
 

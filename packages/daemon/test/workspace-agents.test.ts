@@ -137,6 +137,23 @@ describe("the goal", () => {
     const opened = sessions.find((each) => each.id === notice.sessionId)!;
     expect(opened.title).toBe("Goal · Write the plan.");
     expect(opened.fromCatervas).toBe(true);
+    // The dashboard opens that thread from the goal, until the person deletes it.
+    expect(done.sessionId).toBe(notice.sessionId);
+    await client.call("DELETE", `/api/agents/${agent.id}/sessions/${notice.sessionId}`);
+    expect((await goal(group.id)).sessionId).toBeNull();
+  });
+
+  it("names no thread before it is handed over, and names the new one after it is handed over again", async () => {
+    const group = await newGroup();
+    const agent = await client.createAgent({ name: `Again${counter}`, groupId: group.id, approvals: "auto-all" });
+    await client.call("PATCH", `/api/groups/${group.id}`, { goal: "Paint the fence." });
+    expect((await goal(group.id)).sessionId).toBeNull();
+    await client.call("POST", `/api/groups/${group.id}/goal/start`);
+    const first = await waitForGoal(group.id, (view) => view.sessionId !== null);
+    expect(first.sessionId).toBe((await waitForNotice(agent.id, "Paint the fence.")).sessionId);
+    await client.call("POST", `/api/groups/${group.id}/goal/start`);
+    const second = await waitForGoal(group.id, (view) => view.sessionId !== null && view.sessionId !== first.sessionId);
+    expect(second.state).toBe("working");
   });
 
   it("starts a stopped agent to hand it the goal", async () => {

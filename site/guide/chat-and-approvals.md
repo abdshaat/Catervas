@@ -34,7 +34,13 @@ Until Catervas sends a waiting message, you can change it or remove it:
 - To change the message, press the pencil beside it. The message returns to the box, where you can change it.
 - To remove the message, press the cross beside it.
 
-The open dashboard page keeps the waiting messages. If you close or reload the page before Catervas sends them, the waiting messages are gone. The Stop button ends the current reply, and then Catervas sends the first waiting message at once. If the agent stops and starts again while messages wait, Catervas sends them when the agent is back. If the agent cannot continue their conversation after the restart, the first message starts a new conversation. The other messages follow it there, in the same order.
+Catervas keeps the waiting messages with their files. You can reload or close the page, or open Catervas in another tab or on your phone. The messages still go, each one time, and every open page shows them. If Catervas stops, it sends them after its next start. If the thread is deleted, its waiting messages are deleted, too.
+
+If a question or an approval waits for you, the line above the message says that. The agent reads the message only after your answer. If the agent must do something else instead, press **No, and say why** on the approval. Those words reach the agent before a waiting message.
+
+If a message cannot go, the reason shows under it. For example, the agent possibly reached its usage limit. The message then waits. Press **Send now** to try again, or take the message back with the pencil. If Catervas does not know whether the agent got a message, it does not send the message again by itself. It asks you to look at the thread first.
+
+The Stop button ends the current reply, and then Catervas sends the first waiting message at once. If the agent stops and starts again while messages wait, Catervas sends them when the agent is back. If the agent cannot continue their conversation after the restart, the first message starts a new conversation. The other messages follow it there, in the same order.
 
 ### Sending a message into the agent's work
 
@@ -47,7 +53,7 @@ To send a message into the agent's work:
 1. Write the message in the box while the agent works.
 2. Press **Send now**, or press Ctrl+Enter (Cmd+Enter on a Mac).
 
-A message that already waits above the box has a **Send now** arrow beside it, too. The chat shows the message at the place where the agent received it, with the words "Sent during the work" under it. A message with attached files always waits for the end of the reply. If the agent finishes before your message reaches it, Catervas sends the message as an ordinary message.
+A message that already waits above the box has a **Send now** arrow beside it, too. The chat shows the message at the place where the agent received it, with the words "Sent during the work" under it. Its files go with it. A command, such as `/compact`, always waits for the end of the reply. If the agent finishes before your message reaches it, Catervas sends the message as an ordinary message.
 
 A message that you write in Discord or Slack while the agent works goes into the work in the same way, when the agent program can read it. Otherwise, the message waits for the end of the reply.
 
@@ -71,10 +77,14 @@ Catervas accepts these kinds:
 | Tables | `.xlsx`, the older Excel kind `.xls`, and `.csv` and `.tsv` |
 | Slides | `.pptx`, and the older PowerPoint kind `.ppt` |
 | Text | `.txt`, `.md` and `.json` |
+| Code | `.js`, `.ts`, `.tsx`, `.py`, `.html`, `.css`, `.sql`, `.sh`, `.yml`, `.toml`, `.xml`, `.log`, `.diff` and the endings of other common languages |
+| Archives | `.zip` |
 | Pictures | `.png`, `.jpg`, `.jpeg`, `.webp` and `.gif` |
 | Videos | `.mp4`, `.m4v`, `.mov`, `.webm`, `.mkv`, `.avi`, `.wmv`, `.mpg`, `.mpeg` and `.3gp` |
 
 A video can be up to 500 MB. Any other file can be up to 20 MB. One message can carry at most 10 files. Catervas refuses any other kind and any larger file, with a short sentence that says why. Catervas also refuses Office files that carry macros, which are small programs inside a file (`.docm`, `.xlsm` and `.pptm`). For such a file, first save it without macros, as `.docx`, `.xlsx` or `.pptx`. Then attach the new file.
+
+Catervas does not open a `.zip` file. It saves the file for the agent, and the agent opens it when the work needs it.
 
 Catervas does not judge a file by its name only. It reads the first bytes of each file to check that the file really is the kind that its name shows. As a result, Catervas refuses a program renamed to `.pdf`.
 
@@ -98,7 +108,7 @@ Catervas keeps a copy of the file as it was at the moment that the agent gave it
 
 The card stays in the conversation, so it is still there when you open the conversation again. Anyone who can open the workspace can download the file. The button always saves the file to your computer, where you open it in your own program. Apart from pictures, Catervas never opens a file in the browser.
 
-The agent can give the same kinds of file that you can attach. Each file that it gives can be up to 20 MB, videos too. Catervas asks you nothing when an agent gives a file, because the file only moves from the agent to you inside Catervas. An agent that is in no workspace cannot give files this way. Instead, it tells you in its reply where the file is in its project folder. An agent that started before your copy of Catervas had this feature needs a restart before it can give files.
+The agent can give the same kinds of file that you can attach, except code and `.zip` files. Each file that it gives can be up to 20 MB, videos too. Catervas asks you nothing when an agent gives a file, because the file only moves from the agent to you inside Catervas. An agent that is in no workspace cannot give files this way. Instead, it tells you in its reply where the file is in its project folder. An agent that started before your copy of Catervas had this feature needs a restart before it can give files.
 
 ### Opening what the agent made or changed
 
@@ -302,7 +312,7 @@ If you change the model or the effort while the agent writes a reply, the change
 
 Catervas sends every other command to the program as you typed it. The answer shows in the chat. If a command does its work without an answer, the chat shows "Done."
 
-Each program has its own commands, so the list is different for each agent. The list also holds the skills and plugins that the agent has. It is empty until the agent opened its first conversation. Codex writes its skills with a `$` in front of the name, such as `$imagegen`. You can also type `$` to see only these.
+The list shows the commands of Catervas first, then the commands of the program, the skills and the connectors. Each program has its own commands, so the list is different for each agent. The list also holds the skills and plugins that the agent has. It is empty until the agent opened its first conversation. Codex writes its skills with a `$` in front of the name, such as `$imagegen`. You can also type `$` to see only these.
 
 - **A name that is no command.** Catervas does not send it. The text stays in the box, and a button lets you send it as a message.
 - **A message that starts with a folder**, such as `/home/notes.md is wrong`. Catervas sends it as a message.
@@ -327,7 +337,9 @@ When an agent waits for a result, its conversation shows the turning circle in t
 
 When a conversation has content, a panel on the right of the chat shows the progress of the work. To fold a part at the top of the panel, click its name. The checkpoints card stays at the bottom of the panel, where you can always see it.
 
-- **Requests**, at the top, lists the requests of the conversation, each with its mark, and a **Close** button beside each open request. While the thread is not settled, a line under the list says why: **Needs you**, **Idle**, **Waiting for merge** or **Working**, with a sentence when there is one. The panel opens for a conversation as soon as it has a request. [Threads](/guide/threads#requests) explains the marks.
+- **Requests**, at the top, lists the requests of the conversation, each with its mark, and a **Close** button beside each open request. While the thread is not settled, a line under the list says why: **Needs you**, **Idle**, **Waiting for merge** or **Working**, with a sentence when there is one. The panel opens for a conversation as soon as it has a request. [Threads](/guide/threads#requests) explains the marks. If you wrote your last message as a list and the agent recorded fewer requests than your list has points, the points stay below the requests. Then you can compare them with the reply.
+- **Steps of the code work** shows for a thread that changes code. It says which of these steps Catervas saw: a recorded request, a branch of its own, a run of the tests, a pull request and the merge. A run of the tests does not mean that every test passed. Only a run that did not succeed has the mark for a failure. Catervas never takes these steps from the words of the agent.
+- **Work for other agents** lists the work that this thread gave to other agents of the workspace, with its state and its result. Click a row to open the other agent's thread.
 - **Subagents** lists each helper agent that the agent started in this conversation, when it started one. The list has two groups. **Working** comes first and holds the helpers that work now, in the order they started. **Finished** comes next and holds the helpers that are done, failed or stopped, the newest first. While a helper still works, **Finished** is folded: press it to open it. When the last helper ends, **Finished** opens by itself. Each row shows the helper's letter, its task and its state (Working, Done, Failed or Stopped). While a helper works, the row shows what it does now. When it ends, the row shows its number of steps and how long it took. The row also shows the helper's model. Click a row to open the helper's work beside the chat (see [Subagents](#subagents) below).
 - **To do** shows the agent's own to-do list, when it keeps one. A tick shows beside each item that is done.
 - **Outputs** lists everything that the conversation made or changed, newest first. These items are pages of the workspace, files that the agent gave you, and Notion pages. The newest item is a larger card. Click any item to open it, or to download a file.
@@ -342,9 +354,25 @@ Outputs and Used cover the whole conversation, also the earlier parts that you d
 
 To make the panel wider or narrower, drag its left edge. You can also press Tab until the edge is chosen, then use the left and right arrow keys. To go back to the first width, double-click the edge. Your browser remembers the width. The panel cannot grow so wide that the chat beside it becomes narrower than 420 pixels.
 
+### When a reply does not agree with its steps
+
+An agent can write that work is done when it is not. Catervas knows which steps the agent took. When the reply claims more than its steps show, an amber line stands below the reply. For example:
+
+- The agent used no tool in the reply, but it says that it made a file, or it answers a command that you asked it to run.
+- The agent only read files, but it says that it changed one.
+- The agent says that something is in **Artifacts**, but the reply made or changed no artifact.
+- The agent says that another agent of the workspace checked the work, but that agent got no work from the thread.
+- A subagent did not finish its work.
+
+Catervas reads the words of the reply for this, so it does not find each false claim. A line can also stand below a reply that is correct. The line itself says only what Catervas knows of the steps.
+
+### Use an answer in another thread
+
+When the workspace has another agent that you can talk to, the button **Use in another thread** stands below the last reply. It lists the open threads of the other agents, and a new thread with each of them. Choose one, and Catervas opens it with the answer in the message box. Nothing goes to the agent before you press Send.
+
 ### Subagents
 
-Some agent programs can give part of a task to a helper agent, called a subagent. For example, Claude Code can send a subagent to search the code while it writes a plan. Each subagent gets a letter (A, B, C and so on), so that you can tell them apart. Catervas shows each subagent in these places:
+Some agent programs can give part of a task to a helper agent, called a subagent. For example, Claude Code can send a subagent to search the code while it writes a plan. Each subagent gets a letter (A, B, C and so on), so that you can tell them apart. A subagent is not one of the other agents of your workspace, and it does not have their instructions. Catervas shows each subagent in these places:
 
 - In the panel beside the chat, in the part **Subagents**. This part is where you follow the subagents' work. When a subagent starts, the panel opens by itself on a wide screen. In a narrower window, the **Progress** button above the chat shows how many subagents work.
 - In the chat, where the agent started it, as one line with the subagent's letter, its task and its state.
@@ -372,7 +400,7 @@ When an agent wants to do something that needs permission, it stops and asks. Th
 - on the **Home** page
 - under **Waiting on you** in the sidebar on the left
 
-**Waiting on you** has the answer buttons, so you do not need to open each agent to answer. The question shows all of the step, and a long one scrolls. The lines of a file that change show in the conversation. For the tool of a service, the question also shows what goes to the service, such as the address and the text of an email. While an approval waits, its thread is in the group **Needs you**. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
+**Waiting on you** has the answer buttons, so you do not need to open each agent to answer. The question shows all of the step, and a long one scrolls. The lines of a file that change show in the conversation. For the tool of a service, the question also shows what goes to the service, such as the address and the text of an email. For a command, the question shows the reason that the agent wrote for it, when there is one. That reason is a claim of the agent, so read the command too. While an approval waits, its thread is in the group **Needs you**. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
 
 When an agent asks to change a file, the request in the chat shows the file and [the lines that change](#reading-what-the-agent-changed-in-a-file). Read them before you press **Yes**. When the file exists already and the agent writes all of it again, Catervas compares the new text with the file, so you see only what is different. Catervas does not read a file outside the project folder of the agent. For such a file, the request says that you do not see what the file holds now.
 
@@ -582,13 +610,13 @@ New Astra threads use **Persistent** effort when Codex offers it. You can change
 
 **Default (automatic)** lets the program choose a model. For Codex, this choice restores the model that Codex supplied when the thread opened or resumed. For a named model, Catervas asks the program to confirm your choice before each message.
 
-Under the reply, **Answered by** shows the name of the model if the program supplies one. If not, the line says **The agent program did not say which model answered**. If the reply names a different model, Catervas pauses the next message. The previous reply can still count towards your usage.
+Under the reply, **Answered by** shows the name of the model if the program supplies one. If not, the line says **The agent program did not say which model answered**. If the reply names a different model, a card above the message box says so, and your next message waits until you choose. The previous reply can still count towards your usage.
 
-Choose **Retry** to keep your choice or **Use** to accept the reported model for this thread. You can also select another model from the menu. A choice releases queued messages. **Cancel** removes queued messages and leaves the thread paused. Your draft stays in the message box.
+The card has a **Use** button for the model that you chose, and one for the reported model when the program offers it. **Let the program choose** gives the choice to the program. You can also select another model from the menu. If a message waits, it goes after your choice. **Take the message back** puts it in the message box again.
 
 Each thread keeps its own mode, model and effort. For example, one thread can use Opus while a research thread uses Sonnet. A change under the message box applies only to that thread. A new model or effort applies from the next message, and a new mode applies at once. The agent does not restart.
 
-If the agent still writes a reply, the menu marks a new model or effort **(next message)**. Keep the tab open until the reply ends. Catervas applies your last choice before it sends the next message in the queue.
+If the agent still writes a reply, the menu marks a new model or effort **(next message)**. You can close the tab. Catervas applies your last choice before it sends the next message in the queue.
 
 If the model provider still refuses the chosen model, the agent's answer says so in a plain sentence. Then do one of these steps:
 

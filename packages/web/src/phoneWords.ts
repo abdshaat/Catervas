@@ -51,6 +51,19 @@ export function agentState(agent: PhoneAgent): { words: string; tone: Tone } {
   return agent.activity === "busy" ? { words: "Working", tone: "working" } : { words: "Ready", tone: "ready" };
 }
 
+/** What a message waits for that was written in a thread while nothing could take it. */
+export function waitsFor(agent: Pick<PhoneAgent, "name" | "state"> & { pendingPermissions: readonly { sessionId: string | null }[]; chatQuestions?: readonly { sessionId: string }[] }, sessionId: string): string {
+  if (agent.state !== "running") return `Waiting for ${agent.name} to start`;
+  const asks = [...agent.pendingPermissions, ...(agent.chatQuestions ?? [])].some((each) => each.sessionId === sessionId);
+  return asks ? `${agent.name} waits for your answer above. This goes after it` : `Waiting for ${agent.name} to finish`;
+}
+
+/** What the person hears after they took a message back whose files stay on the computer, or null when it had none. */
+export function filesLeftWords(files: readonly { name: string }[]): string | null {
+  if (files.length === 0) return null;
+  return `Your message is in the box again, without ${files.map((file) => file.name).join(", ")}. Attach ${files.length === 1 ? "it" : "them"} again.`;
+}
+
 export function threadState(state: ThreadState): { words: string; tone: Tone } {
   if (state.settled) return { words: "Settled", tone: "quiet" };
   switch (state.reason) {
@@ -281,4 +294,9 @@ export function waitingWords(agent: Pick<PhoneAgent, "name" | "state" | "activit
   if (agent.state !== "running" || !agent.restartWaiting) return null;
   if (!agent.restartWaiting.itself) return `Changes are waiting. They take effect when ${agent.name} restarts.`;
   return `A new connection waits. ${agent.name} restarts by itself when ${agent.activity === "awaiting-approval" ? "you have answered it and " : ""}its work has ended.`;
+}
+
+/** The line for a message that the person did not write. Work of another agent shows what it is, because the thread is about it. */
+export function sentLine(from: { from: string | null; label: string; body: string } | undefined): string {
+  return from?.from ? `${from.label}: ${from.body}` : "Catervas sent a message.";
 }

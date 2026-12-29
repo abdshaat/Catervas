@@ -18,7 +18,7 @@ Above **Make the workspace**, **Its agent** shows the agent program of the works
 
 **Open the workspace** takes you to the workspace's Home. You can also connect GitHub later, from the GitHub button at the right end of the bar at the top. Each later product or client gets a new workspace, from the switcher at the top of the sidebar.
 
-The kind you chose gives you a short checklist on your workspace's Home, under the message box, called **First steps**. The checklist takes you to a first finished piece of work and shows you the main places. Every checklist starts with three steps: make the workspace, add an agent to it and sign the agent in. Then the checklist shows you **Waiting on you**, a place in the sidebar on the left. In this place, agents ask for your yes before they act.
+The kind you chose gives you a short checklist on your workspace's Home, under the message box, called **First steps**. The checklist takes you to a first finished piece of work and shows you the main places. Every checklist starts with three steps: make the workspace, add an agent to it and sign the agent in. Then the checklist shows you **Waiting on you**, a place in the sidebar on the left. In this place, agents ask for your yes before they act. An answer that you give an agent in its chat finishes this step too.
 
 For **Something else**, the checklist also shows **Connect GitHub and choose a repository**. Work on code starts from that repository. If your work has no code, press **Skip this step**.
 
@@ -105,7 +105,7 @@ An agent can make other agents for you, each for one job, such as a sales resear
 4. Restart the agent.
 5. Tell the agent which job the new agent must do.
 
-The agent can choose the program (Claude Code, Codex or Gemini), the role, an ecosystem, skills, connectors, a loop, the model and the effort. It can also take kinds of tools away, because an agent with fewer tools reads less text in each request.
+The agent can choose the program (Claude Code, Codex or Gemini), the role, a ready-made set, skills, connectors, a loop, the model and the effort. It can also take kinds of tools away, because an agent with fewer tools reads less text in each request.
 
 Catervas then asks you, and the question shows the full role and each connector with its address or command. Nothing is made before you press **Yes**. An agent with **Allow everything** does not ask, except when the new agent also gets **Allow everything**.
 

@@ -572,3 +572,17 @@ export function wakeToSave(
 export function pullRequestCommentWords(wake: { repository?: string | null }): string {
   return `When someone comments on a pull request${wake.repository ? ` in ${wake.repository}` : ""}`;
 }
+
+/** What the bar under a job says while something is not saved, so that nobody takes a new job for one that exists. */
+export function saveWords(isNew: boolean): string {
+  return isNew ? "This job does not exist yet. Press Make the job to save it." : "You changed this job. Your changes count after you press Save changes.";
+}
+
+/**
+ * That the person's own comments start no job for pull request comments, when the workspace works with their account on
+ * GitHub. `login` is that account, or null when it is not known here.
+ */
+export function ownCommentWords(login: string | null): string {
+  if (login === null) return "A comment from the GitHub account of this workspace does not start this job.";
+  return `A comment that you write on GitHub as ${login} does not start this job. This workspace works as ${login}, so Catervas cannot tell your comments from those of the agent.`;
+}

@@ -9,6 +9,7 @@ describe("the name of a new workspace's agent", () => {
 
   it("leaves out the punctuation only a workspace's name may hold", () => {
     expect(workspaceAgentName("R&D")).toBe("RD-agent");
+    expect(workspaceAgentName("Bark & Co website")).toBe("Bark and Co website-agent");
     expect(workspaceAgentName("Sales (EU)")).toBe("Sales EU-agent");
     expect(workspaceAgentName("O'Brien, Ltd")).toBe("OBrien Ltd-agent");
     expect(workspaceAgentName("(Clients)")).toBe("Clients-agent");

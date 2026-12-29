@@ -122,7 +122,7 @@ The **General** part of the workspace's **Settings** also holds the Model center
 
 Open **Settings** in the sidebar, then **General**. You can also choose **Settings** in the workspace's **⋯** menu, at the right end of the bar at the top.
 
-- **Name**: type the new name and press **Save**. The sidebar, the switcher and the workspace's agent use the new name from then on. **Rename** in the workspace's **⋯** menu does the same.
+- **Name**: type the new name and press **Save**. The sidebar, the switcher and the workspace's agent use the new name from then on. The first lines that Catervas wrote on the pages **Welcome** and **About this workspace** take the new name too, unless you changed them. **Rename** in the workspace's **⋯** menu does the same.
 - **Colour**: Catervas gives every workspace one of eight colours when it makes the workspace: Teal, Violet, Moss, Plum, Indigo, Ochre, Slate or Clay, in that order. So two workspaces only share a colour when you have more than eight. The colours show as small squares. Point at a square to see its name, and press it to change the colour.
 
   The colour fills the workspace's tile, with its first letter in white. It also colours the tuft on the head of its agents' Cato. So you can tell at a glance which project a thread or a question belongs to. The workspace's name always shows beside its colour, so you can tell workspaces apart without the colours.
@@ -131,9 +131,9 @@ Open **Settings** in the sidebar, then **General**. You can also choose **Settin
 
 ## What the workspace's agents spent this month
 
-On the workspace's **Home**, the bar at the top shows what its agents spent on model use this month, such as "$4.12 model use this month". Press the amount to see each agent's part, and the months before. A freelancer can put this sum on the client's invoice.
+On the workspace's **Home**, the bar at the top shows what its agents spent on model use this month, such as "$4.12 model use this month (estimate)". Nothing shows there before the first model use. Press the amount to see each agent's part, and the months before. A freelancer can put this sum on the client's invoice.
 
-The amount comes from the agent programs themselves. Claude Code reports what each conversation cost, with the model maker's prices, and Catervas adds up each reply's part. Codex does not report a cost, so a Codex agent adds nothing. Catervas only shows the amount and never charges it, because you pay the model's maker directly. If you use a subscription, such as a ChatGPT or Claude plan, you pay the subscription instead, and the amount shows what the same use would cost. A program that does not report its cost adds nothing. Catervas counts from the day that you install this version, by the month on your computer's clock.
+The amount comes from the agent programs themselves. Claude Code reports what each conversation cost, with the model maker's prices, and Catervas adds up each reply's part. Codex does not report a cost, so a Codex agent adds nothing. The amount is an estimate. Catervas only shows it and never charges it, because you pay the model's maker directly. If you use a subscription, such as a ChatGPT or Claude plan, you pay the subscription instead, and the amount shows what the same use would cost. A program that does not report its cost adds nothing. An agent whose own settings name another address for its model, such as a model on your computer, adds nothing either. Catervas counts from the day that you install this version, by the month on your computer's clock.
 
 ## Putting workspaces in order
 
@@ -224,7 +224,9 @@ The **Home** page gives the same kind of overview for everything at once. Anythi
 
 A **goal** is a larger piece of work that you want the workspace's agent to reach. An example is "a sign-up page on our website that sends each new customer a welcome email". To write the goal, open **Settings** in the sidebar, then **Goal**. Say what must exist when the work is done. Also say where the agent must put it, such as a repository on GitHub.
 
-The written goal does not start any work by itself, because work uses the model account behind the agent. The work starts when you hand the goal to the workspace's agent. To do this, press **Save and hand to** or **Hand it to**. The agent's name follows the words on each button. The agent then works on the goal in a conversation of its own, called **Goal ·** followed by the goal's first line. As a result, each goal starts without the history of the one before.
+The written goal does not start any work by itself, because work uses the model account behind the agent. The work starts when you hand the goal to the workspace's agent. To do this, press **Save and hand to** or **Hand it to**. The agent's name follows the words on each button. The agent then works on the goal in a conversation of its own, called **Goal ·** followed by the goal's first line. As a result, each goal starts without the history of the one before. **Open the thread** opens that conversation.
+
+Once you set a goal, the workspace's **Home** shows it in one line under the message box, with how it stands. Press the line to open **Goal**.
 
 While it works, the agent reports how the goal stands. You read its report in **Goal**, in the workspace's Settings:
 
@@ -233,6 +235,8 @@ While it works, the agent reports how the goal stands. You read its report in **
 | Working | The agent works on the goal, and its last report says how far it is |
 | Done | The goal is reached. The report says what the agent made, where it is and how to try it |
 | Blocked | The agent cannot go on without you, and the report says what it needs |
+
+The agent can also end its work without a report that the goal is reached. **Goal** then says **Not worked on now**. Read the agent's answer in the thread, or press **Hand it to** again. While the agent asks you something in that thread, **Goal** says **Needs you**.
 
 To change the goal, press the pencil button beside it. If you change the goal's text, the goal goes back to not started. Then hand it to the agent again when you are ready. When a workspace holds more than one agent that you talk to, the goal goes to the oldest of them.
 
@@ -273,7 +277,7 @@ Under the strip, the jobs stand in four groups:
 
 Each row shows the job's name, when it wakes up and the agent that runs it. Small bars show its last 10 runs, oldest first, in the same colours as the strip. A short grey bar is a wake-up that did not run, for example because the computer was off. At the right of the row are the next wake-up, the switch and a **⋯** menu with **Open the job** and **Run now**. The switch works directly from the list. Press anywhere else on a row to open the job.
 
-**Every run**, at the top, lists the newest runs of every job together, newest first. Press a run to open its conversation.
+**Every run**, at the top, lists the newest runs of every job together, newest first. Press a run to open its conversation. A run of code steps has no conversation, so it opens in place and shows what each step gave back.
 
 If the agent's model refuses a step, the run ends at once as **Failed**. The model can refuse because the workspace has no model key, or because the key was refused. The run's reason says why and what to do. If something only interrupted the agent, for example a restart, the run sends the step again, a few times at most.
 
@@ -313,7 +317,7 @@ The list shows steps by number, but each answer stays with the step that it poin
 
 The card's **⋯** menu also has **Duplicate** and **Delete**.
 
-Changes wait in a bar at the bottom, **You changed this job**, until you press **Save changes**. To drop them, press **Discard**. A job saves only when you tell it to, because it runs by itself. Half-made changes can make a run do the wrong thing. Sometimes a problem will stop the job, such as a step that nothing leads to. Then Catervas writes the problem on that step, and **Save changes** stays off until you fix it.
+Your changes do not count until you press **Save changes** in the bar at the bottom. For a new job, the bar has **Make the job**, and the job does not exist until you press it. To drop them, press **Discard**. A job saves only when you tell it to, because it runs by itself. Half-made changes can make a run do the wrong thing. Sometimes a problem will stop the job, such as a step that nothing leads to. Then Catervas writes the problem on that step, and **Save changes** stays off until you fix it.
 
 **Settings** has:
 
@@ -321,9 +325,9 @@ Changes wait in a bar at the bottom, **You changed this job**, until you press *
 - **Wakes up**: every day, weekdays, weekends, one day of the week or days you choose, and a time. Times are on the clock of the computer that Catervas runs on. A job made only of code steps can also wake every few minutes.
 - **Effort**: how hard the agent thinks on each step, where its program offers a choice. The line under it says what the chosen level means. **Low** is the default and suits most jobs. A higher level thinks longer, so each run takes longer and costs more. This setting is for the job only, and the agent's own conversations keep their own setting. When the agent's program has no effort setting, the panel says so.
 - **Model**: which model the job's runs use. **Same as the agent** is the default. The other choices are the models that the agent's program offers. When you change **Runs as**, the list changes at once. If the new agent does not list the selected model, the job uses **Same as the agent**. The models appear after the agent's first conversation. Like the effort, the model is for the job only.
-- **Only for this job**: skills from **Catervas Skills** that the job's runs get, on top of the agent's own. Each run gets them when it begins and loses them when it ends. So the agent's ordinary chats never see them. For services, a run uses the connections of the job's agent.
+- **Only for this job**: skills that the job's runs get, on top of the agent's own. Search all the skills under **Add a skill**. Each run gets them when it begins and loses them when it ends. So the agent's ordinary chats never see them. For services, a run uses the connections of the job's agent.
 
-**Runs** starts with how many of the job's runs ended well and how long one run usually takes. A bar for each of the last 14 runs shows its length, red for a run that failed. Under them, the newest five runs show how each one ended, when, and how long it took. **Show all** shows the rest. Press a run to open its conversation. Each run is a thread of its own, and [Threads](/guide/threads#jobs-and-loops) tells when a run counts as settled.
+**Runs** starts with how many of the finished runs ended well and how long one run usually takes. A bar for each of the last 14 runs shows its length, red for a run that failed. Under them, the newest five runs show how each one ended, when, and how long it took. A run that still goes, or waits for you, shows the step that it is at. A run also names the files that its agent changed with its file tools. A file that a command made is not in that list. **Show all** shows the rest. Press a run to open its conversation. Each run is a thread of its own, and [Threads](/guide/threads#jobs-and-loops) tells when a run counts as settled.
 
 ### Jobs that woke when a card landed in a column
 
@@ -341,7 +345,7 @@ A job of a workspace can wake up each time someone comments on a pull request in
 Catervas looks for new comments once a minute. The new comments on one pull request that Catervas finds in one look, such as the comments of one review, start one run together. The first message of the run gives each comment, who wrote it and a link to it. Two rules keep the job safe:
 
 - Only a comment from the repository's owner, a member of the organisation that owns it, or a person invited to work on it wakes the job. On a public repository anyone can comment, and a stranger's comment starts no run.
-- A comment from the workspace's own GitHub account never wakes the job. The workspace's agents comment as that account, so one run cannot start the next one. If you comment as the same account, your comment starts no run either.
+- A comment from the workspace's own GitHub account never wakes the job. The workspace's agents comment as that account, so one run cannot start the next one. If the workspace uses your own account, your comments start no run either. **Wakes up** names the account.
 
 If the agent uses your Claude or ChatGPT plan, the comments of other people use that plan. This can break the maker's rules. See [Risks for your account](/guide/signing-in#risks-for-your-account).
 
@@ -398,7 +402,9 @@ Press **New job** in **Schedule**. You get a message box, like a chat, with the 
 - **Effort**: how hard the agent thinks on each step, where its program offers that choice.
 - **Runs** and **at**: the days and the time the job wakes up.
 
-Say in your own words what the job must do. Then send the message. An agent of the workspace writes the job's steps with your settings. The conversation stays on the left, so you can answer its questions or ask for changes. As soon as the job exists, it shows on the right as its steps.
+Say in your own words what the job must do. Then send the message. An agent of the workspace writes the job's steps with your settings. The conversation stays on the left, so you can answer its questions or ask for changes. As soon as the job exists, it shows on the right as its steps. The job gets the settings that you chose, also when the agent leaves them out or chooses others. If you write in the conversation again, for example to change the time, the job gets what the agent writes from your new words.
+
+You can leave the page while the agent works. **Schedule** then has a line at the top that says that the agent writes a new job, that it waits for your answer, or that it finished without a job. **Open the conversation** takes you there, and **Dismiss** removes the line of a job that was not made.
 
 The new job is switched off, so that it does not run before you check it. Press **Run now** to try it once, and switch it on when it is ready. **Open the job** opens the full screen that the sections above describe. There you can change each step yourself.
 

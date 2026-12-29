@@ -67,6 +67,23 @@ describe("hand_to_agent", () => {
     await client.call("POST", `/api/agents/${bob.id}/sessions/${sessionId}/settle`, {});
   });
 
+  it("ties the two threads together, so that each one names the other, its state and its result", async () => {
+    const row = async (agentId: string, sessionId: string) =>
+      (await client.call<{ threads: Record<string, unknown>[] }>("GET", `/api/groups/${group.id}/threads`)).threads.find((thread) => thread.agentId === agentId && thread.sessionId === sessionId)!;
+    const mine = await client.newSession(ada.id);
+    await tool(ada.id, mine.id, "hand_to_agent", { agent: "bob", request: "Review pull request 1\nLook at the tests." });
+    const handed = (await threadsOf(bob.id)).find((thread) => thread.requests.some((each) => each.words === "Review pull request 1"))!;
+    await client.waitForAgent(bob.id, (view) => view.activity === "idle");
+    expect((await row(bob.id, handed.sessionId)).handedFrom).toEqual({ agentId: ada.id, agentName: "ada", sessionId: mine.id });
+    expect((await row(ada.id, mine.id)).handed).toEqual([{ agentId: bob.id, agentName: "bob", sessionId: handed.sessionId, words: "Review pull request 1", state: "idle", result: null }]);
+    expect((await row(ada.id, mine.id)).handedFrom).toBeUndefined();
+
+    const request = (await client.ask(bob.id, handed.sessionId, `workspace-tool read_requests {}`)).match(/req_[a-z0-9]+/)![0];
+    await tool(bob.id, handed.sessionId, "settle_request", { request, review: "unchanged", result: "One test fails." });
+    await client.waitForEvents(ada.id, (events) => events.some((stored) => stored.sessionId === mine.id && stored.event.type === "message.delta" && stored.event.text.includes("One test fails.")));
+    expect((await row(ada.id, mine.id)).handed).toMatchObject([{ state: "settled", result: "One test fails." }]);
+  });
+
   it("refuses to hand work to itself, to an agent that is not there, and on from a handed thread", async () => {
     const mine = await client.newSession(ada.id);
     expect(await tool(ada.id, mine.id, "hand_to_agent", { agent: "ada", request: "Do it" })).toMatch(/cannot hand work to itself/);

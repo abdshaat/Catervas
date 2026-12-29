@@ -195,7 +195,7 @@ The button **Version 14**, in the thin bar at the top of the page, lists the ver
 
 Someone else, such as an agent, can change a page after you last opened it. Then a blue dot shows beside the page's name in the Artifacts place. A blue dot also shows on the **Artifacts** row of the sidebar. Press this dot to open the Artifacts place. When you open the page, the mark goes.
 
-At the top of the page, a blue line says who changed it, with **Show what I saw last**. A thin blue line beside each paragraph shows what is new.
+At the top of the page, a blue line says who changed it, with **Show what I saw last**. A thin blue line beside each paragraph shows what is new. Press **Show what I saw last** to see what is gone: a red line marks each paragraph that the current version no longer has. The same red lines show in every earlier version that you open.
 
 Agents change and delete pages without asking you first. They can do this because every change is a version and you can restore a deleted page. This mark is how you see what they did.
 

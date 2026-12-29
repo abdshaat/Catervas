@@ -1,6 +1,7 @@
 import { Chooser } from "./Chooser";
 import { BookOpen } from "lucide-react";
 import { useId, useState } from "react";
+import { readyMadeSetLines } from "@catervas/core";
 import type { AgentView, Ecosystem, EcosystemAdded, SkillCatalogEntry } from "@catervas/daemon";
 import { SkillCard } from "./SkillCard";
 import { store } from "./store";
@@ -35,25 +36,7 @@ export function AddEcosystem({
   if (agents.length === 0) {
     return <p className="text-[12px] text-ink-2">There is no agent to give this to yet. Make an agent first.</p>;
   }
-  if (added) {
-    return (
-      <div className="space-y-2 text-[12px]">
-        <p>
-          {agent?.name ?? "The agent"} now has the {ecosystem.title} ready-made set.
-        </p>
-        {added.instructions === "no-room" && (
-          <p>
-            Its instructions file has no room left, so the ready-made set's lines were not added to it. You can add them
-            yourself on the agent's Files tab.
-          </p>
-        )}
-        {added.instructions === "no-file" && <p>This agent's program has no instructions file, so no lines were added.</p>}
-        <Button dense onClick={onClose}>
-          Close
-        </Button>
-      </div>
-    );
-  }
+  if (added && agent) return <SetAdded agent={agent} title={ecosystem.title} instructions={added.instructions} onClose={onClose} />;
 
   const toggle = (list: string[], set: (next: string[]) => void, name: string) =>
     set(list.includes(name) ? list.filter((each) => each !== name) : [...list, name]);
@@ -93,8 +76,9 @@ export function AddEcosystem({
         chosen={skills}
         has={hasSkills}
         label={(name) => skillCatalog.find((entry) => entry.name === name)?.title ?? name}
-        hint={(name) => skillCatalog.find((entry) => entry.name === name)?.description ?? ""}
+        hint={(name) => skillCatalog.find((entry) => entry.name === name)?.about ?? ""}
         onToggle={(name) => toggle(skills, setSkills, name)}
+        onAll={setSkills}
         onRead={setReading}
       />
       {reading !== null && (
@@ -105,14 +89,14 @@ export function AddEcosystem({
           from="catalog"
           mark={<SymbolTile icon={BookOpen} />}
           meta={["Skill", `In the ${ecosystem.title} ready-made set`]}
-          description={skillCatalog.find((entry) => entry.name === reading)?.description ?? ""}
+          description={skillCatalog.find((entry) => entry.name === reading)?.about ?? ""}
           onClose={() => setReading(null)}
         />
       )}
       <p className="text-[12px] text-ink-2">
         These lines go at the end of the agent's instructions, where you can change them later:
       </p>
-      <pre className="whitespace-pre-wrap rounded-md bg-sunken px-3 py-2 text-[12px]">{ecosystem.instructions}</pre>
+      <pre className="whitespace-pre-wrap rounded-md bg-sunken px-3 py-2 text-[12px]">{readyMadeSetLines(ecosystem, [...skills, ...hasSkills])}</pre>
       <div className="flex gap-2">
         <Button type="submit" variant={agent && !busy ? "primary" : "plain"} disabled={!agent || busy}>
           {busy ? "Adding…" : `Add the ${ecosystem.title} ready-made set`}
@@ -122,6 +106,44 @@ export function AddEcosystem({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** What the person reads once the set is added. A program lists its skills when it starts, so a running agent needs a restart. */
+export function SetAdded({ agent, title, instructions, onClose }: { agent: AgentView; title: string; instructions: EcosystemAdded["instructions"]; onClose: () => void }) {
+  const [restarted, setRestarted] = useState(false);
+  const running = agent.state === "running" && !restarted;
+  return (
+    <div className="space-y-2 text-[12px]">
+      <p role="status">
+        {agent.name} now has the {title} ready-made set.{running && ` ${agent.name} is running and sees it only after a restart.`}
+        {restarted && ` ${agent.name} starts again now.`}
+      </p>
+      {instructions === "no-room" && (
+        <p>
+          Its instructions file has no room left, so the ready-made set's lines were not added to it. You can add them
+          yourself on the agent's Files tab.
+        </p>
+      )}
+      {instructions === "no-file" && <p>This agent's program has no instructions file, so no lines were added.</p>}
+      <div className="flex gap-2">
+        {running && (
+          <Button
+            dense
+            variant="primary"
+            onClick={() => {
+              setRestarted(true);
+              void store.lifecycle(agent.id, "restart");
+            }}
+          >
+            Restart now
+          </Button>
+        )}
+        <Button dense onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -135,6 +157,7 @@ function Choices({
   label,
   hint,
   onToggle,
+  onAll,
   onRead,
 }: {
   legend: string;
@@ -146,12 +169,21 @@ function Choices({
   label: (name: string) => string;
   hint: (name: string) => string;
   onToggle: (name: string) => void;
+  onAll: (names: string[]) => void;
   /** Opens one to be read before it is ticked, where there is something to read. */
   onRead?: (name: string) => void;
 }) {
+  const open = names.filter((name) => !has.includes(name));
+  const picked = open.filter((name) => chosen.includes(name)).length;
+  const all = "text-ink-2 underline underline-offset-2 hover:text-ink disabled:text-ink-3 disabled:no-underline";
   return (
     <fieldset>
       <legend className="text-[12px] font-medium">{legend}</legend>
+      <div className="mt-1 flex items-center gap-3 text-[12px]">
+        <span className="text-ink-2">{picked} of {open.length} ticked</span>
+        <button type="button" className={all} disabled={picked === 0} onClick={() => onAll([])}>Select none</button>
+        <button type="button" className={all} disabled={picked === open.length} onClick={() => onAll(open)}>Select all</button>
+      </div>
       <ul className="mt-1 grid gap-x-4 gap-y-1 sm:grid-cols-2">
         {names.map((name) => {
           const had = has.includes(name);

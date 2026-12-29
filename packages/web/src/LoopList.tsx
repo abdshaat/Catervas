@@ -8,6 +8,7 @@ import { isJobQuestion, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { loopWordsKey } from "./loopDrafts";
 import { limitPart, loopOrder, loopRunLine, loopStateWords, loopWritingWords, roundLinks } from "./loops";
+import { makingOf } from "./scheduleLogic";
 import { LoopTemplates } from "./LoopTemplates";
 import { anchorBelow, FloatingMenu, MenuItem, MenuSeparator } from "./Menu";
 import { StepQuestion } from "./StepQuestion";
@@ -178,32 +179,29 @@ function Describe({ agent, loops, onScratch, reload }: { agent: AgentView; loops
   };
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // The conversation in which the agent writes the loop, and the loops there were before it.
-  const [writing, setWriting] = useState<{ sessionId: string; before: string[] } | null>(null);
+  // The conversation in which the agent writes a loop that is not saved yet. Catervas keeps it, so that it still shows
+  // after the person left the tab. `sent` is what was sent from here, with the loops there were before it.
   const { sessions } = useCatervas();
-  const status = sessions[agent.id]?.find((session) => session.id === writing?.sessionId)?.status ?? null;
-  // The list is read again when the agent ends, so that "saved no loop" is never said of a loop that it did save.
-  const [readFor, setReadFor] = useState<string | null>(null);
-  const ended = writing !== null && status === "done";
+  const writing = makingOf("loop", [agent], sessions)[0] ?? null;
+  const [sent, setSent] = useState<{ sessionId: string; before: string[] } | null>(null);
+  // A loop that was saved is in the list only after the list is read again.
   useEffect(() => {
-    if (!ended) return setReadFor(null);
-    reload();
-    const timer = setTimeout(() => setReadFor(writing.sessionId), 1500);
-    return () => clearTimeout(timer);
+    if (writing === null || (sent && writing.sessionId !== sent.sessionId)) reload();
     // `reload` is a new function in each drawing of the tab.
-  }, [ended, writing?.sessionId]);
-  const saved = writing !== null && loops.some((loop) => !writing.before.includes(loop.id));
-  const said = problem !== null ? { text: problem, failed: true } : writing && loopWritingWords(agent.name, ended && readFor !== writing.sessionId ? "working" : status, saved);
+  }, [sent?.sessionId, writing?.sessionId]);
+  const saved = sent !== null && writing?.sessionId !== sent.sessionId && loops.some((loop) => !sent.before.includes(loop.id));
+  const from = saved ? sent.sessionId : writing?.sessionId;
+  const said = problem !== null ? { text: problem, failed: true } : saved || writing ? loopWritingWords(agent.name, writing?.status ?? null, saved) : null;
   const canSend = !sending && words.trim() !== "" && agent.state !== "error";
   const send = async () => {
     if (!canSend) return;
     setSending(true);
     setProblem(null);
-    setWriting(null);
+    setSent(null);
     try {
       const sessionId = await store.describeLoop(agent.id, words);
       write("");
-      setWriting({ sessionId, before: loops.map((loop) => loop.id) });
+      setSent({ sessionId, before: loops.map((loop) => loop.id) });
     } catch (error) {
       setProblem(`It could not be sent: ${(error as Error).message}`);
     } finally {
@@ -250,9 +248,14 @@ function Describe({ agent, loops, onScratch, reload }: { agent: AgentView; loops
       {said && (
         <p role={said.failed ? "alert" : "status"} className={`mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] ${said.failed ? "text-fail-ink" : "text-ink-2"}`}>
           {said.text}
-          {writing && (
-            <Button variant="quiet" dense onClick={() => store.openConversation(agent.id, writing.sessionId)}>
+          {from && (
+            <Button variant="quiet" dense onClick={() => store.openConversation(agent.id, from)}>
               Open the conversation
+            </Button>
+          )}
+          {writing && said.failed && problem === null && (
+            <Button variant="quiet" dense onClick={() => void store.settleThread(agent.id, writing.sessionId)}>
+              Dismiss
             </Button>
           )}
         </p>

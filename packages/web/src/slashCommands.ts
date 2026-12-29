@@ -9,8 +9,9 @@ import { commandNameOf, isCommandText, type SlashCommand } from "@catervas/core"
 /** The commands that Catervas runs itself. */
 export type OwnCommand = "new" | "clear" | "resume" | "model" | "effort" | "permissions" | "plan" | "status" | "help" | "copy" | "export";
 
-export type CommandGroup = "Commands" | "Skills" | "Connectors";
-const GROUPS: CommandGroup[] = ["Commands", "Skills", "Connectors"];
+/** What Catervas runs itself comes first, then what the agent's program runs. */
+export type CommandGroup = "Catervas" | "Program" | "Skills" | "Connectors";
+const GROUPS: CommandGroup[] = ["Catervas", "Program", "Skills", "Connectors"];
 
 export interface MenuCommand extends SlashCommand {
   /** How it is written in a message. */
@@ -40,8 +41,8 @@ const OWN: { name: OwnCommand; description: string; hint: string | null; when: (
   { name: "resume", description: "Go back to an earlier thread", hint: "[thread]", when: () => true },
   { name: "model", description: "Choose the model", hint: "[model]", when: (reach) => reach.model },
   { name: "effort", description: "Choose how hard it thinks", hint: "[level]", when: (reach) => reach.effort },
-  { name: "permissions", description: "Choose what the agent may do without asking, in all its threads", hint: "[mode]", when: (reach) => reach.mode },
-  { name: "plan", description: "Plan first and change nothing, in all the agent's threads", hint: "[what to plan]", when: (reach) => reach.plan },
+  { name: "permissions", description: "Choose what the agent may do in this thread without asking", hint: "[mode]", when: (reach) => reach.mode },
+  { name: "plan", description: "Plan first and change nothing in this thread", hint: "[what to plan]", when: (reach) => reach.plan },
   { name: "status", description: "Show the model, the mode and the account", hint: null, when: (reach) => reach.thread },
   { name: "help", description: "Show the keys and the commands of Catervas", hint: null, when: () => true },
   { name: "copy", description: "Copy the last reply. /copy 2 copies the one before it", hint: "[number]", when: (reach) => reach.thread },
@@ -61,6 +62,15 @@ const BUILT_IN = new Set([
   "review-commit", "skills", "status", "usage",
 ]);
 
+/** What the program's own commands do, in plain words, where its makers' words are for people who know the program. */
+const PLAIN: Record<string, string> = {
+  autocompact: "Choose when the program shortens a long thread by itself",
+  mcp: "See the connectors of the program and switch them on or off",
+  plugin: "Manage the extra packages of Claude Code",
+  "reload-skills": "Read the agent's skills again, without a restart",
+  "remote-control": "Go on with this work on claude.ai or in the Claude app",
+};
+
 /** Names that Claude Code 2.1 answers through its bridge although its list leaves them out (checked 24 December 2026). */
 const UNLISTED = new Set([
   "agents", "checkup", "color", "cost", "doctor", "fast", "heapdump", "reload-plugins", "reset", "review", "settings", "skill-doctor", "stats",
@@ -73,7 +83,7 @@ export function commandText(command: Pick<SlashCommand, "name">): string {
 
 function groupOf(name: string): CommandGroup {
   if (/^mcp(:|__)/.test(name)) return "Connectors";
-  return BUILT_IN.has(name) ? "Commands" : "Skills";
+  return BUILT_IN.has(name) ? "Program" : "Skills";
 }
 
 /** Every command on offer, each name once: Catervas's own first, then the program's in its own order. */
@@ -82,10 +92,13 @@ export function menuCommands(program: readonly SlashCommand[], reach: CommandRea
   const own = OWN.filter((each) => each.when(reach) && (ALWAYS_OWN.has(each.name) || !names.has(each.name)));
   const taken = new Set<string>(own.map((each) => each.name));
   return [
-    ...own.map(({ name, description, hint }) => ({ name, description, hint, text: `/${name}`, group: "Commands" as const, own: name, listed: names.has(name) })),
+    ...own.map(({ name, description, hint }) => ({ name, description, hint, text: `/${name}`, group: "Catervas" as const, own: name, listed: names.has(name) })),
     ...program
       .filter((each, index) => !taken.has(each.name) && program.findIndex((other) => other.name === each.name) === index)
-      .map((each) => ({ ...each, text: commandText(each), group: groupOf(each.name), own: null, listed: true })),
+      .map((each) => {
+        const group = groupOf(each.name);
+        return { ...each, description: (group === "Program" ? PLAIN[each.name] : undefined) ?? each.description, text: commandText(each), group, own: null, listed: true };
+      }),
   ];
 }
 

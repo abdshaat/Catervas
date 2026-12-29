@@ -8,6 +8,8 @@ Catervas gives each agent in a workspace a set of tools. With these tools, the a
 
 This page lists the tools, so that a person knows what an agent can do and an agent knows which tool fits a request. Each tool's own description, which the agent reads when it looks the tool up, gives the full details.
 
+Claude Code keeps most tools out of sight until its model looks for them. Catervas marks three tools that Claude Code shows from the start: `search_pages`, `add_request` and `settle_request`. When the workspace has another agent that you can talk to, `hand_to_agent` is the fourth.
+
 ## Which tool for which request
 
 | The person asks for | The agent uses |
@@ -148,7 +150,7 @@ Each conversation is a thread. The agent records each request of the person, and
 | `no_new_request` | Says that the person's newest message asks for nothing new, such as "thanks". |
 | `read_requests` | Reads the thread's requests, their states and results, and whether the thread is settled. |
 | `link_pull_request` | Links a pull request to a request by hand, only when Catervas did not find it by itself. |
-| `hand_to_agent` | Gives a piece of work to another agent of the workspace. Catervas opens a new thread in that agent with the work as its request, and gives the result back to the first thread once the new thread is settled. A handed thread cannot hand work on again, and at most five handed threads can be open in a workspace at once. When an agent in a container gives work to an agent on your computer, Catervas asks you first. |
+| `hand_to_agent` | Gives a piece of work to another agent of the workspace. Catervas opens a new thread in that agent with the work as its request, and gives the result back to the first thread once the new thread is settled. A handed thread cannot hand work on again, and at most five handed threads can be open in a workspace at once. When an agent in a container gives work to an agent on your computer, Catervas asks you first. Each of the two threads shows a way to the other. |
 
 ### Jobs
 
@@ -179,5 +181,5 @@ Only an agent with [Can make agents](/guide/first-agent#let-an-agent-make-other-
 | Tool | What it does |
 | --- | --- |
 | `read_agents` | Lists the agents of the workspace, with the program, the state and the purpose of each. It reads one agent in full, and it tells which requests still wait for the person. |
-| `find_agent_parts` | Finds the installed programs with their known models, the ecosystems, and the skills that fit given words. |
-| `save_agent` | Makes an agent for one job, or changes one that was made this way. It sets the role, the ecosystem, the skills, the connectors, a loop, the model, the effort, the kinds of tools that the agent goes without, and the approvals. Catervas asks the person first, except when the calling agent has full access. |
+| `find_agent_parts` | Finds the installed programs with their known models, the ready-made sets, and the skills that fit given words. |
+| `save_agent` | Makes an agent for one job, or changes one that was made this way. It sets the role, the ready-made set, the skills, the connectors, a loop, the model, the effort, the kinds of tools that the agent goes without, and the approvals. Catervas asks the person first, except when the calling agent has full access. |

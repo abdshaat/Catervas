@@ -6,6 +6,7 @@ import type { DeletedPage, WorkspaceItemSummary } from "./items.js";
 import type { ProjectRepository } from "./project-repository.js";
 import type { RemoteCommands, PullRequestState } from "./remote.js";
 import type { RunnerClient } from "./runner-client.js";
+import type { WaitingMessageView } from "./waiting-messages.js";
 
 // What the three parts of the manager share: the agent part in manager.ts, the workspace part in
 // manager-workspaces.ts and the views that web calls are sent, in manager-views.ts.
@@ -182,6 +183,8 @@ export interface AgentView {
   pendingPermissions: PendingPermission[];
   /** The questions it asked inside its chats that wait for the person. Absent where Catervas offers no questions in the chat. */
   chatQuestions?: OpenChatQuestion[];
+  /** What people wrote while the agent worked, oldest first, which goes when it is free. A daemon from before December 2026 has none. */
+  waitingMessages?: WaitingMessageView[];
   createdAt: number;
   updatedAt: number;
 }
@@ -271,6 +274,8 @@ export interface SessionView {
   job: { runId: string; name: string } | null;
   /** True for a conversation Catervas opened for a card or the goal, or where the agent hears from Catervas. */
   fromCatervas: boolean;
+  /** What the agent writes in it from the person's words, a job or a loop, until that is made. Left out in any other. */
+  making?: "job" | "loop";
   /**
    * The choices the person made in this thread alone, by the harness's option id, such as Claude Code's "model". Left
    * out when the thread follows the agent's own choices.

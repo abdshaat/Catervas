@@ -177,6 +177,9 @@ function readInline(text: string, files?: FindFile): Inline[] {
       if (safeLink(href)) out.push({ kind: "link", href, children: parseInline(label) });
       else if (files?.(href)) out.push({ kind: "link", href: files(href)!, file: true, children: parseInline(label) });
       else if (dashboardLink(href)) out.push({ kind: "link", href, children: parseInline(label), inside: true });
+      // A file that the skill does not hold: its words say what is meant, and there is nothing to open. An address that
+      // no link can have stays as it was written, so that who reads the skill sees it.
+      else if (files && !/^[a-z][a-z0-9+.-]*:/i.test(putBack(href))) out.push(...parseInline(label));
       else out.push({ kind: "text", text: whole });
     } else if (bare !== undefined) {
       out.push({ kind: "link", href: bare, children: [{ kind: "text", text: putBack(bare) }] });

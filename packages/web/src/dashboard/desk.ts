@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from "react";
 import type { ChatAnswer, MessageHit, StoredEvent } from "@catervas/core";
-import { RemoteError, type ComputerLink, type LinkState, type LiveMessage, type PhoneAbout, type PhoneAgent, type PhoneArtifact, type PhoneCommands, type PhoneGroup, type PhoneJob, type PhonePiece, type PhoneReading, type PhoneStep } from "@catervas/remote";
+import { RemoteError, type ComputerLink, type LinkState, type LiveMessage, type PhoneAbout, type PhoneAgent, type PhoneArtifact, type PhoneCommands, type PhoneGroup, type PhoneJob, type PhonePiece, type PhoneReading, type PhoneStep, type PhoneTakenBack } from "@catervas/remote";
 import { mergeEvents, type PhoneThread } from "../phoneWords";
+import { afterFailedSend } from "../chatLogic";
+import { filesLeftWords } from "../phoneWords";
 import { Sending, type BoxFile, type Taken } from "./sending";
 
 /** What the person chose last: ids only, because nothing of a workspace may stay in the browser. */
@@ -797,6 +799,18 @@ export class Desk {
   }
   answer(agentId: string, sessionId: string, question: string, answers: ChatAnswer[]): Promise<boolean> {
     return this.did(`/api/agents/${agentId}/sessions/${sessionId}/questions/${question}`, { answers });
+  }
+  /** Put a message that waits for the agent back in the box of its thread, before what is written there. */
+  async takeBackWaiting(agentId: string, sessionId: string, id: string): Promise<void> {
+    const shown = this.state.agents.find((agent) => agent.id === agentId)?.waitingMessages?.find((message) => message.id === id);
+    const taken = await this.attempt((link) => this.post<Partial<PhoneTakenBack>>(link, `/api/agents/${agentId}/sessions/${sessionId}/waiting/${id}/take-back`));
+    if (taken === null) return;
+    const box = chatKey(agentId, sessionId);
+    // Where the answer was lost, the computer says only that it did this. The words are then those that the page showed.
+    this.write(box, afterFailedSend(taken.text ?? shown?.text ?? "", this.state.drafts[box] ?? ""));
+    const lost = filesLeftWords(taken.files ?? shown?.files ?? []);
+    if (lost !== null) this.tell(lost);
+    else if (taken.text === undefined) this.tell("Your message is in the box again. The end of a long message is possibly missing.");
   }
   stopReply(agentId: string, sessionId: string): Promise<boolean> {
     return this.did(`/api/agents/${agentId}/sessions/${sessionId}/cancel`);

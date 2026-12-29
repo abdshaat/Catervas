@@ -2139,7 +2139,7 @@ const MOTION_FIELDS: Record<MotionKind, FieldSpec[]> = {
 
 const FORM_FIELDS: Partial<Record<DesignSection, FieldSpec[]>> = {
   overview: [
-    { key: "name", label: "Project name", kind: "text" },
+    { key: "name", label: "Name of this design system", kind: "text", hint: "Artifacts shows it under this name" },
     { key: "summary", label: "What it is, in a sentence", kind: "area" },
     { key: "audience", label: "Who it is for", kind: "area" },
     { key: "personality", label: "Personality", kind: "list", hint: "A few words, one a line, such as calm" },

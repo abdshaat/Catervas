@@ -103,7 +103,7 @@ function SettledRequests({ requests, title }: { requests: ThreadRequest[]; title
   return (
     <>
       {current ? (
-        <ul key={current.id} aria-label="Requests" className="my-3 min-h-0 flex-1 overflow-y-auto">
+        <ul key={current.id} tabIndex={0} aria-label="Requests" className="my-3 min-h-0 flex-1 overflow-y-auto">
           <RequestRow request={current} outcome />
         </ul>
       ) : (

@@ -563,7 +563,7 @@ export class ThreadPullRequests {
       // GitHub dates have second precision. Do not reuse a previous change in this thread.
       if (!code && !item.createdAt) continue;
       if (item.createdAt && item.createdAt + 999 < createdAt) continue;
-      if (pulls.some(pull => samePull(pull.url, item.pull.url))) continue;
+      if (pulls.some(pull => samePull(pull.url, item.pull.url)) || !this.threads.takes(agentId, sessionId, requestId, item.pull.url)) continue;
       // A request that the person opened again let go of its finished pull requests, and they must not settle it again.
       const finished = item.pull.state === "merged" || item.pull.state === "closed";
       const known = pullsOf(this.store.getSession(agentId, sessionId)?.remote).some(pull => samePull(pull.url, item.pull.url));

@@ -323,7 +323,7 @@ export class Threads {
     // A pull request that the thread opened and that no request holds yet belongs to this one: a request with a pull
     // request changes code, whatever the agent said when it recorded it.
     const opened = this.host.sessionPullRequest(agentId, sessionId);
-    if (opened && opened.state !== "closed" && !this.linkedInThread(agentId, sessionId, opened.url)) {
+    if (opened && opened.state !== "closed" && this.takes(agentId, sessionId, id, opened.url)) {
       next = { ...next, pullRequests: withPullRequests(next.pullRequests, [opened.url], opened.state) };
     }
     if (next.pullRequests.length > 0) next = { ...next, code: true };
@@ -331,7 +331,7 @@ export class Threads {
       if (next.pullRequests.length === 0) {
         throw new CatervasError(
           409,
-          "This request changes code, so it settles only when its pull request is merged. Open the pull request on the thread's branch, or link it with link_pull_request, then call settle_request again.",
+          `This request changes code, so it settles only when its pull request is merged. Open the pull request on the thread's branch, or link it with link_pull_request, then call settle_request again.${this.freeWords(agentId, sessionId)}`,
         );
       }
       next = { ...next, state: next.pullRequests.every((pull) => pull.state === "merged") ? "settled" : "merge" };
@@ -490,14 +490,36 @@ export class Threads {
   }
 
   /**
-   * A command in the thread opened a pull request, such as `gh pr create`. It belongs to the newest open code
-   * request; without one, to the newest open request, which then changes code. With no open request it waits in the
-   * conversation's marks, and settle_request takes it.
+   * The open request that a new pull request of the thread belongs to: the only code request, or the only request when
+   * none is marked as code. Of several code requests it is the newest, when only that one has no pull request yet. In
+   * every other case Catervas does not guess: one merge settled eight requests that it had nothing to do with
+   * (29 December 2026). The pull request then stays with the thread, and the agent says where it belongs.
+   */
+  private ownerOf(agentId: string, sessionId: string): ThreadRequest | undefined {
+    const open = this.store.threadRequests(agentId, sessionId).filter(requestIsOpen);
+    const code = open.filter((request) => request.code);
+    if (code.length === 0) return open.length === 1 ? open[0] : undefined;
+    return code.slice(0, -1).every((request) => request.pullRequests.length > 0) && (code.length === 1 || code.at(-1)!.pullRequests.length === 0) ? code.at(-1) : undefined;
+  }
+
+  /** Whether a request may take a pull request of its thread by itself: no other request holds it, and none can be meant. */
+  takes(agentId: string, sessionId: string, id: string, url: string): boolean {
+    return !this.linkedInThread(agentId, sessionId, url) && this.ownerOf(agentId, sessionId)?.id === id;
+  }
+
+  /** The thread's pull requests that wait for a request, in words for the agent. */
+  private freeWords(agentId: string, sessionId: string): string {
+    const free = unlinked(this.store.threadRequests(agentId, sessionId), this.host.sessionPullRequests?.(agentId, sessionId) ?? []).filter((pull) => pull.state !== "closed");
+    return free.length === 0 ? "" : ` In this thread, no request holds ${pullRequestNames(free)} yet: ${free.map((pull) => pull.url).join(", ")}`;
+  }
+
+  /**
+   * A command in the thread opened a pull request, such as `gh pr create`. The request it belongs to then changes code.
+   * Without one it waits in the conversation's marks.
    */
   linkFromSession(agentId: string, sessionId: string, url: string, state: LinkedPullRequest["state"]): void {
     if (this.linkedInThread(agentId, sessionId, url)) return;
-    const open = this.store.threadRequests(agentId, sessionId).filter(requestIsOpen);
-    const target = [...open].reverse().find((request) => request.code) ?? open.at(-1);
+    const target = this.ownerOf(agentId, sessionId);
     if (!target) return;
     const next: ThreadRequest = { ...target, code: true, state: "merge", pullRequests: withPullRequests(target.pullRequests, [url], state) };
     this.store.updateThreadRequest(next);
@@ -505,13 +527,11 @@ export class Threads {
   }
 
   /**
-   * GitHub shows a pull request on one of the thread's branches, or one that a command of the thread opened. It belongs
-   * to the newest open code request, or to the only open request, when it was opened after that request was recorded.
-   * Catervas never guesses between several plain requests.
+   * GitHub shows a pull request on one of the thread's branches, or one that a command of the thread opened. A request
+   * takes it only when it was opened after that request was recorded.
    */
   linkFound(agentId: string, sessionId: string, url: string, state: LinkedPullRequest["state"], openedAt: number): void {
-    const open = this.store.threadRequests(agentId, sessionId).filter(requestIsOpen);
-    const target = [...open].reverse().find((request) => request.code) ?? (open.length === 1 ? open[0] : undefined);
+    const target = this.ownerOf(agentId, sessionId);
     // GitHub's times have no parts of a second.
     if (!target || openedAt + 999 < target.createdAt) return;
     this.linkFromSession(agentId, sessionId, url, state);

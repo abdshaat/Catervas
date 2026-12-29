@@ -353,6 +353,7 @@ export function useSlashMenu({ agent, session, sessionId, items, place, on, text
           rows={rows}
           pick={pick}
           grouped={query === ""}
+          program={program}
           line={line}
           below={place === "home"}
           onHover={(index) => setPicked({ text, index })}
@@ -382,6 +383,7 @@ function CommandList({
   rows,
   pick,
   grouped,
+  program,
   line,
   below,
   onHover,
@@ -392,6 +394,8 @@ function CommandList({
   pick: number;
   /** Whether each group has a heading, as for a "/" alone. */
   grouped: boolean;
+  /** The name of the agent's program. */
+  program: string;
   line: string | null;
   below: boolean;
   onHover: (index: number) => void;
@@ -417,7 +421,7 @@ function CommandList({
         return [
           heading && (
             <li key={`group-${heading}`} role="presentation" className="px-2.5 pt-2 pb-1 text-[11.5px] font-medium text-ink-3 first:pt-1">
-              {heading}
+              {heading === "Catervas" || heading === "Program" ? `Commands of ${heading === "Program" ? program : heading}` : heading}
             </li>
           ),
           <li
@@ -460,7 +464,7 @@ function RowWords({ row, labelled }: { row: Row; labelled: boolean }) {
         </span>
       )}
       <span className="min-w-0 flex-1 truncate text-[12px] text-ink-3">{command.description}</span>
-      {labelled && command.group !== "Commands" && <span className="shrink-0 text-[11.5px] text-ink-3">{command.group === "Skills" ? "Skill" : "Connector"}</span>}
+      {labelled && (command.group === "Skills" || command.group === "Connectors") && <span className="shrink-0 text-[11.5px] text-ink-3">{command.group === "Skills" ? "Skill" : "Connector"}</span>}
     </>
   );
 }
