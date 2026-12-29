@@ -1268,6 +1268,12 @@ html[data-keyboard] .desk {
 }
 
 /* Messages that wait on the computer. They are the person's own, not in the thread yet. */
+.d-waiting > div {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 8px;
+}
 .d-waiting > div > :not(p) {
   opacity: 0.65;
 }
@@ -1276,7 +1282,8 @@ html[data-keyboard] .desk {
   align-items: center;
   justify-content: flex-end;
   gap: 4px 12px;
-  padding-left: 20px;
+  margin-top: -12px;
+  padding: 0 16px 0 20px;
   font-size: 14px;
   text-align: right;
   color: var(--color-ink-3);
