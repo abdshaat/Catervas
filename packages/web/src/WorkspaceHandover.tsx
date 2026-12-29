@@ -19,7 +19,8 @@ export function WorkspaceHandover({ group }: { group: GroupView }) {
     <ol className="max-w-prose list-decimal space-y-4 pl-5 text-[13px]">
       <li className="space-y-2">
         <p>
-          One zip file of the whole workspace, in Markdown and Excel files. It holds no key, password or sign-in.
+          One zip file of the workspace: pages, sheets, whiteboards, design systems, threads, jobs and files. It holds no key,
+          password or sign-in. It also does not hold the code of the project: check that all code is on GitHub.
         </p>
         <a
           href={shownAddress(`/api/groups/${group.id}/export/download`)}

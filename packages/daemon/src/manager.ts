@@ -1,7 +1,7 @@
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
-import { listMark, readAttachmentNote, requestIsOpen, withMarksShown, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
+import { listMark, readAttachmentNote, requestIsOpen, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
 import { ChatMessageReader, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -10,7 +10,7 @@ import { LESSON_LIMITS, codemapForNote, contextFolderFiles, lessonLines, noteLes
 import { HistoryTrim } from "./history-trim.js";
 import { adapterOf, checkKey, nodeHttp, testModelSource } from "./model-checks.js";
 import type { AutomaticMessage, HttpFetch } from "@catervas/core";
-import { OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
+import { dangersOf, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { isKeyRefusal, isLimitRefusal, MODEL_SOURCE_INFO, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, type ModelCenterView, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
@@ -92,7 +92,7 @@ import {
 import type { AgentTerminal, AgentUsage, RunResult, RuntimeDriver } from "@catervas/runtimes";
 import { CatervasError, TooLittleMemory } from "./errors.js";
 import { ActivityNotes } from "./activity-notes.js";
-import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop, type AttachmentFile } from "./attachments.js";
+import { FolderAttachments, Uploads, attachmentNote, keepAttachmentsOutOfGit, type AttachmentDrop, type AttachmentFile } from "./attachments.js";
 import { CallCheck } from "./access.js";
 import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
 import type { GitHub } from "./github.js";
@@ -1072,7 +1072,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const { event, sessionId } = stored;
     if (event.type !== "title.update" || sessionId === null) return false;
     const session = this.store.getSession(agentId, sessionId);
-    const title = shortTitle(event.title);
+    const title = shortTitle(titleWithoutNote(event.title));
     // A harness that has no title of its own yet repeats the first message, which Catervas already shows.
     if (!session || title === "" || title === session.title || event.title === session.title) return false;
     // A conversation opened by a job's run keeps the name the run gave it: the job, the date and the pass.
@@ -4571,6 +4571,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         });
         if (adapter.skillsDir) syncSkills(this.uses(spec).skills, adapter.skillsDir(paths), paths.home, path.join(paths.kept, "skills.json"));
         this.writeGitIdentity(spec);
+        keepAttachmentsOutOfGit(paths.workspace);
         this.dropOldReportRule(spec.id);
         const note = this.briefingFor(spec, view);
         if (adapter.briefing !== "session") this.writeBriefing(spec.id, note);
@@ -6477,6 +6478,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           tool: event.tool,
           toolKind: event.toolKind,
           ...askedInput(event),
+          ...(event.warnings && { warnings: event.warnings }),
           options: event.options,
           ...(event.review && { review: event.review }),
           askedAt: stored.ts,
@@ -6508,6 +6510,20 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return event.type === "permission.request" && event.review !== undefined;
   }
 
+  /** A question with a plain warning for each danger that Catervas knows in its step. */
+  private withWarnings(spec: AgentSpec, { warnings: _said, ...asked }: Extract<AgentEvent, { type: "permission.request" }>): AgentEvent {
+    if (asked.auto) return asked;
+    const { workspace: folder, home } = this.runtime(spec).view(spec);
+    const contained = spec.runtime.type === "docker";
+    // A program names a file by the place that a link leads to, when the folder of Catervas is a link.
+    const also = contained ? [] : [folder, home].flatMap((each) => (fs.existsSync(each) ? [fs.realpathSync(each)] : []));
+    const warnings = dangersOf(asked, { folder, home, also, contained });
+    if (warnings.length === 0) return asked;
+    // A yes for the next times also covers steps that nobody reads, so a dangerous step takes a yes for itself only.
+    const once = asked.options.some((option) => option.kind === "allow_once");
+    return { ...asked, warnings, options: once ? asked.options.filter((option) => option.kind !== "allow_always") : asked.options };
+  }
+
   private ingest(record: AgentRecord, raw: StoredEvent): void {
     const agentId = record.spec.id;
     const live = this.liveState(agentId);
@@ -6526,7 +6542,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // started, so that the two never claim the same number.
     let event: AgentEvent = raw.event.type === "permission.request" && this.answerOfCatervas(agentId, raw.event) ? { ...raw.event, auto: true } : raw.event;
     // The person must read a step in the order in which it runs. The check above reads the name as the program sent it.
-    if (event.type === "permission.request") event = { ...event, tool: withMarksShown(event.tool) };
+    if (event.type === "permission.request") event = this.withWarnings(record.spec, { ...event, tool: withMarksShown(event.tool) });
     if (event.type === "message.delta" && event.role === "user" && event.parent === undefined && this.keepingQuestions.delete(`${agentId} ${sessionId}`)) {
       event = { ...event, keepsQuestions: true };
     }

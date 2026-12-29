@@ -1,4 +1,4 @@
-import type { ThreadReason, ThreadRequest } from "@catervas/core";
+import { closedWords, type ThreadReason, type ThreadRequest } from "@catervas/core";
 import type { AgentView, GroupView, SessionView, WorkspaceNotice, WorkspaceThread } from "@catervas/daemon";
 import { agentsOn, LOOSE_SPACE } from "./space";
 
@@ -69,6 +69,16 @@ export function needsPerson(
   const asks = agents.reduce((total, agent) => total + agent.pendingPermissions.length + (agent.chatQuestions?.length ?? 0), 0);
   const own = (threads ?? []).filter((thread) => needsLook(thread, looked)).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
   return { count: asks + own.length + notices, threads: own };
+}
+
+/**
+ * The first line of Waiting on you. The number holds no thread that waits for a merge (owner), so the line names those
+ * too: "Nothing is waiting for you" stood over a pull request that only the person can merge.
+ */
+export function waitingLine(count: number, merges: number): string {
+  const waits = merges === 0 ? "" : ` ${merges} ${merges === 1 ? "thread waits" : "threads wait"} for a merge.`;
+  if (count === 0) return waits === "" ? "Nothing is waiting for you." : `No question is waiting for you.${waits}`;
+  return `${count} ${count === 1 ? "thing is" : "things are"} waiting for you.${waits}`;
 }
 
 /** What the lists of the dashboard hold that `needsPerson` reads. */
@@ -178,8 +188,8 @@ export interface RequestMark {
   label: string;
 }
 
-/** A request's mark: open ○, waiting for merge ◐, settled ✓, closed by the person ✕. */
-export function requestMark(request: Pick<ThreadRequest, "state">): RequestMark {
+/** A request's mark: open ○, waiting for merge ◐, settled ✓, closed ✕. */
+export function requestMark(request: Pick<ThreadRequest, "state" | "result">): RequestMark {
   switch (request.state) {
     case "open":
       return { symbol: "○", label: "Open" };
@@ -188,7 +198,7 @@ export function requestMark(request: Pick<ThreadRequest, "state">): RequestMark 
     case "settled":
       return { symbol: "✓", label: "Settled" };
     case "closed":
-      return { symbol: "✕", label: "Closed by you" };
+      return { symbol: "✕", label: closedWords(request) };
   }
 }
 
@@ -209,9 +219,9 @@ export function firstLine(result: string | null): string | null {
   return line.replace(/\[([^[\]]+)\]\((?:(?!\]\()[^)])*\)/g, "$1");
 }
 
-/** What a settled request says it came to: its result's first line, "Closed by you" for one closed, or nothing. */
+/** What a settled request says it came to: its result's first line, who closed it for one closed, or nothing. */
 export function requestOutcome(request: Pick<ThreadRequest, "state" | "result">): string | null {
-  if (request.state === "closed") return "Closed by you";
+  if (request.state === "closed") return closedWords(request);
   return firstLine(request.result);
 }
 

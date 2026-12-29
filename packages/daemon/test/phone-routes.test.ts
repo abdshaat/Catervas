@@ -252,6 +252,7 @@ describe("what a phone is shown", () => {
     const long = askedInput({ input: { content: "x".repeat(50_000) } });
     expect(long.input!.length).toBe(4_000);
     expect(phoneAgent(asked(long)).pendingPermissions[0]).toMatchObject({ inputCut: true });
+    expect(phoneAgent(asked({ ...short, warnings: ["This deletes a branch on GitHub."] })).pendingPermissions[0]).toMatchObject({ warnings: ["This deletes a branch on GitHub."] });
     // A program that sends no input with its question, and a plan, which the thread shows whole.
     expect(askedInput({})).toEqual({});
     expect(askedInput({ input: { plan: "Do it" }, toolKind: "switch_mode" })).toEqual({});

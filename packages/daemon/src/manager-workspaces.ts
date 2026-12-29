@@ -1,5 +1,6 @@
 import { WorkspaceExports } from "./workspace-exports.js";
 import { DesignSystem } from "./design-system.js";
+import { exportDesign } from "./design-system-export.js";
 import { exportSourceOf, type ExportSource, type ExportThread } from "./workspace-export.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -566,7 +567,7 @@ export class WorkspaceManager {
    * What a workspace's export is built from: its content, read as the dashboard reads it (`exportSourceOf`). Nothing from the vault is read, so no key, password or sign-in can end up in it.
    */
   async exportSource(groupId: string, textLimit?: number): Promise<ExportSource> {
-    const parts = { store: this.store, items: this.items, threads: (id: string) => this.agentsHost.threadsOf(id), jobBook: this.jobBook, files: this.files };
+    const parts = { store: this.store, items: this.items, threads: (id: string) => this.agentsHost.threadsOf(id), jobBook: this.jobBook, files: this.files, design: (id: string, systemId: string) => exportDesign(this.designSystem, id, systemId) };
     return exportSourceOf(parts, groupId, this.groupSpec(groupId).name, textLimit);
   }
 

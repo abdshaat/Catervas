@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, scryptSync, type KeyObject } from "node:crypto";
-import { describeWorkflow, OWNER, whiteboardSvg, zipStream } from "@catervas/core";
+import { describeWorkflow, OWNER, sheetExcel, titleWithoutNote, whiteboardSvg, zipStream } from "@catervas/core";
 import { turn } from "./asker.js";
+import { designFiles, type ExportDesign } from "./design-system-export.js";
 import { CatervasError } from "./errors.js";
 import type { WorkspaceFiles } from "./files.js";
 import type { WorkspaceItems } from "./items.js";
@@ -17,14 +18,15 @@ import type { Store } from "./store.js";
  *
  * What it holds, each in a form people open without Catervas:
  *   pages/            each page as Markdown, named by its path, and history.json with every version
+ *   sheets/           each sheet as an Excel file, as it is now
+ *   whiteboards/      current system diagrams as SVG
+ *   design-systems/   a folder for each design system: its words, values, code and pictures (design-system-export.ts)
  *   threads.md        every thread with its requests, their states and results, as a list to read
  *   jobs/             each job and loop: when it wakes, its steps and settings
  *   files/            pictures and attached files, as they are
  *   people.csv        the people of the workspace and their roles
  *   catervas.json     the machine copy, which Catervas can read back later
  *   manifest.json     every file with its size and checksum, written last
- *
- *   whiteboards/      current system diagrams as SVG
  *
  * An export may be locked with a passphrase. Catervas never keeps the passphrase: when it is set, a key pair is made
  * from it, and only its public half is kept. Each export is then sealed to that public half (X25519 with a key made
@@ -37,6 +39,8 @@ import type { Store } from "./store.js";
 export interface ExportSource {
   workspace: { id: string; name: string };
   whiteboards?: { name: string; svg: string; drawing: ReturnType<WorkspaceItems["readWhiteboard"]> }[];
+  sheets?: ReturnType<WorkspaceItems["readSheet"]>[];
+  designSystems?: ExportDesign[];
   pages: { id: string; name: string; path: string; emoji: string | null; parentId: string | null; markdown: string; versions: { number: number; madeAt: number; madeBy: string | null; name: string; markdown: string }[] }[];
   /** Every thread of the workspace's agents with its requests (threads, 19 December 2026; before, the board). */
   threads: ExportThread[];
@@ -62,6 +66,8 @@ export interface ExportParts {
   threads: (groupId: string) => ExportThread[];
   jobBook: JobBook;
   files: WorkspaceFiles;
+  /** A design system with everything that it holds. */
+  design: (groupId: string, systemId: string) => ExportDesign;
 }
 
 /** How long an export works on the versions of one page before other work of Catervas gets its turn. */
@@ -80,6 +86,8 @@ export async function exportSourceOf(parts: ExportParts, groupId: string, name: 
   // One snapshot for the whole export. Asking for the list twice would also read page history twice.
   const summaries = items.artifacts(groupId, "", true);
   const whiteboards: NonNullable<ExportSource["whiteboards"]> = [];
+  const sheets: NonNullable<ExportSource["sheets"]> = [];
+  const designSystems: NonNullable<ExportSource["designSystems"]> = [];
   /** A version's Markdown as the dashboard reads it: that version alone, which takes much longer. */
   const readAlone = (pageId: string, version: number): string => {
     try {
@@ -92,7 +100,6 @@ export async function exportSourceOf(parts: ExportParts, groupId: string, name: 
   const pages: ExportSource["pages"] = [];
   let size = 0;
   for (const item of summaries) {
-    if (item.kind !== "page" && item.kind !== "whiteboard") continue;
     await turn();
     if (store.getItem(item.id)?.groupId !== groupId) continue;
     if (item.kind === "whiteboard") {
@@ -102,6 +109,15 @@ export async function exportSourceOf(parts: ExportParts, groupId: string, name: 
       size += svg.length + JSON.stringify(drawing).length;
       if (size > textLimit) throw tooMuchText();
       whiteboards.push({ name: drawing.name, svg, drawing });
+      continue;
+    }
+    if (item.kind === "sheet" || item.kind === "design_system") {
+      if (store.pages.isDeleted(item.id)) continue;
+      const one = item.kind === "sheet" ? items.readSheet(item.id, groupId) : parts.design(groupId, item.id);
+      size += dataSize(one);
+      if (size > textLimit) throw tooMuchText();
+      if ("revision" in one) sheets.push(one);
+      else designSystems.push(one);
       continue;
     }
     const markdown = items.textOf(item.id);
@@ -129,7 +145,8 @@ export async function exportSourceOf(parts: ExportParts, groupId: string, name: 
     pages.push({ id: item.id, name: item.name, path: item.path ?? item.name, emoji: item.emoji ?? null, parentId: item.parentId ?? null, markdown, versions });
   }
   if (!store.getGroup(groupId)) throw new CatervasError(404, "This workspace was deleted while its export was made.");
-  const threads = parts.threads(groupId);
+  // A title kept from before 29 December 2026 can hold the note that Catervas adds to a first message.
+  const threads = parts.threads(groupId).map((thread) => ({ ...thread, title: thread.title && (titleWithoutNote(thread.title) || null) }));
   const jobs = store
     .listJobs()
     .filter((job) => job.groupId === groupId)
@@ -168,6 +185,8 @@ export async function exportSourceOf(parts: ExportParts, groupId: string, name: 
   return {
     workspace: { id: groupId, name },
     ...(whiteboards.length && { whiteboards }),
+    ...(sheets.length && { sheets }),
+    ...(designSystems.length && { designSystems }),
     pages,
     threads,
     jobs,
@@ -222,7 +241,7 @@ export function threadsText(threads: readonly ExportThread[]): string {
   const lines: string[] = ["# Threads", ""];
   if (threads.length === 0) lines.push("No threads.");
   for (const thread of threads) {
-    lines.push(`## ${thread.title ?? "New thread"}`, "", `${thread.agentName}, opened ${new Date(thread.createdAt).toISOString()}, ${thread.settled ? "settled" : "not settled"}.`, "");
+    lines.push(`## ${titleWithoutNote(thread.title ?? "") || "New thread"}`, "", `${thread.agentName}, opened ${new Date(thread.createdAt).toISOString()}, ${thread.settled ? "settled" : "not settled"}.`, "");
     if (thread.requests.length === 0) lines.push("- No requests.");
     for (const request of thread.requests) {
       const pulls = request.pullRequests.map((pull) => `${pull.url} (${pull.state})`).join(", ");
@@ -250,6 +269,8 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
         `This is an export of the Catervas workspace "${source.workspace.name}", made ${madeAt.toISOString()}.`,
         "",
         "pages/ holds each page as a Markdown text file, named by the pages it sits inside, and history.json every version.",
+        "sheets/ holds each sheet as an Excel file, as it was at that moment.",
+        "design-systems/ holds a folder for each design system: README.md with its words and values, its styles, code and pictures.",
         "whiteboards/ holds the current diagrams as SVG files. Their editable data is in catervas.json.",
         "threads.md lists every thread with its requests, their states and results.",
         "jobs/ holds the jobs.",
@@ -263,6 +284,17 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
 
   const boardName = uniqueNames();
   for (const board of source.whiteboards ?? []) put("whiteboards/" + boardName(fileSafe(board.name, "Whiteboard")) + ".svg", text(board.svg));
+  const sheetName = uniqueNames();
+  for (const sheet of source.sheets ?? []) {
+    await turn();
+    put(`sheets/${sheetName(fileSafe(sheet.name, "Sheet").replace(/\.xlsx$/i, "") || "Sheet")}.xlsx`, sheetExcel(sheet.content));
+  }
+  const designName = uniqueNames();
+  for (const design of source.designSystems ?? []) {
+    await turn();
+    const folder = `design-systems/${designName(fileSafe(design.name, "Design system"))}`;
+    for (const [path, bytes] of designFiles(design, fileSafe)) put(`${folder}/${path}`, bytes);
+  }
   const pageName = uniqueNames();
   // The history of all pages is by far the largest text of an export, so it is written one page at a time.
   const history: Uint8Array[] = [];
@@ -299,6 +331,8 @@ export async function buildExport(source: ExportSource, madeAt: Date, options: {
       workspace: source.workspace,
       madeAt: madeAt.toISOString(),
       ...(source.whiteboards && { whiteboards: source.whiteboards.map((b) => b.drawing) }),
+      ...(source.sheets && { sheets: source.sheets }),
+      ...(source.designSystems && { designSystems: source.designSystems }),
       pages: source.pages.map(({ versions: _versions, ...page }) => page),
       threads: source.threads,
       jobs: source.jobs,
@@ -324,15 +358,19 @@ export const CLIENT_EXPORT_TEXT_LIMIT = 48 * 1024 * 1024;
 const ZIP_MOST_BYTES = 4_000_000_000;
 const ZIP_MOST_FILES = 65_000;
 
-const tooMuchText = () => new CatervasError(413, "This workspace holds too much text to download as one file. Delete pages it no longer needs, and try again.");
+const tooMuchText = () => new CatervasError(413, "This workspace holds too much text to download as one file. Delete pages, sheets or design systems that it no longer needs, and try again.");
 
 /** The size of a page's text in an export, which holds it two times, and that of its versions. */
 const pageTextSize = (page: Pick<ExportSource["pages"][number], "markdown" | "versions">) => page.versions.reduce((size, version) => size + version.markdown.length, page.markdown.length * 2);
+
+/** The size of a sheet or a design system in an export, which holds it two times: as files, and in catervas.json. */
+const dataSize = (one: unknown) => JSON.stringify(one).length * 2;
 
 /** The size of the text an export will hold besides the workspace's files, counted before anything is built. */
 function textSize(source: ExportSource): number {
   let size =
     (source.whiteboards ?? []).reduce((sum, b) => sum + b.svg.length + JSON.stringify(b.drawing).length, 0) +
+    [...(source.sheets ?? []), ...(source.designSystems ?? [])].reduce((sum, one) => sum + dataSize(one), 0) +
     source.pages.reduce((sum, page) => sum + pageTextSize(page), 0);
   size += JSON.stringify(source.threads).length * 2 + JSON.stringify(source.jobs).length;
   return size;
@@ -348,10 +386,10 @@ export async function clientExport(source: ExportSource, madeAt: Date, textLimit
   const size = textSize(source);
   if (size > textLimit) throw tooMuchText();
   const fileBytes = source.files.reduce((sum, file) => sum + file.size, 0);
-  if (fileBytes + size > ZIP_MOST_BYTES || source.files.length + source.pages.length + (source.whiteboards?.length ?? 0) > ZIP_MOST_FILES) {
-    throw new CatervasError(413, "This workspace holds more files than one zip file can hold. Delete files it no longer needs, and try again.");
-  }
+  const tooManyFiles = () => new CatervasError(413, "This workspace holds more files than one zip file can hold. Delete files it no longer needs, and try again.");
+  if (fileBytes + size > ZIP_MOST_BYTES || source.files.length + source.pages.length > ZIP_MOST_FILES) throw tooManyFiles();
   const built = await buildExport(source, madeAt, { filesApart: true });
+  if (source.files.length + built.files.size > ZIP_MOST_FILES) throw tooManyFiles();
   const listed = [...built.manifest.files];
   async function* entries(): AsyncGenerator<{ path: string; bytes: Uint8Array }> {
     for (const [path, bytes] of built.files) {
