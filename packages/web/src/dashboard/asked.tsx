@@ -192,6 +192,12 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid, onNo
       )}
       {permission.inputCut && <p className="d-ask-words">This is only the start. Read the rest on {computer} to say yes there. You can say no here.</p>}
       {plan ? <Text text={plan} /> : null}
+      {permission.warnings?.map((words) => (
+        <p key={words} className="d-ask-words d-ask-danger">
+          <Icon name="alert" size={18} />
+          <span>Warning: {words}</span>
+        </p>
+      ))}
       {options.length === 0 && <p className="d-ask-words">Answer this on {computer}.</p>}
       <StayingAnswers>{options.filter((option) => !option.kind.endsWith("always")).map(button)}</StayingAnswers>
       <div className="d-answers">{options.filter((option) => option.kind.endsWith("always")).map(button)}</div>

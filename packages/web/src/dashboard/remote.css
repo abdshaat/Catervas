@@ -2332,6 +2332,15 @@ a.d-made {
   font-size: 15px;
   color: var(--color-ink-2);
 }
+.d-ask-danger {
+  display: flex;
+  gap: 8px;
+  color: var(--color-wait-ink);
+}
+.d-ask-danger svg {
+  flex: none;
+  margin-top: 2px;
+}
 .d-see {
   margin: 6px 0 -6px -16px;
 }

@@ -665,7 +665,7 @@ export class DiscordLink {
       }
       const timer = setTimeout(() => {
         channel.approvalTimers.delete(event.id);
-        this.askApproval(channel, agentId, { id: event.id, tool: event.tool, toolKind: event.toolKind, options: event.options, ...askedInput(event) });
+        this.askApproval(channel, agentId, { id: event.id, tool: event.tool, toolKind: event.toolKind, warnings: event.warnings, options: event.options, ...askedInput(event) });
       }, APPROVAL_DELAY_MS);
     channel.approvalTimers.set(event.id, timer);
   }
@@ -796,7 +796,7 @@ export class DiscordLink {
   private askApproval(
     channel: Channel,
     agentId: string,
-    asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "options"> & { toolKind?: PendingPermission["toolKind"] | undefined },
+    asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "warnings" | "options"> & { toolKind?: PendingPermission["toolKind"] | undefined },
   ): void {
     this.finishDraft(channel);
     const { id: permissionId, options } = asked;

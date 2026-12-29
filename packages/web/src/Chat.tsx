@@ -1,4 +1,4 @@
-import { AskedFields } from "./AskedStep";
+import { AskedFields, AskedWarnings } from "./AskedStep";
 import { AutomaticNotice } from "./AutomaticMessages";
 import { mailHistoryLine } from "./mailHistory";
 import { conversationNote } from "./agentWords";
@@ -926,6 +926,7 @@ function Permission({
           <FileChanges agent={agent} sessionId={sessionId} changes={item.changes} stage="asked" />
         </div>
       )}
+      <AskedWarnings warnings={item.warnings} />
       <div className="mt-2.5 flex flex-wrap gap-2">
         {orderedAnswers(item.options).map(({ option, variant }) => (
           <Button
