@@ -23,7 +23,7 @@ The list shows at the top of the **Progress** panel beside the chat, under **Req
 | ○ | Open. The agent works on it, or did not finish it yet. |
 | ◐ | Waiting for merge. The agent finished the work, and its pull request is not merged yet. Words such as "PR 12 open" name the pull request. |
 | ✓ | Settled. The request is finished. |
-| ✕ | Closed by you. You said that you no longer want it. |
+| ✕ | Closed by you, or closed by the agent. Nobody wants it any more. |
 
 If a result is wrong or not finished, tell the agent in the same thread. The agent then opens the request again.
 
@@ -68,7 +68,7 @@ Some requests change the code of a project, such as a new feature or a bug fix. 
 
 Each thread has its own branch on GitHub, named `catervas/` and then the thread's id. Every two minutes, Catervas asks GitHub about the thread's pull requests. It finds a new pull request by itself and links it to the request, also when the agent made it with the `gh` command. Catervas waits for all open pull requests to merge. It then settles the request and includes the links in the result.
 
-An agent can open more pull requests after the merge of the first one settled the request. The panel beside the chat lists them under **More pull requests of this thread**. The thread then waits on **Waiting on you**, in **Waiting for merge**, until each of them is merged or closed.
+An agent can open more pull requests after the merge of the first one settled the request. It can also open a pull request without a recorded request. The panel beside the chat lists such pull requests under **More pull requests of this thread**, or **Pull requests of this thread**. The thread then waits on **Waiting on you**, in **Waiting for merge**, until each of them is merged or closed. A new message of yours does not change this.
 
 If someone closes the pull request without a merge, the request is open again. The thread then shows **Needs you**, because only you can say what happens next. For example, you can ask the agent for a new pull request, or close the request.
 
@@ -97,7 +97,7 @@ The pink number beside **Waiting on you** counts only what needs you:
 - each thread with a failed reply that you did not open yet
 - each notice from Catervas
 
-The card on **Home**, the workspace switcher, the title of the browser tab and the first line of **Waiting on you** count in the same way. Finished threads and threads that wait for a merge are not in the number. After you open a thread with a failed reply, it moves to **Not settled yet**. Your browser keeps what you opened, so another browser can still count that thread.
+The card on **Home**, the workspace switcher, the title of the browser tab and the first line of **Waiting on you** count in the same way. Finished threads and threads that wait for a merge are not in the number. The first line of **Waiting on you** names the threads that wait for a merge after the number. After you open a thread with a failed reply, it moves to **Not settled yet**. Your browser keeps what you opened, so another browser can still count that thread.
 
 Each thread shows as a card with its title, the agent's name and the time of the last change. Under them are the requests with their marks. When Catervas knows more, a short sentence follows, such as "PR 344 was closed without a merge." Press the title to open the thread. Except in **Not settled yet**, the thread with the newest change is at the top of its group.
 
@@ -113,7 +113,7 @@ These words do not show on a thread that you stopped yourself. They also do not 
 
 ## Closing a request
 
-If you no longer want something that you asked for, press **Close** beside the open request. The button is on the thread's card on **Waiting on you**, and under **Requests** in the panel beside the chat. You can also tell the agent that you no longer want it, and the agent closes it for you. The agent never closes a request by its own choice. A closed request no longer keeps its thread unsettled.
+If you no longer want something that you asked for, press **Close** beside the open request. The button is on the thread's card on **Waiting on you**, and under **Requests** in the panel beside the chat. You can also tell the agent that you no longer want it, and the agent closes it for you. The agent must not close a request by its own choice. If the agent closed it, the request shows "Closed by the agent", so that you see it. An open pull request of such a request still waits on **Waiting on you**, until it is merged or closed on GitHub. A closed request no longer keeps its thread unsettled.
 
 ## Settling a thread by hand
 
@@ -133,7 +133,7 @@ The thread stays settled until you write in it again. A new message makes it an 
 
 Each card shows one request at a time. Press **Show more** to see the next request in that card. Press **Previous** to return to the prior request. If the text exceeds the space in the card, scroll inside the card.
 
-Under each request, **Settled** shows the first line of its result, with its links, such as the merged pull request. A request that you closed shows "Closed by you". Press a thread's title to open it and continue.
+Under each request, **Settled** shows the first line of its result, with its links, such as the merged pull request. A closed request shows "Closed by you" or "Closed by the agent". Press a thread's title to open it and continue.
 
 ## Helper agents in a thread
 

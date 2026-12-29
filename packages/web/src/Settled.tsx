@@ -11,7 +11,7 @@ export const FIRST_CARDS = 24;
 
 /**
  * Settled, under Waiting on you in the sidebar (threads, owner, 19 December 2026): the workspace's threads whose every
- * request is finished, newest first, by day. Each request says what came of it, or "Closed by you".
+ * request is finished, newest first, by day. Each request says what came of it, or who closed it.
  */
 export function SettledView({ group }: { group: GroupView }) {
   const { threads } = useCatervas();

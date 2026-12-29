@@ -38,3 +38,14 @@ export function withoutWorkspaceNote(text: string): { body: string; note: string
   const note = trimmed.slice(at + WORKSPACE_NOTE_START.length, trimmed.length - WORKSPACE_NOTE_END.length).trim();
   return { body: trimmed.slice(0, at).trimEnd(), note };
 }
+
+/**
+ * A thread's title without the note. A program can name a conversation after its whole first message, note included,
+ * and a long title is then cut, also in the middle of the note's mark ("Which sheets are here? <catervas-wor…").
+ */
+export function titleWithoutNote(title: string): string {
+  const at = title.indexOf(WORKSPACE_NOTE_START);
+  if (at !== -1) return title.slice(0, at).trimEnd();
+  const cut = /<[a-z-]{2,}…$/.exec(title);
+  return cut && WORKSPACE_NOTE_START.startsWith(cut[0].slice(0, -1)) ? title.slice(0, cut.index).trimEnd() : title;
+}

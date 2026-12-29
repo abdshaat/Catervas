@@ -127,6 +127,12 @@ describe("what the list of conversations says about each one", () => {
     expect((await one(session.id)).title).toBe("Conversation status marks");
   });
 
+  it("leaves the workspace's note out of the harness's own title", async () => {
+    const session = await client.newSession(agent.id);
+    await client.ask(agent.id, session.id, "titled Which sheets are here? <catervas-workspace> What is going on");
+    expect((await one(session.id)).title).toBe("Which sheets are here?");
+  });
+
   it("says a conversation is done once the agent has answered", async () => {
     const session = await client.newSession(agent.id);
     await client.ask(agent.id, session.id, "/hello");

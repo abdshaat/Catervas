@@ -1,7 +1,7 @@
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
-import { listMark, readAttachmentNote, requestIsOpen, withMarksShown, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
+import { listMark, readAttachmentNote, requestIsOpen, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
 import { ChatMessageReader, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -92,7 +92,7 @@ import {
 import type { AgentTerminal, AgentUsage, RunResult, RuntimeDriver } from "@catervas/runtimes";
 import { CatervasError, TooLittleMemory } from "./errors.js";
 import { ActivityNotes } from "./activity-notes.js";
-import { FolderAttachments, Uploads, attachmentNote, type AttachmentDrop, type AttachmentFile } from "./attachments.js";
+import { FolderAttachments, Uploads, attachmentNote, keepAttachmentsOutOfGit, type AttachmentDrop, type AttachmentFile } from "./attachments.js";
 import { CallCheck } from "./access.js";
 import { installerSaid, runInstall, whyInstallFailed } from "./install.js";
 import type { GitHub } from "./github.js";
@@ -1072,7 +1072,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const { event, sessionId } = stored;
     if (event.type !== "title.update" || sessionId === null) return false;
     const session = this.store.getSession(agentId, sessionId);
-    const title = shortTitle(event.title);
+    const title = shortTitle(titleWithoutNote(event.title));
     // A harness that has no title of its own yet repeats the first message, which Catervas already shows.
     if (!session || title === "" || title === session.title || event.title === session.title) return false;
     // A conversation opened by a job's run keeps the name the run gave it: the job, the date and the pass.
@@ -4571,6 +4571,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
         });
         if (adapter.skillsDir) syncSkills(this.uses(spec).skills, adapter.skillsDir(paths), paths.home, path.join(paths.kept, "skills.json"));
         this.writeGitIdentity(spec);
+        keepAttachmentsOutOfGit(paths.workspace);
         this.dropOldReportRule(spec.id);
         const note = this.briefingFor(spec, view);
         if (adapter.briefing !== "session") this.writeBriefing(spec.id, note);

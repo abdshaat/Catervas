@@ -187,6 +187,13 @@ describe("threads", () => {
     expect(row.state).toMatchObject({ settled: false, reason: "merge" });
   });
 
+  it("says that the agent closed a request, when the agent did", async () => {
+    const session = await client.newSession(agent.id);
+    const id = idOf(await tool(session.id, "add_request", { words: "Add messages" }));
+    expect(await tool(session.id, "close_request", { request: id })).toContain("The person sees that you closed it.");
+    expect((await thread(session.id)).requests[0]).toMatchObject({ state: "closed", result: "Closed by the agent." });
+  });
+
   it("lets the person close a request, and the agent open a finished one again", async () => {
     const session = await client.newSession(agent.id);
     const first = idOf(await tool(session.id, "add_request", { words: "Research rivals" }));

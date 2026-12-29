@@ -162,8 +162,8 @@ export function callThreadTool(threads: Threads, caller: ThreadCaller, name: str
       return answer(`The request "${request.words}" is open again.`);
     }
     case "close_request": {
-      const request = threads.close(agentId, sessionId, text(args, "request"));
-      return answer(`Closed the request "${request.words}" because the person asked for it.`);
+      const request = threads.close(agentId, sessionId, text(args, "request"), "agent");
+      return answer(`Closed the request "${request.words}". The person sees that you closed it. A pull request that is still open stays with them until it is merged or closed on GitHub.`);
     }
     case "no_new_request":
       threads.noNewRequest(agentId, sessionId);
