@@ -98,7 +98,7 @@ it("requires Checks write, uses the assigned agent's key and reviews only new re
   const manager = client.daemon.manager;
   const { github } = manager as unknown as { github: import("../src/github.js").GitHub };
   manager.modelCenter.addKey(agentId, { key: "sk-stand-in-for-review" });
-  const pull = { number: 23, state: "open", head: { sha: "1".repeat(40) }, base: { ref: rule.branch, sha: "2".repeat(40) }, changed_files: 1 };
+  const pull = { number: 23, title: "Review totals", body: "", state: "open", head: { sha: "1".repeat(40) }, base: { ref: rule.branch, sha: "2".repeat(40) }, changed_files: 1 };
   let checks = "read";
   const reviews: string[] = [];
   const request = vi.spyOn(github, "reviewRequest").mockImplementation(async (_account, path, method = "GET", body: any) => {
@@ -143,6 +143,11 @@ it("requires Checks write, uses the assigned agent's key and reviews only new re
     pull.head.sha = "3".repeat(40);
     await client.call("PUT", route, { id, action: "retry" });
     await vi.waitFor(() => expect(reviews).toEqual(["1".repeat(40), "3".repeat(40)]));
+    pull.body = "Keep the original rounding rule.";
+    await client.call("PUT", route, { id, action: "retry" });
+    await vi.waitFor(() => expect(reviews).toEqual(["1".repeat(40), "3".repeat(40), "3".repeat(40)]));
+    await client.call("PUT", route, { id, action: "retry" });
+    expect(provider).toHaveBeenCalledTimes(3);
     expect(await client.call("PUT", route, { id, action: "remove" })).toMatchObject({ rules: [] });
   } finally {
     request.mockRestore();

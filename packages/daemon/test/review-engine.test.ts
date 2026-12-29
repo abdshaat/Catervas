@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { askReviewer, runReview, type ReviewProfile } from "../src/review-engine.js";
+import { hostedReviewProgram } from "./hosted-review.js";
 
 const profile: ReviewProfile = { repository: "catervas/site", agent: "Willow", branch: "main", model: "gpt-5-mini", provider: "openai", instructions: "" };
 const finding = { path: "src/total.ts", line: 12, severity: "high", cause: "The loop skips the first item.",
@@ -121,7 +122,7 @@ it.each([false, true])("runs the hosted reviewer without a checkout and keeps un
   const instructions = "CATERVAS_REVIEW\n" + "$" + "{{ github.token }}\nexample";
   const workflow = reviewWorkflow({ ...profile, instructions });
   expect(workflow).not.toContain(instructions);
-  const program = workflow.split("<<'CATERVAS_REVIEW'\n")[1]!.split("\n          CATERVAS_REVIEW")[0]!;
+  const program = hostedReviewProgram(workflow);
   const env = { GH_TOKEN: "github", MODEL_KEY: "model", GITHUB_API_URL: "https://api.github.com", GITHUB_REPOSITORY: "catervas/site" };
   const failures: string[] = [];
   const prompts: string[] = [];
@@ -169,7 +170,7 @@ it("keeps hosted reviews on the selected repository and its exact development br
   const { runInNewContext } = await import("node:vm");
   for (const [repository, branch] of [["catervas/site", "development"], ["catervas/docs", "dev/docs"]] as const) {
     const workflow = reviewWorkflow({ ...profile, repository, branch });
-    const program = workflow.split("<<'CATERVAS_REVIEW'\n")[1]!.split("\n          CATERVAS_REVIEW")[0]!;
+    const program = hostedReviewProgram(workflow);
     expect(workflow).toContain("base.ref == '" + branch + "'");
     for (const [repo, target] of [["other/copy", branch], [repository, "main"], [repository, branch.toUpperCase()]] as const) {
       let calls = 0;
@@ -245,6 +246,8 @@ it("ranks twenty verified reports, collapses paraphrases and publishes at most t
   const review = f.posts.find(p => p.path.endsWith("/reviews"))!.body;
   expect(review.comments.map((c: any) => c.line)).toEqual([20, 1, 2]);
   expect(review.body).toMatch(/20 confirmed issues/);
+  expect(review.body).not.toContain("Item 18 is missing.");
+  expect(f.posts.at(-1)!.body.output.text).toContain("Item 18 is missing.");
   expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
 });
 
