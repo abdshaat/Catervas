@@ -152,6 +152,41 @@ it("cancels a stale report if the title changes while the model works", async ()
   expect(f.posts.some(p => p.path.endsWith("/reviews"))).toBe(false);
 });
 
+it("reconciles a contradictory clean response and still requires independent line verification", async () => {
+  for (const confirmed of [true, false]) {
+    const f = trial();
+    f.pull.body = "Every order needs an item, including a draft.";
+    const replies = [
+      { examples: [{ input: "draft, count=0", expected: "reject", actual: "accept" }], findings: [] },
+      { findings: [report] },
+      { decisions: [{ id: 1, confirmed, fact: "The comparison includes zero.", evidence: "return count >= 0;" }] },
+    ];
+    await runReview(profile, 8, head, f.api, async prompt => {
+      f.prompts.push(prompt);
+      return JSON.stringify(replies.shift());
+    });
+    expect(f.prompts[1]).toContain("draft, count=0");
+    expect(f.prompts[2]).toContain("return count >= 0;");
+    expect(f.posts.at(-1)!.body.conclusion).toBe(confirmed ? "failure" : "success");
+    expect(f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments).toHaveLength(confirmed ? 1 : 0);
+  }
+});
+
+it("requires an explanation for different results, but spends no extra pass on a matching example", async () => {
+  for (const result of ["equal", "explained", "unresolved"]) {
+    const f = trial();
+    const replies = [
+      { examples: [{ input: "draft", expected: true, actual: result === "equal" ? true : "allowed" }], findings: [] },
+      { findings: [], reason: result === "explained" ? "The word allowed also means true here." : "" },
+    ];
+    const run = runReview(profile, 8, head, f.api, async () => JSON.stringify(replies.shift()));
+    if (result === "unresolved") await expect(run).rejects.toThrow();
+    else await run;
+    expect(replies).toHaveLength(result === "equal" ? 1 : 0);
+    expect(f.posts.at(-1)!.body.conclusion).toBe(result === "unresolved" ? "action_required" : "success");
+  }
+});
+
 it("uses the same purpose, issue and code excerpts in the generated Actions program", async () => {
   const f = trial();
   await runReview(profile, 8, head, f.api, f.ask);
