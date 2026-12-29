@@ -79,6 +79,17 @@ export class CodeReview {
     };
   }
 
+  accountId(group: string) {
+    return this.store.getGroup(group)?.spec.github?.accountId;
+  }
+
+  forAgent(group: string) {
+    const { repositories, rules } = this.settings(group);
+    const agents = this.store.listAgents().filter(a => a.spec.group?.groupId === group)
+      .map(({ spec }) => ({ id: spec.id, name: spec.name }));
+    return { repositories, agents, rules: rules.map(({ instructions: _private, ...rule }) => rule) };
+  }
+
   private context(group: string, rule: Rule) {
     const spec = this.store.getGroup(group)?.spec;
     if (!spec?.github || spec.github.accountId !== rule.accountId || !spec.repositories?.includes(rule.repository)) {

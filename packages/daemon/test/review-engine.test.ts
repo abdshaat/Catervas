@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { runReview, type ReviewProfile } from "../src/review-engine.js";
 
-const profile: ReviewProfile = { agent: "Willow", branch: "main", model: "gpt-5-mini", provider: "openai", instructions: "" };
+const profile = { repository: "catervas/site", agent: "Willow", branch: "main", model: "gpt-5-mini", provider: "openai", instructions: "" } as const;
 const finding = { path: "src/total.ts", line: 12, severity: "high", cause: "The loop skips the first item.",
   impact: "A single item gives zero.", fix: "Start at index zero." };
 
@@ -23,7 +23,7 @@ function fixture() {
   };
   const ask = async () => {
     calls++;
-    return JSON.stringify({ findings: [finding, finding] });
+    return JSON.stringify(calls === 1 ? { findings: [finding, finding] } : { confirmed: [1, 2] });
   };
   return { pull, api, posts, ask, count: () => calls };
 }
@@ -104,9 +104,28 @@ it("recovers an accepted review beyond the first page without trusting another a
   expect(f.posts.at(-1)!.body.conclusion).toBe("success");
 });
 
+it("keeps hosted reviews on the selected repository and its exact development branch", async () => {
+  const { reviewWorkflow } = await import("../src/review-workflow.js");
+  const { runInNewContext } = await import("node:vm");
+  for (const [repository, branch] of [["catervas/site", "development"], ["catervas/docs", "dev/docs"]] as const) {
+    const workflow = reviewWorkflow({ ...profile, repository, branch } as ReviewProfile);
+    const program = workflow.split("<<'CATERVAS_REVIEW'\n")[1]!.split("\n          CATERVAS_REVIEW")[0]!;
+    expect(workflow).toContain("base.ref == '" + branch + "'");
+    for (const [repo, target] of [["other/copy", branch], [repository, "main"], [repository, branch.toUpperCase()]] as const) {
+      let calls = 0;
+      await runInNewContext(program, {
+        require: () => ({ readFileSync: () => JSON.stringify({ pull_request: { base: { ref: target }, head: { sha: "a" } } }) }),
+        Buffer, AbortSignal, process: { env: { GITHUB_REPOSITORY: repo } }, console: { error: () => {} },
+        fetch: async () => { calls++; throw Error("Wrong target"); },
+      });
+      expect(calls).toBe(0);
+    }
+  }
+});
+
 it("does not accept a claim the verification pass rejects", async () => {
   const f = fixture();
-  await runReview(profile, 5, f.pull.head.sha, f.api, async () => f.count() ? '{"findings":[]}' : f.ask());
+  await runReview(profile, 5, f.pull.head.sha, f.api, async () => f.count() ? '{"confirmed":[]}' : f.ask());
   expect(f.posts.find(p => p.path.endsWith("/reviews"))?.body.comments).toEqual([]);
   expect(f.posts.at(-1)!.body.conclusion).toBe("success");
 });
@@ -155,18 +174,23 @@ it("ranks twenty verified reports, collapses paraphrases and publishes at most t
   };
   const reports = Array.from({length:20}, (_,i) => ({ ...finding, line: i+1, cause: "The loop skips item " + i, severity: i === 19 ? "high" : "medium", impact: "Item " + i + " is missing." }));
   reports.splice(1, 0, { ...reports[0]!, cause: "The first item is missing." });
-  await runReview(profile, 5, f.pull.head.sha, api, async () => JSON.stringify({ findings: reports }));
+  let pass = 0;
+  await runReview(profile, 5, f.pull.head.sha, api, async () => JSON.stringify(
+    pass++ ? { confirmed: reports.map((_, i) => i + 1) } : { findings: reports }));
   const review = f.posts.find(p => p.path.endsWith("/reviews"))!.body;
   expect(review.comments.map((c: any) => c.line)).toEqual([20, 1, 2]);
   expect(review.body).toMatch(/20 confirmed issues/);
   expect(f.posts.at(-1)!.body.conclusion).toBe("failure");
 });
 
-it("does not promote a style claim into a defect or publish a different claim on the same line", async () => {
-  const f = fixture();
-  let pass = 0;
-  await runReview(profile, 5, f.pull.head.sha, f.api, async () => JSON.stringify({
-    findings: [pass++ ? { ...finding, cause: "Use a shorter name." } : finding],
-  }));
-  expect(f.posts.find(p => p.path.endsWith("/reviews"))!.body.comments).toEqual([]);
+it("rejects substituted claims and invalid votes without a false success", async () => {
+  for (const vote of [{ findings: [{ ...finding, cause: "Use a shorter name." }] },
+    { confirmed: [0] }, { confirmed: [2] }, { confirmed: ["1"] }, { confirmed: [1.5] }]) {
+    const f = fixture();
+    let pass = 0;
+    await expect(runReview(profile, 5, f.pull.head.sha, f.api, async () =>
+      JSON.stringify(pass++ ? vote : { findings: [finding] }))).rejects.toThrow("Invalid verification");
+    expect(f.posts.some(p => p.path.endsWith("/reviews"))).toBe(false);
+    expect(f.posts.at(-1)!.body.conclusion).toBe("action_required");
+  }
 });

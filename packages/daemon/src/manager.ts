@@ -3844,6 +3844,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       agentId,
       agentName: spec.name,
       folder: this.projectFolder(spec),
+      codeReview: this.codeReview,
       handOver: this.handOver(agentId, conversation),
       handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
       askInChat: this.chatAsker(agentId, conversation),

@@ -188,17 +188,47 @@ it("lets an agent select separate development branches and keeps identical pull 
     expect(initial.agents).toContainEqual({ id: agentId, name: "Reviewer" });
     const input = { ...rule, mode: "local", agentId };
     await expect(tool("save_code_review", { ...input, repository: "someone/unconnected" })).rejects.toThrow(/connected/);
-    await tool("save_code_review", input);
-    await tool("save_code_review", { ...input, repository: second, branch: "dev/billing" });
+    await expect(tool("save_code_review", { ...input, agentId: "foreign-agent" })).rejects.toThrow(/workspace/);
+    await Promise.all([
+      tool("save_code_review", { ...input, mode: undefined, instructions: "Docs only." }),
+      tool("save_code_review", { ...input, repository: second, branch: "dev/billing" }),
+    ]);
     await vi.waitFor(() => expect(writes.sort()).toEqual([
       "/repos/catervas-agent/billing/pulls/7/reviews", "/repos/catervas-agent/docs/pulls/7/reviews",
     ]));
     const { rules } = await tool("list_code_reviews");
     expect(rules).toHaveLength(2);
     const first = rules.find((r: any) => r.repository === rule.repository);
+    expect(first.mode).toBe("local");
+    expect(JSON.stringify(rules)).not.toContain("Docs only.");
+    expect(JSON.stringify(rules)).not.toContain("sk-stand-in");
     expect(await client.call("PUT", route, { id: first.id, action: "remove" })).toMatchObject({
       rules: [{ repository: second, branch: "dev/billing" }],
     });
+    await client.call("PUT", route, { id: rules.find((r: any) => r.repository === second).id, action: "remove" });
+  } finally {
+    request.mockRestore();
+  }
+});
+
+it("allows independent rules to start together but refuses two changes to the same target", async () => {
+  const manager = client.daemon.manager;
+  const group = route.split("/")[3]!;
+  const { github } = manager as unknown as { github: import("../src/github.js").GitHub };
+  const request = vi.spyOn(github, "reviewRequest").mockImplementation(async (_account, path) => {
+    if (path.endsWith("/branches/development") || path.endsWith("/branches/release")) return {};
+    if (path.endsWith("/docs")) return { default_branch: "main" };
+    if (path.endsWith("/commits/main")) return { sha: "a".repeat(40) };
+    if (path.endsWith("/pulls")) return { number: 20, html_url: "https://github.com/catervas-agent/docs/pull/20" };
+    return {};
+  });
+  try {
+    const input = { ...rule, mode: "actions" as const, provider: "openai" as const, instructions: "", agentId };
+    const results = await Promise.allSettled([input, { ...input, branch: "release" }, input].map(value =>
+      manager.codeReview.add(group, value)));
+    expect(results.map(r => r.status)).toEqual(["fulfilled", "fulfilled", "rejected"]);
+    const { rules } = manager.codeReview.settings(group);
+    expect(rules.map(row => row.branch).sort()).toEqual(["development", "release"]);
   } finally {
     request.mockRestore();
   }
