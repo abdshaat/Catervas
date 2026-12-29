@@ -1,6 +1,7 @@
 import { NEW_JOB_CLOSING, NEW_JOB_OPENING, type StoredEvent } from "@catervas/core";
 
 export { readNewJobMessage } from "@catervas/core";
+import type { SessionView } from "@catervas/daemon";
 import { draftOf, stepsToSave, wakeToSave, type DraftSource } from "./jobEdit";
 
 /**
@@ -20,6 +21,18 @@ export interface JobChatSettings {
   effort: string;
   days: number[];
   time: string;
+}
+
+/** What Schedule and New job say while an agent writes a job, by how its conversation stands. The box for a loop has its own words (loops.ts). */
+export function jobWritingWords(name: string, status: SessionView["status"]): { text: string; failed: boolean } {
+  if (status === "waiting") return { text: `${name} waits for your answer before it makes the new job.`, failed: false };
+  if (status === "done") return { text: `${name} finished, but made no job. Open the conversation, or describe the job again.`, failed: true };
+  return { text: `${name} writes a new job now. It appears here, switched off, when it is made.`, failed: false };
+}
+
+/** Whether the person wrote again after the message of New job, so that the agent possibly follows newer words than the settings. */
+export function wroteAgain(events: StoredEvent[], sessionId: string): boolean {
+  return events.filter(({ event, sessionId: from }) => from === sessionId && event.type === "message.delta" && event.role === "user").length > 1;
 }
 
 /** Who runs a new job until the person chooses: the first agent whose program Catervas still runs, or else the first one. */

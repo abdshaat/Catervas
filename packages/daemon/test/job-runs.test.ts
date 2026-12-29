@@ -3,7 +3,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { agentPaths, daemonPaths, type StoredEvent } from "@catervas/core";
+import { agentPaths, catervasOpening, daemonPaths, type StoredEvent } from "@catervas/core";
 import {
   JOBS_CONNECTOR,
   type JobSummary,
@@ -170,6 +170,35 @@ describe("a job waking up on its schedule", () => {
     await sleep(100);
     expect(await runs(job)).toHaveLength(1);
     expect(await status(job)).toMatchObject({ enabled: true, run: null, last: { id: run.id, state: "done" } });
+  });
+
+  // User test of 29 December 2026 (F109): the conversation of a run began with a large box of words for the agent.
+  it("sends messages that the chat can show as the step's own words", async () => {
+    const job = await draw([
+      task("write", "once blog forget"),
+      { key: "ask", kind: "ask", instructions: "Is it good?", allowChanges: true, approve: "end", changes: "write", reject: "end" },
+    ], { name: "Blog" });
+    await runNow(job);
+    await answer(job.agent, "changes", "Shorter, please");
+    await answer(job.agent, "approve");
+    const run = await waitRun(job, ended);
+    const read = (await sent(job.agent.id, run.sessionIds[0]!)).map((text) => catervasOpening(text));
+    expect(read.map((each) => each?.label)).toEqual(["Job “Blog”: write", "Reminder from Catervas", "Job “Blog”: write"]);
+    expect(read[0]!.body).toMatch(/^Do write\.\nfake: [^\n]+$/);
+    expect(read[2]!.body).toMatch(/^You asked for changes: “Shorter, please”\n\nDo write\./);
+  });
+
+  // User test of 29 December 2026 (F120): a step left a file in the project folder, and the run's page did not name it.
+  it("names the files that its steps changed", async () => {
+    const job = await draw([task("write", "file notes/sentence.md"), task("again", "file notes/sentence.md"), task("read", "done")]);
+    await runNow(job);
+    const run = await waitRun(job, ended);
+    const file = path.join(agentPaths(job.agent.id, home).workspace, "notes/sentence.md");
+    expect(fs.existsSync(file)).toBe(true);
+    expect((run as JobRunView & { files?: string[] }).files).toEqual([file]);
+    const quiet = await draw([task("read", "done")]);
+    await runNow(quiet);
+    expect(await waitRun(quiet, ended)).not.toHaveProperty("files");
   });
 
   it("runs at low effort where the harness offers it, and leaves the agent's own conversations as they were", async () => {

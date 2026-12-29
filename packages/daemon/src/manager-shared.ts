@@ -265,6 +265,8 @@ export interface SessionView {
   job: { runId: string; name: string } | null;
   /** True for a conversation Catervas opened for a card or the goal, or where the agent hears from Catervas. */
   fromCatervas: boolean;
+  /** What the agent writes in it from the person's words, a job or a loop, until that is made. Left out in any other. */
+  making?: "job" | "loop";
   /**
    * The choices the person made in this thread alone, by the harness's option id, such as Claude Code's "model". Left
    * out when the thread follows the agent's own choices.

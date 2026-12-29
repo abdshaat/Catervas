@@ -1024,7 +1024,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
   // A page's versions, newest first; one version's text; and restoring one as a new version.
   routes.get<{ Params: Params }>("/api/items/:id/versions", async (request) => manager.items.versions(request.params.id));
   routes.get<{ Params: Params & { number: string } }>("/api/items/:id/versions/:number", async (request) =>
-    manager.items.readVersion(request.params.id, Number(request.params.number)),
+    manager.items.versionBesideCurrent(request.params.id, Number(request.params.number)),
   );
   routes.post<{ Params: Params & { number: string } }>("/api/items/:id/versions/:number/restore", async (request) =>
     manager.items.restoreVersion(request.params.id, Number(request.params.number)),
@@ -1651,7 +1651,7 @@ export async function buildApi(options: ApiOptions): Promise<Api> {
     manager.context,
     manager.threads,
   );
-  await registerJobsMcp(routes, manager.jobs, (agentId, secret) => manager.jobsCaller(agentId, secret), manager.loops);
+  await registerJobsMcp(routes, manager.jobs, (agentId, secret, conversation) => manager.jobsCaller(agentId, secret, conversation), manager.loops);
   await registerAgentsMcp(routes, (agentId, secret, conversation) => manager.agentsCaller(agentId, secret, conversation));
   registerPhoneSetup(routes, manager);
   registerPhoneCommands(routes, manager);

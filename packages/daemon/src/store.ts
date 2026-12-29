@@ -2027,6 +2027,14 @@ const MIGRATIONS: string[] = [
      made_by TEXT,
      PRIMARY KEY (item_id, number)
    );`,
+  // The threads in which an agent writes a job or a loop from the person's words. A row goes when it is made.
+  `CREATE TABLE IF NOT EXISTS session_making (
+    agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    settings TEXT,
+    PRIMARY KEY (agent_id, session_id)
+  ) WITHOUT ROWID;`,
   // What a person wrote while the agent worked, until it goes out (waiting-messages.ts).
   `CREATE TABLE IF NOT EXISTS waiting_messages (
      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
@@ -2246,6 +2254,8 @@ export interface JobRunProgress {
   /** How many times each Ask a person step has sent this pass back for changes. */
   changes: Record<string, number>;
   reports: JobStepReport[];
+  /** The files that the agent changed in the run's conversations, by their full paths. Left out while there are none. */
+  files?: string[];
   /** The conversation of the current pass, once it is open. */
   sessionId: string | null;
   sessionIds: string[];
@@ -2342,7 +2352,7 @@ export interface JobRunRecord {
 /** What a run is shown from: a whole run, or one that `lastRuns` read without its steps and reports. */
 export type ShortRun = Omit<JobRunRecord, "ownerId" | "jobId" | "name" | "workflow" | "progress"> & {
   workflow: Pick<Workflow, "steps">;
-  progress: Pick<JobRunProgress, "stepId" | "pass" | "sessionIds" | "reports">;
+  progress: Pick<JobRunProgress, "stepId" | "pass" | "sessionIds" | "reports" | "files">;
 };
 
 /** A job, as it is kept. */

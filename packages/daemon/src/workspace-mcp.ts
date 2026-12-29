@@ -17,7 +17,7 @@ import { addKnowledge, KNOWLEDGE_LESSON_LIMITS, type LessonSource } from "./know
 import { requiredGuide, workspaceOverview, type ProjectContext, type OverviewSources, type OverviewThread } from "./workspace-context.js";
 import { changedFiles, componentsLeft, fieldsFromFiles, itemsFromFiles, type FromFiles, type ImportsOf } from "./design-system-files.js";
 import type { ProjectFolder } from "./project-folder.js";
-import { callJobTool, JOB_TOOL_NAMES, JOB_TOOLS } from "./workspace-jobs.js";
+import { callJobTool, JOB_TOOL_NAMES, JOB_TOOLS, type AskedNewJob } from "./workspace-jobs.js";
 import type { JobBook } from "./job-book.js";
 import type { ContextCenter } from "./context/context-center.js";
 import { CONTEXT_TOOL_NAMES, CONTEXT_TOOLS, proposeContextChange, type ProposalOrigin } from "./context/proposals.js";
@@ -211,7 +211,7 @@ const BASE_TOOLS = [
       type: "object",
       properties: {
         name: { type: "string", description: "The page's title." },
-        markdown: { type: "string", description: "Its first text, in Markdown. It may be left out." },
+        markdown: { type: "string", description: "Its first text, in Markdown, without its title as a heading, as the title already stands above the text. It may be left out." },
         inside: { ...pageRef, description: `The page to make it inside, named as for any page, such as "Board". Leave it out for the top level.` },
         emoji: { ...emoji, description: "One emoji for the page, such as 📘. It may be left out." },
       },
@@ -704,6 +704,8 @@ export interface WorkspaceCaller {
    * it (threads, 19 December 2026). Left out where the host cannot.
    */
   askPerson: (question: ChatQuestion) => Promise<{ id: string; thread: "this" | "new" }>;
+  /** Whether the workspace has another agent that takes work with hand_to_agent. */
+  others: boolean;
   /** Give work to another agent of the workspace in a new thread (hand_to_agent). */
   handToAgent: (to: string, words: string) => Promise<HandedOver>;
   /** Put a skill the agent made on this Catervas's shelf, with add_skill. */
@@ -720,6 +722,10 @@ export interface WorkspaceCaller {
   showItem?: ((item: ShownItem) => void) | string;
   /** The jobs of Catervas, reached by the job tools only for this workspace. */
   book: JobBook;
+  /** What the person chose on New job for the job that this conversation is about, until that job is made. */
+  newJob?: () => AskedNewJob | null;
+  /** The job of this conversation is made. */
+  jobMade?: () => void;
   /** True when the owner lets this agent do everything without asking. */
   fullAccess: boolean;
   /** Ask the owner to approve something. Resolves true when they allow it. */
@@ -1348,9 +1354,20 @@ export function requiredGuidesUnread(items: WorkspaceItems, groupId: string, rea
   return changed.length === 0 ? null : `${changed.map((each) => each.text).join("\n\n")}\n\nNothing was done yet. Follow the rules as they are now, then retry ${name}.`;
 }
 
-/** The tools of the agents of a workspace. */
-export function workspaceTools(): readonly McpTool[] {
-  return [...BASE_TOOLS, ...THREAD_TOOLS, ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, ...GOAL_TOOLS, ...DESIGN_SYSTEM_TOOLS, ...CONTEXT_TOOLS];
+/**
+ * The tools that Claude Code shows its model from the start. It keeps all others behind its tool search, where a model
+ * must think of them first: one looked for a document with find and git clone (user test, 29 December 2026). Each call
+ * to the model carries these, so they are few and short: the three that nearly every thread needs. The tools that make
+ * and change artifacts are not among them, because their descriptions are long.
+ */
+const FROM_THE_START: ReadonlySet<string> = new Set(["search_pages", "add_request", "settle_request"]);
+const SHOWN = { _meta: { "anthropic/alwaysLoad": true } } as const;
+
+/** The tools of the agents of a workspace. `others`: it has another agent to hand work to, so that tool shows from the start too. */
+export function workspaceTools(others = false): readonly McpTool[] {
+  return [...BASE_TOOLS, ...THREAD_TOOLS, ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, ...GOAL_TOOLS, ...DESIGN_SYSTEM_TOOLS, ...CONTEXT_TOOLS].map((tool) =>
+    FROM_THE_START.has(tool.name) || (others && tool === HAND_TO_AGENT_TOOL) ? { ...tool, ...SHOWN } : tool,
+  );
 }
 
 /**
@@ -1377,7 +1394,7 @@ export async function registerWorkspaceMcp(
     name: WORKSPACE_CONNECTOR,
     title: "Catervas workspace pages, threads and jobs",
     instructions: workspaceInstructions(),
-    tools: workspaceTools,
+    tools: (caller) => workspaceTools(caller.others),
     removed: REMOVED_TOOLS,
     authorise,
     waits: new Set([ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job", "save_code_review"]),

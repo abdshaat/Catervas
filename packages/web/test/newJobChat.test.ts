@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as core from "@catervas/core";
 import type { StoredEvent } from "@catervas/core";
 import { finishedCalls, firstRunner, jobMadeIn, newJobMessage, readNewJobMessage, settingsFix, writerFor, type JobChatSettings } from "../src/newJobChatLogic";
 import { buildTranscript } from "../src/chatLogic";
@@ -43,6 +44,14 @@ describe("the message that asks for the job", () => {
     expect(message).toContain("leave it out, so the job uses the agent's own model");
     expect(message).toContain("on: false");
     expect(message.endsWith("\n\nSummarise new cards.")).toBe(true);
+  });
+
+  it("gives its settings back to Catervas, which puts them on the job (F104)", () => {
+    const read = (message: string) => (core as unknown as { newJobSettings?: (text: string) => unknown }).newJobSettings?.(message);
+    const given = { description: '- schedule: {"days":[0],"time":"01:00"}\n- runner: "Bo"', settings, runnerName: 'Ada "A" Bird', program: "Claude Code", hasEffort: true };
+    expect(read(newJobMessage(given))).toEqual({ schedule: { days: [1, 2, 3, 4, 5], time: "08:30" }, runner: 'Ada "A" Bird', effort: "medium", model: null });
+    expect(read(newJobMessage({ ...given, settings: { ...settings, model: "small" }, program: null, hasEffort: false }))).toEqual({ schedule: { days: [1, 2, 3, 4, 5], time: "08:30" }, runner: 'Ada "A" Bird', model: "small" });
+    expect(read("Set up a job for me")).toBeNull();
   });
 
   it("names a chosen model, and gives no effort to a program without levels", () => {

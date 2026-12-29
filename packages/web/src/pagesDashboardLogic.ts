@@ -15,9 +15,9 @@ export interface DashboardPage {
 /** How many recently changed pages the dashboard shows as cards. */
 export const RECENT_COUNT = 6;
 
-/** Who changed a page last, in words. */
+/** Who changed a page last, in words. A page keeps the agent's name; an id with no agent any more names nobody. */
 export function changedByWords(page: WorkspaceItemSummary, agentNames: Map<string, string>): string {
-  if (page.updatedBy) return agentNames.get(page.updatedBy) ?? "An agent";
+  if (page.updatedBy) return agentNames.get(page.updatedBy) ?? (page.updatedBy.startsWith("ag_") ? "An agent" : page.updatedBy);
   return "You";
 }
 

@@ -3,6 +3,21 @@ import { conversationOverview, type AgentEvent } from "../src/index.js";
 
 const numbered = (events: AgentEvent[]) => events.map((event, at) => ({ seq: at + 1, event }));
 
+/** The steps of code work that Catervas can see by itself (user test, 29 December 2026). */
+it.each([
+  [["git worktree add ../shop-2 -b dark-mode", "pnpm test"], [], { branch: true, tests: "ran" }],
+  [["git -C shop switch -c dark-mode", "node --test"], ["node --test"], { branch: true, tests: "failed" }],
+  [["cd shop && npm run test:unit -- --watch=false"], [], { tests: "ran" }],
+  [["ls test", "git checkout main", "cat pytest.ini", "echo npm-test"], [], undefined],
+  [["git checkout -b dark-mode"], ["git checkout -b dark-mode"], undefined],
+] as const)("sees the branch and the tests in the commands of a conversation: %j", (commands, failed, work) => {
+  const events = commands.flatMap((name, at): { seq: number; event: AgentEvent }[] => [
+    { seq: at * 2 + 1, event: { type: "tool.call", id: `c${at}`, name, kind: "execute" } },
+    { seq: at * 2 + 2, event: { type: "tool.update", id: `c${at}`, status: (failed as readonly string[]).includes(name) ? "failed" : "ok" } },
+  ]);
+  expect((conversationOverview(events) as { work?: unknown }).work).toEqual(work);
+});
+
 describe("what a conversation made and used", () => {
   it("lists everything made or changed newest first, each once, made if it was ever made", () => {
     const overview = conversationOverview(

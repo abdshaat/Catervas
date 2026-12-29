@@ -257,20 +257,20 @@ describe("the workspace connector", () => {
     const a = await Mcp.of(alice);
     const b = await Mcp.of(bob);
     const c = await Mcp.of(carol);
-    const made = await a.call("create_page", { name: "Invoices", markdown: "# Invoices\n\n- March: unpaid" });
+    const made = await a.call("create_page", { name: "Invoices", markdown: "# Unpaid\n\n- March: unpaid" });
 
     expect((await b.call("list_items")).map((i: { name: string }) => i.name)).toContain("Invoices");
     const read = await b.call("read_page", { page: "Invoices" });
-    expect(read).toMatchObject({ id: made.id, revision: 1, markdown: "# Invoices\n\n- March: unpaid" });
+    expect(read).toMatchObject({ id: made.id, revision: 1, markdown: "# Unpaid\n\n- March: unpaid" });
 
     await b.call("edit_page", { page: made.id, find: "unpaid", replace: "paid" });
-    expect((await a.call("read_page", { page: made.id })).markdown).toBe("# Invoices\n\n- March: paid");
+    expect((await a.call("read_page", { page: made.id })).markdown).toBe("# Unpaid\n\n- March: paid");
 
     // Carol is in another workspace: the document does not exist for her.
     expect((await c.call("list_items")).map((i: { name: string }) => i.name)).not.toContain("Invoices");
     expect(await c.call("read_page", { page: made.id })).toHaveProperty("error");
     expect(await c.call("write_page", { page: made.id, markdown: "taken" })).toHaveProperty("error");
-    expect((await a.call("read_page", { page: made.id })).markdown).toBe("# Invoices\n\n- March: paid");
+    expect((await a.call("read_page", { page: made.id })).markdown).toBe("# Unpaid\n\n- March: paid");
 
     const item = await client.call<WorkspaceItem>("GET", `/api/items/${made.id}`);
     expect(item.updatedBy).toBe("bob");

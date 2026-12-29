@@ -295,3 +295,8 @@ export function waitingWords(agent: Pick<PhoneAgent, "name" | "state" | "activit
   if (!agent.restartWaiting.itself) return `Changes are waiting. They take effect when ${agent.name} restarts.`;
   return `A new connection waits. ${agent.name} restarts by itself when ${agent.activity === "awaiting-approval" ? "you have answered it and " : ""}its work has ended.`;
 }
+
+/** The line for a message that the person did not write. Work of another agent shows what it is, because the thread is about it. */
+export function sentLine(from: { from: string | null; label: string; body: string } | undefined): string {
+  return from?.from ? `${from.label}: ${from.body}` : "Catervas sent a message.";
+}

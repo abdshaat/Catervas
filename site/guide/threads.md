@@ -143,6 +143,8 @@ An agent can give part of the work to a helper agent, called a subagent. A subag
 
 A workspace can hold several agents, each set up for its own kind of work. An agent can give a piece of work to another agent of the workspace. Catervas then opens a new thread in that agent, named "From" and the first agent's name, with the work as its request. When the new thread is settled, Catervas gives its result back to the first thread, and the first agent goes on.
 
+The two threads name each other. In the first thread, a line says which agent got the work, how it stands and what came of it. Click the line to open the other thread. The first message of the new thread stands under "Work from" and the first agent's name, with a button that opens the thread that it came from.
+
 Both threads show on Waiting on you while they are not settled, so you see the whole chain. A thread that came from another agent cannot pass the work on again, and at most five such threads can be open in a workspace at the same time.
 
 ## Jobs and loops

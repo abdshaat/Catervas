@@ -4,7 +4,7 @@ import { SAVED_PERMISSIONS, connectedServices, instructionsAbove, namedModel, re
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
-import { listMark, readAttachmentNote, requestIsOpen, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
+import { listMark, readAttachmentNote, requestIsOpen, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadReason, type ThreadRequest } from "@catervas/core";
 import { ChatMessageReader, eventMark, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -65,6 +65,8 @@ import {
   DEFAULT_OWNER,
   OWNER,
   DEFAULT_PR_TEMPLATE,
+  NEW_JOB_OPENING,
+  newJobSettings,
   isUpkeepCommand,
   takesWorkspaceNote,
   withWorkspaceNote,
@@ -104,7 +106,7 @@ import { fewAtOnce } from "./asker.js";
 import { afterCommand, pullRequestsIn, pullsOf, RemoteCommands, samePull, stateFrom, withPull, type PullRequestMark, type PushedBranch } from "./remote.js";
 import { RepositoryFolders } from "./repository-folders.js";
 import { WorkspaceFiles } from "./files.js";
-import { WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, welcomePageMarkdown } from "./welcome-page.js";
+import { ABOUT_PAGE_NAME, WELCOME_PAGE_EMOJI, WELCOME_PAGE_NAME, aboutHeading, welcomeOpening, welcomePageMarkdown } from "./welcome-page.js";
 import { KeptOverviews } from "./kept-overviews.js";
 import { createKnowledgeBase, DecisionsRecorder } from "./knowledge-base.js";
 import { WorkspaceItems } from "./items.js";
@@ -120,7 +122,8 @@ import { CodemapCheck, githubTree } from "./context/codemap/check.js";
 import { timerWakeups } from "./wakeups.js";
 import { placeInProject } from "./asked-text.js";
 import { readAskedFile, readProjectFile, type MissingFile, type ProjectFileView } from "./project-file.js";
-import { askedJob } from "./workspace-jobs.js";
+import { askedJob, type AskedNewJob } from "./workspace-jobs.js";
+import type { JobsCaller } from "./jobs-mcp.js";
 import { DiskProjectFolder, type ReadFile } from "./project-folder.js";
 import type { LoopBook } from "./loop-book.js";
 import { AgentMaker, type AgentMakerHost } from "./agent-maker.js";
@@ -166,7 +169,7 @@ import { WaitingMessages, type WaitingChoice, type WaitingHost } from "./waiting
 import { REST_TIMES, ThreadRest, type Memory, type OpenThread, type RestTimes } from "./thread-rest.js";
 import { otherPullRequests, Threads, type ThreadLiveFacts, type ThreadView } from "./threads.js";
 import { ThreadNews } from "./thread-news.js";
-import type { ThreadMarks } from "./store-agent.js";
+import type { Making, ThreadMarks } from "./store-agent.js";
 import type { WorkspaceNotice } from "./store-workspace.js";
 import { isThreadToolName } from "./thread-tools.js";
 import { runMayUse } from "./run-tools.js";
@@ -1044,7 +1047,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const fromRuns = this.store.runSessions(agentId);
     const fromCatervas = record.spec.group ? this.store.teamConversations(agentId) : new Set<string>();
     const choices = this.store.allSessionChoices(agentId);
-    return sessions.map((session) => this.views.sessionView(record, session, fromRuns.get(session.id) ?? null, fromCatervas, choices.get(session.id) ?? {}));
+    const makings = this.store.makings(agentId);
+    return sessions.map((session) => this.views.sessionView(record, session, fromRuns.get(session.id) ?? null, fromCatervas, choices.get(session.id) ?? {}, makings.get(session.id)));
   }
 
   /** The repository that Catervas puts into the empty project folder of an agent (project-repository.ts). */
@@ -1237,8 +1241,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private noteSpending(agentId: string, sessionId: string, total: number): void {
     try {
       const added = this.store.takeSessionCost(agentId, sessionId, total);
-      if (added > 0) this.store.addUsageCost(agentId, dayOf(Date.now()), added);
       const record = this.store.getAgent(agentId);
+      // The program works a cost out from the makers' prices, which say nothing about a model at an own address.
+      if (record && added > 0 && this.usesOwnAddress(record.spec)) return;
+      if (added > 0) this.store.addUsageCost(agentId, dayOf(Date.now()), added);
       const groupId = record?.spec.group?.groupId;
       if (!record || !groupId || added <= 0) return;
       this.store.addSpending(groupId, { id: agentId, name: record.spec.name }, monthOf(Date.now()), added);
@@ -1995,7 +2001,12 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   updateGroup(id: string, input: UpdateGroupInput): GroupView {
+    const before = this.workspaces.groupSpec(id).name;
     const group = this.workspaces.updateGroup(id, input);
+    if (group.name !== before) {
+      this.items.replaceOwnWords(id, WELCOME_PAGE_NAME, welcomeOpening(before), welcomeOpening(group.name));
+      this.items.replaceOwnWords(id, ABOUT_PAGE_NAME, aboutHeading(before), aboutHeading(group.name));
+    }
     if (input.resumeAfterReset === false) {
       for (const agentId of group.members) this.limitResumes.clearAgent(agentId);
     }
@@ -4105,6 +4116,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       folder: this.projectFolder(spec),
       codeReview: this.codeReview,
       handOver: this.handOver(agentId, conversation),
+      others: this.workspaces.members(groupId).some((member) => member.id !== agentId && !member.jobsOnly),
       handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
       askInChat: this.chatAsker(agentId, conversation),
       askPerson: (question) => this.askPerson(agentId, conversation, question),
@@ -4112,6 +4124,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       showItemChanged: this.itemChangeShower(agentId, conversation),
       showItem: this.itemShower(agentId, conversation),
       book: this.jobBook,
+      newJob: () => this.newJobOf(agentId, conversation),
+      jobMade: () => this.wasMade(agentId, conversation, "job"),
       // "Allow everything" is the owner giving the agent full access; anything less asks first.
       fullAccess: spec.approvals === "auto-all",
       ask: (question, kind, timeout) => this.askOwner(agentId, question, kind, timeout, conversation),
@@ -4341,12 +4355,33 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Check that a request to the jobs connector is the agent's own, and give back the agent's id. */
-  jobsCaller(agentId: string, presentedSecret: string | undefined): string {
+  jobsCaller(agentId: string, presentedSecret: string | undefined, conversation?: string): JobsCaller {
     const expected = this.vault.get(proxySecretKey(agentId));
     if (expected === undefined || !sameToken(presentedSecret, expected)) {
       throw new CatervasError(401, "This request did not come from the agent it claims to be.");
     }
-    return this.record(agentId).spec.id;
+    return { agentId: this.record(agentId).spec.id, loopSaved: () => this.wasMade(agentId, conversation, "loop") };
+  }
+
+  /**
+   * The job or the loop that an agent wrote from the person's words is made, so its thread does not say any more that it
+   * is still to come. A call that names no conversation is of an agent that got its connectors before they named it.
+   */
+  private wasMade(agentId: string, conversation: string | undefined, kind: Making["kind"]): void {
+    const named = this.currentConversation(agentId, conversation);
+    for (const [sessionId, making] of this.store.makings(agentId)) {
+      if (making.kind !== kind || (conversation !== undefined && sessionId !== named)) continue;
+      this.store.setMaking(agentId, sessionId, null);
+      this.tellThreads(agentId, sessionId);
+    }
+  }
+
+  /** What the person chose on New job for the job that this conversation is about, until that job is made. */
+  private newJobOf(agentId: string, conversation: string | undefined): AskedNewJob | null {
+    const sessionId = this.currentConversation(agentId, conversation);
+    const settings = sessionId === null ? null : this.store.makings(agentId).get(sessionId)?.settings;
+    if (!settings) return null;
+    return { settings, saidMore: this.store.lastUserMessage(agentId, sessionId!)?.startsWith(NEW_JOB_OPENING) !== true };
   }
 
   /**
@@ -4431,7 +4466,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       type: "http",
       name: JOBS_CONNECTOR,
       url: `${this.daemonUrlFor(spec)}/agent/${spec.id}/jobs`,
-      headers: [{ name: "Authorization", value: `Bearer ${this.proxySecret(spec.id)}` }],
+      headers: [
+        { name: "Authorization", value: `Bearer ${this.proxySecret(spec.id)}` },
+        // So that Catervas knows in which conversation a loop was saved.
+        { name: "X-Catervas-Conversation", value: CONVERSATION_PLACEHOLDER },
+      ],
     };
     // Only an agent that the person let make agents is given the tools for it, so that they cost no other agent a token.
     const agents: McpServerSpec[] =
@@ -6834,7 +6873,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const record = this.store.getAgent(agentId);
     const session = record && this.store.listedSession(agentId, sessionId);
     const row = record && session && {
-      thread: this.threadRow(record, session, this.store.threadRequests(agentId, sessionId), this.store.threadMarks(agentId, sessionId), true),
+      thread: this.threadRow(record, session, this.store.threadRequests(agentId, sessionId), this.store.threadMarks(agentId, sessionId), true, this.store.threadsHandedBy(agentId)),
       session: this.views.sessionView(record, session),
     };
     return { at: ++this.threadNews.newest, ...(row || { thread: null, session: null }) };
@@ -6952,7 +6991,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** A thread that another agent handed over has settled: its result goes to the sender's thread, once. */
   private reportHandedThread(agentId: string, sessionId: string): void {
     const marks = this.store.threadMarks(agentId, sessionId);
-    if (!marks.from || marks.reported) return;
+    if (!marks.from) return;
+    // The sender's thread shows how this one stands.
+    this.threadNews.add(marks.from.agentId, marks.from.sessionId);
+    if (marks.reported) return;
     if (!this.threads.stateOf(agentId, sessionId).settled) return;
     this.store.setThreadMarks(agentId, sessionId, { reported: true });
     const { agentId: toAgent, sessionId: toSession } = marks.from;
@@ -6990,7 +7032,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    */
   notePersonMessage(agentId: string, sessionId: string, text = ""): void {
     if (isUpkeepCommand(text)) return;
-    if (this.store.getSession(agentId, sessionId)) this.threads.personMessage(agentId, sessionId);
+    if (!this.store.getSession(agentId, sessionId)) return;
+    const settings = this.record(agentId).spec.group ? newJobSettings(text) : null;
+    if (settings) this.store.setMaking(agentId, sessionId, { kind: "job", settings });
+    this.threads.personMessage(agentId, sessionId);
   }
 
   /** The workspace's threads that are not settled, for the workspace's overview, newest change first, but `except`. */
@@ -7046,6 +7091,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     this.limitResumes.clear(sessionId);
     // Work that a restart cut short is no longer wanted.
     this.store.clearInterrupted(agentId, { sessionId });
+    // A job or a loop that the agent did not make in it is not wanted either.
+    this.store.setMaking(agentId, sessionId, null);
     this.tellThreads(agentId, sessionId);
     return this.threads.view(agentId, sessionId);
   }
@@ -7071,16 +7118,31 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       else bySession.set(request.sessionId, [request]);
     }
     const marks = this.store.allThreadMarks(agentId);
-    return this.store.listSessions(agentId).map((session) => this.threadRow(record, session, bySession.get(session.id) ?? [], marks.get(session.id)!, details));
+    const given = details ? this.store.threadsHandedBy(agentId) : [];
+    return this.store.listSessions(agentId).map((session) => this.threadRow(record, session, bySession.get(session.id) ?? [], marks.get(session.id)!, details, given));
   }
 
-  private threadRow(record: AgentRecord, session: SessionRecord, own: ThreadView["requests"], marks: ThreadMarks, details: boolean): WorkspaceThread {
+  /** The work that a thread gave to other agents, and how each of their threads stands. */
+  private handedFrom(sessionId: string, given: readonly { fromSession: string; agentId: string; sessionId: string }[]): HandedWork[] {
+    return given.flatMap((each) => {
+      const receiver = each.fromSession === sessionId ? this.store.getAgent(each.agentId) : undefined;
+      if (!receiver) return [];
+      const requests = this.store.threadRequests(each.agentId, each.sessionId);
+      const state = this.threads.stateOf(each.agentId, each.sessionId, requests);
+      const results = requests.flatMap((request) => (request.state === "closed" ? ["You closed this request."] : request.result ? [request.result] : []));
+      return [{ agentId: each.agentId, agentName: receiver.spec.name, sessionId: each.sessionId, words: requests[0]?.words ?? "", state: state.settled ? "settled" : state.reason, result: state.settled && results.length > 0 ? results.join(" ") : null }];
+    });
+  }
+
+  private threadRow(record: AgentRecord, session: SessionRecord, own: ThreadView["requests"], marks: ThreadMarks, details: boolean, given: ReturnType<Store["threadsHandedBy"]>): WorkspaceThread {
     const agentId = record.spec.id;
     const pulls = pullsOf(session.remote);
     const stateWith = (end: boolean) => this.threads.stateOf(agentId, session.id, own, this.threadLiveFacts(agentId, session.id, record, end), marks, pulls);
     // How the last reply ended changes only the words for a thread in which nothing happens.
     let state = stateWith(false);
     if (details && !state.settled && state.reason === "idle") state = stateWith(true);
+    const sender = marks.from && this.store.getAgent(marks.from.agentId);
+    const handed = this.handedFrom(session.id, given);
     return {
       agentId,
       agentName: record.spec.name,
@@ -7092,6 +7154,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       otherPullRequests: otherPullRequests(own, pulls),
       state,
       ...(marks.personSettledAt > 0 && { settledByPersonAt: marks.personSettledAt }),
+      ...(sender && { handedFrom: { agentId: sender.spec.id, agentName: sender.spec.name, sessionId: marks.from!.sessionId } }),
+      ...(handed.length > 0 && { handed }),
     };
   }
 
@@ -7596,7 +7660,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.append(agentId, sessionId, { type: "turn.end", reason: "error" });
     }
     // Whatever a conversation waited on ended with the agent's program.
-    for (const sessionId of [...live.waiting.keys()]) this.append(agentId, sessionId, { type: "waiting.update", items: [] });
+    for (const [sessionId, items] of [...live.waiting]) {
+      const unfinished = items.flatMap((item) => (item.kind === "agent" ? [item.id] : []));
+      this.append(agentId, sessionId, { type: "waiting.update", items: [], ...(unfinished.length > 0 && { unfinished }) });
+    }
     // Newest first, so the first turn end met for a conversation is its last.
     const last = new Map<string, boolean>();
     for (const stored of this.store.recentEventsOfType(agentId, "turn.end", 200)) {
@@ -7773,6 +7840,22 @@ export interface WorkspaceThread extends ThreadView {
   lastActiveAt: number;
   /** When the person settled the thread by hand from Waiting on you, until their next message; left out otherwise. */
   settledByPersonAt?: number;
+  /** The thread that opened this one with hand_to_agent. */
+  handedFrom?: { agentId: string; agentName: string; sessionId: string };
+  /** The work that this thread gave to other agents with hand_to_agent, oldest first. */
+  handed?: HandedWork[];
+}
+
+/** Work that one thread gave to another agent, and how that agent's thread stands. */
+export interface HandedWork {
+  agentId: string;
+  agentName: string;
+  sessionId: string;
+  /** The request in a short line. */
+  words: string;
+  state: ThreadReason | "settled";
+  /** What came of it, once it is settled. */
+  result: string | null;
 }
 
 /**

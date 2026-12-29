@@ -64,6 +64,16 @@ describe("what each connector Catervas serves tells an agent", () => {
     }
   });
 
+  // User test, 29 December 2026: every tool waited behind Claude Code's tool search, and an agent looked for a document
+  // with find and git clone. A few tools are there from the start. Each call to the model carries them, so they stay few.
+  it("shows Claude Code a few tools from the start, and keeps them short", () => {
+    const first = (others?: boolean) => ((workspaceTools as (others?: boolean) => readonly Tool[])(others) as readonly (Tool & { _meta?: Record<string, unknown> })[]).filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === true);
+    expect(first().map((tool) => tool.name).sort()).toEqual(["add_request", "search_pages", "settle_request"]);
+    // Only where there is another agent to give work to.
+    expect(first(true).map((tool) => tool.name).sort()).toEqual(["add_request", "hand_to_agent", "search_pages", "settle_request"]);
+    expect(first(true).reduce((words, tool) => words + JSON.stringify(tool).split(/\s+/).length, 0)).toBeLessThanOrEqual(620);
+  });
+
   // Owner, 25 December 2026: an agent asked to change a document sometimes made a second one, although every document
   // keeps its versions.
   it("send an agent that is asked to change a document to that same document, never to a new one", () => {

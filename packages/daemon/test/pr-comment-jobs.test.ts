@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startDaemon, type GitHubAccount, type GroupView, type JobRunView, type SignInAttempt } from "../src/index.js";
+import { callJobTool } from "../src/workspace-jobs.js";
 import { PullRequestCommentWatch } from "../src/pr-comment-watch.js";
 import type { GitHubComment } from "../src/github.js";
 import type { JobRunPullRequestComment } from "../src/store.js";
@@ -177,6 +178,17 @@ describe("a job that wakes when someone comments on a pull request", () => {
     expect(text).toContain("Please rename the heading.");
     expect(text).toContain("catervas-agent/docs");
     expect(text).toContain("maria");
+  });
+
+  it("tells the agent that makes it which comments do not start it, so that it can tell the person", async () => {
+    const account = await signInAs("shop-agent");
+    const group = await client.call<GroupView>("POST", "/api/groups", { name: "Own comments" });
+    await client.call("PATCH", `/api/groups/${group.id}`, { githubAccountId: account.id });
+    await client.call("PUT", `/api/groups/${group.id}/repositories`, { repositories: ["shop-agent/docs"] });
+    const agent = await client.createAgent({ name: "Cy", groupId: group.id, start: false });
+    const caller = { agentId: agent.id, agentName: "Cy", groupId: group.id, fullAccess: false, book: client.daemon.manager.jobBook, ask: async () => false, waitMs: 10 };
+    const made = (await callJobTool(caller, "create_job", { name: "Answer", pullRequestComment: {}, steps: [{ key: "a", kind: "task", instructions: "Answer it." }] })) as { message: string };
+    expect(made.message).toContain("Tell the person that a comment from the workspace's own GitHub account does not start it");
   });
 
   it("is refused with two ways of waking, with a repository written wrongly, and for repositories not chosen", async () => {

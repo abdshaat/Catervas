@@ -77,6 +77,7 @@
 //                          and report done. The rest of the line is its input, so nothing else can follow it
 //   command <words>        ask permission to run a shell command, and report done when it was allowed; also a whole line.
 //                          The command "sleep forever" never ends once it is allowed
+//   file <path>            write a file of that name in the project folder, as Claude Code does, and report done
 //   crash                  exit with code 3
 //   once <name> <what>     do <what> the first time any step with this line is sent, counted by the name, and
 //                          report "done" (or "yes") every time after that, even for a step sent anew
@@ -343,8 +344,11 @@ function useProgram(server, messages) {
   });
 }
 
-/** Call the finish_step tool the way a harness would: through the jobs connector this conversation was given. */
-async function finishStep(sessionId, code, result, summary) {
+/** Call the finish_step tool the way a harness would. */
+const finishStep = (sessionId, code, result, summary) => jobsCall(sessionId, "finish_step", { code, result, summary });
+
+/** Call a tool of the jobs connector that this conversation was given. */
+async function jobsCall(sessionId, name, args) {
   const server = (connectors.get(sessionId) ?? []).find((each) => each.name === "catervas-jobs");
   if (!server) return "(no jobs connector)";
   try {
@@ -358,7 +362,7 @@ async function finishStep(sessionId, code, result, summary) {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "finish_step", arguments: { code, result, summary } },
+        params: { name, arguments: args },
       }),
     });
     const answer = await response.json();
@@ -507,6 +511,10 @@ async function runJobStep(sessionId, text, code) {
       say(sessionId, await finishStep(sessionId, code, allowed ? "done" : "failed", allowed ? "ran the command" : "not allowed to run the command"));
       return "end_turn";
     }
+    case "file":
+      await changeFiles(sessionId, { path: words[0], new: "One sentence.\n", ask: false });
+      say(sessionId, await finishStep(sessionId, code, "done", "wrote a sentence"));
+      return "end_turn";
     case "crash":
       process.exit(3);
       return "end_turn";
@@ -665,16 +673,26 @@ async function catervasAct(sessionId, action) {
  * call with Claude Code's name for it, holding the schedule, runner, model and "on" the message gives and one task
  * made of the person's words. Like an agent that does not follow everything it is told, it leaves the effort out and
  * writes 06:00 as the time, so the page's own putting right of the settings is tested. Its answer is what the
- * connector gave back.
+ * connector gave back. A line "fake: ..." in the person's words says otherwise: "forget" ends the reply without the job,
+ * "no-time" leaves the time out, and "until <file>" waits first for a file of that name in this harness's folder.
  */
 async function writeJob(sessionId, text) {
+  const [what, file] = (/^fake:\s*(.+)$/m.exec(text)?.[1] ?? "").split(/\s+/);
+  while (what === "until" && !fs.existsSync(path.join(fakeHome, file))) {
+    if (cancelled.has(sessionId)) return "cancelled";
+    await sleep(20);
+  }
+  if (what === "forget") {
+    say(sessionId, "The job is made.");
+    return "end_turn";
+  }
   const line = (key) => new RegExp(`^- ${key}: (.+)$`, "m").exec(text)?.[1];
   const schedule = { ...JSON.parse(line("schedule") ?? '{"days":"weekdays"}'), time: "06:00" };
   const runner = /^"([^"]+)"/.exec(line("runner") ?? "")?.[1];
   const model = /^"([^"]+)"$/.exec(line("model") ?? "")?.[1];
   // The person's words are the last paragraph, before the note Catervas adds under a conversation's first message.
   const words = text.split("<catervas-workspace>")[0].trim().split(/\n\n/).at(-1).trim();
-  const args = { name: words.split(/[.!?\n]/)[0].slice(0, 60) || "New job", schedule, steps: [{ key: "do", kind: "task", instructions: words }], on: false, ...(runner && { runner }), ...(model && { model }) };
+  const args = { name: words.split(/[.!?\n]/)[0].slice(0, 60) || "New job", schedule, steps: [{ key: "do", kind: "task", instructions: words }], on: false, ...(what === "no-time" && { schedule: undefined }), ...(runner && { runner }), ...(model && { model }) };
   const toolCallId = `call-${Date.now()}-${nextRequest}`;
   const _meta = { claudeCode: { toolName: "mcp__catervas-workspace__create_job" } };
   update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: "mcp__catervas-workspace__create_job", kind: "other", status: "pending", rawInput: args, _meta });
@@ -744,6 +762,11 @@ async function runPrompt(sessionId, text) {
   if (jobCode) return runJobStep(sessionId, text, jobCode);
   // The message the Schedule page's New job sends: write the job with create_job, as a real harness does.
   if (/^Set up a new job in this workspace with create_job/.test(text.trim())) return writeJob(sessionId, text);
+  // Words for a loop with a line "fake: save": the loop is saved, as a real harness does. Without it nothing is saved.
+  if (/^The person wants a loop/.test(text) && /^fake: save$/m.test(text)) {
+    say(sessionId, await jobsCall(sessionId, "save_loop", { name: "Loop from words", work: "Do one thing.", go_on: "Is there more?" }));
+    return "end_turn";
+  }
   const [first, ...rest] = text.trim().split(/\s+/);
   // A message whose own words come first and whose last line is "steps [...]", as a person's request would read.
   const command = /^steps \[/m.test(text) ? "steps" : first;

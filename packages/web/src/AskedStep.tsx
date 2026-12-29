@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
 import { TriangleAlert } from "lucide-react";
-import { askedWords, unsaidOf } from "@catervas/core";
+import { askedWords, saidWhy, unsaidOf } from "@catervas/core";
 
 type Asked = Pick<AgentView["pendingPermissions"][number], "tool" | "toolKind" | "input" | "inputCut" | "warnings" | "askedBy">;
 
@@ -28,6 +28,12 @@ export function AskedWhat({ asked, oneLine = false }: { asked: Pick<Asked, "tool
       {exact !== null && <span className={`font-mono text-[12px] ${oneLine ? "" : "whitespace-pre-wrap [overflow-wrap:anywhere]"}`}>{exact}</span>}
     </span>
   );
+}
+
+/** Why the agent runs a command, in its own words. They are a claim, so the line says whose words they are. */
+export function AskedWhy({ asked }: { asked: Asked }) {
+  const why = saidWhy(asked);
+  return why === null ? null : <p className="mt-1 text-[12px] text-ink-2 [overflow-wrap:anywhere]">The agent's reason: {why}</p>;
 }
 
 /** What a step was given and its question does not say, such as the address and the text of an email. */
@@ -74,6 +80,7 @@ export function AskedStep({ permission, className, who, children }: { permission
             </>
           )}
         </p>
+        <AskedWhy asked={permission} />
         <AskedFields permission={permission} />
         {permission.toolKind === "edit" && <p className="mt-1 text-[12px] text-ink-3">The conversation shows the lines that change.</p>}
       </div>

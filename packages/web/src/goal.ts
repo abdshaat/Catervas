@@ -1,5 +1,5 @@
 import type { GoalState } from "@catervas/core";
-import type { AgentView } from "@catervas/daemon";
+import type { AgentView, GoalView, SessionView } from "@catervas/daemon";
 
 /*
  * The plain logic behind a workspace's goal: how the goal stands in a few
@@ -19,6 +19,23 @@ export function goalWords(state: GoalState): { words: string; tone: "run" | "wor
     default:
       return { words: "Not started", tone: "idle" };
   }
+}
+
+/** How the goal stands now, with whether the agent stopped its work before a last report. */
+export interface GoalStanding extends ReturnType<typeof goalWords> {
+  ended: boolean;
+}
+
+/**
+ * How the goal stands, with what happens in the thread it went into. The agent's own word is only as new as its last
+ * report: an agent that ended its reply and reported nothing left the goal at "Being worked on" for good, and one that
+ * asked the person something did too. `sessions` are the agent's threads, or undefined while they are not read yet.
+ */
+export function goalStanding(goal: Pick<GoalView, "state" | "sessionId">, sessions: Pick<SessionView, "id" | "status">[] | undefined): GoalStanding {
+  const thread = goal.sessionId === null ? undefined : sessions?.find((each) => each.id === goal.sessionId);
+  if (goal.state !== "working" || !thread || thread.status === "working") return { ...goalWords(goal.state), ended: false };
+  if (thread.status === "waiting") return { ...goalWords("blocked"), ended: false };
+  return { words: "Not worked on now", tone: "idle", ended: true };
 }
 
 type Agent = Pick<AgentView, "id" | "name" | "jobsOnly" | "group" | "retired">;

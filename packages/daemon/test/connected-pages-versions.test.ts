@@ -142,6 +142,19 @@ describe("versions", () => {
   });
 });
 
+describe("an earlier version beside the current one", () => {
+  it("names the parts of the earlier version that the current one no longer has", async () => {
+    const page = await mcp.call("create_page", { name: "Compared", markdown: "Stays.\n\nLeaves.\n\nTwice.\n\nTwice.\n\nOld words." });
+    await mcp.call("write_page", { page: page.id, markdown: "New.\n\nStays.\n\nTwice.\n\nNew words." });
+    type Earlier = { content: { blocks: { id: string; content: { text: string }[] }[] }; goneBlocks: string[] };
+    const read = (number: number) => client.call<Earlier>("GET", `/api/items/${page.id}/versions/${number}`);
+    const first = await read(1);
+    const gone = first.content.blocks.filter((block) => first.goneBlocks.includes(block.id)).map((block) => block.content[0]!.text);
+    expect(gone).toEqual(["Leaves.", "Twice.", "Old words."]);
+    expect((await read(2)).goneBlocks).toEqual([]);
+  });
+});
+
 describe("deleting a page, and bringing it back", () => {
   it("asks the owner nothing, marks the changed page until the owner opens it, and brings back the deleted one whole", async () => {
     const changed = await mcp.call("create_page", { name: "Changed one", markdown: "Before." });
