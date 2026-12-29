@@ -29,7 +29,11 @@ export function newestRun(job: JobSummary): JobRunBrief | null {
 
 /** The question that a job's run asks now, with the agent that asks it, or null when it is not there. */
 export function questionOf<Agent extends Pick<AgentView, "id" | "pendingPermissions">>(job: JobSummary, agents: readonly Agent[]): { agent: Agent; question: Agent["pendingPermissions"][number] } | null {
-  return agents.flatMap((agent) => agent.pendingPermissions.map((question) => ({ agent, question }))).find((each) => each.question.id === job.questionId) ?? null;
+  // Each agent's program numbers its own questions, so the number alone can name a question of another agent.
+  const agentId = newestRun(job)?.agentId ?? job.agent?.id;
+  const agent = agents.find((each) => each.id === agentId);
+  const question = agent?.pendingPermissions.find((each) => each.id === job.questionId);
+  return agent && question ? { agent, question } : null;
 }
 
 /** What a switched-on job needs from the person. A switched-off job needs nothing: it waits in Switched off. */
