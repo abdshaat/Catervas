@@ -136,10 +136,12 @@ export function Row({ title, before, detail, after, label, onPress }: { title: s
 }
 
 /** What the person answered, in the place where the question was. */
-export function Done({ children, no }: { children: ReactNode; no?: boolean }) {
+export function Done({ children, no, quiet }: { children: ReactNode; no?: boolean; /** It is not from the person, so the page does not go to it. */ quiet?: boolean }) {
   const line = useRef<HTMLDivElement>(null);
   // It is much lower than the card that it stands for. It stays in sight, so that the next card shows from its beginning.
-  useLayoutEffect(() => line.current!.scrollIntoView({ block: "nearest" }), []);
+  useLayoutEffect(() => {
+    if (!quiet) line.current!.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
     <div ref={line} role="status" className="d-done" data-no={no || undefined}>
       <Icon name={no ? "no" : "ok"} />

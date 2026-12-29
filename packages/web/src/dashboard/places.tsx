@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PhoneJob, PhonePage, PhoneSheet, PhoneWhiteboard } from "@catervas/remote";
 import { phoneConnections, artifactTree, byDay, settledAt, threadsOfAgent } from "../phonePlaces";
-import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, waitingOf, whenWords, type PhoneThread } from "../phoneWords";
+import { LEFT, queueOf } from "../phoneQueue";
+import { ago, agentState, cameTo, jobRunState, needsYou, threadsOf, waitingOf, whenWords, type PhoneThread, type Waiting } from "../phoneWords";
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from "../theme";
 import { Approval, AskCard, Questions } from "./asked";
 import { useAway, useDeskOf, useShared, useSpaces } from "./context";
@@ -88,6 +89,11 @@ const NONE: PhoneThread[] = [];
 
 /** What waits on the person in this workspace, with its answers, then the work that goes on. Other workspaces are named below. */
 export function WaitingOnYou() {
+  const { space } = useSpaces();
+  // Another workspace is another list.
+  return <WaitingHere key={space?.id ?? ""} />;
+}
+function WaitingHere() {
   const desk = useDeskOf();
   const loaded = useDesk(desk, (state) => state.loaded);
   const everybody = useDesk(desk, (state) => state.agents);
@@ -95,12 +101,15 @@ export function WaitingOnYou() {
   const all = useDesk(desk, (state) => state.threads[space?.id ?? ""]) ?? NONE;
   const away = useAway();
   // What the person answered shows where the question was, until they leave this place.
-  const [said, setSaid] = useState<{ key: string; thread: string; title: string; askedAt: number; words: string; no: boolean; about?: string | undefined }[]>([]);
+  const [said, setSaid] = useState<{ key: string; thread: string; title: string; words: string; no: boolean; about?: string | undefined }[]>([]);
+  const had = useRef<Waiting[]>([]);
 
   const agents = everybody.filter((agent) => agent.groupId === space?.id);
   const elsewhere = spaces.filter((each) => each.id !== space?.id && (counts[each.id] ?? 0) > 0);
   const waiting = waitingOf(agents).filter((each) => !said.some(({ key }) => key === each.key));
-  const cards = [...waiting, ...said].sort((a, b) => b.askedAt - a.askedAt);
+  const cards = queueOf(had.current, waitingOf(agents));
+  had.current = cards.map((each) => each.card);
+  const titleOf = (each: Waiting) => all.find((thread) => thread.agentId === each.agent.id && thread.sessionId === each.sessionId)?.title?.trim() || "New thread";
   // The list of threads follows an answer about a second later, so a thread that was answered is not named meanwhile.
   const others = needsYou(all, waitingOf(agents)).filter((thread) => !said.some((each) => each.thread === thread.sessionId));
   const rows = (list: PhoneThread[]) => list.map((thread) => <ThreadRow key={`${thread.agentId}/${thread.sessionId}`} thread={thread} agent quiet detail={thread.state.settled || thread.state.reason !== "needs-you" ? undefined : (thread.state.detail ?? undefined)} />);
@@ -121,19 +130,28 @@ export function WaitingOnYou() {
   return (
     <PlaceOf title="Waiting on you" below={space?.name}>
       {!loaded && <Spinner />}
-      {cards.map((each) => {
-        if ("words" in each)
+      {cards.map(({ card: each, waits }) => {
+        const answer = said.find(({ key }) => key === each.key);
+        if (answer)
           return (
-            <Done key={each.key} no={each.no}>
-              <span className="d-done-words">{each.words}</span>
-              {each.about && <code>{each.about}</code>}
-              <small>{each.title}</small>
+            <Done key={each.key} no={answer.no}>
+              <span className="d-done-words">{answer.words}</span>
+              {answer.about && <code>{answer.about}</code>}
+              <small>{answer.title}</small>
+            </Done>
+          );
+        // Answered somewhere else, or the agent took it back.
+        if (!waits)
+          return (
+            <Done key={`${each.key} left`} no quiet>
+              <span className="d-done-words">{LEFT}</span>
+              <small>{titleOf(each)}</small>
             </Done>
           );
         const { sessionId } = each;
         const openThread = () => sessionId && push({ at: "thread", agent: each.agent.id, session: sessionId });
-        const title = all.find((thread) => thread.agentId === each.agent.id && thread.sessionId === sessionId)?.title?.trim() || "New thread";
-        const onSaid = (words: string, no: boolean, about?: string) => setSaid((have) => [...have, { key: each.key, thread: sessionId ?? "", title, askedAt: each.askedAt, words, no, about }]);
+        const title = titleOf(each);
+        const onSaid = (words: string, no: boolean, about?: string) => setSaid((have) => [...have, { key: each.key, thread: sessionId ?? "", title, words, no, about }]);
         const detail = `${each.agent.name}, ${ago(each.askedAt, Date.now())}`;
         return (
           <AskCard

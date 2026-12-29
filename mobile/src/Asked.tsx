@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Pressable, TextInput, View, type LayoutChangeEvent } from "react-native";
 import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { phone } from "./app";
 import { plainPageNames } from "../../packages/web/src/markdownLogic";
-import { rests } from "../../packages/web/src/phoneRest";
+import { OPENS_MS, rests } from "../../packages/web/src/phoneRest";
 import { Markdown } from "./MarkdownText";
 import { FONT, useColours } from "./theme";
 import { Button, Dot, Words } from "./ui";
@@ -13,8 +13,15 @@ import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords }
 /** The card of something that waits on the person, with the thread it belongs to at its top where that is not on the screen. */
 export function AskCard({ head, children }: { head?: ReactNode; children: ReactNode }) {
   const colours = useColours();
+  const place = useRef<{ y: number; drawnAt: number } | null>(null);
+  // In a list, what leaves above the card moves it under a finger. In a thread it stands at the end.
+  const placed = ({ nativeEvent }: LayoutChangeEvent) => {
+    const { y } = nativeEvent.layout;
+    if (head && place.current && Math.abs(y - place.current.y) > 4 && Date.now() - place.current.drawnAt > OPENS_MS) rests.begin();
+    place.current = { y, drawnAt: place.current?.drawnAt ?? Date.now() };
+  };
   return (
-    <View style={{ marginHorizontal: 16, marginBottom: 12, paddingTop: head ? 6 : 16, paddingBottom: 16, borderRadius: 12, borderWidth: 1, borderColor: colours.line, backgroundColor: colours.raised }}>
+    <View onLayout={placed} style={{ marginHorizontal: 16, marginBottom: 12, paddingTop: head ? 6 : 16, paddingBottom: 16, borderRadius: 12, borderWidth: 1, borderColor: colours.line, backgroundColor: colours.raised }}>
       {head}
       <View style={{ paddingHorizontal: 16 }}>{children}</View>
     </View>
@@ -32,15 +39,15 @@ function Asks({ children }: { children: string }) {
   );
 }
 
-/** Whether a card still rests after an answer to another one, and whether it takes an answer now. */
+/** Whether a card still rests, which its dim answers show, and whether it takes an answer now. */
 function useRests() {
   const [drawnAt] = useState(Date.now);
-  const [dim, setDim] = useState(() => rests.left(Number.NEGATIVE_INFINITY) > 0);
+  const [dim, setDim] = useState(true);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
       clearTimeout(timer);
-      const left = rests.left(Number.NEGATIVE_INFINITY);
+      const left = rests.left(drawnAt);
       setDim(left > 0);
       if (left > 0) timer = setTimeout(look, left);
     };
@@ -62,11 +69,11 @@ export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentI
   const { dim, takes } = useRests();
   const choose = async (option: PhonePermission["options"][number]) => {
     if (!takes()) return;
-    rests.given();
+    rests.begin();
     setBusy(option.id);
     if (await phone.approve(agentId, permission.id, option.id)) {
       // The card leaves now, and the next one takes its place.
-      rests.given();
+      rests.begin();
       onSaid?.(saidWords(option.kind), option.kind.startsWith("reject"));
     }
     setBusy(null);
@@ -143,7 +150,7 @@ export function Questions({ agentId, sessionId, id, questions, onSaid }: { agent
     setBusy(true);
     const given = answers.map((each) => ({ picked: each.picked, own: each.own?.trim() || null }));
     if (await phone.answer(agentId, sessionId, id, given)) {
-      rests.given();
+      rests.begin();
       onSaid?.(answeredWords(given), false);
     }
     setBusy(false);

@@ -52,7 +52,7 @@ To see everything else, press the two lines at the top, or move your finger from
 
 - **Search.** Find a thread by its title or by words in its messages.
 - **Your workspaces.** Press the name at the top to change the workspace. A pink dot means that something waits for you.
-- **Waiting on you.** Answer an approval or a question here, or open its thread.
+- **Waiting on you.** Answer an approval or a question here, or open its thread. While you read, new ones come in after the others, so nothing moves under your finger.
 - **Settled.** These threads are complete.
 - **Artifacts.** Read the documents, sheets and whiteboards of the workspace. To change one, use the main computer or ask an agent.
 - **Schedule.** Switch a job on or off, or run it now.

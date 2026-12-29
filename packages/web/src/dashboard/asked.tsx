@@ -3,7 +3,7 @@ import type { ChatAnswer } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { plainPageNames } from "../markdownLogic";
 import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords, type ToolItem } from "../phoneWords";
-import { rests } from "../phoneRest";
+import { OPENS_MS, rests } from "../phoneRest";
 import { stepLine } from "../phoneSteps";
 import { useDeskOf, useShared } from "./context";
 import { useDesk } from "./desk";
@@ -15,8 +15,39 @@ import { Text } from "./text";
 
 /** The card of something that waits on the person, with the thread it belongs to at its top where that is not on the screen. */
 export function AskCard({ head, label, children }: { head?: ReactNode; label: string; children: ReactNode }) {
+  const card = useRef<HTMLElement>(null);
+  // What comes in or leaves above the card can move it under a finger. The person moves it only with the page.
+  useEffect(() => {
+    const own = card.current!;
+    const field = own.closest(".d-scroll");
+    if (!field) return;
+    const drawnAt = Date.now();
+    const place = () => {
+      const seen = own.getBoundingClientRect().top;
+      return { seen, onPage: seen - field.getBoundingClientRect().top + field.scrollTop };
+    };
+    let at = place();
+    let waits = 0;
+    // One picture later, because the thread can put the card back where it was.
+    const look = () => {
+      waits = 0;
+      if (!own.isConnected) return;
+      const now = place();
+      if (Date.now() - drawnAt > OPENS_MS && Math.abs(now.onPage - at.onPage) > 4 && Math.abs(now.seen - at.seen) > 4) rests.begin();
+      at = now;
+    };
+    const sizes = new ResizeObserver(() => (waits ||= requestAnimationFrame(look)));
+    sizes.observe(own.parentElement!);
+    const moved = () => void (waits === 0 && (at = place()));
+    field.addEventListener("scroll", moved, { passive: true });
+    return () => {
+      cancelAnimationFrame(waits);
+      sizes.disconnect();
+      field.removeEventListener("scroll", moved);
+    };
+  }, []);
   return (
-    <section className="d-ask" aria-label={label}>
+    <section ref={card} className="d-ask" aria-label={label}>
       {head}
       <div className="d-ask-body">{children}</div>
     </section>
@@ -30,15 +61,15 @@ const Asks = ({ children }: { children: string }) => (
   </p>
 );
 
-/** Whether a card still rests after an answer to another one, and whether it takes an answer now. */
+/** Whether a card still rests, which its dim answers show, and whether it takes an answer now. */
 function useRests() {
   const [drawnAt] = useState(Date.now);
-  const [dim, setDim] = useState(() => rests.left(Number.NEGATIVE_INFINITY) > 0);
+  const [dim, setDim] = useState(true);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
       clearTimeout(timer);
-      const left = rests.left(Number.NEGATIVE_INFINITY);
+      const left = rests.left(drawnAt);
       setDim(left > 0);
       if (left > 0) timer = setTimeout(look, left);
     };
@@ -84,13 +115,13 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid, onNo
   const { dim, takes } = useRests();
   const choose = async (option: PhonePermission["options"][number]) => {
     if (!takes()) return;
-    rests.given();
+    rests.begin();
     // At once, because a phone opens its keyboard only for the press itself.
     if (option.kind.startsWith("reject") && asksWhat(option.label)) onNo?.();
     setBusy(option.id);
     if (await desk.approve(agentId, permission.id, option.id)) {
       // The card leaves now, and the next one takes its place.
-      rests.given();
+      rests.begin();
       const { words, exact } = stepLine({ name: permission.tool, toolKind: (permission.toolKind ?? "execute") as ToolItem["toolKind"] });
       onSaid?.(saidWords(option.kind), option.kind.startsWith("reject"), exact ?? words);
     }
@@ -226,7 +257,7 @@ export function Questions({ agentId, sessionId, id, questions, onSaid }: { agent
     const given = answers.map((each) => ({ picked: each.picked, own: each.own?.trim() || null }));
     if (await desk.answer(agentId, sessionId, id, given)) {
       desk.answers.delete(id);
-      rests.given();
+      rests.begin();
       onSaid?.(answeredWords(given), false);
     }
     setBusy(false);

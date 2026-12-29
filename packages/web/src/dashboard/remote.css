@@ -426,6 +426,7 @@ html[data-keyboard] .desk {
   font-weight: 500;
   color: var(--color-ink);
   text-decoration: none;
+  transition: opacity 0.15s, background-color 0.15s, color 0.15s;
 }
 .d-button > * {
   grid-area: 1 / 1;

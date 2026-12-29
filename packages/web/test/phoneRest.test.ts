@@ -12,7 +12,7 @@ describe("when an approval on a phone takes an answer", () => {
     const rests = makeRests();
     // This card is there for a long time already.
     expect(rests.left(0, 10_000)).toBe(0);
-    rests.given(10_000);
+    rests.begin(10_000);
     expect(rests.left(0, 10_300)).toBe(1_200);
     expect(rests.left(0, 11_000)).toBe(500);
     expect(rests.left(0, 11_500)).toBe(0);
@@ -20,8 +20,8 @@ describe("when an approval on a phone takes an answer", () => {
 
   it("starts again when the answered card leaves later, such as on a slow line", () => {
     const rests = makeRests();
-    rests.given(10_000);
-    rests.given(13_000);
+    rests.begin(10_000);
+    rests.begin(13_000);
     expect(rests.left(0, 13_500)).toBe(1_000);
   });
 
@@ -29,9 +29,9 @@ describe("when an approval on a phone takes an answer", () => {
     const rests = makeRests();
     let heard = 0;
     const gone = rests.heard(() => heard++);
-    rests.given(1);
+    rests.begin(1);
     gone();
-    rests.given(2);
+    rests.begin(2);
     expect(heard).toBe(1);
   });
 });
