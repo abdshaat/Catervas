@@ -36,7 +36,7 @@ Until Catervas sends a waiting message, you can change it or remove it:
 
 Catervas keeps the waiting messages with their files. You can reload or close the page, or open Catervas in another tab or on your phone. The messages still go, each one time, and every open page shows them. If Catervas stops, it sends them after its next start. If the thread is deleted, its waiting messages are deleted, too.
 
-If a question or an approval waits for you, the line above the message says that. The agent gets the message only after your answer. To correct the agent before that, press **Send now** beside the message, or refuse the approval.
+If a question or an approval waits for you, the line above the message says that. The agent reads the message only after your answer. If the agent must do something else first, refuse the approval.
 
 If a message cannot go, the reason shows under it. For example, the agent possibly reached its usage limit. The message then waits. Press **Send now** to try again, or take the message back with the pencil. If Catervas does not know whether the agent got a message, it does not send the message again by itself. It asks you to look at the thread first.
 

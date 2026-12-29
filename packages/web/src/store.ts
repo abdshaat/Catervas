@@ -328,6 +328,11 @@ function isSignedOut(error: unknown): boolean {
   return error instanceof HttpError && error.signedOut;
 }
 
+/** Whether Catervas answered that it did not do it. Without an answer (status 0), and after a fault, it possibly did. */
+function isRefusal(error: unknown): error is HttpError {
+  return error instanceof HttpError && error.status >= 400 && error.status < 500;
+}
+
 /** Where a skill's files are read from: the shelf, the ready-made ones, or an agent or a workspace that has it. */
 export type SkillSource = "shelf" | "catalog" | { id: string };
 
@@ -1867,7 +1872,7 @@ class Store {
         this.taken.add(chatDraftKey(agentId, target));
       } else {
         // Without an answer the agent possibly has the message, so only the person sends it again.
-        if (waits && !(error instanceof HttpError && error.status < 500)) this.unsure.add(chatDraftKey(agentId, target));
+        if (waits && !isRefusal(error)) this.unsure.add(chatDraftKey(agentId, target));
         this.raise((error as Error).message, "send");
       }
     }
@@ -1894,7 +1899,7 @@ class Store {
     const known = new Set(kept.map((message) => message.id));
     return [
       ...kept.map(({ id, text, files, problem, sending }) => ({ id, text, files, problem, sending: sending === true })),
-      ...(this.state.waiting[`${agentId} ${sessionId}`] ?? []).flatMap(({ id, text, attachments, refused }) => (known.has(id) ? [] : [{ id, text, files: attachments ?? [], problem: refused ? NOT_GONE : null, sending: false }])),
+      ...(this.state.waiting[`${agentId} ${sessionId}`] ?? []).flatMap(({ id, text, attachments, refused }) => (known.has(id) ? [] : [{ id, text, files: attachments ?? [], problem: refused === true ? NOT_GONE : (refused ?? null), sending: false }])),
     ];
   }
 
@@ -2050,8 +2055,9 @@ class Store {
   wait(agentId: string, sessionId: string, text: string, attachments: Attached[] = []): void {
     const key = `${agentId} ${sessionId}`;
     const message: WaitingMessage = { id: crypto.randomUUID(), text, ...(attachments.length > 0 && { attachments }) };
-    // With a new message the person says to go on, so one that the service refused is tried again.
-    this.setWaiting(key, [...(this.state.waiting[key] ?? []).map(({ refused: _, ...each }) => each), message]);
+    // With a new message the person says to go on, so one that the service refused is tried again. One that possibly
+    // arrived is only for the person to send again.
+    this.setWaiting(key, [...(this.state.waiting[key] ?? []).map(({ refused, ...each }) => (refused === true ? { ...each, refused } : each)), message]);
     if (this.isLocal(sessionId)) void this.retryThread(agentId, sessionId);
     else this.sendWaiting(agentId, sessionId);
   }
@@ -2068,7 +2074,7 @@ class Store {
     let unsure = false;
     const answer = await this.attempt(() =>
       call<{ outcome: "steered" | "sent" }>("POST", `/api/agents/${agentId}/sessions/${sessionId}/steer`, { text, ...(uploads.length > 0 && { uploads }) }).catch((error: unknown) => {
-        unsure = !(error instanceof HttpError && error.status < 500);
+        unsure = !isRefusal(error);
         throw error;
       }),
     );
@@ -2161,8 +2167,8 @@ class Store {
       this.settle("send");
     } catch (error) {
       if (isSignedOut(error)) this.set({ phase: "signed-out" });
-      else if (error instanceof HttpError && error.status < 500) {
-        this.changeWaiting(key, message.id, { handed: false, refused: true });
+      else if (isRefusal(error)) {
+        this.changeWaiting(key, message.id, { handed: false, refused: error.message });
         this.raise(error.message, "send");
       } else again = true;
     } finally {
@@ -2179,13 +2185,14 @@ class Store {
   private sendWaiting(agentId: string, sessionId: string): void {
     const key = `${agentId} ${sessionId}`;
     if (this.isLocal(sessionId) || this.deleting.has(sessionId)) return;
+    // Read before anything else: it takes in events that just arrived, which can come back here and send the message.
+    const events = this.eventsOf(agentId);
     const thread = this.state.sessions[agentId]?.find(row => row.id === sessionId);
-    const first = this.state.waiting[key]?.[0];
+    const first = this.state.waiting[key]?.find((message) => message.refused !== true);
     const held = this.state.heldChoices[key];
     if ((!first && !held) || this.sending.has(key) || this.state.submitting[key]) return;
     if (this.state.agents.find((agent) => agent.id === agentId)?.state !== "running") return;
     if (this.waking.has(agentId)) return;
-    const events = this.eventsOf(agentId);
     const free = freeFor(events, sessionId, this.sentAt.get(key) ?? null);
     if (first?.refused) return;
     if (first && (thread?.live || thread?.resumable) && (first.handed || !free || thread.modelPause || this.atService(agentId, sessionId).length > 0)) {

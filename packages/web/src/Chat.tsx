@@ -1387,7 +1387,7 @@ function Composer({
             !writable
               ? `${agent.name} only runs jobs, so it wakes up for its jobs, not for a message`
               : awake
-              ? later
+              ? later && attached.length === 0
                 ? agent.canSteer === true
                   ? `Message ${agent.name}. Send now, or it waits for the end…`
                   : `Write your next message. It is sent when ${agent.name} has finished…`

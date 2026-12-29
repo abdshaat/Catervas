@@ -82,7 +82,7 @@ describe("a message written while the agent works", () => {
     event({ type: "turn.end", reason: "end_turn" });
     await tick();
     expect(routes("/waiting")).toHaveLength(1);
-    expect(store.snapshot().waiting["a s"]).toMatchObject([{ text: "next" }]);
+    expect(store.waitingIn("a", "s")).toMatchObject([{ text: "next", problem: "Too many messages wait." }]);
   });
 
   it("takes the model with it that was chosen for the next message", async () => {
@@ -136,6 +136,20 @@ describe("a message that waits at the service", () => {
     store.steerWaiting("a", "s", "m1" as never);
     await vi.waitFor(() => expect(calls.map((each) => each.route)).toEqual([`POST ${list}/s/waiting/m1/now`]));
   });
+});
+
+it("never sends a message again by itself that possibly arrived, and lets the next one go", async () => {
+  event({ type: "turn.start" });
+  answer = (route) => {
+    if (route.endsWith("/steer")) throw new TypeError("fetch failed");
+    return Response.json({ ok: true });
+  };
+  await store.steer("a", "s", "possibly there");
+  store.wait("a", "s", "the next one");
+  await vi.waitFor(() => expect(routes("/waiting")).toHaveLength(1));
+  await tick();
+  expect(routes("/waiting").map((each) => each.body.text)).toEqual(["the next one"]);
+  expect(store.waitingIn("a", "s")).toMatchObject([{ text: "possibly there", problem: expect.stringMatching(/possibly did not go/) }]);
 });
 
 it("sends a message with files into the work now", async () => {

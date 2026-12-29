@@ -13,8 +13,8 @@ export interface WaitingMessage {
   attachments?: Attached[];
   /** The service was asked to take it and gave no answer yet, so it possibly has it. */
   handed?: boolean;
-  /** The service did not take it. It waits here until the person sends something again. */
-  refused?: boolean;
+  /** Why the service did not take it, until the person sends something again. True for one that possibly arrived. */
+  refused?: string | true;
 }
 
 /** A waiting message as the chat shows it, wherever it waits. */

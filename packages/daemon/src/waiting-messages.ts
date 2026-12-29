@@ -117,7 +117,8 @@ export class WaitingMessages {
     // With a new message the person says to go on. The one that waits longest tries again, also at a usage limit.
     if (!this.host.busy(agentId, sessionId) && before.some((row) => row.problem !== null)) {
       this.clearProblems(agentId, sessionId);
-      this.now.add(before[0]!.id);
+      const oldest = before.find((row) => !possiblyThere(row));
+      if (oldest) this.now.add(oldest.id);
     }
     this.host.changed(agentId);
     this.look(agentId, sessionId);
@@ -237,7 +238,7 @@ export class WaitingMessages {
 
   private clearProblems(agentId: string, sessionId: string): void {
     // One that possibly arrived is only for the person to send again.
-    for (const row of this.store.waitingMessages(agentId, sessionId)) if (row.problem !== null && row.claimedSeq === null) this.store.changeWaitingMessage(agentId, row.id, { problem: null });
+    for (const row of this.store.waitingMessages(agentId, sessionId)) if (row.problem !== null && !possiblyThere(row)) this.store.changeWaitingMessage(agentId, row.id, { problem: null });
   }
 
   /** The message, when it still waits. */
@@ -281,7 +282,8 @@ export class WaitingMessages {
     if (this.host.caughtUp(agentId)) this.recover(agentId, sessionId);
     const rows = this.store.waitingMessages(agentId, sessionId).filter((row) => row.state === "waiting");
     const asked = rows.find((row) => this.now.has(row.id));
-    const row = asked ?? rows[0];
+    // One that possibly arrived holds up nothing: the person decides about it, and the others go on.
+    const row = asked ?? rows.find((each) => !possiblyThere(each));
     const held = this.host.held(agentId, sessionId);
     if (held === "wait") return false;
     if (!row) {
@@ -369,5 +371,8 @@ export class WaitingMessages {
     }
   }
 }
+
+/** Whether the agent possibly has this message, which only the person can tell from the thread. */
+const possiblyThere = (row: WaitingRow) => row.state === "waiting" && row.problem !== null && row.claimedSeq !== null;
 
 const unsure = (reason: string) => `Catervas does not know whether the message arrived: ${reason} Read the end of the thread, then send the message or take it back.`;

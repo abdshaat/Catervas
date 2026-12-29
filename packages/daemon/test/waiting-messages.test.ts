@@ -4,6 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentPaths, readAttachmentNote, withoutWorkspaceNote } from "@catervas/core";
 import { samples } from "../../core/test/samples.js";
 import type { AgentView, GroupView } from "../src/index.js";
+import { Store } from "../src/store.js";
+import type { SqlDatabase } from "../src/sql.js";
+import { WaitingMessages, type WaitingHost, type WaitingRow } from "../src/waiting-messages.js";
 import { Client, boot, send, sleep, tempHome } from "./helpers.js";
 
 /*
@@ -170,7 +173,7 @@ describe("a message for an agent that works", () => {
     const thread = await newThread();
     await occupy(thread);
     const id = newId();
-    expect((await call("POST", `${place(thread)}/waiting/${id}/take-back`)).body.error).toMatch(/no longer waits/);
+    expect((await call("POST", `${place(thread)}/waiting/${id}/take-back`))).toMatchObject({ status: 404, body: { error: expect.stringMatching(/does not wait/) } });
     expect((await waitWith(thread, { id, text: "late" })).status).toBe(202);
     expect(await listed(thread)).toEqual([]);
     await free(thread);
@@ -421,4 +424,33 @@ describe("files that wait with a message", () => {
     await free(thread);
     await untilSaid(thread, ["tool-until-stopped", "keep my file"]);
   });
+});
+
+it("is never sent again by itself when it possibly arrived, and holds up no other message", async () => {
+  const store = new Store(":memory:");
+  (store as unknown as { db: SqlDatabase }).db.exec("PRAGMA foreign_keys = OFF");
+  const went: string[] = [];
+  const host: WaitingHost = {
+    held: () => null, busy: () => false, caughtUp: () => true, lost: () => false, start: async () => {}, steer: async () => "sent", choose: async () => {},
+    claimFiles: () => [], renewFiles() {}, forgetFiles() {}, changed() {}, problem() {}, name: () => "Alex",
+    prompt: async (row: WaitingRow) => {
+      went.push(row.text);
+      if (went.length === 1) throw new Error("No answer came.");
+    },
+  };
+  const waiting = new WaitingMessages(store, host);
+  try {
+    waiting.add("a", "s", { id: "m1", text: "first", uploads: [], choices: [] });
+    await sleep(50);
+    expect(waiting.list("a")).toMatchObject([{ id: "m1", problem: expect.stringMatching(/does not know whether the message arrived/) }]);
+    waiting.add("a", "s", { id: "m2", text: "second", uploads: [], choices: [] });
+    waiting.retry("a");
+    await sleep(50);
+    expect(went).toEqual(["first", "second"]);
+    expect(waiting.list("a")).toMatchObject([{ id: "m1" }]);
+    expect(await waiting.sendNow("a", "s", "m1")).toBe("sent");
+    expect(went).toEqual(["first", "second", "first"]);
+  } finally {
+    store.close();
+  }
 });
