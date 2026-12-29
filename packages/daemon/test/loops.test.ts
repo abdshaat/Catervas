@@ -512,8 +512,7 @@ describe("loops", () => {
       const all = await asked(agent);
       expect(all.map((each) => each.tool.split("__").at(-1))).toEqual(["create_artifact", "read_artifact", "edit_artifact", "search_pages"]);
       expect(all.every((each) => each.auto)).toBe(true);
-      const items = await client.call<{ id: string; name: string }[]>("GET", `/api/groups/${group.id}/items`);
-      const walks = items.find((each) => each.name === "Walks")!;
+      const walks = client.daemon.manager.items.artifacts(group.id).find((each) => each.name === "Walks")!;
       expect((await client.call<{ content: { markdown: string } }>("GET", `/api/items/${walks.id}`)).content.markdown).toContain("Round one is done.");
     });
 
