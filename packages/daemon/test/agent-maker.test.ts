@@ -21,7 +21,7 @@ class Studio {
   readonly questions: { text: string; answer: (choice: "allow" | "reject" | null) => void }[] = [];
   readonly told: string[] = [];
   readonly log: string[] = [];
-  readonly loops: { id: string; agentId: string; name: string }[] = [];
+  readonly loops: { id: string; agentId: string; name: string; limits: { words: string } }[] = [];
   busy = new Set<string>();
   running = new Set<string>();
   where: "run" | "handed" | "thread" | null = "thread";
@@ -67,7 +67,7 @@ class Studio {
       start: async (id) => void (this.step("start"), this.running.add(id)),
       stop: async (id) => void (this.log.push("stop"), this.running.delete(id)),
       loops: {
-        create: (agentId: string, loop: { name: string }) => (this.step("loop"), this.loops.push({ id: `loop_${this.loops.length}`, agentId, name: loop.name }), this.loops.at(-1)!),
+        create: (agentId: string, loop: { name: string }) => (this.step("loop"), this.loops.push({ id: `loop_${this.loops.length}`, agentId, name: loop.name, limits: { words: "3 rounds" } }), this.loops.at(-1)!),
         save: (_agentId: string, id: string, loop: { name: string }) => Object.assign(this.loops.find((each) => each.id === id)!, { name: loop.name }),
         list: (agentId: string) => this.loops.filter((each) => each.agentId === agentId),
       } as unknown as AgentMakerHost["loops"],
@@ -155,7 +155,7 @@ describe("an agent that makes agents", () => {
     studio.busy.clear();
     studio.log.length = 0;
     await save(full, { agent: "scout", role: "New role." });
-    expect(studio.log).toEqual(["stop", "write", "start"]);
+    expect(studio.log).toEqual(["stop", "write", "update", "start"]);
     expect(studio.files.get(`${id}/.claude/agents/catervas-role.md`)).toContain("New role.");
   });
 
