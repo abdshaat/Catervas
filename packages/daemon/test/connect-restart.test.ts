@@ -8,8 +8,9 @@ import { Client, boot, reply, sleep, tempHome } from "./helpers.js";
 /**
  * A change of what an agent's program starts with, such as the connectors of the
  * person's Claude account, reaches a running agent only when that program starts.
- * So Catervas restarts the agent by itself, and a task it was in the middle of is
- * carried on in the same conversation.
+ * So Catervas restarts the agent by itself, once nothing goes on in it: a restart in the
+ * middle of work also stops the programs that the agent started (F73 of the user test of
+ * 29 December 2026).
  */
 
 let home: string;
@@ -47,91 +48,85 @@ async function answers(agentId: string): Promise<boolean> {
   return (await client.ask(agentId, session.id, "are you there")) === "echo: are you there";
 }
 
+/** Wait until the agent was started again, which closes the thread until its next message. */
+async function untilClosed(agentId: string, sessionId: string): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while ((await sessions(agentId)).find((one) => one.id === sessionId)?.live !== false) {
+    if (Date.now() > deadline) throw new Error("The agent was not restarted after its work ended.");
+    await sleep(25);
+  }
+}
+
 /** What Catervas does by itself for such a change: it is over when the agent runs again, or when the restart waits. */
 const restartFor = (agentId: string, what: string) =>
   (client.daemon.manager as unknown as { restartToConnect(id: string, what: string[]): Promise<void> }).restartToConnect(agentId, [what]);
 
 describe("a change that a running agent takes only when it starts", () => {
-  it("restarts the agent by itself, and the task it was doing carries on in the same conversation", async () => {
+  it("waits until the task has ended, so that nothing is cut off, and then restarts the agent", async () => {
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);
-    await client.prompt(agent.id, session.id, "stream 200 30");
+    await client.prompt(agent.id, session.id, "stream 40 30");
     await client.waitForEvents(agent.id, (all) => reply(all).includes("chunk 2 "));
 
-    // It is over once the agent is running again.
     await restartFor(agent.id, "Gmail");
-    expect((await client.agent(agent.id)).state).toBe("running");
-
-    // The interrupted turn ends quietly, and a second turn in the same
-    // conversation tells the agent why and to carry on.
-    const events = await client.waitForEvents(agent.id, (all) =>
-      all.some((stored) => stored.sessionId === session.id && reply([stored]).includes("Carry on with it")),
-    );
-    const inSession = events.filter((stored) => stored.sessionId === session.id);
-    expect(told(inSession)).toEqual([
-      "stream 200 30",
-      expect.stringContaining("so that a new connection (Gmail) could take effect"),
-    ]);
-    expect(inSession.find((stored) => stored.event.type === "turn.end")?.event).toEqual({
-      type: "turn.end",
-      reason: "cancelled",
-    });
-    expect(inSession.some((stored) => stored.event.type === "error")).toBe(false);
-    // The conversation was picked up again in the restarted harness.
     expect((await sessions(agent.id)).find((one) => one.id === session.id)?.live).toBe(true);
+    await untilClosed(agent.id, session.id);
 
+    const inSession = (await client.events(agent.id)).filter((stored) => stored.sessionId === session.id);
+    expect(told(inSession)).toEqual(["stream 40 30"]);
+    expect(reply(inSession)).toContain("chunk 40 ");
+    expect(inSession.find((stored) => stored.event.type === "turn.end")?.event).toMatchObject({ type: "turn.end", reason: "done" });
+    await client.waitForAgent(agent.id, (view) => view.state === "running");
     expect(await answers(agent.id)).toBe(true);
   });
 
-  it("carries on every conversation that was waiting on a command left running, not only the one still replying", async () => {
-    // As on 25 November: two conversations had ended their reply but waited on a command each had left running,
-    // and a third was still replying. Only the third was carried on, and the other two stopped without a word.
+  it("waits for a command left running, until the person restarts the agent, and then each thread is told", async () => {
+    // On 29 December 2026 such a restart stopped four programs that an agent had started for its work.
     const agent = await client.createAgent();
-    const first = await client.newSession(agent.id);
-    expect(await client.ask(agent.id, first.id, "background 60000")).toMatch(/^started /);
-    const second = await client.newSession(agent.id);
-    expect(await client.ask(agent.id, second.id, "background 60000")).toMatch(/^started /);
-    const idle = await client.newSession(agent.id);
-    await client.ask(agent.id, idle.id, "hello");
-    const replying = await client.newSession(agent.id);
-    await client.prompt(agent.id, replying.id, "stream 200 30");
-    await client.waitForEvents(agent.id, (all) => reply(all).includes("chunk 2 "));
-
+    const session = await client.newSession(agent.id);
+    expect(await client.ask(agent.id, session.id, "background 60000")).toMatch(/^started /);
     await restartFor(agent.id, "Gmail");
+    await sleep(300);
+    expect((await sessions(agent.id)).find((one) => one.id === session.id)?.live).toBe(true);
 
-    const message = carryOnWaitingMessage("connect", ["Gmail"]);
-    expect(message).toContain("so that a new connection (Gmail) could take effect");
-    const events = await client.waitForEvents(agent.id, (all) =>
-      [first.id, second.id, replying.id].every((id) => told(all.filter((stored) => stored.sessionId === id)).length === 2),
-    );
-    const of = (id: string) => told(events.filter((stored) => stored.sessionId === id));
-    expect(of(first.id)).toEqual(["background 60000", message]);
-    expect(of(second.id)).toEqual(["background 60000", message]);
-    expect(of(replying.id)).toEqual(["stream 200 30", expect.stringContaining("Carry on with it")]);
-    expect(of(idle.id)).toEqual(["hello"]);
+    await client.call("POST", `/api/agents/${agent.id}/restart`);
+    const message = carryOnWaitingMessage("asked");
+    await client.waitForEvents(agent.id, (all) => told(all.filter((stored) => stored.sessionId === session.id)).includes(message));
+    // The change came with that restart, so no second one follows.
+    expect((await client.agent(agent.id)).restartWaiting).toBeUndefined();
   });
 
-  it("carries on a task that was waiting for an approval, and leaves no approval waiting", async () => {
+  it("waits for the person's answer to a question that is open", async () => {
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);
     await client.prompt(agent.id, session.id, "tool");
-    await client.waitForAgent(agent.id, (view) => view.activity === "awaiting-approval");
+    const asking = await client.waitForAgent(agent.id, (view) => view.activity === "awaiting-approval");
 
-    const started = Date.now();
     await restartFor(agent.id, "Gmail");
-    expect(Date.now() - started).toBeLessThan(5_000);
-
-    const events = await client.waitForEvents(agent.id, (all) =>
-      all.some((stored) => stored.sessionId === session.id && reply([stored]).includes("Carry on with it")),
-    );
-    const inSession = events.filter((stored) => stored.sessionId === session.id);
-    expect(inSession.find((stored) => stored.event.type === "turn.end")?.event).toEqual({
-      type: "turn.end",
-      reason: "cancelled",
-    });
-    expect(inSession.some((stored) => stored.event.type === "error")).toBe(false);
-    expect((await client.agent(agent.id)).pendingPermissions).toEqual([]);
+    await sleep(300);
+    expect((await client.agent(agent.id)).pendingPermissions).toHaveLength(1);
+    await client.call("POST", `/api/agents/${agent.id}/permissions/${asking.pendingPermissions[0]!.id}`, { optionId: "allow" });
+    await untilClosed(agent.id, session.id);
+    expect(reply((await client.events(agent.id)).filter((stored) => stored.sessionId === session.id))).toBe("tool ran");
   });
+
+  it("still restarts the agent when Catervas itself started again while it waited", async () => {
+    const agent = await client.createAgent();
+    const session = await client.newSession(agent.id);
+    await client.prompt(agent.id, session.id, "stream 150 30");
+    await client.waitForEvents(agent.id, (all) => reply(all).includes("chunk 2 "));
+    (client.daemon.manager as unknown as { restartForAccount(id: string, what: string): void }).restartForAccount(agent.id, "Gmail");
+    await sleep(2_500);
+    expect((await client.agent(agent.id)).restartWaiting).toEqual({ itself: true });
+
+    await client.daemon.close();
+    client = await boot(home);
+    await client.waitForAgent(agent.id, (view) => view.state === "running");
+    expect((await client.agent(agent.id)).restartWaiting).toEqual({ itself: true });
+    await untilClosed(agent.id, session.id);
+    expect(reply((await client.events(agent.id)).filter((stored) => stored.sessionId === session.id))).toContain("chunk 150 ");
+    await client.waitForAgent(agent.id, (view) => view.state === "running" && view.restartWaiting === undefined);
+  }, 30_000);
 
   it("restarts an agent that is doing nothing, without writing anything to it", async () => {
     const agent = await client.createAgent();

@@ -1541,7 +1541,8 @@ async function handle(message) {
         return;
       }
       if (params.configId === "model") models.set(params.sessionId, params.value);
-      if (params.configId === "mode") modes.set(params.sessionId, params.value);
+      // A file named "stuck-mode" makes the program take a new mode without a word and stay in the one it is in.
+      if (params.configId === "mode" && !fs.existsSync(path.join(fakeHome, "stuck-mode"))) modes.set(params.sessionId, params.value);
       if (params.configId === "effort") efforts.set(params.sessionId, params.value);
       send({ id, result: { configOptions: configOptions(params.sessionId) } });
       return;
