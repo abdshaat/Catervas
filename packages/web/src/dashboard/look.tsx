@@ -6,6 +6,7 @@ import { stepWords, type ToolItem } from "../phoneWords";
 import { useDeskOf, useShared } from "./context";
 import { useDesk, type OpenedFile } from "./desk";
 import { Button, Copy, Icon, Spinner, StateMark } from "./parts";
+import { stepLine } from "../phoneSteps";
 import { changedNames, changesOf, countLines, readStep, type Given, type TurnEnd } from "./reading";
 import { push } from "./route";
 import { Sheet, useRead } from "./sheet";
@@ -122,13 +123,15 @@ export function StepSheet({ agentId, session, tool, onGone }: { agentId: string;
   const { value, problem, again } = useRead(() => desk.step(agentId, session, tool.key), [tool.key, tool.status]);
   const step = useMemo(() => value && readStep(value, agentId), [value, agentId]);
   const state = tool.asked === "waits" ? { words: "Waits for your answer", tone: "waiting" as const } : tool.asked ? { words: "Not run", tone: "quiet" as const } : { ok: { words: "Done", tone: "ready" as const }, failed: { words: "Failed", tone: "problem" as const }, unfinished: { words: "Not finished", tone: "quiet" as const }, waiting: { words: "Waits", tone: "quiet" as const }, running: { words: "Runs now", tone: "working" as const } }[tool.status];
+  const line = stepLine(tool);
+  const title = line.exact === null ? stepWords(tool) : line.words === "Ran" ? "Ran a command" : `${line.words} ${line.exact}`;
   const nothing = step && step.command === null && step.changes.length === 0 && step.others.length === 0 && step.output === null;
   return (
-    <Sheet title={stepWords(tool)} below={<StateMark {...state} />} onGone={onGone}>
+    <Sheet title={title} below={<StateMark {...state} />} onGone={onGone}>
       {problem ? <Problem words={problem} onAgain={again} /> : !step && <Spinner />}
       {step && (
         <>
-          {step.command === null && step.changes.length === 0 && tool.name !== stepWords(tool) && <p className="d-field">{tool.name}</p>}
+          {step.command === null && step.changes.length === 0 && tool.name !== stepWords(tool) && line.exact === null && <p className="d-field">{tool.name}</p>}
           <GivenParts given={step} />
           {step.output !== null && <Printed title={step.command === null ? "Result" : "Output"} text={step.output} />}
           {nothing && <p className="d-quiet">This step says nothing more.</p>}

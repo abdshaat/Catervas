@@ -386,8 +386,8 @@ html[data-keyboard] .desk {
 }
 .d-pink {
   position: absolute;
-  top: 8px;
-  right: 7px;
+  top: 3px;
+  right: 2px;
   width: 11px;
   height: 11px;
   border-radius: 50%;
@@ -1228,9 +1228,7 @@ html[data-keyboard] .desk {
 }
 .d-panel > button :is(strong, small) {
   display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .d-panel > button strong {
   font-size: 15px;
@@ -2048,10 +2046,9 @@ a.d-made {
 .d-newest {
   position: absolute;
   bottom: 10px;
-  left: 50%;
+  right: calc(16px + var(--d-right));
   width: 44px;
   height: 44px;
-  margin-left: -22px;
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -2219,7 +2216,24 @@ a.d-made {
     linear-gradient(90deg, var(--d-shade), transparent) 0 0 / 12px 100% no-repeat scroll,
     linear-gradient(-90deg, var(--d-shade), transparent) 100% 0 / 12px 100% no-repeat scroll;
 }
+.d-md-table[data-names] :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--color-canvas);
+}
+.d-md-table[data-moved] :is(th, td):first-child::after {
+  content: "";
+  position: absolute;
+  inset: 0 -10px 0 auto;
+  width: 10px;
+  background: linear-gradient(90deg, var(--d-shade), transparent);
+  pointer-events: none;
+}
 .d-md-table table {
+  /* Each cell has its own line, which moves with a cell that stays. */
+  border-collapse: separate;
+  border-spacing: 0;
   min-width: 100%;
   font-size: 14px;
   line-height: 20px;
@@ -2355,6 +2369,31 @@ a.d-made {
   gap: 8px;
   margin-top: 14px;
 }
+/* A long command goes under them, softly. */
+.d-answers[data-stays] {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 14px -1px -8px;
+  padding: 0 1px 8px;
+  background: var(--color-raised);
+}
+.d-answers[data-stays]::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  height: 14px;
+  background: linear-gradient(transparent, var(--color-raised));
+  pointer-events: none;
+}
+.d-answers[data-stays] + .d-answers {
+  margin-top: 8px;
+}
+.d-answers[data-stays] + .d-answers > .d-button {
+  z-index: 0;
+}
 .d-answers:empty {
   display: none;
 }
@@ -2484,6 +2523,13 @@ a.d-made {
 }
 .d-search input::-webkit-search-cancel-button {
   display: none;
+}
+.d-search > button {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  margin-right: -12px;
 }
 .d-artifact {
   width: 100%;

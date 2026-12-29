@@ -28,6 +28,11 @@ export function Search({ label, words, onWords, focus }: { label: string; words:
     <label className="d-search">
       <Icon name="search" size={19} />
       <input type="search" aria-label={label} placeholder="Search" autoComplete="off" autoCorrect="off" enterKeyHint="search" autoFocus={focus} value={words} onChange={(event) => onWords(event.target.value)} />
+      {words !== "" && (
+        <button type="button" aria-label="Clear the search" onClick={() => onWords("")}>
+          <Icon name="close" size={18} />
+        </button>
+      )}
     </label>
   );
 }

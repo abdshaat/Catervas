@@ -140,7 +140,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
         title={thread?.title?.trim() || (list ? "New thread" : "")}
         below={
           <>
-            <AgentCato id={agentId} size={15} />
+            <AgentCato id={agentId} size={18} />
             <span>{agent.name}</span>
             {thread?.state.settled && (
               <span className="d-is-settled">
@@ -201,7 +201,7 @@ export function Thread({ agent: agentId, session }: { agent: string; session: st
         )}
       </div>
       {agent.retired === null && (
-        <MessageBox place={key} agent={agent} session={session} label="Message" asksFor={refused} placeholder={refused ? "What must change?" : busy && agent.canSteer ? "Add to this work…" : fits(agent.name) ? `Reply to ${agent.name}…` : "Reply…"} text={text} onText={setText} onSend={(words, withFiles) => void send(words, withFiles)} sending={sending} items={items} title={thread?.title?.trim() || undefined} onStop={busy ? () => void desk.stopReply(agentId, session) : undefined} />
+        <MessageBox place={key} agent={agent} session={session} label="Message" asksFor={refused} placeholder={refused ? "What must change?" : busy && agent.canSteer ? (innerWidth < 360 ? "Add…" : "Add to this work…") : fits(agent.name) ? `${shown.length === 0 && !works ? "Ask" : "Reply to"} ${agent.name}…` : shown.length === 0 && !works ? "Write a message…" : "Reply…"} text={text} onText={setText} onSend={(words, withFiles) => void send(words, withFiles)} sending={sending} items={items} title={thread?.title?.trim() || undefined} onStop={busy ? () => void desk.stopReply(agentId, session) : undefined} />
       )}
     </>
   );
@@ -231,6 +231,8 @@ function useReading(key: string, first: number | undefined, asks: string, works:
   const glidesUntil = useRef(0);
   /** Where the thread was put for the turn. Another place is one that the person chose. */
   const putAt = useRef(0);
+  /** How high the thread was on the screen, and whether its end was in sight. */
+  const saw = useRef({ height: 0, end: true });
 
   const topIn = (each: Element) => each.getBoundingClientRect().top - field!.getBoundingClientRect().top + field!.scrollTop;
   /** How far the first card stands under the top of what the person sees, or null without a card. */
@@ -249,8 +251,8 @@ function useReading(key: string, first: number | undefined, asks: string, works:
   /** The place of the turn that runs, with the room that it needs. */
   const turnAt = () => {
     const parts = [...content.current!.children];
-    let from = parts.findLastIndex((each) => each.matches(".d-mine, .d-sent-files"));
-    if (from > 0 && parts[from - 1]!.matches(".d-sent-files")) from--;
+    // The message that began the turn. One that was added to the work stands among its steps, and the thread stays there.
+    const from = parts.findLastIndex((each, at) => each.matches(".d-mine, .d-sent-files") && (at === 0 || parts[at - 1]!.matches(".d-end")));
     const height = field!.clientHeight;
     const end = Math.max(0, content.current!.offsetHeight - height);
     const top = from < 0 ? 0 : Math.max(0, topIn(parts[from]!) - TURN_ROOM);
@@ -321,14 +323,19 @@ function useReading(key: string, first: number | undefined, asks: string, works:
   }, [works, asks, field]);
   useEffect(() => {
     if (!field || !content.current) return;
-    const look = () => {
+    const look = (scrolled?: Event) => {
+      // The thread got another height, which can move it too. The sizes tell that right after this.
+      if (scrolled && field.clientHeight !== saw.current.height) return;
       const left = field.scrollHeight - field.scrollTop - field.clientHeight - (room.current?.offsetHeight ?? 0);
       const card = cardAt();
       if (stays.current !== "turn" || (Date.now() > glidesUntil.current && Math.abs(field.scrollTop - putAt.current) > 4)) stays.current = left < AT_END ? "end" : card !== null && Math.abs(card - ASK_ROOM) < 4 ? "ask" : null;
+      saw.current = { height: field.clientHeight, end: left <= 1 };
       setBelow(card !== null && card > field.clientHeight - ASK_SEEN ? "ask" : left > MORE_BELOW && card === null ? "newest" : null);
       if (field.scrollTop < NEAR_TOP) ask.current();
     };
     const sizes = new ResizeObserver(() => {
+      // The message box took a part of the screen, such as for a long message. The end that was in sight stays there.
+      if (stays.current === "turn" && saw.current.end && field.clientHeight < saw.current.height && Date.now() > glidesUntil.current) stays.current = "end";
       // While the person writes on a card, their words stay in sight (page.ts), and nothing moves under them.
       if (stays.current && !document.activeElement?.closest(".d-ask")) {
         if (stays.current === "turn") toTurn();

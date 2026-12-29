@@ -193,7 +193,7 @@ export function stepsWords(tools: readonly ToolItem[]): string {
     else others.push(stepWords(tool));
   }
   const parts = [...counts].map(([run, count]) => `${RUNS[run][0]} ${several(count, RUNS[run][1])}`);
-  if (looked) parts.push("Searched the files");
+  if (looked) parts.push("Searched files");
   if (web) parts.push("Searched the web");
   if (pages > 0) parts.push(`Read ${several(pages, "web page")}`);
   if (others.length === 1) parts.push(others[0]!);

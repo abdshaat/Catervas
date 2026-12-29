@@ -1,14 +1,23 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Cato } from "../ui";
 import { useAway, useDeskOf, useShared, useSpaces } from "./context";
 import { useDesk } from "./desk";
 import { Button, Calm, Dot, IconButton, Note } from "./parts";
 import { goBack, showSide, usePlace } from "./route";
 
-/** What the page could not do, until the person closes it or goes to another place. */
+/** What the page could not do, for a while, until the person closes it or goes to another place. */
 export function Problem() {
   const desk = useDeskOf();
   const problem = useDesk(desk, (state) => state.problem);
+  // It goes by itself after the time to read it, and that time runs only while the person looks.
+  useEffect(() => {
+    if (!problem) return;
+    let left = 6 + problem.length / 12;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible" && --left <= 0) desk.closeProblem();
+    }, 1_000);
+    return () => clearInterval(timer);
+  }, [desk, problem]);
   if (!problem) return null;
   return (
     <Note bad action={<Button kind="quiet" onClick={() => desk.closeProblem()}>Close</Button>}>

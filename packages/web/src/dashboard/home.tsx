@@ -245,7 +245,8 @@ function Marked({ text, words }: { text: string; words: string }) {
   const at = text.toLowerCase().indexOf(words.toLowerCase());
   if (at === -1) return <>{text}</>;
   // The words stay in sight in a line that is cut at its end.
-  const from = at > 24 ? at - 18 : 0;
+  // It begins with a whole word.
+  const from = at > 24 ? at - 18 + Math.max(0, text.slice(at - 18, at).search(/(?<=\s)\S/)) : 0;
   return (
     <>
       {from > 0 && "…"}

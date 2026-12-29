@@ -84,11 +84,15 @@ function Code({ text, language }: { text: string; language: string }) {
   );
 }
 
+/** From how many letters on a first column moves away with the others, because it leaves them too little room. */
+const MOST_STAYING = 16;
+
+/** The first column, which names the rows, stays in sight while the others move. */
 function Table({ block }: { block: Extract<Block, { kind: "table" }> }) {
   const letters = columnLetters(block);
   const cell = (at: number) => ({ minWidth: `calc(${letters[at]} * 0.56em + 24px)`, ...(block.align[at] && { textAlign: block.align[at] }) });
   return (
-    <div className="d-md-table" data-sideways tabIndex={0}>
+    <div className="d-md-table" data-sideways data-names={(letters[0] ?? 0) <= MOST_STAYING || undefined} tabIndex={0} onScroll={({ currentTarget }) => currentTarget.toggleAttribute("data-moved", currentTarget.scrollLeft > 2)}>
       <table>
         <thead>
           <tr>
