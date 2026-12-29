@@ -2,7 +2,7 @@ import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, u
 import { isCommandText } from "@catervas/core";
 import { buildTranscript, sameItem, type ChatItem } from "../chatLogic";
 import type { SymbolName } from "../phoneSymbols";
-import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, withSteps, type Shown, type ToolItem } from "../phoneWords";
+import { answeredWords, askedSteps, didNotWork, saidWords, stepsWords, withSteps, type Shown, type ToolItem, sentLine } from "../phoneWords";
 import { Approval, AskCard, Questions } from "./asked";
 import { fits, giveBack, hasKeyboard, MessageBox, useDraft } from "./composer";
 import { useAway, useDeskOf, useShared } from "./context";
@@ -628,7 +628,7 @@ const Item = memo(
     const older = useDesk(desk, (state) => state.older);
     switch (item.kind) {
       case "user":
-        if (item.fromCatervas || item.automatic) return <Line>Catervas sent a message.</Line>;
+        if (item.fromCatervas || item.automatic) return <Line>{sentLine(item.fromCatervas)}</Line>;
         return (
           <>
             {item.files && (

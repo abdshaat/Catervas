@@ -704,6 +704,8 @@ export interface WorkspaceCaller {
    * it (threads, 19 December 2026). Left out where the host cannot.
    */
   askPerson: (question: ChatQuestion) => Promise<{ id: string; thread: "this" | "new" }>;
+  /** Whether the workspace has another agent that takes work with hand_to_agent. */
+  others: boolean;
   /** Give work to another agent of the workspace in a new thread (hand_to_agent). */
   handToAgent: (to: string, words: string) => Promise<HandedOver>;
   /** Put a skill the agent made on this Catervas's shelf, with add_skill. */
@@ -1348,9 +1350,20 @@ export function requiredGuidesUnread(items: WorkspaceItems, groupId: string, rea
   return changed.length === 0 ? null : `${changed.map((each) => each.text).join("\n\n")}\n\nNothing was done yet. Follow the rules as they are now, then retry ${name}.`;
 }
 
-/** The tools of the agents of a workspace. */
-export function workspaceTools(): readonly McpTool[] {
-  return [...BASE_TOOLS, ...THREAD_TOOLS, ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, ...GOAL_TOOLS, ...DESIGN_SYSTEM_TOOLS, ...CONTEXT_TOOLS];
+/**
+ * The tools that Claude Code shows its model from the start. It keeps all others behind its tool search, where a model
+ * must think of them first: one looked for a document with find and git clone (user test, 29 December 2026). Each call
+ * to the model carries these, so they are few and short: the three that nearly every thread needs. The tools that make
+ * and change artifacts are not among them, because their descriptions are long.
+ */
+const FROM_THE_START: ReadonlySet<string> = new Set(["search_pages", "add_request", "settle_request"]);
+const SHOWN = { _meta: { "anthropic/alwaysLoad": true } } as const;
+
+/** The tools of the agents of a workspace. `others`: it has another agent to hand work to, so that tool shows from the start too. */
+export function workspaceTools(others = false): readonly McpTool[] {
+  return [...BASE_TOOLS, ...THREAD_TOOLS, ASK_PERSON_TOOL, HAND_TO_AGENT_TOOL, ...GOAL_TOOLS, ...DESIGN_SYSTEM_TOOLS, ...CONTEXT_TOOLS].map((tool) =>
+    FROM_THE_START.has(tool.name) || (others && tool === HAND_TO_AGENT_TOOL) ? { ...tool, ...SHOWN } : tool,
+  );
 }
 
 /**
@@ -1377,7 +1390,7 @@ export async function registerWorkspaceMcp(
     name: WORKSPACE_CONNECTOR,
     title: "Catervas workspace pages, threads and jobs",
     instructions: workspaceInstructions(),
-    tools: workspaceTools,
+    tools: (caller) => workspaceTools(caller.others),
     removed: REMOVED_TOOLS,
     authorise,
     waits: new Set([ASK_PERSON_TOOL.name, HAND_TO_AGENT_TOOL.name, "delete_job", "save_code_review"]),

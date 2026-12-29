@@ -21,7 +21,8 @@ const WAKEUP_GRACE_MS = 2 * 60_000;
 /** The most of a record read at one look; a longer stretch is read in pieces of this size. */
 const READ_PIECE_BYTES = 4 * 1024 * 1024;
 
-export type WaitingEmit = (sessionId: string, items: WaitingItem[]) => void;
+/** `unfinished` names the subagents that ended now without finishing. Undefined when none ended, or nobody knows how. */
+export type WaitingEmit = (sessionId: string, items: WaitingItem[], unfinished?: string[]) => void;
 
 interface SessionWaits {
   items: Map<string, WaitingItem>;
@@ -117,7 +118,7 @@ export class WaitingTracker {
     if (this.list(sessionId).length > 0) return true;
     const waits = this.sessions.get(sessionId);
     if (!waits || waits.left.size === 0) return false;
-    for (const id of this.endedTasks(sessionId)) waits.left.delete(id);
+    for (const { id } of this.endedTasks(sessionId)) waits.left.delete(id);
     for (const [id, since] of waits.left) if (this.now() - since >= LEFT_MS) waits.left.delete(id);
     return waits.left.size > 0;
   }
@@ -128,7 +129,7 @@ export class WaitingTracker {
     if (!waits?.items.has(agentId)) return;
     const before = this.key(sessionId);
     waits.items.delete(agentId);
-    this.changed(sessionId, before);
+    this.changed(sessionId, before, []);
   }
 
   /**
@@ -156,13 +157,15 @@ export class WaitingTracker {
     if (!waits) return;
     const before = this.key(sessionId);
     waits.ownTurn = false;
+    let unfinished: string[] | undefined;
     if (waits.left.size > 0 || [...waits.items.values()].some((item) => item.kind !== "wakeup")) {
-      for (const id of this.endedTasks(harnessSessionId)) {
+      for (const { id, finished } of this.endedTasks(harnessSessionId)) {
+        if (waits.items.get(id)?.kind === "agent") unfinished = [...(unfinished ?? []), ...(finished ? [] : [id])];
         waits.items.delete(id);
         waits.left.delete(id);
       }
     }
-    this.changed(sessionId, before);
+    this.changed(sessionId, before, unfinished);
   }
 
   /** The person stopped the conversation: whatever it waited on is no longer shown. */
@@ -189,12 +192,12 @@ export class WaitingTracker {
     return JSON.stringify(this.list(sessionId));
   }
 
-  private changed(sessionId: string, before: string): void {
+  private changed(sessionId: string, before: string, unfinished?: string[]): void {
     const waits = this.sessions.get(sessionId);
     if (!waits) return;
     this.dropExpired(waits);
     this.arm(sessionId, waits);
-    if (this.key(sessionId) !== before) this.emit(sessionId, this.list(sessionId));
+    if (this.key(sessionId) !== before) this.emit(sessionId, this.list(sessionId), unfinished);
   }
 
   /** A watch past its time limit has ended, and a wake-up long past its time will not come. */
@@ -235,13 +238,13 @@ export class WaitingTracker {
   }
 
   /**
-   * The ids of the tasks the record says have ended, among what was written since the last look. A line still
+   * The tasks the record says have ended, among what was written since the last look. A line still
    * being written is left for the next look, so that a notice is never cut in two.
    */
-  private endedTasks(harnessSessionId: string): string[] {
+  private endedTasks(harnessSessionId: string): EndedTask[] {
     const file = this.recordOf(harnessSessionId);
     if (file === null) return [];
-    const ended: string[] = [];
+    const ended: EndedTask[] = [];
     try {
       const size = fs.statSync(file).size;
       let from = this.readUpTo.get(file) ?? 0;
@@ -257,7 +260,7 @@ export class WaitingTracker {
           // A line longer than a whole piece is read in pieces.
           const upTo = lastLine >= 0 ? lastLine + 1 : from + read >= size ? 0 : read;
           if (upTo === 0) break;
-          ended.push(...endedTaskIds(buffer.subarray(0, upTo).toString("utf8")));
+          ended.push(...endedTasksIn(buffer.subarray(0, upTo).toString("utf8")));
           from += upTo;
         }
       } finally {
@@ -299,11 +302,22 @@ export class WaitingTracker {
  * inside JSON, so a line break in it reads as the two characters `\n`.
  */
 export function endedTaskIds(text: string): string[] {
-  const ended: string[] = [];
+  return endedTasksIn(text).map((task) => task.id);
+}
+
+/** A task that ended. One that failed or was stopped did not finish its work. */
+interface EndedTask {
+  id: string;
+  finished: boolean;
+}
+
+function endedTasksIn(text: string): EndedTask[] {
+  const ended: EndedTask[] = [];
   const notice = /<task-notification>(?:\s|\\n)*<task-id>([^<]+)<\/task-id>([^]*?)<\/task-notification>/g;
   for (const match of text.matchAll(notice)) {
     const head = match[2]!.split("<result>", 1)[0]!;
-    if (/<status>[^<]+<\/status>/.test(head)) ended.push(match[1]!.trim());
+    const status = /<status>([^<]+)<\/status>/.exec(head)?.[1]!.trim();
+    if (status) ended.push({ id: match[1]!.trim(), finished: !/^(?:failed|killed|stopped|error|cancelled)$/i.test(status) });
   }
   return ended;
 }

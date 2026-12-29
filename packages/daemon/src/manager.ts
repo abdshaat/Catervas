@@ -4,7 +4,7 @@ import { SAVED_PERMISSIONS, connectedServices, instructionsAbove, namedModel, re
 import { MODEL_CHECK, READY, UNKNOWN, matchesReply, modelPause, startingEffort, startingModel } from "./thread-model.js";
 import { conversationKey, type OldConversation } from "./storage.js";
 import { dayOf, type UsageSession } from "./usage.js";
-import { listMark, readAttachmentNote, requestIsOpen, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadRequest } from "@catervas/core";
+import { listMark, readAttachmentNote, requestIsOpen, titleWithoutNote, withMarksShown, withoutWorkspaceNote, type ThreadReason, type ThreadRequest } from "@catervas/core";
 import { ChatMessageReader, eventMark, firstWords, holdsWords, type ChatMark, type MessageHit } from "@catervas/core";
 import { codexBrowserLogin, type SignInHandle, type SignInPrompt } from "./browser-sign-in.js";
 import { codexLogin, codexPlan, codexTokens } from "./codex-plan.js";
@@ -4100,6 +4100,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       folder: this.projectFolder(spec),
       codeReview: this.codeReview,
       handOver: this.handOver(agentId, conversation),
+      others: this.workspaces.members(groupId).some((member) => member.id !== agentId && !member.jobsOnly),
       handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
       askInChat: this.chatAsker(agentId, conversation),
       askPerson: (question) => this.askPerson(agentId, conversation, question),
@@ -6706,7 +6707,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const record = this.store.getAgent(agentId);
     const session = record && this.store.listedSession(agentId, sessionId);
     const row = record && session && {
-      thread: this.threadRow(record, session, this.store.threadRequests(agentId, sessionId), this.store.threadMarks(agentId, sessionId), true),
+      thread: this.threadRow(record, session, this.store.threadRequests(agentId, sessionId), this.store.threadMarks(agentId, sessionId), true, this.store.threadsHandedBy(agentId)),
       session: this.views.sessionView(record, session),
     };
     return { at: ++this.threadNews.newest, ...(row || { thread: null, session: null }) };
@@ -6824,7 +6825,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** A thread that another agent handed over has settled: its result goes to the sender's thread, once. */
   private reportHandedThread(agentId: string, sessionId: string): void {
     const marks = this.store.threadMarks(agentId, sessionId);
-    if (!marks.from || marks.reported) return;
+    if (!marks.from) return;
+    // The sender's thread shows how this one stands.
+    this.threadNews.add(marks.from.agentId, marks.from.sessionId);
+    if (marks.reported) return;
     if (!this.threads.stateOf(agentId, sessionId).settled) return;
     this.store.setThreadMarks(agentId, sessionId, { reported: true });
     const { agentId: toAgent, sessionId: toSession } = marks.from;
@@ -6941,16 +6945,31 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       else bySession.set(request.sessionId, [request]);
     }
     const marks = this.store.allThreadMarks(agentId);
-    return this.store.listSessions(agentId).map((session) => this.threadRow(record, session, bySession.get(session.id) ?? [], marks.get(session.id)!, details));
+    const given = details ? this.store.threadsHandedBy(agentId) : [];
+    return this.store.listSessions(agentId).map((session) => this.threadRow(record, session, bySession.get(session.id) ?? [], marks.get(session.id)!, details, given));
   }
 
-  private threadRow(record: AgentRecord, session: SessionRecord, own: ThreadView["requests"], marks: ThreadMarks, details: boolean): WorkspaceThread {
+  /** The work that a thread gave to other agents, and how each of their threads stands. */
+  private handedFrom(sessionId: string, given: readonly { fromSession: string; agentId: string; sessionId: string }[]): HandedWork[] {
+    return given.flatMap((each) => {
+      const receiver = each.fromSession === sessionId ? this.store.getAgent(each.agentId) : undefined;
+      if (!receiver) return [];
+      const requests = this.store.threadRequests(each.agentId, each.sessionId);
+      const state = this.threads.stateOf(each.agentId, each.sessionId, requests);
+      const results = requests.flatMap((request) => (request.state === "closed" ? ["You closed this request."] : request.result ? [request.result] : []));
+      return [{ agentId: each.agentId, agentName: receiver.spec.name, sessionId: each.sessionId, words: requests[0]?.words ?? "", state: state.settled ? "settled" : state.reason, result: state.settled && results.length > 0 ? results.join(" ") : null }];
+    });
+  }
+
+  private threadRow(record: AgentRecord, session: SessionRecord, own: ThreadView["requests"], marks: ThreadMarks, details: boolean, given: ReturnType<Store["threadsHandedBy"]>): WorkspaceThread {
     const agentId = record.spec.id;
     const pulls = pullsOf(session.remote);
     const stateWith = (end: boolean) => this.threads.stateOf(agentId, session.id, own, this.threadLiveFacts(agentId, session.id, record, end), marks, pulls);
     // How the last reply ended changes only the words for a thread in which nothing happens.
     let state = stateWith(false);
     if (details && !state.settled && state.reason === "idle") state = stateWith(true);
+    const sender = marks.from && this.store.getAgent(marks.from.agentId);
+    const handed = this.handedFrom(session.id, given);
     return {
       agentId,
       agentName: record.spec.name,
@@ -6962,6 +6981,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       otherPullRequests: otherPullRequests(own, pulls),
       state,
       ...(marks.personSettledAt > 0 && { settledByPersonAt: marks.personSettledAt }),
+      ...(sender && { handedFrom: { agentId: sender.spec.id, agentName: sender.spec.name, sessionId: marks.from!.sessionId } }),
+      ...(handed.length > 0 && { handed }),
     };
   }
 
@@ -7463,7 +7484,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.append(agentId, sessionId, { type: "turn.end", reason: "error" });
     }
     // Whatever a conversation waited on ended with the agent's program.
-    for (const sessionId of [...live.waiting.keys()]) this.append(agentId, sessionId, { type: "waiting.update", items: [] });
+    for (const [sessionId, items] of [...live.waiting]) {
+      const unfinished = items.flatMap((item) => (item.kind === "agent" ? [item.id] : []));
+      this.append(agentId, sessionId, { type: "waiting.update", items: [], ...(unfinished.length > 0 && { unfinished }) });
+    }
     // Newest first, so the first turn end met for a conversation is its last.
     const last = new Map<string, boolean>();
     for (const stored of this.store.recentEventsOfType(agentId, "turn.end", 200)) {
@@ -7640,6 +7664,22 @@ export interface WorkspaceThread extends ThreadView {
   lastActiveAt: number;
   /** When the person settled the thread by hand from Waiting on you, until their next message; left out otherwise. */
   settledByPersonAt?: number;
+  /** The thread that opened this one with hand_to_agent. */
+  handedFrom?: { agentId: string; agentName: string; sessionId: string };
+  /** The work that this thread gave to other agents with hand_to_agent, oldest first. */
+  handed?: HandedWork[];
+}
+
+/** Work that one thread gave to another agent, and how that agent's thread stands. */
+export interface HandedWork {
+  agentId: string;
+  agentName: string;
+  sessionId: string;
+  /** The request in a short line. */
+  words: string;
+  state: ThreadReason | "settled";
+  /** What came of it, once it is settled. */
+  result: string | null;
 }
 
 /**

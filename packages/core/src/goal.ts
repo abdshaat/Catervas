@@ -50,7 +50,7 @@ export const catervasOpenings = {
 
 /** What a message in a conversation is, when Catervas wrote it and the person did not type it. */
 export interface CatervasOpening {
-  /** The agent it is from, in a conversation saved before workspaces held one agent; null when Catervas wrote it. */
+  /** The agent it is from: the one that handed this work over, or the sender in a conversation saved before workspaces held one agent. Null when Catervas wrote it. */
   from: string | null;
   /** A few words that say what it is, such as "From Catervas". */
   label: string;
@@ -71,10 +71,16 @@ export interface CatervasOpening {
  * person's words.
  */
 const OPENINGS: { pattern: RegExp; read: (match: RegExpExecArray) => Omit<CatervasOpening, "body" | "note"> }[] = [
-  { pattern: /^From Catervas:\n/, read: () => ({ from: null, label: "From Catervas" }) },
+  // News of work that was handed over stands in the same line as these words.
+  { pattern: /^From Catervas:(?:\n| (?=\S))/, read: () => ({ from: null, label: "From Catervas" }) },
   {
     pattern: /^(\d+) things arrived from Catervas while you were working:\n/,
     read: (match) => ({ from: null, label: `${match[1]} messages from Catervas` }),
+  },
+  // The first message of a thread that another agent opened with hand_to_agent (AgentManager.openHandedThread).
+  {
+    pattern: /^(.+), another agent of this workspace, hands you this work with hand_to_agent\. Catervas recorded it as this thread's request\.\n/,
+    read: (match) => ({ from: match[1]!, label: `Work from ${match[1]}` }),
   },
   // Saved before workspaces held one agent.
   {
@@ -97,7 +103,7 @@ const OPENINGS: { pattern: RegExp; read: (match: RegExpExecArray) => Omit<Caterv
 ];
 
 /** How the last paragraph of a message begins when Catervas wrote it for the receiving agent. */
-const ADDED = /^(\(This is from another agent on your team|\(.+ marked this urgent\.|When the task is finished, call report_task|\(Every task you handed out|\(Still open among the tasks|\(Your team in the workspace|\(The people of the workspace: )/;
+const ADDED = /^(Do it, and settle the request with settle_request|\(This is from another agent on your team|\(.+ marked this urgent\.|When the task is finished, call report_task|\(Every task you handed out|\(Still open among the tasks|\(Your team in the workspace|\(The people of the workspace: )/;
 
 /** Read the first line of a message back. Null for a message that Catervas did not write. */
 export function catervasOpening(text: string): CatervasOpening | null {
