@@ -467,6 +467,30 @@ describe("an agent reporting its steps", () => {
     expect((await waitRun(job, ended)).state).toBe("done");
   });
 
+  // F121: the chat said "You allowed: finish_step", though Catervas had answered.
+  it("marks its own answer to finish_step as Catervas's, not the person's", async () => {
+    const job = await draw([task("one", "ask-first")], { create: { approvals: "ask" } });
+    await wakeUp(job);
+    expect((await waitRun(job, ended)).state).toBe("done");
+    const asked = (await client.events(job.agent.id)).filter((stored) => stored.event.type === "permission.request");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.event).toMatchObject({ toolName: "mcp__catervas-jobs__finish_step", auto: true });
+  });
+
+  // F134: Schedule said "Running now" while the run waited for the person's Yes.
+  it("says on the Schedule list that a run waits for the person's Yes, until they answer", async () => {
+    const job = await draw([task("one", "command gh pr list")], { create: { approvals: "ask" } });
+    await wakeUp(job);
+    const waiting = await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
+    const id = waiting.pendingPermissions[0]!.id;
+    expect(await listed(job)).toMatchObject({ questionId: id, lastRun: { result: "waiting-for-you", words: "Waiting for you" }, recentRuns: [{ state: "running", result: "waiting-for-you" }] });
+    // Open dashboards read the list again when what they are told of the runs changes.
+    expect((await status(job)).run).toMatchObject({ state: "running", asks: id });
+    await answer(job.agent, "allow");
+    expect((await waitRun(job, ended)).state).toBe("done");
+    expect(await listed(job)).toMatchObject({ questionId: null, lastRun: { result: "done" } });
+  });
+
   it("records nothing for finish_step outside a run, and keeps the connector's name for itself", async () => {
     const agent = await client.createAgent();
     const session = await client.newSession(agent.id);
@@ -952,6 +976,27 @@ describe("limits on a run", () => {
     // 2026, in under 200 ms, so before the limit could have been reached; 25 runs since have not repeated it.
     expect(run).toMatchObject({ state: "stopped", reason: expect.stringContaining("of work in one run") });
     await client.waitForAgent(job.agent.id, (view) => view.activity === "idle");
+  });
+
+  // A run that asked at night was ended after four hours, before the person could answer in the morning.
+  it("keeps a run that waits for the person's Yes, for as long as they need and over a restart of Catervas", async () => {
+    await client.daemon.close();
+    client = await boot({ tickMs: 200 });
+    const job = await draw([task("one", "command gh pr list")], { create: { approvals: "ask" } });
+    await wakeUp(job);
+    await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
+    const kept = async () => {
+      clock.offset += 60 * 60_000;
+      await sleep(1_000);
+      expect((await status(job)).run).toMatchObject({ state: "running", asks: expect.any(String) });
+    };
+    await kept();
+    await client.daemon.close();
+    client = await boot({ tickMs: 200 });
+    await client.waitForAgent(job.agent.id, (view) => view.pendingPermissions.length > 0);
+    await kept();
+    await answer(job.agent, "allow");
+    expect(await waitRun(job, ended)).toMatchObject({ state: "done" });
   });
 
   it("skips a run whose agent stays busy for as long as the run can wait", async () => {

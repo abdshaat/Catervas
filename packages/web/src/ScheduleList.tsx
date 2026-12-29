@@ -1,6 +1,8 @@
 import { CalendarDays, ChevronRight, Clock, Eye, History, MessageSquare, MoreHorizontal, Play, Plus, Repeat, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentView, JobSummary } from "@catervas/daemon";
+import { AsksFirstLine } from "./AsksFirstLine";
+import { isJobQuestion } from "./jobAnswers";
 import { showJob, wakesWords, JobSwitch, type JobsOwner } from "./JobParts";
 import { JobQuestion } from "./JobQuestion";
 import { FloatingMenu, MenuItem, anchorBelow } from "./Menu";
@@ -18,9 +20,11 @@ import {
   newestRun,
   todayOf,
   type Bar,
+  questionOf,
   type Need,
   type Today,
 } from "./scheduleLogic";
+import { StepQuestion } from "./StepQuestion";
 import { store, useCatervas } from "./store";
 import { Button, EmptyNote, Seal } from "./ui";
 
@@ -124,6 +128,7 @@ export function ScheduleList({
       {everyRun && jobs !== null && <EveryRun jobs={jobs} onClose={() => setEveryRun(false)} />}
       {jobs !== null && jobs.length > 0 && today && groups && (
         <>
+          <AsksFirstLine agents={agents.filter((agent) => jobs.some((job) => job.agent?.id === agent.id && !job.codeOnly))} what="job" />
           <TodayStrip today={today} now={now} />
           {groups.needs.length > 0 && (
             <Group tone="bg-wait" title="Needs you" count={groups.needs.length}>
@@ -406,7 +411,7 @@ function JobRow({ owner, job, agents, now, need }: { owner: JobsOwner; job: JobS
           <MenuItem icon={<ChevronRight size={14} />} onSelect={() => (setMenu(false), open())}>
             Open the job
           </MenuItem>
-          <MenuItem icon={<Play size={14} />} disabled={!job.ready || job.lastRun.result === "running"} onSelect={() => (setMenu(false), void store.runJobById(job.id))}>
+          <MenuItem icon={<Play size={14} />} disabled={!job.ready || job.lastRun.result === "running" || job.lastRun.result === "waiting-for-you"} onSelect={() => (setMenu(false), void store.runJobById(job.id))}>
             Run now
           </MenuItem>
         </FloatingMenu>
@@ -445,12 +450,30 @@ function WhenWords({ job, now, need }: { job: JobSummary; now: number; need?: Ne
   return pair(sameDay ? clock(job.nextWake) : wakeWords(new Date(job.nextWake), new Date(now)), inWords(job.nextWake, now), true);
 }
 
-/** A job's question, answered in place, drawn as every job question is. */
+/** What a job's run asks, answered in place: a question of the job, or a step of its agent that waits for a Yes. */
 function QuestionBox({ job, agents }: { job: JobSummary; agents: AgentView[] }) {
-  const found = agents.flatMap((agent) => agent.pendingPermissions.map((question) => ({ agent, question }))).find((each) => each.question.id === job.questionId);
+  const newest = newestRun(job);
+  const found = questionOf(job, agents);
   return (
     <div className="mx-3.5 mb-3 rounded-lg bg-sunken px-3 py-2.5 shadow-[inset_3px_0_0_var(--color-wait)] sm:ml-[58px]">
-      {found ? <JobQuestion agent={found.agent} question={found.question} /> : <p className="text-[13px] text-ink-2">The question waits on Waiting on you.</p>}
+      {!found ? (
+        <p className="text-[13px] text-ink-2">The question waits on Waiting on you.</p>
+      ) : isJobQuestion(found.question.id) ? (
+        <JobQuestion agent={found.agent} question={found.question} />
+      ) : (
+        <StepQuestion agent={found.agent} permission={found.question}>
+          {newest?.sessionId && newest.agentId && (
+            <Button variant="quiet" icon={<Eye size={13} aria-hidden />} onClick={() => openChat(newest.agentId!, newest.sessionId!)}>
+              Open the run
+            </Button>
+          )}
+          {newest && (
+            <Button variant="quiet" icon={<Square size={12} aria-hidden />} onClick={() => void store.stopRun(newest.runId)}>
+              Stop this run
+            </Button>
+          )}
+        </StepQuestion>
+      )}
     </div>
   );
 }

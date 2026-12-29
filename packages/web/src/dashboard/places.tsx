@@ -457,7 +457,7 @@ function Job({ job, group }: { job: PhoneJob; group: string }) {
       <div className="d-job-last">
         {last ? <StateMark words={`${last.words}${job.lastRun.at ? `, ${ago(job.lastRun.at, Date.now())}` : ""}`} tone={last.tone} /> : <span>{job.on && job.nextWake ? `Next: ${whenWords(job.nextWake, Date.now())}` : job.ready ? "Not run yet" : `Complete it on ${computer}`}</span>}
       </div>
-      {job.ready && job.lastRun.result !== "running" && (
+      {job.ready && job.lastRun.result !== "running" && job.lastRun.result !== "waiting-for-you" && (
         <Button
           kind="quiet"
           icon="play"
