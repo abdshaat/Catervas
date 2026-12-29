@@ -137,7 +137,7 @@ export function CommandBar({ open, onClose }: { open: boolean; onClose: () => vo
           icon: <RotateCw size={14} />,
           section: "Actions",
           onlyWhenSearching: true,
-          run: () => void store.lifecycle(agent.id, "restart"),
+          run: () => store.askRestart(agent.id),
         });
       }
       list.push({

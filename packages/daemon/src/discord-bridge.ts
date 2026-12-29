@@ -1010,7 +1010,7 @@ export class DiscordLink {
         this.post(channel, {
           content: "-# The earlier conversation could not be picked up again, so this message begins a new one.",
         });
-        delivery = await send((await this.manager.newSession(agentId)).id);
+        delivery = await send((await this.manager.newSession(agentId, { inPlaceOf: sessionId })).id);
       }
       const note = deliveryNote(delivery, agent.name);
       return [note === null ? null : `-# ${note}`, refusals].filter((line) => line !== null).join("\n") || null;

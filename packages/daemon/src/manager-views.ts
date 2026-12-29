@@ -5,6 +5,7 @@ import {
   agentPaths,
   workspaceColourOf,
   type AgentActivity,
+  type HarnessOption,
 } from "@catervas/core";
 import { getAdapter, retiredProgram, retiredProgramWords } from "@catervas/adapters";
 import type { GitHub } from "./github.js";
@@ -13,6 +14,9 @@ import type { WorkspaceManager } from "./manager-workspaces.js";
 import type { AgentRecord, SessionRecord, Store } from "./store.js";
 
 /** What the views read from the rest of the manager. */
+/** Claude Code's Auto mode asks a second model of Anthropic about each action, which another address does not answer. */
+const OWN_ADDRESS_WARNING = "This agent uses a model address of its own. The mode needs the service of Anthropic, so it possibly does not work here.";
+
 export interface ViewsHost {
   /** What each running agent is doing now, by agent. */
   readonly live: ReadonlyMap<string, Live>;
@@ -32,6 +36,10 @@ export interface ViewsHost {
   offersClaudeConnectors(spec: AgentRecord["spec"]): boolean;
   /** Whether the agent has the tab ChatGPT Connectors. */
   offersChatGptConnectors(spec: AgentRecord["spec"]): boolean;
+  /** Whether a change waits for the agent's next start. `idle` says that nothing goes on in it. */
+  restartWaiting(record: AgentRecord, idle: boolean): { itself: boolean } | undefined;
+  /** Whether the agent's own settings send its program to a model address of their own. */
+  usesOwnAddress(spec: AgentRecord["spec"]): boolean;
 }
 
 export interface ManagerViewsOptions {
@@ -99,6 +107,7 @@ export class ManagerViews {
     const used = this.host.uses(spec);
     const left = retiredProgram(spec.harness.id);
     const projectRepository = this.host.projectRepository(spec.id);
+    const restartWaiting = this.host.restartWaiting(record, activity === "idle");
     return {
       id: spec.id,
       name: spec.name,
@@ -127,21 +136,10 @@ export class ManagerViews {
       workspacePath: agentPaths(spec.id, this.catervasHome).workspace,
       prTemplate: spec.prTemplate,
       setup: running && live ? live.signInMethods.filter((method) => method.terminal) : [],
-      // What is shown as chosen is the agent's own choice where it made one,
-      // unless the harness has since changed it by itself in this run.
+      // What is shown as chosen is the agent's own choice where it made one. A thread shows its own.
       options: record.options.map((option) => {
-        const byHarness = running ? this.host.live.get(spec.id)?.changedByHarness.get(option.id) : undefined;
-        const chosen = byHarness ?? spec.settings[option.id];
-        const askMode = getAdapter(spec.harness.id)?.askMode;
-        const marked =
-          askMode?.option === option.id && askMode.neverAsks
-            ? {
-                ...option,
-                choices: option.choices.map((choice) =>
-                  askMode.neverAsks!.includes(choice.value) ? { ...choice, neverAsks: true } : choice,
-                ),
-              }
-            : option;
+        const chosen = spec.settings[option.id];
+        const marked = this.marked(spec, option);
         return typeof chosen === "string" && option.choices.some((c) => c.value === chosen)
           ? { ...marked, value: chosen }
           : marked;
@@ -150,6 +148,7 @@ export class ManagerViews {
       commands: running ? this.host.liveState(spec.id).commands : this.store.lastCommands(spec.id),
       canSteer: running && this.host.live.get(spec.id)?.canSteer === true,
       state: record.state,
+      ...(restartWaiting && { restartWaiting }),
       activity,
       waitingForResult: activity === "busy" && !writing,
       error: record.error,
@@ -157,6 +156,21 @@ export class ManagerViews {
       chatQuestions: this.host.chatQuestions(record.spec.id),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
+    };
+  }
+
+  /** A mode's choices with what the person has to know before they pick one. */
+  private marked(spec: AgentRecord["spec"], option: HarnessOption): HarnessOption {
+    const askMode = getAdapter(spec.harness.id)?.askMode;
+    if (askMode?.option !== option.id) return option;
+    const own = option.choices.some((choice) => choice.value === "auto") && this.host.usesOwnAddress(spec);
+    return {
+      ...option,
+      choices: option.choices.map((choice) => ({
+        ...choice,
+        ...(askMode.neverAsks?.includes(choice.value) && { neverAsks: true }),
+        ...(own && choice.value === "auto" && { warning: OWN_ADDRESS_WARNING }),
+      })),
     };
   }
 
@@ -198,7 +212,7 @@ export class ManagerViews {
       fromCatervas: fromCatervas.has(session.id),
       ...(Object.keys(visible).length > 0 && { choices: visible }),
       ...(pause && { modelPause: pause }),
-      ...(threadOptions && { options: threadOptions }),
+      ...(threadOptions && { options: threadOptions.map((option) => this.marked(record.spec, option)) }),
     };
   }
 }

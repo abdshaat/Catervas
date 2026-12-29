@@ -24,9 +24,11 @@ export function matchesReply(wanted: string, reported: string): boolean {
 }
 
 // Use the list from the new conversation. An older list can belong to another plan.
-export function startingModel(program: string, choices: readonly { value: string; name: string }[], saved?: string): string | undefined {
+export function startingModel(program: string, choices: readonly { value: string; name: string }[], saved?: string, named?: string): string | undefined {
   // Even "default" is a deliberate choice. An unavailable choice must reach the model check.
   if (saved !== undefined) return saved;
+  // A model that the agent's own settings name. One that is not in the list is left to the program, which can know it.
+  if (named !== undefined) return choices.find(item => item.value === named)?.value;
   if (program === "codex") return choices.find(item => item.value === "gpt-6.3-astra")?.value;
   if (program !== "claude-code") return undefined;
   return choices.find(item => item.value === "claude-opus-5-6")?.value

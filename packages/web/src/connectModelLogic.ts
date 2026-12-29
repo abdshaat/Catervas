@@ -32,7 +32,9 @@ export const CONNECT_WORDS = {
   apiKeyLabel: "Or paste an Anthropic API key",
   keyLabel: "Paste a Claude token or an Anthropic key",
   /** Where the account goes. */
-  shared: (agent: string) => `It goes in ${agent}'s own Model center, in the workspace's Settings. Other agents do not get it.`,
+  shared: (agent: string) => `Only ${agent} uses this account. You can change it later in its Model center.`,
+  /** Where an agent that was not asked for a place runs. */
+  here: (agent: string) => `${agent} runs on this computer as you, so it can read your files. An agent in a container cannot: choose that when you make a new agent.`,
   claudeWhere: "A Claude token starts with sk-ant-oat. With a Claude plan, the command claude setup-token prints one.",
   anthropicWhere: "An Anthropic key starts with sk-ant-api. Make one at platform.claude.com, under API keys.",
   /** Said when a pasted key is neither kind. */
@@ -41,6 +43,7 @@ export const CONNECT_WORDS = {
   starting: (agent: string) => `${agent} starts again with your key.`,
   /** Closes the panel for a person whose agent has a sign-in that Catervas does not see, such as one made in its terminal. */
   otherWay: "I signed in another way",
+  otherWayWhy: (agent: string) => `Choose this if you signed in with the program itself, such as in ${agent}'s terminal.`,
   /** Under the Home box, for an agent with no model: the message would fail, so the person is sent to the panel. */
   home: (agent: string) => `Connect ${agent} to a model before its first message.`,
 };

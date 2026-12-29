@@ -5,6 +5,7 @@ import { firstMessageAgents, takeFirstMessage, withFirstMessage } from "./firstM
 import { localThread, recoverLocal, recoverWaiting, rememberLocal, rememberWaiting } from "./localThreads";
 import { request } from "./requestProgress";
 import { chatDraftKey, keepChatDraft, readChatDraft } from "./chatDrafts";
+import { restartQuestion, type RestartQuestion } from "./restartWords";
 import { homeAfterDeleting, LOOSE_SPACE, placeOf as railPlaceOf, workspaceOnScreen, type Place as RailPlace } from "./space";
 import { useSyncExternalStore } from "react";
 import { joinSession, joinThread, ListNews, newsNumber } from "./threadNews";
@@ -230,7 +231,13 @@ export interface State {
    * Agents that are running and have been given a change that only takes effect
    * the next time they start, such as a connector or an approval rule.
    */
-  restartWaiting: Record<string, boolean>;
+  /** Agents whose restart, which the person asked for, would stop work: what the question about it says. */
+  askingRestart: ({ agentId: string; name: string } & RestartQuestion)[] | null;
+  /**
+   * The mode chosen for a thread that is not open yet: under the agent's id for its next new thread, and under the
+   * key of a chat (chatDraftKey) for one that opens now.
+   */
+  nextMode: Record<string, string>;
   /**
    * Messages written while the agent was busy, by "<agent id> <conversation id>",
    * waiting to be sent once it is free. They are kept only while this page is open.
@@ -460,7 +467,8 @@ class Store {
     selectedSession: {},
     events: {},
     history: {},
-    restartWaiting: {},
+    askingRestart: null,
+    nextMode: {},
     waiting: {},
     heldChoices: {},
     submitting: {},
@@ -688,33 +696,13 @@ class Store {
     }
   }
 
-  /** Note that a running agent has a change waiting for its next start. */
-  private markRestart(agentId: string): void {
-    // A change to a group is waiting in every running agent of the group.
-    const group = this.state.groups.find((candidate) => candidate.id === agentId);
-    if (group) {
-      for (const member of group.members) this.markRestart(member);
-      return;
-    }
-    const agent = this.state.agents.find((candidate) => candidate.id === agentId);
-    if (agent?.state !== "running" || this.state.restartWaiting[agentId]) return;
-    this.set({ restartWaiting: { ...this.state.restartWaiting, [agentId]: true } });
-  }
-
-  private clearRestart(agentId: string): void {
-    if (!this.state.restartWaiting[agentId]) return;
-    const { [agentId]: _gone, ...rest } = this.state.restartWaiting;
-    this.set({ restartWaiting: rest });
-  }
-
-  /** Run a change that applies at the next start, and remember that one is waiting if it worked. */
-  private async attemptChange<T>(agentId: string, action: () => Promise<T>): Promise<boolean> {
+  /** Run a change, and say whether it worked. The service keeps that a change waits for the agent's next start. */
+  private async attemptChange<T>(action: () => Promise<T>): Promise<boolean> {
     // Named after the change itself, not after this wrapper, which is the same for every change.
     const done = await this.attempt(async () => {
       await action();
       return true;
     }, nameOf(action));
-    if (done) this.markRestart(agentId);
     return done === true;
   }
 
@@ -928,7 +916,6 @@ class Store {
     await Promise.all([
       quietly<AgentView[]>("/api/agents", (agents) => {
         // An agent that is no longer running has no change waiting for its next start.
-        for (const agent of agents) if (agent.state !== "running") this.clearRestart(agent.id);
         const stillThere = new Set(agents.map((agent) => agent.id));
         const selected = this.state.selectedAgentId;
         this.set({
@@ -1095,7 +1082,6 @@ class Store {
       const before = this.state.agents.find((other) => other.id === agent.id);
       const exists = before !== undefined;
       // A change waiting for the next start is over once the agent is no longer running.
-      if (agent.state !== "running") this.clearRestart(agent.id);
       // An agent back from a restart, such as one Catervas made by itself to bring in
       // a new connection, has new conversation states to show.
       // The marks beside each conversation also follow the agent: which one it is
@@ -1459,11 +1445,33 @@ class Store {
   async lifecycle(agentId: string, action: "start" | "stop" | "restart"): Promise<void> {
     if (action !== "start") this.threadSign({ kind: "stopped", agentId, sessionId: null });
     await this.attempt(() => call("POST", `/api/agents/${agentId}/${action}`));
-    this.clearRestart(agentId);
     await this.loadSessions(agentId);
   }
 
-  /** Change the model or the effort of one thread alone. True when the change was made. */
+  /**
+   * The person asks for a restart of one or more agents. One that does nothing restarts at once. For the others, the
+   * person first reads what stops.
+   */
+  askRestart(...agentIds: string[]): void {
+    const asked = agentIds.flatMap((agentId) => {
+      const agent = this.state.agents.find((each) => each.id === agentId);
+      const question = agent ? restartQuestion(agent, this.state.sessions[agentId]) : null;
+      if (agent && !question) void this.lifecycle(agentId, "restart");
+      return agent && question ? [{ agentId, name: agent.name, ...question }] : [];
+    });
+    if (asked.length > 0) this.set({ askingRestart: asked });
+  }
+
+  answerRestart(yes: boolean): void {
+    const asked = this.state.askingRestart ?? [];
+    this.set({ askingRestart: null });
+    if (yes) for (const { agentId } of asked) void this.lifecycle(agentId, "restart");
+  }
+
+  /** The changes of a thread's mode that are on their way, by chat. A message waits for them, and does not go when one fails. */
+  private readonly modeChanges = new Map<string, Promise<boolean>>();
+
+  /** Change the mode, the model or the effort of one thread alone. True when the change was made. */
   async setSessionOption(agentId: string, sessionId: string, optionId: string, value: string): Promise<boolean> {
     const view = await this.edit("options:" + sessionId, state => ({
       sessions: { ...state.sessions, [agentId]: (state.sessions[agentId] ?? []).map(row =>
@@ -1489,8 +1497,46 @@ class Store {
     return done ?? false;
   }
 
-  /** The menu and commands share one choice per option until the current reply ends. */
-  async makeChoice(agentId: string, sessionId: string | null, route: ChoiceRoute, value: string): Promise<"done" | "held" | "failed"> {
+  /** Learn what a running agent offers that opened no thread yet, so that its first message can go in a chosen mode. */
+  learnOptions(agentId: string): Promise<void> {
+    return this.once.run(`learn:${agentId}`, async () => {
+      // The first thread meets the same fault, and says it.
+      const agent = await call<AgentView>("POST", `/api/agents/${agentId}/options/learn`).catch(() => null);
+      if (agent?.id === agentId && this.socket === null) this.receive({ type: "agent", agent });
+    });
+  }
+
+  /** The mode chosen for a thread that is not open yet, or undefined. */
+  nextModeOf(agentId: string, sessionId: string | null): string | undefined {
+    return this.state.nextMode[sessionId === null ? agentId : chatDraftKey(agentId, sessionId)];
+  }
+
+  private setNextMode(key: string, value: string | undefined): void {
+    const { [key]: _old, ...rest } = this.state.nextMode;
+    this.set({ nextMode: value === undefined ? rest : { ...rest, [key]: value } });
+  }
+
+  private async changeMode(agentId: string, sessionId: string, route: ChoiceRoute, value: string): Promise<"done" | "failed"> {
+    const key = chatDraftKey(agentId, sessionId);
+    const change = (this.modeChanges.get(key) ?? Promise.resolve(true)).then(() => this.setSessionOption(agentId, sessionId, route.option, value));
+    this.modeChanges.set(key, change);
+    try {
+      return (await change) ? "done" : "failed";
+    } finally {
+      if (this.modeChanges.get(key) === change) this.modeChanges.delete(key);
+    }
+  }
+
+  /**
+   * The menu and commands share one choice per option until the current reply ends. "next" says that the choice waits
+   * for a thread that is not open yet.
+   */
+  async makeChoice(agentId: string, sessionId: string | null, route: ChoiceRoute, value: string): Promise<"done" | "held" | "next" | "failed"> {
+    if (route.atOnce) {
+      if (sessionId !== null && !this.isLocal(sessionId)) return this.changeMode(agentId, sessionId, route, value);
+      this.setNextMode(sessionId === null ? agentId : chatDraftKey(agentId, sessionId), value);
+      return "next";
+    }
     if (sessionId !== null && route.kind !== "agent") {
       const key = `${agentId} ${sessionId}`;
       if (this.sending.has(key) || this.state.submitting[key] || !freeFor(this.eventsOf(agentId), sessionId, this.sentAt.get(key) ?? null)) {
@@ -1551,7 +1597,7 @@ class Store {
       input.toolchains !== undefined ||
       input.limits !== undefined ||
       input.prTemplate !== undefined;
-    if (atNextStart) return this.attemptChange(agentId, () => call("PATCH", `/api/agents/${agentId}`, input));
+    if (atNextStart) return this.attemptChange(() => call("PATCH", `/api/agents/${agentId}`, input));
     const done = await this.attempt(async () => {
       await call("PATCH", `/api/agents/${agentId}`, input);
       return true;
@@ -1612,15 +1658,22 @@ class Store {
       this.starts.delete(agentId);
       if (view) {
         this.set({ agents: this.state.agents.map(other => other.id === agentId ? { ...other, ...view } : other) });
-        this.clearRestart(agentId);
       }
     }
     if (view && view.state !== "running") this.raise(view.error || "The agent did not start.", "start");
     return view?.state === "running";
   }
 
-  async newSession(agentId: string): Promise<string | undefined> {
+  /** Open a new thread. With `inPlaceOf`, it takes the place of a thread that cannot be picked up again, and its mode. */
+  async newSession(agentId: string, inPlaceOf?: string): Promise<string | undefined> {
     const id = "local-" + crypto.randomUUID();
+    if (inPlaceOf !== undefined) this.replacing.set(id, inPlaceOf);
+    // The mode chosen for the next thread is for this one, and for no other that opens beside it.
+    const mode = this.state.nextMode[agentId];
+    if (mode !== undefined) {
+      this.setNextMode(agentId, undefined);
+      this.setNextMode(chatDraftKey(agentId, id), mode);
+    }
     const row = localThread(id);
     const current = this.state.sessions[agentId] ?? recoverLocal(agentId);
     this.set({
@@ -1629,6 +1682,9 @@ class Store {
     });
     return this.openLocal(agentId, id);
   }
+
+  /** The threads that new ones take the place of, by the id of the new one while it opens. */
+  private readonly replacing = new Map<string, string>();
 
   private openLocal(agentId: string, id: string): Promise<string | undefined> {
     const active = this.opening.get(id);
@@ -1658,7 +1714,8 @@ class Store {
     if (!(await this.ensureStarted(agentId))) return undefined;
     const session = await this.attempt(async () => {
       try {
-        return await call<SessionView>("POST", `/api/agents/${agentId}/sessions`);
+        const inPlaceOf = this.replacing.get(id);
+        return await call<SessionView>("POST", `/api/agents/${agentId}/sessions`, inPlaceOf === undefined ? undefined : { inPlaceOf });
       } catch (error) {
         // The harness refused because it is not signed in. "Settings" alone would
         // send the person to Catervas's own settings, which have no sign-in for an
@@ -1670,6 +1727,13 @@ class Store {
       }
     });
     if (!session) return undefined;
+    if (!(await this.giveNextMode(agentId, id, session))) {
+      // In another mode than the chosen one, the first message could do more than the person wants. The thread shows as
+      // failed with its words, and Try again opens another.
+      await call("DELETE", `/api/agents/${agentId}/sessions/${session.id}`).catch(() => undefined);
+      return undefined;
+    }
+    this.replacing.delete(id);
     this.nextRead(agentId);
     const rows = this.state.sessions[agentId] ?? [];
     if (this.deleting.has(id)) {
@@ -1692,6 +1756,25 @@ class Store {
     }));
     this.sendWaiting(agentId, session.id);
     return session.id;
+  }
+
+  /** Put a thread that just opened in the mode that the person chose while it was not open. True when it is in it. */
+  private async giveNextMode(agentId: string, id: string, session: SessionView): Promise<boolean> {
+    const key = chatDraftKey(agentId, id);
+    for (;;) {
+      const mode = this.state.nextMode[key];
+      if (mode === undefined || this.deleting.has(id)) {
+        if (mode !== undefined) this.setNextMode(key, undefined);
+        return true;
+      }
+      const agent = this.state.agents.find((each) => each.id === agentId);
+      const option = [...(session.options ?? []), ...(agent?.options ?? [])].find((each) => each.category === "mode")?.id ?? "mode";
+      const view = await this.attempt(() => call<SessionView>("PUT", `/api/agents/${agentId}/sessions/${session.id}/options/${encodeURIComponent(option)}`, { value: mode }), "mode");
+      if (!view) return false;
+      session.choices = { ...session.choices, ...view.choices };
+      // The person can choose again while this one is on its way.
+      if (this.state.nextMode[key] === mode) this.setNextMode(key, undefined);
+    }
   }
 
   /**
@@ -1774,7 +1857,6 @@ class Store {
         return { problem: `${agent.name} could not be started: ${(error as Error).message}` };
       }
       this.set({ agents: this.state.agents.map((other) => (other.id === agentId ? { ...other, ...view } : other)) });
-      this.clearRestart(agentId);
       if (view.state !== "running") return { problem: view.error ? `${agent.name} could not be started: ${view.error}` : `${agent.name} did not start.` };
     }
     // Followed before the message goes, so that the reply's first events are not missed. It becomes the agent the
@@ -1810,8 +1892,11 @@ class Store {
     // A conversation from before a restart is carried on where the harness can pick it up again.
     if (selected?.modelPause) return null;
     const target =
-      selected?.live || selected?.resumable ? selected.id : await this.newSession(agentId);
+      selected?.live || selected?.resumable ? selected.id : await this.newSession(agentId, selected?.id);
     if (!target) return null;
+    // A mode that is on its way goes first. When it does not arrive, the person decides again.
+    const changing = this.modeChanges.get(chatDraftKey(agentId, target));
+    if (changing && !(await changing)) return null;
     // The files went ahead on their own; the message names them by the ids their uploads were given.
     const uploads = attachments.flatMap((each) => (each.id === null ? [] : [each.id]));
     const say = async (id: string) => {
@@ -1840,7 +1925,7 @@ class Store {
       // starts a new one, so that what was typed is not lost.
       const carriedOn = selected !== undefined && !selected.live;
       if (carriedOn && error instanceof HttpError && error.status === 409) {
-        const fresh = await this.newSession(agentId);
+        const fresh = await this.newSession(agentId, selected.id);
         if (fresh) {
           const reached = await this.attempt(async () => {
             await say(fresh);
@@ -2391,6 +2476,21 @@ class Store {
   }
 
   /** Save one of those files. Gives back all of them as they now are, or nothing if it failed. */
+  /** The services that the agent connected with its own program. */
+  async services(agentId: string): Promise<{ name: string; at: string | null }[]> {
+    return (await this.attempt(() => call<{ name: string; at: string | null }[]>("GET", `/api/agents/${agentId}/services`))) ?? [];
+  }
+
+  /** What the person allowed for good with "always allow", which its program keeps. */
+  async allowedForGood(agentId: string): Promise<string[]> {
+    return (await this.attempt(() => call<string[]>("GET", `/api/agents/${agentId}/allowed`))) ?? [];
+  }
+
+  /** Make the agent ask again about one of them. Undefined when that failed, and the page says why. */
+  askAgainFor(agentId: string, rule: string): Promise<string[] | undefined> {
+    return this.attempt(() => call<string[]>("POST", `/api/agents/${agentId}/allowed/remove`, { rule }));
+  }
+
   saveHarnessFile(
     agentId: string,
     fileId: string,
@@ -4010,18 +4110,18 @@ class Store {
     skills: string[],
   ): Promise<EcosystemAdded | null> {
     let added = null as EcosystemAdded | null;
-    await this.attemptChange(agentId, async () => {
+    await this.attemptChange(async () => {
       added = await call<EcosystemAdded>("POST", `${base(agentId)}/ecosystems`, { id: ecosystemId, skills });
     });
     return added;
   }
 
   async attachSkill(agentId: string, name: string): Promise<void> {
-    await this.attemptChange(agentId, () => call("POST", `${base(agentId)}/skills`, { name }));
+    await this.attemptChange(() => call("POST", `${base(agentId)}/skills`, { name }));
   }
 
   async detachSkill(agentId: string, name: string): Promise<void> {
-    await this.attemptChange(agentId, () => call("DELETE", `${base(agentId)}/skills/${name}`));
+    await this.attemptChange(() => call("DELETE", `${base(agentId)}/skills/${name}`));
   }
 
   /**
