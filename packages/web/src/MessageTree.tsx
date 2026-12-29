@@ -1,4 +1,4 @@
-import { FileText, MessageCircleQuestion, Paperclip, Search, X, type LucideIcon } from "lucide-react";
+import { FileText, MessageCircleQuestion, Paperclip, Search, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { firstWords, holdsWords, plainWords, type ChatMark, type ChatMarkKind, type LinkedPullRequestState } from "@catervas/core";
 import type { ChatItem } from "./chatLogic";
@@ -383,7 +383,13 @@ const KIND_WORDS: Record<Exclude<ChatMarkKind, "person" | "agent" | "catervas">,
   document: "New document",
 };
 
-const KIND_ICON: Partial<Record<ChatMarkKind, LucideIcon>> = { question: MessageCircleQuestion, file: Paperclip, document: FileText };
+/** The plain grey symbol of a point. The person's messages, and those that the search found, have none. */
+function KindSymbol({ kind }: { kind: ChatMarkKind }) {
+  if (kind === "question") return <MessageCircleQuestion size={13} aria-hidden className="shrink-0" />;
+  if (kind === "file") return <Paperclip size={13} aria-hidden className="shrink-0" />;
+  if (kind === "document") return <FileText size={13} aria-hidden className="shrink-0" />;
+  return null;
+}
 
 /** One line of the tree. A pull request is a dot in the colour of its state, and the person's messages are the longest. */
 function Line({ kind, pull, current, found }: { kind: ChatMarkKind; pull: LinkedPullRequestState | null; current: boolean; found: boolean }) {
@@ -416,7 +422,6 @@ const Point = memo(function Point({
   tabStop: boolean;
   onPress: (key: number) => void;
 }) {
-  const Icon = KIND_ICON[kind];
   const mine = kind === "person";
   return (
     <button
@@ -430,7 +435,7 @@ const Point = memo(function Point({
       className={`flex h-7 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[13px] -outline-offset-2 hover:bg-hover ${mine ? "pl-2 text-ink" : "pl-4 text-ink-3"} ${current ? "bg-active" : ""}`}
       onClick={() => onPress(id)}
     >
-      {pull ? <PullRequestSymbol state={pull} size={13} /> : Icon && <Icon size={13} aria-hidden className="shrink-0" />}
+      {pull ? <PullRequestSymbol state={pull} size={13} /> : <KindSymbol kind={kind} />}
       <span className="min-w-0 truncate">{words}</span>
     </button>
   );
