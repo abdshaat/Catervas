@@ -87,6 +87,8 @@ export interface ThreadFacts {
   settledByPerson?: boolean;
   /** Pull requests that the thread opened, that no request holds, and that GitHub says are not merged or closed yet. */
   waitingPullRequests?: readonly { number: number }[];
+  /** The branch that the agent pushed last, while it has no pull request. */
+  pushedBranch?: string | null;
 }
 
 /** An open code request whose every linked pull request was closed without a merge. */
@@ -154,10 +156,11 @@ export function threadState(facts: ThreadFacts): ThreadState {
   const names = [...linked, ...later].map((pull) => `PR ${pull.number}`);
   const merges = later.length > 0 || facts.requests.some((request) => request.state === "merge");
   const open = facts.requests.filter((request) => request.state === "open");
+  const unopened = facts.pushedBranch ? `Branch ${facts.pushedBranch} has no pull request yet.` : null;
   if (open.length > 0 && !facts.unhandledMessage) {
     const pushedOnly = open.find((request) => request.code && request.pullRequests.length === 0);
     const beside = names.length > 0 ? `${names.join(", ")} ${names.length === 1 ? "waits for its" : "wait for their"} merge.` : null;
-    return idle(trouble ?? beside ?? (pushedOnly ? "No pull request found yet." : null));
+    return idle(trouble ?? beside ?? (pushedOnly ? (unopened ?? "No pull request found yet.") : null));
   }
   // A message with no request yet does not hide the pull request, which waits for the person all the same.
   const unrecorded = facts.unhandledMessage ? "A message has no request yet." : null;
@@ -165,7 +168,7 @@ export function threadState(facts: ThreadFacts): ThreadState {
     const words = [names.length > 0 ? `Waiting for the merge of ${names.join(", ")}.` : null, unrecorded].filter((each) => each !== null).join(" ");
     return { settled: false, reason: "merge", detail: words === "" ? null : words };
   }
-  if (facts.requests.length === 0) return idle(trouble ?? "No request yet.");
+  if (facts.requests.length === 0) return idle(trouble ?? ["No request yet.", unopened].filter(Boolean).join(" "));
   if (unrecorded) return idle(trouble ?? unrecorded);
   return { settled: true };
 }

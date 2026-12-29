@@ -85,6 +85,15 @@ describe("threadState", () => {
     expect(threadState({ ...quiet, requests: [request({ code: true })] })).toMatchObject({ detail: "No pull request found yet." });
   });
 
+  it("names a pushed branch that has no pull request yet", () => {
+    const pushedBranch = "tax-france";
+    expect(threadState({ ...quiet, pushedBranch })).toEqual({ settled: false, reason: "idle", detail: "No request yet. Branch tax-france has no pull request yet." });
+    expect(threadState({ ...quiet, pushedBranch, requests: [request({ code: true })] })).toMatchObject({ detail: "Branch tax-france has no pull request yet." });
+    // A problem of the last reply comes first, and a request that changes no code does not need one.
+    expect(threadState({ ...quiet, pushedBranch, lastEnd: "error" })).toMatchObject({ detail: "The last reply ended in an error." });
+    expect(threadState({ ...quiet, pushedBranch, requests: [request()] })).toMatchObject({ detail: null });
+  });
+
   it("waits for the merge of an open pull request, also when a message has no request yet", () => {
     const waitingPullRequests = [{ number: 4 }];
     const waits = (detail: string) => ({ settled: false, reason: "merge", detail });
