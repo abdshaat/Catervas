@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { GitPullRequest, Monitor, Plus, Workflow } from "lucide-react";
 import type { AgentView, GroupView, ReviewSettings } from "@catervas/daemon";
+import { Chooser } from "./Chooser";
 import { Section } from "./Settings";
 import { Button, ConfirmButton, EmptyNote, FIELD } from "./ui";
 import { call, store } from "./store";
@@ -19,11 +20,10 @@ export function CodeReviewSettings({ groups, agents, space }: { groups: GroupVie
   const group = groups.find(g => g.id === selected) ?? groups[0];
   if (!group) return <EmptyNote>Create a workspace to assign a reviewer.</EmptyNote>;
   return <>
-    <label className={label}>Workspace
-      <select className={FIELD} value={group.id} onChange={e => select(e.target.value)}>
-        {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-      </select>
-    </label>
+    <div className={label}>Workspace
+      <Chooser label="Workspace" look="field" value={group.id} onChange={select}
+        choices={groups.map(g => ({ value: g.id, name: g.name }))} />
+    </div>
     <ReviewRules key={group.id} group={group} agents={agents.filter(a => group.members.includes(a.id) && !a.retired)} />
   </>;
 }
@@ -105,25 +105,24 @@ function ReviewRules({ group, agents }: { group: GroupView; agents: AgentView[] 
       <Section title="New rule" icon={<Plus size={16} />}>
         <form className="space-y-4" onSubmit={event => { event.preventDefault(); void save(); }}>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className={label}>Repository
-              <select className={FIELD} value={repository} onChange={e => setRepo(e.target.value)}>
-                {data.repositories.map(name => <option key={name}>{name}</option>)}
-              </select>
-            </label>
+            <div className={label}>Repository
+              <Chooser label="Repository" look="field" value={repository} onChange={setRepo}
+                choices={data.repositories.map(name => ({ value: name, name }))} />
+            </div>
             <label className={label}>Target branch
               <input className={FIELD} value={branch} required maxLength={120} placeholder="development" onChange={e => setBranch(e.target.value)} />
             </label>
-            <label className={label}>Agent
-              <select className={FIELD} value={agentId} onChange={e => {
-                setAgent(e.target.value);
-                choose(providerOf(agents.find(a => a.id === e.target.value)));
-              }}>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-            </label>
+            <div className={label}>Agent
+              <Chooser label="Agent" look="field" value={agentId} onChange={id => {
+                setAgent(id);
+                choose(providerOf(agents.find(a => a.id === id)));
+              }} choices={agents.map(a => ({ value: a.id, name: a.name, agent: { id: a.id, name: a.name } }))} />
+            </div>
             <div className={label}><label htmlFor="review-model">Review model</label>
               <div className="flex gap-1.5">
-                <select aria-label="Model provider" className={FIELD + " !w-28"} value={provider} onChange={e => choose(e.target.value as keyof typeof models)}>
-                  <option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="google">Google</option>
-                </select>
+                <Chooser label="Model provider" look="field" className="!w-32 shrink-0" value={provider}
+                  onChange={value => choose(value as keyof typeof models)}
+                  choices={[{ value: "openai", name: "OpenAI" }, { value: "anthropic", name: "Anthropic" }, { value: "google", name: "Google" }]} />
                 <input id="review-model" className={FIELD + " min-w-0"} value={model} required maxLength={100} onChange={e => setModel(e.target.value)} />
               </div>
             </div>
