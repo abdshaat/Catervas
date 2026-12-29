@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { MessageHit } from "@catervas/core";
+import { askedLine, type MessageHit, type ToolKind } from "@catervas/core";
 import type { PhoneAgent } from "@catervas/remote";
 import { greeting } from "../phonePlaces";
 import { agentState, needsYou, threadsOf, waitingOf, type PhoneThread } from "../phoneWords";
@@ -127,7 +127,7 @@ function Now({ name, id }: { name: string | null; id: string }) {
           <Row
             key={each.key}
             title={titleOf(each.agent.id, each.sessionId)}
-            detail={each.permission ? `Asks to run: ${shortCommand(each.permission.tool)}` : (each.question?.questions[0]?.question ?? "Asks you something")}
+            detail={each.permission ? `Asks to ${shortCommand(askedLine({ tool: each.permission.tool, toolKind: each.permission.toolKind as ToolKind | undefined }))}` : (each.question?.questions[0]?.question ?? "Asks you something")}
             after={<Dot tone="waiting" />}
             onPress={() => (each.sessionId ? push({ at: "thread", agent: each.agent.id, session: each.sessionId }) : open({ at: "waiting" }))}
           />

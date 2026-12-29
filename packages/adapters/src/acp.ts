@@ -827,6 +827,11 @@ export class AcpConnection implements HarnessConnection {
       const callId = typeof toolCall.toolCallId === "string" ? toolCall.toolCallId : undefined;
       const known = callId === undefined ? undefined : this.inputKnown.get(callId);
       const input = toolCall.rawInput ?? (known !== undefined && toolKind(toolCall.kind) !== "edit" ? JSON.parse(known) : undefined);
+      // Claude Code marks what a subagent asks. A question without the mark goes with the call that it is about.
+      const mark = toolCall._meta?.claudeCode?.parentToolUseId;
+      const askedBy = typeof mark === "string" && mark !== "" ? mark : callId === undefined ? undefined : this.parentOf.get(callId);
+      // Codex names the files of a change here, and not in its question or in an input.
+      const files = (Array.isArray(toolCall.locations) ? toolCall.locations : []).flatMap((each: any) => (typeof each?.path === "string" && each.path !== "" ? [each.path as string] : []));
       const permissionId = `perm_${this.nextPermission++}`;
       this.permissions.set(permissionId, { rpcId: id, sessionId });
       const options = Array.isArray(params.options) ? params.options : [];
@@ -839,6 +844,8 @@ export class AcpConnection implements HarnessConnection {
         toolKind: toolKind(toolCall.kind),
         toolCallId: callId,
         ...(input !== undefined && input !== null && { input }),
+        ...(files.length > 0 && { files }),
+        ...(askedBy !== undefined && { askedBy }),
         options: options.map((option: any) => ({
           id: String(option.optionId),
           label: String(option.name ?? option.optionId),

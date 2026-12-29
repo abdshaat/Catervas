@@ -11,6 +11,8 @@ export interface PhonePermission {
   /** What the person must know before they allow it, in plain sentences. A Catervas from before 30 December 2026 sends none. */
   warnings?: string[];
   options: { id: string; label: string; kind: "allow_once" | "allow_always" | "reject_once" | "reject_always" }[];
+  /** Set when a subagent asks and not the agent itself. */
+  askedBy?: string;
   askedAt?: number;
 }
 

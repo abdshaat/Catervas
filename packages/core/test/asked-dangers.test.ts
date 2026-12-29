@@ -116,3 +116,19 @@ describe("the dangers of a step", () => {
     expect(dangersOf({ tool: "x", toolKind: "edit", input: null }, { folder: FOLDER, home: HOME })).toEqual([]);
   });
 });
+
+describe("a file outside the project", () => {
+  const places = { folder: FOLDER, home: HOME };
+  const outside = [expect.stringMatching(/outside the project folder/)];
+
+  it("is found by the files that Codex names beside its question", () => {
+    expect(dangersOf({ tool: "Edit files", toolKind: "edit", files: [`${FOLDER}/a.txt`, "/home/ann/taxes.txt"] }, places)).toEqual(outside);
+    expect(dangersOf({ tool: "Edit files", toolKind: "edit", files: [`${FOLDER}/a.txt`] }, places)).toEqual([]);
+  });
+
+  it("is found when the agent searches there", () => {
+    expect(dangersOf({ tool: 'grep -n "tax" /home/ann', toolKind: "search", input: { pattern: "tax", path: "/home/ann" } }, places)).toEqual([expect.stringMatching(/^This looks in a folder outside the project folder/)]);
+    expect(dangersOf({ tool: 'grep -n "tax" src', toolKind: "search", input: { pattern: "tax", path: "src" } }, places)).toEqual([]);
+    expect(dangersOf({ tool: 'grep -n "tax"', toolKind: "search", input: { pattern: "tax" } }, places)).toEqual([]);
+  });
+});

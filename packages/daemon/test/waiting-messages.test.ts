@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentPaths, readAttachmentNote, withoutWorkspaceNote } from "@catervas/core";
 import { samples } from "../../core/test/samples.js";
+import { CatervasError } from "../src/errors.js";
 import type { AgentView, GroupView } from "../src/index.js";
 import { Store } from "../src/store.js";
 import type { SqlDatabase } from "../src/sql.js";
@@ -423,6 +424,50 @@ describe("files that wait with a message", () => {
     expect([kept(waits), kept(unused)]).toEqual([true, false]);
     await free(thread);
     await untilSaid(thread, ["tool-until-stopped", "keep my file"]);
+  });
+});
+
+describe("a waiting message and the words beside a no", () => {
+  /** An agent that asks before a step, with a message that waits. */
+  async function asks(): Promise<Thread & { no: () => Promise<unknown> }> {
+    const thread = await newThread();
+    await client.prompt(thread.agentId, thread.sessionId, "tool");
+    const view = await client.waitForAgent(thread.agentId, (agent) => agent.pendingPermissions.length > 0);
+    const asked = view.pendingPermissions[0]!;
+    await waitWith(thread, { id: newId(), text: "the message" });
+    return { ...thread, no: () => client.call("POST", `/api/agents/${thread.agentId}/permissions/${asked.id}`, { optionId: asked.options.find((option) => option.kind === "reject_once")!.id, note: "do this instead" }) };
+  }
+  interface Inside {
+    whenMemory(send: () => Promise<void>, still: () => boolean): Promise<void>;
+    steer(...given: unknown[]): Promise<"steered" | "sent">;
+  }
+  const inside = () => client.daemon.manager as unknown as Inside;
+
+  it("goes after the words, also when they wait for memory", async () => {
+    const thread = await asks();
+    const { whenMemory, steer } = inside();
+    inside().steer = async () => { throw new CatervasError(409, "It reads nothing now."); };
+    inside().whenMemory = async (send, still) => { await sleep(300); return whenMemory.call(client.daemon.manager, send, still); };
+    try {
+      await thread.no();
+      await untilSaid(thread, ["tool", "do this instead", "the message"]);
+    } finally {
+      Object.assign(inside(), { whenMemory, steer });
+    }
+  });
+
+  it("does not give the words a second time when only the answer of the program was lost", async () => {
+    const thread = await asks();
+    const { steer } = inside();
+    inside().steer = async (...given) => { await steer.apply(client.daemon.manager, given); throw new Error("No answer came."); };
+    try {
+      await thread.no();
+      await untilSaid(thread, ["tool", "do this instead", "the message"]);
+      await sleep(200);
+      expect(await said(thread)).toEqual(["tool", "do this instead", "the message"]);
+    } finally {
+      inside().steer = steer;
+    }
   });
 });
 

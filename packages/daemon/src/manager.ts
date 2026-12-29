@@ -11,7 +11,7 @@ import { LESSON_LIMITS, codemapForNote, contextFolderFiles, lessonLines, noteLes
 import { HistoryTrim } from "./history-trim.js";
 import { adapterOf, checkKey, nodeHttp, testModelSource } from "./model-checks.js";
 import type { AutomaticMessage, HttpFetch } from "@catervas/core";
-import { dangersOf, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
+import { dangersOf, plainAnswers, OWN_MODEL_ACCOUNT_REFUSAL, ownModelCredentialIn } from "@catervas/core";
 import { attachmentKind, isKeyRefusal, isLimitRefusal, MODEL_SOURCE_INFO, MODEL_SOURCE_KINDS, modelKindOfKey, modelKindsWords, modelKindWords, type ModelCenterView, type ModelSource, type ModelSourceKind } from "@catervas/core";
 import type { WorkspaceExports } from "./workspace-exports.js";
 import { forgetVisibilitySecrets, handOverJobsFromVisibility } from "./jobs-from-visibility.js";
@@ -116,7 +116,9 @@ import { CodemapBuilder } from "./context/codemap/builder.js";
 import { githubSource } from "./context/codemap/github-source.js";
 import { CodemapCheck, githubTree } from "./context/codemap/check.js";
 import { timerWakeups } from "./wakeups.js";
-import { readProjectFile } from "./project-file.js";
+import { placeInProject } from "./asked-text.js";
+import { readAskedFile, readProjectFile, type MissingFile, type ProjectFileView } from "./project-file.js";
+import { askedJob } from "./workspace-jobs.js";
 import { DiskProjectFolder, type ReadFile } from "./project-folder.js";
 import type { LoopBook } from "./loop-book.js";
 import { AgentMaker, type AgentMakerHost } from "./agent-maker.js";
@@ -1337,6 +1339,13 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const { spec } = this.record(agentId);
     if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
     return readProjectFile(this.projectFolder(spec), file);
+  }
+
+  /** What a file holds that the agent asks to write, for the person who decides. */
+  async askedFile(agentId: string, sessionId: string, file: string): Promise<ProjectFileView | MissingFile> {
+    const { spec } = this.record(agentId);
+    if (!this.store.getSession(agentId, sessionId)) throw new CatervasError(404, "There is no conversation with that id.");
+    return readAskedFile(this.projectFolder(spec), file);
   }
 
   /** A file that the person sent with one message of a thread, by the number of the message and its place in it. */
@@ -4019,8 +4028,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
 
   /** Cards of questions being answered right now, so that a second press cannot send the answers twice. */
   private answering = new Set<string>();
-  /** Answers that wait for the agent to finish its reply in their conversation, by agent and conversation. */
+  /** Answers, and words beside a no, that wait for the agent to finish its reply in their conversation, by agent and conversation. */
   private waitingAnswers = new Map<string, { text: string }[]>();
+  /** The conversations to which such answers and words are on their way, which can take a while when memory is short. */
+  private readonly answersGo = new Set<string>();
 
   /**
    * The person answered a card of questions the agent asked in its chat with ask_in_chat. The answers go to the
@@ -4107,12 +4118,17 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     const waiting = this.waitingAnswers.get(key);
     if (!waiting || waiting.length === 0) return;
     this.waitingAnswers.delete(key);
+    this.answersGo.add(key);
     const text = waiting.map((each) => each.text).join("\n\n");
     void this.whenMemory(() => this.promptBeside(agentId, sessionId, text), () => this.store.getSession(agentId, sessionId) !== null).catch((error: unknown) => {
       this.append(agentId, sessionId, {
         type: "error",
         message: `Your answers could not be sent: ${(error as Error).message} Write them in the chat instead.`,
       });
+    }).finally(() => {
+      this.answersGo.delete(key);
+      // What the person wrote in the chat waited for them.
+      if (!this.detaching) this.waitingMessages.look(agentId, sessionId);
     });
   }
 
@@ -4851,6 +4867,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.store.getAgent(agentId)?.state !== "running" || this.isLost(agentId) || this.locks.has(agentId)) return "wait";
     const key = `${agentId}/${sessionId}`;
     if (this.liveState(agentId).busy.has(sessionId) || this.delivering.has(key) || this.deletingOld.has(key)) return "wait";
+    if (this.waitingAnswers.has(`${agentId} ${sessionId}`) || this.answersGo.has(`${agentId} ${sessionId}`)) return "wait";
     if (this.modelMoving.has(agentId) || this.modelMoves.has(agentId) || this.checkingModel.has(sessionId) || this.modelMustBeChosen(agentId, sessionId)) return "wait";
     if (this.limitResumes.isPending(sessionId) || this.continuingAfterLimit.has(sessionId)) return "wait";
     if (this.store.interruptedTurns(agentId, "catervas").some((turn) => turn.sessionId === sessionId)) return "wait";
@@ -6092,7 +6109,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     agentId: string,
     permissionId: string,
     optionId: string | null,
-    /** For a job's question answered with Ask for changes: what to change. */
+    /** For a job's question answered with Ask for changes: what to change. Beside a no to a step: what to do instead. */
     note?: string,
   ): Promise<void> {
     this.record(agentId);
@@ -6101,12 +6118,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.jobs.answer(agentId, permissionId, optionId, note);
       return;
     }
+    const words = note?.trim() ?? "";
+    const asked = this.liveState(agentId).permissions.get(permissionId);
+    const chosen = asked?.options.find((option) => option.id === optionId);
+    // Beside a yes, the agent can be done with the step before it reads the words.
+    if (words !== "" && asked && !chosen?.kind.startsWith("reject")) throw new CatervasError(400, "Words for the agent go only with a no. To say more beside a yes, send a message.");
+    const instead = async () => {
+      if (words !== "" && asked?.sessionId) await this.sayInstead(agentId, asked.sessionId, words, asked.toolKind === "switch_mode" || /\btell\b/i.test(chosen!.label));
+    };
     // A question Catervas itself asked is answered here, not by the harness.
     if (permissionId.startsWith(OWNER_QUESTION)) {
       if (!this.ownerQuestions.has(permissionId)) {
         throw new CatervasError(404, "That approval request is no longer waiting.");
       }
       this.settleOwnerQuestion(permissionId, optionId);
+      await instead();
       return;
     }
     const { resolved } = await this.client(agentId).request("permission.resolve", {
@@ -6114,6 +6140,33 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       optionId,
     });
     if (!resolved) throw new CatervasError(404, "That approval request is no longer waiting.");
+    await instead();
+  }
+
+  /**
+   * Give the agent what the person wrote beside a no. An agent that goes on after the no reads it in its work. A no
+   * that ends the reply, such as one to a plan, and a program that reads nothing while it works, get it as the next message.
+   */
+  private async sayInstead(agentId: string, sessionId: string, text: string, ends: boolean): Promise<void> {
+    if (!ends) {
+      const before = this.store.maxSeq(agentId);
+      try {
+        await this.steer(agentId, sessionId, text);
+        return;
+      } catch (error) {
+        // Without an answer the program possibly has the words, and given again it can read them twice.
+        if (!(error instanceof CatervasError)) {
+          if (!this.store.personWordsAfter(agentId, sessionId, before).some((said) => said.trim() === text)) {
+            this.noteProblem(agentId, sessionId, `Catervas does not know whether the words beside your no arrived: “${text}” Read the end of the thread, then send them again if the agent does not have them.`);
+          }
+          return;
+        }
+        // The no counts already, so the words are not lost: they wait for the end of the reply.
+      }
+    }
+    const key = `${agentId} ${sessionId}`;
+    this.waitingAnswers.set(key, [...(this.waitingAnswers.get(key) ?? []), { text }]);
+    if (!this.busyIn(agentId, sessionId)) this.sendWaitingAnswers(agentId, sessionId);
   }
 
   // ---- internals --------------------------------------------------------
@@ -6729,6 +6782,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
           ...askedInput(event),
           ...(event.warnings && { warnings: event.warnings }),
           options: event.options,
+          ...(event.askedBy !== undefined && { askedBy: event.askedBy }),
           ...(event.review && { review: event.review }),
           ...(event.auto && { auto: true }),
           askedAt: stored.ts,
@@ -6760,18 +6814,21 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     return event.type === "permission.request" && event.review !== undefined;
   }
 
-  /** A question with a plain warning for each danger that Catervas knows in its step. */
-  private withWarnings(spec: AgentSpec, { warnings: _said, ...asked }: Extract<AgentEvent, { type: "permission.request" }>): AgentEvent {
+  /** A question as the person reads it: in plain words, with a warning for each danger that Catervas knows in its step. */
+  private forPerson(spec: AgentSpec, { warnings: _said, inWords: _told, ...asked }: Extract<AgentEvent, { type: "permission.request" }>): AgentEvent {
     if (asked.auto) return asked;
     const { workspace: folder, home } = this.runtime(spec).view(spec);
     const contained = spec.runtime.type === "docker";
     // A program names a file by the place that a link leads to, when the folder of Catervas is a link.
     const also = contained ? [] : [folder, home].flatMap((each) => (fs.existsSync(each) ? [fs.realpathSync(each)] : []));
     const warnings = dangersOf(asked, { folder, home, also, contained });
-    if (warnings.length === 0) return asked;
+    const job = asked.toolKind === "execute" || !spec.group ? null : askedJob(asked.toolName ?? asked.tool, asked.input, spec.group.groupId, this.jobBook);
+    const options = plainAnswers(asked.options, asked);
+    const plain = { ...asked, tool: placeInProject(asked, [folder, ...also.slice(0, 1)]), options, ...(job !== null && { inWords: job }) };
+    if (warnings.length === 0) return plain;
     // A yes for the next times also covers steps that nobody reads, so a dangerous step takes a yes for itself only.
-    const once = asked.options.some((option) => option.kind === "allow_once");
-    return { ...asked, warnings, options: once ? asked.options.filter((option) => option.kind !== "allow_always") : asked.options };
+    const once = options.some((option) => option.kind === "allow_once");
+    return { ...plain, warnings, options: once ? options.filter((option) => option.kind !== "allow_always") : options };
   }
 
   private ingest(record: AgentRecord, raw: StoredEvent): void {
@@ -6792,7 +6849,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     // started, so that the two never claim the same number.
     let event: AgentEvent = raw.event.type === "permission.request" && (this.answerOfCatervas(agentId, sessionId, raw.event) ?? this.jobs.answerToFinishStep(agentId, sessionId, raw.event)) ? { ...raw.event, auto: true } : raw.event;
     // The person must read a step in the order in which it runs. The check above reads the name as the program sent it.
-    if (event.type === "permission.request") event = this.withWarnings(record.spec, { ...event, tool: withMarksShown(event.tool) });
+    if (event.type === "permission.request") event = this.forPerson(record.spec, { ...event, tool: withMarksShown(event.tool) });
     if (event.type === "message.delta" && event.role === "user" && event.parent === undefined && this.keepingQuestions.delete(`${agentId} ${sessionId}`)) {
       event = { ...event, keepsQuestions: true };
     }

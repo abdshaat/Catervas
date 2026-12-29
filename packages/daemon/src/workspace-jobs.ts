@@ -1,6 +1,7 @@
+import { jobInWords, ownTool } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import { READS } from "./mcp-server.js";
-import { type JobBook, parseJobSave, scheduleWords, type JobDetail, type JobSummary } from "./job-book.js";
+import { type JobBook, parseJobSave, type JobDetail, type JobSummary } from "./job-book.js";
 
 /**
  * Jobs, for the agents of a workspace, which an agent can list, read, make,
@@ -199,7 +200,7 @@ function flag(args: Args, name: string): boolean | undefined {
 }
 
 /** Find a job of the workspace by id or exact name. */
-function findJob(caller: JobCaller, wanted: string): JobSummary {
+function findJob(caller: Pick<JobCaller, "groupId" | "book">, wanted: string): JobSummary {
   const jobs = caller.book.list({ groupId: caller.groupId });
   const byId = jobs.find((each) => each.id === wanted);
   if (byId) return byId;
@@ -207,6 +208,20 @@ function findJob(caller: JobCaller, wanted: string): JobSummary {
   if (named.length === 0) throw new CatervasError(404, `There is no job with the id or name "${wanted}" in this workspace. Use list_jobs to see them.`);
   if (named.length > 1) throw new CatervasError(409, `More than one job is called "${wanted}". Name it by its id; list_jobs gives them.`);
   return named[0]!;
+}
+
+/** What an agent asks to make or change in a job, in plain words for the person, or null when a step is about no job. */
+export function askedJob(name: string, input: unknown, groupId: string, book: JobBook): string | null {
+  const called = ownTool(name);
+  if (called === "create_job") return jobInWords(input);
+  if (called !== "update_job" && called !== "delete_job") return null;
+  const wanted = (input as { job?: unknown } | null | undefined)?.job;
+  try {
+    const found = book.detail(findJob({ groupId, book }, String(wanted)).id, { groupId });
+    return jobInWords(input, { ...wakeOfSummary(found), name: found.name, runner: found.agent?.name ?? null, on: found.on, effort: found.effort, model: found.model, skills: found.skills, steps: found.steps });
+  } catch {
+    return jobInWords(input, null);
+  }
 }
 
 /** The job's own model and skills, as far as the tool call gives them. */
@@ -380,8 +395,6 @@ export async function callJobTool(caller: JobCaller, name: string, args: Args): 
       throw new CatervasError(404, `There is no tool named "${name}".`);
   }
 }
-
-export { scheduleWords };
 
 /**
  * Jobs are separate from whiteboard artifacts. A call that still asks to draw one, or to take a drawing off,

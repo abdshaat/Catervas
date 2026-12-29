@@ -37,6 +37,8 @@ export * from "./new-job-message.js";
 export * from "./chat-marks.js";
 export * from "./asked-step.js";
 export * from "./asked-dangers.js";
+export * from "./asked-job.js";
+export * from "./step-words.js";
 export * from "./whiteboard.js";
 export * from "./whiteboard-routes.js";
 export * from "./whiteboard-svg.js";

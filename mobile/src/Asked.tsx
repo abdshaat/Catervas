@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, TextInput, View, type LayoutChangeEvent } from "react-native";
-import type { ChatAnswer } from "@catervas/core";
+import { askedWords, type ChatAnswer, type ToolKind } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { phone } from "./app";
 import { plainPageNames } from "../../packages/web/src/markdownLogic";
@@ -9,7 +9,7 @@ import { Icon } from "./drawings";
 import { Markdown } from "./MarkdownText";
 import { FONT, useColours } from "./theme";
 import { Button, Dot, Words } from "./ui";
-import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords } from "./words";
+import { answered, answeredWords, fieldsOf, isPlan, mayChoose, orderedOptions, saidWords } from "./words";
 
 /** The rests of the card that the answers are in, after a move of that card. The other cards take answers meanwhile. */
 const OwnRests = createContext(rests);
@@ -104,6 +104,9 @@ export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentI
     );
   }
   const options = orderedOptions(permission);
+  const asked = askedWords({ tool: permission.tool, toolKind: permission.toolKind as ToolKind | undefined });
+  const exact = asked === null ? permission.tool : asked.exact;
+  const fields = fieldsOf(permission);
   const button = (option: PhonePermission["options"][number], style?: object) => (
     <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} left={option.kind.endsWith("always")} busy={busy === option.id} disabled={dim || busy !== null || !mayChoose(permission, option.kind)} onPress={() => void choose(option)} style={style}>
       {option.label}
@@ -111,18 +114,27 @@ export function Approval({ agentId, permission, plan, onOpen, onSaid }: { agentI
   );
   return (
     <View>
-      <Asks>Asks for your approval</Asks>
-      {/* Never shortened: the person must see all of what they allow. */}
-      <View style={{ marginTop: 10, padding: 12, borderRadius: 8, backgroundColor: colours.sunken }}>
-        <Words size={14} style={{ fontFamily: FONT.mono, lineHeight: 21 }}>
-          {permission.tool}
+      <Asks>{permission.askedBy === undefined ? "Asks for your approval" : "A subagent asks for your approval"}</Asks>
+      {asked && (
+        <Words size={15} tone="ink2" style={{ marginTop: 10 }}>
+          {`It wants to ${asked.does}${exact === null ? "." : ":"}`}
         </Words>
-        {permission.input !== undefined && (
-          <Words size={13} tone="ink2" style={{ marginTop: 10, fontFamily: FONT.mono, lineHeight: 19 }}>
-            {permission.input}
-          </Words>
-        )}
-      </View>
+      )}
+      {/* Never shortened: the person must see all of what they allow. */}
+      {(exact !== null || fields.length > 0) && (
+        <View style={{ marginTop: 10, padding: 12, borderRadius: 8, backgroundColor: colours.sunken }}>
+          {exact !== null && (
+            <Words size={14} style={{ fontFamily: FONT.mono, lineHeight: 21 }}>
+              {exact}
+            </Words>
+          )}
+          {fields.map(({ name, value }, at) => (
+            <Words key={name} size={13} tone="ink2" style={{ marginTop: exact === null && at === 0 ? 0 : 10, fontFamily: FONT.mono, lineHeight: 19 }}>
+              {name === "" ? value : `${name}: ${value}`}
+            </Words>
+          ))}
+        </View>
+      )}
       {permission.inputCut && (
         <Words size={15} tone="ink2" style={{ marginTop: 12 }}>
           This is only the start. Read the rest on your computer to say yes there. You can say no here.

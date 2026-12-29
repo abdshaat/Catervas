@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { catervasOpening, questionsInWords, readAttachmentNote, withoutWorkspaceNote, type StoredEvent } from "@catervas/core";
+import { askedLine, catervasOpening, questionsInWords, readAttachmentNote, withoutWorkspaceNote, type StoredEvent } from "@catervas/core";
 import { z } from "zod";
 import { deliver, WaitingMessages, type Delivery } from "./bridge-steer.js";
 import { CatervasError } from "./errors.js";
@@ -222,7 +222,7 @@ export class OutsideChat {
     const view = {
       agent: { name: agent.name, state: agent.state },
       busy: this.manager.busyIn(agentId, thread),
-      waits: asks?.tool ?? null,
+      waits: asks ? askedLine(asks) : null,
     };
     if (after !== null && this.manager.events(agentId, after, 1, thread).length === 0) return { ...view, last: after };
     const { events, more } = this.manager.history(agentId, thread, null);

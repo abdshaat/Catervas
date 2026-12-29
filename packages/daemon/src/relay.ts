@@ -179,7 +179,7 @@ export class Relay {
       }
       const timer = setTimeout(() => {
         this.approvalTimers.delete(event.id);
-        this.askApproval({ id: event.id, tool: event.tool, toolKind: event.toolKind, warnings: event.warnings, options: event.options, ...askedInput(event) });
+        this.askApproval({ id: event.id, tool: event.tool, toolKind: event.toolKind, warnings: event.warnings, options: event.options, askedBy: event.askedBy, ...askedInput(event) });
       }, APPROVAL_DELAY_MS);
       this.approvalTimers.set(event.id, timer);
       return;
@@ -197,7 +197,7 @@ export class Relay {
         this.approvals.delete(event.id);
         const chosen = asked.options.find((option) => option.id === event.choice);
         await this.edit(asked.messageId, {
-          content: `${style.strong(`${shorten(this.name, "…", 200)} asked to use:`)} ${asked.tool}\n${style.note(
+          content: `${style.strong(`${shorten(this.name, "…", 200)} asked to:`)} ${asked.tool}\n${style.note(
             chosen ? `Answered: ${chosen.label}` : "No longer waiting for an answer.",
           )}`,
         });
@@ -295,7 +295,7 @@ export class Relay {
     });
   }
 
-  private askApproval(asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "warnings" | "options"> & { toolKind?: PendingPermission["toolKind"] | undefined }): void {
+  private askApproval(asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "warnings" | "options" | "askedBy"> & { toolKind?: PendingPermission["toolKind"] | undefined }): void {
     this.finishDraft();
     const { id: permissionId, options } = asked;
     // A harness may name a whole shell command here; a message that is too long would never appear.
@@ -306,7 +306,7 @@ export class Relay {
         for (const content of this.style.split(text, this.style.limit)) await this.send({ content });
       }
       const messageId = await this.send({
-        content: `${this.style.strong(`${shorten(this.name, "…", 200)} asks to use:`)} ${tool}${options.length === 0 ? OPEN_CATERVAS : ""}`,
+        content: `${this.style.strong(`${asked.askedBy === undefined ? "" : "A subagent of "}${shorten(this.name, "…", 200)} asks to:`)} ${tool}${options.length === 0 ? OPEN_CATERVAS : ""}`,
         buttons: options.slice(0, 5).map((option, index) => ({
           id: buttonId(this.agentId, permissionId, index),
           label: option.label.slice(0, 75),

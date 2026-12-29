@@ -30,3 +30,27 @@ it("names the step of a question that gives only the id of its call, with what t
   ]);
   void connection;
 });
+
+it("names the subagent that asks, and the files that Codex names beside its question", async () => {
+  const fromProgram = new PassThrough();
+  const events: AgentEvent[] = [];
+  const connection = new AcpConnection(fromProgram, new PassThrough(), (_session, event) => events.push(event), "fake");
+  const send = (message: object) => fromProgram.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  const update = (toolCallId: string, more: object) => send({ method: "session/update", params: { sessionId: "s", update: { toolCallId, ...more } } });
+  const ask = (id: number, toolCall: object) => send({ id, method: "session/request_permission", params: { sessionId: "s", toolCall, options: [] } });
+
+  ask(1, { toolCallId: "call_1", title: "ls", kind: "execute", _meta: { claudeCode: { toolName: "Bash", parentToolUseId: "agent_1" } } });
+  // A question without the mark belongs to the subagent whose call it is about.
+  update("call_2", { sessionUpdate: "tool_call", title: "ls", kind: "execute", status: "pending", _meta: { claudeCode: { parentToolUseId: "agent_2" } } });
+  ask(2, { toolCallId: "call_2", title: "ls", kind: "execute" });
+  ask(3, { toolCallId: "call_3", title: "Edit files", kind: "edit", locations: [{ path: "/home/ann/a.txt" }, { path: "/w/b.txt", line: 3 }] });
+
+  const asked = () => events.filter((event) => event.type === "permission.request");
+  await expect.poll(() => asked().length).toBe(3);
+  expect(asked().map((event) => [event.askedBy, event.files])).toEqual([
+    ["agent_1", undefined],
+    ["agent_2", undefined],
+    [undefined, ["/home/ann/a.txt", "/w/b.txt"]],
+  ]);
+  void connection;
+});

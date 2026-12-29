@@ -234,8 +234,8 @@ describe("talking to an agent from Discord", () => {
 describe("answering an agent's question from Discord", () => {
   it("shows the question with buttons, and carries the answer back", async () => {
     await discord.say("billing-bot", "tool");
-    await shows("billing-bot", "**Billing Bot asks to use:** run ls");
-    const asked = discord.messages("billing-bot").find((each) => each.content.includes("asks to use"))!;
+    await shows("billing-bot", "**Billing Bot asks to:** run this command: run ls");
+    const asked = discord.messages("billing-bot").find((each) => each.content.includes("asks to:"))!;
     expect(asked.buttons.map((button) => button.label)).toEqual(["Allow", "Reject"]);
 
     expect(await discord.press("billing-bot", "Allow")).toBeNull();
@@ -254,7 +254,7 @@ describe("answering an agent's question from Discord", () => {
     await discord.say("trusted", "tool");
     await shows("trusted", "tool ran");
     await shows("trusted", "-# Used: run ls");
-    expect(discord.texts("trusted").join("\n")).not.toContain("asks to use");
+    expect(discord.texts("trusted").join("\n")).not.toContain("asks to:");
   });
 });
 
@@ -316,9 +316,9 @@ describe("running agents from Discord", () => {
 describe("texts that are longer than Discord allows", () => {
   it("posts all of a very long command before its approval question, so that the person reads what they allow", async () => {
     await discord.say("billing-bot", "longtool 5000");
-    await shows("billing-bot", "asks to use:");
+    await shows("billing-bot", "asks to:");
     const messages = discord.messages("billing-bot");
-    const asked = messages.find((each) => each.content.includes("asks to use:"))!;
+    const asked = messages.find((each) => each.content.includes("asks to:"))!;
     expect(asked.content.length).toBeLessThanOrEqual(2000);
     expect(asked.content).toContain("all of it is in the messages above");
     const first = messages.findIndex((each) => each.content.includes("asks for your approval of this step:"));
@@ -485,11 +485,11 @@ describe("a workspace's channel", () => {
     await client.call("PATCH", `/api/agents/${bo.id}`, { approvals: "ask" });
     await client.call("POST", `/api/agents/${bo.id}/restart`);
     await discord.say("phone-work", "@catervas-bot tool");
-    await shows("tool", "**Cardy Bo asks to use:** run ls");
+    await shows("tool", "**Cardy Bo asks to:** run this command: run ls");
     expect(await discord.press("tool", "Allow")).toBeNull();
     await shows("tool", "tool ran");
     await shows("tool", "Answered: Allow");
-    expect(discord.texts("phone-work").join("\n")).not.toContain("asks to use");
+    expect(discord.texts("phone-work").join("\n")).not.toContain("asks to:");
     await client.call("PATCH", `/api/agents/${bo.id}`, { approvals: "auto-all" });
     await client.call("POST", `/api/agents/${bo.id}/restart`);
   });
