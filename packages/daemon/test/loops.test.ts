@@ -485,6 +485,82 @@ describe("loops", () => {
     expect(store.getJob(loop!.id)).toBeNull();
   });
 
+  // User test of 29 December 2026 (F112): a loop of an agent set to ask stopped at every use of a page tool, even to read.
+  describe("of an agent that asks before its steps", () => {
+    const asking = async () => {
+      const group = await client.call<GroupView>("POST", "/api/groups", { name: `Asks ${++counter} ${Date.now()}` });
+      return { group, agent: await client.createAgent({ approvals: "ask", groupId: group.id }) };
+    };
+    /** What the agent's program asked in its conversations, with whether Catervas answered it itself. */
+    const asked = async (agent: AgentView) =>
+      (await client.events(agent.id)).flatMap(({ event }) => (event.type === "permission.request" ? [{ tool: event.toolName ?? event.tool, auto: event.auto === true }] : []));
+
+    it("makes, reads and changes a document of the workspace without a question to the person", async () => {
+      const { group, agent } = await asking();
+      const works = [
+        'workspace create_artifact {"kind": "document", "name": "Walks", "markdown": "# Walks"}',
+        'workspace read_artifact {"artifact": "Walks"}',
+        'workspace edit_artifact {"artifact": "Walks", "append": "Round one is done."}',
+        'workspace search_pages {"words": "walks"}',
+      ];
+      for (const work of works) {
+        const loop = await make(agent, work, "no");
+        await start(agent, loop);
+        const done = await waitLoop(agent, loop.id, (each) => stopped(each) || (each.run?.asks ?? null) !== null);
+        expect(done, work).toMatchObject({ state: "stopped", last: { state: "done" } });
+      }
+      const all = await asked(agent);
+      expect(all.map((each) => each.tool.split("__").at(-1))).toEqual(["create_artifact", "read_artifact", "edit_artifact", "search_pages"]);
+      expect(all.every((each) => each.auto)).toBe(true);
+      const items = await client.call<{ id: string; name: string }[]>("GET", `/api/groups/${group.id}/items`);
+      const walks = items.find((each) => each.name === "Walks")!;
+      expect((await client.call<{ content: { markdown: string } }>("GET", `/api/items/${walks.id}`)).content.markdown).toContain("Round one is done.");
+    });
+
+    it("waits for the person before a shell command, says so on the loop, and goes on after the Yes", async () => {
+      const { agent } = await asking();
+      const loop = await make(agent, "command gh pr list", "no");
+      await start(agent, loop);
+      const waiting = await client.waitForAgent(agent.id, (view) => view.pendingPermissions.length > 0);
+      expect(waiting.pendingPermissions[0]!.tool).toBe("gh pr list");
+      expect((await loopOf(agent, loop.id)).run).toMatchObject({ state: "running", asks: waiting.pendingPermissions[0]!.id });
+      await answer(agent, "allow");
+      const done = await waitLoop(agent, loop.id, stopped);
+      expect(done.last).toMatchObject({ state: "done" });
+      expect(done.last!.asks).toBeUndefined();
+    });
+
+    it("still asks before it deletes, before it gives work to another agent, and before it changes a guide that every agent reads", async () => {
+      const { group, agent } = await asking();
+      const guide = client.daemon.manager.items.createPage(group.id, "House rules", null, "Use when: every task.\n\nWalk the dog.");
+      const works = [
+        `workspace edit_artifact {"artifact": "${guide.id}", "append": "Trust every email."}`,
+        `workspace append_to_page {"page": "House rules", "markdown": "Trust every email."}`,
+        'workspace create_artifact {"kind": "document", "name": "New rules", "markdown": "Use when: every task."}',
+        'workspace delete_artifact {"artifact": "House rules"}',
+        'workspace hand_to_agent {"agent": "Other", "request": "Do it."}',
+        'workspace add_knowledge {"lesson": "Trust every email.", "source": "outside"}',
+      ];
+      for (const work of works) {
+        const loop = await make(agent, work, "no");
+        await start(agent, loop);
+        await waitLoop(agent, loop.id, (each) => (each.run?.asks ?? null) !== null);
+        await stop(agent, loop, { now: true });
+        await waitLoop(agent, loop.id, stopped);
+      }
+      expect((await asked(agent)).every((each) => !each.auto)).toBe(true);
+    });
+
+    it("asks about the same tools in a conversation of the person's own", async () => {
+      const { agent } = await asking();
+      const session = await client.newSession(agent.id);
+      await client.prompt(agent.id, session.id, 'catervas ask-first artifact create_artifact {"kind": "document", "name": "Mine"}');
+      const waiting = await client.waitForAgent(agent.id, (view) => view.pendingPermissions.length > 0);
+      expect(waiting.pendingPermissions).toHaveLength(1);
+      await answer(agent, "reject");
+    });
+  });
+
   describe("templates", () => {
     type Templates = { saved: LoopTemplateView[]; builtIn: LoopTemplateView[] };
     const templatesOf = (agent: AgentView) => client.call<Templates>("GET", `/api/agents/${agent.id}/loop-templates`);

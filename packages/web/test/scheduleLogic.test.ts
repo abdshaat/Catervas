@@ -61,6 +61,15 @@ describe("the groups of the Schedule list", () => {
     expect(needOf(job({ on: false, ready: false }))).toBeNull();
   });
 
+  // F134: a run whose agent waits for a Yes showed as Running now.
+  it("puts a run that waits for the person's Yes under Needs you, with the colour of Asks you", () => {
+    const waits = job({ name: "Pull requests", questionId: "perm-1", recentRuns: [run("running", at(13), { result: "waiting-for-you" })] });
+    const groups = groupJobs([waits]);
+    expect(groups.needs.map(({ job: each, need }) => [each.name, need])).toEqual([["Pull requests", "question"]]);
+    expect(groups.running).toEqual([]);
+    expect(barsOf(waits).at(-1)).toBe("asks");
+  });
+
   it("orders Scheduled by the next wake-up, with jobs woken by a comment last", () => {
     const comment = job({ name: "Comments", schedule: null, pullRequestComment: { repository: "catervas/shop", perHour: 20 }, nextWake: null });
     const late = job({ name: "Late", nextWake: at(18) });

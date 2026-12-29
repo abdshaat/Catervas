@@ -69,6 +69,9 @@
 //                          connectors, and the skills paths the message named, as JSON
 //   ask-first              ask permission to use finish_step, as a harness set to ask does
 //   ask-other              ask permission for another connector's tool of the same name
+//   workspace <tool> <json>  ask permission for a tool of the workspace connector, as a harness set to ask does, use it
+//                          and report done. The rest of the line is its input, so nothing else can follow it
+//   command <words>        ask permission to run a shell command, and report done when it was allowed; also a whole line
 //   crash                  exit with code 3
 //   once <name> <what>     do <what> the first time any step with this line is sent, counted by the name, and
 //                          report "done" (or "yes") every time after that, even for a step sent anew
@@ -372,7 +375,9 @@ async function runJobStep(sessionId, text, code) {
   if (!script) {
     const line = /^fake:\s*(.+)$/m.exec(text)?.[1];
     const actions = line
-      ? line.split(",").map((each) => each.trim()).filter(Boolean)
+      ? /^(?:workspace|command)\s/.test(line)
+        ? [line.trim()]
+        : line.split(",").map((each) => each.trim()).filter(Boolean)
       : [/result "yes" or "no"/.test(text) ? "yes" : "done"];
     script = { actions, sent: 0 };
   }
@@ -465,6 +470,35 @@ async function runJobStep(sessionId, text, code) {
       }
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
       say(sessionId, await finishStep(sessionId, code, "done", summary));
+      return "end_turn";
+    }
+    case "workspace": {
+      const args = JSON.parse(words.slice(1).join(" ") || "{}");
+      if (!(await askForWorkspaceTool(sessionId, words[0], args))) {
+        if (cancelled.has(sessionId)) return "cancelled";
+        say(sessionId, await finishStep(sessionId, code, "failed", `not allowed to use ${words[0]}`));
+        return "end_turn";
+      }
+      say(sessionId, await workspaceCall(sessionId, words[0], args));
+      say(sessionId, await finishStep(sessionId, code, "done", `used ${words[0]}`));
+      return "end_turn";
+    }
+    case "command": {
+      const command = words.join(" ");
+      const toolCallId = `call-${Date.now()}-${nextRequest}`;
+      update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: command, kind: "execute", status: "pending", rawInput: { command } });
+      const answer = await ask("session/request_permission", {
+        sessionId,
+        toolCall: { toolCallId, title: command, kind: "execute", rawInput: { command }, _meta: { claudeCode: { toolName: "Bash" } } },
+        options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "reject", name: "Reject", kind: "reject_once" },
+        ],
+      });
+      const allowed = answer?.outcome?.outcome === "selected" && answer.outcome.optionId === "allow";
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: allowed ? "completed" : "failed" });
+      if (cancelled.has(sessionId)) return "cancelled";
+      say(sessionId, await finishStep(sessionId, code, allowed ? "done" : "failed", allowed ? "ran the command" : "not allowed to run the command"));
       return "end_turn";
     }
     case "crash":
