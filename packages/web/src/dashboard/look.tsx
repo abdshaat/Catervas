@@ -121,7 +121,7 @@ export function StepSheet({ agentId, session, tool, onGone }: { agentId: string;
   const desk = useDeskOf();
   const { value, problem, again } = useRead(() => desk.step(agentId, session, tool.key), [tool.key, tool.status]);
   const step = useMemo(() => value && readStep(value, agentId), [value, agentId]);
-  const state = tool.asked === "waits" ? { words: "Waits for your answer", tone: "waiting" as const } : tool.asked ? { words: "Not run", tone: "quiet" as const } : { ok: { words: "Done", tone: "ready" as const }, failed: { words: "Did not work", tone: "problem" as const }, unfinished: { words: "Not finished", tone: "quiet" as const }, waiting: { words: "Waits", tone: "quiet" as const }, running: { words: "Runs now", tone: "working" as const } }[tool.status];
+  const state = tool.asked === "waits" ? { words: "Waits for your answer", tone: "waiting" as const } : tool.asked ? { words: "Not run", tone: "quiet" as const } : { ok: { words: "Done", tone: "ready" as const }, failed: { words: "Failed", tone: "problem" as const }, unfinished: { words: "Not finished", tone: "quiet" as const }, waiting: { words: "Waits", tone: "quiet" as const }, running: { words: "Runs now", tone: "working" as const } }[tool.status];
   const nothing = step && step.command === null && step.changes.length === 0 && step.others.length === 0 && step.output === null;
   return (
     <Sheet title={stepWords(tool)} below={<StateMark {...state} />} onGone={onGone}>

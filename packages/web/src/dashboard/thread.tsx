@@ -410,7 +410,7 @@ function Made({ title, detail, onPress }: { title: string; detail: string; onPre
 }
 
 /** What a step came to, where it was not simply done. */
-const stepState = (tool: ToolItem) => (tool.asked === "waits" ? "Waits for your answer" : tool.asked ? "Not run" : didNotWork(tool) ? "Did not work" : null);
+const stepState = (tool: ToolItem) => (tool.asked === "waits" ? "Waits for your answer" : tool.asked ? "Not run" : didNotWork(tool) ? "Failed" : null);
 
 /**
  * The steps between two messages as one quiet line, which opens in its place. Each step opens a sheet with what went in

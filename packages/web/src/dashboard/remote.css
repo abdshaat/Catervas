@@ -1656,6 +1656,9 @@ html[data-keyboard] .desk {
   padding: 10px 16px 8px;
   animation: d-show 280ms ease-out;
 }
+.d-now[data-quiet] .d-hello > svg {
+  margin-left: 0;
+}
 .d-now[data-quiet] .d-hello {
   align-items: center;
   text-align: center;
@@ -1666,7 +1669,8 @@ html[data-keyboard] .desk {
   left: calc(50% - 32px);
 }
 .d-hello > svg {
-  margin-top: 6px;
+  /* Its drawing has a little room at each side. */
+  margin: 6px 0 0 -4px;
 }
 .d-hello h1 {
   max-width: 340px;
