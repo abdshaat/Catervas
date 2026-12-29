@@ -155,15 +155,15 @@ function Goal({ group, goal }: { group: GroupView; goal: GoalView }) {
       <div className="flex flex-wrap items-center gap-2">
         <StatusPill status={pill(standing)} />
         {goal.startedAt !== null && goal.state !== "not-started" && <span className="text-[12px] text-ink-3">Handed over {ago(goal.startedAt)}</span>}
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">
           {agent && goal.sessionId !== null && (
             <Button dense onClick={() => store.openConversation(agent.id, goal.sessionId!)}>
               Open the thread
             </Button>
           )}
           {agent && (goal.state !== "working" || standing.ended) && (
-            <Button variant={goal.state === "not-started" ? "primary" : "plain"} dense disabled={busy} onClick={() => void handOver()}>
-              {goal.state === "not-started" ? `Hand it to ${agent.name}` : `Hand it to ${agent.name} again`}
+            <Button variant={goal.state === "not-started" ? "primary" : "plain"} dense disabled={busy} className="max-w-full min-w-0" onClick={() => void handOver()}>
+              <span className="truncate">{goal.state === "not-started" ? `Hand it to ${agent.name}` : `Hand it to ${agent.name} again`}</span>
             </Button>
           )}
           <Button variant="quiet" iconOnly aria-label="Edit" title="Edit the goal" onClick={begin}>

@@ -324,12 +324,12 @@ function Workspace({
               <HomeHero agents={members} workspaceName={group.name} newAgent={<NewAgent variant="group" group={group} harnesses={harnesses} containers={containers} />} />
             </div>
             <div className="home-lists mx-auto max-w-[720px]">
+            <div className="mb-4 empty:hidden">
+              <GoalLine groupId={group.id} onOpen={() => setTab("goal")} />
+            </div>
             {/* The first-use checklist sits under the message box, on the Home of the workspace it is about. */}
             <div className="mb-4 empty:hidden">
               <Checklist groupId={group.id} />
-            </div>
-            <div className="mb-4 empty:hidden">
-              <GoalLine groupId={group.id} onOpen={() => setTab("goal")} />
             </div>
             <div className="mb-3 flex items-center justify-end gap-1">
               <CustomiseCards offered={offeredCards} hidden={hiddenCards} onChange={setHiddenCards} />
