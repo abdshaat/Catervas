@@ -1,8 +1,10 @@
+import { retiredProgram } from "@catervas/adapters";
 import type { HttpFetch } from "@catervas/core";
 import { z } from "zod";
 import { CatervasError } from "./errors.js";
 import type { GitHub } from "./github.js";
 import type { ModelCenter } from "./model-center.js";
+import { upstreamOf } from "./model-proxy.js";
 import { newId } from "./names.js";
 import { askReviewer, runReview, type ReviewApi, type ReviewProfile } from "./review-engine.js";
 import { proposeWorkflow, workflowPath } from "./review-workflow.js";
@@ -44,7 +46,8 @@ export class CodeReview {
   private readonly busy = new Set<string>();
   private readonly changing = new Set<string>();
 
-  constructor(private store: Store, private github: GitHub, private models: ModelCenter, private http: HttpFetch) {}
+  constructor(private store: Store, private github: GitHub, private models: ModelCenter,
+    private http: HttpFetch = (url, init) => fetch(upstreamOf(url), init)) {}
 
   start(interval = 60_000) {
     const scan = () => {
@@ -79,15 +82,46 @@ export class CodeReview {
     };
   }
 
+  accountId(group: string) {
+    return this.store.getGroup(group)?.spec.github?.accountId;
+  }
+
+  forAgent(group: string) {
+    const { repositories, rules } = this.settings(group);
+    const agents = this.store.agentsIn(group).filter(a => retiredProgram(a.spec.harness.id) === null)
+      .map(({ spec }) => ({ id: spec.id, name: spec.name }));
+    return { repositories, agents, rules: rules.map(({ instructions: _private, ...rule }) => rule) };
+  }
+
+  async branches(group: string, repository: unknown, page: unknown = 1) {
+    const spec = this.store.getGroup(group)?.spec;
+    if (!spec?.github || typeof repository !== "string" || !spec.repositories?.includes(repository)) {
+      throw new CatervasError(400, "Choose a connected repository in this workspace.");
+    }
+    if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 1) {
+      throw new CatervasError(400, "Choose a page number of 1 or more.");
+    }
+    const rows = await this.github.reviewRequest(spec.github.accountId,
+      "/repos/" + repository + "/branches?per_page=100&page=" + page);
+    // A missing local grant must not hide the branches needed for a GitHub Actions proposal.
+    const localGitHubAccess = await this.checkLocalAccess(spec.github.accountId, repository)
+      .then(() => ({ granted: true }), error => ({ granted: false, problem: this.message(error) }));
+    return { repository, branches: rows.map((row: { name: string }) => row.name), localGitHubAccess,
+      nextPage: rows.length === 100 ? page + 1 : null };
+  }
+
   private context(group: string, rule: Rule) {
     const spec = this.store.getGroup(group)?.spec;
     if (!spec?.github || spec.github.accountId !== rule.accountId || !spec.repositories?.includes(rule.repository)) {
       throw new CatervasError(400, "Choose a connected repository in this workspace.");
     }
     const agent = this.store.getAgent(rule.agentId)?.spec;
-    if (agent?.group?.groupId !== group) throw new CatervasError(400, "Choose an agent in this workspace.");
+    if (agent?.group?.groupId !== group || retiredProgram(agent.harness.id) !== null) {
+      throw new CatervasError(400, "Choose an agent in this workspace.");
+    }
     const profile: ReviewProfile = {
-      agent: agent.name, provider: rule.provider, branch: rule.branch, model: rule.model, instructions: rule.instructions,
+      agent: agent.name, repository: rule.repository, provider: rule.provider, branch: rule.branch,
+      model: rule.model, instructions: rule.instructions,
     };
     const api: ReviewApi = (path, method, data) =>
       this.github.reviewRequest(rule.accountId, "/repos/" + rule.repository + path, method, data);
@@ -100,22 +134,30 @@ export class CodeReview {
     return model.secret;
   }
 
-  private async checkLocal(rule: Rule) {
-    this.modelKey(rule);
-    const owner = rule.repository.split("/")[0]!.toLowerCase();
+  private async checkLocalAccess(accountId: string, repository: string) {
+    const owner = repository.split("/")[0]!;
     for (let page = 1; page <= 10; page++) {
-      const { installations } = await this.github.reviewRequest(rule.accountId, "/user/installations?per_page=100&page=" + page);
-      const grant = installations.find((i: any) => i.account?.login?.toLowerCase() === owner && !i.suspended_at);
-      if (grant?.permissions?.checks === "write" && grant.permissions.pull_requests === "write" &&
-          ["read", "write"].includes(grant.permissions.contents)) return;
-      if (grant || installations.length < 100) break;
+      const { installations } = await this.github.reviewRequest(accountId, "/user/installations?per_page=100&page=" + page);
+      const grant = installations.find((i: any) => i.account?.login?.toLowerCase() === owner.toLowerCase());
+      if (grant) {
+        if (grant.suspended_at) throw problem("GitHub suspended the Catervas installation for " + owner + ".");
+        const missing: string[] = [];
+        if (grant.permissions?.checks !== "write") missing.push("write access to Checks");
+        if (grant.permissions?.pull_requests !== "write") missing.push("write access to Pull requests");
+        if (!["read", "write"].includes(grant.permissions?.contents)) missing.push("read access to Contents");
+        if (!missing.length) return;
+        throw problem("The Catervas installation for " + owner + " needs " + missing.join(", ") +
+          ". Ask the account owner to approve the permission update on GitHub.");
+      }
+      if (installations.length < 100) break;
     }
-    throw problem("The GitHub App needs read and write access to Checks and Pull requests, plus read access to Contents. Ask the app owner to enable these permissions.");
+    throw problem("Check that the Catervas GitHub App has access to " + repository + " under " + owner + ".");
   }
 
   async add(group: string, input: z.infer<typeof ReviewInput>) {
-    if (this.changing.has(group)) throw problem("Another rule change is in progress.");
-    this.changing.add(group);
+    const target = JSON.stringify([group, input.repository.toLowerCase(), input.branch]);
+    if (this.changing.has(target)) throw problem("Another rule change for this branch is in progress.");
+    this.changing.add(target);
     try {
       const rule: Rule = { ...input, id: newId("review"), accountId: this.store.getGroup(group)?.spec.github?.accountId ?? "",
         agent: "", status: "Waiting for the first review.", reviewed: {} };
@@ -124,8 +166,12 @@ export class CodeReview {
       if (this.read(group).some(r => r.repository.toLowerCase() === rule.repository.toLowerCase() && r.branch === rule.branch)) {
         throw problem("This branch already has a rule. Remove that rule first.");
       }
-      if (rule.mode === "local") await this.checkLocal(rule);
-      await api("/branches/" + encodeURIComponent(rule.branch));
+      if (rule.mode === "local") {
+        this.modelKey(rule);
+        await this.checkLocalAccess(rule.accountId, rule.repository);
+      }
+      const branch = await api("/branches/" + encodeURIComponent(rule.branch));
+      if (branch.name !== rule.branch) throw problem("Choose the exact target branch in this repository.");
       this.context(group, rule);
       if (rule.mode === "actions") {
         rule.proposal = await proposeWorkflow(api, rule.id, profile, false);
@@ -135,7 +181,7 @@ export class CodeReview {
       if (rule.mode === "local") void this.tick(group, rule);
       return this.settings(group);
     } finally {
-      this.changing.delete(group);
+      this.changing.delete(target);
     }
   }
 

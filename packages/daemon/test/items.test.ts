@@ -237,6 +237,7 @@ describe("the workspace connector", () => {
     const marked = (tools as { name: string; annotations?: { readOnlyHint?: boolean } }[]).filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name);
     expect(marked.sort()).toEqual([
       "list_artifacts",
+      "list_code_reviews",
       "list_guides",
       "list_items",
       "list_jobs",

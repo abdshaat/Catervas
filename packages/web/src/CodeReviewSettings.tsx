@@ -34,14 +34,18 @@ function ReviewRules({ group, agents }: { group: GroupView; agents: AgentView[] 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [repo, setRepo] = useState("");
-  const [branch, setBranch] = useState("");
+  // A refresh can change the first repository. Never send a draft to a different one.
+  const [drafts, setDrafts] = useState<Record<string, { branch: string; instructions: string }>>({});
   const [agentId, setAgent] = useState(agents[0]?.id ?? "");
   const [mode, setMode] = useState<"local" | "actions">("local");
   const [provider, setProvider] = useState<keyof typeof models>(providerOf(agents[0]));
   const [model, setModel] = useState(models[provider]);
-  const [instructions, setInstructions] = useState("");
   const pending = useRef(0);
-  const repository = repo || data?.repositories[0] || "";
+  const repository = data?.repositories.includes(repo) ? repo : data?.repositories[0] ?? "";
+  const { branch, instructions } = drafts[repository] ?? { branch: "", instructions: "" };
+  function draft(branch: string, instructions: string) {
+    setDrafts(all => ({ ...all, [repository]: { branch, instructions } }));
+  }
   const agent = agents.find(a => a.id === agentId);
 
   useEffect(() => {
@@ -68,7 +72,7 @@ function ReviewRules({ group, agents }: { group: GroupView; agents: AgentView[] 
     try {
       setData(await call<ReviewSettings>(action ? "PUT" : "POST", route, action ? { action, id } :
         { repository, agentId, branch, mode, model, provider, instructions }));
-      if (!action) { setBranch(""); setInstructions(""); }
+      if (!action) draft("", "");
     } catch (e) {
       setError((e as Error).message);
     } finally { setBusy(false); }
@@ -106,11 +110,11 @@ function ReviewRules({ group, agents }: { group: GroupView; agents: AgentView[] 
         <form className="space-y-4" onSubmit={event => { event.preventDefault(); void save(); }}>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className={label}>Repository
-              <Chooser label="Repository" look="field" value={repository} onChange={setRepo}
+              <Chooser label="Repository" look="field" value={repository} onChange={name => { setError(""); setRepo(name); }}
                 choices={data.repositories.map(name => ({ value: name, name }))} />
             </div>
             <label className={label}>Target branch
-              <input className={FIELD} value={branch} required maxLength={120} placeholder="development" onChange={e => setBranch(e.target.value)} />
+              <input className={FIELD} value={branch} required maxLength={120} placeholder="development" onChange={e => draft(e.target.value, instructions)} />
             </label>
             <div className={label}>Agent
               <Chooser label="Agent" look="field" value={agentId} onChange={id => {
@@ -128,7 +132,7 @@ function ReviewRules({ group, agents }: { group: GroupView; agents: AgentView[] 
             </div>
           </div>
           <label className={label}>Review instructions (optional)
-            <textarea rows={2} className={FIELD} maxLength={2000} value={instructions} onChange={e => setInstructions(e.target.value)}
+            <textarea rows={2} className={FIELD} maxLength={2000} value={instructions} onChange={e => draft(branch, e.target.value)}
               placeholder="Check that each change to a workspace respects its access rules." />
           </label>
           <fieldset className="space-y-2">

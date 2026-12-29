@@ -22,6 +22,7 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | A document as a Word or PDF file | `export_page`, which gives the file in the chat |
 | Anything, in a conversation | A request in the thread, with `add_request`, settled with `settle_request` |
 | Work on a schedule | A job, with `create_job` |
+| A reviewer for pull requests | `list_code_reviews` and `save_code_review` for each repository and target branch |
 | A decision that only the person can make | `ask_the_person` on Waiting on you, or `ask_in_chat` in the open chat |
 
 ## catervas-workspace
@@ -36,6 +37,13 @@ This page lists the tools, so that a person knows what an agent can do and an ag
 | `ask_the_person` | Asks the person one question, decision or task. It waits in the thread that asked it, on Waiting on you and in the chat. |
 | `ask_in_chat` | Asks the person one to four short questions as a card in the open chat. |
 | `give_file` | Gives the person a file from the project files, with a download button in the chat. |
+
+### Code review
+
+| Tool | What it does |
+| --- | --- |
+| `list_code_reviews` | Lists the connected repositories, available agents and rules in this workspace. Give a repository to check its branches and GitHub App permissions for local review. |
+| `save_code_review` | Assigns one agent to one repository and target branch. Local review is the default. GitHub Actions opens a pull request for the workflow. |
 
 ### Documents, sheets, whiteboards and design systems
 

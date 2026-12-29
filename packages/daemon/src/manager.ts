@@ -667,7 +667,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       if (!this.modelCenter.read(agentId).continueAfterLimit) this.limitResumes.clearAgent(agentId);
     });
     this.modelHttp = options.modelHttp ?? nodeHttp;
-    this.codeReview = new CodeReview(this.store, this.github, this.modelCenter, this.modelHttp);
+    // A full review needs longer than the connection probe. Both review modes set their limit in askReviewer.
+    this.codeReview = new CodeReview(this.store, this.github, this.modelCenter, options.modelHttp);
     this.planRenewal = setInterval(() => this.renewSharedPlans(), 5 * 60_000);
     this.planRenewal.unref?.();
     this.containerBaseUrl = options.containerBaseUrl;
@@ -3862,6 +3863,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       agentId,
       agentName: spec.name,
       folder: this.projectFolder(spec),
+      codeReview: this.codeReview,
       handOver: this.handOver(agentId, conversation),
       handToAgent: (to, words) => this.handToAgent(agentId, conversation, to, words),
       askInChat: this.chatAsker(agentId, conversation),
@@ -3872,7 +3874,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       book: this.jobBook,
       // "Allow everything" is the owner giving the agent full access; anything less asks first.
       fullAccess: spec.approvals === "auto-all",
-      ask: (question, kind) => this.askOwner(agentId, question, kind),
+      ask: (question, kind, timeout) => this.askOwner(agentId, question, kind, timeout, conversation),
       conversation: conversation ?? null,
       thread: this.currentConversation(agentId, conversation),
       projectContext: () => this.projectContext(spec, groupId),
@@ -4106,11 +4108,11 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * Slack, and is answered the same way. Resolves true when the owner allows it,
    * false when they refuse or the question is withdrawn.
    */
-  private askOwner(agentId: string, question: string, kind: ToolKind): Promise<boolean> {
-    return this.askOwnerChoice(agentId, null, question, kind, [
+  private askOwner(agentId: string, question: string, kind: ToolKind, timeout?: number, conversation?: string): Promise<boolean> {
+    return this.askOwnerChoice(agentId, conversation ?? null, question, kind, [
       { id: "allow", label: "Yes", kind: "allow_once" },
       { id: "reject", label: "No", kind: "reject_once" },
-    ]).then((choice) => choice === "allow");
+    ], timeout).then((choice) => choice === "allow");
   }
 
   /**
@@ -4124,6 +4126,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     question: string,
     kind: ToolKind,
     options: PermissionOption[],
+    timeout?: number,
   ): Promise<string | null> {
     const id = `${OWNER_QUESTION}${randomBytes(6).toString("hex")}`;
     const live = this.liveState(agentId);
@@ -4133,7 +4136,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       this.ownerQuestions.set(id, { agentId, sessionId, resolve });
     });
     this.append(agentId, sessionId, { type: "permission.request", id, tool: withMarksShown(question), toolKind: kind, options });
-    return answer;
+    if (timeout === undefined) return answer;
+    const timer = setTimeout(() => this.settleOwnerQuestion(id, null), timeout).unref();
+    return answer.finally(() => clearTimeout(timer));
   }
 
   /** The agent asks that another program may write to it (outside-chat.ts). Only the person can say yes. */

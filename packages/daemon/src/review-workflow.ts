@@ -2,7 +2,7 @@ import { askReviewer, runReview, type ReviewProfile, type ReviewApi } from "./re
 import { CatervasError } from "./errors.js";
 
 /** The workflow runs the same reviewer on the default branch, even when Catervas is offline.
- * Only a base64 data string varies. Branch names and instructions cannot become YAML, shell or Actions expressions. */
+ * Only validated repository and branch names appear in the condition. The profile stays encoded inside the script. */
 export function reviewWorkflow(profile: ReviewProfile): string {
   const encoded = Buffer.from(JSON.stringify(profile)).toString("base64");
   const program = [
@@ -19,10 +19,10 @@ export function reviewWorkflow(profile: ReviewProfile): string {
     '  if (!res.ok) throw Error("GitHub request failed (" + res.status + ").");',
     '  return res.json();',
     '}',
-    'if (pull.base.ref === profile.branch) {',
+    'if (process.env.GITHUB_REPOSITORY.toLowerCase() === profile.repository.toLowerCase() && pull.base.ref === profile.branch) {',
     '  review(profile, pull.number, pull.head.sha, api, prompt => {',
     '    if (!process.env.MODEL_KEY) throw Error("Missing model key.");',
-    '    return ask(profile, process.env.MODEL_KEY, prompt, (url, init) => fetch(url, {...init, redirect: "error", signal: AbortSignal.timeout(120000)}));',
+    '    return ask(profile, process.env.MODEL_KEY, prompt, fetch);',
     '  }, () => true, "github-actions[bot]").catch(() => { console.error("Review incomplete. Check the model secret, permissions and patch size."); process.exitCode = 1; });',
     '}',
   ].join("\n");
@@ -38,7 +38,7 @@ export function reviewWorkflow(profile: ReviewProfile): string {
     "  checks: write",
     "jobs:",
     "  review:",
-    "    if: github.event.pull_request.base.ref == '" + profile.branch + "'",
+    "    if: github.repository == '" + profile.repository + "' && github.event.pull_request.base.ref == '" + profile.branch + "'",
     "    concurrency:",
     "      group: catervas-${{ github.workflow_ref }}-${{ github.event.number }}",
     "      cancel-in-progress: false",
