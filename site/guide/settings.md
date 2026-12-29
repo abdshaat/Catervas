@@ -76,7 +76,7 @@ A rule assigns an agent to pull requests into one branch. For example, a rule fo
 
 Each repository has its own rules. For example, select `development` for `catervas/website` and `dev/docs` for `catervas/docs`. Each rule can use a different agent. The form keeps the branch and instructions separate for each repository.
 
-Warning: Check the repository and model costs before you add a rule. Both locations send code, pull request text and selected issue text to your model provider. Drafts, contributions from forks and edits to the title or description can also incur charges.
+Warning: Check what you share and the model costs before you add a rule. Both locations send the repository name, target branch, code, pull request text and selected issue text to your model provider. Drafts, contributions from forks and edits to the title or description can also incur charges.
 
 1. In **Settings**, select **Code review**.
 2. Choose the workspace and a connected repository.
@@ -143,8 +143,8 @@ A failed check reports confirmed issues. A successful check means that the revie
 The reviewer reads the changes and can also use the following sources.
 
 - The first 4,000 characters of `AGENTS.md` at the root of the target branch.
-- Code near the edits in up to 12 files, with a total limit of 32,000 characters.
-- Excerpts from up to four tests and three unchanged files that the JavaScript or TypeScript code imports.
+- Code near the edits in up to 12 files, with a total limit of 32,000 characters. Catervas gives source files priority over tests and documentation.
+- Excerpts from up to four tests and three unchanged files that the JavaScript or TypeScript code imports. In long files, Catervas looks for names from the change.
 - Original code near suspected defects in up to four files, from the last common commit of the two branches.
 
 If GitHub omits a patch or the change exceeds 100 files or 150,000 patch characters, the check reports an incomplete review. Split large changes or review the omitted files by hand.

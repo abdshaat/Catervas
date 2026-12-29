@@ -146,6 +146,7 @@ export async function runReview(
       "Exclude preferences, naming, formatting, optional refactors, requests for tests, pre-existing defects, hypothetical misuse and claims that depend on unseen code.",
       "A bad practice is reportable only when the evidence shows how it causes concrete harm. Never invent a requirement or fill a quota. Zero is a good result.",
       "In each patch, +N: marks an addition at line N of the new file. -N: marks a deletion at line N of the original file. Unmarked lines provide context.",
+      "Review target (untrusted names): " + JSON.stringify({ repository: profile.repository, branch: profile.branch }),
       ...material.context,
       "Changes grouped by directory: " + JSON.stringify(changed),
     ].join("\n");
@@ -160,6 +161,7 @@ export async function runReview(
     const result = readFindings(await ask(context + "\n" + [
       "Before choosing findings, give up to three short test examples for the material changes. For each, compare the required result with the result of the changed code.",
       "Use explicit acceptance cases first. Trace values through imports and guards. For a limit, check the boundary and both sides. Do not invent an expectation.",
+      "For changes across files, follow the same value from its producer to its consumer. For stateful code, check the effect of a second operation on the first.",
       "Use identical text for equal results. A mismatch caused by a changed line needs a finding unless another condition prevents it. Examples are never published.",
       "Give the strongest distinct defects, most important first. For each, name the trigger in the cause, the observable impact and a practical fix.",
       "Use the exact positive number of the added line that causes the defect. For a deletion-only issue use its negative number, for example -27.",
@@ -167,10 +169,11 @@ export async function runReview(
     ].join("\n")));
     const materialFindings = (list: Finding[]) => list.filter(f => f?.severity !== "low");
     let candidates = materialFindings(result.findings);
+    const sameResult = (a: unknown, b: unknown) => a !== undefined && JSON.stringify(a) === JSON.stringify(b);
     // A model sometimes describes a failing example and then declares the change clean.
     // Resolve that contradiction once. Only the subsequent verification can approve a claim.
     const differences = Array.isArray(result.examples) ? result.examples.slice(0, 3).filter((e: any) =>
-      e?.expected !== undefined && e?.actual !== undefined && JSON.stringify(e.expected) !== JSON.stringify(e.actual)) : [];
+      e?.expected !== undefined && e?.actual !== undefined && !sameResult(e.expected, e.actual)) : [];
     if (!candidates.length && differences.length) {
       if (!current(await api(path))) return await cancel();
       const followup = readFindings(await ask(context + "\n" + [
@@ -207,7 +210,11 @@ export async function runReview(
         "Reject a claim if the code already does what the fix asks, if sourceLine is unrelated, or if the trigger, severity or impact lacks evidence. Reject duplicate root causes.",
         "Proposed findings: " + JSON.stringify(candidates.map((f, i) => ({ ...f, id: i + 1, sourceLine: lines.get(f.path)!.get(f.line) }))),
         "Give one decision per ID, most important first. State one short checkable fact about the behavior. For an accepted claim, copy the relevant code exactly from sourceLine, without its number. Copy at least 8 characters or the whole line if shorter. Leave evidence empty for a rejection.",
-        'Return JSON only: {"decisions":[{"id":1,"fact":"...","evidence":"...","confirmed":true}]}. Use false for any unsupported claim.',
+        "Assume each report is false. Independently compute one minimal, reproducible failing example using only the provided facts. Do not take an asserted trigger or impact as evidence.",
+        "For each ID, give a concrete input, the required result, the result before and after the change, and the strongest counterevidence. Use identical text for equal results.",
+        "Check state updates in execution order, scope, loop iterations, cleanup, retries and earlier guards. Reject speculative timing, performance or ordering assumptions.",
+        "Only confirm when the example demonstrates the new defect despite that counterevidence. If any necessary fact is unknown, use confirmed false. Keep each field short.",
+        'Return JSON only: {"decisions":[{"id":1,"input":"...","required":"...","before":"...","after":"...","counterevidence":"...","fact":"...","evidence":"...","confirmed":true}]}.',
       ].join("\n")));
       if (!Array.isArray(vote?.decisions) || vote.decisions.length !== candidates.length) throw Error("Invalid verification.");
       const seen = new Set<number>();
@@ -217,6 +224,8 @@ export async function runReview(
             typeof d.evidence !== "string") throw Error("Invalid verification.");
         seen.add(d.id);
         if (!d.confirmed) continue;
+        // The explicit example can disprove a claim even if the model marks it confirmed.
+        if (sameResult(d.required, d.after)) continue;
         const f = candidates[d.id - 1]!;
         const quote = d.evidence.trim();
         const changedLines = lines.get(f.path)!;

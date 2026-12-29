@@ -55,17 +55,33 @@ export function reviewContext(hash: typeof createHash) {
     }));
   }
 
+  // A test or an imported definition can sit far beyond the start of a file.
+  // Prefer lines that use the changed names. The path still comes from the target tree.
+  function relevant(text: string, names: Set<string>, limit: number) {
+    if (text.length <= limit) return text;
+    const anchors: Range[] = [];
+    for (const [index, line] of text.split("\n").entries()) {
+      if (/^\s*import\b/.test(line)) continue;
+      if (line.match(/[\w$]+/g)?.some(name => names.has(name))) anchors.push({ start: index + 1, length: 0 });
+      if (anchors.length === 6) break;
+    }
+    return anchors.length ? nearby(text, anchors, limit) : text.slice(0, limit);
+  }
+
   function testsFor(files: FileChange[]) {
-    const matches = new Set<string>();
+    const matches = new Map<string, Set<string>>();
+    const common = new Set(["const", "export", "function", "return", "async", "await", "import", "from", "default",
+      "true", "false", "null", "undefined", "string", "number", "boolean", "type", "this", "class", "void"]);
     for (const file of files) {
       const parts = /^(.*\/)?([^/]+)\.(tsx?|jsx?|py|go|java|rb|rs|cs|kt|php)$/.exec(file.filename);
       if (!parts) continue;
       const dir = parts[1] ?? "";
       const root = dir.replace(/(^|\/)src\/.*$/, "$1");
       const stem = parts[2]!;
+      const symbols = new Set((file.patch.match(/[a-zA-Z_$][\w$]{3,}/g) ?? []).filter(s => !common.has(s)));
       for (const parent of [dir, dir + "__tests__/", root + "test/", root + "tests/"]) {
         for (const name of [stem + ".test", stem + ".spec", "test_" + stem, stem + "_test", stem + "Test"]) {
-          matches.add(parent + name + "." + parts[3]);
+          matches.set(parent + name + "." + parts[3], symbols);
         }
       }
     }
@@ -75,12 +91,15 @@ export function reviewContext(hash: typeof createHash) {
   // Follow one hop of direct, relative imports to source files already in the target tree.
   // Do not let the model name a path, fetch a URL or follow a link in the proposed code.
   function importsFor(file: FileChange, text: string, excerpt: string, tree: Set<string>) {
-    const paths = new Set<string>();
+    const paths = new Map<string, Set<string>>();
     if (!/\.[jt]sx?$/.test(file.filename)) return paths;
+    const use = (file.patch + "\n" + excerpt).split("\n")
+      .filter(line => !/^(?:\d+: |[-+])?\s*import\b/.test(line)).join("\n");
+    const used = new Set(use.match(/[\w$]+/g));
     const pattern = /^\s*import\s+([^;'"]{1,300}?)\s+from\s+['"](\.{1,2}\/[\w./-]+)['"]/gm;
     for (const m of text.slice(0, 16000).matchAll(pattern)) {
       const names = m[1]!.match(/[\w$]+/g) ?? [];
-      if (!names.some(name => name !== "type" && name !== "as" && (file.patch.includes(name) || excerpt.includes(name)))) continue;
+      if (!names.some(name => name !== "type" && name !== "as" && used.has(name))) continue;
       const segments = file.filename.split("/").slice(0, -1);
       for (const part of m[2]!.split("/")) {
         if (part === ".." && segments.length) segments.pop();
@@ -91,7 +110,7 @@ export function reviewContext(hash: typeof createHash) {
       const stem = path.replace(/\.[jt]sx?$/, "");
       const namesToTry = [path, ...[".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.js"].map(ext => stem + ext)];
       const match = namesToTry.find(p => /\.[jt]sx?$/.test(p) && tree.has(p));
-      if (match) paths.add(match);
+      if (match) paths.set(match, new Set(names));
     }
     return paths;
   }
@@ -122,7 +141,11 @@ export function reviewContext(hash: typeof createHash) {
     if (issues.length < Math.min(3, references.length)) notes.push("Some linked issues were unavailable or referred to pull requests.");
 
     const rules = (await read("AGENTS.md", base)).slice(0, 4000);
-    const matches = testsFor(files);
+    // Retain every patch. When extra reads are scarce, give implementation files first choice.
+    const priority = (p: string) => /\.(mdx?|rst|txt)$/i.test(p) ? 2 :
+      /(^|\/)(tests?|__tests__|fixtures)\/|\.(test|spec)\./.test(p) ? 1 : 0;
+    const ordered = [...files].sort((a, b) => priority(a.filename) - priority(b.filename));
+    const matches = testsFor(ordered);
     const changed = new Set(files.flatMap(f => [f.filename, f.previous_filename]));
     const tree = new Set<string>();
     if (matches.size) {
@@ -133,19 +156,19 @@ export function reviewContext(hash: typeof createHash) {
       }
     }
     const tests: Excerpt[] = [];
-    for (const path of [...matches].filter(p => tree.has(p)).slice(0, 4)) {
-      const text = (await read(path, base)).slice(0, 4000);
+    for (const [path, names] of [...matches].filter(([p]) => tree.has(p)).slice(0, 4)) {
+      const text = relevant(await read(path, base), names, 4000);
       if (text) tests.push({ path, text });
     }
 
     const excerpts: Excerpt[] = [];
-    const dependencies = new Set<string>();
-    for (const file of files) {
+    const dependencies = new Map<string, Set<string>>();
+    for (const file of ordered) {
       if (file.status !== "added") continue;
       const source = file.patch.split("\n").filter(line => line.startsWith("+")).map(line => line.slice(1)).join("\n");
-      for (const path of importsFor(file, source, "", tree)) dependencies.add(path);
+      for (const [path, names] of importsFor(file, source, "", tree)) dependencies.set(path, names);
     }
-    const modified = files.filter(f => f.status !== "added" && f.status !== "removed").slice(0, 12);
+    const modified = ordered.filter(f => f.status !== "added" && f.status !== "removed").slice(0, 12);
     let budget = 32000;
     for (const [i, file] of modified.entries()) {
       const source = await read(file.filename, head);
@@ -154,11 +177,11 @@ export function reviewContext(hash: typeof createHash) {
       const text = nearby(source, hunks(file).map(h => h.after), limit);
       if (text) excerpts.push({ path: file.filename, text });
       budget -= text.length;
-      for (const path of importsFor(file, source, text, tree)) dependencies.add(path);
+      for (const [path, names] of importsFor(file, source, text, tree)) dependencies.set(path, names);
     }
     const related: Excerpt[] = [];
-    for (const path of [...dependencies].slice(0, 3)) {
-      const text = (await read(path, base)).slice(0, 3000);
+    for (const [path, names] of [...dependencies].slice(0, 3)) {
+      const text = relevant(await read(path, base), names, 3000);
       if (text) related.push({ path, text });
     }
     const purposeData = { title: intent.title, description: intent.body, issues };
