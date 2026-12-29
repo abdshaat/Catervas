@@ -144,7 +144,7 @@ describe("give_file", () => {
 
   it("tells the agent every kind it can give, apart from second endings of one kind", () => {
     const words = workspaceTools().find((tool) => tool.name === "give_file")!.description;
-    for (const { extension } of ACCEPTED_ATTACHMENTS) if (![".jpeg", ".mpeg"].includes(extension)) expect(words).toContain(extension);
+    for (const { extension, group } of ACCEPTED_ATTACHMENTS) if ((group as string) !== "code" && (group as string) !== "archive") if (![".jpeg", ".mpeg"].includes(extension)) expect(words).toContain(extension);
   });
 
   it("gives a video, which is saved by the browser and never shown", async () => {
@@ -193,6 +193,7 @@ describe("give_file", () => {
     fs.mkdirSync(path.join(folder, "reports.pdf"));
     fs.writeFileSync(path.join(folder, "program.pdf"), samples.program());
     fs.writeFileSync(path.join(folder, "archive.zip"), samples.docx());
+    fs.writeFileSync(path.join(folder, "page.html"), "<script>alert(1)</script>");
     fs.writeFileSync(path.join(folder, "macros.xlsm"), samples.xlsx());
     fs.writeFileSync(path.join(folder, "hidden.xlsx"), samples.xlsx({ "xl/vbaProject.bin": "x" }));
     fs.writeFileSync(path.join(folder, "huge.pdf"), Buffer.alloc(MAX_FILE_BYTES + 1));
@@ -206,6 +207,7 @@ describe("give_file", () => {
     expect(await refused("missing.pdf")).toMatch(/no file at/);
     expect(await refused("program.pdf")).toMatch(/ends in \.pdf, but the file inside is not a PDF file/);
     expect(await refused("archive.zip")).toMatch(/not a kind of file Catervas can give/);
+    expect(await refused("page.html")).toMatch(/not a kind of file Catervas can give/);
     expect(await refused("macros.xlsm")).toMatch(/macros.*Save it as \.xlsx/);
     expect(await refused("hidden.xlsx")).toMatch(/macros/);
     expect(await refused("huge.pdf")).toMatch(/larger than 20 MB/);

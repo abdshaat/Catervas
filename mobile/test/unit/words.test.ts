@@ -20,6 +20,14 @@ const permission: PhonePermission = {
 };
 
 describe("what the app says", () => {
+  it("says of a waiting message what it waits for, in the words of the dashboard", async () => {
+    const words = (await import("../../src/words")) as unknown as Record<string, ((agent: unknown, session: string) => string) | undefined>;
+    expect(words.waitsFor?.(agent, "ses_1")).toBe("Waiting for Website-agent to finish");
+    expect(words.waitsFor?.({ ...agent, pendingPermissions: [permission] }, "ses_1")).toBe("Website-agent waits for your answer above. This goes after it");
+    expect(words.waitsFor?.({ ...agent, pendingPermissions: [permission] }, "ses_2")).toBe("Waiting for Website-agent to finish");
+    expect(words.waitsFor?.({ ...agent, state: "stopped" }, "ses_1")).toBe("Waiting for Website-agent to start");
+  });
+
   it("names the state of an agent, and what needs the person comes first", () => {
     expect(agentState(agent)).toEqual({ words: "Ready", tone: "ready" });
     expect(agentState({ ...agent, activity: "busy" }).words).toBe("Working");

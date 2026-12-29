@@ -69,6 +69,8 @@ describe("links between the files of a skill", () => {
     expect(parseBlocks("- **See [the story](references/story.md)**", known)).toMatchObject([
       { kind: "list", items: [{ content: [{ kind: "bold", children: [{ kind: "text" }, { kind: "link", file: true }] }] }] },
     ]);
+    // A file that the skill does not hold cannot be opened, so only the words show (user test, December 2026).
+    expect(parseInline("See [CONNECTORS.md](../../CONNECTORS.md).", known)).toEqual([{ kind: "text", text: "See " }, { kind: "text", text: "CONNECTORS.md" }, { kind: "text", text: "." }]);
     // A chat has no skill open, so the same words stay as they were written.
     expect(parseInline("[the story](references/story.md)")).toEqual([{ kind: "text", text: "[the story](references/story.md)" }]);
     const html = renderToStaticMarkup(createElement(Markdown, { text: "Read [the story](references/story.md).", files: known, onFile: () => undefined }));

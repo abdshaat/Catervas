@@ -52,13 +52,13 @@ describe("whether a waiting message may be sent", () => {
 });
 
 describe("the rest of the queue after a message went to a new conversation", () => {
-  const two = { id: 2, text: "second" };
-  const three = { id: 3, text: "third" };
+  const two = { id: "2", text: "second" };
+  const three = { id: "3", text: "third" };
 
   it("follows the message there, in the order it was written", () => {
-    expect(followConversation({ "a old": [two, three], "b x": [{ id: 9, text: "other agent" }] }, "a", "old", "new")).toEqual({
+    expect(followConversation({ "a old": [two, three], "b x": [{ id: "9", text: "other agent" }] }, "a", "old", "new")).toEqual({
       "a new": [two, three],
-      "b x": [{ id: 9, text: "other agent" }],
+      "b x": [{ id: "9", text: "other agent" }],
     });
   });
 
