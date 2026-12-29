@@ -12,7 +12,7 @@ import { FloatingMenu, MENU_ITEM, MenuSeparator, anchorBelow } from "./Menu";
 import { store, useCatervas } from "./store";
 import { DetailPill, GoOnButton, openThread } from "./Threads";
 import { useLooked } from "./notices";
-import { approvalsNewestFirst, needsPerson, threadTitle } from "./threadsLogic";
+import { approvalsNewestFirst, needsPerson, threadTitle, waitingLine } from "./threadsLogic";
 import { Button, buttonClass, onSinglePress, orderedAnswers, Seal } from "./ui";
 
 /** The cards on a workspace's Home, in display order. */
@@ -229,7 +229,7 @@ export function WaitingCard({ members, groupId }: { members: AgentView[]; groupI
       }
     >
       {total === 0 ? (
-        <PanelEmpty>Nothing is waiting on you.</PanelEmpty>
+        <PanelEmpty>{waitingLine(0, (threads[groupId] ?? []).filter((thread) => !thread.state.settled && thread.state.reason === "merge").length)}</PanelEmpty>
       ) : (
         <ul className="divide-y divide-line">
           {shown.map(({ agent, permission }) => (

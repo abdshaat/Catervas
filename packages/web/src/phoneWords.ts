@@ -1,4 +1,4 @@
-import { connectorTool, type ChatAnswer, type StoredEvent, type ThreadReason, type ThreadRequest, type ThreadState } from "@catervas/core";
+import { closedWords, connectorTool, type ChatAnswer, type StoredEvent, type ThreadReason, type ThreadRequest, type ThreadState } from "@catervas/core";
 import type { LinkState, PhoneAgent, PhonePermission, PhoneQuestion } from "@catervas/remote";
 import type { ChatItem } from "./chatLogic";
 import { stepWords } from "./chatSteps";
@@ -120,7 +120,7 @@ export function threadsOf(threads: readonly PhoneThread[], reason: ThreadReason)
 export function cameTo(requests: readonly Pick<ThreadRequest, "state" | "result" | "endedAt">[]): string | null {
   const newest = [...requests].sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0));
   for (const request of newest) {
-    const line = request.state === "closed" ? "Closed by you" : request.result?.split("\n").map((each) => each.trim()).find((each) => each !== "");
+    const line = request.state === "closed" ? closedWords(request) : request.result?.split("\n").map((each) => each.trim()).find((each) => each !== "");
     if (line) return line.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "");
   }
   return null;

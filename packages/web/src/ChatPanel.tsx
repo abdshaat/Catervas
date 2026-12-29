@@ -265,7 +265,7 @@ export function ChatPanel({
             // An idle thread with no request already says so in its sentence below.
             <p className="text-ink-3">No request yet.</p>
           ) : null}
-          <OtherPullRequests pulls={thread.otherPullRequests} />
+          <OtherPullRequests thread={thread} />
           {!thread.state.settled && (
             <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px]">
               <span className={`font-medium ${thread.state.reason === "needs-you" ? "text-wait-ink" : "text-ink-2"}`}>{REASON_WORDS[thread.state.reason]}</span>

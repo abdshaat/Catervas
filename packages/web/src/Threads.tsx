@@ -73,14 +73,16 @@ export function RequestRow({ request, outcome = false }: { request: ThreadReques
 }
 
 /** The pull requests that a thread opened and that none of its requests holds, each as a link to GitHub. */
-export function OtherPullRequests({ pulls }: { pulls: WorkspaceThread["otherPullRequests"] }) {
+export function OtherPullRequests({ thread }: { thread: Pick<WorkspaceThread, "otherPullRequests" | "requests"> }) {
+  const pulls = thread.otherPullRequests;
   if (pulls.length === 0) return null;
+  const title = `${thread.requests.some((request) => request.pullRequests.length > 0) ? "More pull" : "Pull"} requests of this thread`;
   // Two repositories can have the same number, so the repository shows when there are several.
   const several = new Set(pulls.map((pull) => pull.repo)).size > 1;
   return (
     <div className="mt-2 text-[12px] text-ink-3">
-      <p>More pull requests of this thread</p>
-      <ul aria-label="More pull requests of this thread" className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+      <p>{title}</p>
+      <ul aria-label={title} className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
         {pulls.map((pull) => (
           <li key={pull.url}>
             <a className="inline-flex items-center gap-1 text-ink-2 hover:text-ink hover:underline" href={pull.url} target="_blank" rel="noopener noreferrer" title={`${pull.repo} #${pull.number} · ${pull.state}`}>
@@ -228,7 +230,7 @@ export function ThreadCard({
           ))}
         </ul>
       )}
-      {!outcome && <OtherPullRequests pulls={thread.otherPullRequests} />}
+      {!outcome && <OtherPullRequests thread={thread} />}
       {detail && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <DetailPill detail={detail} needsYou={red} />
