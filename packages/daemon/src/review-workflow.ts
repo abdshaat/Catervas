@@ -1,11 +1,13 @@
 import { askReviewer, runReview, type ReviewProfile, type ReviewApi } from "./review-engine.js";
 import { CatervasError } from "./errors.js";
+import { reviewContext } from "./review-context.js";
 
 /** The workflow runs the same reviewer on the default branch, even when Catervas is offline.
  * Only validated repository and branch names appear in the condition. The profile stays encoded inside the script. */
 export function reviewWorkflow(profile: ReviewProfile): string {
   const encoded = Buffer.from(JSON.stringify(profile)).toString("base64");
   const program = [
+    'const inputs = (' + reviewContext.toString() + ')(require("node:crypto").createHash);',
     'const review = ' + runReview.toString() + ';',
     'const ask = ' + askReviewer.toString() + ';',
     'const profile = JSON.parse(Buffer.from("' + encoded + '", "base64").toString());',
@@ -23,7 +25,7 @@ export function reviewWorkflow(profile: ReviewProfile): string {
     '  review(profile, pull.number, pull.head.sha, api, prompt => {',
     '    if (!process.env.MODEL_KEY) throw Error("Missing model key.");',
     '    return ask(profile, process.env.MODEL_KEY, prompt, fetch);',
-    '  }, () => true, "github-actions[bot]").catch(() => { console.error("Review incomplete. Check the model secret, permissions and patch size."); process.exitCode = 1; });',
+    '  }, () => true, "github-actions[bot]", inputs).catch(() => { console.error("Review incomplete. Check the model secret, permissions and patch size."); process.exitCode = 1; });',
     '}',
   ].join("\n");
   return [
@@ -34,6 +36,7 @@ export function reviewWorkflow(profile: ReviewProfile): string {
     "    types: [opened, reopened, synchronize, edited, ready_for_review]",
     "permissions:",
     "  contents: read",
+    "  issues: read",
     "  pull-requests: write",
     "  checks: write",
     "jobs:",
@@ -49,10 +52,12 @@ export function reviewWorkflow(profile: ReviewProfile): string {
     "        env:",
     "          GH_TOKEN: ${{ github.token }}",
     "          MODEL_KEY: ${{ secrets.CATERVAS_" + profile.provider.toUpperCase() + "_KEY }}",
+    // GitHub limits the run command to 21,000 characters. Pass the trusted program to
+    // Node on stdin, keeping it readable in the proposal and out of shell expansion.
+    "          CATERVAS_PROGRAM: |",
+    ...program.split("\n").map(line => "            " + line),
     "        run: |",
-    "          node --input-type=commonjs <<'CATERVAS_REVIEW'",
-    ...program.split("\n").map(line => "          " + line),
-    "          CATERVAS_REVIEW",
+    '          printf "%s\\n" "$CATERVAS_PROGRAM" | node --input-type=commonjs',
     "",
   ].join("\n");
 }

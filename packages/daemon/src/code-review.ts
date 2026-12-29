@@ -6,6 +6,7 @@ import type { GitHub } from "./github.js";
 import type { ModelCenter } from "./model-center.js";
 import { upstreamOf } from "./model-proxy.js";
 import { newId } from "./names.js";
+import { reviewInputs } from "./review-context.js";
 import { askReviewer, runReview, type ReviewApi, type ReviewProfile } from "./review-engine.js";
 import { proposeWorkflow, workflowPath } from "./review-workflow.js";
 import type { Store } from "./store.js";
@@ -257,7 +258,7 @@ export class CodeReview {
         for (const pull of pulls) {
           if (!active()) return;
           if (pull.base.ref !== rule.branch) continue;
-          const revision = pull.head.sha + ":" + pull.base.sha;
+          const revision = pull.head.sha + ":" + pull.base.sha + reviewInputs.purpose(pull).tag;
           open.add(String(pull.number));
           if ([revision, "error:" + revision].includes(rule.reviewed[pull.number] ?? "")) continue;
           if (++count > 5) return;
