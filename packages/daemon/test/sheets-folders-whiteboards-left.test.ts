@@ -78,6 +78,7 @@ describe("the workspace tools and calls from older agents", () => {
     for (const [old, replacement] of [
       ["create_spreadsheet", "create_artifact"],
       ["draw_diagram", "create_job"],
+      ["create_whiteboard", "create_artifact"],
     ] as const) {
       const { error }: { error: string } = await mcp.call(old, {});
       expect(error, old).toContain(replacement);
@@ -117,9 +118,9 @@ describe("the workspace tools and calls from older agents", () => {
     expect(changed.message).toContain("is switched off");
     // A call that still asks for a drawing is refused before anything is saved.
     const refused = await mcp.call("create_job", { name: "Evening check", schedule: { days: "weekdays", time: "18:00" }, steps, draw_on: "Jobs" });
-    expect(refused.error).toContain("Whiteboards left Catervas");
+    expect(refused.error).toContain("Jobs are separate from whiteboards");
     expect((await mcp.call("list_jobs")).jobs.map((each: { name: string }) => each.name)).not.toContain("Evening check");
-    expect((await mcp.call("update_job", { job: "Morning check", draw_on: "Jobs" })).error).toContain("Whiteboards left Catervas");
+    expect((await mcp.call("update_job", { job: "Morning check", draw_on: "Jobs" })).error).toContain("Jobs are separate from whiteboards");
     expect((await mcp.call("update_job", { job: "Morning check", remove_drawing: true, on: true })).error).toContain("no drawing to remove");
     expect((await mcp.call("read_job", { job: "Morning check" })).on).toBe(false);
   });

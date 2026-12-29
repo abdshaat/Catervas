@@ -1,32 +1,33 @@
 # Artifacts
 
-An artifact is something that you or an agent makes in a workspace. Catervas has three kinds of artifact:
+An artifact is something that you or an agent makes in a workspace. Catervas has four kinds of artifact.
 
 - A **page** holds writing, such as notes, a plan, a report or a checklist.
 - A **sheet** holds rows of data that you and agents can edit and export to Excel.
+- A **whiteboard** shows the parts of a system and the connections between them.
 - A **design system** holds the colours, type and parts of a product. The [Design systems](/guide/design-system) page tells how it works.
 
 You and every agent in the workspace see the same artifacts. So an agent can write you a report, keep a list up to date for you, or read the notes that you left it.
 
 ## The Artifacts place
 
-Press **Artifacts** in the sidebar. The Artifacts place opens and shows every page, sheet and design system of the workspace on one screen. From the top, it shows these parts:
+Press **Artifacts** in the sidebar. The Artifacts place opens and shows every page, sheet, whiteboard and design system of the workspace on one screen. From the top, it shows these parts:
 
-- the **chips** **All**, **Documents**, **Sheets** and **Design systems**, each with a count
+- the **chips** **All**, **Documents**, **Sheets**, **Whiteboards** and **Design systems**, each with a count
 - the box **Find an artifact**
 - **Pinned**, with the artifacts that you pinned, as cards
 - **Recent**, with the six artifacts changed most recently, as cards
 - the full list of artifacts, newest change first.
 
-The Artifacts place calls a page a **document**. A chip shows only artifacts of its kind. **All** shows all three kinds. To find an artifact, type in **Find an artifact**. The box finds an artifact by its name or by the names of the artifacts that it sits inside. While you type, the cards go away, and the list shows each artifact that matches. The count on each chip then says how many artifacts of that kind match.
+The Artifacts place calls a page a **document**. A chip shows only artifacts of its kind. **All** shows all four kinds. To find an artifact, type in **Find an artifact**. The box finds an artifact by its name or by the names of the artifacts that it sits inside. While you type, the cards go away, and the list shows each artifact that matches. The count on each chip then says how many artifacts of that kind match.
 
-Each card has a small picture of what the artifact holds. A page shows its first lines. A design system shows its first five colours, and "Aa" in its first font. Under the picture, a card shows the artifact's name and its kind. For a page, it also shows who changed it last. Last, it shows when the artifact changed.
+Each card has a small picture of what the artifact holds. A page shows its first lines. A whiteboard shows a small copy of the diagram. A design system shows its first five colours, and "Aa" in its first font. Under the picture, a card shows the artifact's name and its kind. For a page, it also shows who changed it last. Last, it shows when the artifact changed.
 
 To pin an artifact, point at its card or its row and press its pin mark. You can also ask an agent to pin it. The artifact then shows under **Pinned** and on the workspace's Home, for everyone in the workspace. A blue dot marks a page that someone else changed since you last opened it.
 
 Each card and each row also has a **⋯** menu. Use it to open, rename, pin, move, export or delete the artifact, or to make a new page inside it.
 
-The Artifacts place is the only way to open an artifact. The sidebar does not list the pages, sheets and design systems one by one. While an artifact is open, the **Artifacts** row of the sidebar stays marked, so you can press it to go back.
+You can also open an artifact from search or from a card in a conversation. The sidebar does not list the pages, sheets, whiteboards and design systems one by one. While an artifact is open, the **Artifacts** row of the sidebar stays marked, so you can press it to go back.
 
 ### Making an artifact
 
@@ -34,6 +35,7 @@ Press **New artifact** at the top right of the Artifacts place. A menu opens wit
 
 - **Document** makes a page at the end of the top level, and opens it. The cursor is in the empty title.
 - **Sheet** opens an empty grid named "Untitled".
+- **Whiteboard** opens a blank canvas. You can also choose an example to edit.
 - **Design system** makes an empty design system, and opens it.
 - **Ask an agent to make one** opens a new chat with the workspace's agent. Tell the agent what you need.
 
@@ -41,9 +43,50 @@ You can also point at **Artifacts** in the sidebar and press its **+**. This mak
 
 ### The Deleted list
 
-Press **Deleted** at the top right of the Artifacts place. The **Deleted** list opens, with each page, sheet and design system that someone deleted. The number beside **Deleted** says how many there are.
+Press **Deleted** at the top right of the Artifacts place. The **Deleted** list opens, with each page, sheet, whiteboard and design system that someone deleted. The number beside **Deleted** says how many there are.
 
 While an artifact is open, your agents stay in the sidebar beside it. To go back to an agent, press its name.
+
+## Whiteboards
+
+A whiteboard lets you plan a system before you build it. You and the agents in the workspace can edit the same diagram.
+
+### Draw a system
+
+1. Open **Artifacts**.
+2. Choose **New artifact**, then **Whiteboard**.
+3. Click the title to name the whiteboard.
+4. Choose **Component** and search for a part, such as a browser, a service or a database.
+5. Click the part to add it, or drag it to a place on the canvas.
+6. Select a part and choose **Connect from here**.
+7. Select the destination.
+8. Select the arrow and choose **Label arrow**. Enter an action, such as `GET /books`.
+
+You can also start from **Web app** or **Image uploads** on an empty whiteboard. Each part and arrow in an example works like one that you draw.
+
+If no component matches your search, press Enter to use the name for a custom part.
+
+Double-click a part or an arrow to change its text. You can also select it and press Enter. To connect two parts in one move, drag from a dot on the first part to the second part. The arrows follow the parts when you move them.
+
+Choose **Frame** and drag around a group to name a region. Move the frame to move everything inside it. To select several parts, hold Shift and click them, or hold Shift and drag a box. You can align, duplicate or delete the selection. To sketch an idea, choose **Pen**. For an explanation, add a **Note** or use **Text**.
+
+### Follow a request
+
+Select an arrow to highlight both ends and see the full action. Choose **Trace connections** or press **T**. **From** and **To** show the connections at either end. Choose an outgoing or incoming arrow to follow it. Find a specific part or action through **Find in whiteboard**.
+
+To change a path, select the arrow and drag its round handle. **Automatic path** removes your bend. Use **Reverse arrow** to change direction.
+
+Drag an empty area to move the view. On a touch screen, pinch to zoom. Use **Fit** or press **0** to see the whole system. On a paired phone you can read the diagram and follow connections. Edit the whiteboard on the main computer.
+
+### Save, restore and export
+
+Catervas saves edits as versions. A change of view makes no version. Use **Undo** and **Redo** for recent edits. To return to an earlier version, open **Versions**, select the version and confirm the restore. The other versions stay in the list.
+
+If a save fails, keep the tab open. Choose **Retry** when the connection returns. If another edit arrives first, choose **Compare saved drawing**. Choose **Show my draft**, then **Save draft as copy** to keep both drawings. **Use saved drawing** discards your local draft.
+
+Choose **Export** for a drawing in SVG format. You can open the file in a browser. You can also ask an agent for an SVG file in chat. The editable whiteboard stays in Artifacts.
+
+Each whiteboard holds up to 500 parts, 1,000 arrows and 500 pen strokes. The limits are 50,000 pen points and 8 MB in all.
 
 ## Sheets
 
@@ -104,15 +147,15 @@ You cannot put pictures and files into a page yet.
 
 ### Finding a page
 
-To find a page, open the Artifacts place, choose the chip **Documents** and type in **Find an artifact**. You can also press **Ctrl K** (**⌘ K** on a Mac) and type the page's name. The section **Artifacts** of that search lists pages, sheets and design systems together, each with the artifacts that it sits inside.
+To find a page, open the Artifacts place, choose the chip **Documents** and type in **Find an artifact**. You can also press **Ctrl K** (**⌘ K** on a Mac) and type the page's name. The section **Artifacts** of that search lists pages, sheets, whiteboards and design systems together, each with the artifacts that it sits inside.
 
 ### Artifacts inside artifacts
 
-An artifact can hold other artifacts, and those can hold more, up to 20 deep. A page can hold pages, sheets and design systems. A design system can also hold pages and other design systems. In the Artifacts place, a card says how many artifacts are inside it, and each row says which artifacts it sits inside.
+An artifact can hold other artifacts, and those can hold more, up to 20 deep. Each kind can hold pages, sheets, whiteboards and design systems. In the Artifacts place, a card says how many artifacts are inside it, and each row says which artifacts it sits inside.
 
 - **To make a page inside another artifact**, open that artifact's **⋯** menu, in the Artifacts place or at the top right of a page. Then choose **New page inside**. Catervas makes a page at the end of the pages inside it. The new page opens, ready for a name.
 - **To make a page inside the one you are on**, type **/** and choose **Page inside**. Catervas makes a page at the end of the pages inside, and opens it.
-- **To move a page, sheet or design system**, choose **Move to…** in its **⋯** menu and pick an artifact or the top level. An artifact moves with everything inside it. A notice says where it went, with **Undo**.
+- **To move a page, sheet, whiteboard or design system**, choose **Move to…** in its **⋯** menu and pick an artifact or the top level. An artifact moves with everything inside it. A notice says where it went, with **Undo**.
 - At the top left of a page, in the thin bar, is the path through the artifacts that it sits in. A design system inside another artifact shows the same path above its name. Each part of the path is a link.
 
 Every artifact is at the top level of the workspace or inside another artifact. The pages inside a page are only an order. They are not part of the page's text. At the foot of a page, under its text, **Pages inside** lists them in that order. Click one to open it.

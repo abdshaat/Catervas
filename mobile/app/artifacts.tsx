@@ -42,7 +42,7 @@ export default function Artifacts() {
         rows.map(({ artifact, depth }) => (
           <Pressable key={artifact.id} accessibilityRole="button" accessibilityLabel={artifact.name} onPress={() => push(`/artifact/${artifact.id}`)} style={({ pressed }) => ({ minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 20 + Math.min(depth, 4) * 22, paddingRight: 20, paddingVertical: 8, backgroundColor: pressed ? colours.press : "transparent" })}>
             <View style={{ width: 26, alignItems: "center" }}>
-              {artifact.emoji ? <Text style={{ fontSize: 20, lineHeight: 26 }}>{artifact.emoji}</Text> : <Icon name={artifact.kind === "sheet" ? "grid" : artifact.kind === "design_system" ? "palette" : "file"} size={21} />}
+              {artifact.emoji ? <Text style={{ fontSize: 20, lineHeight: 26 }}>{artifact.emoji}</Text> : <Icon name={artifact.kind === "whiteboard" ? "whiteboard" : artifact.kind === "sheet" ? "grid" : artifact.kind === "design_system" ? "palette" : "file"} size={21} />}
             </View>
             <Words medium lines={2} style={{ flex: 1, lineHeight: 21 }}>
               {artifact.name}

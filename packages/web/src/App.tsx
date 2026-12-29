@@ -304,7 +304,7 @@ export function App() {
           <main className="flex min-h-0 flex-1 flex-col gap-3 px-4 py-3">
             <Button variant="quiet" className="self-start" onClick={() => store.showArtifacts(itemGroup.id)}>Back to Artifacts</Button>
             <p role="status" className="text-[13px] text-ink-2">
-              {state.selectedItem.itemId.startsWith("opening-sheet-") ? "Opening the sheet…" : "Opening the page…"}
+              {state.selectedItem.itemId.startsWith("opening-whiteboard-") ? "Opening the whiteboard…" : state.selectedItem.itemId.startsWith("opening-sheet-") ? "Opening the sheet…" : "Opening the page…"}
             </p>
             {state.selectedItem.itemId.startsWith("opening-page-") && <NewPageStart key={state.selectedItem.itemId} id={state.selectedItem.itemId} />}
           </main>

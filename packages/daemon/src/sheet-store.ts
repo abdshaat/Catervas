@@ -1,14 +1,17 @@
-import { changeSheet, makeSheet, type SheetData } from "@catervas/core";
+import { changeWhiteboard, type Whiteboard, changeSheet, makeSheet, type SheetData } from "@catervas/core";
 import { CatervasError } from "./errors.js";
 import type { SqlDatabase } from "./sql.js";
 import type { ItemRecord } from "./store.js";
 
-export interface SheetItem {
+export type SheetItem = Snapshot<SheetData>;
+export type WhiteboardItem = Snapshot<Whiteboard>;
+
+export interface Snapshot<T> {
   id: string;
   name: string;
   revision: number;
   version: number;
-  content: SheetData;
+  content: T;
 }
 
 export interface SheetVersion {
@@ -64,35 +67,38 @@ function stepBack(before: string, after: string): Step {
  * so a changed cell does not store the whole sheet again for good. An earlier Catervas can read the current version too,
  * and the versions that it stores, all whole, fit in here. Both writes are in the one transaction of the caller.
  */
-export class SheetStore {
-  constructor(private readonly db: SqlDatabase) {}
+export class SnapshotStore<T> {
+  private readonly table: string;
+  constructor(private readonly db: SqlDatabase, readonly kind: "sheet" | "whiteboard", readonly parse: (input: unknown, previous?: T) => T) {
+    this.table = kind + "_versions";
+  }
 
-  save(record: ItemRecord, content: SheetData): SheetItem {
+  save(record: ItemRecord, content: T): Snapshot<T> {
     const text = JSON.stringify(content);
-    if (Buffer.byteLength(text) > 8 * 1024 * 1024) throw new CatervasError(413, "A sheet can hold up to 8 MB.");
+    if (Buffer.byteLength(text) > 8 * 1024 * 1024) throw new CatervasError(413, `A ${this.kind} can hold up to 8 MB.`);
     const { id, revision, name, updatedAt, updatedBy } = record;
     const before = revision - 1;
     const earlier = before % WHOLE_EVERY === 0 ? undefined : this.row(id, before)?.content;
     if (earlier !== undefined && !earlier.startsWith(STEP)) {
       const step = STEP + JSON.stringify(stepBack(earlier, text));
       // Where nearly everything changed, a step would save nothing.
-      if (step.length * 2 < earlier.length) this.db.prepare(`UPDATE sheet_versions SET content = ? WHERE item_id = ? AND number = ?`).run(step, id, before);
+      if (step.length * 2 < earlier.length) this.db.prepare(`UPDATE ${this.table} SET content = ? WHERE item_id = ? AND number = ?`).run(step, id, before);
     }
     this.db
-      .prepare(`INSERT INTO sheet_versions (item_id, number, name, content, made_at, made_by) VALUES (?, ?, ?, ?, ?, ?)`)
+      .prepare(`INSERT INTO ${this.table} (item_id, number, name, content, made_at, made_by) VALUES (?, ?, ?, ?, ?, ?)`)
       .run(id, revision, name, text, updatedAt, updatedBy);
     return { id, revision, version: revision, name, content };
   }
 
-  read({ id, revision }: ItemRecord, version = revision): SheetItem {
+  read({ id, revision }: ItemRecord, version = revision): Snapshot<T> {
     if (!Number.isSafeInteger(version) || version < 1) throw new CatervasError(400, "Give a positive version number.");
     const row = this.row(id, version);
-    if (!row) throw new CatervasError(404, `This sheet has no version ${version}.`);
-    return { id, revision, version, name: row.name, content: JSON.parse(this.whole(id, version, row.content)) as SheetData };
+    if (!row) throw new CatervasError(404, `This ${this.kind} has no version ${version}.`);
+    return { id, revision, version, name: row.name, content: JSON.parse(this.whole(id, version, row.content)) as T };
   }
 
   private row(id: string, version: number): { name: string; content: string } | undefined {
-    return this.db.prepare(`SELECT name, content FROM sheet_versions WHERE item_id = ? AND number = ?`).get(id, version) as
+    return this.db.prepare(`SELECT name, content FROM ${this.table} WHERE item_id = ? AND number = ?`).get(id, version) as
       { name: string; content: string } | undefined;
   }
 
@@ -106,11 +112,27 @@ export class SheetStore {
 
   versions(id: string): SheetVersion[] {
     return this.db
-      .prepare(`SELECT number, made_at AS madeAt, made_by AS madeBy FROM sheet_versions WHERE item_id = ? ORDER BY number DESC`)
+      .prepare(`SELECT number, made_at AS madeAt, made_by AS madeBy FROM ${this.table} WHERE item_id = ? ORDER BY number DESC`)
       .all(id) as SheetVersion[];
   }
 }
 
 export function sheetSearchText({ columns, rows }: SheetData): string {
   return [columns.map((column) => column.name).join(" | "), ...rows.map((row) => Object.values(row.cells).join(" | "))].join("\n");
+}
+
+export class SheetStore extends SnapshotStore<SheetData> {
+  constructor(db: SqlDatabase) { super(db, "sheet", sheetContent); }
+}
+
+export class WhiteboardStore extends SnapshotStore<Whiteboard> {
+  constructor(db: SqlDatabase) {
+    super(db, "whiteboard", (input, previous) => {
+      try {
+        return changeWhiteboard(input, previous);
+      } catch (error) {
+        throw new CatervasError(400, error instanceof Error ? error.message : "Check the drawing.");
+      }
+    });
+  }
 }

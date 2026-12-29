@@ -3375,8 +3375,8 @@ class Store {
     this.showItem(groupId, opening);
     const item = await this.attempt(async (): Promise<WorkspaceItemSummary> => {
       if (kind === "page") return call<WorkspaceItemSummary>("POST", `/api/groups/${groupId}/items`, { kind, name, parentId });
-      // The sheet endpoint returns content, not a list entry. Keep only its summary until the workspace update arrives.
-      const sheet = await call<{ id: string; name: string; version: number }>("POST", `/api/groups/${groupId}/sheets`, { name, parentId });
+      // The snapshot endpoint returns content, not a list entry. Keep only its summary until the workspace update arrives.
+      const sheet = await call<{ id: string; name: string; version: number }>("POST", `/api/groups/${groupId}/${kind}s`, { name, parentId });
       const now = Date.now();
       return { id: sheet.id, kind, name: sheet.name, parentId, version: sheet.version, createdAt: now, updatedAt: now, updatedBy: null };
     });
@@ -3668,7 +3668,11 @@ class Store {
 
   /** Remove a page in the Deleted list for good, with the pages that went with it. Only the owner does this. */
   async removeForGood(pageId: string, name: string): Promise<void> {
+    const boards = this.state.groups.flatMap((group) => (group.deletedPages ?? [])
+      .filter((item) => item.rootId === pageId && item.kind === "whiteboard")
+      .map((item) => item.id));
     const done = await this.attempt(() => call<{ removed: number }>("DELETE", `/api/items/${pageId}/for-good`), "remove-for-good");
+    if (done && boards.length) (await import("./whiteboardSession")).forgetWhiteboards(boards);
     if (done) this.tell(`‘${name}’ was removed for good.`);
   }
 

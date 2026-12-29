@@ -9,9 +9,9 @@ it("keeps reads and restores out of the deletion record", () => {
   expect(catervasToolSentence("create_artifact", { kind: "design_system", name: "Site" })?.kind).toBe("item");
 });
 
-it.each([["xlsx", "Excel"], ["docx", "Word"], ["pdf", "PDF"]])("records the actual %s export format", (format, label) => {
+it.each([["svg", "SVG"], ["xlsx", "Excel"], ["docx", "Word"], ["pdf", "PDF"]])("records the actual %s export format", (format, label) => {
   expect(catervasToolSentence("export_page", { page: "Costs", format })).toEqual({
-    kind: "file", what: 'Gave you "Costs" as a' + (format === "xlsx" ? "n " : " ") + label + " file",
+    kind: "file", what: 'Gave you "Costs" as a' + (format === "xlsx" || format === "svg" ? "n " : " ") + label + " file",
   });
 });
 

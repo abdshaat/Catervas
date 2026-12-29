@@ -1,7 +1,9 @@
-import type { PhonePage, PhoneSheet } from "@catervas/remote";
+import type { PhonePage, PhoneSheet, PhoneWhiteboard } from "@catervas/remote";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { SvgXml } from "react-native-svg";
+import { phoneConnections } from "../../../packages/web/src/phonePlaces";
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { phone } from "../../src/app";
 import { Cato, Icon } from "../../src/drawings";
@@ -24,6 +26,7 @@ export default function Artifact() {
   const online = usePart(phone, (state) => state.link === "online");
   const [page, setPage] = useState<PhonePage | null>(null);
   const [sheet, setSheet] = useState<PhoneSheet | null>(null);
+  const [board, setBoard] = useState<PhoneWhiteboard | null>(null);
   const [missing, setMissing] = useState(false);
   const kind = known?.kind ?? "page";
   // Read again when somebody changed it, so that the person sees an agent write.
@@ -35,13 +38,14 @@ export default function Artifact() {
       if (!here) return;
       if (got === null) setMissing(true);
       else if ("page" in got) setPage(got.page);
+      else if ("whiteboard" in got) setBoard(got.whiteboard);
       else setSheet(got.sheet);
     });
     return () => void (here = false);
   }, [id, group, kind, changed, online]);
   const text = useMemo(() => (page ? pageText(page.content) : ""), [page]);
-  const name = page?.name ?? sheet?.name ?? known?.name ?? "";
-  const shows = page !== null || sheet !== null;
+  const name = page?.name ?? sheet?.name ?? board?.name ?? known?.name ?? "";
+  const shows = page !== null || sheet !== null || board !== null;
   return (
     <NeedsComputer>
       <Bar title={name} />
@@ -55,6 +59,7 @@ export default function Artifact() {
         ) : missing && !shows && !away ? (
           <Calm drawing={<Cato size={52} asleep />} title="This does not open here" words="It is gone, or too large for a phone. Look at it on your computer." />
         ) : null}
+        {board && <Diagram board={board} />}
         {page && (
           <View style={{ paddingHorizontal: 20 }}>
             {page.emoji && <Text style={{ fontSize: 40, lineHeight: 52 }}>{page.emoji}</Text>}
@@ -67,6 +72,35 @@ export default function Artifact() {
         {sheet && <Grid sheet={sheet} />}
       </ScrollView>
     </NeedsComputer>
+  );
+}
+
+function Diagram({ board }: { board: PhoneWhiteboard }) {
+  const colours = useColours();
+  const [at, setAt] = useState<string>();
+  const { label, links } = phoneConnections(board, at);
+  const row = { minHeight: 48, justifyContent: "center", paddingVertical: 10, borderBottomWidth: 1, borderColor: colours.line } as const;
+  if (!board.picture) return <Words style={{ paddingHorizontal: 20 }}>This whiteboard is empty.</Words>;
+  return (
+    <View style={{ paddingHorizontal: 20 }}>
+      <SvgXml xml={board.picture} width="100%" height={240} />
+      {links.length > 0 && (
+        <Words bold style={{ marginTop: 20 }}>
+          {label ?? "Connections"}
+        </Words>
+      )}
+      {label && (
+        <Pressable accessibilityRole="button" style={row} onPress={() => setAt(undefined)}>
+          <Words>All connections</Words>
+        </Pressable>
+      )}
+      {links.map((link) => (
+        <Pressable key={link.id} accessibilityRole="button" style={row} onPress={() => setAt(link.next)}>
+          <Words>{link.name}</Words>
+        </Pressable>
+      ))}
+      {!links.length && board.parts.map((n) => <Words key={n.id}>{n.label}</Words>)}
+    </View>
   );
 }
 

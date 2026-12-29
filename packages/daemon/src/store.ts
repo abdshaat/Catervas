@@ -1,4 +1,4 @@
-import { SheetStore } from "./sheet-store.js";
+import { SheetStore, WhiteboardStore } from "./sheet-store.js";
 import { PageStore } from "./page-store.js";
 import type { SessionRemote } from "./remote.js";
 import { openSqliteFile, type SqlDatabase } from "./sql.js";
@@ -2017,6 +2017,16 @@ const MIGRATIONS: string[] = [
     version INTEGER NOT NULL,
     PRIMARY KEY (agent_id, session_id, page_id)
   ) WITHOUT ROWID;`,
+  // Keep artifact drawings apart from the retired boards table, which is cleared at startup.
+  `CREATE TABLE IF NOT EXISTS whiteboard_versions (
+     item_id TEXT NOT NULL REFERENCES workspace_items(id) ON DELETE CASCADE,
+     number INTEGER NOT NULL,
+     name TEXT NOT NULL,
+     content TEXT NOT NULL,
+     made_at INTEGER NOT NULL,
+     made_by TEXT,
+     PRIMARY KEY (item_id, number)
+   );`,
 ];
 
 /** How many steps this version knows for the layout of the data. */
@@ -2090,7 +2100,7 @@ export interface ItemRecord {
    * the tables of the Design System. Never tell the kind by the id: some pages have ids that start with "doc_", and
    * the first design system of a workspace has the id "dsy_" and the workspace's id.
    */
-  kind: "page" | "spreadsheet" | "design_system" | "sheet";
+  kind: "page" | "spreadsheet" | "design_system" | "sheet" | "whiteboard";
   name: string;
   /** The content as JSON text; its shape depends on the kind. */
   content: string;
@@ -2521,6 +2531,7 @@ export class Store {
   /** Pages, stored as blocks, and their versions. They are workspace data. */
   readonly pages: PageStore;
   readonly sheets: SheetStore;
+  readonly whiteboards: WhiteboardStore;
   /** What belongs to the person and lists their workspaces. */
   readonly account: AccountData;
   /** What each workspace keeps and its agents share. */
@@ -2545,6 +2556,7 @@ export class Store {
     }
     this.pages = new PageStore(this.db);
     this.sheets = new SheetStore(this.db);
+    this.whiteboards = new WhiteboardStore(this.db);
     this.account = new AccountData(this.db);
     this.workspaces = new WorkspaceData(this.db);
     this.agents = new AgentData(this.db);

@@ -2736,3 +2736,25 @@ a.d-made {
     transition-duration: 0.01ms !important;
   }
 }
+
+.d-whiteboard img {
+  width: 100%;
+  max-height: 45vh;
+  object-fit: contain;
+  border-radius: 10px;
+}
+[data-theme="dark"] .d-whiteboard img {
+  filter: invert(1);
+}
+.d-whiteboard h3 {
+  font-weight: 600;
+  margin: 20px 0 8px;
+}
+.d-whiteboard button {
+  display: block;
+  min-height: 48px;
+  width: 100%;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--d-line);
+  overflow-wrap: anywhere;
+}

@@ -85,9 +85,10 @@ function insideWords(group: GroupView, page: DeletedPage): string {
   const went = (group.deletedPages ?? []).filter((each) => each.rootId === page.id && each.id !== page.id);
   const pages = went.filter((each) => each.kind === "page").length;
   const sheets = went.filter((each) => each.kind === "sheet").length;
-  const systems = went.length - pages - sheets;
+  const boards = went.filter((each) => each.kind === "whiteboard").length;
+  const systems = went.length - pages - sheets - boards;
   const part = (count: number, one: string, many: string) => (count === 0 ? null : count === 1 ? one : `${count} ${many}`);
-  const words = joinNames([part(pages, "page", "pages"), part(sheets, "sheet", "sheets"), part(systems, "design system", "design systems")].filter((word) => word !== null));
+  const words = joinNames([part(pages, "page", "pages"), part(sheets, "sheet", "sheets"), part(boards, "whiteboard", "whiteboards"), part(systems, "design system", "design systems")].filter((word) => word !== null));
   return words === "" ? (page.pagesInside === 1 ? "artifact" : `${page.pagesInside} artifacts`) : words;
 }
 

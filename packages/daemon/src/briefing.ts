@@ -60,8 +60,14 @@ export function workspaceToolGuide(): string[] {
     "  computer, or another service, unless the person asks for that. Look a tool up before you first use",
     "  it: its description says how it works.",
     // One set of tools for all kinds of artifact (plan "Artifacts", 19 December 2026); the older page tools still work.
-    // It says how to work with a document, not when to make one: a list of what belongs in a document made agents write
-    // one for most requests (owner, 25 December 2026).
+    // When to make one comes first: a list of what belongs in a document made agents write one for most requests (owner,
+    // 25 December 2026), and with no word on it they still did (owner, 28 December 2026).
+    "- Make a new artifact only when the person's own words ask for one, such as \"write me a report\" or",
+    "  \"make a sheet\". A request to analyze, audit, test, research, plan or build is not such a request.",
+    "  Put the result in your reply, or in the document that already covers the subject. If a new document",
+    "  will help, offer it in one sentence and wait for the answer. A step of a job that names a document",
+    "  counts as a request. A request from another agent does not. For a guide, first look for one that",
+    "  covers the subject, and change that one.",
     "- Documents: create_artifact makes one, read_artifact reads one, edit_artifact and rewrite_artifact",
     "  change one, and list_artifacts lists them all. Documents and design",
     "  systems sit inside each other, and every document stands alone, so that it exports on its own:",
@@ -71,6 +77,9 @@ export function workspaceToolGuide(): string[] {
     "  rewrite_artifact for the whole text. Each change keeps the earlier version, so nothing is lost.",
     "  Never make a new document or a copy for a change, unless the person asks for one. If you do not",
     "  have its id, find it with list_artifacts or search_pages. If several fit, ask which one.",
+    '- For a system diagram, use create_artifact with kind "whiteboard". Give nodes with id, type and label,',
+    "  and edges with id, from, to and label. Omit positions for automatic layout. Use read_artifact",
+    "  before edit_artifact. Give the current revision and only the changes by ID. Export as SVG with export_page.",
     '- Sheets hold data in rows: create_artifact with kind "sheet", columns and rows. Use read_artifact',
     "  for the current revision before edit_artifact or a restore with artifact_versions.",
     "  Edit the same sheet by ID or use a range such as B2:D8 in saved order. To move rows or columns,",

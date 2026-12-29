@@ -34,7 +34,7 @@ export function commandScope(state: {
 
 /** The name a new page gets from what was typed: the words, tidied, or null when too little was typed. */
 export function newThingTitle(typed: string): string | null {
-  const words = typed.replace(/\s+/g, " ").trim().replace(/^(new|make|add)\s+(card|page|sheet)\b\s*:?\s*/i, "");
+  const words = typed.replace(/\s+/g, " ").trim().replace(/^(new|make|add)\s+(card|page|sheet|whiteboard)\b\s*:?\s*/i, "");
   return words.length >= 2 ? words.slice(0, 200) : null;
 }
 

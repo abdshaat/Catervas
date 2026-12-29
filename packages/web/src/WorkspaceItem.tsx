@@ -3,7 +3,7 @@ import { ArrowLeft, LoaderCircle } from "lucide-react";
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { useItemSync, type SaveStatus, type SyncNotice } from "./itemSync";
 import { WhenLoaded } from "./later";
-import { pageEditor, sheetEditor } from "./laterParts";
+import { pageEditor, sheetEditor, whiteboardEditor } from "./laterParts";
 import { store, useCatervas } from "./store";
 import { Button } from "./ui";
 import { ChangedBand, EarlierVersionBand, VersionButton } from "./Versions";
@@ -97,7 +97,7 @@ export function WorkspaceItemView(props: {
   // item can ever be saved into the next one opened.
   return (
     <ItemFailure key={props.item.id} what={itemWord(props.item)}>
-      {props.item.kind === "sheet" ? (
+      {props.item.kind === "whiteboard" || props.item.kind === "sheet" ? (
         <>
           <div className="page-bar flex h-12 shrink-0 items-center gap-2 border-b border-line px-2 text-[12px] text-ink-3 md:px-4">
             <div className="flex min-w-0 max-w-[42%] items-center gap-1 overflow-hidden">{props.pageTop}</div>
@@ -115,9 +115,13 @@ export function WorkspaceItemView(props: {
             <PageTitle page={props.item} readOnly={false} />
             {props.pageMenu}
           </div>
-          <WhenLoaded part={sheetEditor} meanwhile={<Loading what="sheet" />}>
+          {props.item.kind === "whiteboard" ? (
+            <WhenLoaded part={whiteboardEditor} meanwhile={<Loading what="whiteboard" />}>
+              {(WhiteboardEditor) => <WhiteboardEditor groupId={props.groupId} id={props.item.id} version={props.item.version} />}
+            </WhenLoaded>
+          ) : <WhenLoaded part={sheetEditor} meanwhile={<Loading what="sheet" />}>
             {(SheetEditor) => <SheetEditor id={props.item.id} version={props.item.version} />}
-          </WhenLoaded>
+          </WhenLoaded>}
         </>
       ) : (
         <ItemBody item={props.item} groupId={props.groupId} pageTop={props.pageTop} pageMenu={props.pageMenu} />

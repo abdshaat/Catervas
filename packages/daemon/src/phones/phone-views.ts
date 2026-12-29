@@ -1,9 +1,9 @@
-import { connectorTool, withoutWorkspaceNote, writesNotion, type StoredEvent } from "@catervas/core";
-import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneJob, PhonePage, PhoneProgram, PhoneSheet } from "@catervas/remote";
+import { partNames, whiteboardSvg, connectorTool, withoutWorkspaceNote, writesNotion, type StoredEvent } from "@catervas/core";
+import type { PhoneAgent, PhoneArtifact, PhoneGroup, PhoneJob, PhonePage, PhoneProgram, PhoneSheet, PhoneWhiteboard } from "@catervas/remote";
 import type { WorkspaceItem, WorkspaceItemSummary } from "../items.js";
 import type { JobDetail, JobSummary } from "../job-book.js";
 import type { AgentView, GroupView, HarnessView, SessionView, WorkspaceThread } from "../manager.js";
-import type { SheetItem } from "../sheet-store.js";
+import type { SheetItem, WhiteboardItem } from "../sheet-store.js";
 
 /**
  * What a phone is shown of an agent, a workspace and an event: the parts its screens use and no more. The dashboard's
@@ -46,6 +46,17 @@ const phoneProgram = ({ id, name, installed, supported, update }: HarnessView): 
 const phoneArtifact = ({ id, kind, name, emoji, parentId, updatedAt }: WorkspaceItemSummary): PhoneArtifact => ({ id, kind, name, emoji: emoji ?? null, parentId: parentId ?? null, updatedAt });
 
 const phonePage = ({ id, name, emoji, content, updatedAt }: WorkspaceItem): PhonePage => ({ id, name, emoji: emoji ?? null, content: content.markdown, updatedAt });
+
+function phoneWhiteboard({ id, name, content }: WhiteboardItem): PhoneWhiteboard {
+  const names = partNames(content.nodes);
+  return {
+    id,
+    name,
+    picture: content.nodes.length || content.strokes.length ? whiteboardSvg(content) : "",
+    parts: content.nodes.map((n) => ({ id: n.id, label: names.get(n.id)! })),
+    arrows: content.edges.map(({ id, from, to, label }) => ({ id, from, to, label })),
+  };
+}
 
 /** The most rows of a sheet that a phone is sent. */
 const SHEET_ROWS = 200;
@@ -179,7 +190,8 @@ export function phoneAnswer(route: string, body: unknown): unknown {
     case "GET /api/groups/:id/artifacts":
       return (body as WorkspaceItemSummary[]).map(phoneArtifact);
     case "GET /api/groups/:id/artifacts/:artifact": {
-      const read = body as { page: WorkspaceItem } | { sheet: SheetItem };
+      const read = body as { page: WorkspaceItem } | { sheet: SheetItem } | { whiteboard: WhiteboardItem };
+      if ("whiteboard" in read) return { whiteboard: phoneWhiteboard(read.whiteboard) };
       return "page" in read ? { page: phonePage(read.page) } : { sheet: phoneSheet(read.sheet) };
     }
     case "GET /api/groups/:id/jobs":

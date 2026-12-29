@@ -441,7 +441,7 @@ Only agents in a workspace can make jobs this way.
 
 ## Artifacts
 
-A workspace can also hold artifacts that you and its agents share: pages, sheets and design systems. Artifacts can sit inside each other, as in Notion. Catervas keeps every change to a page as a version. To add an artifact, press **Artifacts** in the sidebar, then **New artifact**. [Artifacts](/guide/artifacts) explains how they work.
+A workspace can also hold artifacts that you and its agents share: pages, sheets, whiteboards and design systems. Artifacts can sit inside each other, as in Notion. Catervas keeps every change to a page as a version. To add an artifact, press **Artifacts** in the sidebar, then **New artifact**. [Artifacts](/guide/artifacts) explains how they work.
 
 ## When a change takes effect
 

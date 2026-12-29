@@ -128,8 +128,17 @@ export interface PhoneSheet {
   total: number;
 }
 
+/** A read-only diagram and the names needed to follow connections on a small screen. */
+export interface PhoneWhiteboard {
+  id: string;
+  name: string;
+  picture: string;
+  parts: { id: string; label: string }[];
+  arrows: { id: string; from: string; to: string; label: string }[];
+}
+
 /** What reading one artifact gives. */
-export type PhoneReading = { page: PhonePage } | { sheet: PhoneSheet };
+export type PhoneReading = { page: PhonePage } | { sheet: PhoneSheet } | { whiteboard: PhoneWhiteboard };
 
 export interface PhoneJob {
   id: string;

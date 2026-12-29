@@ -173,6 +173,16 @@ describe("what a workspace made", () => {
     const page = await client.call<{ id: string; revision: number }>("POST", `/api/groups/${group.id}/items`, { kind: "page", name: "Launch plan" });
     await client.call("PUT", `/api/items/${page.id}/content`, { content: { markdown: "# Launch\n\nOn **Monday**.", blocks: null }, revision: page.revision });
     const sheet = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/sheets`, { name: "Costs" });
+    const board = await client.call<{ id: string }>("POST", `/api/groups/${group.id}/whiteboards`, {
+      name: "Checkout",
+      content: {
+        nodes: [
+          { id: "u", label: "Buyer" },
+          { id: "s", label: "Shop" },
+        ],
+        edges: [{ id: "e", from: "u", to: "s", label: "Pay" }],
+      },
+    });
     const list = await get<PhoneArtifact[]>(`/api/groups/${group.id}/artifacts`);
     expect(list.find((each) => each.id === page.id)).toEqual({ id: page.id, kind: "page", name: "Launch plan", emoji: null, parentId: null, updatedAt: expect.any(Number) });
     const read = <T>(id: string) => get<T>(`/api/groups/${group.id}/artifacts/${id}`);
@@ -180,6 +190,19 @@ describe("what a workspace made", () => {
     expect(Object.keys(shown).sort()).toEqual(["content", "emoji", "id", "name", "updatedAt"]);
     expect(shown.content).toContain("Monday");
     expect(await read<{ sheet: PhoneSheet }>(sheet.id)).toMatchObject({ sheet: { name: "Costs", total: expect.any(Number) } });
+    const drawing = await read<{ whiteboard: { picture: string } }>(board.id);
+    expect(drawing.whiteboard).toMatchObject({
+      id: board.id,
+      name: "Checkout",
+      parts: [
+        { id: "u", label: "Buyer" },
+        { id: "s", label: "Shop" },
+      ],
+      arrows: [{ id: "e", from: "u", to: "s", label: "Pay" }],
+    });
+    expect(drawing.whiteboard.picture).toContain("<svg");
+    expect(drawing.whiteboard.picture).toContain("Pay");
+    await expect(get(`/api/groups/${(await workspace("codex")).id}/artifacts/${board.id}`)).rejects.toMatchObject({ status: 404 });
     // The guides are for the agents, and what was deleted or belongs to another workspace is not the phone's to read.
     const guide = (await client.call<GroupView[]>("GET", "/api/groups")).find((each) => each.id === group.id)!.items.find((each) => (each as { guide?: boolean }).guide)!;
     expect(list.map((each) => each.id)).not.toContain(guide.id);
