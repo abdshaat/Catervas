@@ -877,6 +877,8 @@ class Store {
       this.threadSign({ kind: "reread", groupId: null });
       // Whatever changed while the page was cut off was never sent to it, so it is read again.
       if (wasCutOff) void this.catchUp().then(() => this.wakeAgain());
+      // The agents were read before this connection was there, and one that began to run since then was no news for it.
+      else void this.readAgentsAgain();
     };
     socket.onmessage = (message) => this.receive(JSON.parse(message.data as string));
     socket.onclose = () => {
@@ -894,6 +896,20 @@ class Store {
       // Catervas possibly started again, and then it wants a new proof of this page.
       this.nextTry = setTimeout(() => void provePage().then(() => this.connectNow()), wait);
     };
+  }
+
+  /** How often the live connection told something of each agent, to tell an answer that is older than the news. */
+  private readonly agentNews = new Map<string, number>();
+
+  /** Read the agents again, and take each one that changed as if the live connection had told of it. */
+  private async readAgentsAgain(): Promise<void> {
+    const before = new Map(this.agentNews);
+    const agents = await call<AgentView[]>("GET", "/api/agents").catch(() => []);
+    for (const agent of agents) {
+      if (this.agentNews.get(agent.id) !== before.get(agent.id)) continue;
+      const held = this.state.agents.find((each) => each.id === agent.id);
+      if (JSON.stringify(held) !== JSON.stringify(agent)) this.receive({ type: "agent", agent });
+    }
   }
 
   /**
@@ -1059,6 +1075,8 @@ class Store {
     }
     // Any other news can follow from an event that came before it.
     this.arrived.flush();
+    const about = message.type === "agent" ? (message.agent as AgentView).id : message.type === "removed" ? (message.agentId as string) : null;
+    if (about !== null) this.agentNews.set(about, (this.agentNews.get(about) ?? 0) + 1);
     if (message.type === "subscribed") {
       const agentId = message.agentId as string;
       if (!this.liveFrom.has(agentId)) this.liveFrom.set(agentId, (message.from as number | undefined) ?? 0);
