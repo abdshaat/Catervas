@@ -1,5 +1,5 @@
 import { readAttachmentNote, type AttachmentGroup } from "@catervas/core";
-import { CatervasError, TooLittleMemory } from "./errors.js";
+import { CatervasError, ModeNotTaken, TooLittleMemory } from "./errors.js";
 import type { Store } from "./store.js";
 
 /**
@@ -200,6 +200,11 @@ export class WaitingMessages {
     return this.store.waitingMessages(agentId, sessionId).length > 0;
   }
 
+  /** Whether a message of this agent goes by itself, as soon as nothing holds it. */
+  goes(agentId: string): boolean {
+    return this.store.waitingMessages(agentId).some((row) => row.problem === null);
+  }
+
   /** The files that wait with a message, which the clearing of unused uploads leaves. */
   files(): Set<string> {
     return new Set(this.store.filesOfWaitingMessages());
@@ -323,7 +328,10 @@ export class WaitingMessages {
     const refused = error instanceof CatervasError;
     // Without its program, only what the history holds after the next start tells whether the agent has the message.
     if (!refused && this.host.lost(row.agentId)) return false;
-    const waits = refused && (error instanceof TooLittleMemory || this.host.lost(row.agentId) || error.status === STILL_WORKING_STATUS || error.status === MODEL_STATUS);
+    // The mode is the person's to choose, and only the reason on the message tells them so.
+    const chooses = error instanceof ModeNotTaken;
+    // An agent that stopped meanwhile, such as during a long copy of its repository, gets it after its next start.
+    const waits = refused && !chooses && (error instanceof TooLittleMemory || error.status === STILL_WORKING_STATUS || error.status === MODEL_STATUS || this.host.held(row.agentId, row.sessionId) === "wait");
     this.back(row, waits ? null : refused ? error.message : unsure(error.message), !refused);
     return false;
   }

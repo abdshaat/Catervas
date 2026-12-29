@@ -17,6 +17,13 @@ export class TooLittleMemory extends CatervasError {
   }
 }
 
+/** The program stays in a freer mode than the one of the thread, so no message goes until the person chooses a mode. */
+export class ModeNotTaken extends CatervasError {
+  constructor(message: string) {
+    super(412, message);
+  }
+}
+
 /** A sign-in refused because this copy of Catervas has had its share of GitHub's codes. */
 export class TooManySignIns extends CatervasError {
   constructor(

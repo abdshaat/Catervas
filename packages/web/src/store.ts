@@ -1528,11 +1528,18 @@ class Store {
     const key = chatDraftKey(agentId, sessionId);
     const change = (this.modeChanges.get(key) ?? Promise.resolve(true)).then(() => this.setSessionOption(agentId, sessionId, route.option, value));
     this.modeChanges.set(key, change);
+    let done = false;
     try {
-      return (await change) ? "done" : "failed";
+      done = await change;
     } finally {
       if (this.modeChanges.get(key) === change) this.modeChanges.delete(key);
     }
+    if (done && this.state.waiting[key]) {
+      // A message that waited for a mode goes on.
+      this.setWaiting(key, this.triedAgain(key));
+      this.sendWaiting(agentId, sessionId);
+    }
+    return done ? "done" : "failed";
   }
 
   /**
@@ -2142,9 +2149,8 @@ class Store {
   wait(agentId: string, sessionId: string, text: string, attachments: Attached[] = []): void {
     const key = `${agentId} ${sessionId}`;
     const message: WaitingMessage = { id: crypto.randomUUID(), text, ...(attachments.length > 0 && { attachments }) };
-    // With a new message the person says to go on, so one that the service refused is tried again. One that possibly
-    // arrived is only for the person to send again.
-    this.setWaiting(key, [...(this.state.waiting[key] ?? []).map(({ refused, ...each }) => (refused === true ? { ...each, refused } : each)), message]);
+    // With a new message the person says to go on, so one that the service refused is tried again.
+    this.setWaiting(key, [...this.triedAgain(key), message]);
     if (this.isLocal(sessionId)) void this.retryThread(agentId, sessionId);
     else this.sendWaiting(agentId, sessionId);
   }
@@ -2218,6 +2224,11 @@ class Store {
     return message;
   }
 
+  /** The messages of a thread without the reasons why they did not go. One that possibly arrived is only for the person to send again. */
+  private triedAgain(key: string): WaitingMessage[] {
+    return (this.state.waiting[key] ?? []).map(({ refused, ...each }) => (refused === true ? { ...each, refused } : each));
+  }
+
   private setWaiting(key: string, list: WaitingMessage[]): void {
     const { [key]: _old, ...rest } = this.state.waiting;
     this.set({ waiting: list.length > 0 ? { ...rest, [key]: list } : rest });
@@ -2236,6 +2247,19 @@ class Store {
   private async handOver(agentId: string, sessionId: string, message: WaitingMessage): Promise<void> {
     const key = `${agentId} ${sessionId}`;
     this.sending.add(key);
+    // A mode that is on its way goes first. When it does not arrive, the person decides again.
+    const changing = this.modeChanges.get(key);
+    if (changing && !(await changing)) {
+      this.changeWaiting(key, message.id, { refused: "The mode of this thread did not change. Choose a mode again, and the message goes on." });
+      this.sending.delete(key);
+      return;
+    }
+    // The person can take it back in between.
+    if (!this.state.waiting[key]?.some((each) => each.id === message.id)) {
+      this.sending.delete(key);
+      this.sendWaiting(agentId, sessionId);
+      return;
+    }
     this.changeWaiting(key, message.id, { handed: true });
     const held = this.state.heldChoices[key] ?? [];
     const uploads = message.attachments?.flatMap((each) => (each.id === null ? [] : [each.id])) ?? [];

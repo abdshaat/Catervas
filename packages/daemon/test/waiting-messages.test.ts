@@ -198,7 +198,7 @@ describe("a message for an agent that works", () => {
     expect((await waitWith(thread, { id: newId(), text: "model", choices: [{ option: "model", value: "enormous" }] })).status).toBe(202);
     await free(thread);
     await untilSaid(thread, ["tool-until-stopped", "model"]);
-    expect((await client.events(thread.agentId)).some(({ event }) => event.type === "error" && /not a model or an effort/.test(event.message))).toBe(true);
+    expect((await client.events(thread.agentId)).some(({ event }) => event.type === "error" && /not a mode, a model or an effort/.test(event.message))).toBe(true);
   });
 
   it("is refused without words and files, with an unknown file, and for an agent that only runs jobs", async () => {
@@ -508,7 +508,7 @@ describe("a waiting message and the mode of its thread", () => {
       await free(thread);
       expect((await changed).status).toBe(200);
       await untilSaid(thread, ["tool-until-stopped", "mode"]);
-      const replies = (await client.events(thread.agentId)).flatMap(({ event }) => (event.type === "message.delta" && event.role === "agent" ? [event.text] : []));
+      const replies = (await client.events(thread.agentId)).flatMap(({ event }) => (event.type === "message.delta" && event.role === "assistant" ? [event.text] : []));
       expect(replies.at(-1)).toBe("plan");
     } finally {
       inside.giveMode = giveMode;

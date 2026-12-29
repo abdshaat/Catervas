@@ -94,7 +94,7 @@ import {
   type WorkspaceActivity,
 } from "@catervas/core";
 import type { AgentTerminal, AgentUsage, RunResult, RuntimeDriver } from "@catervas/runtimes";
-import { CatervasError, TooLittleMemory } from "./errors.js";
+import { CatervasError, ModeNotTaken, TooLittleMemory } from "./errors.js";
 import { ActivityNotes } from "./activity-notes.js";
 import { FolderAttachments, Uploads, attachmentNote, keepAttachmentsOutOfGit, type AttachmentDrop, type AttachmentFile } from "./attachments.js";
 import { CallCheck } from "./access.js";
@@ -4847,7 +4847,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
       return;
     }
     const stays = now === undefined ? "did not say which mode it is in" : `stays in the mode “${modeName(known, now)}”`;
-    throw new CatervasError(412, `Message paused. The mode of this thread is “${modeName(known, wanted)}”, but the program of ${record.spec.name} ${stays}. Choose a mode before you continue.`);
+    throw new ModeNotTaken(`Message paused. The mode of this thread is “${modeName(known, wanted)}”, but the program of ${record.spec.name} ${stays}. Choose a mode before you continue.`);
   }
 
   /** Give a mode to a thread that is open, and answer the one that the program then says it is in. */
@@ -4865,6 +4865,24 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
    * stricter one is kept all the same, and `checkMode` holds the next message back until the thread is in it.
    */
   private async setThreadMode(agentId: string, sessionId: string, option: HarnessOption, value: string): Promise<SessionView> {
+    this.modeChanges.set(sessionId, (this.modeChanges.get(sessionId) ?? 0) + 1);
+    try {
+      return await this.changeThreadMode(agentId, sessionId, option, value);
+    } finally {
+      const left = this.modeChanges.get(sessionId)! - 1;
+      if (left > 0) this.modeChanges.set(sessionId, left);
+      else {
+        this.modeChanges.delete(sessionId);
+        // A message that waited for the mode can go.
+        this.waitingMessages.retry(agentId, sessionId);
+      }
+    }
+  }
+
+  /** How many changes of its mode are on their way to each thread. A waiting message goes after them. */
+  private readonly modeChanges = new Map<string, number>();
+
+  private async changeThreadMode(agentId: string, sessionId: string, option: HarnessOption, value: string): Promise<SessionView> {
     const key = `${agentId}/${sessionId}`;
     // A thread that opens or closes at this moment was given its mode already, so the new one comes after that.
     await this.reaching.get(agentId)?.catch(() => undefined);
@@ -5202,7 +5220,7 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
     if (this.liveState(agentId).busy.has(sessionId) || this.delivering.has(key) || this.deletingOld.has(key)) return "wait";
     if (this.waitingAnswers.has(`${agentId} ${sessionId}`) || this.answersGo.has(`${agentId} ${sessionId}`)) return "wait";
     if (this.modelMoving.has(agentId) || this.modelMoves.has(agentId) || this.checkingModel.has(sessionId) || this.modelMustBeChosen(agentId, sessionId)) return "wait";
-    if (this.limitResumes.isPending(sessionId) || this.continuingAfterLimit.has(sessionId)) return "wait";
+    if (this.modeChanges.has(sessionId) || this.limitResumes.isPending(sessionId) || this.continuingAfterLimit.has(sessionId)) return "wait";
     if (this.store.interruptedTurns(agentId, "catervas").some((turn) => turn.sessionId === sessionId)) return "wait";
     const start = this.store.lastTurnStart(agentId, sessionId);
     const limited = this.store
@@ -5226,7 +5244,9 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** The person takes a waiting message back, to change it or to let it go. */
   takeWaitingMessageBack(agentId: string, sessionId: string, id: string): ReturnType<WaitingMessages["takeBack"]> {
     this.waitingThread(agentId, sessionId);
-    return this.waitingMessages.takeBack(agentId, sessionId, id);
+    const back = this.waitingMessages.takeBack(agentId, sessionId, id);
+    this.restartIfQuiet(agentId);
+    return back;
   }
 
   /** The person sends a waiting message without waiting for the end of the work. */
@@ -5470,6 +5490,8 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   /** Whether nothing goes on in a running agent that a restart would cut off. */
   private isQuiet(id: string): boolean {
     if (this.liveState(id).busy.size > 0 || this.waitingAfterReply(id).length > 0 || this.askingAfterReply(id).length > 0) return false;
+    // After the restart, the thread of a waiting message could not be picked up any more. So the message goes first.
+    if (!this.liveState(id).canResume && this.waitingMessages.goes(id)) return false;
     return ![...this.delivering.keys()].some((key) => key.startsWith(`${id}/`));
   }
 
