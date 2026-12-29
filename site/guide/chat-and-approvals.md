@@ -108,6 +108,16 @@ You can also ask the agent to show you a page, for example "show me the launch p
 
 When an agent makes or changes a page in Notion through its Notion connection, a card with the Notion logo also shows under its reply. Press **Open in Notion** to open that page in Notion, in a new browser tab. The card shows when Notion tells the agent where the page is, or which page changed. When Notion does not tell the agent this, no card shows.
 
+### When something was not done
+
+An agent can say that it did something when it did not. Catervas knows whether its own tools succeeded, so it puts a line with a warning mark under such a reply:
+
+- **Not done** names the work of a Catervas tool that failed, for example "the job was not saved", and gives the reason. If the agent tried again and the second try succeeded, there is no line.
+- **The last command of this reply did not succeed** names the command, for example a test that failed. A later command that succeeded removes the line.
+- **No job is saved from this conversation yet** and **No loop is saved from this conversation yet** show when you asked for a job or a loop and none is there.
+
+To continue, tell the agent what is missing, or do the work yourself on the page where it belongs.
+
 ### Reading what the agent changed in a file
 
 Click a step such as `Write index.html` in the chat. It opens and shows the lines that the agent changed in the file:

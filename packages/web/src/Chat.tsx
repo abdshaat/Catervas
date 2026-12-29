@@ -2,7 +2,7 @@ import { AskedFields } from "./AskedStep";
 import { AutomaticNotice } from "./AutomaticMessages";
 import { mailHistoryLine } from "./mailHistory";
 import { conversationNote } from "./agentWords";
-import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, X, ArrowDown } from "lucide-react";
+import { ArrowUp, Check, Plus, ChevronRight, CircleAlert, CornerDownRight, LoaderCircle, Mic, Pencil, Square, TriangleAlert, X, ArrowDown } from "lucide-react";
 import { isJobQuestion, jobAnswerWords, jobQuestionParts } from "./jobAnswers";
 import { JobQuestion } from "./JobQuestion";
 import { ChatQuestions } from "./ChatQuestions";
@@ -774,7 +774,14 @@ function ItemRow({ item, agent, sessionId, asker }: ItemProps) {
         </p>
       );
     case "notice":
-      return <p className="text-[13px] text-ink-2">{item.text}</p>;
+      return item.warn ? (
+        <p className="flex items-start gap-1.5 text-[13px] text-pretty text-wait-ink [overflow-wrap:anywhere]">
+          <TriangleAlert size={14} aria-hidden className="mt-0.5 shrink-0" />
+          {item.text}
+        </p>
+      ) : (
+        <p className="text-[13px] text-ink-2">{item.text}</p>
+      );
     case "questions":
       return sessionId === null ? null : <ChatQuestions item={item} agent={agent} sessionId={sessionId} />;
     case "asked-card":
