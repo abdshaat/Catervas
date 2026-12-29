@@ -2316,7 +2316,7 @@ function AllowedForGood({ agent }: { agent: AgentView }) {
   return (
     <div className="mt-4 border-t border-line pt-3">
       <p className="text-[13px] font-medium">Allowed for good</p>
-      <p className="mt-0.5 text-[12px] text-ink-2">You gave these with “always allow”. The agent does not ask about them.</p>
+      <p className="mt-0.5 text-[12px] text-ink-2">In an answer, you told the agent not to ask about these again.</p>
       <ul className="mt-1.5 divide-y divide-line">
         {rules.map((rule) => (
           <li key={rule} className="flex items-center gap-3 py-1.5">

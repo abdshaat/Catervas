@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
 import { TriangleAlert } from "lucide-react";
-import { unsaidOf } from "@catervas/core";
+import { askedWords, unsaidOf } from "@catervas/core";
 
-type Asked = Pick<AgentView["pendingPermissions"][number], "tool" | "toolKind" | "input" | "inputCut" | "warnings">;
+type Asked = Pick<AgentView["pendingPermissions"][number], "tool" | "toolKind" | "input" | "inputCut" | "warnings" | "askedBy">;
 
 /** What the person must know before they allow a step, beside its answers. */
 export function AskedWarnings({ warnings }: { warnings: readonly string[] | undefined }) {
@@ -15,6 +15,19 @@ export function AskedWarnings({ warnings }: { warnings: readonly string[] | unde
       </span>
     </p>
   ));
+}
+
+/** What the agent asks to do, after "wants to": in plain words, and exactly what it does that with. */
+export function AskedWhat({ asked, oneLine = false }: { asked: Pick<Asked, "tool" | "toolKind">; oneLine?: boolean }) {
+  const words = askedWords(asked);
+  const exact = words === null ? asked.tool : words.exact;
+  return (
+    <span title={asked.tool}>
+      {words?.does}
+      {words !== null && exact !== null && " "}
+      {exact !== null && <span className={`font-mono text-[12px] ${oneLine ? "" : "whitespace-pre-wrap [overflow-wrap:anywhere]"}`}>{exact}</span>}
+    </span>
+  );
 }
 
 /** What a step was given and its question does not say, such as the address and the text of an email. */
@@ -38,7 +51,7 @@ export function AskedFields({ permission }: { permission: Asked }) {
  * A question with all of the step that it is about, as Home and Waiting on you show it beside its answers. A person
  * must be able to read all of what they allow, so nothing is cut: a long step scrolls, and a line says so.
  */
-export function AskedStep({ permission, className, children }: { permission: Asked; /** Its greatest height. */ className: string; children: ReactNode }) {
+export function AskedStep({ permission, className, who, children }: { permission: Asked; /** Its greatest height. */ className: string; /** The name of the agent that asks. */ who?: ReactNode; /** Other words than the step's own. */ children?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   useLayoutEffect(() => {
@@ -53,7 +66,14 @@ export function AskedStep({ permission, className, children }: { permission: Ask
   return (
     <>
       <div ref={box} className={`overflow-y-auto ${className}`} {...(more && { tabIndex: 0, role: "group", "aria-label": "The whole step" })}>
-        <p className="text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</p>
+        <p className="text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {children ?? (
+            <>
+              {permission.askedBy !== undefined && "A subagent of "}
+              {who} wants to <AskedWhat asked={permission} />
+            </>
+          )}
+        </p>
         <AskedFields permission={permission} />
         {permission.toolKind === "edit" && <p className="mt-1 text-[12px] text-ink-3">The conversation shows the lines that change.</p>}
       </div>

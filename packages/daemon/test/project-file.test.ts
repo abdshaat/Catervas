@@ -82,6 +82,17 @@ describe("a file of the agent's project", () => {
     expect((await get("my notes")).status).toBe(400);
   });
 
+  it("that waits to be written says that it is new or outside without an error, which the browser would log", async () => {
+    const asked = async (file: string) => {
+      const answer = await get(file, "&asked");
+      return [answer.status, await answer.json()];
+    };
+    expect(await asked("new.txt")).toEqual([200, { missing: "new" }]);
+    expect(await asked("/tmp/new.txt")).toEqual([200, { missing: "outside" }]);
+    expect(await asked("my notes/read me.md")).toEqual([200, expect.objectContaining({ text: "# Hello\n" })]);
+    expect((await get("new.txt", "&asked", "ses_other")).status).toBe(404);
+  });
+
   it("is reached only through a thread of that agent", async () => {
     expect((await get("page.html", "", "ses_other")).status).toBe(404);
     expect((await fetch(`${client.daemon.url}/api/agents/${agent.id}/sessions/${session}/file?path=page.html`)).status).toBe(401);

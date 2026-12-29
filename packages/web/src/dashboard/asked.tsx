@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ChatAnswer } from "@catervas/core";
+import { askedWords, type ChatAnswer, type ToolKind } from "@catervas/core";
 import type { PhonePermission, PhoneQuestion } from "@catervas/remote";
 import { plainPageNames } from "../markdownLogic";
-import { answered, answeredWords, isPlan, mayChoose, orderedOptions, saidWords, type ToolItem } from "../phoneWords";
+import { answered, answeredWords, fieldsOf, isPlan, mayChoose, orderedOptions, saidWords, type ToolItem } from "../phoneWords";
 import { makeRests, OPENS_MS, rests } from "../phoneRest";
 import { stepLine } from "../phoneSteps";
 import { useDeskOf, useShared } from "./context";
@@ -158,6 +158,8 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid, onNo
     );
   }
   const options = orderedOptions(permission);
+  const asked = askedWords({ tool: permission.tool, toolKind: permission.toolKind as ToolKind | undefined });
+  const fields = told ? [] : fieldsOf(permission);
   const button = (option: PhonePermission["options"][number]) => (
     <Button key={option.id} kind={option.kind === "allow_once" ? "primary" : "plain"} data-long={option.label.length > 16 || undefined} data-lasting={option.kind.endsWith("always") || undefined} busy={busy === option.id} disabled={!online || dim || busy !== null || !mayChoose(permission, option.kind) || (comes && !option.kind.startsWith("reject"))} onClick={() => void choose(option)}>
       {option.label}
@@ -165,18 +167,23 @@ export function Approval({ agentId, permission, plan, step, onOpen, onSaid, onNo
   );
   return (
     <>
-      <Asks>Asks for your approval</Asks>
+      <Asks>{permission.askedBy === undefined ? "Asks for your approval" : "A subagent asks for your approval"}</Asks>
+      {asked && <p className="d-ask-words">It wants to {asked.does}{asked.exact === null ? "." : ":"}</p>}
       {/* Never shortened: the person must see all of what they allow. */}
       {given && told ? (
         <div className="d-asked">
-          {given.command !== permission.tool && <p>{permission.tool}</p>}
+          {given.command !== permission.tool && (asked === null || asked.exact !== null) && <p>{asked?.exact ?? permission.tool}</p>}
           <GivenParts given={given} all />
         </div>
       ) : (
-        <div className="d-command">
-          <p>{permission.tool}</p>
-          {permission.input !== undefined && <pre>{permission.input}</pre>}
-        </div>
+        (asked === null || asked.exact !== null || fields.length > 0) && (
+          <div className="d-command">
+            {(asked === null || asked.exact !== null) && <p>{asked?.exact ?? permission.tool}</p>}
+            {fields.map(({ name, value }) => (
+              <pre key={name}>{name === "" ? value : `${name}: ${value}`}</pre>
+            ))}
+          </div>
+        )
       )}
       {comes && <Spinner small />}
       {changes !== null && changes.length > 0 && (

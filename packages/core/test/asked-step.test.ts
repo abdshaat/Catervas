@@ -12,6 +12,12 @@ describe("what a question of an agent leaves out", () => {
     ]);
   });
 
+  it("leaves out a false of a tool of Catervas that only reads", () => {
+    expect(unsaidOf({ tool: "catervas-workspace: list_artifacts", toolKind: "other", input: input({ deleted: false, kind: "page" }) })).toEqual([{ name: "Kind", value: "page" }]);
+    expect(unsaidOf({ tool: "mail: list_mails", toolKind: "other", input: input({ deleted: false }) })).toEqual([{ name: "Deleted", value: "false" }]);
+    expect(unsaidOf({ tool: "catervas-workspace: delete_artifact", toolKind: "other", input: input({ deleted: false }) })).toEqual([{ name: "Deleted", value: "false" }]);
+  });
+
   it("is nothing for a command that the question shows", () => {
     expect(unsaidOf({ tool: "ls -la src", toolKind: "execute", input: input({ command: "ls -la src", description: "List the files" }) })).toEqual([]);
     expect(unsaidOf({ tool: "ls -la", toolKind: "execute", input: input({ command: ["bash", "-lc", "ls -la"], cwd: "/workspace" }) })).toEqual([]);

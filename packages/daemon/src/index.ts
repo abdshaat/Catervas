@@ -98,7 +98,7 @@ export {
 export { codeMark } from "./code-mark.js";
 export type { SkillInfo } from "./library.js";
 export type { SkillContents } from "./skill-files.js";
-export type { ProjectFileView } from "./project-file.js";
+export type { MissingFile, ProjectFileView } from "./project-file.js";
 export type { GitHubAccount, ListedRepository, SignInAttempt } from "./github.js";
 export type { AgentUsage } from "@catervas/runtimes";
 export type { DiscordServer, DiscordStatus, SurfaceFactory, SurfaceHandlers } from "./discord-bridge.js";

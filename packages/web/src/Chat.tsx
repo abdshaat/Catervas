@@ -1,4 +1,5 @@
-import { AskedFields, AskedWarnings } from "./AskedStep";
+import { Answers } from "./Answers";
+import { AskedFields, AskedWarnings, AskedWhat } from "./AskedStep";
 import { AutomaticNotice } from "./AutomaticMessages";
 import { mailHistoryLine } from "./mailHistory";
 import { conversationNote } from "./agentWords";
@@ -11,6 +12,8 @@ import { acceptedExtensions, acceptedKinds, attachmentKind, isCommandText, type 
 import { allUploaded, chooseFiles, dragHoldsFiles, droppedFiles, takeBack, uploadChosen, type Attached } from "./attach";
 import { AttachedFiles, FileChip, GivenFileCard } from "./FileChip";
 import { FileChanges } from "./FileChanges";
+import { rowLine } from "./stepRow";
+import { Working } from "./Working";
 import { ChangedItemCard, OutsideLinkCard } from "./ChangedItemCard";
 import { ChatPanel, panelHasContent, useConversationOverview } from "./ChatPanel";
 import { SubagentBadge, SubagentLine, SubagentThread } from "./SubagentThread";
@@ -20,6 +23,7 @@ import { choosePanel, panelAvailable, showSubagentStart, subagentsWorking, usePa
 import type { AgentView, SessionView } from "@catervas/daemon";
 import {
   afterFailedSend,
+  answeredBy,
   answeredMessage,
   buildTranscript,
   refusedMessage,
@@ -43,7 +47,7 @@ import { store, useCatervas } from "./store";
 import { choiceWarning, NEVER_ASKS } from "./modeWords";
 import { canWrite } from "./agentState";
 import { clock, HOLD_MS, insertSpoken, isShortcut, keepToldWhereVoiceGoes, SHORTCUT, toldWhereVoiceGoes, WHERE_VOICE_GOES } from "./voice";
-import { Button, Cato, onSinglePress, orderedAnswers, Seal, StatusPill, type Status } from "./ui";
+import { Button, Cato, Seal, StatusPill, type Status } from "./ui";
 import { ConnectModel, useNeedsModel } from "./ConnectModel";
 
 /** How close to the top of the messages held the reader must come for earlier ones to be fetched. */
@@ -69,7 +73,7 @@ export function Chat({
   const own = useRef<StoredEvent[]>([]);
   const events = (own.current = threadEvents(agentEvents, sessionId, own.current));
   const transcript = useMemo(
-    () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false }),
+    () => (sessionId ? buildTranscript(events, sessionId) : { items: [], busy: false, since: null }),
     [events, sessionId],
   );
   const submitting = useCatervas().submitting[chatDraftKey(agent.id, sessionId)];
@@ -383,6 +387,8 @@ export function Chat({
               // Where the agent started a subagent, a card that opens its thread takes the place of the plain step.
               const subagent = item.kind === "tool" ? subagentById.get(item.id) : undefined;
               if (subagent) return <SubagentLine key={item.key} subagent={subagent} open={thread?.id === subagent.id} {...(!embedded && { onOpen: openThread })} />;
+              // The row of the step holds the answer too.
+              if (item.kind === "permission" && item.told) return null;
               const asker = item.kind === "permission" && item.askedBy !== undefined ? subagentById.get(item.askedBy) : undefined;
               const drawnItem = <Item key={item.key} item={item} agent={agent} sessionId={sessionId} asker={asker} />;
               // What the message tree goes to has a box of its own. It changes nothing in the layout.
@@ -399,12 +405,7 @@ export function Chat({
                 <span className="block text-[12px] text-ink-2">Sending…</span>
               </div>
             )}
-            {transcript.busy && !waitingForAnswer && (
-              <p className="flex items-center gap-2 text-[13px] text-ink-2" aria-live="polite">
-                <span className="pulse inline-block size-2 rounded-full bg-work" />
-                Working…
-              </p>
-            )}
+            {transcript.busy && !waitingForAnswer && <Working since={transcript.since} />}
             {!transcript.busy && session?.waitingForResult && (
               // The reply has ended, but the agent waits here on a result it asked for and carries on by itself.
               <p className="flex items-center gap-2 text-[13px] text-ink-2" aria-live="polite">
@@ -694,7 +695,7 @@ function ItemRow({ item, agent, sessionId, asker }: ItemProps) {
         <div>
           <Markdown text={item.text} />
           <p className="mt-1 text-[12px] text-ink-2 [overflow-wrap:anywhere]">
-            {item.replyModel ? `Reply model · ${item.replyModel}` : "Model unverified"}
+            {answeredBy(item.replyModel)}
           </p>
         </div>
       );
@@ -816,13 +817,18 @@ const TOOL_STATUS: Record<Extract<ChatItem, { kind: "tool" }>["status"], Status 
   unfinished: { label: "Did not finish", tone: "idle", pulse: false },
 };
 
+/** A step that did not happen because the person did not want it, which is no failure. */
+const REFUSED: Status & { label: string } = { label: "You said no", tone: "idle", pulse: false };
+
 function show(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
 
 /** A tool the agent used, as one dense line. Opening it shows what went in and what came out. */
-function Tool({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "tool" }>; agent: AgentView; sessionId: string | null }) {
-  const status = TOOL_STATUS[item.status];
+export function Tool({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "tool" }>; agent: AgentView; sessionId: string | null }) {
+  const refused = item.answer === "no" && item.status !== "ok";
+  const status = refused ? REFUSED : TOOL_STATUS[item.status];
+  const { words, exact } = rowLine(item, agent.workspacePath);
   const hasDetail = item.input !== undefined || item.output !== undefined;
   // The lines of a changed file are compared only for a row that is open: a long thread has hundreds of rows.
   const [open, setOpen] = useState(false);
@@ -832,7 +838,11 @@ function Tool({ item, agent, sessionId }: { item: Extract<ChatItem, { kind: "too
       <summary className="flex h-8 cursor-pointer list-none items-center gap-2 rounded-md px-1 transition-colors select-none hover:bg-hover [&::-webkit-details-marker]:hidden">
         <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-3 transition-transform group-open:rotate-90" />
         <StatusPill status={status} />
-        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-2">{item.name}</span>
+        <span className="min-w-0 flex-1 truncate text-ink-2" title={item.name}>
+          {words}
+          {exact !== null && <span className="font-mono text-[12px]"> {exact}</span>}
+        </span>
+        {item.answer === "yes" && <span className="shrink-0 text-[12px] text-ink-3">You allowed it</span>}
       </summary>
       {item.changes ? (
         open && (
@@ -867,7 +877,7 @@ function MailHistory({ item, agentName }: { item: Parameters<typeof mailHistoryL
   );
 }
 
-function Permission({
+export function Permission({
   item,
   agent,
   sessionId,
@@ -905,8 +915,7 @@ function Permission({
       <p className="flex items-center gap-1.5 text-[13px] text-ink-2">
         {allowed ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}
         <span className="min-w-0 [overflow-wrap:anywhere]">
-          {item.choice === null ? "Request withdrawn" : allowed ? "You allowed" : "You refused"}:{" "}
-          <span className="font-mono text-[12px]">{item.tool}</span>
+          {item.choice === null ? "Nobody answered, and the agent does not wait any more" : allowed ? "You allowed" : "You said no"}: <AskedWhat asked={item} />
         </span>
       </p>
     );
@@ -917,18 +926,22 @@ function Permission({
       <p className="text-[13px]">
         {asker ? (
           <>
-            <SubagentBadge subagent={asker} size={16} /> <span className="font-medium">Subagent {asker.letter}</span> of {agent.name} is asking to{" "}
+            <SubagentBadge subagent={asker} size={16} /> <span className="font-medium">Subagent {asker.letter}</span> ({asker.name}) of {agent.name} is asking to{" "}
+          </>
+        ) : item.askedBy !== undefined ? (
+          <>
+            A subagent of <span className="font-medium">{agent.name}</span> is asking to{" "}
           </>
         ) : (
           <>
             <span className="font-medium">{agent.name}</span> is asking to{" "}
           </>
         )}
-        <span className="font-mono text-[12px] whitespace-pre-wrap [overflow-wrap:anywhere]">{item.tool}</span>
+        <AskedWhat asked={item} />
       </p>
       {waiting && !item.changes && !item.detail && <AskedFields permission={waiting} />}
       {item.detail && (
-        <div className="mt-2 max-h-80 overflow-auto rounded-md bg-sunken px-3 py-2 text-[13px]">
+        <div className="mt-2 max-h-80 overflow-auto rounded-md bg-sunken px-3 py-2 text-[13px] text-ink">
           <Markdown text={item.detail} />
         </div>
       )}
@@ -939,17 +952,7 @@ function Permission({
       )}
       <AskedWarnings warnings={item.warnings} />
       <div className="mt-2.5 flex flex-wrap gap-2">
-        {orderedAnswers(item.options).map(({ option, variant }) => (
-          <Button
-            key={option.id}
-            variant={variant}
-            className="max-w-full min-w-0"
-            title={option.label}
-            onClick={onSinglePress(() => void store.answer(agent.id, item.id, option.id))}
-          >
-            <span className="truncate">{option.label}</span>
-          </Button>
-        ))}
+        <Answers agent={agent} permission={{ id: item.id, sessionId, options: item.options }} />
       </div>
     </div>
   );

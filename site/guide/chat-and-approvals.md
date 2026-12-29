@@ -120,9 +120,17 @@ An agent can say that it did something when it did not. Catervas knows whether i
 
 To continue, tell the agent what is missing, or do the work yourself on the page where it belongs.
 
+### Reading the steps of the agent
+
+While the agent works, the chat shows each of its steps in one line, in plain words. An example is "Ran `npm test`" or "Looked through the workspace". The word at the start of the line says how the step stands. When you answered the question of a step, the line shows your answer too: **You allowed it** or **You said no**. A step that you refused is not a failure, so it never says that it did not succeed.
+
+Below the steps, **Working…** shows how long the agent works on your message. A long conversation does not fit in the memory of the model. The agent program then shortens it, and the step says so. This step can take some minutes.
+
+To see the exact name of a step, rest the pointer on its line. To see what went in and what came out, click the line.
+
 ### Reading what the agent changed in a file
 
-Click a step such as `Write index.html` in the chat. It opens and shows the lines that the agent changed in the file:
+Click a step such as "Wrote `index.html`" in the chat. It opens and shows the lines that the agent changed in the file:
 
 - A line that the agent added has a green background and the sign `+`.
 - A line that the agent removed has a red background and the sign `-`.
@@ -326,7 +334,7 @@ When a conversation has content, a panel on the right of the chat shows the prog
 - **Used in this conversation** shows the files that you attached and the connectors that the agent used, with their logos. It also shows how many web searches the agent made, how many web pages it read, and the skills that it used.
 - **Checkpoints**, the card at the bottom, is the timeline of the agent's latest reply.
 
-In the checkpoints card, each row is a step, in plain words. A row shows the logo of the connector that the step used, or a mark for the kind of step. It also shows how many files the step changed, and how long after your message the step finished. Catervas tells a series of steps of the same kind as one step, such as "Read 3 files". A step that did not succeed has the mark **Failed**. Click a step that changed files to see the changed lines.
+In the checkpoints card, each row is a step, in plain words. A row shows the logo of the connector that the step used, or a mark for the kind of step. It also shows how many files the step changed, and how long after your message the step finished. Catervas tells a series of steps of the same kind as one step, such as "Read 3 files". For commands, the row names them, such as "Ran 2 commands: npm test, git status". A step that did not succeed has the mark **Failed**. A step that you refused has the mark **You said no**. Click a step that changed files to see the changed lines.
 
 While the agent works, the last row shows what it does now. When the agent program tells the cost of the reply, the card shows that cost too. Only the last eight steps show. To see all steps, click "earlier steps" above the card.
 
@@ -342,7 +350,7 @@ Some agent programs can give part of a task to a helper agent, called a subagent
 - In the chat, where the agent started it, as one line with the subagent's letter, its task and its state.
 - In the subagent's own thread, which opens when you click its row in the panel or its line in the chat.
 
-The thread shows what the agent asked the subagent to do, then the subagent's thoughts, steps and words, in the same form as the chat, then its answer. It updates while the subagent works. The main chat shows only the main agent's own words and steps. You cannot write to a subagent, so its thread has no message box. When a subagent needs your permission, the question shows in the main chat, where you answer it. The question names the subagent that asks, such as "Subagent A".
+The thread shows what the agent asked the subagent to do, then the subagent's thoughts, steps and words, in the same form as the chat, then its answer. It updates while the subagent works. The main chat shows only the main agent's own words and steps. You cannot write to a subagent, so its thread has no message box. When a subagent needs your permission, the question shows in the main chat, where you answer it. The question names the subagent that asks and its task, such as "Subagent A (Count the changes)". On **Home**, on **Waiting on you**, on your phone, in Discord and in Slack, the question says that a subagent of the agent asks.
 
 On a wide screen, the chat splits into two halves: the conversation on the left and the thread on the right. The panel beside the chat steps aside while a thread is open, unless the screen is very wide. To see another subagent, use the arrows at the top of the thread. To close the thread, press the ✕ or the Esc key. In a narrower window, the thread opens over the chat, and the ✕ takes you back.
 
@@ -366,7 +374,15 @@ When an agent wants to do something that needs permission, it stops and asks. Th
 
 **Waiting on you** has the answer buttons, so you do not need to open each agent to answer. The question shows all of the step, and a long one scrolls. The lines of a file that change show in the conversation. For the tool of a service, the question also shows what goes to the service, such as the address and the text of an email. While an approval waits, its thread is in the group **Needs you**. **Open the conversation** on **Waiting on you** opens the conversation where the agent asked the question, and shows the question.
 
-When an agent asks to change a file, the request in the chat shows the file and [the lines that change](#reading-what-the-agent-changed-in-a-file). Read them before you press **Yes**. When the file exists already and the agent writes all of it again, Catervas compares the new text with the file, so you see only what is different.
+When an agent asks to change a file, the request in the chat shows the file and [the lines that change](#reading-what-the-agent-changed-in-a-file). Read them before you press **Yes**. When the file exists already and the agent writes all of it again, Catervas compares the new text with the file, so you see only what is different. Catervas does not read a file outside the project folder of the agent. For such a file, the request says that you do not see what the file holds now.
+
+When an agent asks to make or change a [job](/guide/workspaces#making-a-job), the request shows the job in plain words: its name, when it runs and its steps. For a job that exists already, the request also shows how the job is now.
+
+### Saying no, and why
+
+**No** refuses the step, and the agent decides what to do next. To tell the agent what you want instead, press **No, and say why**. Write your words in the box and press **Say no and send**. The agent gets your no and your words together. If the agent program takes no words during its work, the agent gets them after its reply. **Back** shows the answers again and refuses nothing.
+
+This answer is in the chat, on **Home** and on **Waiting on you**. On your phone, in Discord and in Slack, press **No** and then write a message.
 
 Each agent has one of three settings, in its Settings under **Safety**:
 
@@ -402,6 +418,7 @@ Some steps can cause harm that nobody can repair. When Catervas knows such a dan
 - a step that deletes a repository, makes it public or publishes a package
 - a command that deletes a table or a database
 - a change, a read or a delete of a file outside the project folder of the agent
+- a search in a folder outside the project folder of the agent
 
 A request with a warning has no answer that also covers the next times. You answer each such step on its own.
 
@@ -464,7 +481,18 @@ Claude Code can use **Auto** only at Anthropic's own address. When the settings 
 
 ### Plan mode
 
-In plan mode, the agent examines the project, writes a plan and then asks to leave plan mode. The request shows the plan. Its buttons choose how the agent works when it does the plan. For example, the agent asks before each change, accepts edits, or does not ask at all. This request always waits for you, even for an agent set to **Allow everything**, because an approval that nobody sees skips the plan. The same rule applies when Claude Code asks to enter plan mode by itself.
+In plan mode, the agent examines the project, writes a plan and then asks to leave plan mode. The request shows the plan. Its buttons choose how the agent works when it does the plan. For Claude Code, the buttons say this in plain words, and each one stands for a mode:
+
+| Button | Mode |
+| --- | --- |
+| **Yes, and ask me before each change** | Manual |
+| **Yes, and change files without a question** | Accept edits |
+| **Yes, and Claude decides when to ask me** | Auto |
+| **Yes, and never ask me again** | Bypass permissions |
+
+A button that begins with **Yes, forget the conversation so far** also removes the conversation from the memory of the agent. The agent then has only the plan.
+
+To change the plan, press **No, and say why** and write what is different. This request always waits for you, even for an agent set to **Allow everything**, because an approval that nobody sees skips the plan. The same rule applies when Claude Code asks to enter plan mode by itself.
 
 The chat shows the plan. Waiting on you, Discord and Slack show only the buttons, so open the chat to read the plan.
 
@@ -554,7 +582,7 @@ New Astra threads use **Persistent** effort when Codex offers it. You can change
 
 **Default (automatic)** lets the program choose a model. For Codex, this choice restores the model that Codex supplied when the thread opened or resumed. For a named model, Catervas asks the program to confirm your choice before each message.
 
-The reply shows the model identifier if the program supplies one. **Model unverified** means that Catervas has no such evidence. If the reply names a different model, Catervas pauses the next message. The previous reply can still count towards your usage.
+Under the reply, **Answered by** shows the name of the model if the program supplies one. If not, the line says **The agent program did not say which model answered**. If the reply names a different model, Catervas pauses the next message. The previous reply can still count towards your usage.
 
 Choose **Retry** to keep your choice or **Use** to accept the reported model for this thread. You can also select another model from the menu. A choice releases queued messages. **Cancel** removes queued messages and leaves the thread paused. Your draft stays in the message box.
 
@@ -581,7 +609,7 @@ Each file belongs to this agent only, so a change to it changes nothing for any 
 
 Claude Code normally also reads the instruction files in the folders above the project folder. Those can be your own files, so Catervas switches them off for each agent.
 
-Under **Safety**, in **Approvals**, you choose when the agent must ask you before it acts. **Mode of new threads** is below it. **Allowed for good** lists what you allowed with "always allow". Press **Ask me again** beside one, and the agent asks about it again after its next start. The agent program's own settings file is under **Instructions**.
+Under **Safety**, in **Approvals**, you choose when the agent must ask you before it acts. **Mode of new threads** is below it. **Allowed for good** lists each step that the agent does not ask about again, because an answer of yours said so. Press **Ask me again** beside one, and the agent asks about it again after its next start. The agent program's own settings file is under **Instructions**.
 
 ## Stopping and deleting
 

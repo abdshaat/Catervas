@@ -17,6 +17,10 @@
 //                         the file, {"path", "old", "new"} changes one place in it, "ask": false does it without asking.
 //                         The reports have the form of Claude Code's bridge (0.116.0). With "form": "codex" they have the form of
 //                         Codex's (2.6.0), where "new": null deletes the file and "also" holds more files of the same call
+//   asks <json>           ask permission with a question of this form, as a real harness gives it: {"title", "kind", "input", "toolName",
+//                         "options"}. "subagent": the words of a subagent that asks, marked as Claude Code marks it (0.116.0).
+//                         "output": what the step answers. After a no the reply goes on and reads the messages steered
+//                         into it, or ends at once with "ends": true, as after a refused plan
 //   tool-left-running     start a tool, never finish it, and end the reply
 //   tool-until-stopped    start a command and keep it and the reply going until the reply is stopped, as an
 //                         agent's own script does while it calls Catervas's tools over HTTP
@@ -1140,6 +1144,39 @@ async function runPrompt(sessionId, text) {
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
       say(sessionId, "tool rejected");
       return outcome.outcome === "cancelled" ? "cancelled" : "end_turn";
+    }
+    case "asks": {
+      const line = text.trim().split("\n")[0];
+      const asked = JSON.parse(line.slice(line.indexOf("{")));
+      const toolCallId = `toolu_asks_${Date.now().toString(36)}_${++nextRequest}`;
+      let parent = null;
+      if (asked.subagent) {
+        parent = `toolu_agent_${Date.now().toString(36)}_${nextRequest}`;
+        const input = { description: asked.subagent, subagent_type: "general-purpose", prompt: `Do this and report back: ${asked.subagent}` };
+        update(sessionId, { _meta: { claudeCode: { toolName: "Agent" } }, toolCallId: parent, sessionUpdate: "tool_call", rawInput: input, status: "pending", title: asked.subagent, kind: "think" });
+      }
+      const _meta = { claudeCode: { ...(asked.toolName && { toolName: asked.toolName }), ...(parent && { parentToolUseId: parent }) } };
+      const call = { toolCallId, title: asked.title, kind: asked.kind ?? "other", ...(asked.input && { rawInput: asked.input }), _meta };
+      update(sessionId, { sessionUpdate: "tool_call", status: "pending", ...call });
+      const answer = await ask("session/request_permission", {
+        sessionId,
+        toolCall: call,
+        options: asked.options ?? [
+          { optionId: "allow", name: "Yes", kind: "allow_once" },
+          { optionId: "reject", name: "No", kind: "reject_once" },
+        ],
+      });
+      const chosen = (asked.options ?? [{ optionId: "allow", kind: "allow_once" }]).find((option) => option.optionId === answer?.outcome?.optionId);
+      const allowed = answer?.outcome?.outcome === "selected" && (chosen?.kind ?? "reject_once").startsWith("allow");
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: allowed ? "completed" : "failed", _meta, ...(allowed && { rawOutput: asked.output ?? "ok" }) });
+      if (!allowed && asked.ends) return "cancelled";
+      // A real harness thinks after a no, and reads what the person wrote meanwhile.
+      for (let waited = 0; !allowed && waited < 600 && !steered.has(sessionId); waited += 20) await sleep(20);
+      for (const message of steered.get(sessionId) ?? []) say(sessionId, `steered: ${message}. `);
+      steered.delete(sessionId);
+      if (parent) update(sessionId, { _meta: { claudeCode: { toolName: "Agent" } }, toolCallId: parent, sessionUpdate: "tool_call_update", status: "completed", rawOutput: "done" });
+      say(sessionId, allowed ? "It is done." : "It is not done.");
+      return "end_turn";
     }
     case "mode":
       say(sessionId, modes.get(sessionId) ?? "auto");
