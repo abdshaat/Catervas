@@ -362,6 +362,24 @@ A change takes effect the next time that the agent starts.
 
 The same setting counts for the services that the agent connected, because the agent program asks before it uses them.
 
+### Warnings on a dangerous step
+
+Some steps can cause harm that nobody can repair. When Catervas knows such a danger, the request shows a warning in plain words above the answers. Catervas knows these dangers:
+
+- a push that replaces the history of a branch on GitHub, or that deletes a branch
+- a command that throws away changes that are not saved in a commit
+- a command that deletes the project folder, the history of the project, the agent's home folder or files outside the project folder
+- a command that stops programs by their name, on the whole computer
+- a command that runs with the rights of the administrator, writes over a disk, or turns off the computer
+- a program that runs straight from the internet
+- a step that deletes a repository, makes it public or publishes a package
+- a command that deletes a table or a database
+- a change, a read or a delete of a file outside the project folder of the agent
+
+A request with a warning has no answer that also covers the next times. You answer each such step on its own.
+
+Caution: Read each step, also a step that has no warning. Catervas knows only common dangers, and it does not see what a script does.
+
 ## Questions and decisions for you
 
 When an agent needs something from you, it asks on **Waiting on you**. It does not write the question into a page, where you can miss it. The agent can ask a question, ask for a decision between a few options or a yes or no, or give you a task that only you can do. An example of such a task is to make a Discord app or a Google app.

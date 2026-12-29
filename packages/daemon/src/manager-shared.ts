@@ -67,6 +67,8 @@ export interface PendingPermission {
   input?: string;
   /** Set when `input` is only the start of it: nobody can say yes to a part. */
   inputCut?: true;
+  /** What the person must know before they allow it, in plain sentences, when Catervas knows of a danger. */
+  warnings?: string[];
   options: PermissionOption[];
   /** A question of Personal email, which left Catervas. An open one closes when Catervas starts. */
   review?: "email" | "drafts";

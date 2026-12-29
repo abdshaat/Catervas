@@ -40,6 +40,8 @@ export type ChatItem =
       id: string;
       tool: string;
       options: PermissionOption[];
+      /** What the person must know before they allow it. */
+      warnings?: string[];
       /** A question about an email from before Personal email left Catervas, which mailHistory.ts puts in words. */
       review?: "email" | "drafts";
       /**
@@ -251,6 +253,7 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
           id: event.id,
           tool: event.tool,
           options: event.options,
+          ...(event.warnings && { warnings: event.warnings }),
           ...(event.review && { review: event.review }),
           ...(event.askedBy !== undefined && { askedBy: event.askedBy }),
         };

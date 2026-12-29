@@ -1,8 +1,21 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentView } from "@catervas/daemon";
+import { TriangleAlert } from "lucide-react";
 import { unsaidOf } from "@catervas/core";
 
-type Asked = Pick<AgentView["pendingPermissions"][number], "tool" | "toolKind" | "input" | "inputCut">;
+type Asked = Pick<AgentView["pendingPermissions"][number], "tool" | "toolKind" | "input" | "inputCut" | "warnings">;
+
+/** What the person must know before they allow a step, beside its answers. */
+export function AskedWarnings({ warnings }: { warnings: readonly string[] | undefined }) {
+  return warnings?.map((words) => (
+    <p key={words} className="mt-2 flex gap-1.5 text-[13px] text-wait-ink">
+      <TriangleAlert size={14} aria-hidden className="mt-[3px] shrink-0" />
+      <span className="min-w-0">
+        <span className="font-medium">Warning:</span> {words}
+      </span>
+    </p>
+  ));
+}
 
 /** What a step was given and its question does not say, such as the address and the text of an email. */
 export function AskedFields({ permission }: { permission: Asked }) {
@@ -45,6 +58,7 @@ export function AskedStep({ permission, className, children }: { permission: Ask
         {permission.toolKind === "edit" && <p className="mt-1 text-[12px] text-ink-3">The conversation shows the lines that change.</p>}
       </div>
       {more && <p className="mt-1 text-[12px] text-ink-3">Scroll to read all of it.</p>}
+      <AskedWarnings warnings={permission.warnings} />
     </>
   );
 }

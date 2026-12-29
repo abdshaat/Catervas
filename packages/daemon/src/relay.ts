@@ -179,7 +179,7 @@ export class Relay {
       }
       const timer = setTimeout(() => {
         this.approvalTimers.delete(event.id);
-        this.askApproval({ id: event.id, tool: event.tool, toolKind: event.toolKind, options: event.options, ...askedInput(event) });
+        this.askApproval({ id: event.id, tool: event.tool, toolKind: event.toolKind, warnings: event.warnings, options: event.options, ...askedInput(event) });
       }, APPROVAL_DELAY_MS);
       this.approvalTimers.set(event.id, timer);
       return;
@@ -295,7 +295,7 @@ export class Relay {
     });
   }
 
-  private askApproval(asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "options"> & { toolKind?: PendingPermission["toolKind"] | undefined }): void {
+  private askApproval(asked: Pick<PendingPermission, "id" | "tool" | "input" | "inputCut" | "warnings" | "options"> & { toolKind?: PendingPermission["toolKind"] | undefined }): void {
     this.finishDraft();
     const { id: permissionId, options } = asked;
     // A harness may name a whole shell command here; a message that is too long would never appear.
