@@ -110,6 +110,8 @@ describe("the note of a run", () => {
     expect(note).toContain("# Shop");
     expect(note).toContain("- Never push to main.");
     expect(note).not.toContain("guides");
+    const connected = runNote({ project: "", memory: "", github: ["- Git makes commits as the GitHub account ada."] } as Parameters<typeof runNote>[0]);
+    expect(connected).toContain("- Git makes commits as the GitHub account ada.");
     const taught = runNote({ project: "", memory: "", home: "/home/ada", lessons: ["Lessons in the notes:", "- web: Prices are in cents."] });
     expect(taught).toContain("- Lessons in the notes: The notes are in /home/ada/.catervas/context/codemap/.\n  - web: Prices are in cents.");
   });

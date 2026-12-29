@@ -24,7 +24,7 @@ import { MOST_KEPT, pullRequestIn, samePull, type PullRequestMark } from "./remo
  */
 
 /** What goes on in a conversation now, which only the agent's live state knows. */
-export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage" | "stalled" | "beforeThreads" | "settledByPerson" | "waitingPullRequests">;
+export type ThreadLiveFacts = Omit<ThreadFacts, "requests" | "unhandledMessage" | "stalled" | "beforeThreads" | "settledByPerson" | "waitingPullRequests" | "pushedBranch">;
 
 /** The most "Continue" messages Catervas sends in a row while nothing moves in the thread. */
 export const MAX_NUDGES = 3;
@@ -36,6 +36,8 @@ export interface ThreadsHost {
   sessionPullRequest(agentId: string, sessionId: string): { url: string; repo: string; number: number; state: LinkedPullRequest["state"] } | null;
   /** Every pull request that a conversation opened, oldest first. Left out where Catervas does not know them. */
   sessionPullRequests?(agentId: string, sessionId: string): PullRequestMark[];
+  /** The branch that a conversation pushed last, while it has no pull request, or null. */
+  pushedBranch?(agentId: string, sessionId: string): string | null;
   /** A thread's requests or marks changed. */
   changed(agentId: string, sessionId: string): void;
   /** Send the agent a message in the thread, as Catervas. Left out where Catervas cannot, and then it never continues a thread. */
@@ -102,6 +104,7 @@ export class Threads {
       settledByPerson: marks.personSettledAt > 0,
       // Only what GitHub itself said: a pull request that Catervas cannot ask about would keep the thread waiting for ever.
       waitingPullRequests: unlinked(requests, pulls).filter((pull) => pull.confirmed && (pull.state === "open" || pull.state === "draft")),
+      pushedBranch: this.host.pushedBranch?.(agentId, sessionId) ?? null,
     });
   }
 
