@@ -100,6 +100,14 @@ describe("the dangers of a step", () => {
     for (const inside of [`${FOLDER}/data.json`, "src/a.ts", "/tmp/a.txt", `${HOME}/.claude/plans/a.md`]) expect(edit(inside)).toEqual([]);
   });
 
+  it("knows the folders also by the place that a link leads to", () => {
+    const places = { folder: FOLDER, home: HOME, also: ["/data/catervas/ag_1/workspace"] };
+    const asked = (tool: string, toolKind: "edit" | "execute", input: unknown) => dangersOf({ tool, toolKind, input }, places);
+    expect(asked("Edit", "edit", { file_path: "/data/catervas/ag_1/workspace/a.txt" })).toEqual([]);
+    expect(asked("rm", "execute", { command: "rm /data/catervas/ag_1/workspace/a.txt" })).toEqual([]);
+    expect(asked("Edit", "edit", { file_path: "/data/catervas/ag_2/workspace/a.txt" })).toHaveLength(1);
+  });
+
   it("takes no longer for a very long command, and breaks on none", () => {
     const began = performance.now();
     for (const text of ["a ".repeat(100_000), "'".repeat(100_001), "$(".repeat(50_000), "<<A ".repeat(50_000), "`".repeat(99_999), "(".repeat(100_000), 'bash -c "'.repeat(20_000), "\\".repeat(100_001)]) expect(Array.isArray(command(text))).toBe(true);

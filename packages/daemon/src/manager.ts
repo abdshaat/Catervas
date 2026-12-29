@@ -6513,7 +6513,10 @@ export class AgentManager extends EventEmitter<ManagerEvents> {
   private withWarnings(spec: AgentSpec, { warnings: _said, ...asked }: Extract<AgentEvent, { type: "permission.request" }>): AgentEvent {
     if (asked.auto) return asked;
     const { workspace: folder, home } = this.runtime(spec).view(spec);
-    const warnings = dangersOf(asked, { folder, home, contained: spec.runtime.type === "docker" });
+    const contained = spec.runtime.type === "docker";
+    // A program names a file by the place that a link leads to, when the folder of Catervas is a link.
+    const also = contained ? [] : [folder, home].flatMap((each) => (fs.existsSync(each) ? [fs.realpathSync(each)] : []));
+    const warnings = dangersOf(asked, { folder, home, also, contained });
     if (warnings.length === 0) return asked;
     // A yes for the next times also covers steps that nobody reads, so a dangerous step takes a yes for itself only.
     const once = asked.options.some((option) => option.kind === "allow_once");

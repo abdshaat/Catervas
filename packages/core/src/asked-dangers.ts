@@ -13,6 +13,8 @@ export interface AskedPlaces {
   folder: string;
   /** The agent's own home folder, which holds its settings and sign-ins. */
   home: string;
+  /** Its folders by other names, such as where a link leads. What lies in one of them is not outside. */
+  also?: readonly string[];
   /** The agent runs in a container, so that it does not reach the other programs of the computer. */
   contained?: boolean;
 }
@@ -242,6 +244,7 @@ function gitDangers(all: readonly string[], say: (danger: keyof typeof SAYS) => 
 
 function commandDangers(commands: readonly Command[], places: AskedPlaces, say: (danger: keyof typeof SAYS) => void, depth = 0): void {
   const [folder, home] = [flatPath(places.folder), flatPath(places.home)];
+  const known = [folder, home, ...(places.also ?? []).map(flatPath), ...TEMPORARY];
   let from: string | null = folder;
   for (const command of commands) {
     const { name, args, by } = started(command);
@@ -288,7 +291,7 @@ function commandDangers(commands: readonly Command[], places: AskedPlaces, say: 
           if (place === home && (deep || all)) say("home");
           else if (within(folder, place) && (deep || all)) say("project");
           else if (deep && place.endsWith("/.git")) say("history");
-          else if (!within(place, folder) && !within(place, home) && !TEMPORARY.some((each) => within(place, each))) say("outside");
+          else if (!known.some((each) => within(place, each))) say("outside");
         }
         break;
       }
@@ -337,7 +340,7 @@ export function dangersOf(asked: { tool: string; toolKind?: ToolKind | undefined
     const [folder, home] = [flatPath(places.folder), flatPath(places.home)];
     for (const file of filesOf(asked.tool, asked.input)) {
       const place = placeOf(file, folder, home);
-      if (place !== null && ![folder, home, ...TEMPORARY].some((each) => within(place, each))) say("file");
+      if (place !== null && ![folder, home, ...(places.also ?? []).map(flatPath), ...TEMPORARY].some((each) => within(place, each))) say("file");
     }
   }
   return [...found];
