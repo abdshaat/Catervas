@@ -240,7 +240,10 @@ export function buildTranscript(events: StoredEvent[], sessionId: string, subage
         if (event.status !== "running") {
           const own = event.status === "ok" ? savedBy(tool.name) : null;
           if (own) saved.add(own);
-          ended.push({ name: tool.name, command: tool.toolKind === "execute", ok: event.status === "ok", answer: textOf(tool.output), refused: refused.has(event.id) });
+          const command = tool.toolKind === "execute";
+          // Some programs name each command "Terminal", and give the command itself only as its input.
+          const given = command ? (tool.input as { command?: unknown } | null | undefined)?.command : undefined;
+          ended.push({ name: typeof given === "string" && given.trim() !== "" ? given : tool.name, command, ok: event.status === "ok", answer: answerOf(tool.output), refused: refused.has(event.id) });
         }
         // A Notion page the call made or changed is shown under the reply, as a Catervas page is.
         if (event.status === "ok" && event.output !== undefined) {
@@ -457,6 +460,12 @@ export function sameItem(before: ChatItem, after: ChatItem): boolean {
   const now = after as unknown as Record<string, unknown>;
   const names = Object.keys(now);
   return names.length === Object.keys(was).length && names.every((name) => name in was && was[name] === now[name]);
+}
+
+/** The words that a tool answered with, also from a program that gives only the answer as the tool sent it. */
+function answerOf(output: unknown): string | null {
+  const raw = (output as { raw?: unknown } | null | undefined)?.raw;
+  return textOf(output) ?? (typeof raw === "string" ? raw : textOf(raw));
 }
 
 /** The readable text in a tool's input or output: a plan given as text, or the text blocks of its content. */

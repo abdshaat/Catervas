@@ -64,6 +64,18 @@ describe("a reply in which a tool of Catervas failed", () => {
     expect(lines(reply(...call("node --test", "failed", "Exit code 1", "execute"), ...call("node --test", "ok", "", "execute")))).toEqual([]);
   });
 
+  it("reads a program that gives the command as input, and the answer only as the tool sent it", () => {
+    const raw = (id: string, name: string, kind: "other" | "execute", input: unknown, answer: unknown): AgentEvent[] => [
+      { type: "tool.call", id, name, kind, input },
+      { type: "tool.update", id, status: "failed", output: { raw: answer } },
+    ];
+    expect(lines(reply(...raw("r1", "mcp__catervas-workspace__create_job", "other", {}, "The job could not be read."), ...raw("r2", "Terminal", "execute", { command: "npm test" }, "3 failed")))).toEqual([
+      "Not done: the job was not saved. Catervas answered: “The job could not be read.”",
+      "The last command of this reply did not succeed: npm test",
+    ]);
+    expect(lines(reply(...raw("r3", "catervas-workspace.add_skill", "other", {}, { content: [{ type: "text", text: "No such skill." }] })))).toEqual(["Not done: the skill was not shared. Catervas answered: “No such skill.”"]);
+  });
+
   it("does not name a command that the person refused", () => {
     const [asked, ended] = call("rm -r build", "failed", "User refused permission to run tool", "execute");
     const id = (asked as { id: string }).id;
