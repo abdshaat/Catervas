@@ -19,9 +19,10 @@ const classesOf = (text: string, holding: string) => {
 describe("the bar of an agent's page", () => {
   it("measures its own width, not the window's, because the sidebars take a part of the window", () => {
     expect(bar).toMatch(/^<header className="@container /);
-    // "max-xl:hidden" on a word of the bar asks the window.
-    expect(bar).not.toMatch(/\bmax-(?:lg|xl|2xl):/);
-    expect(bar).toMatch(/@max-\[\d+rem\]:hidden/);
+    // "max-xl:hidden" on a word of the bar asks the window, and "@max-[47rem]:hidden" asks the bar.
+    const page = app.slice(app.indexOf("function AgentPage("), app.indexOf("</header>"));
+    expect(page).not.toMatch(/\bmax-(?:lg|xl|2xl):/);
+    expect(page).toMatch(/id === tab \? "@max-\[\d+rem\]:hidden"/);
   });
 
   it("never makes the row of tabs smaller on a screen wider than a phone", () => {
@@ -36,7 +37,7 @@ describe("the bar of an agent's page", () => {
   it("puts the open conversation under the bar when the bar has no room for it, as on a phone", () => {
     const inBar = /<div className="([^"]*)">\s*<ChevronRight/.exec(bar)![1]!;
     const under = /<div className="@container">\s*<div className="([^"]*)">\s*<ConversationBar/.exec(app)?.[1];
-    const width = /\bhidden md:@min-\[(\d+)rem\]:flex\b/.exec(inBar)?.[1];
+    const width = /^hidden .*\bmd:@min-\[(\d+)rem\]:flex\b/.exec(inBar)?.[1];
     expect(width).toBeDefined();
     // Exactly one of the two shows at every width.
     expect(under).toBe(`md:@min-[${width}rem]:hidden`);
